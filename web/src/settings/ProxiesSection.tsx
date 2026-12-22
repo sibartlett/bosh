@@ -19,6 +19,7 @@ import { mono, SetByEnvironment } from "./setBy";
 
 type Proxies = components["schemas"]["TrustedProxies"];
 type Proxy = components["schemas"]["TrustedProxy"];
+export type ProxiesSetBy = NonNullable<Proxies["set_by"]>;
 type Place = components["schemas"]["ProxyPlace"];
 type Address = components["schemas"]["ProxyAddress"];
 
@@ -324,6 +325,16 @@ function You({ you }: { you: NonNullable<Proxies["you"]> }) {
   );
 }
 
+/** Where to add a proxy to trust, when the list is set outside Settings. */
+export function AddWhereSet({ setBy }: { setBy: ProxiesSetBy }) {
+  const { t } = useTranslation("settings");
+  return {
+    file: <Trans t={t} i18nKey="network.proxies.addToFile" components={SOURCE.file} />,
+    environment: <Trans t={t} i18nKey="network.proxies.addToEnvironment" components={SOURCE.environment} />,
+    flag: <Trans t={t} i18nKey="network.proxies.addToFlag" components={SOURCE.flag} />,
+  }[setBy];
+}
+
 function Suggestion(props: {
   proxies: Proxies;
   suggested: Address;
@@ -335,12 +346,7 @@ function Suggestion(props: {
   let more: ReactNode;
   let action: ReactNode = null;
   if (proxies.set_by) {
-    const where = {
-      file: <Trans t={t} i18nKey="network.proxies.addToFile" components={SOURCE.file} />,
-      environment: <Trans t={t} i18nKey="network.proxies.addToEnvironment" components={SOURCE.environment} />,
-      flag: <Trans t={t} i18nKey="network.proxies.addToFlag" components={SOURCE.flag} />,
-    };
-    more = where[proxies.set_by];
+    more = <AddWhereSet setBy={proxies.set_by} />;
   } else if (!proxies.changes) {
     more = proxies.owner
       ? t("network.proxies.ownerTrusts", { owner: proxies.owner })

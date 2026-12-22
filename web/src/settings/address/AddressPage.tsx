@@ -15,6 +15,7 @@ import { api, call } from "../../api";
 import { andList, when } from "../../format";
 import { t as translate } from "../../i18n";
 import { AreaHead, asError, fieldError, LockedLine, SavedMark, Section, useSay } from "../common";
+import { AddWhereSet, type ProxiesSetBy } from "../ProxiesSection";
 import { SetByEnvironment } from "../setBy";
 import { areaName } from "../areas";
 import { proxiesChanged, proxiesQuery } from "../proxies";
@@ -1080,8 +1081,9 @@ function HomeSection({ view, changed }: { view: AddressView; changed: boolean })
             report.outcome === "proxy" && report.proxy
               ? {
                   proxy: report.proxy,
-                  // Not known until the proxies are read, when the environment sets the address.
-                  may: proxies.data?.changes ?? (view.changes || undefined),
+                  // While the environment sets the address, only the proxies say who may.
+                  may: proxies.data?.changes ?? (view.set_by ? undefined : view.changes),
+                  setBy: proxies.data?.set_by,
                   busy: trust.isPending,
                   run: () => trust.mutate(report.proxy!),
                 }
@@ -1108,7 +1110,7 @@ function HomeReport(props: {
   view: AddressView;
   report: HomeCheck;
   onRun: () => void;
-  trust: { proxy: string; may: boolean | undefined; busy: boolean; run: () => void } | null;
+  trust: { proxy: string; may?: boolean; setBy?: ProxiesSetBy | null; busy: boolean; run: () => void } | null;
 }) {
   const { t } = useTranslation("settings");
   const { view, report } = props;
@@ -1193,7 +1195,13 @@ function HomeReport(props: {
         }
       >
         <p>{t("address.home.fix.trustMore")}</p>
-        {trust.may === false && view.owner && <p>{t("address.home.fix.ownerTrusts", { owner: view.owner })}</p>}
+        {trust.setBy ? (
+          <p>
+            <AddWhereSet setBy={trust.setBy} />
+          </p>
+        ) : (
+          trust.may === false && view.owner && <p>{t("address.home.fix.ownerTrusts", { owner: view.owner })}</p>
+        )}
       </Notice>
     );
   } else if (report.outcome === "other_network") {

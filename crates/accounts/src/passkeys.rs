@@ -207,6 +207,17 @@ pub(crate) struct Used {
     credential: String,
 }
 
+/// How Bosh's address came to change.
+#[derive(Debug, Clone, Copy)]
+pub enum AddressChange<'a> {
+    /// The owner saved another in Settings, which asked first: passkeys that
+    /// belonged to the one `before` follow, whoever's stop working.
+    Saved { by: Uuid, before: Option<&'a str> },
+    /// A start found another, with nobody to ask: they follow from wherever
+    /// they belonged, but only when none stops working.
+    Started,
+}
+
 /// Passkeys that belong to another address than Bosh's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LeftBehind {
@@ -773,14 +784,12 @@ impl Accounts {
         Ok(stranded)
     }
 
-    /// Bosh's address changed from `before` to `now`: passkeys belong to it
-    /// when they belonged to none, or to the one before. When the owner
-    /// wasn't `asked`, as at a start, they stay if any would stop working.
+    /// Bosh's address is `now` another: passkeys belong to it when they
+    /// belonged to none, and otherwise as the `change` says.
     pub async fn passkeys_follow(
         &self,
-        before: Option<&str>,
+        change: AddressChange<'_>,
         now: &str,
-        asked: bool,
     ) -> Result<Option<LeftBehind>, AccountsError> {
         let mut tx = self.inner.db.write().await?;
         let name = Place::parse(now).map(|place| place.name);
@@ -795,7 +804,11 @@ impl Accounts {
             if address == now {
                 return Ok(None);
             }
-            if before != Some(address.as_str()) || (row.made > 0 && !asked) {
+            let stay = match change {
+                AddressChange::Saved { before, .. } => before != Some(address.as_str()),
+                AddressChange::Started => row.made > 0,
+            };
+            if stay {
                 return Ok(Some(LeftBehind { address, made: row.made }));
             }
         }
@@ -803,7 +816,11 @@ impl Accounts {
         self.passkeys_stranded(stranded);
         tx.commit().await?;
         self.passkeys_moved();
-        tracing::info!("passkeys belong to Bosh's new address");
+        let by = match change {
+            AddressChange::Saved { by, .. } => Some(tracing::field::display(by)),
+            AddressChange::Started => None,
+        };
+        tracing::info!(by, "passkeys belong to Bosh's new address, {now}");
         Ok(None)
     }
 

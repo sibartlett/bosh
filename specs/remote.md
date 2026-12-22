@@ -193,12 +193,12 @@ internet.
   guides instead: that a public way puts the sign-in on the internet, and
   that apps, downloads and push subscriptions stay at the old address.
   Nor is the owner offered to set an address up.
-- **Passkeys** follow only when none would stop working: they belonged
-  nowhere, or to the address before with none made at its name, or the
-  name is the same on another port. Otherwise they stay at the address
-  before, so a mistyped variable never costs anyone a passkey or their
-  two-step sign-in. The log says so, and the owner moves them: open at the
-  new address, Settings → Users asks first.
+- **Passkeys** follow only when none would stop working: none was made, or
+  the name is the same on another port. That goes for wherever they
+  belonged, so passing through a mistyped name leaves nothing behind.
+  Otherwise they stay, so a mistyped variable never costs anyone a passkey
+  or their two-step sign-in. The log says so, and the owner moves them:
+  open at the new address, Settings → Users asks first.
 
 ### Named proxies
 

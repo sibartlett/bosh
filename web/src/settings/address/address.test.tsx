@@ -118,6 +118,17 @@ test("who trusts the proxy isn't said until the server says it", async () => {
   start("/settings/network/address");
   expect(await screen.findByText(/your proxy\?/)).toBeTruthy();
   expect(screen.queryByText(/the owner, trusts proxies/)).toBeNull();
+  // Set in the environment too: where to add it, as nobody trusts it here.
+  cleanup();
+  signedIn(() => ({ status: 200, body: view }), {
+    "GET /api/v1/network/proxies": () => ({
+      status: 200,
+      body: { set_by: "environment", changes: false, owner: "Sam", proxies: [], suggested: null, you: null },
+    }),
+  });
+  start("/settings/network/address");
+  expect(await screen.findByText("BOSH_TRUSTED_PROXIES")).toBeTruthy();
+  expect(screen.queryByText(/the owner, trusts proxies/)).toBeNull();
 });
 
 test("the check from away shows a code, and after two minutes without a phone asks what it showed", async () => {

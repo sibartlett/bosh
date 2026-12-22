@@ -6,6 +6,7 @@
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
+use accounts::passkeys::AddressChange;
 use away::{Address, Arrival, ArrivalNetwork, Away, AwayError, Lookup, Told, Way};
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
@@ -277,8 +278,10 @@ pub(crate) async fn set_address(
                 "Bosh's address changed: {address}",
             );
             // Passkeys belong to it by default (accounts.md#passkeys).
+            let before = before.url();
+            let change = AddressChange::Saved { by: viewer.account, before: before.as_deref() };
             if let Some(now) = address.url()
-                && let Err(err) = state.accounts.passkeys_follow(before.url().as_deref(), &now, true).await
+                && let Err(err) = state.accounts.passkeys_follow(change, &now).await
             {
                 tracing::warn!("passkeys didn't move to Bosh's address: {err}");
             }

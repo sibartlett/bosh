@@ -194,8 +194,8 @@ fn health(flags: &Flags) -> Result<(), RunError> {
 }
 
 /// This start uses another address than the one `before`: the environment
-/// sets it now, or no longer does. Passkeys follow it where none would be
-/// left behind (remote.md#from-the-environment).
+/// sets it now, or no longer does. Passkeys follow it where none would
+/// stop working (remote.md#from-the-environment).
 async fn address_changed(
     accounts: &accounts::Accounts,
     before: &away::Address,
@@ -203,9 +203,9 @@ async fn address_changed(
 ) -> Result<(), accounts::AccountsError> {
     let now = away.address();
     let set_by = if away.configured() { "the environment sets" } else { "Settings has" };
-    tracing::info!(target: "settings", "Bosh's address changed: {now}, as {set_by} it");
+    tracing::info!(target: "settings", %before, "Bosh's address changed: {now}, as {set_by} it");
     let Some(url) = now.url() else { return Ok(()) };
-    if let Some(left) = accounts.passkeys_follow(before.url().as_deref(), &url, false).await? {
+    if let Some(left) = accounts.passkeys_follow(accounts::passkeys::AddressChange::Started, &url).await? {
         tracing::warn!(
             made = left.made,
             "passkeys still belong to {}: to move them, the owner opens Bosh at {url}, then Settings → Users",
@@ -657,6 +657,14 @@ fn run_once(
                 Some(before) => address_changed(&accounts, before, away).await,
                 None => Ok(()),
             };
+            // A name passkeys can't belong to never will: not tried again.
+            let followed = followed.or_else(|err| match err {
+                accounts::AccountsError::Invalid { .. } => {
+                    tracing::warn!("passkeys can't belong to Bosh's address: {err}");
+                    Ok(())
+                }
+                err => Err(err),
+            });
             // Noted once passkeys followed, so a start that fails to move
             // them is made up for by the next.
             match followed {
