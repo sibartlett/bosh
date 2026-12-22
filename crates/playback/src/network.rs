@@ -23,12 +23,13 @@ const NETWORKS_AT_MOST: usize = 4096;
 /// networks: what Jellyfin's discovery answers.
 pub use places::network::local;
 
-/// Whether a player at `address` is at home: by `places` when the server
-/// set them, else by the same rule knowing none of the server's networks.
-pub fn home(places: Option<&places::Places>, address: IpAddr) -> bool {
+/// Whether a player's request counts as at home
+/// ([`places::network::counts_home`]): by `places` when the server set
+/// them, else by the same rule knowing none of the server's networks.
+pub fn home(places: Option<&places::Places>, path_home: Option<bool>, address: Option<IpAddr>) -> Option<bool> {
     match places {
-        Some(places) => places.at_home(address),
-        None => places::network::at_home(address, &places::Home::default()),
+        Some(places) => places::network::counts_home(path_home, address, &places.home()),
+        None => places::network::counts_home(path_home, address, &places::Home::default()),
     }
 }
 

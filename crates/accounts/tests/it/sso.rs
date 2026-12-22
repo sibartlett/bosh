@@ -605,7 +605,7 @@ async fn a_passwordless_account_approves_quick_connect_for_its_apps() {
         device_id: "atv-1".into(),
         version: "1.3".into(),
     };
-    let started = s.accounts.start_quick_connect(&app, device().address).await.unwrap();
+    let started = s.accounts.start_quick_connect(&app, device().address, None).await.unwrap();
     let request = s.accounts.look_up_quick_connect(&gus, &started.code).await.unwrap().id;
     let me = s.accounts.approve_quick_connect(&gus, request, &started.code, gus.profile, None).await.unwrap();
     assert_eq!(me.profile, gus.profile);

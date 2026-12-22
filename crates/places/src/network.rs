@@ -281,8 +281,9 @@ fn prefix_v6(mask: Ipv6Addr) -> u8 {
 
 /// Whether `ip` is a local network's (private, unique-local, link-local)
 /// or this computer's loopback: home whatever the server's networks, as a
-/// player through a proxy the owner hasn't named, or a container's address
-/// translation, looks (remote.md#named-proxies). The rule Quick Connect
+/// player through a container's address translation looks. One through a
+/// proxy the owner hasn't named looks so too, but counts as away
+/// ([`counts_home`], remote.md#named-proxies). The rule Quick Connect
 /// shares (`addresses::local`).
 pub use addresses::local;
 
@@ -298,6 +299,15 @@ pub fn at_home(ip: IpAddr, home: &Home) -> bool {
         Network::Tailscale => false,
         Network::Private | Network::Outside => local(ip),
     }
+}
+
+/// Whether a request counts as at home: by how it reached the server
+/// (`path_home`: a proxy nobody named, away; a tailnet device straight
+/// from the home network, home) where that says, or else by its address
+/// ([`at_home`]). `None` with neither: what that counts as is the
+/// caller's.
+pub fn counts_home(path_home: Option<bool>, address: Option<IpAddr>, home: &Home) -> Option<bool> {
+    path_home.or_else(|| address.map(|ip| at_home(ip, home)))
 }
 
 /// Which network `ip` is on, for a server on `home`.
@@ -323,6 +333,18 @@ pub fn network(ip: IpAddr, home: &Home) -> Network {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn how_a_request_came_counts_before_its_address() {
+        use super::counts_home;
+        let home = super::Home::default();
+        let lan = "192.168.1.20".parse().ok();
+        assert_eq!(counts_home(None, lan, &home), Some(true));
+        assert_eq!(counts_home(None, "203.0.113.9".parse().ok(), &home), Some(false));
+        assert_eq!(counts_home(Some(false), lan, &home), Some(false), "through a proxy nobody named");
+        assert_eq!(counts_home(Some(true), "100.101.7.20".parse().ok(), &home), Some(true), "a tailnet device at home");
+        assert_eq!(counts_home(None, None, &home), None);
+    }
+
     #[test]
     fn a_bridge_is_a_containers_or_a_virtual_machines_not_the_lan() {
         for name in ["docker0", "br-0123456789ab", "virbr0", "podman0", "cni0", "lxdbr0", "lxcbr0", "incusbr0"] {

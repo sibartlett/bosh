@@ -595,10 +595,8 @@ pub(crate) async fn me_info(state: &AppState, me: Me, address: PeerAddress) -> M
             owner,
             country,
             // No address known (no connection's peer): at home, as traffic counts it.
-            // At home as playback tells it (`places::network::at_home`).
-            home: address.path_home.unwrap_or_else(|| {
-                address.ip.is_none_or(|ip| places::network::at_home(ip, &crate::places::home(state)))
-            }),
+            home: places::network::counts_home(address.path_home, address.ip, &crate::places::home(state))
+                .unwrap_or(true),
             language,
             address: crate::address::address_url(state),
             local: crate::address::local_address(state),
@@ -982,7 +980,7 @@ pub(crate) async fn sign_in(
     Json(request): Json<SignInRequest>,
 ) -> Response {
     let device = device(&headers, address);
-    let home = crate::two_step::at_home(&state, &headers, &client);
+    let home = crate::two_step::at_home(&state, &client);
     match state.accounts.sign_in_from(&request.name, &request.password, &device, home).await {
         Ok(done) => signed_in(&state, &headers, address, done).await,
         Err(AccountsError::TwoStepDue(due)) => crate::two_step::second_step_due(&headers, &due),
@@ -1128,7 +1126,7 @@ pub(crate) async fn confirm(
 ) -> Response {
     let viewer = take!(session(&state, &headers).await);
     let device = device(&headers, address);
-    let home = crate::two_step::at_home(&state, &headers, &client);
+    let home = crate::two_step::at_home(&state, &client);
     let password = request.password.as_deref().filter(|p| !p.is_empty());
     let confirmed = match (password, &request.passkey) {
         (None, Some(passkey)) => state.accounts.confirm_with_passkey(&viewer, passkey).await,

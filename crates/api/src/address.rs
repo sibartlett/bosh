@@ -188,7 +188,7 @@ fn browser(state: &AppState, client: &Client) -> BrowserView {
     } else {
         BrowserAt::Away
     };
-    let place = (at == BrowserAt::Away).then(|| crate::places::place_of_ip(state, ip));
+    let place = (at == BrowserAt::Away).then(|| crate::places::place_of_ip(state, None, ip));
     BrowserView { at, address: Some(ip.to_string()), place }
 }
 

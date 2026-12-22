@@ -67,7 +67,7 @@ async fn initiate(State(jellyfin): State<Jellyfin>, peer: proxies::Client, heade
     if app.device_id.is_empty() {
         return Err(JfError::BadRequest("jellyfin.noDeviceId"));
     }
-    let started = match jellyfin.inner.accounts.start_quick_connect_from(&app, peer.address, peer.path_home).await {
+    let started = match jellyfin.inner.accounts.start_quick_connect(&app, peer.address, peer.path_home).await {
         Ok(started) => started,
         Err(AccountsError::Forbidden(Forbid::QuickConnectOff)) => return Err(off()),
         Err(AccountsError::Invalid { .. }) => return Err(JfError::BadRequest("jellyfin.noDeviceId")),

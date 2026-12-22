@@ -195,7 +195,7 @@ pub(crate) async fn start(
         PhoneAt::Away
     } else if on_lan(&state, ip) {
         PhoneAt::Lan
-    } else if client.path_home == Some(true) || places::network::at_home(ip, &crate::places::home(&state)) {
+    } else if places::network::counts_home(client.path_home, Some(ip), &crate::places::home(&state)) == Some(true) {
         PhoneAt::CountsHome
     } else {
         PhoneAt::Away

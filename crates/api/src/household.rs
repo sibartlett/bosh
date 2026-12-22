@@ -315,16 +315,16 @@ pub(crate) struct SessionView {
 }
 
 /// Whether `address`, as a session keeps it, is at home on a server on
-/// `home` (`places::network::at_home`).
+/// `home` ([`places::network::counts_home`]).
 pub(crate) fn on_home_network(home: &places::Home, address: &str, path_home: Option<bool>) -> bool {
-    path_home.unwrap_or_else(|| address.parse().is_ok_and(|ip| places::network::at_home(ip, home)))
+    places::network::counts_home(path_home, address.parse().ok(), home).unwrap_or(false)
 }
 
 fn session_view(state: &AppState, home: &places::Home, s: Session, current: Uuid) -> SessionView {
     SessionView {
         current: s.id == current,
         home_network: on_home_network(home, &s.address, s.path_home),
-        place: crate::places::path_place(s.path_home).or_else(|| place_of(state, &s.address)),
+        place: place_of(state, s.path_home, &s.address),
         id: s.id,
         profile: SessionProfile { id: s.profile, name: s.profile_name },
         user_agent: s.user_agent,

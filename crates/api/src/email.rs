@@ -155,7 +155,7 @@ pub(crate) async fn change(
     let proof = if req.provider {
         Proof::Provider
     } else if let Some(password) = req.password.as_deref() {
-        Proof::Password { password, device: &device, at_home: crate::two_step::at_home(&state, &headers, &client) }
+        Proof::Password { password, device: &device, at_home: crate::two_step::at_home(&state, &client) }
     } else {
         Proof::Passkey
     };

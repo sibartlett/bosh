@@ -325,7 +325,10 @@ nonces of 32 bytes or fewer, and is rate limited per address.
   From home here means narrowly the server's own LAN networks or the
   home's public address, not every address that counts as home: a phone
   arriving from a container bridge's gateway (Docker Desktop's
-  192.168.65.1, say) is the failure "outside taken for home". A check
+  192.168.65.1, say) is the failure "outside taken for home". Behind a
+  proxy nobody named every phone counts as away
+  ([Named proxies](#named-proxies)), so there a phone at home can pass:
+  trust the proxy before checking. A check
   opened at another name for the server (an old one, say) isn't started:
   the page is sent to Bosh's address, so a pass is always of that
   address (a host that's an IP address isn't a name: a proxy that

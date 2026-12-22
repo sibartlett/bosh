@@ -112,7 +112,7 @@ fn jellyfin_view(state: &AppState, home: &places::Home, app: JellyfinApp) -> Jel
     JellyfinAppView {
         id: app.id,
         home_network: on_home_network(home, &app.address, app.path_home),
-        place: crate::places::path_place(app.path_home).or_else(|| place_of(state, &app.address)),
+        place: place_of(state, app.path_home, &app.address),
         app: app.app,
         device: app.device,
         version: app.version,

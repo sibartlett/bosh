@@ -38,9 +38,9 @@ const WAITING_FROM_A_NETWORK: i64 = 100;
 /// Codes waiting at once from networks away from home, in all: a bound, so
 /// a flood from many networks can't fill the database or crowd the codes.
 /// Codes asked from a local network don't count toward it, so the
-/// household's own apps get theirs whatever comes from outside; behind a
-/// proxy the owner hasn't named, everything looks local (one network,
-/// bounded by [`WAITING_FROM_A_NETWORK`] alone).
+/// household's own apps get theirs whatever comes from outside. Behind a
+/// proxy the owner hasn't named, everything counts as away, and shares the
+/// proxy's one network ([`WAITING_FROM_A_NETWORK`]).
 const WAITING_AWAY_AT_MOST: i64 = 10_000;
 /// How long after its app signs in an approval can still be undone; past
 /// it, the app is ended in Apps and devices, by its rules.
@@ -191,19 +191,11 @@ impl Accounts {
         Ok(())
     }
 
-    /// A new code for `app`, asked from `address`. Refused while Quick
-    /// Connect is off, for an app that doesn't name its device (whose
-    /// secret couldn't be tied to it), and past the limits.
+    /// A new code for `app`, asked from `address`, and how the app reached
+    /// the server (`path_home`), kept for the approval and its token.
+    /// Refused while Quick Connect is off, for an app that doesn't name its
+    /// device (whose secret couldn't be tied to it), and past the limits.
     pub async fn start_quick_connect(
-        &self,
-        app: &AppDevice,
-        address: Option<IpAddr>,
-    ) -> Result<QuickConnectStarted, AccountsError> {
-        self.start_quick_connect_from(app, address, None).await
-    }
-
-    /// Starts a code, keeping how the app reached us for the approval and token.
-    pub async fn start_quick_connect_from(
         &self,
         app: &AppDevice,
         address: Option<IpAddr>,

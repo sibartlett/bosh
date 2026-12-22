@@ -87,7 +87,7 @@ impl LogLineView {
             .filter_map(|key| self.fields.get(*key).and_then(|v| v.as_str()))
             .filter_map(::places::parse_address)
             .find(|ip| !ip.is_unspecified() && !ip.is_loopback() && !home.as_ref().is_some_and(|h| h.is_own(*ip)))
-            .map(|ip| place_of_ip(state, ip));
+            .map(|ip| place_of_ip(state, None, ip));
         self
     }
 }

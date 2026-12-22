@@ -1195,9 +1195,10 @@ impl Playback {
         let _ = self.inner.places.set(places);
     }
 
-    /// Whether a player at `address` is at home.
-    pub fn at_home(&self, address: IpAddr) -> bool {
-        crate::network::home(self.inner.places.get(), address)
+    /// Whether a player's request counts as at home; `None` when neither
+    /// how it reached the server nor its address says.
+    pub fn at_home(&self, path_home: Option<bool>, address: Option<IpAddr>) -> Option<bool> {
+        crate::network::home(self.inner.places.get(), path_home, address)
     }
 
     /// Reads profiles' limits again from `limits` as each session starts,
@@ -1232,7 +1233,7 @@ impl Playback {
         address: IpAddr,
         path_home: Option<bool>,
     ) -> Option<u32> {
-        if path_home.unwrap_or_else(|| self.at_home(address)) {
+        if self.at_home(path_home, Some(address)) == Some(true) {
             return None;
         }
         let now = self.now();
@@ -1898,8 +1899,7 @@ impl Playback {
         // the server or the device falling behind more than the network.
         // Told before the state is locked, as the server's networks may be
         // read again.
-        let home =
-            request.client.path_home.unwrap_or_else(|| request.address.is_some_and(|address| self.at_home(address)));
+        let home = self.at_home(request.client.path_home, request.address) == Some(true);
         let state = self.state();
         let replaced = request.replaces.and_then(|id| state.sessions.get(&id)).filter(|s| s.profile == who.profile);
         // A session kept while another gets ready gave its Automatic to
