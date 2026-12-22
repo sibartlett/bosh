@@ -215,6 +215,8 @@ function Saved({ saved }: { saved: Connection }) {
   const params = { path: { id: saved.id } };
   const test = useMutation({
     mutationFn: () => callWithReason(api.PATCH("/api/v1/connections/{id}", { params, body: {} })),
+    // The last test's words mustn't outlast it.
+    onMutate: () => say(""),
     onSuccess: (answer) => {
       say(t("mail.success"));
       return changed(answer.connection);
