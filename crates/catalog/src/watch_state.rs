@@ -67,7 +67,9 @@ const EPISODES_PER_WRITE: i64 = 5_000;
 /// rebinds parameters that might affect the plan. Unary `+` on those
 /// parameters keeps their values but lets SQLite reuse the plan. Keep
 /// the `+` on the parameter, since putting it on a column can prevent
-/// SQLite from using its index.
+/// SQLite from using its index. One parameter without it recompiles the
+/// whole query, so the rest of each query needs it too: where a column is
+/// compared with `=`, and in `LIMIT`.
 pub const WATCH_SQL: &str = r#"watch_kept AS MATERIALIZED (
     SELECT k.show_id, k.episodes, k.episodes_watched, k.files, k.files_watched, k.seasons, k.times_watched,
            k.last_watched, k.last_played
@@ -804,6 +806,30 @@ mod tests {
         // Two letters bound to one parameter.
         let same = canonical.replace("?P", "?2").replace("?T", "?2").replace("?L", "?4").replace("?R", "?5");
         assert!(alike(&canonical, &same).is_none());
+    }
+
+    #[test]
+    fn a_query_with_watch_state_keeps_its_plan() {
+        let start = WATCH_SQL.lines().next().unwrap();
+        let mut seen = 0;
+        for (file, source) in crate::sql_copies::sources() {
+            for sql in source.split("r#\"").skip(1).filter_map(|rest| rest.split("\"#").next()) {
+                if !sql.contains(start) {
+                    continue;
+                }
+                seen += 1;
+                let why = "without a `+` recompiles the query each time (see WATCH_SQL)";
+                assert!(!sql.contains("LIMIT ?"), "{file}: LIMIT {why}");
+                for (at, _) in sql.match_indices(" = ?") {
+                    let compared = sql[..at].rsplit(char::is_whitespace).next().unwrap_or_default();
+                    // A function's result has no index, and a genre's doesn't
+                    // change the plan with the statistics Bosh gathers.
+                    let fine = compared.ends_with(')') || compared == "g.value";
+                    assert!(fine, "{file}: a parameter compared with {compared} {why}");
+                }
+            }
+        }
+        assert!(seen > 1, "{seen} found");
     }
 
     #[test]
