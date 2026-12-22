@@ -87,6 +87,7 @@ pub(crate) struct Page {
 fn story_key(event: &str) -> &'static str {
     match event {
         "test" => "notifications.story.test",
+        "new_sign_in" => "notifications.story.new_sign_in",
         "password_changed" => "notifications.story.password_changed",
         "signed_out" => "notifications.story.signed_out",
         "disabled" => "notifications.story.disabled",
@@ -120,7 +121,29 @@ fn story_key(event: &str) -> &'static str {
     }
 }
 
-fn render(story: &Story, language: &str, work: Option<&str>) -> Notice {
+fn sign_in_body(state: &AppState, sign_in: &accounts::NewSignIn, language: &'static str) -> String {
+    let device = match &sign_in.device {
+        accounts::SignInDevice::Browser(agent) => {
+            let (browser, system) = crate::history::browser_and_system(agent);
+            crate::history::browser_words(browser, system, language)
+        }
+        accounts::SignInDevice::App(app) => app.clone(),
+    };
+    let place = if sign_in.path_home.is_none() && sign_in.address.is_empty() {
+        "notifications.unknownPlace"
+    } else if crate::household::on_home_network(&crate::places::home(state), &sign_in.address, sign_in.path_home) {
+        "notifications.home"
+    } else {
+        "notifications.away"
+    };
+    i18n::t_with(
+        language,
+        "notifications.signIn",
+        &[("device", &device), ("place", &i18n::t(language, place)), ("time", &context::time::rfc3339(sign_in.at))],
+    )
+}
+
+fn render(state: &AppState, story: &Story, language: &'static str, work: Option<&str>) -> Notice {
     let kind = story.kind.as_str();
     let (category, path) = match kind {
         "security" => ("account", "/account/sessions"),
@@ -130,13 +153,17 @@ fn render(story: &Story, language: &str, work: Option<&str>) -> Notice {
         "connection_unhealthy" => ("connection", "/settings/connections"),
         "backup_failed" => ("backup", "/settings/backups"),
         "location_offline" | "scan_problems" => ("location", "/settings/libraries"),
-        "new_administrator" | "account_attacked" | "invitation_used" => ("profile", "/settings/accounts"),
+        "account_attacked" => ("profile", "/settings/users"),
+        "new_administrator" | "invitation_used" => ("profile", "/settings/accounts"),
         "transcoder_down" => ("playback", "/settings/playback"),
         "summary" | "test" => ("notifications", "/notifications"),
         _ if story.work().is_some() => ("work", "/works"),
         _ => ("server", "/settings/server"),
     };
+    let sign_in =
+        (kind == "security").then(|| serde_json::from_str::<accounts::NewSignIn>(&story.detail).ok()).flatten();
     let key = match (kind, story.detail.as_str()) {
+        ("security", _) if sign_in.is_some() => "new_sign_in",
         ("security" | "summary", detail) => detail,
         ("move_finished", "stopped") => "move_stopped",
         ("download_ready", "copy_gone" | "conversion") => &story.detail,
@@ -144,7 +171,9 @@ fn render(story: &Story, language: &str, work: Option<&str>) -> Notice {
         _ => kind,
     };
     let title = i18n::t(language, story_key(key));
-    let body = if let Some(name) = work {
+    let body = if let Some(sign_in) = sign_in {
+        sign_in_body(state, &sign_in, language)
+    } else if let Some(name) = work {
         name.to_owned()
     } else if kind == "update_available" {
         story.detail.clone()
@@ -253,7 +282,7 @@ pub(crate) async fn list(
         .iter()
         .map(|story| {
             let name = story.work().and_then(|id| works.get(&id)).map(|work| work.title.as_str());
-            render(story, language, name)
+            render(&state, story, language, name)
         })
         .collect();
     Json(Page { items, next, unread, cutoff }).into_response()

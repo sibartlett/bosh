@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM sign_in_devices WHERE seen<=?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "dbdefda4ed2ae86646094fb331f25191ef13d9d202be3699d189263ecefc23e6"
+}

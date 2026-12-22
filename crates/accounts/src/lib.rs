@@ -12,7 +12,9 @@
 //! in Apps and devices. Single sign-on ([`sso`]); two-step sign-in, and
 //! password sign-in turned off ([`two_step`]); passkeys ([`passkeys`]).
 
+mod alerts;
 pub mod app_passwords;
+pub use alerts::{NewSignIn, SignInDevice, UserAgent};
 mod discovery;
 pub mod email;
 pub mod household;
@@ -121,7 +123,7 @@ impl Role {
 /// The device a sign-in is from.
 #[derive(Debug, Clone, Default)]
 pub struct Device {
-    pub user_agent: String,
+    pub user_agent: UserAgent,
     /// Its address, for the attempt limits; none when it isn't known.
     pub address: Option<IpAddr>,
     /// Whether `address` is a client's own on the internet
@@ -138,12 +140,20 @@ pub struct Device {
 /// A session's token: 256 random bits, as hex. Given to the client once,
 /// never stored, never printed.
 #[derive(Clone, PartialEq, Eq)]
-pub struct SessionToken(String);
+pub struct SessionToken {
+    token: String,
+    browser_marker: String,
+}
 
 impl SessionToken {
+    /// The browser marker survives signing out. It grants no access.
+    pub fn browser_marker(&self) -> &str {
+        &self.browser_marker
+    }
+
     /// The token, for the one place it goes: the cookie.
     pub fn expose(&self) -> &str {
-        &self.0
+        &self.token
     }
 }
 
@@ -549,6 +559,7 @@ struct Setup {
 }
 
 pub(crate) struct Attempts {
+    failures: alerts::Failures,
     from_an_address: Window<(String, Option<IpAddr>)>,
     from_all: Window<String>,
     /// Sign-in failures from each address, by [`limits::address_key`],
@@ -676,6 +687,7 @@ impl Accounts {
         let setup =
             Setup { code: None, from_an_address: Window::new(ATTEMPTS_WINDOW, SETUP_FROM_AN_ADDRESS), wrong_in_all: 0 };
         let attempts = Attempts {
+            failures: alerts::Failures::default(),
             from_an_address: Window::new(ATTEMPTS_WINDOW, FAILURES_FROM_AN_ADDRESS),
             from_all: Window::new(ATTEMPTS_WINDOW, FAILURES_FROM_ALL),
             across_names: Window::new(ATTEMPTS_WINDOW, FAILURES_ACROSS_NAMES),
@@ -1111,14 +1123,20 @@ impl Accounts {
         let matches = self.inner.passwords.verify(password, hash).await?;
         let account = match row {
             Some(row) if matches && !row.disabled => row,
-            _ => {
+            wrong => {
                 counted.keep();
+                let account = wrong.filter(|r| !r.disabled).map(|r| r.id);
+                self.wrong_password(account, device.address, across);
                 return Err(AccountsError::WrongNameOrPassword);
             }
         };
         // Right: this address's failures for the name start again.
         drop(counted);
-        self.attempts().from_an_address.forget(&by_address);
+        {
+            let mut attempts = self.attempts();
+            attempts.from_an_address.forget(&by_address);
+            attempts.failures.local.forget(&(account.id, device.address));
+        }
 
         let profile = sqlx::query!(
             r#"SELECT p.id AS "id: Uuid", p.name, p.role, pp.updated AS "picture?: i64", p.theme, p.fonts, p.text_size
@@ -1196,8 +1214,17 @@ impl Accounts {
         sqlx::query!("DELETE FROM ended_sessions WHERE last_used < ?1 OR created < ?2", idle_since, began_after)
             .execute(&mut **tx)
             .await?;
-        let user_agent: String = device.user_agent.chars().take(256).collect();
+        let user_agent = &device.user_agent.text;
         let address = device.address.map(|a| a.to_string()).unwrap_or_default();
+        let marker = device.user_agent.marker(self);
+        let sign_in_device = NewSignIn {
+            device: SignInDevice::Browser(user_agent.clone()),
+            address: address.clone(),
+            path_home: device.path_home,
+            at: now,
+        }
+        .remember(tx, account, &marker)
+        .await?;
         let hint = match (start.link, start.sign_out_hint.as_deref()) {
             (Some(link), Some(hint)) => self.seal_sign_out_hint(tx, link, id, hint).await?,
             _ => None,
@@ -1205,8 +1232,8 @@ impl Accounts {
         let (hint_nonce, hint_sealed) = hint.map(|h| (h.nonce, h.sealed)).unzip();
         sqlx::query!(
             "INSERT INTO sessions (id, token_hash, account_id, profile_id, created, last_used, confirmed_until, user_agent,
-                                   address, link_id, confirmed_by_link, sign_out_hint_nonce, sign_out_hint_sealed, path_home)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                                   address, link_id, confirmed_by_link, sign_out_hint_nonce, sign_out_hint_sealed, path_home, sign_in_device)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
             id,
             hash,
             account,
@@ -1218,11 +1245,11 @@ impl Accounts {
             start.link,
             start.confirmed_by_link,
             hint_nonce,
-            hint_sealed, device.path_home
+            hint_sealed, device.path_home, sign_in_device
         )
         .execute(&mut **tx)
         .await?;
-        Ok(SessionToken(token))
+        Ok(SessionToken { token, browser_marker: marker })
     }
 
     /// Who the session with `token` is for, if it's still good: not ended,

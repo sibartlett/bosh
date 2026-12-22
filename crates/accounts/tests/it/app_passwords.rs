@@ -345,6 +345,13 @@ async fn a_long_device_id_signing_in_again_still_replaces_its_sign_in() {
         s.accounts.jellyfin_sign_in("sam", made.password.expose(), &app, &device()).await.unwrap();
     }
     assert_eq!(s.accounts.apps(&sam).await.unwrap().jellyfin.len(), 1);
+    let notices: Vec<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT profile FROM notification_events WHERE kind='security' AND detail LIKE '%Home Assistant%'",
+    )
+    .fetch_all(s.db.read())
+    .await
+    .unwrap();
+    assert_eq!(notices, [sam.profile]);
     // Another device whose long id begins alike is another device.
     let other = AppDevice { device_id: format!("{}e", "d".repeat(199)), ..home_assistant() };
     s.accounts.jellyfin_sign_in("sam", made.password.expose(), &other, &device()).await.unwrap();
@@ -389,4 +396,24 @@ async fn installs_with_no_address_known_keep_their_own_sign_ins() {
         s.accounts.jellyfin_sign_in("sam", made.password.expose(), &named, &unknown).await.unwrap();
     }
     assert_eq!(s.accounts.apps(&sam).await.unwrap().jellyfin.len(), 3);
+}
+
+#[tokio::test]
+async fn using_an_app_after_ninety_days_makes_it_familiar_again() {
+    let s = setup().await;
+    let sam = owner(&s).await;
+    let app = home_assistant();
+    let signed = s.accounts.jellyfin_sign_in("sam", PASSWORD, &app, &device()).await.unwrap();
+    s.clock.advance(Duration::from_secs(91 * 86400));
+    // Another sign-in clears old device records. The app token lasts 180 days.
+    s.accounts.sign_in("sam", PASSWORD, &device()).await.unwrap();
+    assert!(s.accounts.jellyfin_token(signed.token.expose()).await.unwrap().is_some());
+    s.accounts.jellyfin_sign_in("sam", PASSWORD, &app, &device()).await.unwrap();
+    let notices: Vec<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT profile FROM notification_events WHERE kind='security' AND detail LIKE '%Home Assistant%'",
+    )
+    .fetch_all(s.db.read())
+    .await
+    .unwrap();
+    assert_eq!(notices, [sam.profile]);
 }

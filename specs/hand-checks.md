@@ -815,6 +815,11 @@ Against the Synology unless the results say otherwise.
   then change the account password without ending this session. The
   security notice should arrive at once and open Sessions. The download
   reminder should wait until quiet hours end.
+- During quiet hours, sign in from a fresh browser. Check both phones
+  get the browser, place and time and open Sessions. Sign out and back
+  in there without clearing cookies. No second notice should arrive.
+  Try five wrong passwords for that account from one address. Both
+  phones should get the account warning without a name or address.
 - Covers: [notifications.md: downloads by web push](notifications.md#downloads-by-web-push),
   [web.md: offline downloads](web.md#offline-downloads).
 

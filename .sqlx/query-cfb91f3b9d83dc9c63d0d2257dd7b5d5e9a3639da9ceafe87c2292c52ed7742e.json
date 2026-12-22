@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR IGNORE INTO sign_in_devices(account,device,seen) VALUES(?1,?2,?3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "cfb91f3b9d83dc9c63d0d2257dd7b5d5e9a3639da9ceafe87c2292c52ed7742e"
+}

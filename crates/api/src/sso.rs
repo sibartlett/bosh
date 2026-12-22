@@ -23,8 +23,7 @@ use zeroize::Zeroizing;
 
 use crate::AppState;
 use crate::auth::{
-    COOKIE_MAX_AGE, CookieName, MeInfo, PeerAddress, device, error, session_cookie_for, session_token, set_cookie,
-    with_cookies,
+    CookieName, MeInfo, PeerAddress, device, error, session_token, set_cookie, sign_in_cookies, with_cookies,
 };
 use crate::error::{ApiError, ErrorCode};
 use crate::invitations::AgeLimitView;
@@ -499,7 +498,7 @@ pub(crate) async fn callback(
     };
     let mut cookies = Vec::new();
     if let Some(token) = session {
-        cookies.extend(session_cookie_for(token.expose(), COOKIE_MAX_AGE.as_secs(), https));
+        cookies.extend(sign_in_cookies(&token, https));
     }
     if let Some(ticket) = ticket {
         cookies.extend(crate::two_step::ticket_cookie(&ticket, https));

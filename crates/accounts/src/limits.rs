@@ -126,6 +126,15 @@ impl<K: Hash + Eq + Clone> Window<K> {
         Some((oldest + window).saturating_sub(now).max(Duration::from_secs(1)))
     }
 
+    /// Count a completed failure. Only the one filling the window alerts.
+    pub fn reached(&mut self, key: K, now: Duration) -> bool {
+        if self.wait(&key, now).is_some() {
+            return false;
+        }
+        self.count(key.clone(), now);
+        self.wait(&key, now).is_some()
+    }
+
     /// Counts an attempt by `key`.
     pub fn count(&mut self, key: K, now: Duration) {
         if self.seen.len() >= KEYS_AT_MOST && !self.seen.contains_key(&key) {

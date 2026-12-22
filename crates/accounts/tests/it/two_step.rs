@@ -132,6 +132,13 @@ async fn five_wrong_codes_lock_the_accounts_codes_for_a_while() {
     for _ in 0..5 {
         assert!(matches!(s.accounts.second_step(ticket, "111111").await, Err(AccountsError::CodeRefused(_))));
     }
+    let notices: Vec<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT profile FROM notification_events WHERE kind='security' AND detail='account_attacked'",
+    )
+    .fetch_all(s.db.read())
+    .await
+    .unwrap();
+    assert_eq!(notices, [s.owner.profile]);
     next_code(&s);
     let locked = s.accounts.second_step(ticket, &app.code(&s)).await.unwrap_err();
     assert!(matches!(locked, AccountsError::CodesLocked { .. }), "even the right code waits: {locked:?}");

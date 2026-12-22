@@ -29,6 +29,8 @@ use crate::{AppState, Auth, Viewer};
 pub const SESSION_COOKIE: &str = "bosh_session";
 /// The web client's session cookie by either name.
 pub(crate) const SESSION: CookieName = CookieName { plain: SESSION_COOKIE, secure: "__Host-bosh_session" };
+// Kept on sign-out. Only used to recognize a returning browser.
+const BROWSER: CookieName = CookieName { plain: "bosh_browser", secure: "__Host-bosh_browser" };
 /// The cookie lasts as long as a session can; the server ends it sooner
 /// when it's idle.
 pub(crate) const COOKIE_MAX_AGE: Duration = accounts::SESSION_AT_MOST;
@@ -301,14 +303,15 @@ impl<S: Send + Sync> FromRequestParts<S> for PeerAddress {
 }
 
 pub(crate) fn device(headers: &HeaderMap, address: PeerAddress) -> Device {
-    let user_agent = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
+    let agent = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or_default();
+    let user_agent = accounts::UserAgent::new(agent, BROWSER.read(headers));
     Device { user_agent, address: address.ip, address_outside: address.outside, path_home: address.path_home }
 }
 
 /// The cookies that hold `token`: `__Host-` and `Secure` when the page is
 /// on HTTPS ([`CookieName`]).
 pub(crate) fn session_cookie(headers: &HeaderMap, token: &str, max_age: u64) -> Vec<HeaderValue> {
-    session_cookie_for(token, max_age, page_is_https(headers))
+    SESSION.set(token, max_age, page_is_https(headers))
 }
 
 /// Whether the page that sent the request is on HTTPS, by its `Origin` or
@@ -324,8 +327,10 @@ pub(crate) fn page_is_https(headers: &HeaderMap) -> bool {
 /// The session's cookies, for a page on HTTPS when `https`: for an answer
 /// whose request says nothing of the page (a provider sending the browser
 /// back).
-pub(crate) fn session_cookie_for(token: &str, max_age: u64, https: bool) -> Vec<HeaderValue> {
-    SESSION.set(token, max_age, https)
+pub(crate) fn sign_in_cookies(token: &accounts::SessionToken, https: bool) -> Vec<HeaderValue> {
+    let mut cookies = SESSION.set(token.expose(), COOKIE_MAX_AGE.as_secs(), https);
+    cookies.extend(BROWSER.set(token.browser_marker(), COOKIE_MAX_AGE.as_secs(), https));
+    cookies
 }
 
 /// Appends each of `cookies` to `response`.
@@ -853,7 +858,7 @@ pub(crate) async fn signed_in(
     address: PeerAddress,
     signed_in: SignedIn,
 ) -> Response {
-    let cookies = session_cookie(headers, signed_in.token.expose(), COOKIE_MAX_AGE.as_secs());
+    let cookies = sign_in_cookies(&signed_in.token, page_is_https(headers));
     with_cookies(Json(me_info(state, signed_in.me, address).await).into_response(), cookies)
 }
 

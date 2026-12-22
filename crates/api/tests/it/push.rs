@@ -672,3 +672,79 @@ async fn a_revoked_session_cannot_replace_a_browser_subscription() {
     let answer = s.send_in(ended, Method::POST, "/api/v1/notifications/push", Some(body)).await;
     assert_eq!(answer.status(), StatusCode::NOT_FOUND);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sign_in_alerts_reach_only_the_account_and_admins_get_no_sign_in_details() {
+    use crate::downloads::{ALEX, SAM};
+    let (s, fake) = pushing().await;
+    let accounts = accounts::Accounts::new(s.context.clone(), s.db.clone());
+    let password = "correct horse battery";
+    let hash = accounts::Passwords::new().hash(password, [7; 16]).await.unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE accounts SET password_hash=?1 WHERE id=?2")
+        .bind(hash)
+        .bind(SAM.account)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE profiles SET role=2 WHERE id=?1").bind(ALEX.profile).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    s.api.notify().await.unwrap();
+    fake.take();
+    let mut prefs = notifications::inbox::recipient(&s.db, SAM.profile).await.unwrap().unwrap().preferences;
+    prefs.quiet = Some(notifications::inbox::QuietHours { from: 0, until: 1439 });
+    notifications::inbox::save(&s.db, SAM.profile, &prefs).await.unwrap();
+    let device = accounts::Device {
+        user_agent: "Firefox/100 Linux".into(),
+        address: Some("192.0.2.1".parse().unwrap()),
+        path_home: Some(true),
+        ..Default::default()
+    };
+    let at = context::time::rfc3339(s.context.now_ms());
+    let signed = accounts.sign_in("sam", password, &device).await.unwrap();
+    s.clock.advance(MINUTE);
+    s.api.notify().await.unwrap();
+    let sent = fake.take();
+    assert_eq!(sent.len(), 2);
+    for p in sent {
+        assert_ne!(p.endpoint, TABLET);
+        assert_eq!(p.message["kind"], "security");
+        assert_eq!(p.message["link"], "/account/sessions");
+        assert_eq!(p.message["body"], format!("Firefox on Linux · At home · {at}"));
+        let text = p.message.to_string();
+        assert!(!text.contains("192.0.2.1") && !text.contains(signed.token.browser_marker()));
+    }
+    for _ in 0..4 {
+        assert!(accounts.sign_in("sam", "wrong", &device).await.is_err());
+    }
+    s.api.notify().await.unwrap();
+    assert!(fake.take().is_empty());
+    let busy = s.db.write().await.unwrap();
+    let fifth = tokio::time::timeout(Duration::from_secs(5), accounts.sign_in("sam", "wrong", &device)).await.unwrap();
+    assert!(matches!(fifth, Err(accounts::AccountsError::WrongNameOrPassword)));
+    drop(busy);
+    assert!(matches!(
+        accounts.sign_in("sam", "wrong", &device).await,
+        Err(accounts::AccountsError::TooManyAttempts { .. })
+    ));
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while sqlx::query_scalar::<_, i64>("SELECT count(*) FROM notification_events WHERE kind='account_attacked'")
+            .fetch_one(s.db.read())
+            .await
+            .unwrap()
+            == 0
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    s.api.notify().await.unwrap();
+    let sent = fake.take();
+    assert_eq!(sent.len(), 3);
+    for p in sent {
+        assert_eq!(p.message["kind"], if p.endpoint == TABLET { "account_attacked" } else { "security" });
+        assert_eq!(p.message["title"], "Too many sign-in attempts");
+        assert_eq!(p.message["body"], "Open Bosh for details.");
+    }
+}
