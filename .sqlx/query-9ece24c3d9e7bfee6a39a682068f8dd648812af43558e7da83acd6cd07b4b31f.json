@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO away_address (id, way, name, set_by, set_at, away_check, home_check, home_public, daily)\n         VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)\n         ON CONFLICT (id) DO UPDATE SET way = ?1, name = ?2, set_by = ?3, set_at = ?4,\n             away_check = ?5, home_check = ?6, home_public = ?7, daily = ?8",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "9ece24c3d9e7bfee6a39a682068f8dd648812af43558e7da83acd6cd07b4b31f"
+}

@@ -74,7 +74,8 @@ export function AddressPage() {
   const address = useQuery({
     ...addressQuery,
     // While a phone may be checking, what it found comes in.
-    refetchInterval: (query) => (query.state.data?.open ? 2000 : false),
+    refetchInterval: (query) =>
+      query.state.data?.open ? 2000 : query.state.data?.name && !query.state.data.daily ? 30000 : false,
   });
   return (
     <div className="flex flex-col gap-section" aria-busy={address.isPending || undefined}>
@@ -92,13 +93,23 @@ export function AddressPage() {
 }
 
 function Body({ view }: { view: AddressView }) {
+  // The response policy can only include the address from before the edit.
+  const [original] = useState(view.url);
+  const { t } = useTranslation("settings");
   return (
     <>
       <AddressSection view={view} />
       {view.way !== "home" && (
         <>
+          <Section id="address-health" title={t("address.health")}>
+            <p role="status" className={view.daily && view.daily.result !== "found" ? "text-danger" : "text-ink-soft"}>
+              {view.daily
+                ? t(`address.daily.${view.daily.result}`, { when: at(view.daily.at) })
+                : t("address.daily.pending")}
+            </p>
+          </Section>
           {playsAway(view.way) && <AwaySection view={view} />}
-          <HomeSection view={view} />
+          <HomeSection key={view.url} view={view} changed={original !== view.url && view.url !== location.origin} />
         </>
       )}
     </>
@@ -921,39 +932,41 @@ function AwayReport(props: {
 
 // ---- The check from home ----
 
-function HomeSection({ view }: { view: AddressView }) {
+function HomeSection({ view, changed }: { view: AddressView; changed: boolean }) {
   const { t } = useTranslation("settings");
   const client = useQueryClient();
   const say = useSay();
   const proxies = useQuery({ ...proxiesQuery, enabled: view.home?.outcome === "proxy" });
+  // A browser can deliver its CSP event well after fetch rejects.
+  // Keep listening until the next attempt or a change of address.
+  const [blocked, setBlocked] = useState(false);
+  const checking = useRef<string | null>(null);
+  useEffect(() => {
+    const onBlocked = (event: SecurityPolicyViolationEvent) => {
+      if (!checking.current || event.effectiveDirective !== "connect-src" || event.disposition === "report") return;
+      if (URL.canParse(event.blockedURI) && new URL(event.blockedURI).origin === checking.current) {
+        checking.current = null;
+        setBlocked(true);
+      }
+    };
+    document.addEventListener("securitypolicyviolation", onBlocked);
+    return () => document.removeEventListener("securitypolicyviolation", onBlocked);
+  }, []);
   const run = useMutation({
     mutationFn: async () => {
+      if (changed) throw new Error(t("address.home.reload"));
+      checking.current = null;
+      setBlocked(false);
       const started = await call(api.POST("/api/v1/network/address/home-check"));
+      checking.current = new URL(started.url).origin;
       let reached = false;
-      // A page opened before the address was set isn't allowed to reach it yet.
-      const origin = new URL(started.url).origin;
-      let blocked = false;
-      let heard = () => {};
-      const onBlocked = (event: SecurityPolicyViolationEvent) => {
-        if (!event.blockedURI.startsWith(origin)) return;
-        blocked = true;
-        heard();
-      };
-      document.addEventListener("securitypolicyviolation", onBlocked);
       try {
         const answer = await fetch(started.url, { cache: "no-store", credentials: "omit" });
+        checking.current = null;
         reached = answer.ok;
       } catch {
-        // The violation's event may come after the refusal: a moment's wait for it.
-        if (!blocked)
-          await new Promise<void>((resolve) => {
-            heard = resolve;
-            setTimeout(resolve, 500);
-          });
-      } finally {
-        document.removeEventListener("securitypolicyviolation", onBlocked);
+        if (!checking.current) throw new Error(t("address.home.reload"));
       }
-      if (blocked) throw new Error(t("address.home.reload"));
       return call(
         api.POST("/api/v1/network/address/home-check/{nonce}", {
           params: { path: { nonce: started.nonce } },
@@ -982,7 +995,8 @@ function HomeSection({ view }: { view: AddressView }) {
     },
   });
   const away = view.browser.at === "away";
-  const report = run.isPending ? null : view.home;
+  const error = blocked ? new Error(t("address.home.reload")) : run.error;
+  const report = run.isPending || blocked ? null : view.home;
   const standing = homeStanding(view);
   const pill = run.isPending ? (
     <Badge>
@@ -1060,7 +1074,7 @@ function HomeSection({ view }: { view: AddressView }) {
           </div>
         </>
       )}
-      {run.error != null && <Problem error={asError(run.error)} />}
+      {error != null && <Problem error={asError(error)} />}
       {trust.error != null && <Problem error={asError(trust.error)} />}
     </Section>
   );

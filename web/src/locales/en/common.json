@@ -1,4 +1,12 @@
 {
+  "addressOffer": {
+    "title": "Watch away from home too?",
+    "invite": "Someone who lives elsewhere needs an address that works away from home. Setup opens in a new tab so you can keep the invitation link.",
+    "quick": "Jellyfin apps lose touch with Bosh when they leave the house unless it has an address that works away.",
+    "phone": "Give Bosh one address so you can use this phone at home and away and keep your downloads in one place.",
+    "later": "Not now",
+    "setup": "Set up an address"
+  },
   "duration": {
     "underAMinute": "under a minute",
     "minutes": "{{minutes, number}} min",

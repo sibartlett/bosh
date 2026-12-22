@@ -960,6 +960,19 @@ Against the Synology unless the results say otherwise.
 - Covers [the mail server](integrations.md#mail-server) and
   [account email](accounts.md#account-email).
 
+**SVC-6 · Address checks and prompts**
+- On a test server at Home only, sign in as owner on a phone on Wi-Fi.
+  Invite someone outside the household and approve a Jellyfin app with
+  Quick Connect. Check that each offers address setup once across devices.
+  Opening setup from the invitation should leave its link available.
+- Set a test name in Settings → Network → Address. Check from home
+  immediately, reload when asked and repeat. Verify the phone check
+  from mobile data still has its own report.
+- Remove the test DNS record and let its cache expire. Check Address
+  health after a network change and again the next day. Administrators
+  should hear about the second failure. Restore DNS and check recovery.
+- Covers [the address checks](remote.md#the-check).
+
 **PLX-1 · Moving in from a real Plex server** (a Plex Media Server the
 owner's Plex account owns, with a Plex Pass for the DVR)
 - Set up: on Plex, a movie and a show library; a Home of three (a managed
@@ -1171,6 +1184,7 @@ diagnose problems before the reference run.
 - **Places for addresses**: SVC-2.
 - **Signing in with Tailscale**: SVC-3.
 - **Mail server sign-in**: SVC-5.
+- **Address checks and prompts**: SVC-6.
 - **Requests through Radarr and Sonarr**: SVC-4, [passed on a Mac with both
   services in Docker](../bench-results/2026-12-18-mac.md). Repeat on the reference
   machines before a release.

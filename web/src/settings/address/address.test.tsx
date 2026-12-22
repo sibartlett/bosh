@@ -82,6 +82,9 @@ test("Home only: the owner picks a reverse proxy, types its name, and confirms p
   // Both checks now apply.
   expect(screen.getByRole("heading", { name: "Check from away" })).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Check from home" })).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Check from this browser" }));
+  expect(await screen.findByText(/Reload it, then check again/)).toBeTruthy();
+  expect(sent.some((s) => s.route.endsWith("/home-check"))).toBe(false);
 });
 
 test("another administrator reads the address and runs the checks, but doesn't change it", async () => {
@@ -267,4 +270,33 @@ test("the phone's page at another name for the server sends it to Bosh's address
   await userEvent.click(screen.getByRole("button", { name: "Check" }));
   const link = await screen.findByRole("link", { name: "Open it at bosh.example.com" });
   expect(link.getAttribute("href")).toBe("https://bosh.example.com/away-check");
+});
+
+test("a late CSP report replaces the failed connection with the reload hint", async () => {
+  const view = { ...proxy, daily: { result: "not_found", at: NOW } };
+  signedIn(() => ({ status: 200, body: view }), {
+    "POST /api/v1/network/address/home-check": () => ({
+      status: 200,
+      body: { nonce: "n1", url: "https://bosh.example.com/.well-known/away-check?nonce=n1" },
+    }),
+    "GET /.well-known/away-check": () => {
+      throw new TypeError("Failed to fetch");
+    },
+    "POST /api/v1/network/address/home-check/n1": () => ({
+      status: 200,
+      body: { ...view, home: { at: NOW, outcome: "unreachable", long_way: [] } },
+    }),
+  });
+  start("/settings/network/address");
+  expect(await screen.findByText(/DNS couldn’t find/)).toBeTruthy();
+  await userEvent.click(await screen.findByRole("button", { name: "Check from this browser" }));
+  await screen.findByRole("button", { name: "Check again" });
+  document.dispatchEvent(
+    Object.assign(new Event("securitypolicyviolation"), {
+      blockedURI: proxy.url,
+      effectiveDirective: "connect-src",
+      disposition: "enforce",
+    }),
+  );
+  expect(await screen.findByText(/Reload it, then check again/)).toBeTruthy();
 });

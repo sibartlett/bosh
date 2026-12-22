@@ -107,6 +107,7 @@ pub(crate) struct OpenCheckView {
 /// Bosh's address and its checks.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct AddressView {
+    daily: Option<away::Daily>,
     way: Way,
     /// The name: `bosh.example.com`. None at Home only.
     name: Option<String>,
@@ -156,6 +157,7 @@ async fn view(state: &AppState, away: &Away, owner: bool, client: &Client) -> Re
     };
     let browser = browser(state, client);
     Json(AddressView {
+        daily: found.daily,
         way: found.address.way,
         url: found.address.url(),
         name: found.address.name,
@@ -321,6 +323,65 @@ fn away_error(err: AwayError) -> Response {
     }
 }
 
+/// The owner's first invitation outside, app or phone. This claims a hint
+/// only. Opening Settings still requires confirmation.
+#[utoipa::path(post, path = "/network/address/offer", operation_id = "offer_address", tag = "cast",
+    request_body = away::Occasion,
+    responses((status = 200, description = "Show the suggestion", content_type = "application/json", body = bool),
+    (status = 400, description = "Unknown occasion", body = ApiError),
+    (status = 401, description = "Not signed in", body = ApiError),
+    (status = 403, description = "Not the owner", body = ApiError),
+    (status = 503, description = "Address unavailable", body = ApiError)),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn offer_address(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Result<Json<away::Occasion>, JsonRejection>,
+) -> Response {
+    let viewer = take!(crate::libraries::manager(&state, &headers).await);
+    if !take!(crate::trusted_proxies::owners(&state, &viewer).await) {
+        return ApiError::new(ErrorCode::Forbidden, "address.ownerOnly").into_response();
+    }
+    let Ok(Json(occasion)) = body else {
+        return ApiError::new(ErrorCode::BadRequest, "address.notSent").into_response();
+    };
+    let away = take!(away_of(&state));
+    match away.offer(occasion).await {
+        Ok(show) => Json(show).into_response(),
+        Err(err) => away_error(AwayError::Store(err)),
+    }
+}
+
+pub(crate) async fn daily(
+    state: &AppState,
+    changed: bool,
+    reconciled: &mut Option<Option<i64>>,
+) -> Result<(), db::DbError> {
+    let Some(away) = state.away.get() else { return Ok(()) };
+    let due = away.due(changed);
+    if let Some(view) = &due
+        && let Some(name) = &view.address.name
+    {
+        let lookup = resolve(name).await;
+        if let Err(err) = away.checked(view, lookup).await {
+            tracing::warn!("The daily address check couldn't be saved: {err}");
+            return Ok(());
+        }
+    }
+    let since = away.incident_since();
+    // Reconcile once at startup, on a new result (including daily repeats),
+    // and when clearing the address closes an incident.
+    if due.is_none() && *reconciled == Some(since) {
+        return Ok(());
+    }
+    *reconciled = None;
+    notifications::alerts::incident(&state.db, state.context.now_ms(), "away_unreachable", uuid::Uuid::nil(), since)
+        .await?;
+    *reconciled = Some(since);
+    Ok(())
+}
+
 /// Starting a check from away.
 #[derive(Deserialize, ToSchema, Default)]
 #[serde(deny_unknown_fields)]
@@ -337,6 +398,10 @@ async fn look_up(name: &str, way: Way) -> Lookup {
     if way == Way::Tailscale {
         return Lookup::Skipped;
     }
+    resolve(name).await
+}
+
+async fn resolve(name: &str) -> Lookup {
     let host = away::name::host(name).to_owned();
     match tokio::time::timeout(LOOKUP_WAIT, tokio::net::lookup_host((host, away::name::port(name)))).await {
         Ok(Ok(found)) => Lookup::Found(found.map(|a| a.ip().to_canonical()).collect()),
@@ -622,7 +687,11 @@ fn jellyfin_device(headers: &HeaderMap) -> Option<String> {
         let value = headers.get(name)?.to_str().ok()?;
         let (_, rest) = value.split_once("Device=\"")?;
         let (device, _) = rest.split_once('"')?;
-        let device = device.trim();
+        // Jellyfin uses form escaping, including + for a space. Keep
+        // literal ampersands inside this single value.
+        let field = format!("device={}", device.replace('&', "%26"));
+        let (_, decoded) = url::form_urlencoded::parse(field.as_bytes()).next()?;
+        let device = decoded.trim();
         (!device.is_empty()).then(|| device.chars().take(60).collect())
     })
 }
@@ -649,7 +718,7 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.insert(
             "x-emby-authorization",
-            r#"MediaBrowser Client="Infuse", Device="Living room TV", DeviceId="x", Version="8""#.parse().unwrap(),
+            r#"MediaBrowser Client="Infuse", Device="Living%20room%20TV", DeviceId="x", Version="8""#.parse().unwrap(),
         );
         assert_eq!(jellyfin_device(&headers).as_deref(), Some("Living room TV"));
         assert_eq!(jellyfin_device(&HeaderMap::new()), None);

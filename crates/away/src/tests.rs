@@ -147,7 +147,11 @@ async fn the_long_way_is_learned_from_the_check_from_home() {
 
     // Now the home's address is known, a name leading elsewhere is a caution.
     let view = away.start_away(Lookup::Found(vec![ip("198.51.100.24")]), false).await.unwrap();
-    assert_eq!(view.away.unwrap().outcome, AwayOutcome::Elsewhere);
+    assert_eq!(view.away.as_ref().unwrap().outcome, AwayOutcome::Elsewhere);
+    away.checked(&view, Lookup::Found(vec![ip("198.51.100.24")])).await.unwrap();
+    assert_eq!(away.view().daily.unwrap().result, Resolution::Elsewhere);
+    away.checked(&view, Lookup::Found(vec![home, ip("198.51.100.24")])).await.unwrap();
+    assert_eq!(away.view().daily.unwrap().result, Resolution::Found);
     // And a phone from the home's address is at home.
     let open = away.start_away(Lookup::Found(vec![home]), false).await.unwrap().open.unwrap();
     assert!(matches!(away.phone_start(&open.id, home, PhoneAt::Away).await, Ok(PhoneStarted::AtHome { .. })));
@@ -248,4 +252,34 @@ async fn a_rate_limit_counts_an_ipv6_network_as_one() {
     }
     assert!(!away.allow(ip("2001:db8:1:2::ffff"), Limited::Answer), "one /64");
     assert!(away.allow(ip("2001:db8:1:3::1"), Limited::Answer), "another /64");
+}
+
+#[tokio::test]
+async fn daily_checks_keep_the_phone_check_and_forget_a_replaced_address() {
+    let (away, clock, _dir) = away().await;
+    assert!(away.due(true).is_none());
+    assert!(away.offer(Occasion::Quick).await.unwrap());
+    assert!(!away.offer(Occasion::Quick).await.unwrap());
+    away.set(proxy("media.example.org"), OWNER).await.unwrap();
+    assert!(!away.offer(Occasion::Phone).await.unwrap());
+    let open = away.start_away(Lookup::Skipped, true).await.unwrap().open;
+    let first = away.due(false).unwrap();
+    away.checked(&first, Lookup::NotFound).await.unwrap();
+    assert_eq!(away.view().open, open);
+    assert!(!away.view().daily.unwrap().repeated);
+    let away =
+        Away::open(away.0.db.clone(), away.0.context.clone(), Signer::from_seed(&[3; 32]).unwrap()).await.unwrap();
+    assert!(away.due(false).is_none());
+    clock.advance(Duration::from_secs(86400));
+    let next = away.due(false).unwrap();
+    away.checked(&next, Lookup::Skipped).await.unwrap();
+    assert!(away.view().daily.unwrap().repeated);
+    assert_eq!(away.incident_since(), Some(next.daily.as_ref().unwrap().at));
+    away.checked(&away.due(true).unwrap(), Lookup::Found(vec![ip("192.168.0.1")])).await.unwrap();
+    assert!(away.view().daily.unwrap().failed_since.is_none());
+    away.set(Address::default(), OWNER).await.unwrap();
+    away.checked(&next, Lookup::NotFound).await.unwrap();
+    assert!(away.view().daily.is_none());
+    assert!(!away.offer(Occasion::Quick).await.unwrap());
+    assert!(away.offer(Occasion::Phone).await.unwrap());
 }

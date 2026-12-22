@@ -327,6 +327,8 @@ impl crate::Api {
     pub async fn send_nudges(self) {
         let mut stopping = self.state.stopping.subscribe();
         let mut had_hardware = false;
+        let mut reconciled = None;
+        let mut home = crate::places::home(&self.state);
         let mut every = tokio::time::interval(NUDGES_EVERY);
         every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
@@ -334,6 +336,11 @@ impl crate::Api {
                 _ = every.tick() => {}
                 _ = stopping.wait_for(|stopping| *stopping) => return,
             }
+            let current = crate::places::home(&self.state);
+            if let Err(err) = crate::address::daily(&self.state, current != home, &mut reconciled).await {
+                tracing::warn!("Address notifications could not be checked: {err}");
+            }
+            home = current;
             if let Err(err) = self.check_alerts(&mut had_hardware).await {
                 tracing::warn!("server alerts could not be checked: {err}");
             }

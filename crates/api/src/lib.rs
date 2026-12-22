@@ -1276,6 +1276,7 @@ fn limits_and_settings() -> OpenApiRouter<AppState> {
         .routes(routes!(network::list_pairings))
         .routes(routes!(network::forget_pairing))
         .routes(routes!(trusted_proxies::get_proxies, trusted_proxies::add_proxies, trusted_proxies::remove_proxy))
+        .routes(routes!(address::offer_address))
         .routes(routes!(address::get_address, address::set_address))
         .routes(routes!(address::start_away_check, address::cancel_away_check))
         .routes(routes!(address::show_again))

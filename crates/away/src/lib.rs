@@ -17,7 +17,9 @@
 //!
 //! What's said and to whom is the API's; this part keeps and decides.
 
+mod daily;
 pub mod name;
+pub use daily::{Daily, Occasion, Resolution};
 mod report;
 pub mod sign;
 mod store;
@@ -118,6 +120,13 @@ pub struct Address {
 }
 
 impl Address {
+    fn elsewhere(&self, ips: &[IpAddr], home: &[IpAddr]) -> bool {
+        self.way == Way::Proxy
+            && !home.is_empty()
+            && !ips.is_empty()
+            && ips.iter().all(|ip| public(*ip) && !home.contains(ip))
+    }
+
     /// The address with its scheme: `https://bosh.example.com`.
     pub fn url(&self) -> Option<String> {
         self.name.as_ref().map(|name| format!("https://{name}"))
@@ -172,6 +181,7 @@ pub struct View {
     pub away: Option<AwayReport>,
     pub home: Option<HomeReport>,
     pub open: Option<OpenCheck>,
+    pub daily: Option<Daily>,
     pub home_public: Vec<IpAddr>,
 }
 
@@ -403,6 +413,7 @@ impl Away {
             home: kept.home,
             open,
             home_public: kept.home_public,
+            daily: kept.daily,
         }
     }
 
@@ -434,6 +445,7 @@ impl Away {
             kept.set_at = Some(now);
             kept.away = None;
             kept.home = None;
+            kept.daily = None;
         })
         .await?;
         *lock(&self.0.open) = None;
@@ -494,12 +506,7 @@ impl Away {
             let home_public = self.0.kept.read().unwrap_or_else(PoisonError::into_inner).home_public.clone();
             let found = match lookup {
                 Lookup::NotFound => Some((AwayOutcome::NotFound, Vec::new())),
-                Lookup::Found(addresses)
-                    if address.way == Way::Proxy
-                        && !home_public.is_empty()
-                        && !addresses.is_empty()
-                        && addresses.iter().all(|ip| public(*ip) && !home_public.contains(ip)) =>
-                {
+                Lookup::Found(addresses) if address.elsewhere(&addresses, &home_public) => {
                     Some((AwayOutcome::Elsewhere, addresses.iter().map(ToString::to_string).collect()))
                 }
                 _ => None,

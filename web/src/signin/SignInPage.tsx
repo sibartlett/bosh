@@ -16,6 +16,7 @@
 // open at the address passkeys belong to, a passkey signs in by itself
 // (passkeys/SignIn), from its button or the name field; elsewhere, the
 // aside says where to open Bosh to use one.
+import { signedInAtHome } from "../address/Offer";
 import { landing } from "../account/quickConnectLink";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -132,6 +133,7 @@ export function SignInPage() {
       .then((picks) => navigate(picks.length > 1 ? "/profiles" : (to ?? landing()), { replace: true }));
   // Then, an administrator without a second step, once Bosh is on the internet, is offered one.
   const onIn = (me: Me, to: string | null = null) => {
+    signedInAtHome(me);
     // Not when it must be set up anyway: the setup page asks for that.
     if (me.account.two_step_offer && !me.account.two_step_setup_needed) return setScreen({ kind: "offer", me, to });
     return goIn(to);
