@@ -22,6 +22,12 @@ bosh=/usr/local/lib/bosh/bosh
 
 say() { printf 'bosh: %s\n' "$*" >&2; }
 
+# A blank line in Compose's .env (`BOSH_LOG_FORMAT=`) arrives as an empty
+# value, which Bosh would refuse to start with: blank means not set.
+for name in BOSH_LISTEN BOSH_LOG BOSH_LOG_FORMAT BOSH_TAILSCALE_SOCKET; do
+    eval "[ -n \"\${$name-}\" ]" || unset "$name"
+done
+
 # Root here is the host's root too, unless Docker or Podman is rootless or
 # remaps users: /proc/self/uid_map then gives root another id outside, on
 # the line whose range holds id 0. Where it can't be read, root is taken
@@ -73,7 +79,8 @@ for arg in "$@"; do
     case $arg in
         -V | --version | -h | --help) starting=false ;;
         # The options of Bosh's Flags (crates/bosh/src/config.rs), all taking a value.
-        --data-dir | --listen | --discovery-port | --log | --log-format | --transcoder | --ffmpeg | --ffprobe)
+        --data-dir | --listen | --discovery-port | --log | --log-format | --transcoder | --ffmpeg | --ffprobe | \
+            --trusted-proxies | --tailscale-socket)
             value=true ;;
         -*) ;;
         *) [ -n "$command" ] || command=$arg ;;

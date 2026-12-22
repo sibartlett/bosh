@@ -108,24 +108,37 @@ after editing the file. If it fails to start, undo your last edit and
 
 ### With Docker Compose
 
-Put environment variables in a file named `.env` in `deploy/docker`,
-beside the supplied Compose file, with one on each line.
+Keep your environment variables in a file named `.env` in
+`bosh/deploy/docker`, beside the supplied Compose file. Include the three
+from [installation](/docs/getting-started/install-bosh/#docker) so you
+don’t have to repeat the `export` commands in each new terminal.
 
-```sh wrap
-TZ=Europe/London
-BOSH_TRUSTED_PROXIES=192.168.1.2
-```
+1. Create `.env` with your original values, then add any others you need.
+   Run `id -u` and `id -g` to find your user and group numbers.
 
-Replace `192.168.1.2` with your own reverse proxy’s address, or leave
-that line out. Only [trust addresses you’ve verified](/docs/managing-your-server/away-from-home/#trust-the-proxy).
+   ```sh wrap
+   BOSH_MEDIA_DIR=/srv/media
+   BOSH_UID=1000
+   BOSH_GID=1000
+   TZ=Europe/London
+   ```
 
-Run `docker compose up -d` in that folder to apply a change. Restarting
-the container isn’t enough. A time zone chosen in **Settings → Server**
-is used instead of `TZ`.
+2. Run `docker compose config` and check the values. One already set in
+   your terminal is used instead of the one in the file.
+3. Run `docker compose up -d` to apply the change. Restarting the
+   container isn’t enough.
+4. Open Bosh and check the setting. For `TZ`, look at the time zone in
+   **Settings → Server**. A time zone chosen there is used instead of `TZ`.
 
-The Compose file passes on only the variables it names. The
-[Docker settings table](https://github.com/sibartlett/bosh/blob/main/deploy/docker/README.md#running-it)
-lists them.
+If Bosh doesn’t open, run `docker compose logs bosh` and
+[look for the reason](/docs/troubleshooting/logs/#when-bosh-wont-open).
+
+Add reverse proxies in **Settings → Network**, where Bosh suggests the
+address it sees. If you set `BOSH_TRUSTED_PROXIES` instead, it replaces
+that list, so name every proxy.
+
+The [Docker settings table](https://github.com/sibartlett/bosh/blob/main/deploy/docker/README.md#running-it)
+lists every variable the Compose file accepts and explains how to add others.
 
 ## Network
 

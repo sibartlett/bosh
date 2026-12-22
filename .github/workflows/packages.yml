@@ -338,6 +338,10 @@ jobs:
           # Passed on to Bosh, checked below.
           TZ: Europe/London
           BOSH_TRUSTED_PROXIES: 10.0.0.2
+          # Blank, as a line left empty in .env: Bosh starts all the same.
+          BOSH_LISTEN: ""
+          BOSH_LOG_FORMAT: ""
+          BOSH_TAILSCALE_SOCKET: ""
         run: |
           mkdir -p config media
           sudo chown 1001:1001 config
@@ -366,7 +370,7 @@ jobs:
           [ -n "$link" ] || fail "no setup link in the log"
           test "$(in_bosh printenv TZ BOSH_TRUSTED_PROXIES | paste -sd ' ' -)" = "Europe/London 10.0.0.2" ||
             fail "Compose doesn't pass on what's set"
-          if in_bosh printenv BOSH_TAILSCALE_SOCKET; then fail "Compose passes on a variable that isn't set"; fi
+          if in_bosh printenv BOSH_VAAPI_DEVICE; then fail "Compose passes on a variable that isn't set"; fi
           # Bosh is tini's child.
           bosh=$(in_bosh cat /proc/1/task/1/children | tr -d ' ')
           status=$(in_bosh cat "/proc/$bosh/status")
