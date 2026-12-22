@@ -23,6 +23,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::error::{ApiError, ErrorCode};
+use crate::events::{Audience, Event, EventType};
 use crate::language::Lang;
 use crate::{AppState, Viewer};
 
@@ -978,14 +979,15 @@ pub(crate) async fn set_work_labels(
 /// brought it into or taken it out of: a limited profile's, and those of
 /// collections with a label rule.
 async fn labels_changed(state: &AppState, work: Uuid) {
-    let libraries = match state.catalog.libraries_seen_by(work).await {
-        Ok(libraries) => libraries,
+    let event = match state.catalog.libraries_seen_by(work).await {
+        Ok(libraries) => Event::works_changed(&libraries, libraries.is_empty()),
         Err(err) => {
             tracing::warn!(%work, "a work's libraries can't be read, so every page is told its labels changed: {err}");
-            Vec::new()
+            // Naming no libraries: works in any may have changed.
+            Some(Event::new(EventType::WorksChanged, Audience::Everyone, serde_json::Map::new()))
         }
     };
-    if let Some(event) = crate::events::Event::works_changed(&libraries, libraries.is_empty()) {
+    if let Some(event) = event {
         state.hub.publish(event);
     }
 }
