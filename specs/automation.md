@@ -390,8 +390,9 @@ What building phase 7's requests settled, beyond the above:
 - **A shared want** is got through a connection one of its requests was
   sent to. Once the last of those there goes, it's got through another's,
   wanted anew.
-- **Asking again** for the same brings back everything of it that failed,
-  coming episodes out by then too.
+- **Asking again** for a whole show, or its coming episodes, brings back
+  everything the request asks for that failed: coming episodes out by
+  then, and seasons asked for besides, too.
 - **Specials** aren't part of a whole show. They can be asked for beside
   it, before or after, and the request then asks for both.
 - **Events**: removing a request tells its profile each of its wants is

@@ -33,6 +33,7 @@ pub(crate) async fn merge_requests(
     from: Uuid,
     into: Uuid,
     seq: i64,
+    now: i64,
 ) -> Result<(), CatalogError> {
     let moving = requests_of(tx, from).await?;
     if moving.is_empty() {
@@ -46,7 +47,7 @@ pub(crate) async fn merge_requests(
                 // The one already there stays, unless only the other's
                 // connection is left to get anything.
                 let (kept, gone) = if request.connected && !own.connected { (request, own) } else { (own, request) };
-                fold(tx, &kept, &gone, (from, into), seq).await?;
+                fold(tx, &kept, &gone, (from, into), seq, now).await?;
             }
             None => {
                 sqlx::query!("UPDATE requests SET work_id = ?2, seq = ?3 WHERE id = ?1", request.id, into, seq)
@@ -95,6 +96,7 @@ async fn fold(
     gone: &Merging,
     (from, into): (Uuid, Uuid),
     seq: i64,
+    now: i64,
 ) -> Result<(), CatalogError> {
     // Two titles of one service are as far apart as two services: what one
     // was asked for, the other wasn't.
@@ -111,6 +113,20 @@ async fn fold(
             .await?;
     }
     let joined = join_wants(tx, kept, gone).await?;
+    if apart && !elsewhere {
+        // How the other title was coming along says nothing of this one.
+        let joined = crate::ids_json(&joined);
+        sqlx::query!(
+            "UPDATE wants SET state = 'wanted', note = NULL, progress = NULL, done_at = NULL, ended = NULL,
+                              since = ?2, seq = ?3
+             WHERE id IN (SELECT unhex(value) FROM json_each(?1))",
+            joined,
+            now,
+            seq
+        )
+        .execute(&mut **tx)
+        .await?;
+    }
     let unsent = gone.asked.beyond(&kept.asked);
     if apart && !(unsent.is_empty() && joined.is_empty()) {
         let (episodes, seasons) = unsent.stored();

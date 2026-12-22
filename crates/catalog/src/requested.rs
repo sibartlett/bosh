@@ -133,14 +133,6 @@ impl Asked {
         (self.all && season > 0) || self.seasons.contains(&season)
     }
 
-    /// Whether asking for this again, by who asks for `own` already, is
-    /// for its episodes of `season` too, though [`Self::asks_for`] says
-    /// no: the whole show, for all it asks for; its coming episodes, for
-    /// those out by now.
-    pub fn asks_again(&self, own: &Self, season: u32) -> bool {
-        self.all || (self.coming && !own.asks_season(season))
-    }
-
     /// Whether it asks for `episode`, airing after `today` (`2026-12-17`)
     /// when it isn't out yet.
     pub fn asks_for(&self, season: u32, date: Option<&str>, today: &str) -> bool {
@@ -635,14 +627,21 @@ impl Catalog {
         Ok(tries.is_some_and(|tries| tries < RELEASE_TRIES_AT_MOST))
     }
 
-    /// The title at `connection` the requests of `work` sent through it are
-    /// for now: one put back there has another id.
-    pub async fn set_requests_title(&self, connection: Uuid, work: Uuid, title: i64) -> Result<(), CatalogError> {
+    /// The requests of `work` sent to `before` at `connection` are for its
+    /// `title` now: one put back there has another id.
+    pub async fn set_requests_title(
+        &self,
+        connection: Uuid,
+        work: Uuid,
+        before: Option<i64>,
+        title: i64,
+    ) -> Result<(), CatalogError> {
         let mut tx = self.db.write().await?;
         sqlx::query!(
-            "UPDATE requests SET title_id = ?3 WHERE connection_id = ?1 AND work_id = ?2",
+            "UPDATE requests SET title_id = ?4 WHERE connection_id = ?1 AND work_id = ?2 AND title_id IS ?3",
             connection,
             work,
+            before,
             title
         )
         .execute(&mut *tx)
@@ -651,10 +650,25 @@ impl Catalog {
         Ok(())
     }
 
-    /// The extra parts from one merge have been sent.
+    /// What one merge brought has been sent. The open wants of it that
+    /// another connection is getting, for someone else, are kept: they're
+    /// this one's to be asked for if they come to it
+    /// (`wants_follow_requests`).
     pub async fn sent_request_parts(&self, id: i64) -> Result<(), CatalogError> {
         let mut tx = self.db.write().await?;
-        sqlx::query!("DELETE FROM requests_to_send WHERE id = ?1", id).execute(&mut *tx).await?;
+        sqlx::query!(
+            "UPDATE requests_to_send SET episodes = 'seasons', seasons = '[]', tries = 0, retry_at = NULL, wants = (
+                 SELECT json_group_array(j.value) FROM json_each(requests_to_send.wants) j
+                 JOIN wants w ON w.id = unhex(j.value)
+                 JOIN want_requests v ON v.want_id = w.id AND v.request_id = requests_to_send.request_id
+                 JOIN requests r ON r.id = v.request_id
+                 WHERE w.state NOT IN ('met', 'missed') AND w.rule_id != r.connection_id)
+             WHERE id = ?1",
+            id
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query!("DELETE FROM requests_to_send WHERE id = ?1 AND wants = '[]'", id).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(())
     }

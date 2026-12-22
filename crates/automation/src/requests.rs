@@ -115,8 +115,9 @@ impl Automation {
             }
             None => HashSet::new(),
         };
-        // Failed episodes asked for again that what's asked wouldn't bring
-        // now: named, each to its service.
+        // The whole show, or what's to come of it, asked for again asks for
+        // all of the request that failed: what neither brings now (seasons
+        // besides, episodes out since) is asked for by number.
         let mut named = Vec::new();
         let wants = match target.kind {
             Kind::Movies => {
@@ -134,9 +135,7 @@ impl Automation {
                 for e in episodes.iter().filter(|e| !e.here) {
                     if target.asked.asks_for(e.season, e.date.as_deref(), &today) {
                         missing.push(e.id);
-                    } else if failed.contains(&e.id)
-                        && own.as_ref().is_some_and(|own| target.asked.asks_again(&own.asked, e.season))
-                    {
+                    } else if failed.contains(&e.id) && (target.asked.all || target.asked.coming) {
                         missing.push(e.id);
                         named.push((e.season, e.number));
                     }
@@ -484,6 +483,11 @@ impl Automation {
         for merged in pending {
             let Some(work) = works.get(&merged.work) else { continue };
             let unsent = self.wants_unsent(connection, fulfiller.kind(), &merged).await?;
+            // Nothing for it but wants another connection is getting.
+            if merged.asked.is_empty() && unsent.is_empty() {
+                catalog.sent_request_parts(merged.id).await?;
+                continue;
+            }
             let sent = match self.there(connection, fulfiller.title(&title_ids(work)).await).await {
                 Ok(Some(title)) => self.send_parts(connection, fulfiller, &title, &merged, &unsent).await,
                 // Taken out of the service: not put back.
@@ -527,7 +531,7 @@ impl Automation {
     ) -> Result<(), RequestError> {
         if merged.title != Some(title.id) {
             crate::titles::keep(&self.inner.db, connection, title.id, false, &Prior::of(title)).await?;
-            self.inner.catalog.set_requests_title(connection, merged.work, title.id).await?;
+            self.inner.catalog.set_requests_title(connection, merged.work, merged.title, title.id).await?;
         }
         let mut parts = Vec::new();
         if title.kind == Kind::Movies {

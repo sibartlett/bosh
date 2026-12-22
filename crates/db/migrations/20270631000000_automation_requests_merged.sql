@@ -23,20 +23,23 @@ BEGIN
 END;
 
 -- An open want is got through a connection one of the requests it's for
--- was sent to. Shared, once the last of those there goes (removed, merged,
--- or gone with its profile or library), it's another's to get, from the
--- start.
+-- was sent to: the one it has, while a request there is left, else
+-- another's, one still there first. Once the last on its own goes
+-- (removed, merged, or gone with its profile or library), it's wanted
+-- anew on that one.
+CREATE VIEW want_connections AS
+SELECT v.want_id, r.connection_id,
+       row_number() OVER (PARTITION BY v.want_id
+                          ORDER BY c.id IS NULL, r.connection_id != w.rule_id, r.made, r.id) AS nth
+FROM want_requests v JOIN wants w ON w.id = v.want_id JOIN requests r ON r.id = v.request_id
+LEFT JOIN connections c ON c.id = r.connection_id;
+
 CREATE TRIGGER wants_follow_requests AFTER DELETE ON want_requests
 BEGIN
-    UPDATE wants SET state = 'wanted', note = NULL, progress = NULL, done_at = NULL, ended = NULL,
-                     seq = (SELECT value FROM catalog_seq WHERE id = 1),
-                     rule_id = (SELECT r.connection_id FROM want_requests v JOIN requests r ON r.id = v.request_id
-                                JOIN connections c ON c.id = r.connection_id
-                                WHERE v.want_id = old.want_id ORDER BY r.made, r.id LIMIT 1)
+    UPDATE wants SET rule_id = n.connection_id, state = 'wanted', note = NULL, progress = NULL, done_at = NULL,
+                     ended = NULL, since = CAST(unixepoch('subsec') * 1000 AS INTEGER),
+                     seq = (SELECT value FROM catalog_seq WHERE id = 1)
+    FROM (SELECT connection_id FROM want_connections WHERE want_id = old.want_id AND nth = 1) n
     WHERE id = old.want_id AND reason = 'request' AND state NOT IN ('met', 'missed')
-      AND EXISTS (SELECT 1 FROM want_requests v JOIN requests r ON r.id = v.request_id
-                  JOIN connections c ON c.id = r.connection_id WHERE v.want_id = old.want_id)
-      AND NOT EXISTS (SELECT 1 FROM want_requests v JOIN requests r ON r.id = v.request_id
-                      JOIN connections c ON c.id = r.connection_id
-                      WHERE v.want_id = old.want_id AND r.connection_id = wants.rule_id);
+      AND rule_id != n.connection_id;
 END;
