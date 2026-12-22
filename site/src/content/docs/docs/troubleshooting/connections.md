@@ -24,8 +24,8 @@ port number.
 
 If **Settings** or **Activity** says the DNS server isn’t answering,
 check the network and DNS settings on the computer running Bosh.
-Try the connection again. The warning clears after Bosh looks up
-an address successfully.
+Bosh checks again every five minutes and clears the warning once
+it can look up internet addresses.
 
 If Bosh can’t find just one service, check the name in its address
 and whether your network blocks it. For TMDB, try the same key again
