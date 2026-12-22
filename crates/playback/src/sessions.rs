@@ -2832,6 +2832,17 @@ impl Playback {
         Ok(played)
     }
 
+    /// Where `profile`'s session `id` is played from now, as its player's
+    /// report arrived: Activity shows it there, home or away, when a phone
+    /// leaves home while it plays.
+    pub fn seen_from(&self, profile: Uuid, id: Uuid, address: IpAddr, path_home: Option<bool>) {
+        let mut state = self.state();
+        if let Some(session) = state.sessions.get_mut(&id).filter(|s| s.profile == profile && s.ended.is_none()) {
+            session.shown.address = Some(address);
+            session.shown.client.path_home = path_home;
+        }
+    }
+
     /// A player's report (playback.md#sessions): where it is and whether
     /// it plays. The position is written at once on a change of state or a
     /// seek, if the last report was a second or more before, else with the

@@ -944,6 +944,26 @@ async fn automatic_remembers_a_slow_connection_through_an_unnamed_proxy() {
 }
 
 #[tokio::test]
+async fn activity_follows_a_player_that_leaves_home() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let who = sam_on(PHONE);
+    let (home, away) = (HOME.parse().unwrap(), "203.0.113.9".parse().unwrap());
+    let mut request = s.at(one_size(), None).with_address(HOME);
+    request.client.path_home = Some(true);
+    let played = s.playback.play(who, request).await.unwrap();
+    let shown = || {
+        let live = s.playback.live();
+        (live[0].address, live[0].client.path_home)
+    };
+    assert_eq!(shown(), (Some(home), Some(true)));
+    s.playback.seen_from(who.profile, played.session, away, None);
+    assert_eq!(shown(), (Some(away), None));
+    // Another profile's word isn't taken.
+    s.playback.seen_from(Uuid::from_u128(99), played.session, home, Some(true));
+    assert_eq!(shown(), (Some(away), None));
+}
+
+#[tokio::test]
 async fn a_stream_says_what_it_sends() {
     let fake = Fake::new(TOKEN);
     let s = setup(Some(fake.clone())).await;

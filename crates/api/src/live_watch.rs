@@ -473,6 +473,7 @@ pub(crate) struct LiveReportBody {
 )]
 pub(crate) async fn report(
     State(state): State<AppState>,
+    address: PeerAddress,
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<LiveReportBody>, JsonRejection>,
@@ -496,6 +497,9 @@ pub(crate) async fn report(
         behind_ms: body.behind_ms,
         small: body.small,
     };
+    if let Some(ip) = address.ip {
+        tuning.seen_from(seeing.profile, id, ip, address.path_home);
+    }
     match tuning.report(seeing.profile, id, report) {
         Ok(session) => {
             let now = tuning.now_on(session.channel.id).await;
