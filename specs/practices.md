@@ -223,7 +223,7 @@ Checked by hand, in two tiers:
   Mac's archive are critical. Docker on the Mac has no hardware encoder,
   so it checks the image's software path. NVIDIA and AMD are built and
   tested in CI and checked by beta testers.
-- **Benchmarks** run nightly in CI for trends, and on the DS920+ before a
+- **Benchmarks** (planned) run nightly in CI for trends, and on the DS920+ before a
   release: the quality targets are met there
   ([the overview's targets](overview.md#quality-targets)).
 - Linux needs few hand checks: CI builds and runs it, and the Docker image,
@@ -294,7 +294,7 @@ Checked by hand, in two tiers:
   `rust-cache` keeps the SQLx CLI with SQLite support and compiled
   dependencies. The job always migrates a new database and checks the
   workspace against it.
-- On the release branch and nightly: everything above, plus the Docker
+- Before a release, and nightly once that is built: everything above, plus the Docker
   images for x86-64 and ARM64, the Synology package, the Windows
   installers, the other tools' tests and the benchmarks.
 - Secrets in CI (the TMDB and fanart.tv project keys, signing keys) are

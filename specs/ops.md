@@ -779,7 +779,7 @@ out. The rows are planned except where they say built:
 
 | Folder | Below 5 GB (or 5%) | Below 1 GB |
 |---|---|---|
-| Data folder | Warns administrators (built, for any folder's disk); background work pauses | Refuses new scans' writes and uploads; playback and sign-in go on |
+| Data folder | Warns administrators (built, and for the disks of `transcode/`, `backups/` and libraries); background work pauses | Refuses new scans' writes and uploads; playback and sign-in go on |
 | `transcode/` | The transcoder prunes old segments first | New conversions refused with `no_space`; direct play goes on |
 | Recordings' folder | Warns, naming the recordings coming up | New recordings don't start, and say why in the guide |
 | `backups/` | Older backups beyond the newest 3 removed | Backups fail, and health says so |
@@ -801,8 +801,8 @@ planned.
 - Pictures and generated files nothing uses any more are removed by the planned
   pass, never younger than an hour, nor any handed out in the last hour.
   Built so far: seek previews no file uses, composed covers no longer asked
-  for, and old posters of titles that aren't here. Other pictures stay
-  ([catalog.md](catalog.md#artwork)).
+  for, old posters of titles that aren't here, and pictures found damaged.
+  Others stay ([catalog.md](catalog.md#artwork)).
 - A converted download's file is kept once every download that uses it
   is on its device or ended, for another device to take the same, for 30
   days at most or until its copy goes; a file nobody has collected goes 7
