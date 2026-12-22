@@ -3296,6 +3296,8 @@ apply before any delivery channel is enabled.
   on separate lines. Label each. Offer the appropriate confirmation
   before changes, including removal. Keep the old address active during
   a change. Distinguish discarding a pending address from removing both addresses.
+  A verification link opened on another profile says the main one looks
+  after the account's email and offers **Switch profile**.
 - **Verification email** (`mockups/web/verification.html`) names the
   server, shows a single action, expiry, fallback link and what to do
   if unexpected. The link opens **Verify email** (`#account/email/verify`)
@@ -3333,7 +3335,7 @@ Tabs: Accounts, Invitations (with its count), Home network.
 - **Invitation made** shows the link once with Copy. **Invitation sent**
   means the mail server accepted it. On failure (`?mail=failed`) offer
   Try again on that same invitation. At the send limit (`?mail=limited`)
-  keep Copy available. If acceptance is uncertain (`?mail=unknown`),
+  say so, with Try again and Copy. If acceptance is uncertain (`?mail=unknown`),
   suggest checking with the recipient before sharing the link again.
   In the list keep send status separate from the
   invitation's state. Give an unlabeled invitation a stable number on
@@ -6398,7 +6400,7 @@ What the mockup uses, and the rules for the client:
      `HowItPlays`, `UpNext`, `MiniPlayer`, `KeyboardHelp`.
   6. Settings, loaded on demand: `SettingsNav`, `LibrariesSettings`,
      `CandidateList`, `FilesWithProblems`, `PlaybackSettings`,
-     `ServerSettings`, `ConnectionsSettings` (TMDB only), `ConfirmAdmin`,
+     `ServerSettings`, `ConnectionsSettings`, `MailServer`, `ConfirmAdmin`,
      `LogsSettings` (`LogFilters`, `LogLine`, `RequestLines`,
      `LogMoreDialog`);
      with phase 1c, `MovingIn` (its steps, `PlexFolderQuestion`, `MoveRun`,

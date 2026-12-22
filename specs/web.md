@@ -1932,7 +1932,7 @@ Under the profile's picture → Account:
   the downloads, Live TV and Requests lines
   ([DESIGN.md](../DESIGN.md#the-limits-editor)). A profile without limits
   (an administrator's, the owner's) is one page.
-- **Sign-in**: show the password (changing it asks whether to sign out elsewhere,
+- **Sign-in**: change the password (it asks whether to sign out elsewhere,
   checked by default; [accounts.md](accounts.md#passwords)), passkeys,
   two-step sign-in, the single sign-on identity and the Tailscale user
   linked (link or unlink, after confirming it's them; the last way in
