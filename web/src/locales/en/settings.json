@@ -32,6 +32,8 @@
         "key_refused": "TMDB refused that key. Check it in your TMDB account's API settings.",
         "no_key": "TMDB needs a key, and none has been added."
       },
+      "dns_down": "TMDB can't be found: this server's DNS isn't answering. Check its network settings, then try again.",
+      "name_not_found": "This server couldn't find the address for TMDB. Check whether your network blocks it.",
       "cant_connect": "TMDB can't be reached from the server just now. Try again in a moment."
     }
   },
@@ -985,6 +987,8 @@
     "inAutomation": "{{names}}, in <link>Automation</link>.",
     "reasons": {
       "settings_invalid": "The address or key can’t be used. Check them and try again.",
+      "dns_down": "{{name}} can't be found: this server's DNS isn't answering. Check its network settings, then try again.",
+      "name_not_found": "This server couldn't find the address for {{name}}. Check the server name and whether your network blocks it.",
       "cant_connect": "Nothing answered at that address. Check the address and port, and that {{name}} is running.",
       "address_not_web": "That address isn’t a web address. Start it with http:// or https://.",
       "key_refused": "{{name}} answered, but refused the key. Copy it again from {{name}}’s Settings → General.",

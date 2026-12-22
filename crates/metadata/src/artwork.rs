@@ -696,9 +696,9 @@ async fn fetch_into(http: &OutsideClient, blobs: &Blobs, url: &str) -> Outcome {
         Ok(Err(err @ OutsideError::Forbidden { .. })) if !is_address(&err) => {
             return Outcome::Failed(Failure::now(err.to_string()));
         }
-        Ok(Err(
-            err @ (OutsideError::TimedOut { .. } | OutsideError::Failed { .. } | OutsideError::TooManyRedirects { .. }),
-        )) => return Outcome::Failed(Failure::now(err.to_string())),
+        Ok(Err(err)) if err.is_network_failure() || matches!(err, OutsideError::TooManyRedirects { .. }) => {
+            return Outcome::Failed(Failure::now(err.to_string()));
+        }
         Ok(Err(err)) => return Outcome::Failed(Failure::for_good(err.to_string())),
     };
     let status = answer.status;

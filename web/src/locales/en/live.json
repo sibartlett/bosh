@@ -83,6 +83,8 @@
   "trouble": {
     "unknown": "Something went wrong reading it. It's tried again at its next refresh.",
     "keys": {
+      "dns_down": "This server's DNS isn't answering. Check its network settings, then try again.",
+      "name_not_found": "This server couldn't find that name. Check the address and whether your network blocks it.",
       "cant_connect": "Can't reach it",
       "unreachable": "Can't reach it",
       "not_answering": "It isn't answering",

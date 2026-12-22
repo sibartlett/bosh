@@ -78,7 +78,9 @@ pub async fn check(store: &Db, now: i64, board: &integrations::HealthBoard) -> R
     }
     let health = board.all();
     for (&id, status) in &health {
-        if let integrations::Health::Offline { since, .. } = status
+        // DNS is one server problem, even when every connection fails.
+        if let integrations::Health::Offline { since, reason } = status
+            && reason.key != "dns_down"
             && *since <= threshold
         {
             incident(store, now, "connection_unhealthy", id, Some(*since)).await?;

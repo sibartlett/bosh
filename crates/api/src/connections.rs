@@ -67,6 +67,11 @@ impl HealthView {
             Health::Degraded { reason } => ("degraded", reason),
             Health::Offline { reason, .. } => ("offline", reason),
         };
+        // The last check may predate DNS recovery. The connection still
+        // needs its own retry before we can call it online.
+        if reason.key == "dns_down" && !integrations::outside::dns_down() {
+            return Self { state, reason: None, reason_values: BTreeMap::new() };
+        }
         Self { state, reason: Some(reason.key), reason_values: reason.values }
     }
 }
@@ -89,6 +94,9 @@ fn why_not_open(err: &OpenFailed) -> serde_json::Value {
 #[derive(Serialize, ToSchema)]
 pub(crate) struct ConnectionList {
     items: Vec<ConnectionView>,
+    /// The last failed name lookup also failed for a known internet name.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    dns_down: bool,
 }
 
 fn role_name(role: Role) -> String {
@@ -141,7 +149,7 @@ pub(crate) async fn list(State(state): State<AppState>, language: Lang, headers:
             for info in infos {
                 items.push(view(&state, language, info).await);
             }
-            Json(ConnectionList { items }).into_response()
+            Json(ConnectionList { items, dns_down: integrations::outside::dns_down() }).into_response()
         }
         Err(err) => internal(&err),
     }
@@ -630,6 +638,13 @@ mod tests {
         );
         let online = serde_json::to_value(HealthView::new(Health::Online)).unwrap_or_default();
         assert_eq!(online, serde_json::json!({ "state": "online" }));
+    }
+
+    #[test]
+    fn a_connection_awaiting_retry_doesnt_report_a_past_dns_outage() {
+        let health = Health::offline(integrations::Reason::new("dns_down"));
+        let view = serde_json::to_value(HealthView::new(health)).unwrap_or_default();
+        assert_eq!(view, serde_json::json!({ "state": "offline" }));
     }
 
     #[test]

@@ -34762,6 +34762,10 @@
           "items"
         ],
         "properties": {
+          "dns_down": {
+            "type": "boolean",
+            "description": "The last failed name lookup also failed for a known internet name."
+          },
           "items": {
             "type": "array",
             "items": {

@@ -82,6 +82,9 @@ export function useSaveTmdbKey(connection: Connection | null, onSaved?: () => vo
         : callWithReason(
             api.POST("/api/v1/connections", { body: { integration: "tmdb", name: "TMDB", settings: { [KEY]: key } } }),
           ),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: connectionsQuery.queryKey });
+    },
     onSuccess: (answer) => {
       client.setQueryData(connectionsQuery.queryKey, (list: { items: Connection[] } | undefined) => {
         const others = (list?.items ?? []).filter((c) => c.id !== answer.connection.id);

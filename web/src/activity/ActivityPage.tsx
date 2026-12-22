@@ -4,6 +4,7 @@
 // the mockup's order: Now playing, Tasks, the Dashboard and History.
 // Loaded on demand, as Settings are.
 import { Link, Navigate, NavLink, Route, Routes, useLocation } from "react-router";
+import { DnsNotice } from "../settings/DnsNotice";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { isAdmin, type Me } from "../api";
@@ -54,6 +55,7 @@ export default function ActivityPage({ me }: { me: Me }) {
     <Announcer>
       <div className="act">
         <Head />
+        <DnsNotice />
         <Routes>
           <Route index element={<NowPlaying />} />
           <Route path="tasks" element={<Tasks />} />

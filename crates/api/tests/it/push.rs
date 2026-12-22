@@ -592,6 +592,10 @@ async fn notification_incidents_repeat_daily_and_recover_once() {
     let id = Uuid::from_u128(25);
     let start = s.context.now_ms();
     board.set(id, integrations::Health::offline(integrations::Reason::new("offline")), start);
+    // A shared DNS failure adds no per-connection incidents or daily reminders.
+    for other in [26, 27] {
+        board.set(Uuid::from_u128(other), integrations::Health::offline(integrations::Reason::new("dns_down")), start);
+    }
     for (minute, count) in [(9, 0), (10, 1), (11, 1), (1450, 2), (1451, 3), (1452, 3)] {
         let now = start + minute * 60_000;
         if minute == 1451 {

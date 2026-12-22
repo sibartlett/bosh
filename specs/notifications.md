@@ -95,7 +95,7 @@ themselves, except where marked:
 | Libraries | `location_offline` | A location has been offline for 10 minutes ([scanning.md](scanning.md#finding-changes)) |
 | Libraries | `scan_problems` | Files with problems (unreadable, `.strm` addresses refused; [scanning.md](scanning.md#errors)); in the daily summary |
 | Libraries | `move_finished` | A move from Plex finished, with its report, or failed ([moving-in.md](moving-in.md#progress-and-the-report)) |
-| Connections | `connection_unhealthy` | A connection went offline and stayed so for 10 minutes (TMDB refusing its key, an SMTP or ntfy server unreachable), and when it recovers ([integrations.md](integrations.md#health)) |
+| Connections | `connection_unhealthy` | A connection went offline and stayed so for 10 minutes (TMDB refusing its key, an SMTP or ntfy server unreachable), and when it recovers. A [server DNS outage](ops.md#health) raises no per-connection alerts ([integrations.md](integrations.md#health)) |
 | Connections | `subscription_expiring` | An IPTV subscription expires within 7 days, where the provider says ([live.md](live.md#providers)) |
 | Live TV | `recording_failed` | Any recording failed or was cut short |
 | Live TV | `connections_full` | Viewers were refused a channel for want of a provider connection, 3 times in a day |

@@ -337,6 +337,9 @@ impl Store {
     /// in `shown`, by name, so people can tell which they set; never more,
     /// and nothing of one shorter than [`ENDING_FROM`].
     pub async fn secret_endings(&self, id: Uuid, shown: &[&str]) -> Result<BTreeMap<String, String>, StoreError> {
+        if shown.is_empty() {
+            return Ok(BTreeMap::new());
+        }
         let Some((_, _, secrets)) = self.load(id).await? else {
             return Ok(BTreeMap::new());
         };

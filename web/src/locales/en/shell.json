@@ -1,4 +1,8 @@
 {
+  "dns": {
+    "title": "This server can't look up addresses on the internet: its DNS server isn't answering.",
+    "line": "Check the network settings of the computer Bosh runs on."
+  },
   "nt": {
     "alert": "An alert when new episodes arrive",
     "followed": "Following this show.",

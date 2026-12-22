@@ -81,6 +81,8 @@ export function useReasonWords() {
     const known = [
       "settings_invalid",
       "cant_connect",
+      "dns_down",
+      "name_not_found",
       "fulfiller.address_not_web",
       "fulfiller.key_refused",
       "fulfiller.not_the_service",

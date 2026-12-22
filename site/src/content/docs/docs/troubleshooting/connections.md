@@ -20,6 +20,17 @@ port number.
   Tell them which address you tried and what the browser said. Keep
   setup links and invitation codes private.
 
+## Bosh can’t find an outside service
+
+If **Settings** or **Activity** says the DNS server isn’t answering,
+check the network and DNS settings on the computer running Bosh.
+Try the connection again. The warning clears after Bosh looks up
+an address successfully.
+
+If Bosh can’t find just one service, check the name in its address
+and whether your network blocks it. For TMDB, try the same key again
+once the address works.
+
 ## Bosh works at home but not away
 
 A home address such as `bosh.home.arpa` only works on your local network.

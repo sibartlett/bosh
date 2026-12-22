@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::budget::Budget;
 use crate::health::{Health, HealthBoard, Reason};
-use crate::outside::{OutsideClient, OutsideError, Reach};
+use crate::outside::{OutsideClient, OutsideError, Reach, with_lookup_reason};
 use crate::registry::Registry;
 use crate::secrets::SecretKey;
 use crate::settings;
@@ -181,6 +181,10 @@ impl Drop for Going {
 /// Why a connection couldn't open, and the reason its health shows.
 type Failure = Box<(OpenFailed, Reason)>;
 
+fn open_failure(reason: Reason) -> Failure {
+    failure(OpenError::new(reason.clone()).into(), reason)
+}
+
 fn failure(err: OpenFailed, reason: Reason) -> Failure {
     Box::new((err, reason))
 }
@@ -298,9 +302,7 @@ impl Connections {
                             return Ok(summary);
                         }
                         match self.inner.board.get(id) {
-                            Some(Health::Offline { reason, .. }) => {
-                                Err(failure(OpenError { reason: reason.clone() }.into(), reason))
-                            }
+                            Some(Health::Offline { reason, .. }) => Err(open_failure(reason)),
                             _ => Err(failure(OpenFailed::NotFound, Reason::new("not_found"))),
                         }
                     }
@@ -511,7 +513,9 @@ impl Connections {
         };
         // An address not found yet is tried again later, never guessed.
         let reach = match integration.address(&config, &secrets) {
-            Some(url) => Reach::of(&url).await.map_err(|err| failure(err.into(), Reason::new("address_not_found")))?,
+            Some(url) => Reach::of(&url)
+                .await
+                .map_err(|err| open_failure(Reason::new(err.lookup_reason().unwrap_or("address_not_found"))))?,
             None => Reach::Public,
         };
         let context = self.inner.context.clone();
@@ -532,15 +536,13 @@ impl Connections {
             language: self.inner.language.clone(),
         };
         let opened_with = (config.clone(), secrets.clone());
-        match integration.open(cx, config, secrets).await {
+        let (result, lookup) = with_lookup_reason(integration.open(cx, config, secrets)).await;
+        match result {
             Ok(opened) => {
                 let (config, secrets) = opened_with;
                 Ok((Live { connection: opened.connection, budget, config, secrets, reach }, opened.summary))
             }
-            Err(err) => {
-                let reason = err.reason.clone();
-                Err(failure(err.into(), reason))
-            }
+            Err(err) => Err(open_failure(lookup.map_or(err.reason, Reason::new))),
         }
     }
 
@@ -691,12 +693,13 @@ impl Connections {
         let open: Vec<(Uuid, Arc<dyn Connection>, Budget)> =
             self.state().open.iter().map(|(id, live)| (*id, live.connection.clone(), live.budget.clone())).collect();
         let checks = open.into_iter().map(|(id, connection, budget)| async move {
-            let health = match tokio::time::timeout(HEALTH_CHECK_WAIT, connection.health()).await {
-                Ok(Health::Online) => match budget.degraded() {
+            let health = match tokio::time::timeout(HEALTH_CHECK_WAIT, with_lookup_reason(connection.health())).await {
+                Ok((Health::Offline { .. }, Some(key))) => Health::offline(Reason::new(key)),
+                Ok((Health::Online, _)) => match budget.degraded() {
                     Some(reason) => Health::Degraded { reason },
                     None => Health::Online,
                 },
-                Ok(health) => health,
+                Ok((health, _)) => health,
                 Err(_) => Health::offline(Reason::new("not_answering")),
             };
             (id, connection, health)

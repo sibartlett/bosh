@@ -8,6 +8,7 @@
 use std::error::Error as StdError;
 use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Once};
 use std::time::Duration;
 
@@ -66,7 +67,7 @@ impl Reach {
             Host::Ipv4(v4) => !is_public(IpAddr::V4(v4)),
             Host::Ipv6(v6) => !is_public(IpAddr::V6(v6)),
             Host::Domain(name) => {
-                let mut addrs = tokio::net::lookup_host((name, 0)).await.map_err(|_| OutsideError::BadAddress)?;
+                let mut addrs = lookup(name).await?;
                 addrs.any(|addr| !is_public(addr.ip()))
             }
         };
@@ -129,6 +130,54 @@ impl fmt::Display for Forbidden {
 
 impl StdError for Forbidden {}
 
+/// Shared by every outside client in this server process.
+static DNS_DOWN: AtomicBool = AtomicBool::new(false);
+
+pub fn dns_down() -> bool {
+    DNS_DOWN.load(Ordering::Relaxed)
+}
+
+async fn resolve(name: &str) -> Option<impl Iterator<Item = SocketAddr>> {
+    // Leave time within the connect deadline for the second lookup.
+    let mut addresses =
+        tokio::time::timeout(CONNECT_TIMEOUT * 2 / 5, tokio::net::lookup_host((name, 0))).await.ok()?.ok()?.peekable();
+    addresses.peek()?;
+    Some(addresses)
+}
+
+async fn lookup(name: &str) -> Result<impl Iterator<Item = SocketAddr>, OutsideError> {
+    classify(&DNS_DOWN, resolve(name).await, async { resolve("example.com.").await.is_some() }).await
+}
+
+async fn classify<T>(
+    down: &AtomicBool,
+    answer: Option<T>,
+    probe: impl Future<Output = bool>,
+) -> Result<T, OutsideError> {
+    if let Some(addresses) = answer {
+        down.store(false, Ordering::Relaxed);
+        return Ok(addresses);
+    }
+    let failed = !probe.await;
+    down.store(failed, Ordering::Relaxed);
+    Err(if failed { OutsideError::DnsDown } else { OutsideError::NameNotFound })
+}
+
+// Integrations translate HTTP errors into their own role errors. Keep the
+// lookup reason for this open or health check, isolated from concurrent calls.
+tokio::task_local! {
+    static LOOKUP_REASON: std::cell::Cell<Option<&'static str>>;
+}
+
+pub(crate) async fn with_lookup_reason<T>(operation: impl Future<Output = T>) -> (T, Option<&'static str>) {
+    LOOKUP_REASON
+        .scope(std::cell::Cell::new(None), async {
+            let result = operation.await;
+            (result, LOOKUP_REASON.with(std::cell::Cell::get))
+        })
+        .await
+}
+
 /// Looks names up, keeping only the addresses the connection may reach.
 struct Guarded {
     reach: Reach,
@@ -139,8 +188,7 @@ impl Resolve for Guarded {
         let reach = self.reach;
         let host = name.as_str().to_owned();
         Box::pin(async move {
-            let addrs: Vec<SocketAddr> =
-                tokio::net::lookup_host((host.as_str(), 0)).await?.filter(|addr| reach.allows(addr.ip())).collect();
+            let addrs: Vec<SocketAddr> = lookup(&host).await?.filter(|addr| reach.allows(addr.ip())).collect();
             if addrs.is_empty() {
                 return Err(Box::new(Forbidden) as Box<dyn StdError + Send + Sync>);
             }
@@ -244,6 +292,10 @@ pub struct Answer {
 pub enum OutsideError {
     #[error("not an address the server can ask (it must be http or https, with a host)")]
     BadAddress,
+    #[error("the server's DNS isn't answering")]
+    DnsDown,
+    #[error("the name couldn't be found")]
+    NameNotFound,
     #[error("{host} is an address this connection may not reach")]
     Forbidden { host: String },
     #[error("{host} didn't answer in time")]
@@ -256,6 +308,21 @@ pub enum OutsideError {
     InsecureRedirect { host: String },
     #[error("{host}: {message}")]
     Failed { host: String, message: String },
+}
+
+impl OutsideError {
+    /// Network failures can clear without changing the address.
+    pub fn is_network_failure(&self) -> bool {
+        matches!(self, Self::DnsDown | Self::NameNotFound | Self::TimedOut { .. } | Self::Failed { .. })
+    }
+
+    pub(crate) fn lookup_reason(&self) -> Option<&'static str> {
+        match self {
+            Self::DnsDown => Some("dns_down"),
+            Self::NameNotFound => Some("name_not_found"),
+            _ => None,
+        }
+    }
 }
 
 /// The one way integrations make HTTP requests. Cheap to clone; clones
@@ -378,6 +445,7 @@ impl OutsideClient {
 
     /// Check permission after any wait for the connection's budget.
     pub async fn send_if(&self, call: Call, allowed_now: impl Future<Output = bool>) -> Result<Answer, OutsideError> {
+        let _ = LOOKUP_REASON.try_with(|reason| reason.set(None));
         allowed(self.reach, &call.url)?;
         let _permit = self.budget.acquire(call.priority).await;
         if !allowed_now.await {
@@ -425,6 +493,7 @@ impl OutsideClient {
     /// room is given back once the answer starts, so a stream that runs for
     /// hours doesn't hold it.
     pub async fn stream(&self, call: Call) -> Result<Streamed, OutsideError> {
+        let _ = LOOKUP_REASON.try_with(|reason| reason.set(None));
         allowed(self.reach, &call.url)?;
         let permit = self.budget.acquire(call.priority).await;
         let started = match tokio::time::timeout(call.timeout, self.respond(&call)).await {
@@ -514,6 +583,10 @@ impl OutsideClient {
         let host = host.to_owned();
         let mut source: Option<&(dyn StdError + 'static)> = Some(&err);
         while let Some(e) = source {
+            if let Some(error) = e.downcast_ref::<OutsideError>() {
+                let _ = LOOKUP_REASON.try_with(|reason| reason.set(error.lookup_reason()));
+                return error.clone();
+            }
             if e.is::<Forbidden>() {
                 return OutsideError::Forbidden { host };
             }
@@ -554,6 +627,44 @@ fn retry_after(headers: &HeaderMap) -> Option<Duration> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn lookup_probes_only_on_failure_and_clears_on_either_success() {
+        let down = AtomicBool::new(false);
+        for works in [false, true, false] {
+            let err = classify(&down, None::<()>, async { works }).await.unwrap_err();
+            assert_eq!(err, if works { OutsideError::NameNotFound } else { OutsideError::DnsDown });
+            assert_ne!(down.load(Ordering::Relaxed), works);
+        }
+        assert_eq!(classify(&down, Some(42), async { panic!("unexpected probe") }).await, Ok(42));
+        assert!(!down.load(Ordering::Relaxed));
+    }
+
+    #[tokio::test]
+    async fn lookup_reason_survives_http_wrapping_only_for_the_failed_call() {
+        struct Missing;
+        impl Resolve for Missing {
+            fn resolve(&self, _: Name) -> Resolving {
+                Box::pin(async { Err(OutsideError::NameNotFound.into()) })
+            }
+        }
+        let context = Context::system();
+        let budget = Budget::new(context.clone(), crate::Limits::default());
+        let client = OutsideClient::build(context, Reach::Public, budget, Redactor::default(), |builder| {
+            builder.dns_resolver(Arc::new(Missing))
+        })
+        .unwrap();
+        let missing = || client.send(Call::get(Url::parse("https://missing.invalid").unwrap()));
+        let (result, reason) = with_lookup_reason(missing()).await;
+        assert_eq!(result.unwrap_err(), OutsideError::NameNotFound);
+        assert_eq!(reason, Some("name_not_found"));
+        let (_, reason) = with_lookup_reason(async {
+            let _ = missing().await;
+            client.send(Call::get(Url::parse("http://127.0.0.1").unwrap())).await
+        })
+        .await;
+        assert_eq!(reason, None);
+    }
 
     fn ip(s: &str) -> IpAddr {
         s.parse().unwrap()
