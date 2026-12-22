@@ -1,14 +1,13 @@
 import type { components } from "../web/src/schema";
+
 type Schema = components["schemas"];
 
-/** A play stays in history after its last report, even after switching profiles. */
+/** What this visit played, for Activity: a play stays in its history after it ends, whoever is signed in then. */
 export function activity() {
-  const plays = new Map<string, Schema["PlayView"]>();
-  const active = new Map<string, Schema["ActivitySession"]>();
+  const plays = new Map<string, { play: Schema["PlayView"]; session: Schema["ActivitySession"] }>();
   function stop(id: string) {
-    const play = plays.get(id);
-    if (play && !play.ended) play.ended = new Date().toISOString();
-    active.delete(id);
+    const play = plays.get(id)?.play;
+    if (play) play.ended ??= new Date().toISOString();
   }
   function start(
     id: string,
@@ -17,9 +16,6 @@ export function activity() {
     position: number,
     options: Pick<Schema["Decision"], "quality" | "reasons">,
   ) {
-    const started = new Date().toISOString();
-    const who = { id: profile.id, name: profile.name };
-    const device = { kind: "browser" as const, name: "This browser", app: "", version: "" };
     const title = {
       id: work.id,
       kind: work.kind,
@@ -30,35 +26,38 @@ export function activity() {
     };
     const common = {
       id,
-      started,
-      profile: who,
-      device,
+      started: new Date().toISOString(),
+      profile: { id: profile.id, name: profile.name },
+      device: { kind: "browser" as const, name: "This browser", app: "", version: "" },
       method: "direct" as const,
       position_ms: position,
       duration_ms: work.duration_ms ?? 0,
     };
-    active.set(id, {
-      ...common,
-      work: { ...title, show: work.show?.title, library: work.library?.name },
-      state: "playing",
-      reasons: options.reasons,
-      home: true,
-      address: "192.0.2.23",
-      quality: options.quality,
-      copy: { id: work.copies[0]!.id },
-    });
     plays.set(id, {
-      ...common,
-      work: { ...title, show: work.show && { id: work.show.id, name: work.show.title } },
-      library: work.library,
-      played_ms: 0,
-      finished: false,
+      session: {
+        ...common,
+        work: { ...title, show: work.show?.title, library: work.library?.name },
+        state: "playing",
+        reasons: options.reasons,
+        home: true,
+        address: "192.0.2.23",
+        quality: options.quality,
+        copy: { id: work.copies[0]!.id },
+      },
+      play: {
+        ...common,
+        work: { ...title, show: work.show && { id: work.show.id, name: work.show.title } },
+        library: work.library,
+        played_ms: 0,
+        finished: false,
+      },
     });
   }
   function report(id: string, body: Schema["ReportBody"], finished: boolean) {
-    const play = plays.get(id);
-    const session = active.get(id);
-    if (!play || !session) return;
+    const found = plays.get(id);
+    if (!found || found.play.ended) return;
+    const { play, session } = found;
+    // Skipping ahead isn't time played: never more than has passed since it started.
     play.played_ms += Math.max(
       0,
       Math.min(body.position_ms - (play.position_ms ?? 0), Date.now() - Date.parse(play.started) - play.played_ms),
@@ -72,8 +71,8 @@ export function activity() {
     start,
     stop,
     report,
-    stopAll: () => active.forEach((s) => stop(s.id)),
-    sessions: () => [...active.values()],
-    history: () => [...plays.values()].reverse(),
+    stopAll: () => [...plays.keys()].forEach(stop),
+    sessions: () => [...plays.values()].filter(({ play }) => !play.ended).map(({ session }) => session),
+    history: () => [...plays.values()].map(({ play }) => play).reverse(),
   };
 }

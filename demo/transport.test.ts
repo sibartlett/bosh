@@ -1429,6 +1429,7 @@ test("a second profile sees a pending request without the requester's identity",
   await change("/requests/" + request.id, "DELETE");
   expect((await get("/wanted?work=" + work)).wants).toHaveLength(0);
 });
+
 test("following through My List sends the episode story unless a limit hides the episode", async () => {
   await withStorage(new Map(), async () => {
     const start = Date.now();
@@ -1447,6 +1448,28 @@ test("following through My List sends the episode story unless a limit hides the
       await change(path, "PUT", { ...(await get(path)).limits, hidden: ["Hidden"] });
       await switchTo("demo-jamie");
       expect(await episodes()).toHaveLength(0);
+    } finally {
+      setSystemTime();
+    }
+  });
+});
+
+test("marking an episode watched follows the show and brings its next episode once", async () => {
+  await withStorage(new Map(), async () => {
+    const start = Date.now();
+    try {
+      setSystemTime(new Date(start));
+      const { get, change, switchTo } = libraryVisit();
+      const episodes = async () =>
+        (await get("/notifications")).items.filter((item: { kind: string }) => item.kind === "new_episodes");
+      await switchTo("demo-riley");
+      await change("/works/llama-drama/watched", "PUT", { watched: true });
+      expect(await episodes()).toHaveLength(0);
+      setSystemTime(new Date(start + 13000));
+      expect(await episodes()).toMatchObject([{ body: "Caminandes · S1 E3", read: false }]);
+      await change("/works/gran-dillama/watched", "PUT", { watched: true });
+      setSystemTime(new Date(start + 30000));
+      expect(await episodes()).toHaveLength(1);
     } finally {
       setSystemTime();
     }

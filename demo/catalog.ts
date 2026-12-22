@@ -1,11 +1,10 @@
 import type { components } from "../web/src/schema";
 import { hasLabel } from "../web/src/limits/labelNames";
-import { missingMovie, pending } from "./requests";
 import films from "./media.json";
 import artwork from "./artwork.json";
 import { biographies, foldName, ratedFor, relatedMovies, showMetadata, titleMetadata } from "./metadata";
-import { orderedLibraries, type LibraryState, type Limits } from "./library";
-import { addSampleTracks, sampleDefaults } from "./playback";
+import { isHere, orderedLibraries, type LibraryState, type Limits } from "./library";
+import { addSampleTracks, sampleChoicesOf } from "./playback";
 import { artworkFile, sampleEpisode, stillFile } from "./media-format";
 import type { State, WatchState } from "./state";
 
@@ -21,7 +20,7 @@ type Asset = {
 export type Assets = Record<string, Asset>;
 
 export const allMovieIds = films.filter((film) => film.episode === null).map((film) => film.id);
-const episodeIds = films
+export const episodeIds = films
   .flatMap(({ id, episode }) => (episode === null ? [] : [{ id, episode }]))
   .sort((first, second) => first.episode - second.episode)
   .map(({ id }) => id);
@@ -189,7 +188,7 @@ export function catalog(
         ],
         subtitle_tracks: [],
       };
-      if (film.id === sampleEpisode) addSampleTracks(copy, sampleDefaults(state));
+      if (film.id === sampleEpisode) addSampleTracks(copy, sampleChoicesOf(state));
       // As the server sums the copy up.
       const formats: Schema["FormatsInfo"] = {
         pictures: [{ width, height, dynamic_range: "sdr" }],
@@ -238,7 +237,7 @@ export function catalog(
     const common = {
       id,
       ...logos.get(lib.edits[id]?.match ?? id),
-      available: id !== missingMovie || !pending(lib),
+      available: isHere(lib, id),
       origin: "owners_own",
       genres: ["Animation"],
       // The open films' studio, in Amsterdam.
@@ -648,7 +647,7 @@ export function catalog(
   }
 
   return {
-    filmById: (id: string) => (id === missingMovie && pending(lib) ? undefined : filmById(id)),
+    filmById: (id: string) => (isHere(lib, id) ? filmById(id) : undefined),
     episodes,
     movieIds,
     inOrder,

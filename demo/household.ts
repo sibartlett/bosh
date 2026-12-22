@@ -6,6 +6,7 @@ import { invalid, json } from "./respond";
 import { cleanLabels, orderedLibraries, type LibraryState, type Limits } from "./library";
 import { ratingSystems, titleMetadata, withinAge } from "./metadata";
 import { liveLineup } from "./schedule";
+import type { State } from "./state";
 
 type Schema = components["schemas"];
 export const libraries = [movies, shows];
@@ -65,11 +66,7 @@ export function ageAllowsLive(age: number | null) {
 }
 
 /** What a profile chose for itself: its look, and whether it plays on. */
-type Chosen = {
-  appearance?: Partial<Schema["AppearanceView"]>;
-  autoplay?: boolean;
-  details?: import("./state").State["details"];
-};
+type Chosen = Pick<State, "appearance" | "autoplay" | "details">;
 
 export function createHousehold(
   clock: DemoClock,

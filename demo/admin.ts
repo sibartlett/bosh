@@ -1,4 +1,5 @@
 import type { components, paths } from "../web/src/schema";
+import type { activity } from "./activity";
 import { casting, devices } from "./devices";
 import { libraries, ownerId, serverName, zone } from "./household";
 import { episodeCount, movies, showTitle } from "./catalog";
@@ -18,7 +19,7 @@ export function serverRead(
   url: URL,
   startedAt: number,
   shown: typeof libraries,
-  plays: ReturnType<typeof import("./activity").activity>,
+  plays: ReturnType<typeof activity>,
   name: (id: string) => string,
 ): unknown {
   const path = url.pathname;
@@ -51,13 +52,23 @@ export function serverRead(
     quality: { chosen: "original", playing: "original" },
     copy: { id: "llama-drama-copy" },
   };
-  const sessions = path === "/api/v1/activity/sessions" ? plays.sessions() : [];
-  const history = path === "/api/v1/activity/history" ? plays.history() : [];
-  const profiles = new Map([
-    [ownerId, name(ownerId)],
-    ...history.map((play) => [play.profile.id, name(play.profile.id)] as const),
-  ]);
-  const filter = (key: string, value: string | undefined) =>
+  const sessions = plays.sessions();
+  const samplePlay: Schema["PlayView"] = {
+    id: "demo-play",
+    profile: { id: ownerId, name: name(ownerId) },
+    work: { id: "coffee-run", kind: "movie", title: "Coffee Run", year: 2020 },
+    library: libraries[0]!,
+    device: { name: "Den TV", kind: "cast", app: "", version: "" },
+    method: "direct",
+    started: timeFrom(-2 * hour),
+    ended: timeFrom(-2 * hour + 184_000),
+    played_ms: 184_000,
+    finished: true,
+  };
+  const history = [...plays.history(), samplePlay];
+  /** Each value once, in the order they were last played with. */
+  const each = <T>(values: T[]) => [...new Set(values)];
+  const matches = (key: string, value: string | null | undefined) =>
     !url.searchParams.has(key) || url.searchParams.get(key) === value;
   const range = url.searchParams.get("range") ?? "24h";
   const buckets = range === "7d" ? 7 : range === "30d" ? 30 : 24;
@@ -303,32 +314,18 @@ export function serverRead(
     "/api/v1/activity/history": {
       kept: "forever",
       choices: {
-        profiles: Array.from(profiles, ([id, name]) => ({ id, name })),
+        profiles: each(history.map((play) => play.profile.id)).map((id) => ({ id, name: name(id) })),
         libraries,
-        devices: history.length ? ["This browser", "Den TV"] : ["Den TV"],
+        devices: each(history.map((play) => play.device.name ?? "")),
       },
       items:
         url.searchParams.has("before") || url.searchParams.has("after")
           ? []
-          : [
-              ...history,
-              {
-                id: "demo-play",
-                profile: { id: ownerId, name: name(ownerId) },
-                work: { id: "coffee-run", kind: "movie" as const, title: "Coffee Run", year: 2020 },
-                library: libraries[0]!,
-                device: { name: "Den TV", kind: "cast" as const, app: "", version: "" },
-                method: "direct" as const,
-                started: timeFrom(-2 * hour),
-                ended: timeFrom(-2 * hour + 184_000),
-                played_ms: 184_000,
-                finished: true,
-              },
-            ].filter(
-              (item) =>
-                filter("profile", item.profile.id) &&
-                filter("device", item.device.name ?? undefined) &&
-                filter("library", item.library?.id),
+          : history.filter(
+              (play) =>
+                matches("profile", play.profile.id) &&
+                matches("device", play.device.name) &&
+                matches("library", play.library?.id),
             ),
     },
     "/api/v1/server/backups": {

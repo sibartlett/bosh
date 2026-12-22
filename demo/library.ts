@@ -20,8 +20,10 @@ type Edit = {
 /** What limits a profile's viewing, with its age today. */
 export type Limits = Selection & { age: number | null };
 export interface LibraryState {
-  orderMovie?: { profile: string; made: number; removed?: boolean } | null;
-  removedSample?: boolean;
+  /** The request for the one title that isn't here. Dismissed, it's off Requests with the title kept. */
+  request: { profile: string; made: number; dismissed?: boolean } | null;
+  /** Whether the sample request for Spring was taken off Requests. */
+  sampleDismissed: boolean;
   labels: Record<string, string[]>;
   edits: Record<string, Edit>;
   order: string[];
@@ -30,9 +32,20 @@ export interface LibraryState {
   child: Selection;
 }
 
+/** The one title that isn't here to begin with, for a visitor to request. */
+export const requestableMovie = "the-daily-dweebs";
+/** When a request made at `made` has its title here. */
+export const arrivesAt = (made: number) => made + 20_000;
+/** Whether a title is in the library: the requestable one only once its request has come in. */
+export const isHere = ({ request }: LibraryState, id: string) =>
+  id !== requestableMovie || (!!request && Date.now() >= arrivesAt(request.made));
+export const onItsWay = (lib: LibraryState) => !!lib.request && !isHere(lib, requestableMovie);
+
 const key = demoStorageKey + ":library";
 export function loadLibrary(movies: string[], labels: LibraryState["labels"]) {
   const initial = (): LibraryState => ({
+    request: null,
+    sampleDismissed: false,
     labels: { ...labels },
     edits: {},
     order: ["movies", "shows"],
@@ -57,7 +70,7 @@ export function loadLibrary(movies: string[], labels: LibraryState["labels"]) {
     try {
       const saved = localStorage.getItem(key);
       if (saved === last) return false;
-      Object.assign(lib, { orderMovie: null, removedSample: false }, saved ? JSON.parse(saved) : initial());
+      Object.assign(lib, initial(), saved ? JSON.parse(saved) : {});
       last = saved;
       return true;
     } catch {

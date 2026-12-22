@@ -1,17 +1,24 @@
 import type { components } from "../web/src/schema";
 import type { catalog } from "./catalog";
 import { hour } from "./clock";
+import { arrivesAt, isHere, onItsWay, requestableMovie, type LibraryState } from "./library";
+import type { Arrival } from "./notices";
 import { json, noContent } from "./respond";
-import type { LibraryState } from "./library";
 
 type Schema = components["schemas"];
-export const missingMovie = "the-daily-dweebs";
+/** How long a request downloads before it's added to the library. */
 const importingAfter = 17_000;
-export const readyAt = (made: number) => made + 20_000;
-export function pending(lib: LibraryState) {
-  return !lib.orderMovie || Date.now() < readyAt(lib.orderMovie.made);
+/** The title of the owner's request that came in before the visit. */
+const sampleRequest = "spring";
+
+/** The profile's request, once its title is here. */
+export function requestArrivals(lib: LibraryState, profile: string): Arrival[] {
+  const { request } = lib;
+  if (request?.profile !== profile || request.dismissed || !isHere(lib, requestableMovie)) return [];
+  return [{ kind: "requests", work: requestableMovie, time: arrivesAt(request.made) }];
 }
 
+/** Requests' answers for `viewer`: the request for the title that isn't here, and the owner's sample one. */
 export function requests(
   lib: LibraryState,
   data: ReturnType<typeof catalog>,
@@ -23,7 +30,7 @@ export function requests(
   function view(work: string, profile: string, made: number): Schema["RequestView"] {
     const film = data.detail(work)!;
     const elapsed = Date.now() - made;
-    const ready = Date.now() >= readyAt(made);
+    const ready = Date.now() >= arrivesAt(made);
     return {
       id: "request-" + work,
       work,
@@ -43,17 +50,17 @@ export function requests(
       watched: film.watched,
       state: ready ? "available" : elapsed >= importingAfter ? "importing" : "downloading",
       progress: Math.min(1, elapsed / importingAfter),
-      ready_at: ready ? readyAt(made) : null,
-      done_at: readyAt(made),
+      ready_at: ready ? arrivesAt(made) : null,
+      done_at: arrivesAt(made),
     };
   }
-  const allowed = !!data.detail(missingMovie);
-  const order = lib.orderMovie;
+  const allowed = !!data.detail(requestableMovie);
+  const { request } = lib;
   const list: Schema["RequestView"][] = [];
-  if (allowed && order && !order.removed && (viewer === order.profile || viewer === ownerId))
-    list.push(view(missingMovie, order.profile, order.made));
-  if (viewer === ownerId && data.detail("spring") && !lib.removedSample)
-    list.push(view("spring", ownerId, start - hour));
+  if (allowed && request && !request.dismissed && (viewer === request.profile || viewer === ownerId))
+    list.push(view(requestableMovie, request.profile, request.made));
+  if (viewer === ownerId && data.detail(sampleRequest) && !lib.sampleDismissed)
+    list.push(view(sampleRequest, ownerId, start - hour));
   return {
     get(path: string, query: URLSearchParams) {
       switch (path) {
@@ -70,10 +77,11 @@ export function requests(
           });
         case "/api/v1/requests/rows":
           return json({ rows: [] });
-        case "/api/v1/wanted":
-          if (!allowed || !order || !pending(lib) || query.get("work") !== missingMovie) return json({ wants: [] });
+        case "/api/v1/wanted": {
+          if (!allowed || !request || !onItsWay(lib) || query.get("work") !== requestableMovie)
+            return json({ wants: [] });
           // Another profile can see progress without seeing who asked.
-          const item = view(missingMovie, order.profile, order.made);
+          const item = view(requestableMovie, request.profile, request.made);
           return json({
             wants: [
               {
@@ -93,19 +101,21 @@ export function requests(
               } satisfies Schema["WantView"],
             ],
           });
+        }
       }
     },
     ask(work: unknown) {
-      if (!allowed || work !== missingMovie || order) return;
-      lib.orderMovie = { profile: viewer, made: Date.now() };
-      return json(view(work, viewer, lib.orderMovie.made), { status: 201 });
+      if (!allowed || work !== requestableMovie || request) return;
+      const made = Date.now();
+      lib.request = { profile: viewer, made };
+      return json(view(work, viewer, made), { status: 201 });
     },
     remove(id: string) {
       const found = list.find((item) => item.id === id);
       if (!found) return;
-      if (found.work === "spring") lib.removedSample = true;
-      else if (pending(lib)) lib.orderMovie = null;
-      else lib.orderMovie!.removed = true;
+      if (found.work === sampleRequest) lib.sampleDismissed = true;
+      else if (onItsWay(lib)) lib.request = null;
+      else request!.dismissed = true;
       return noContent();
     },
   };

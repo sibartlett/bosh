@@ -1,18 +1,11 @@
 import type { components } from "../web/src/schema";
 import { sampleEpisode, smallHeight, videoHeight, videoFile } from "./media-format";
+import type { State } from "./state";
 
 type Schema = components["schemas"];
 export const subtitlesPath = `/api/v1/demo/${sampleEpisode}.vtt`;
 const monoTrack = 2;
 const descriptionTrack = 3;
-export function sampleDefaults(state: import("./state").State): Choices {
-  const language = state.details?.subtitle_language;
-  const english = !language || ["eng", "en"].includes(language);
-  return {
-    subtitles: state.details?.subtitles === "always" && english ? descriptionTrack : null,
-    ...state.sampleChoices,
-  };
-}
 const introEndMs = 9000;
 
 // Llama Drama has no dialogue. Describe the action on the sample file's timeline.
@@ -66,9 +59,17 @@ export interface Choices {
 
 /** The choices once a request is made: it changes what it names, and what it leaves out stays as chosen before. */
 export const chosenBy = (body: Schema["PlayBody"], before: Choices = {}): Choices => ({
-  ...(body.subtitles === undefined ? before : { subtitles: body.subtitles }),
+  subtitles: body.subtitles === undefined ? before.subtitles : body.subtitles,
   quality: body.quality ?? before.quality,
 });
+
+/** What Llama Drama plays with: what the profile chose for it, else its subtitle settings. */
+export function sampleChoicesOf({ details, sampleChoices = {} }: State): Choices {
+  const english = ["eng", "en"].includes(details?.subtitle_language ?? "en");
+  const usual = details?.subtitles === "always" && english ? descriptionTrack : null;
+  const { subtitles = usual, quality } = sampleChoices;
+  return { subtitles, quality };
+}
 
 const subtitlesOf = ({ subtitles }: Choices) => (subtitles === descriptionTrack ? descriptionTrack : null);
 

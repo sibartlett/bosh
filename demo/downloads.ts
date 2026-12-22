@@ -6,6 +6,7 @@
 // devices too, recorded as it's first asked about, so any profile names it.
 import type { components } from "../web/src/schema";
 import { day, hour } from "./clock";
+import type { Arrival } from "./notices";
 import { json } from "./respond";
 import films from "./media.json";
 
@@ -28,6 +29,7 @@ interface Device {
 interface Held {
   profile: string;
   download: Download;
+  /** When a sample device's simulated transfer began: none for one that has ended, or never moves. */
   start?: number;
 }
 
@@ -42,6 +44,14 @@ const IPHONE = "0193a000-0000-7000-8000-00000000d001";
 const IPAD = "0193a000-0000-7000-8000-00000000d002";
 const OLD_IPHONE = "0193a000-0000-7000-8000-00000000d003";
 const SWIFTFIN = "0193a000-0000-7000-8000-00000000d004";
+
+/** The sample devices downloads are sent to. Nothing is sent to this browser. */
+const COLLECTING = [IPHONE, IPAD, OLD_IPHONE];
+/** How long after it's asked for a download starts converting, is ready, starts to be collected, and is on its device. */
+const CONVERTS = 4_000;
+const READY = 14_000;
+const COLLECTS = 18_000;
+const COLLECTED = 26_000;
 
 export function createDownloads(
   startedAt: number,
@@ -123,15 +133,14 @@ export function createDownloads(
     made(ids.child, "glass-half", IPAD, "queued"),
   ];
 
-  // Only the sample devices collect. Nothing is sent to this browser.
-
-  const now = Date.now();
+  // How far the samples are as the page opens, as the progress each is made with says.
+  const openedAt = Date.now();
+  const begun: Partial<Record<Download["state"], number>> = { queued: 0, converting: 8_200, collecting: 21_000 };
   for (const item of held) {
-    const offset = { queued: 0, converting: 8200, collecting: 21000 }[
-      item.download.state as "queued" | "converting" | "collecting"
-    ];
-    if (offset !== undefined) item.start = now - offset;
+    const elapsed = begun[item.download.state];
+    if (elapsed !== undefined) item.start = openedAt - elapsed;
   }
+  /** Moves each transfer on to where it would be now. */
   function advance() {
     const now = Date.now();
     for (const item of held) {
@@ -139,32 +148,33 @@ export function createDownloads(
       if (start === undefined) continue;
       const d = item.download;
       const elapsed = now - start;
-      if (elapsed < 4000) continue;
-      if (elapsed < 14000) {
+      if (elapsed < CONVERTS) continue;
+      if (elapsed < READY) {
         d.state = "converting";
-        d.progress = (elapsed - 4000) / 10000;
+        d.progress = (elapsed - CONVERTS) / (READY - CONVERTS);
         continue;
       }
       d.progress = null;
-      d.ready = start + 14000;
+      d.ready = start + READY;
       d.bytes ??= 180_000_000;
-      if (elapsed < 18000) d.state = "ready";
-      else if (elapsed < 26000) {
+      if (elapsed < COLLECTS) d.state = "ready";
+      else if (elapsed < COLLECTED) {
         d.state = "collecting";
-        d.fetched_bytes = Math.floor((d.bytes * (elapsed - 18000)) / 8000);
+        d.fetched_bytes = Math.floor((d.bytes * (elapsed - COLLECTS)) / (COLLECTED - COLLECTS));
       } else {
         d.state = "on_device";
-        d.collected = start + 26000;
+        d.collected = start + COLLECTED;
         d.fetched_bytes = d.bytes;
         delete item.start;
       }
     }
   }
-  function arrivals(profile: string) {
+  /** The profile's downloads that became ready during this visit, not the samples ready before it. */
+  function arrivals(profile: string): Arrival[] {
     advance();
-    return held
-      .filter((item) => item.profile === profile && item.download.ready != null && item.download.ready >= now)
-      .map((item) => item.download);
+    return held.flatMap(({ profile: whose, download: { work, ready } }) =>
+      whose === profile && ready != null && ready >= openedAt ? [{ kind: "download_ready", work, time: ready }] : [],
+    );
   }
   const nameOf = (profile: string) => profiles.find((p) => p.id === profile)?.name ?? "";
   const manages = (profile: string) => rights[profile]?.manage ?? false;
@@ -227,12 +237,6 @@ export function createDownloads(
     detailOf: (work: string) => Schema["WorkDetail"] | undefined,
   ): Promise<Response | undefined> {
     const path = url.pathname;
-    if (
-      !["/api/v1/conversions", "/api/v1/devices", "/api/v1/activity/downloads"].some((prefix) =>
-        path.startsWith(prefix),
-      )
-    )
-      return;
     advance();
     const { method } = request;
     // By the name its page has now: Alex can have edited it since.
@@ -259,7 +263,7 @@ export function createDownloads(
       const added = body.works.map((work) => made(viewer, work, body.device, "queued", { size: body.size }));
       for (const h of added) {
         h.download.asked = Date.now();
-        if ([IPHONE, IPAD, OLD_IPHONE].includes(body.device)) h.start = h.download.asked;
+        if (COLLECTING.includes(body.device)) h.start = h.download.asked;
       }
       held.push(...added);
       return json({ downloads: added.map(named) } satisfies Schema["DownloadsView"], { status: 201 });
@@ -268,7 +272,6 @@ export function createDownloads(
     if (method === "DELETE" && conversion) {
       const at = held.findIndex((h) => h.download.id === conversion[1] && (h.profile === viewer || manages(viewer)));
       if (at < 0) return refuse(404, "not_found", "There's nothing here.");
-
       held.splice(at, 1);
       return empty();
     }
@@ -288,7 +291,7 @@ export function createDownloads(
     const device = /^\/api\/v1\/devices\/([^/]+)(\/downloads)?$/.exec(path);
     if (device) {
       const id = device[1]!;
-      // This browser: said what it is, and its check-ins collect nothing, as the demo converts nothing.
+      // This browser: said what it is, and its check-ins collect nothing: only the sample devices do.
       if (method === "PUT") {
         here(id).keeps = true;
         return empty();

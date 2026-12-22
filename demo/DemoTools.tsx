@@ -1,9 +1,13 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { refreshRequests } from "../web/src/requests/data";
 import { Dialog, Icon, Menu, menuItemClass } from "../web/src/ui";
 import artwork from "./artwork.json";
-import { missingMovie } from "./requests";
+import { requestableMovie } from "./library";
 import films from "./media.json";
+
+/** What changes as time passes, beside requests: downloads, the bell and the requestable title's page. */
+const moves = [["downloads", "list"], ["activity", "downloads"], ["notifications"], ["work", requestableMovie]];
 
 const credits = [...films, ...artwork];
 
@@ -11,20 +15,16 @@ export function DemoTools({ restart, moving }: { restart: () => void; moving: ()
   const client = useQueryClient();
   useEffect(() => {
     // The demo has no server event stream. Refresh only the views that can change on a timer.
-    let active = true;
+    let wasMoving = true;
     const timer = setInterval(() => {
       if (document.hidden) return;
-      const next = moving();
-      if (next || active)
-        void client.invalidateQueries({
-          predicate: ({ queryKey: [area, part] }) =>
-            (area === "requests" && (part === "list" || part === "wanted")) ||
-            (area === "downloads" && part === "list") ||
-            (area === "activity" && part === "downloads") ||
-            area === "notifications" ||
-            (area === "work" && part === missingMovie),
-        });
-      active = next;
+      const isMoving = moving();
+      // Once more after the last change, to show how it ended.
+      if (isMoving || wasMoving) {
+        refreshRequests(client);
+        for (const queryKey of moves) void client.invalidateQueries({ queryKey });
+      }
+      wasMoving = isMoving;
     }, 2000);
     return () => clearInterval(timer);
   }, [client, moving]);
