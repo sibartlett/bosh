@@ -125,8 +125,8 @@ export function listQuery(kind: string) {
 }
 
 /**
- * Other people's requests that couldn't be got, for the administrator's
- * indicator: those the administrator didn't ask for too.
+ * Other people's requests that couldn't be got, for Needs attention in the
+ * bell: those the administrator didn't ask for too.
  */
 export function failedQuery(me: Me) {
   return queryOptions({

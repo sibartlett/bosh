@@ -658,7 +658,7 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   with their icons, and no more than three sit beside it: My List, the
   rating, and **More**. A show has no Follow beside them: adding it to My
   List follows it too ("Added to My List. Bosh will tell you when new
-  episodes arrive (stop in More)."), and More holds Follow or Stop
+  episodes arrive (stop in More).", under the actions), and More holds Follow or Stop
   following. They keep to one line:
   when the row has less than 600px (a container query on the row, so a
   narrow window gets it as a phone does), it becomes the phone's layout
@@ -2486,7 +2486,10 @@ adds a test there. The mockup simulates verification and delivery locally.
   show). Watching in the last 60 days or adding to My List follows it.
   Removing from My List ends only a follow that came from the list alone.
   Stop following holds until Follow. A show can still be followed with
-  all new episode channels off. More then says so.
+  all new episode channels off. More then says so. With only push left
+  on, and not allowed on this device, More and My List's message say
+  "Alerts go to devices where you allow push notifications." A ticked
+  service counts only while it's connected.
 
 #### Settings → Connections
 
@@ -2498,7 +2501,8 @@ and links to Notifications. Add the other one there.
 When the [shared mail server](specs/integrations.md#mail-server)
 is connected, **Email notifications** opens the audience setting.
 The mail server page also links back to **Notification settings**.
-Cancel or Back from first setup opened here returns to the email audience.
+Cancel or Back returns to the page setup was opened from: Connections,
+or the email audience in Notifications.
 
 #### Settings → Notifications
 
@@ -2517,7 +2521,8 @@ from the first setup leaves the list as it was.
   and every administrator. **Everyone** includes all profiles. The
   active profile's role decides which services appear in Account.
 - In either enabled mode a confirmed administrator can set up a
-  shared topic or webhook for server alerts. Test before saving.
+  shared topic or webhook for server alerts. **Test and save** keeps the
+  form open if the test fails.
   Confirm changing the ntfy server before removing everyone's saved
   topics and tokens.
 - With email notifications enabled and no SMTP connection, **Set up
@@ -2528,8 +2533,6 @@ from the first setup leaves the list as it was.
 When availability or a role changes, a profile that loses access sees
 its saved destination as Paused with Disconnect as the only action.
 Restoring access resumes future deliveries. Off pauses shared alerts too.
-
-NT1 covers the design. Which services ship in 0.1 is question 67 in #492.
 
 Mockup states → Notifications links the full set (`?channels=on&push=on`),
 empty, read and failed delivery (`?notices=empty`, `read` or `failed`),
@@ -6158,8 +6161,7 @@ Everyone's at that request. Only the owner sees a [proxy to trust](#reverse-prox
 
 A task has no unread dot or dismiss button. Following its link leaves
 the profile's read state alone. Resolved tasks disappear even if the
-original notification remains unread. The current web client's separate
-indicator is replaced when the bell ships.
+original notification remains unread.
 
 ### Notices and live regions
 
@@ -6375,7 +6377,7 @@ What the mockup uses, and the rules for the client:
   inline script.
 - **First components**, the ones phase 1a needs, in about this order:
   1. The shell: `Sidebar`, `TopBar`, `BottomBar`, `UserMenu` (with
-     Light or dark), `AdminIndicator`.
+     Light or dark), the notifications bell.
   2. `Button`, `IconButton`, `Field` (with its error and hint), `Switch`,
      `NumberStepper`, `Notice`, `Badge`, `Dialog`, `Menu`, `Skeleton`,
      `Spinner`, `EmptyState`, `ServerBar`; with them `AskFirst` (the
