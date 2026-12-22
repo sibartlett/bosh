@@ -1,15 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate } from "react-router";
 import { api, call } from "../api";
 import { AskFirst, Badge, Button, buttonClass, Field, fieldsOf, Icon, Notice, Problem, Skeleton } from "../ui";
 import { areaName } from "./areas";
-import { AreaHead, callWithReason, reasonOf, Section, useSay } from "./common";
+import { AreaHead, callWithReason, LockedLine, reasonOf, Section, useSay } from "./common";
 import { connectionsQuery, type Connection } from "./tmdb";
 
 const hub = "/settings/connections";
 const path = hub + "/smtp";
+/** The environment variables that can set it: the same in every language. */
+const VARIABLES = "BOSH_SMTP_…";
 const ports = { STARTTLS: "587", TLS: "465" };
 const smtp = (items: Connection[]) => items.find((c) => c.integration === "smtp");
 
@@ -89,7 +91,8 @@ export function MailPage({ edit = false }: { edit?: boolean }) {
   const { t } = useTranslation("settings");
   const connections = useQuery(connectionsQuery);
   const saved = smtp(connections.data?.items ?? []);
-  const replacing = edit && !!saved;
+  // One the server's environment sets isn't replaced here.
+  const replacing = edit && !!saved && !saved.set_by;
   // Adding one stays at this address, so the shell doesn't move focus.
   const [added, setAdded] = useState(false);
   const { state } = useLocation();
@@ -107,7 +110,7 @@ export function MailPage({ edit = false }: { edit?: boolean }) {
         <Problem error={connections.error} retry={() => void connections.refetch()} />
       ) : !connections.data ? (
         <Skeleton className="h-56" />
-      ) : saved && !edit ? (
+      ) : saved && !replacing ? (
         <Saved key={saved.id} saved={saved} focused={added} state={state} />
       ) : (
         <MailForm key={saved?.id ?? "new"} saved={saved} back={back} onAdded={() => setAdded(true)} />
@@ -279,6 +282,15 @@ function Saved({ saved, focused, state }: { saved: Connection; focused: boolean;
         <dt className="text-ink-soft">{t("mail.from")}</dt>
         <dd>{String(from)}</dd>
       </dl>
+      {saved.set_by && (
+        <LockedLine>
+          <Trans
+            t={t}
+            i18nKey="mail.setByEnvironment"
+            components={{ keys: <code className="font-mono">{VARIABLES}</code> }}
+          />
+        </LockedLine>
+      )}
       <div className="flex flex-wrap gap-2">
         <Button
           kind="secondary"
@@ -288,18 +300,22 @@ function Saved({ saved, focused, state }: { saved: Connection; focused: boolean;
         >
           {t("mail.test")}
         </Button>
-        <Link className={buttonClass("quiet")} to={path + "/edit"} state={state}>
-          {t("mail.replace")}
-        </Link>
-        <Button
-          ref={trigger}
-          disabled={test.isPending}
-          kind="quiet"
-          className="text-danger hover:text-danger"
-          onClick={() => setAsking(true)}
-        >
-          {t("mail.disconnect")}
-        </Button>
+        {!saved.set_by && (
+          <>
+            <Link className={buttonClass("quiet")} to={path + "/edit"} state={state}>
+              {t("mail.replace")}
+            </Link>
+            <Button
+              ref={trigger}
+              disabled={test.isPending}
+              kind="quiet"
+              className="text-danger hover:text-danger"
+              onClick={() => setAsking(true)}
+            >
+              {t("mail.disconnect")}
+            </Button>
+          </>
+        )}
       </div>
       {test.error ? (
         <Failure error={test.error} />

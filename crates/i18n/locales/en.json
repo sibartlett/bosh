@@ -228,6 +228,7 @@
     "thisComputer": "This computer",
     "mailServer": "Mail server",
     "mailServersName": "The mail server doesn't take a name.",
+    "setByEnvironment": "The server's environment sets this connection, so it's changed there.",
     "integrations": {
       "tmdb": {
         "apiKey": "API key",

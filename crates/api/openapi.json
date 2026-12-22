@@ -7221,7 +7221,7 @@
             }
           },
           "409": {
-            "description": "There's a mail server already",
+            "description": "There's a mail server already, or the server's environment sets it",
             "content": {
               "application/json": {
                 "schema": {
@@ -7308,7 +7308,7 @@
             }
           },
           "409": {
-            "description": "It's this computer's, which stays",
+            "description": "It's this computer's, which stays, or the server's environment sets it",
             "content": {
               "application/json": {
                 "schema": {
@@ -7400,7 +7400,7 @@
             }
           },
           "409": {
-            "description": "It's this computer's, which doesn't change, or a mail server replaced meanwhile",
+            "description": "It's this computer's, which doesn't change, a mail server replaced meanwhile, or one the server's environment sets",
             "content": {
               "application/json": {
                 "schema": {
@@ -34981,6 +34981,13 @@
           }
         }
       },
+      "ConnectionSetBy": {
+        "type": "string",
+        "description": "What sets a connection outside Settings.",
+        "enum": [
+          "environment"
+        ]
+      },
       "ConnectionUse": {
         "type": "object",
         "description": "One of a provider's connections in use, as administrators see it.",
@@ -35069,6 +35076,17 @@
               "type": "string"
             },
             "description": "The names of the secrets it has saved."
+          },
+          "set_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ConnectionSetBy",
+                "description": "What sets it outside Settings, which then can't change or remove\nit; none when Settings does."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

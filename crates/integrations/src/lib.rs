@@ -46,7 +46,7 @@ pub use outside::{Answer, Call, HeaderValue, Method, OutsideClient, OutsideError
 pub use registry::{Registry, RegistryError};
 pub use secrets::{Redactor, Secret, SecretKey, Secrets, Unreadable};
 pub use settings::{Config, SettingsError};
-pub use store::{ConnectionInfo, NAME_AT_MOST, Store, StoreError};
+pub use store::{Configured, ConnectionInfo, NAME_AT_MOST, Store, StoreError};
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 

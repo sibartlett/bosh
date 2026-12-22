@@ -261,6 +261,24 @@ A failed lookup, connection, certificate or sign-in takes the connection
 offline. A message or recipient the server refuses doesn't, as the server
 works. A submission whose end is unknown leaves the health as it was.
 
+#### The mail server from the environment
+
+`BOSH_SMTP_HOST`, `BOSH_SMTP_FROM`, `BOSH_SMTP_USERNAME` and
+`BOSH_SMTP_PASSWORD` (the last two, or their `_FILE`) set the mail server
+in place of the one saved, following
+[ops.md](ops.md#settings-from-the-environment). `BOSH_SMTP_ENCRYPTION` is
+`starttls` or `tls`, and `BOSH_SMTP_PORT` its port: STARTTLS on 587 by
+default, and either says the other where it's 465 or `tls`.
+
+It's a connection like a saved one, with an id that's the same at every
+start, opened, checked and tested alike. `GET /connections` marks it
+`set_by: "environment"` and leaves out the one saved. Adding, replacing or
+removing a mail server then answers `409`; testing it stays. Bosh writes
+its id, and nothing else of it, to the database at each start, so
+[email notifications](notifications.md#errors) go through it. Once the
+variables are gone, the saved mail server sends again; with none saved,
+emails still waiting are dropped, as when one is disconnected.
+
 ## Health
 
 ```rust

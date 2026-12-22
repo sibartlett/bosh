@@ -7,12 +7,7 @@
         "name": "id!: Uuid",
         "ordinal": 0,
         "type_info": "Blob",
-        "origin": {
-          "Table": {
-            "table": "connections",
-            "name": "id"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "name": "origin?: String",

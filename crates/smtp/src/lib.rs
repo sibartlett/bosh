@@ -1,5 +1,5 @@
 //! One outgoing mail server, independent of who wants to send mail.
-//! Only the settings API can choose a host. Callers choose a template and
+//! Only the settings API and the server's environment can choose a host. Callers choose a template and
 //! one recipient, never headers, credentials or transport options.
 
 use context::Context;
@@ -43,6 +43,9 @@ const QUIT_WAIT: Duration = Duration::from_secs(1);
 /// How long the send and test limits look back.
 pub const LIMITED_FOR: Duration = Duration::from_secs(60);
 pub const ID: &str = "smtp";
+/// The id of the mail server the server's environment sets, the same at
+/// every start.
+pub const CONFIGURED: Uuid = Uuid::from_u128(0x626f7368_736d_8470_8000_656e7669726f);
 pub struct Smtp;
 
 impl Integration for Smtp {
@@ -170,6 +173,23 @@ pub fn valid_address(s: &str) -> bool {
     mailbox(s).is_ok()
 }
 
+/// A server's name, or an IPv4 address.
+pub fn valid_host(host: &str) -> bool {
+    host.len() <= 253
+        && host.split('.').all(|s| {
+            !s.is_empty()
+                && s.len() <= 63
+                && !s.starts_with('-')
+                && !s.ends_with('-')
+                && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+}
+
+/// What may be a username or password.
+pub fn valid_credential(v: &str) -> bool {
+    !v.trim().is_empty() && v.len() <= 1024 && !v.contains(char::is_control)
+}
+
 fn mailbox(s: &str) -> Result<Address, Failure> {
     if s.len() > 254
         || !s.is_ascii()
@@ -223,29 +243,11 @@ struct Server {
 }
 impl Server {
     fn new(settings: Settings, secrets: Secrets, budget: Budget) -> Result<Self, Failure> {
-        let host = &settings.host;
-        if settings.port == 0
-            || host.len() > 253
-            || host.split('.').any(|s| {
-                s.is_empty()
-                    || s.len() > 63
-                    || s.starts_with('-')
-                    || s.ends_with('-')
-                    || !s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-            })
-        {
+        if settings.port == 0 || !valid_host(&settings.host) {
             return Err(Failure::Invalid);
         }
-        let credential = |name| {
-            secrets
-                .get(name)
-                .filter(|s| {
-                    let v = s.expose();
-                    !v.trim().is_empty() && v.len() <= 1024 && !v.contains(char::is_control)
-                })
-                .cloned()
-                .ok_or(Failure::Invalid)
-        };
+        let credential =
+            |name| secrets.get(name).filter(|s| valid_credential(s.expose())).cloned().ok_or(Failure::Invalid);
         Ok(Self {
             from: mailbox(&settings.from)?,
             settings,

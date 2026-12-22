@@ -342,6 +342,7 @@ jobs:
           BOSH_LISTEN: ""
           BOSH_LOG_FORMAT: ""
           BOSH_TAILSCALE_SOCKET: ""
+          BOSH_SMTP_HOST: ""
         run: |
           mkdir -p config media
           sudo chown 1001:1001 config

@@ -1960,6 +1960,67 @@ async fn security_uses_only_verified_mail_and_never_the_shared_or_personal_topic
 }
 
 #[tokio::test]
+async fn emails_go_through_the_mail_server_the_environment_sets_until_it_doesnt() {
+    use notifications::{
+        delivery,
+        inbox::{Channels, Incoming},
+        routes,
+    };
+    let s = server().await;
+    let (sam, id) = owner(&s).await;
+    let profile = Uuid::parse_str(&id).unwrap();
+    let policy = "/api/v1/server/notifications";
+    let everyone = json!({"service":"email","audience":"everyone"});
+    assert_eq!(send(&s, Method::PUT, policy, Some(&sam), Some(everyone)).await.status(), StatusCode::NO_CONTENT);
+    let run = async |sql: &'static str| {
+        let mut tx = s.db.write().await.unwrap();
+        sqlx::query(sql).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    };
+    run("INSERT INTO account_email(account_id,verified) SELECT account_id,'sam@example.org' FROM profiles").await;
+    let queue = async || {
+        let event = Incoming {
+            profile,
+            kind: "security".into(),
+            subject: None,
+            detail: "password".into(),
+            seq: 0,
+            first: 1,
+            since: 1,
+            amount: 1,
+            restored: false,
+        };
+        event.record(&s.db, 1, Channels::defaults("test")).await.unwrap();
+    };
+    let waiting = async || delivery::due(&s.db, i64::MAX).await.unwrap().len();
+    let through = async || {
+        routes::resolve(&s.db, &s.connections, Some(profile), "email", None).await.unwrap().map(|route| route.id)
+    };
+    queue().await;
+    assert_eq!((through().await, waiting().await), (None, 0), "no mail server");
+
+    routes::mail_server(&s.db, Some(smtp::CONFIGURED)).await.unwrap();
+    queue().await;
+    assert_eq!((through().await, waiting().await), (Some(smtp::CONFIGURED), 1));
+    assert_eq!(call(&s, Method::GET, policy, Some(&sam), None).await.1[0]["configured"], true);
+    routes::mail_server(&s.db, Some(smtp::CONFIGURED)).await.unwrap();
+    assert_eq!(waiting().await, 1, "still set at the next start");
+
+    run("INSERT INTO connections(id,integration,name,roles,config,created,updated) VALUES(x'00000000000000000000000000000009','smtp','smtp','[]','{}',1,1)").await;
+    assert_eq!(through().await, Some(smtp::CONFIGURED), "before the one saved");
+    routes::mail_server(&s.db, None).await.unwrap();
+    assert_eq!((through().await, waiting().await), (Some(Uuid::from_u128(9)), 1), "then through the one saved");
+
+    routes::mail_server(&s.db, Some(smtp::CONFIGURED)).await.unwrap();
+    run("DELETE FROM connections").await;
+    run("DELETE FROM notification_outbox").await;
+    queue().await;
+    assert_eq!(waiting().await, 1);
+    routes::mail_server(&s.db, None).await.unwrap();
+    assert_eq!((through().await, waiting().await), (None, 0), "as when one saved is disconnected");
+}
+
+#[tokio::test]
 async fn notifier_retries_finish_on_the_original_channel_and_mark_the_story() {
     use notifications::{
         delivery::{self, Outcome},

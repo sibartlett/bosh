@@ -108,6 +108,7 @@
     "cancel": "Cancel",
     "testing": "Testing…",
     "test": "Test connection",
+    "setByEnvironment": "Set by the <keys/> variables in the server’s environment.",
     "replace": "Replace…",
     "disconnect": "Disconnect…",
     "confirm": "Disconnect",

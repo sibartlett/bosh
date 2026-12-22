@@ -1,6 +1,6 @@
 // A simulated connection. Only display settings survive a save.
 // ?mail=on, test (setup fails once), down or refused (connected, but every
-// test fails). failed, limited and unknown are an invitation's (users.js).
+// test fails), environment (set there, so read-only). failed, limited and unknown are an invitation's (users.js).
 (() => {
   const A = window.boshAdmin,
     esc = escapeText;
@@ -20,7 +20,8 @@
   function example() {
     saved = { ...defaults, host: "smtp.example.com", from: "library@example.com" };
   }
-  if (["on", "down", "refused", "failed", "limited", "unknown"].includes(sample)) example();
+  const outside = sample === "environment";
+  if (["on", "environment", "down", "refused", "failed", "limited", "unknown"].includes(sample)) example();
   // What the last test found: filled in by test(), which also announces it.
   const status = '<div id="mail-status"></div>';
   function section() {
@@ -31,7 +32,7 @@
       <div class="row-actions"><a class="btn secondary" href="${smtp}">${saved ? "Manage mail server" : "Set up email"}</a></div></section>`;
   }
   function page(origin = [hub, "Connections"]) {
-    const replacing = saved && location.hash === smtp + "/edit";
+    const replacing = saved && !outside && location.hash === smtp + "/edit";
     const back = replacing ? [smtp, "Mail server"] : origin;
     const head = A.areaHead("connections", {
       title: replacing ? "Replace mail server" : "Mail server",
@@ -45,7 +46,8 @@
       <dl class="facts"><div><dt>SMTP server</dt><dd>${esc(saved.host)}</dd></div>
       <div><dt>Port</dt><dd>${saved.port} · ${saved.encryption}</dd></div>
       <div><dt>From</dt><dd>${esc(saved.from)}</dd></div></dl>
-      <div class="row-actions"><button class="btn secondary" id="mail-test">Test connection</button><a class="btn quiet" href="${smtp}/edit">Replace…</a><button class="btn quiet danger" id="mail-remove">Disconnect…</button></div>${status}
+      ${outside ? `<p class="rp-locked">${A.svg("lock")}<span>Set by the <span class="mono">BOSH_SMTP_…</span> variables in the server’s environment.</span></p>` : ""}
+      <div class="row-actions"><button class="btn secondary" id="mail-test">Test connection</button>${outside ? "" : `<a class="btn quiet" href="${smtp}/edit">Replace…</a><button class="btn quiet danger" id="mail-remove">Disconnect…</button>`}</div>${status}
       ${links.length ? `<div class="row-actions">${links.join("")}</div>` : ""}</div>`
       );
     const m = saved || defaults;
@@ -139,6 +141,7 @@
     <a href="${smtp}">Mail server</a>
     <a href="?mail=test${smtp}">Connection fails once</a>
     <a href="?mail=on${smtp}">Connected mail server</a>
+    <a href="?mail=environment${smtp}">Set by the server’s environment</a>
     <a href="?mail=down${smtp}">Connected, but can’t be reached</a>
     <a href="?mail=down${hub}">Can’t be reached, in Connections</a>
     <a href="?mail=refused${smtp}/edit">A replacement’s sign-in is refused</a>`,

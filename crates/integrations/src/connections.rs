@@ -18,7 +18,7 @@ use crate::outside::{OutsideClient, OutsideError, Reach, with_lookup_reason};
 use crate::registry::Registry;
 use crate::secrets::SecretKey;
 use crate::settings;
-use crate::store::{ConnectionInfo, Store, StoreError};
+use crate::store::{Configured, ConnectionInfo, Store, StoreError};
 use crate::{CacheDir, Config, Connection, ConnectionContext, LanguageTag, Log, OpenError, Secrets, Summary};
 
 /// The job kind that checks every open connection's health.
@@ -191,7 +191,20 @@ fn failure(err: OpenFailed, reason: Reason) -> Failure {
 
 impl Connections {
     pub fn new(context: Context, db: Db, registry: Registry, key: SecretKey, cache: PathBuf) -> Self {
-        let store = Store::new(db, context.clone(), Arc::new(key));
+        Self::with_configured(context, db, registry, key, cache, Vec::new())
+    }
+
+    /// With the connections the server's environment sets, which stand in
+    /// for those saved of the same integrations.
+    pub fn with_configured(
+        context: Context,
+        db: Db,
+        registry: Registry,
+        key: SecretKey,
+        cache: PathBuf,
+        configured: Vec<Configured>,
+    ) -> Self {
+        let store = Store::new(db, context.clone(), Arc::new(key)).with_configured(configured);
         Self {
             inner: Arc::new(Inner {
                 context,

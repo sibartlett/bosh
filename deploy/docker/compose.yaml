@@ -61,6 +61,15 @@ services:
       BOSH_TRUSTED_PROXIES:
       BOSH_TAILSCALE_SOCKET:
       BOSH_VAAPI_DEVICE:
+      # The mail server (README.md), which Settings then only shows.
+      BOSH_SMTP_HOST:
+      BOSH_SMTP_PORT:
+      BOSH_SMTP_ENCRYPTION:
+      BOSH_SMTP_FROM:
+      BOSH_SMTP_USERNAME:
+      BOSH_SMTP_USERNAME_FILE:
+      BOSH_SMTP_PASSWORD:
+      BOSH_SMTP_PASSWORD_FILE:
 
     ports:
       # 127.0.0.1: only this computer (a reverse proxy here) reaches Bosh.

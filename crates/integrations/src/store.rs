@@ -1,6 +1,8 @@
 //! Connections as saved: their settings as JSON, and their secrets sealed
 //! apart, each bound to its connection and name. What's read back for
-//! people says only which secrets are set.
+//! people says only which secrets are set. A connection the server's
+//! environment sets ([`Configured`]) is never saved: it stands in for its
+//! integration's saved ones, which come back once it's set there no more.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -35,6 +37,8 @@ pub struct ConnectionInfo {
     /// Milliseconds since 1970.
     pub created: i64,
     pub updated: i64,
+    /// Set by the server's environment, which alone changes it.
+    pub configured: bool,
 }
 
 impl ConnectionInfo {
@@ -49,7 +53,34 @@ impl ConnectionInfo {
             secrets_set: Vec::new(),
             created: 0,
             updated: 0,
+            configured: false,
         }
+    }
+}
+
+/// A connection the server's environment sets, kept in memory alone.
+#[derive(Debug, Clone)]
+pub struct Configured {
+    info: ConnectionInfo,
+    secrets: Secrets,
+}
+
+impl Configured {
+    /// `integration`'s one connection, with every role it has. `id` is the
+    /// same at every start. `settings` is as it would be sent to be saved.
+    pub fn new(integration: &dyn Integration, id: Uuid, settings: Value) -> Result<Self, SettingsError> {
+        let (config, secrets) = settings::complete(&integration.config_schema(), settings)?;
+        let info = ConnectionInfo {
+            config: config.as_map().clone(),
+            secrets_set: secrets.keys().cloned().collect(),
+            configured: true,
+            ..ConnectionInfo::unsaved(id, integration.id(), integration.roles().to_vec())
+        };
+        Ok(Self { info, secrets: Secrets::new(secrets) })
+    }
+
+    pub fn id(&self) -> Uuid {
+        self.info.id
     }
 }
 
@@ -67,6 +98,8 @@ pub enum StoreError {
     Integration,
     #[error("there's no such connection")]
     NotFound,
+    #[error("the server's environment sets the {0} connection")]
+    Configured(String),
     #[error(transparent)]
     Unreadable(#[from] Unreadable),
     #[error("connection {0} is saved damaged: {1}")]
@@ -81,12 +114,13 @@ impl From<sqlx::Error> for StoreError {
     }
 }
 
-/// The saved connections. Cheap to clone.
+/// The saved connections, and those the environment sets. Cheap to clone.
 #[derive(Clone)]
 pub struct Store {
     db: Db,
     context: Context,
     key: Arc<SecretKey>,
+    configured: Arc<[Configured]>,
 }
 
 struct Row {
@@ -133,7 +167,24 @@ impl Store {
     }
 
     pub fn new(db: Db, context: Context, key: Arc<SecretKey>) -> Self {
-        Self { db, context, key }
+        Self { db, context, key, configured: Arc::default() }
+    }
+
+    /// With the connections the environment sets, one for each integration.
+    pub fn with_configured(self, configured: Vec<Configured>) -> Self {
+        Self { configured: configured.into(), ..self }
+    }
+
+    /// The connection of `integration` the environment sets, if it does.
+    pub fn configured(&self, integration: &str) -> Option<&ConnectionInfo> {
+        self.configured.iter().map(|c| &c.info).find(|info| info.integration == integration)
+    }
+
+    fn refuse_configured(&self, integration: &str) -> Result<(), StoreError> {
+        match self.configured(integration) {
+            Some(_) => Err(StoreError::Configured(integration.to_owned())),
+            None => Ok(()),
+        }
     }
 
     /// Saves a new connection of `integration`. `settings` is the JSON
@@ -145,6 +196,7 @@ impl Store {
         roles: &[Role],
         settings: Value,
     ) -> Result<ConnectionInfo, StoreError> {
+        self.refuse_configured(integration.id())?;
         let name = check_name(name)?;
         let roles = check_roles(integration, roles)?;
         let (config, secrets) = settings::complete(&integration.config_schema(), settings)?;
@@ -187,6 +239,7 @@ impl Store {
             secrets_set: secrets.into_keys().collect(),
             created: now,
             updated: now,
+            configured: false,
         })
     }
 
@@ -200,6 +253,7 @@ impl Store {
         roles: &[Role],
         settings: Value,
     ) -> Result<ConnectionInfo, StoreError> {
+        self.refuse_configured(integration.id())?;
         let name = check_name(name)?;
         let roles = check_roles(integration, roles)?;
         let schema = integration.config_schema();
@@ -271,7 +325,11 @@ impl Store {
         self.get(id).await?.ok_or(StoreError::NotFound)
     }
 
+    /// None for one saved that the environment's stands in for.
     pub async fn get(&self, id: Uuid) -> Result<Option<ConnectionInfo>, StoreError> {
+        if let Some(configured) = self.configured.iter().find(|c| c.id() == id) {
+            return Ok(Some(configured.info.clone()));
+        }
         let row = sqlx::query_as!(
             Row,
             r#"SELECT id AS "id: Uuid", integration, name, roles, config, created, updated FROM connections WHERE id = ?1"#,
@@ -280,13 +338,16 @@ impl Store {
         .fetch_optional(self.db.read())
         .await?;
         match row {
-            Some(row) => Ok(Some(self.info(row).await?)),
-            None => Ok(None),
+            Some(row) if self.configured(&row.integration).is_none() => Ok(Some(self.info(row).await?)),
+            _ => Ok(None),
         }
     }
 
     /// For integrations with one connection, including those currently offline.
     pub async fn first_id(&self, integration: &str) -> Result<Option<Uuid>, StoreError> {
+        if let Some(info) = self.configured(integration) {
+            return Ok(Some(info.id));
+        }
         Ok(sqlx::query_scalar!(
             r#"SELECT id AS "id: Uuid" FROM connections WHERE integration = ?1 ORDER BY name, id LIMIT 1"#,
             integration
@@ -305,7 +366,13 @@ impl Store {
         .await?;
         let mut infos = Vec::with_capacity(rows.len());
         for row in rows {
-            infos.push(self.info(row).await?);
+            if self.configured(&row.integration).is_none() {
+                infos.push(self.info(row).await?);
+            }
+        }
+        if !self.configured.is_empty() {
+            infos.extend(self.configured.iter().map(|c| c.info.clone()));
+            infos.sort_by(|a, b| (&a.name, a.id).cmp(&(&b.name, b.id)));
         }
         Ok(infos)
     }
@@ -313,6 +380,11 @@ impl Store {
     /// Whether any connection has `role`: one read, without the
     /// connections' settings or secrets.
     pub async fn any_with_role(&self, role: Role) -> Result<bool, StoreError> {
+        // It has every role its integration does, so one saved that it
+        // stands in for never answers for a role it hasn't.
+        if self.configured.iter().any(|c| c.info.roles.contains(&role)) {
+            return Ok(true);
+        }
         let role = serde_json::to_value(role).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default();
         let found = sqlx::query_scalar!(
             r#"SELECT 1 AS "one!: i64" FROM connections c
@@ -326,6 +398,9 @@ impl Store {
 
     /// Removes a connection and its secrets. False if there was none.
     pub async fn delete(&self, id: Uuid) -> Result<bool, StoreError> {
+        if let Some(configured) = self.configured.iter().find(|c| c.id() == id) {
+            return Err(StoreError::Configured(configured.info.integration.clone()));
+        }
         let mut tx = self.db.write().await?;
         sqlx::query!("DELETE FROM connection_secrets WHERE connection_id = ?1", id).execute(&mut *tx).await?;
         let done = sqlx::query!("DELETE FROM connections WHERE id = ?1", id).execute(&mut *tx).await?;
@@ -357,6 +432,9 @@ impl Store {
 
     /// A connection with its settings and its secrets opened, to open it.
     pub(crate) async fn load(&self, id: Uuid) -> Result<Option<(ConnectionInfo, Config, Secrets)>, StoreError> {
+        if let Some(Configured { info, secrets }) = self.configured.iter().find(|c| c.id() == id) {
+            return Ok(Some((info.clone(), Config::new(info.config.clone()), secrets.clone())));
+        }
         let Some(info) = self.get(id).await? else {
             return Ok(None);
         };
@@ -393,6 +471,7 @@ impl Store {
             secrets_set,
             created: row.created,
             updated: row.updated,
+            configured: false,
         })
     }
 }

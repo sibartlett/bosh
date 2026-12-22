@@ -1,5 +1,6 @@
-# This install's data folder, media and settings.
+# This install's data folder, media, settings and secrets.
 /config
 /media
 /.env
+/secrets
 /compose.override.yaml

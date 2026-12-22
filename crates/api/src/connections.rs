@@ -43,6 +43,17 @@ pub(crate) struct ConnectionView {
     /// which they set; none for a short one, and none of any other secret.
     secret_endings: BTreeMap<String, String>,
     health: Option<HealthView>,
+    /// What sets it outside Settings, which then can't change or remove
+    /// it; none when Settings does.
+    set_by: Option<ConnectionSetBy>,
+}
+
+/// What sets a connection outside Settings.
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ConnectionSetBy {
+    /// The server's environment (`BOSH_SMTP_HOST` and the rest).
+    Environment,
 }
 
 /// How a connection is.
@@ -127,6 +138,7 @@ async fn view(state: &AppState, language: Lang, info: ConnectionInfo) -> Connect
         roles: info.roles.into_iter().map(role_name).collect(),
         config: info.config,
         secrets_set: info.secrets_set,
+        set_by: info.configured.then_some(ConnectionSetBy::Environment),
     }
 }
 
@@ -198,7 +210,7 @@ pub(crate) struct AddedConnection {
         (status = 400, description = "The body isn't a connection", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
-        (status = 409, description = "There's a mail server already", body = ApiError),
+        (status = 409, description = "There's a mail server already, or the server's environment sets it", body = ApiError),
         (status = 422, description = "A field can't be used, or it didn't open; `details.reason` says why it didn't, as a key the client words, with `details.reason_values`", body = ApiError),
         (status = 429, description = "Too many tests of a mail server; `Retry-After` says when to try again", body = ApiError),
     ),
@@ -223,6 +235,9 @@ pub(crate) async fn add(
         }
         _ => return invalid("integration", "connections.noSuchIntegration"),
     };
+    if state.connections.store().configured(integration.id()).is_some() {
+        return set_by_environment();
+    }
     if integration.id() == smtp::ID {
         if request.name.is_some() {
             return invalid("name", "connections.mailServersName");
@@ -344,7 +359,7 @@ pub(crate) struct ConnectionChangeRequest {
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 404, description = "There's no such connection", body = ApiError),
-        (status = 409, description = "It's this computer's, which doesn't change, or a mail server replaced meanwhile", body = ApiError),
+        (status = 409, description = "It's this computer's, which doesn't change, a mail server replaced meanwhile, or one the server's environment sets", body = ApiError),
         (status = 422, description = "A field can't be used, or it didn't open; `details.reason` says why it didn't, as a key the client words, with `details.reason_values`", body = ApiError),
         (status = 429, description = "Too many tests of a mail server; `Retry-After` says when to try again", body = ApiError),
     ),
@@ -370,6 +385,9 @@ pub(crate) async fn change(
         }
         Ok(Some(info)) if info.integration == "local" => {
             return ApiError::new(ErrorCode::Conflict, "connections.thisComputersDoesntChange").into_response();
+        }
+        Ok(Some(info)) if info.configured && (request.settings.is_some() || request.name.is_some()) => {
+            return set_by_environment();
         }
         Ok(Some(info)) if info.integration == smtp::ID => {
             if request.name.is_some() {
@@ -508,7 +526,7 @@ fn worded(schema: serde_json::Value, language: Lang) -> serde_json::Value {
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 404, description = "There's no such connection", body = ApiError),
-        (status = 409, description = "It's this computer's, which stays", body = ApiError),
+        (status = 409, description = "It's this computer's, which stays, or the server's environment sets it", body = ApiError),
     ),
     extensions(("x-access" = json!("admin_session"))),
 )]
@@ -530,6 +548,7 @@ pub(crate) async fn remove(
         Ok(Some(info)) if info.integration == "local" => {
             return ApiError::new(ErrorCode::Conflict, "connections.thisComputersStays").into_response();
         }
+        Ok(Some(info)) if info.configured => return set_by_environment(),
         Ok(Some(info)) if info.integration == smtp::ID => {
             return match tokio::spawn(async move { state.mail.disconnect(id).await }).await {
                 Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
@@ -600,6 +619,10 @@ fn mail_failure(e: smtp::Failure) -> Response {
 fn mail_stopped(err: &tokio::task::JoinError) -> Response {
     tracing::error!("changing the mail server failed: {err}");
     mail_failure(smtp::Failure::Storage)
+}
+
+fn set_by_environment() -> Response {
+    ApiError::new(ErrorCode::Conflict, "connections.setByEnvironment").into_response()
 }
 
 async fn admin(state: &AppState, headers: &HeaderMap) -> Result<Viewer, Box<Response>> {

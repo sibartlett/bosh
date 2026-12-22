@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use context::{Context, ManualClock, SeededRandom};
 use integrations::{
-    BoxFuture, Config, Connection, ConnectionContext, Connections, Fact, Health, Integration, OpenError, OpenFailed,
-    Opened, Reason, Registry, Role, SecretKey, Secrets, StoreError, Summary,
+    BoxFuture, Config, Configured, Connection, ConnectionContext, Connections, Fact, Health, Integration, OpenError,
+    OpenFailed, Opened, Reason, Registry, Role, SecretKey, Secrets, StoreError, Summary,
 };
 use schemars::Schema;
 use serde_json::json;
@@ -149,7 +149,7 @@ async fn setup() -> Setup {
     let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(5)));
     let seen = Arc::new(Seen::default());
     let online = Arc::new(AtomicBool::new(true));
-    let connections = connections_with(&db, &context, &dir, &seen, &online, [9; 32]);
+    let connections = connections_with(&db, &context, &dir, &seen, &online, [9; 32], Vec::new());
     Setup { _dir: dir, db, context, seen, online, connections }
 }
 
@@ -160,15 +160,17 @@ fn connections_with(
     seen: &Arc<Seen>,
     online: &Arc<AtomicBool>,
     secret_key: [u8; 32],
+    configured: Vec<Configured>,
 ) -> Connections {
     let mut registry = Registry::new();
     registry.register(Arc::new(Fake { seen: seen.clone(), online: online.clone() })).unwrap();
-    Connections::new(
+    Connections::with_configured(
         context.clone(),
         db.clone(),
         registry,
         SecretKey::derive(&secret_key),
         dir.path().join("cache/connections"),
+        configured,
     )
 }
 
@@ -366,7 +368,7 @@ async fn secrets_sealed_with_another_key_cant_be_read() {
         .create(fake(&s).as_ref(), "Fake", &[Role::Notifier], json!({ "region": "eu", "token": "hunter2" }))
         .await
         .unwrap();
-    let other = connections_with(&s.db, &s.context, &s._dir, &s.seen, &s.online, [10; 32]);
+    let other = connections_with(&s.db, &s.context, &s._dir, &s.seen, &s.online, [10; 32], Vec::new());
     let failed = other.open(info.id).await.unwrap_err();
     assert!(matches!(failed, OpenFailed::Store(StoreError::Unreadable(_))), "{failed:?}");
     let health = other.health().get(info.id).unwrap();
@@ -871,4 +873,53 @@ async fn a_change_that_cant_be_put_back_leaves_open_what_opened_with_it() {
     assert!(change.await.unwrap().is_err());
     assert_eq!(region(&s, id).await, "us");
     assert!(Arc::ptr_eq(&s.connections.get(id).unwrap(), &open), "open with what's saved, it stays");
+}
+
+/// Connections on the same database, as at the next start, with what the
+/// environment sets.
+fn restarted(s: &Setup, configured: Vec<Configured>) -> Connections {
+    connections_with(&s.db, &s.context, &s._dir, &s.seen, &s.online, [9; 32], configured)
+}
+
+#[tokio::test]
+async fn one_the_environment_sets_stands_in_for_the_saved_ones_until_it_doesnt() {
+    let s = setup().await;
+    let saved = create(&s, "eu").await;
+    let id = Uuid::from_u128(77);
+    let settings = json!({ "region": "us", "token": "from the environment" });
+    let configured = Configured::new(fake(&s).as_ref(), id, settings.clone()).unwrap();
+    assert!(!format!("{configured:?}").contains("from the environment"));
+    let c = restarted(&s, vec![configured]);
+    let store = c.store();
+    let listed = store.list().await.unwrap();
+    assert_eq!(listed.iter().map(|info| (info.id, info.configured)).collect::<Vec<_>>(), [(id, true)]);
+    assert_eq!(
+        (listed[0].config["region"].as_str(), listed[0].secrets_set.as_slice()),
+        (Some("us"), &["token".to_owned()][..])
+    );
+    assert_eq!(store.first_id("fake").await.unwrap(), Some(id));
+    assert_eq!(store.get(saved).await.unwrap(), None);
+    assert!(store.any_with_role(Role::Notifier).await.unwrap());
+
+    c.open_all().await.unwrap();
+    assert!(c.get(id).is_some() && c.get(saved).is_none());
+    assert!(c.test("fake", Some(id), json!({})).await.is_ok(), "tested with the secrets it has");
+
+    let refused = |err: StoreError| assert!(matches!(err, StoreError::Configured(_)), "{err}");
+    let (fake, roles) = (fake(&s), [Role::Notifier]);
+    refused(store.create(fake.as_ref(), "Fake", &roles, settings.clone()).await.unwrap_err());
+    for id in [id, saved] {
+        refused(store.update(id, fake.as_ref(), "Fake", &roles, settings.clone()).await.unwrap_err());
+    }
+    refused(store.delete(id).await.unwrap_err());
+    let changed = c.change(id, None, json!({ "region": "asia" })).await.unwrap_err();
+    assert!(matches!(changed, OpenFailed::Store(StoreError::Configured(_))), "{changed}");
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM connections").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(rows, 1, "never saved");
+    c.close_all().await;
+
+    let c = restarted(&s, Vec::new());
+    c.open_all().await.unwrap();
+    assert!(c.get(saved).is_some() && c.get(id).is_none(), "the one saved is back");
+    assert_eq!(c.store().get(saved).await.unwrap().unwrap().config["region"], "eu");
 }

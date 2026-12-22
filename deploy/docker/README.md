@@ -59,9 +59,10 @@ Without `BOSH_IMAGE`, Compose builds the image from this checkout.
 | `BOSH_LISTEN` | Port 2674 | Where Bosh listens: a port, or an address and port (`192.168.1.10:2674`). Only for the host's network: with a published port, change `BOSH_PUBLISH` instead |
 | `BOSH_LOG_FORMAT` | `text` | How log lines are written: `text`, or `json` for a log collector |
 | `TZ` | UTC | The time zone, as `Europe/London`, until one is set in setup or Settings → Server |
-| `BOSH_TRUSTED_PROXIES` | Settings' list | The [reverse proxies](#behind-a-reverse-proxy) in front of Bosh, separated by commas; replaces the list in Settings, which then only shows it. Bosh doesn't check it as Settings does: name each proxy's own address, never a whole network |
+| `BOSH_TRUSTED_PROXIES` | Settings' list | The [reverse proxies](#behind-a-reverse-proxy) in front of Bosh, separated by commas; replaces the list in Settings, which then only shows it. Name each proxy's own address, never your home's network: Bosh doesn't start with a list that holds every address or a wide public network, but can't tell which network is your home's |
 | `BOSH_TAILSCALE_SOCKET` | Found by itself | Tailscale's socket in the container, when it's [mounted](#signing-in-with-tailscale) somewhere else |
 | `BOSH_VAAPI_DEVICE` | The first Intel or AMD GPU | The GPU to convert on, as `/dev/dri/renderD129`, once the container is given it |
+| `BOSH_SMTP_HOST` and the rest | Settings' mail server | The [mail server](#the-mail-server) |
 
 Keep them in a `.env` file beside `compose.yaml`, `BOSH_IMAGE` and
 `BOSH_PULL_POLICY` too, so every `docker compose` command uses the same
@@ -72,6 +73,44 @@ restart alone keeps the old values.
 Any other variable Bosh reads (`docker exec bosh bosh --help`) goes under
 `services.bosh.environment` in a `compose.override.yaml`, which Git
 ignores.
+
+## The mail server
+
+Bosh can take its outgoing mail server from `.env` instead of
+**Settings → Connections**, which then only shows it and tests it:
+
+| Setting | Default | What |
+|---|---|---|
+| `BOSH_SMTP_HOST` | None | The server's name, as `smtp.example.com` |
+| `BOSH_SMTP_FROM` | None | The address Bosh sends from |
+| `BOSH_SMTP_USERNAME`, `BOSH_SMTP_PASSWORD` | None | The sign-in |
+| `BOSH_SMTP_ENCRYPTION` | `starttls` | `starttls`, or `tls` from the start of the connection |
+| `BOSH_SMTP_PORT` | `587`, or `465` with `tls` | The port |
+
+The first four go together: Bosh doesn't start with only some of them, and
+its log names what's missing. In `.env`, put single quotes around a
+password with a `$`, a `#` or a space in it.
+
+`docker compose config` and `docker inspect` show what's in `.env`, the
+password too. To keep it out of both, put it alone in a file that
+`BOSH_UID` can read and give it to Bosh as a secret, in
+`compose.override.yaml`:
+
+```yaml
+services:
+  bosh:
+    environment:
+      BOSH_SMTP_PASSWORD_FILE: /run/secrets/smtp_password
+    secrets:
+      - smtp_password
+secrets:
+  smtp_password:
+    file: ./secrets/smtp_password
+```
+
+`BOSH_SMTP_USERNAME_FILE` works the same way. Git ignores the `secrets`
+folder here; keep it as private as your data folder. To go back to the mail server Settings
+had, take the variables out and run `docker compose up -d`.
 
 ## Casting
 

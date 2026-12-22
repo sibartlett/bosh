@@ -5494,6 +5494,11 @@ keeps the old connection until the new one works. Disconnect asks first.
 While the server can't be reached or refuses Bosh, its section in Connections
 shows **Not working** and the reason (`?mail=down`), as TMDB's does.
 After the first save, focus moves to **Test connection**.
+**Set by the server's environment** (`?mail=environment`): the same facts
+over a `muted` line with a lock ("Set by the BOSH_SMTP_… variables in the
+server's environment."), as [Reverse proxies](#reverse-proxies) has.
+**Test connection** stays. Replace and Disconnect go, and `/smtp/edit`
+shows this page.
 See the [shared mail server](specs/integrations.md#mail-server).
 
 ### Settings → Logs

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE notification_mail SET configured=?1 WHERE configured IS NOT ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "72a5ca833a276770f0de0f3f15f86998e06a117fa50a174eb06325f879b2c772"
+}

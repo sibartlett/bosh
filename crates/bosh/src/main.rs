@@ -15,6 +15,7 @@ mod commands;
 mod config;
 mod data;
 mod database;
+mod environment;
 mod health;
 mod limits_sink;
 mod logging;
@@ -31,7 +32,7 @@ use context::Context;
 use data::{DataError, DataFolder};
 
 #[derive(Parser, Debug)]
-#[command(name = "bosh", version, about = "The Bosh media server")]
+#[command(name = "bosh", version, about = "The Bosh media server", after_help = environment::HELP)]
 struct Cli {
     #[command(flatten)]
     flags: Flags,
@@ -100,6 +101,8 @@ enum Command {
 enum RunError {
     #[error(transparent)]
     Config(#[from] ConfigError),
+    #[error(transparent)]
+    Environment(#[from] environment::EnvironmentError),
     #[error(transparent)]
     Data(#[from] DataError),
     #[error(transparent)]
@@ -198,6 +201,7 @@ enum Ended {
 
 fn run(flags: &Flags) -> Result<(), RunError> {
     let config = Config::resolve(flags)?;
+    let configured = environment::connections(&|name| std::env::var_os(name))?;
     let filter = logging::filter(&config.log)?;
     // Locked before anything is written, so a second copy leaves the first's
     // files, its log included, alone.
@@ -209,7 +213,7 @@ fn run(flags: &Flags) -> Result<(), RunError> {
     let transcoder_levels = logs::levels::transcoder_levels(std::env::var("BOSH_LOG").ok().as_deref());
     let levels = logs::Levels::new(&config.log, &transcoder_levels, apply);
     loop {
-        match run_once(&config, &folder, &context, &levels, &clock)? {
+        match run_once(&config, &configured, &folder, &context, &levels, &clock)? {
             Ended::Stopped => return Ok(()),
             Ended::Restart => {
                 // A restart goes back to the config's levels, as a new process would.
@@ -222,6 +226,7 @@ fn run(flags: &Flags) -> Result<(), RunError> {
 
 fn run_once(
     config: &Config,
+    configured: &[integrations::Configured],
     folder: &DataFolder,
     context: &Context,
     levels: &logs::Levels,
@@ -304,12 +309,17 @@ fn run_once(
                 tracing::error!("an integration couldn't register: {err}");
             }
         }
-        let connections = integrations::Connections::new(
+        let mail_server = configured.iter().map(|c| c.id()).find(|id| *id == smtp::CONFIGURED);
+        if let Err(err) = notifications::routes::mail_server(&db, mail_server).await {
+            tracing::error!("notifications can't be sent through the mail server the environment sets: {err}");
+        }
+        let connections = integrations::Connections::with_configured(
             context.clone(),
             db.clone(),
             registry,
             secret_key,
             folder.path().join("cache").join("connections"),
+            configured.to_vec(),
         );
         // The parts register their jobs' handlers and schedules here as
         // they're built.

@@ -11,4 +11,5 @@ mockups
 # A Docker install's data folder and media never go to the builder.
 deploy/docker/config
 deploy/docker/media
+deploy/docker/secrets
 **/.env
