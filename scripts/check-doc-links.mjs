@@ -29,11 +29,11 @@ export function checkDocuments(files, read = (file) => readFileSync(file, "utf8"
     const anchors = new Set();
     // The pull request template keeps its instructions in HTML comments.
     const source = read(file);
-    const markdown = file === ".github/pull_request_template.md" ? source.replace(/<!--|-->/g, "") : source;
+    const markdown = (file === ".github/pull_request_template.md" ? source.replace(/<!--|-->/g, "") : source)
+      // Bun reads a footnote with a one-word body as a link reference: keep it as text.
+      .replace(/^([ \t>]*)\[\^(?=[^\]\n]+\]:)/gm, "$1\\[^");
     // The rendered HTML resolves escapes and references, and includes links and anchors written as HTML.
-    const found = [];
     let text = "";
-    let link;
     new HTMLRewriter()
       .on("h1, h2, h3, h4, h5, h6", {
         element(heading) {
@@ -59,22 +59,12 @@ export function checkDocuments(files, read = (file) => readFileSync(file, "utf8"
       })
       .on("a[href], img[src]", {
         element(source) {
-          link = { href: decode(source.getAttribute("href") ?? source.getAttribute("src")), text: "" };
-          found.push(link);
-        },
-      })
-      .on("a[href]", {
-        text(chunk) {
-          link.text += chunk.text;
+          links.push({ file, href: decode(source.getAttribute("href") ?? source.getAttribute("src")) });
         },
       })
       // Without the filter, a stray <title> or <style> would hide the rest of the page.
       .transform(Bun.markdown.html(markdown, { tagFilter: true }));
     headings.set(file, ids.union(anchors));
-    // Bun reads a footnote with a one-word body as a link to that word.
-    for (const { href, text } of found) {
-      if (!(text.startsWith("^") && markdown.includes("[" + text + "]: " + href))) links.push({ file, href });
-    }
   }
 
   for (const dir of instructions) {
