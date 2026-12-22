@@ -672,9 +672,11 @@ server remembers one DNS problem in memory. The administrators'
 `GET /api/v1/connections` includes `dns_down: true` until a lookup finds
 a public address or the check name. A name on the local network or in the
 hosts file doesn't clear it. The connections' health check (every 5
-minutes) looks the check name up again while it lasts. Settings and Activity
-show one notice and check again every 30 seconds while open. A failed
-test can raise the notice even without a saved connection. The bell
+minutes) looks the check name up again while it lasts. It also ends once
+no lookup has failed for it between two health checks, so on a server with
+no internet access it goes away after the name is put right. Settings and
+Activity show one notice and check again every 30 seconds while open. A
+failed test can raise the notice even without a saved connection. The bell
 doesn't list each connection affected by the same DNS failure. One still
 offline for its own reason afterwards counts its outage from then.
 
