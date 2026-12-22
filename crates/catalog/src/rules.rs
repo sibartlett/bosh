@@ -39,8 +39,8 @@ pub const DEPTH_AT_MOST: usize = 8;
 pub const CONDITIONS_AT_MOST: usize = 100;
 /// Values in one condition.
 pub const VALUES_AT_MOST: usize = 50;
-/// A value's length, in characters.
-pub const VALUE_AT_MOST: usize = 200;
+/// A value's length, in characters: a rule can name any label.
+pub const VALUE_AT_MOST: usize = crate::LABEL_AT_MOST;
 /// The most a rule's limit may be.
 pub const RULE_LIMIT_AT_MOST: u32 = 1000;
 /// The kinds a rule lists.
@@ -1695,6 +1695,18 @@ mod tests {
         let problem = SmartRule::parse(&deeper).unwrap_err();
         assert!(problem.why.key().ends_with(".tooDeep"), "{}", problem.why.key());
         assert_eq!(problem.condition.len(), DEPTH_AT_MOST);
+    }
+
+    #[test]
+    fn a_rule_can_name_the_longest_label() {
+        let named = |label: String| {
+            SmartRule::parse(&json!({ "version": 1, "kind": "movie", "match": { "all": [
+                { "field": "label", "op": "is", "values": [label] } ] } }))
+        };
+        let longest = "é".repeat(crate::LABEL_AT_MOST);
+        assert!(crate::clean_labels(std::slice::from_ref(&longest)).is_ok());
+        assert!(named(longest.clone()).is_ok());
+        assert_eq!(named(longest + "x").unwrap_err().part, "values");
     }
 
     #[test]

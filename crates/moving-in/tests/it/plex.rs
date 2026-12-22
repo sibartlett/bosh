@@ -749,7 +749,8 @@ async fn a_move_waits_for_plex_and_for_a_sign_in() {
     let resume = s.moving_in.for_tab(s.account, Uuid::from_u128(2));
     resume.start_sign_in().await.unwrap();
     assert!(resume.sign_in_state().await.unwrap().signed_in);
-    assert!(!resume.sign_in_state().await.unwrap().signed_in);
+    // Asked again, as when the first answer was lost: the move has it.
+    assert!(resume.sign_in_state().await.unwrap().signed_in);
     assert!(planning.sign_in_state().await.unwrap().signed_in);
     s.until(MoveStateName::Finished).await;
     assert_eq!(s.watched(s.profile, s.arrival).await, Some((true, 1)));
@@ -1527,7 +1528,8 @@ async fn only_a_viewer_who_finished_every_episode_has_watched_the_show() {
     for (person, key) in [("1", "202"), ("2", "202"), ("2", "203")] {
         fake.watched(person, key, FakeState { views: 1, last_viewed: Some(1_790_000_000), ..FakeState::default() });
     }
-    for (key, title, filter) in [("501", "Unwatched", "unwatched=1"), ("502", "Watched", "show.unwatched=0")] {
+    for (key, title, filter) in [("501", "Unwatched", "show.unwatchedLeaves=1"), ("502", "Watched", "show.unwatched=0")]
+    {
         fake.add_collection(FakeCollection {
             section: "2".into(),
             rating_key: key.into(),
@@ -1584,8 +1586,8 @@ async fn a_busy_metadata_service_pauses_the_move_even_when_plex_answers() {
 async fn a_failed_poster_cannot_hold_back_hidden_labels() {
     let fake = FakePlex::start().await;
     plex(&fake);
-    // A poster path that keeps answering 500.
-    fake.break_item("poster");
+    // A poster path that stays busy.
+    fake.busy_item("poster");
     fake.set_extra(
         "101",
         serde_json::json!({
@@ -2777,16 +2779,7 @@ async fn a_retry_counts_the_dates_and_markers_already_written() {
     .await;
     let mut changed = s.moving_in.works_written();
     s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
-    let failed = "SELECT COUNT(*) FROM jobs WHERE kind = 'moving_in.plex' AND last_error LIKE '%refused%'";
-    for _ in 0..400 {
-        if s.count(failed).await == 1 {
-            break;
-        }
-        s.clock.advance(Duration::from_secs(1));
-        s.jobs.wake();
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    assert_eq!(s.count(failed).await, 1, "the queue will retry the section");
+    s.refused().await;
     assert_eq!(changed.try_recv().unwrap(), s.arrival);
     assert_eq!(s.count("SELECT COUNT(*) FROM markers WHERE source = 'plex'").await, 1);
 
@@ -2799,4 +2792,531 @@ async fn a_retry_counts_the_dates_and_markers_already_written() {
     assert_eq!(report["care"]["markers"]["copies"], 1);
     let films = report["libraries"].as_array().unwrap().iter().find(|l| l["section"] == "1").unwrap();
     assert_eq!(films["markers"], 1);
+}
+
+/// A poster Plex can't give while it answers everything else is left
+/// behind and counted, and the move goes on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_damaged_poster_is_counted_and_the_move_goes_on() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    fake.break_item("poster");
+    fake.set_extra(
+        "101",
+        serde_json::json!({ "Field": [{"name": "thumb", "locked": true}], "thumb": "/library/metadata/poster" }),
+    );
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    s.until(MoveStateName::Finished).await;
+    let report = s.moving_in.report().await.unwrap().unwrap();
+    assert_eq!(report["care"]["artwork"]["unreadable"], 1, "{}", report["care"]);
+    assert_eq!(report["care"]["artwork"]["pictures"], 0);
+}
+
+/// A picture is written with its record, so a move halted there brings it
+/// on the retry rather than take it for one chosen here.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_picture_whose_record_fails_is_brought_on_the_retry() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let path = "/library/metadata/101/thumb/9";
+    fake.add_picture(path, picture());
+    fake.set_extra("101", serde_json::json!({"Field": [{"name": "thumb", "locked": true}], "thumb": path}));
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.execute(
+        "CREATE TRIGGER refuse_picture BEFORE INSERT ON moving_in_brought WHEN NEW.kind = 'picture'
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    )
+    .await;
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    s.refused().await;
+    assert!(s.catalog.owner_picture(s.arrival, "poster").await.unwrap().flatten().is_none(), "not without its record");
+    s.execute("DROP TRIGGER refuse_picture").await;
+    s.until(MoveStateName::Finished).await;
+    assert!(s.catalog.owner_picture(s.arrival, "poster").await.unwrap().flatten().is_some());
+    let report = s.moving_in.report().await.unwrap().unwrap();
+    assert_eq!(report["care"]["artwork"]["pictures"], 1);
+    assert_eq!(report["care"]["artwork"]["kept_here"], 0);
+}
+
+/// A field that already has Plex's value is kept as brought with that
+/// value, over an older one, so Plex's next change still comes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_field_found_with_plexs_value_still_follows_plex() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let rated = |rating: &str| serde_json::json!({ "Field": [{ "name": "contentRating", "locked": true }], "contentRating": rating });
+    let s = server(&fake).await;
+    for (plex, here_first) in [("13", None), ("15", Some("15")), ("16", None)] {
+        fake.set_extra("101", rated(plex));
+        if let Some(rating) = here_first {
+            // As a move halted before it recorded the field leaves it.
+            let edit = catalog::Edit::Set(serde_json::json!(rating));
+            s.catalog.edit_work(s.arrival, &[("content_rating".to_owned(), edit)]).await.unwrap();
+        }
+        s.signed_in(&fake).await;
+        let _ = s.plan().await;
+        s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+        s.until(MoveStateName::Finished).await;
+        assert_eq!(s.rating(s.arrival).await.0.as_deref(), Some(plex));
+    }
+}
+
+/// Titles Plex can't give together are read one at a time.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn titles_plex_wont_give_together_are_read_one_at_a_time() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    fake.refuse_batches();
+    let s = server(&fake).await;
+    for n in 2..=4 {
+        fake.add_title(FakeTitle {
+            title: format!("Edited {n}"),
+            extra: serde_json::json!({ "Field": [{ "name": "title", "locked": true }] }),
+            ..episode(&s, n, &format!("{}", 300 + n))
+        });
+    }
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    s.until(MoveStateName::Finished).await;
+    assert_eq!(s.count("SELECT COUNT(*) FROM works WHERE kind = 'episode' AND title LIKE 'Edited %'").await, 3);
+    let report = s.moving_in.report().await.unwrap().unwrap();
+    assert!(report["care"]["problems"].is_null(), "{}", report["care"]);
+}
+
+/// A collection Plex won't give whole is brought as listed, and it's said.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_collection_plex_wont_give_whole_is_said() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    care(&fake);
+    fake.break_item("501");
+    fake.break_item("poster");
+    fake.add_collection(FakeCollection {
+        section: "1".into(),
+        rating_key: "504".into(),
+        title: "Damaged poster".into(),
+        items: vec!["101".into()],
+        extra: serde_json::json!({
+            "thumb": "/library/metadata/poster", "Field": [{ "name": "thumb", "locked": true }],
+        }),
+        ..FakeCollection::default()
+    });
+    let s = server(&fake).await;
+    s.channel().await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    s.until(MoveStateName::Finished).await;
+    let collections = s.collections(s.library_named("Films").await).await;
+    assert!(collections.iter().any(|c| c.title == "Favorites"));
+    let report = s.moving_in.report().await.unwrap().unwrap();
+    assert_eq!(report["care"]["problems"], serde_json::json!(["collections_unread"]));
+    assert_eq!(report["care"]["artwork"]["unreadable"], 1, "the other's poster: {}", report["care"]["artwork"]);
+}
+
+/// A title with more labels on Plex than fit keeps the one that hides it
+/// from someone brought.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_label_that_hides_a_title_comes_before_the_rest() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let mut labels: Vec<_> = (100..160).map(|id| serde_json::json!({ "id": id, "tag": format!("L{id}") })).collect();
+    // Hidden only from someone left out, and first on Plex's list.
+    labels.push(serde_json::json!({ "id": 0, "tag": "Gore" }));
+    labels.push(serde_json::json!({ "id": 999, "tag": "Horror" }));
+    fake.set_filters("3", "label!=Gore", "");
+    fake.set_extra("101", serde_json::json!({ "Label": labels }));
+    let s = server(&fake).await;
+    // Room for one more.
+    let own: Vec<String> = (1..catalog::LABELS_AT_MOST).map(|n| format!("Own {n}")).collect();
+    s.catalog.set_work_labels(s.arrival, &own).await.unwrap();
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    s.until(MoveStateName::Finished).await;
+    let kept = s.catalog.work_labels(s.arrival).await.unwrap();
+    assert_eq!(kept.len(), catalog::LABELS_AT_MOST);
+    assert!(kept.iter().any(|l| l == "Horror"), "{kept:?}");
+    let report = s.moving_in.report().await.unwrap().unwrap();
+    assert_eq!(report["care"]["edits"]["not_kept"]["labels"], 1, "{}", report["care"]["edits"]);
+    assert_eq!(report["care"]["edits"]["labeled"], 1);
+}
+
+/// What Plex's limits lose is said only of a profile the move makes: one
+/// left out or found again takes none of them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn limits_are_said_only_of_a_profile_the_move_makes() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let s = server(&fake).await;
+    let mut said = Vec::new();
+    for becomes in [Becomes::LeaveOut, Becomes::Profile, Becomes::Profile] {
+        s.signed_in(&fake).await;
+        let _ = s.plan().await;
+        let mut request = without_sam();
+        request.people.push(PersonRequest { plex_user: "2".into(), becomes, profile: None, pin: None });
+        s.moving_in.start(s.account, s.profile, request).await.unwrap();
+        let run = s.until(MoveStateName::Finished).await.run.unwrap();
+        said.push(run.progress.people.into_iter().find(|p| p.name == "Robin").unwrap().not_kept);
+    }
+    assert!(said[0].is_empty(), "left out: {said:?}");
+    assert!(said[1].iter().any(|n| n == "only_libraries_brought"), "made: {said:?}");
+    assert!(said[2].is_empty(), "found again: {said:?}");
+}
+
+/// A Plex date of zero isn't one, and doesn't hide the date another of
+/// Plex's items for the same title has.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_date_added_of_zero_is_left() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    fake.set_extra("101", serde_json::json!({ "addedAt": 0 }));
+    fake.set_extra("202", serde_json::json!({ "addedAt": -5 }));
+    fake.add_title(FakeTitle {
+        extra: serde_json::json!({ "addedAt": 1_700_000_000 }),
+        ..title(
+            "1",
+            "103",
+            1,
+            "Arrival",
+            "tmdb://329865",
+            Some(("/plex/media/Films/Arrival (2016)/Arrival (2016).mkv", 7)),
+        )
+    });
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    s.until(MoveStateName::Finished).await;
+    assert_eq!(s.added("Films", s.arrival).await.0, 1_700_000_000);
+    assert_eq!(s.moving_in.report().await.unwrap().unwrap()["care"]["dates_added"], 1);
+}
+
+/// A title in two Plex libraries that are one here is counted once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_title_in_two_plex_libraries_is_counted_once() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    fake.add_section("3", "movie", "Films again", "/plex/media/Films");
+    fake.add_title(title(
+        "3",
+        "301",
+        1,
+        "Arrival",
+        "tmdb://329865",
+        Some(("/plex/media/Films/Arrival (2016)/Arrival (2016).mkv", 7)),
+    ));
+    let marked = |added: i64| {
+        serde_json::json!({
+            "addedAt": added, "Marker": [{ "type": "intro", "startTimeOffset": 0, "endTimeOffset": 30000 }],
+        })
+    };
+    fake.set_extra("101", marked(1_700_000_000));
+    fake.set_extra("301", marked(1_600_000_000));
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    s.until(MoveStateName::Finished).await;
+    assert_eq!(s.added("Films", s.arrival).await.0, 1_600_000_000, "both libraries were read");
+    let report = s.moving_in.report().await.unwrap().unwrap();
+    assert_eq!(report["care"]["dates_added"], 1, "{}", report["care"]);
+    assert_eq!(report["care"]["markers"]["copies"], 1, "{}", report["care"]);
+}
+
+/// A move stopped as it writes dates writes no markers after.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_move_stopped_as_it_writes_dates_goes_no_further() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    fake.set_extra(
+        "101",
+        serde_json::json!({
+            "addedAt": 1_700_000_000,
+            "Marker": [{ "type": "intro", "startTimeOffset": 0, "endTimeOffset": 30000 }],
+        }),
+    );
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.execute(
+        "CREATE TRIGGER stop_at_dates AFTER UPDATE OF date_moved ON moving_in_titles
+         BEGIN UPDATE moving_in_runs SET state = 'stopped', why = 'stopped', ended = 1 WHERE id = NEW.run_id; END",
+    )
+    .await;
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    s.until(MoveStateName::Stopped).await;
+    for _ in 0..200 {
+        if !s.jobs.list(50).await.unwrap().iter().any(|j| j.kind == moving_in::MOVE && j.running) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(s.added("Films", s.arrival).await.0, 1_700_000_000);
+    assert_eq!(s.count("SELECT COUNT(*) FROM markers WHERE source = 'plex'").await, 0);
+}
+
+/// Stop forgets the sign-in a tab gave the move even when the stop can't
+/// be saved.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stop_that_cant_be_saved_forgets_the_tabs_sign_in() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let mut s = server(&fake).await;
+    s.moving_in = s.moving_in.for_tab(s.account, Uuid::from_u128(1));
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    fake.set_down(true);
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    let running = s.until(MoveStateName::WaitingForPlex).await;
+    assert!(running.signed_in);
+    s.execute(
+        "CREATE TRIGGER refuse_stop BEFORE UPDATE ON moving_in_runs WHEN NEW.state = 'stopped'
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    )
+    .await;
+    assert!(s.moving_in.stop().await.is_err());
+    assert!(!s.moving_in.state().await.unwrap().signed_in);
+}
+
+/// A sign-in made since a move's job ran goes back to its tab when that
+/// job gives up, to start again with.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_give_up_gives_a_newer_sign_in_back_to_its_tab() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    fake.set_down(true);
+    let id = s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    s.until(MoveStateName::WaitingForPlex).await;
+    s.moving_in.forget();
+    s.until(MoveStateName::NeedsSignIn).await;
+    s.jobs.pause(moving_in::MOVE, None).await.unwrap();
+
+    let tab = s.moving_in.for_tab(s.account, Uuid::from_u128(1));
+    s.clock.advance(Duration::from_secs(1));
+    tab.start_sign_in().await.unwrap();
+    // Plex goes away while its window is open: the move needs it still.
+    s.execute("UPDATE moving_in_runs SET progress = json_set(progress, '$.waiting', 'plex')").await;
+    fake.allow();
+    assert!(tab.sign_in_state().await.unwrap().signed_in);
+    assert!(s.moving_in.state().await.unwrap().signed_in, "the move has it");
+
+    s.moving_in.handler().gave_up(&id.to_string(), "failed for good").await.unwrap();
+    let state = tab.state().await.unwrap();
+    assert_eq!(state.state, MoveStateName::Stopped);
+    assert!(state.signed_in, "the tab has it again");
+    assert!(!s.moving_in.state().await.unwrap().signed_in);
+}
+
+/// Pages that only ask about the move never push out a tab signed in.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tabs_that_never_signed_in_are_forgotten_first() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let mut s = server(&fake).await;
+    s.moving_in = s.moving_in.for_tab(s.account, Uuid::from_u128(1));
+    s.signed_in(&fake).await;
+    for tab in 2..100 {
+        let _ = s.moving_in.for_tab(s.account, Uuid::from_u128(tab));
+    }
+    let again = s.moving_in.for_tab(s.account, Uuid::from_u128(1));
+    assert!(again.sign_in_state().await.unwrap().signed_in);
+}
+
+/// A move halted before it saved that a person was done makes them as it
+/// was making them, limits said and all, not as someone found again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_profile_made_as_the_move_halted_still_says_its_limits() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.execute(
+        "CREATE TRIGGER refuse_person BEFORE UPDATE OF progress ON moving_in_runs
+         WHEN NEW.state = 'running' AND NEW.progress LIKE '%only_libraries_brought%'
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    )
+    .await;
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    s.refused().await;
+    assert_eq!(s.count("SELECT COUNT(*) FROM moving_in_people WHERE plex_user = '2'").await, 1);
+    // Tightened here meanwhile: kept.
+    let (robin, _) = s.profile_named("Robin").await.unwrap();
+    let mut limits = s.limits.get(robin).await.unwrap().unwrap();
+    limits.hidden.push("Ours".to_owned());
+    s.limits.set(robin, limits).await.unwrap();
+    s.execute("DROP TRIGGER refuse_person").await;
+    let run = s.until(MoveStateName::Finished).await.run.unwrap();
+    assert!(s.limits.get(robin).await.unwrap().unwrap().hidden.iter().any(|l| l == "Ours"));
+    let robin = run.progress.people.into_iter().find(|p| p.name == "Robin").unwrap();
+    assert!(robin.not_kept.iter().any(|n| n == "only_libraries_brought"), "{:?}", robin.not_kept);
+    assert_eq!(s.count("SELECT COUNT(*) FROM profiles WHERE name = 'Robin'").await, 1);
+}
+
+/// A person whose earlier profile is gone is made again with their limits,
+/// even when setting them fails at first.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_profile_made_again_never_goes_without_its_limits() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    s.until(MoveStateName::Finished).await;
+    s.execute("DELETE FROM profiles WHERE name = 'Robin'").await;
+
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.execute(
+        "CREATE TRIGGER refuse_limits BEFORE INSERT ON profile_limits
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    )
+    .await;
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    s.refused().await;
+    s.execute("DROP TRIGGER refuse_limits").await;
+    s.until(MoveStateName::Finished).await;
+    let (robin, _) = s.profile_named("Robin").await.unwrap();
+    let limits = s.limits.get(robin).await.unwrap().expect("Robin's limits");
+    assert!(limits.hidden.iter().any(|l| l == "Horror"), "{limits:?}");
+}
+
+/// A move keeps the sign-in one tab gave it over an older window's from
+/// another, with Plex away or before the move has begun to use it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_older_window_never_replaces_a_sign_in_the_move_has() {
+    for begun in [true, false] {
+        let fake = FakePlex::start().await;
+        plex(&fake);
+        let s = server(&fake).await;
+        s.signed_in(&fake).await;
+        let _ = s.plan().await;
+        fake.set_down(true);
+        s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+        s.until(MoveStateName::WaitingForPlex).await;
+        s.moving_in.forget();
+        s.until(MoveStateName::NeedsSignIn).await;
+        if !begun {
+            s.jobs.pause(moving_in::MOVE, None).await.unwrap();
+        }
+
+        let (older, newer) =
+            (s.moving_in.for_tab(s.account, Uuid::from_u128(1)), s.moving_in.for_tab(s.account, Uuid::from_u128(2)));
+        s.clock.advance(Duration::from_secs(1));
+        older.start_sign_in().await.unwrap();
+        newer.start_sign_in().await.unwrap();
+        fake.allow();
+        s.clock.advance(Duration::from_secs(1));
+        assert!(newer.sign_in_state().await.unwrap().signed_in);
+        if begun {
+            s.until(MoveStateName::WaitingForPlex).await;
+        }
+        s.clock.advance(Duration::from_secs(1));
+        assert!(older.sign_in_state().await.unwrap().signed_in);
+        // The older one stays in its tab as the move's is forgotten.
+        s.moving_in.stop().await.unwrap();
+        assert!(older.state().await.unwrap().signed_in, "never handed over ({begun})");
+        assert!(!newer.state().await.unwrap().signed_in, "the move had it ({begun})");
+    }
+}
+
+/// A profile an earlier move made still hides what it hides when its
+/// person is left out of this one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_label_hiding_a_title_from_an_earlier_profile_comes_first_too() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    s.until(MoveStateName::Finished).await;
+
+    let own: Vec<String> = (1..catalog::LABELS_AT_MOST).map(|n| format!("Own {n}")).collect();
+    s.catalog.set_work_labels(s.arrival, &own).await.unwrap();
+    fake.set_extra("101", serde_json::json!({ "Label": [{ "id": 1, "tag": "First" }, { "id": 2, "tag": "Horror" }] }));
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    let mut request = without_sam();
+    request.people.push(PersonRequest { plex_user: "2".into(), becomes: Becomes::LeaveOut, profile: None, pin: None });
+    s.moving_in.start(s.account, s.profile, request).await.unwrap();
+    s.until(MoveStateName::Finished).await;
+    let kept = s.catalog.work_labels(s.arrival).await.unwrap();
+    assert!(kept.iter().any(|l| l == "Horror") && !kept.iter().any(|l| l == "First"), "{kept:?}");
+}
+
+/// A collection's poster Plex wouldn't give stays counted when a later
+/// collection of its library makes the move wait.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_collections_lost_poster_is_counted_through_a_wait() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    fake.break_item("damaged");
+    fake.busy_item("slow");
+    for (key, title, poster) in [("501", "First", "damaged"), ("502", "Second", "slow")] {
+        fake.add_collection(FakeCollection {
+            section: "1".into(),
+            rating_key: key.into(),
+            title: title.into(),
+            items: vec!["101".into()],
+            extra: serde_json::json!({
+                "thumb": format!("/library/metadata/{poster}"), "Field": [{ "name": "thumb", "locked": true }],
+            }),
+            ..FakeCollection::default()
+        });
+    }
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    assert_eq!(s.until(MoveStateName::WaitingForPlex).await.run.unwrap().step, "collections");
+    fake.free_items();
+    s.until(MoveStateName::Finished).await;
+    let report = s.moving_in.report().await.unwrap().unwrap();
+    // The other's poster, asked for again, isn't one either.
+    assert_eq!(report["care"]["artwork"]["unreadable"], 2, "{}", report["care"]["artwork"]);
+}
+
+/// The tab that started a move has given its sign-in away: it isn't told
+/// it still has it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_tab_that_started_the_move_reads_as_signed_out() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let mut s = server(&fake).await;
+    s.moving_in = s.moving_in.for_tab(s.account, Uuid::from_u128(1));
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    fake.set_down(true);
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    assert!(s.moving_in.state().await.unwrap().signed_in, "the move is");
+    assert!(!s.moving_in.sign_in_state().await.unwrap().signed_in);
+}
+
+impl Server {
+    /// Waits for the move's job to fail on a write a test's trigger
+    /// refused; the queue tries it again.
+    async fn refused(&self) {
+        let failed = "SELECT COUNT(*) FROM jobs WHERE kind = 'moving_in.plex' AND last_error LIKE '%refused%'";
+        for _ in 0..400 {
+            if self.count(failed).await == 1 {
+                return;
+            }
+            self.clock.advance(Duration::from_secs(1));
+            self.jobs.wake();
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("nothing was refused: {:?}", self.moving_in.state().await.unwrap());
+    }
 }

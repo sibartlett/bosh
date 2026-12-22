@@ -232,7 +232,7 @@ on:
   look at a queue, with its own reason (`limits_unreadable`), not as an
   error of the server's.
 - **Labels on works**: administrators add and remove a work's labels, and
-  list the server's. A label is up to 50 characters, a work has 50 at most,
+  list the server's. A label is up to 255 characters, a work has 50 at most,
   and they're matched without regard to ASCII case. Merging two works
   keeps both's labels, past 50 if need be, since one dropped could show
   what it hid; such a work's labels can be taken off, and none added
@@ -482,7 +482,7 @@ so every rule that reads it compares ages.
 - An invitation's limits are kept with it, and given to the new main
   profile in the same step that makes the account. An administrator's
   invitation carries none. Its labels are checked as a profile's limits
-  check them (at most 50 in each list, each 1 to 50 characters) when it's
+  check them (at most 50 in each list, each 1 to 255 characters) when it's
   made, so what's accepted is always within them. A rating Bosh no longer
   knows when it's accepted is kept, and holds the profile to works for all
   ages until the limit is chosen again.

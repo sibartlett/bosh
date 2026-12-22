@@ -182,11 +182,20 @@ enum Looking {
     Failed(MoveError),
 }
 
+/// A move that was waiting for a sign-in when a tab began one, and the
+/// sign-in it had then ([`Session::signed_in_at`]): one Plex refused, or
+/// none.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Waiting {
+    run: Uuid,
+    signed_in_at: u64,
+}
+
 /// The sign-in, held in memory only.
 #[derive(Default)]
 struct Session {
     /// Plex's PIN and the move that was waiting when this tab asked for it.
-    pin: Option<(i64, Option<Uuid>)>,
+    pin: Option<(i64, Option<Waiting>)>,
     token: Option<Secret>,
     account: Option<plex::Account>,
     resources: Vec<Resource>,
@@ -202,6 +211,14 @@ struct Session {
     /// The generation the sign-in was made at: 0 while signed out. Choices
     /// since raise [`Session::generation`], not this.
     signed_in_at: u64,
+    /// In the job's session, the tab whose sign-in it was given.
+    from_tab: Option<Arc<Mutex<Session>>>,
+    /// In the job's session, the sign-in ([`Session::signed_in_at`]) the
+    /// move last couldn't use: 0 when it had none.
+    refused: u64,
+    /// In the job's session, whether that tab signed in to resume the
+    /// move, rather than started it.
+    resumed: bool,
 }
 
 impl Session {
@@ -210,6 +227,39 @@ impl Session {
         let generation = self.generation + 1;
         std::mem::replace(self, Self { generation, ..Self::default() })
     }
+
+    /// Takes `token`'s sign-in in place of the one before, and of what was
+    /// found with it.
+    fn sign_in(&mut self, token: Secret, account: plex::Account, admin: Option<Uuid>) {
+        let admin = admin.or(self.admin);
+        let generation = self.generation + 1;
+        *self = Self {
+            generation,
+            signed_in_at: generation,
+            token: Some(token),
+            account: Some(account),
+            admin,
+            ..Self::default()
+        };
+    }
+
+    fn sign_in_state(&self) -> SignInState {
+        SignInState {
+            signed_in: self.token.is_some(),
+            waiting: self.pin.is_some(),
+            account: self.account.as_ref().map(|a| a.title.clone()).filter(|t| !t.is_empty()),
+            server: self.chosen.as_ref().map(|c| c.info.clone()),
+        }
+    }
+
+    /// Whether nothing is lost by dropping it.
+    fn is_empty(&self) -> bool {
+        self.token.is_none() && self.pin.is_none()
+    }
+}
+
+fn lock(session: &Mutex<Session>) -> MutexGuard<'_, Session> {
+    session.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 struct Wizard {
@@ -406,16 +456,24 @@ impl MovingIn {
         let _ = self.inner.changes.send(Change { state, step: step.map(str::to_owned) });
     }
 
-    /// A tab's sign-in and dry run. Bound the plans held for abandoned tabs.
+    /// A tab's sign-in and dry run. Bound the plans held for abandoned
+    /// tabs. Any page of an administrator's asks about the move, so those
+    /// that never signed in go first, but not the one the move may give its
+    /// sign-in back to.
     pub fn for_tab(&self, account: Uuid, tab: Uuid) -> Self {
         let now = self.now();
+        let from_tab = self.job_session().from_tab.clone();
         let mut wizards = self.inner.wizards.lock().unwrap_or_else(PoisonError::into_inner);
-        wizards.retain(|w| now - w.touched < 60 * 60 * 1000);
+        let given_back = |w: &Wizard| from_tab.as_ref().is_some_and(|tab| Arc::ptr_eq(tab, &w.session));
+        wizards.retain(|w| now - w.touched < 60 * 60 * 1000 || given_back(w));
         let session = if let Some(i) = wizards.iter().position(|w| w.account == account && w.tab == tab) {
             wizards.remove(i).session
         } else {
             if wizards.len() >= 32 {
-                wizards.remove(0);
+                let unused = wizards.iter().position(|w| lock(&w.session).is_empty() && !given_back(w));
+                let oldest = || wizards.iter().position(|w| !given_back(w));
+                let gone = unused.or_else(oldest).unwrap_or(0);
+                wizards.remove(gone);
             }
             Arc::default()
         };
@@ -424,24 +482,51 @@ impl MovingIn {
     }
 
     fn job_session(&self) -> MutexGuard<'_, Session> {
-        self.inner.session.lock().unwrap_or_else(PoisonError::into_inner)
+        lock(&self.inner.session)
     }
 
     /// Only the winning start hands its credentials to the job, under
     /// the ending lock. Invalidate pending lookups on both sides.
-    fn hand_over(&self) -> u64 {
-        let mut tab = self.session();
+    fn hand_over(&self, resumed: bool) {
+        let Some(wizard) = &self.wizard else { return };
+        let mut tab = lock(wizard);
         let mut job = self.job_session();
         let generation = job.generation + 1;
         *job = tab.take_and_reset();
         job.generation = generation;
         job.signed_in_at = if job.token.is_some() { generation } else { 0 };
         job.pin = None;
-        tab.generation
+        job.from_tab = Some(wizard.clone());
+        job.resumed = resumed;
+    }
+
+    /// Gives the job's sign-in back to the tab it came from, to start again
+    /// with, unless that tab signed in again meanwhile: nothing else can
+    /// use it once the move isn't running.
+    fn hand_back(&self) {
+        let (tab, old) = {
+            let mut job = self.job_session();
+            let Some(tab) = job.from_tab.take() else { return };
+            (tab, job.take_and_reset())
+        };
+        let mut tab = lock(&tab);
+        if tab.is_empty() {
+            let generation = tab.generation + 1;
+            let signed_in_at = if old.token.is_some() { generation } else { 0 };
+            *tab = Session { generation, signed_in_at, ..old };
+        }
+    }
+
+    /// Whether the running move has the sign-in this tab made to resume it.
+    fn handed_over(&self) -> bool {
+        let job = self.job_session();
+        job.resumed
+            && job.token.is_some()
+            && self.wizard.as_ref().zip(job.from_tab.as_ref()).is_some_and(|(tab, from)| Arc::ptr_eq(tab, from))
     }
 
     fn session(&self) -> MutexGuard<'_, Session> {
-        self.wizard.as_deref().unwrap_or(&self.inner.session).lock().unwrap_or_else(PoisonError::into_inner)
+        lock(self.wizard.as_deref().unwrap_or(&self.inner.session))
     }
 
     fn now(&self) -> i64 {
@@ -478,24 +563,6 @@ impl MovingIn {
         Ok(SignInStarted { code: pin.code, url: url.to_string() })
     }
 
-    /// Signed in with `token`, as `account`: it takes the place of a
-    /// sign-in before, and of what was found with it.
-    fn signed_in(&self, token: Secret, account: plex::Account, admin: Option<Uuid>) {
-        {
-            let mut session = self.session();
-            let generation = session.generation + 1;
-            let admin = admin.or(session.admin);
-            *session = Session {
-                generation,
-                signed_in_at: generation,
-                token: Some(token),
-                account: Some(account),
-                admin,
-                ..Session::default()
-            };
-        }
-    }
-
     /// Signs in with a token typed: checked with plex.tv. With an address,
     /// the server there is chosen too.
     pub async fn sign_in_with_token(
@@ -518,7 +585,7 @@ impl MovingIn {
             PlexTv::new(self.inner.context.clone(), self.inner.urls.clone(), self.inner.client_id.clone(), &[&token])?;
         // Checked first: one Plex refuses leaves the sign-in before as it is.
         let account = tv.account(&token).await?;
-        self.signed_in(token, account, Some(admin));
+        self.session().sign_in(token, account, Some(admin));
         if let Some(address) = address {
             self.choose(None, Some(address)).await?;
         }
@@ -530,78 +597,52 @@ impl MovingIn {
     /// Whether the server is signed in to Plex: asks plex.tv whether the
     /// PIN was allowed, while one waits.
     pub async fn sign_in_state(&self) -> Result<SignInState, MoveError> {
-        let (pin, waiting) = {
+        let (state, pin) = {
             let session = self.session();
-            match session.pin {
-                // A new sign-in waits to be allowed.
-                Some(pin) => pin,
-                None => {
-                    return Ok(SignInState {
-                        signed_in: session.token.is_some(),
-                        waiting: false,
-                        account: session.account.as_ref().map(|a| a.title.clone()).filter(|t| !t.is_empty()),
-                        server: session.chosen.as_ref().map(|c| c.info.clone()),
-                    });
-                }
-            }
+            (session.sign_in_state(), session.pin)
+        };
+        let Some((pin, waiting)) = pin else {
+            // The answer that said the move goes on may have been lost.
+            return Ok(SignInState { signed_in: state.signed_in || self.handed_over(), ..state });
         };
         let tv = self.tv()?;
         let Some(token) = tv.check_pin(pin).await? else {
             // Not allowed yet: a sign-in before still holds.
-            let session = self.session();
-            return Ok(SignInState {
-                signed_in: session.token.is_some(),
-                waiting: true,
-                account: session.account.as_ref().map(|a| a.title.clone()).filter(|t| !t.is_empty()),
-                server: session.chosen.as_ref().map(|c| c.info.clone()),
-            });
+            return Ok(SignInState { waiting: true, ..self.session().sign_in_state() });
         };
         let account = tv.with_tokens(self.inner.context.clone(), &[&token])?.account(&token).await?;
-        let name = Some(account.title.clone()).filter(|t| !t.is_empty());
-        {
+        let state = {
             // Checked and taken under one lock: another sign-in started
             // meanwhile (or this one taken by another poll) drops this one.
             let mut session = self.session();
             if session.pin != Some((pin, waiting)) {
-                return Ok(SignInState {
-                    signed_in: session.token.is_some(),
-                    waiting: session.pin.is_some(),
-                    account: session.account.as_ref().map(|a| a.title.clone()).filter(|t| !t.is_empty()),
-                    server: session.chosen.as_ref().map(|c| c.info.clone()),
-                });
+                return Ok(session.sign_in_state());
             }
-            let generation = session.generation + 1;
-            let admin = session.admin;
-            *session = Session {
-                generation,
-                signed_in_at: generation,
-                token: Some(token),
-                account: Some(account),
-                admin,
-                ..Session::default()
-            };
-        }
+            session.sign_in(token, account, None);
+            session.sign_in_state()
+        };
         self.resumed(waiting).await?;
-        Ok(SignInState { signed_in: true, waiting: false, account: name, server: None })
+        Ok(state)
     }
 
     /// An approval in a planning tab must not sign in a different move
     /// that started waiting while Plex's window was open.
-    async fn waiting_for_sign_in(&self) -> Result<Option<Uuid>, MoveError> {
+    async fn waiting_for_sign_in(&self) -> Result<Option<Waiting>, MoveError> {
         if self.wizard.is_none() {
             return Ok(None);
         }
+        let signed_in_at = self.job_session().signed_in_at;
         Ok(self
             .inner
             .store
             .latest()
             .await?
             .filter(|run| run.state == store::RUNNING && run.progress.waiting.as_deref() == Some("sign_in"))
-            .map(|run| run.id))
+            .map(|run| Waiting { run: run.id, signed_in_at }))
     }
 
     /// A run waiting for a sign-in goes on once there's one.
-    async fn resumed(&self, waiting: Option<Uuid>) -> Result<(), MoveError> {
+    async fn resumed(&self, waiting: Option<Waiting>) -> Result<(), MoveError> {
         if self.wizard.is_some() && waiting.is_none() {
             return Ok(());
         }
@@ -613,10 +654,20 @@ impl MovingIn {
                 return Ok(());
             }
             if self.wizard.is_some() {
-                if waiting != Some(run.id) || run.progress.waiting.as_deref() != Some("sign_in") {
+                let Some(waiting) = waiting.filter(|w| w.run == run.id) else { return Ok(()) };
+                // Never over a sign-in another tab gave the move since the
+                // window opened, unless the move couldn't use it. Plex may
+                // have gone away meanwhile: this one is needed once it's back.
+                let state = run.progress.waiting.as_deref();
+                let needed = {
+                    let job = self.job_session();
+                    job.signed_in_at == waiting.signed_in_at
+                        || (state == Some("sign_in") && job.signed_in_at == job.refused)
+                };
+                if !needed || !matches!(state, Some("sign_in" | "plex")) {
                     return Ok(());
                 }
-                self.hand_over();
+                self.hand_over(true);
                 self.job_session().looking = Looking::Not;
             }
             run.id
@@ -1237,11 +1288,16 @@ impl MovingIn {
 
     /// [`Self::stop_as`], [`Inner::ending`] held. A failed run whose stop
     /// can't be saved is stopped as the move is next read
-    /// ([`Self::settle`]); once saved, or picked up, it isn't.
+    /// ([`Self::settle`]); once saved, or picked up, it isn't. A sign-in
+    /// kept goes back to its tab.
     async fn stop_held(&self, id: Uuid, why: &str, forget: bool) -> Result<bool, db::DbError> {
         let result = self.inner.store.stop_running(id, why, self.now()).await;
-        if forget && matches!(result, Ok(true)) {
-            self.job_session().take_and_reset();
+        if matches!(result, Ok(true)) {
+            if forget {
+                self.job_session().take_and_reset();
+            } else {
+                self.hand_back();
+            }
         }
         match &result {
             Ok(_) => self.settled(id),
@@ -1269,6 +1325,14 @@ impl MovingIn {
     pub(crate) async fn end_failed(&self, id: Uuid, forget: bool) -> Result<(), MoveError> {
         let stopped = self.stop_as(id, FAILED, forget).await;
         self.ended_failed(id, stopped, false)
+    }
+
+    /// Run `id`'s job couldn't use the sign-in it began with.
+    pub(crate) fn couldnt_sign_in(&self, id: Uuid) {
+        let ran_with = *self.inner.ran_with.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, signed_in_at)) = ran_with.filter(|(run, _)| *run == id) {
+            self.job_session().refused = signed_in_at;
+        }
     }
 
     /// Run `id`'s job begins to run, with the sign-in as it is now.
@@ -1380,29 +1444,20 @@ impl MovingIn {
     /// One that can't be queued stops, as failed, keeping the sign-in,
     /// rather than stay running with no job.
     async fn queue_held(&self, run: Uuid) -> Result<(), MoveError> {
-        let handed = self.wizard.as_ref().map(|_| self.hand_over());
+        self.hand_over(false);
         let queued = match self.inner.jobs.get() {
             Some(jobs) => {
                 jobs.queue(MOVE, &run.to_string(), Class::Upkeep, true).await.map(|_| ()).map_err(MoveError::from)
             }
             None => Err(MoveError::Internal("the queue isn't there".into())),
         };
-        if let Some(next) = handed {
-            let mut job = self.job_session();
-            if queued.is_ok() {
-                job.looking = Looking::Not;
-            } else {
-                // A failed enqueue leaves this tab free to retry, unless
-                // it already signed in again while the queue was writing.
-                let old = job.take_and_reset();
-                drop(job);
-                let mut tab = self.session();
-                if tab.generation == next && tab.pin.is_none() {
-                    *tab = Session { generation: next, signed_in_at: next, ..old };
-                }
+        if queued.is_ok() {
+            if self.wizard.is_some() {
+                self.job_session().looking = Looking::Not;
             }
-        }
-        if queued.is_err() {
+        } else {
+            // Before the stop, which may not be saved either.
+            self.hand_back();
             let stopped = self.stop_held(run, FAILED, false).await;
             let _ = self.ended_failed(run, stopped, false);
         }
@@ -1602,6 +1657,9 @@ impl MovingIn {
             Err(err) => Err(err.into()),
         };
         self.forget();
+        if stopped.is_err() {
+            self.job_session().take_and_reset();
+        }
         stopped
     }
 

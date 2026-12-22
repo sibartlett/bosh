@@ -753,12 +753,24 @@ fn run_once(
         tokio::spawn(api.send_scans_queued());
         tokio::spawn(send_people_changes(people_changes, api.hub().clone()));
         tokio::spawn(send_rows_changes(rows_changes, api.hub().clone()));
-        tokio::spawn(send_works_changes(
-            works_changes,
+        tokio::spawn(send_works_changes(works_changes, api.hub().clone(), jellyfin.clone()));
+        tokio::spawn(send_moved_works(
             moving_in.works_written(),
-            works_catalog,
-            api.hub().clone(),
-            jellyfin.clone(),
+            move |works| {
+                let catalog = works_catalog.clone();
+                async move { catalog.libraries_holding(&works).await }
+            },
+            {
+                let (hub, jellyfin) = (api.hub().clone(), jellyfin.clone());
+                move |holding: catalog::Holding| {
+                    for library in &holding.libraries {
+                        jellyfin.library_may_have_changed(*library);
+                    }
+                    if let Some(event) = api::Event::works_changed(&holding.libraries, holding.elsewhere) {
+                        hub.publish(event);
+                    }
+                }
+            },
         ));
         tokio::spawn(tell_jellyfin_library_changes(api.hub().library_changes(), jellyfin.clone()));
         tokio::spawn(end_what_ratings_keep_out(ratings_changes, moving_in.ratings_written(), api.clone()));
@@ -1178,6 +1190,11 @@ async fn send_rows_changes(mut changes: tokio::sync::broadcast::Receiver<Option<
 /// together, and each `works_changed` has open pages ask again.
 const WORKS_CHANGES_GATHERED: Duration = Duration::from_secs(1);
 
+/// How long after telling of works a move from Plex changed the next are
+/// told: it writes them for as long as an hour, and open pages would
+/// otherwise ask again every second of it.
+const MOVED_WORKS_PACE: Duration = Duration::from_secs(10);
+
 /// Works' changes gathered to be told as one.
 #[derive(Default)]
 struct WorksChanges {
@@ -1232,45 +1249,29 @@ async fn send_works_changes(
         tokio::sync::mpsc::UnboundedReceiver<metadata::WorksChange>,
         tokio::sync::mpsc::UnboundedReceiver<metadata::WorksChange>,
     ),
-    mut moved: tokio::sync::mpsc::UnboundedReceiver<uuid::Uuid>,
-    catalog: catalog::Catalog,
     hub: api::Hub,
     jellyfin: jellyfin::Jellyfin,
 ) {
     loop {
         let mut gathered = WorksChanges::default();
-        let mut works = std::collections::BTreeSet::new();
-        let mut gather = async || {
-            tokio::select! {
-                Some(change) = matched.recv() => gathered.add(change),
-                Some(change) = fetched.recv() => gathered.add(change),
-                Some(change) = refreshed.recv() => gathered.add(change),
-                Some(work) = moved.recv() => { works.insert(work); },
-                else => return false,
-            }
-            true
+        let first = tokio::select! {
+            Some(change) = matched.recv() => change,
+            Some(change) = fetched.recv() => change,
+            Some(change) = refreshed.recv() => change,
+            else => return,
         };
-        if !gather().await {
-            return;
-        }
+        gathered.add(first);
         let gathering = tokio::time::sleep(WORKS_CHANGES_GATHERED);
         tokio::pin!(gathering);
         loop {
-            tokio::select! {
-                more = gather() => if !more { break },
+            let change = tokio::select! {
+                Some(change) = matched.recv() => change,
+                Some(change) = fetched.recv() => change,
+                Some(change) = refreshed.recv() => change,
+                // Told then, though every part has gone meanwhile.
                 () = &mut gathering => break,
-            }
-        }
-        // A move edits shared works. Resolve their libraries together,
-        // including those outside the move, before filtering by profile.
-        for chunk in Vec::from_iter(works).chunks(500) {
-            match catalog.libraries_holding(chunk).await {
-                Ok(holding) => {
-                    gathered.libraries.extend(holding.libraries);
-                    gathered.elsewhere |= holding.elsewhere;
-                }
-                Err(err) => tracing::warn!(%err, "couldn't find libraries changed by the move"),
-            }
+            };
+            gathered.add(change);
         }
         for library in &gathered.matched {
             jellyfin.library_changed(*library);
@@ -1278,6 +1279,41 @@ async fn send_works_changes(
         for event in gathered.events() {
             hub.publish(event);
         }
+    }
+}
+
+/// Tells which libraries hold the works a move from Plex writes (fields,
+/// labels, pictures, dates added): those written together as one, then no
+/// sooner than [`MOVED_WORKS_PACE`] after. The move edits shared works, so
+/// `holding` finds every library with them, those outside the move too.
+async fn send_moved_works<F>(
+    mut moved: tokio::sync::mpsc::UnboundedReceiver<uuid::Uuid>,
+    holding: impl Fn(Vec<uuid::Uuid>) -> F,
+    tell: impl Fn(catalog::Holding),
+) where
+    F: Future<Output = Result<catalog::Holding, catalog::CatalogError>>,
+{
+    let mut works = std::collections::BTreeSet::new();
+    loop {
+        if works.is_empty() {
+            let Some(work) = moved.recv().await else { return };
+            works.insert(work);
+        }
+        tokio::time::sleep(WORKS_CHANGES_GATHERED).await;
+        while let Ok(work) = moved.try_recv() {
+            works.insert(work);
+        }
+        match holding(works.iter().copied().collect()).await {
+            Ok(found) => {
+                works.clear();
+                tell(found);
+            }
+            // Kept, to be told with the next.
+            Err(err) => {
+                tracing::warn!("couldn't find the libraries a move changed, so they're looked for again: {err}")
+            }
+        }
+        tokio::time::sleep(MOVED_WORKS_PACE).await;
     }
 }
 
@@ -1510,6 +1546,42 @@ mod tests {
         assert_eq!(link("192.168.1.20:2674"), "http://192.168.1.20:2674/setup?code=ABCD-EFGH-JKLM");
         assert_eq!(link("[::1]:8080"), "http://[::1]:8080/setup?code=ABCD-EFGH-JKLM");
         assert_eq!(link("[fe80::1%2]:2674"), "http://[fe80::1%252]:2674/setup?code=ABCD-EFGH-JKLM");
+    }
+
+    /// A move writes works for an hour: open pages hear of all of them, at
+    /// a pace, and of those a failed lookup missed with the next.
+    #[tokio::test(start_paused = true)]
+    async fn works_a_move_writes_are_told_at_a_pace() {
+        let (send, moved) = tokio::sync::mpsc::unbounded_channel();
+        let (told, mut heard) = tokio::sync::mpsc::unbounded_channel();
+        let asked = std::sync::atomic::AtomicU32::new(0);
+        let telling = tokio::spawn(send_moved_works(
+            moved,
+            move |works| {
+                let fails = asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0;
+                async move {
+                    if fails {
+                        return Err(catalog::CatalogError::from(sqlx::Error::PoolTimedOut));
+                    }
+                    Ok(catalog::Holding { libraries: works, elsewhere: false })
+                }
+            },
+            move |holding| told.send(holding.libraries).unwrap(),
+        ));
+        for n in 0..300 {
+            send.send(uuid::Uuid::from_u128(n)).unwrap();
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        drop(send);
+        telling.await.unwrap();
+        let mut times = 0;
+        let mut all = Vec::new();
+        while let Some(works) = heard.recv().await {
+            times += 1;
+            all.extend(works);
+        }
+        assert_eq!(all, Vec::from_iter((0..300).map(uuid::Uuid::from_u128)), "each once");
+        assert_eq!(times, 3, "in 30 seconds, the first lookup having failed");
     }
 
     #[test]

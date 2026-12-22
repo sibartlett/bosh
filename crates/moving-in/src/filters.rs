@@ -568,7 +568,8 @@ fn condition(
                 _ => Err(no_op()),
             }
         }
-        "unwatched" | "inProgress" => {
+        // Plex's own name for a show with episodes left to watch.
+        "unwatched" | "unwatchedLeaves" | "inProgress" => {
             let yes = match one(values)?.as_str() {
                 "1" | "true" => true,
                 "0" | "false" => false,
@@ -580,11 +581,11 @@ fn condition(
             let yes = yes == (op == Op::Is);
             Ok(vec![match (field, yes) {
                 // A partially watched show still has unwatched episodes.
-                ("unwatched", true) if kind == "show" => c("watch_state", "is_not", vec!["watched".into()]),
-                ("unwatched", true) => c("watch_state", "is", vec!["unwatched".into()]),
-                ("unwatched", false) => c("watch_state", "is", vec!["watched".into()]),
-                (_, true) => c("watch_state", "is", vec!["in_progress".into()]),
-                (_, false) => c("watch_state", "is_not", vec!["in_progress".into()]),
+                ("inProgress", true) => c("watch_state", "is", vec!["in_progress".into()]),
+                ("inProgress", false) => c("watch_state", "is_not", vec!["in_progress".into()]),
+                (_, true) if kind == "show" => c("watch_state", "is_not", vec!["watched".into()]),
+                (_, true) => c("watch_state", "is", vec!["unwatched".into()]),
+                (_, false) => c("watch_state", "is", vec!["watched".into()]),
             }])
         }
         "addedAt" | "originallyAvailableAt" | "lastViewedAt" => {

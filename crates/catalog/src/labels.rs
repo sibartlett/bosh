@@ -11,8 +11,9 @@ use uuid::Uuid;
 use crate::access::{AGE_EXEMPT, WorkAccess};
 use crate::{Access, Catalog, CatalogError, Library, invalid, next_seq};
 
-/// A label, in characters.
-pub const LABEL_AT_MOST: usize = 50;
+/// A label, in characters: long enough that one from Plex keeps hiding
+/// what it hid there.
+pub const LABEL_AT_MOST: usize = 255;
 /// Labels on one work.
 pub const LABELS_AT_MOST: usize = 50;
 

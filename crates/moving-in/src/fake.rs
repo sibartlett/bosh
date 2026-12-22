@@ -170,6 +170,10 @@ struct Store {
     /// Items Plex fails to give whole, by key ([`FakePlex::break_item`]).
     broken_items: Vec<String>,
     metadata_busy: bool,
+    /// Items answered as busy ([`FakePlex::busy_item`]).
+    busy_items: Vec<String>,
+    /// Whether several items at once are a bad gateway's 502.
+    batches_refused: bool,
     plays: Vec<FakePlay>,
     /// Home users' filters for movies and TV, by id, as Plex writes them.
     filters: BTreeMap<String, (String, String)>,
@@ -313,6 +317,23 @@ impl FakePlex {
     /// or with others: as a damaged item might.
     pub fn break_item(&self, key: &str) {
         self.inner.store.lock().unwrap().broken_items.push(key.to_owned());
+    }
+
+    /// The item `key` is answered as busy (503), until
+    /// [`Self::free_items`].
+    pub fn busy_item(&self, key: &str) {
+        self.inner.store.lock().unwrap().busy_items.push(key.to_owned());
+    }
+
+    /// No item is answered as busy any more.
+    pub fn free_items(&self) {
+        self.inner.store.lock().unwrap().busy_items.clear();
+    }
+
+    /// Items asked for several at once answer 502, as a proxy that gives up
+    /// on a slow Plex does; one at a time, they're given.
+    pub fn refuse_batches(&self) {
+        self.inner.store.lock().unwrap().batches_refused = true;
     }
 
     /// Only metadata is busy. The server still answers its identity.
@@ -712,6 +733,12 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
                 return status(StatusCode::SERVICE_UNAVAILABLE);
             }
             let keys: Vec<String> = keys.split(',').map(str::to_owned).collect();
+            if keys.iter().any(|k| store.busy_items.contains(k)) {
+                return status(StatusCode::SERVICE_UNAVAILABLE);
+            }
+            if keys.len() > 1 && store.batches_refused {
+                return status(StatusCode::BAD_GATEWAY);
+            }
             if keys.iter().any(|k| store.broken_items.contains(k)) {
                 return status(StatusCode::INTERNAL_SERVER_ERROR);
             }

@@ -15,7 +15,7 @@ libraries and settings such as remote access stay in Plex. If you share
 your server with friends outside your Plex Home, you’ll need to invite
 them to Bosh separately. Their watch history won’t transfer.
 
-If you hide titles with a Plex label longer than 50 characters, shorten
+If you hide titles with a Plex label longer than 255 characters, shorten
 it on the titles and in each person’s restrictions before you connect.
 Bosh can’t use a longer label to hide titles.
 

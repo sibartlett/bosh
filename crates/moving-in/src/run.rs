@@ -141,6 +141,11 @@ impl Mark {
     }
 }
 
+/// What a person is made under ([`MovingIn::making`]).
+fn person_key(plex_user: &str) -> String {
+    format!("person:{plex_user}")
+}
+
 pub(crate) fn failed(err: impl std::fmt::Display) -> JobError {
     JobError::retry(format!("moving in from Plex: {err}"))
 }
@@ -202,6 +207,9 @@ impl MovingIn {
                     // A wait that got nothing done is counted, not listed.
                     if let Some(did) = began.did(&Mark::of(index, &run.progress)) {
                         job.summary(did);
+                    }
+                    if waiting == Some("sign_in") {
+                        self.couldnt_sign_in(run.id);
                     }
                     let changed = run.progress.waiting.as_deref() != waiting;
                     run.progress.waiting = waiting.map(str::to_owned);
@@ -512,7 +520,6 @@ impl MovingIn {
                 plex_user: choice.plex_user.clone(),
                 name: choice.name.clone(),
                 becomes: Some(choice.becomes),
-                not_kept: choice.limits.not_kept.clone(),
                 ..PersonProgress::default()
             };
             if choice.becomes == Becomes::LeaveOut {
@@ -520,13 +527,18 @@ impl MovingIn {
                 run.progress.people.push(progress);
                 continue;
             }
-            let earlier = self.inner.store.person(&run.server_id, &choice.plex_user).await.map_err(failed)?;
-            let earlier = match earlier {
+            let known = match self.inner.store.person(&run.server_id, &choice.plex_user).await.map_err(failed)? {
                 Some((account, profile)) => {
                     self.inner.accounts.profile_by_id(profile).await.map_err(failed)?.map(|_| (account, profile))
                 }
                 None => None,
             };
+            // The one this move was making as it halted, kept once its
+            // limits were set, is made as it was, not found again: only
+            // its limits, maybe changed since, stay.
+            let making = run.progress.making.as_ref().filter(|m| m.key == person_key(&choice.plex_user));
+            let limited = known.is_some_and(|(_, profile)| making.and_then(|m| m.profile) == Some(profile));
+            let earlier = known.filter(|_| !limited);
             // An account of their own takes neither Plex's limits nor its
             // PIN: it's a member with every library, signing in with a
             // password, as one made by hand.
@@ -546,7 +558,7 @@ impl MovingIn {
                     },
                     Becomes::Account => {
                         let name = choice.username.clone().unwrap_or(choice.name.clone());
-                        let (id, main) = self.making(run, &format!("person:{}", choice.plex_user)).await?;
+                        let (id, main) = self.making(run, &person_key(&choice.plex_user)).await?;
                         match self.inner.accounts.make_moved_account(id, main, &name, &choice.name).await {
                             Ok(account) => match account.main() {
                                 Some(main) => {
@@ -565,7 +577,7 @@ impl MovingIn {
                         .inner
                         .accounts
                         .add_moved_profile(
-                            self.making(run, &format!("person:{}", choice.plex_user)).await?.1,
+                            self.making(run, &person_key(&choice.plex_user)).await?.1,
                             run.account,
                             &choice.name,
                         )
@@ -584,13 +596,11 @@ impl MovingIn {
             };
             match made {
                 Ok((account, profile, new)) => {
-                    if let Some(Thumbs { tv, token, thumbs, .. }) = &pictures
-                        && let Some(thumb) = thumbs.get(&choice.plex_user)
-                    {
-                        self.bring_profile_picture(run, (tv, token, thumb), &choice.plex_user, profile, &mut progress)
-                            .await?;
-                    }
+                    // Only a profile the move makes takes Plex's limits. They
+                    // and its PIN come before its picture, which plex.tv may
+                    // take a while to give: until then it opens everything.
                     if new {
+                        progress.not_kept.extend(choice.limits.not_kept.iter().cloned());
                         let (limits, closed) = limits_for(&choice.limits, &libraries, &brought_sections);
                         if closed {
                             progress.not_kept.push("libraries_closed".to_owned());
@@ -598,13 +608,29 @@ impl MovingIn {
                         if choice.limits.sections.is_none() {
                             progress.not_kept.push("only_libraries_brought".to_owned());
                         }
-                        if let Err(err) = self.inner.limits.set(profile, limits).await {
-                            tracing::warn!("a profile moving in made couldn't have its limits set: {err}");
-                            progress.not_kept.push("limits".to_owned());
+                        let set = match limited {
+                            true => Ok(()),
+                            false => self.inner.limits.set(profile, limits).await.map(|_| ()),
+                        };
+                        match set {
+                            Ok(()) => {}
+                            Err(err @ limits::LimitsError::Invalid(_)) => {
+                                tracing::warn!("a profile moving in made couldn't have its limits set: {err}");
+                                progress.not_kept.push("limits".to_owned());
+                            }
+                            // Tried again, rather than leave it opening
+                            // everything.
+                            Err(err) => return Err(failed(err)),
                         }
                     }
                     if !choice.owner {
                         progress.pin = self.give_pin(profile, &choice).await;
+                    }
+                    if let Some(Thumbs { tv, token, thumbs, .. }) = &pictures
+                        && let Some(thumb) = thumbs.get(&choice.plex_user)
+                    {
+                        self.bring_profile_picture(run, (tv, token, thumb), &choice.plex_user, profile, &mut progress)
+                            .await?;
                     }
                     if !choice.owner {
                         self.inner

@@ -828,6 +828,20 @@ impl Store {
         value: Option<&str>,
     ) -> Result<(), db::DbError> {
         let mut tx = self.db.write().await?;
+        Self::set_brought_in(&mut tx, server, kind, plex_key, target, value).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// [`Self::set_brought`] in the transaction that writes what it records.
+    pub async fn set_brought_in(
+        tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
+        server: &str,
+        kind: &str,
+        plex_key: &str,
+        target: Option<Uuid>,
+        value: Option<&str>,
+    ) -> Result<(), db::DbError> {
         sqlx::query!(
             "INSERT INTO moving_in_brought (server_id, kind, plex_key, target, value) VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT (server_id, kind, plex_key) DO UPDATE SET target = excluded.target, value = excluded.value",
@@ -837,9 +851,8 @@ impl Store {
             target,
             value
         )
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
-        tx.commit().await?;
         Ok(())
     }
 
