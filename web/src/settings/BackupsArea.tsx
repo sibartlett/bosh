@@ -246,6 +246,10 @@ export function BackupsArea() {
         <RestoreFlow
           target={target}
           onCancel={() => setTarget(null)}
+          onStopped={() => {
+            setTarget(null);
+            setStopped(true);
+          }}
           onUploadGone={() => {
             setTarget(null);
             setFile("gone");
