@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT pending FROM account_email WHERE account_id=?1 AND digest=?2 AND expires>?3",
+  "describe": {
+    "columns": [
+      {
+        "name": "pending",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "account_email",
+            "name": "pending"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "6635d72a4f5fd069222213f4fb79085f35b3ba8d9922e70f2f1693bae90f72ac"
+}

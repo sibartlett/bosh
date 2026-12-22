@@ -440,14 +440,17 @@ function AccountStep(props: {
   const { t } = useTranslation("setup");
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
+  const [email, setEmail] = useState("");
   const [profile, setProfile] = useState("");
-  const [problems, setProblems] = useState<{ name?: string; password?: string; profile_name?: string }>({});
+  const [problems, setProblems] = useState<{ name?: string; password?: string; email?: string; profile_name?: string }>(
+    {},
+  );
   const [turnedDown, setTurnedDown] = useState<string | null>(null);
   const rulesId = useId();
   const form = useRef<HTMLFormElement>(null);
   const make = useSignIn(
     (fields: { name: string; password: string; profile_name: string | null }) =>
-      call(api.POST("/api/v1/auth/setup", { body: { code: props.code, ...fields } })),
+      call(api.POST("/api/v1/auth/setup", { body: { code: props.code, ...fields, email: email.trim() || undefined } })),
     props.onMade,
   );
   const failure = make.error instanceof Failure ? make.error : null;
@@ -467,7 +470,12 @@ function AccountStep(props: {
     if (failure.status === 409) return props.onAlreadySetUp();
     const fields = failure.fields;
     if (Object.keys(fields).length === 0) return;
-    setProblems({ name: fields.name, password: fields.password, profile_name: fields.profile_name });
+    setProblems({
+      email: fields.email,
+      name: fields.name,
+      password: fields.password,
+      profile_name: fields.profile_name,
+    });
     // The rules the page checks passed: what the server refused is a common password.
     if (fields.password && [...password].length >= 8 && password.trim().toLowerCase() !== name.trim().toLowerCase())
       setTurnedDown(password);
@@ -534,6 +542,21 @@ function AccountStep(props: {
           onChange={(event) => {
             setName(event.target.value);
             setProblems((was) => ({ ...was, name: undefined }));
+          }}
+        />
+        <Field
+          label={t("account.email")}
+          type="email"
+          name="email"
+          autoComplete="email"
+          required={false}
+          hint={t("account.emailHint")}
+          readOnly={make.isPending}
+          value={email}
+          error={problems.email}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            setProblems((was) => ({ ...was, email: undefined }));
           }}
         />
         <div>

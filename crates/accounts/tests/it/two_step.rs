@@ -654,3 +654,19 @@ async fn the_command_line_resets_a_password_and_signs_the_account_out() {
     assert!(reset.two_step_on);
     due(s.accounts.sign_in("jo", "another new password", &device()).await);
 }
+
+#[tokio::test]
+async fn changing_email_needs_both_steps_even_just_after_signing_in() {
+    use accounts::email::{Change, Proof};
+    let s = setup().await;
+    let (app, _) = turn_on(&s, &s.owner).await;
+    let here = device();
+    let proof = || Proof::Password { password: PASSWORD, device: &here, at_home: true };
+    let change = || Change::Set("alex@example.com");
+    assert!(s.accounts.change_email(&s.owner, change(), proof(), None).await.is_err());
+    next_code(&s);
+    s.accounts.change_email(&s.owner, change(), proof(), Some(Given::Code(&app.code(&s)))).await.unwrap();
+    assert!(
+        s.accounts.change_email(&s.owner, Change::Remove, proof(), Some(Given::Code(&app.code(&s)))).await.is_err()
+    );
+}

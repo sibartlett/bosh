@@ -321,7 +321,7 @@ impl Accounts {
                 }
                 Err(why) => Ok(refused(why, &return_to)),
             },
-            Purpose::Confirm { session, account } => {
+            Purpose::Confirm { session, account, email } => {
                 let linked = self.linked_account(provider.id, &identity.subject).await?;
                 let Some((linked_to, link)) = linked.filter(|(a, _)| *a == account) else {
                     audit(provider.id, Some(account), "refused confirming: another identity signed in");
@@ -340,14 +340,28 @@ impl Accounts {
                 let made = self.refresh_link(&mut tx, link, provider.admin_group.as_deref(), &identity).await?;
                 let role = crate::main_role(&mut *tx, account).await?;
                 let start = session_start_through(&made, effective_role(role, true, made.admin_until), &identity, now);
-                sqlx::query!(
-                    "UPDATE sessions SET confirmed_until = ?2, confirmed_by_link = 1 WHERE id = ?1 AND account_id = ?3",
-                    session,
-                    start.confirmed_until,
-                    account
-                )
-                .execute(&mut *tx)
-                .await?;
+                if email {
+                    let until = now + 120_000;
+                    sqlx::query!(
+                        "UPDATE sessions SET email_until=?2,email_second=?3 WHERE id=?1 AND account_id=?4
+                        AND profile_id IN (SELECT id FROM profiles WHERE main=1)",
+                        session,
+                        until,
+                        identity.second_factor,
+                        account
+                    )
+                    .execute(&mut *tx)
+                    .await?;
+                } else {
+                    sqlx::query!(
+                        "UPDATE sessions SET confirmed_until = ?2, confirmed_by_link = 1 WHERE id = ?1 AND account_id = ?3",
+                        session,
+                        start.confirmed_until,
+                        account
+                    )
+                    .execute(&mut *tx)
+                    .await?;
+                }
                 // The provider's newer ID token is the hint from now on, for
                 // a session it signed in.
                 if let Some(hint) = start.sign_out_hint.as_deref()

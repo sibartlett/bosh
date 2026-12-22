@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE account_email SET verified=pending,pending=NULL,digest=NULL,expires=NULL,failed=0\n            WHERE account_id=?1 AND digest=?2 AND expires>?3 RETURNING verified",
+  "describe": {
+    "columns": [
+      {
+        "name": "verified",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "account_email",
+            "name": "verified"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "eca1bddb663ffd660abea3bbea0319c3937480ff5e3ba913c71a3ab9857c9998"
+}

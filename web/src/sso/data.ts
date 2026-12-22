@@ -64,7 +64,8 @@ export const trimSlash = (address: string) => address.trim().replace(/\/+$/, "")
  * administrator by the provider's group); `password` and `unlink`: Account →
  * Sign-in's, confirming first. The server knows each of these as `confirm`.
  */
-export type Purpose = "sign_in" | "invitation" | "link" | "confirm" | "confirm_only" | "password" | "unlink" | "try";
+export type Purpose =
+  "sign_in" | "invitation" | "link" | "confirm" | "confirm_only" | "password" | "email" | "unlink" | "try";
 const onServer = (purpose: Purpose) =>
   purpose === "confirm_only" || purpose === "password" || purpose === "unlink" ? "confirm" : purpose;
 

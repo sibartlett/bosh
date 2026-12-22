@@ -14,6 +14,9 @@ time you restart the server before creating your account.
 
 Enter a **Sign-in name** and **Password**, then choose **Create account**.
 You’ll use this account to manage the server and invite others.
+In development builds, you can also enter an email address or leave it
+blank. [Verify it later in Account → Email](/docs/managing-your-household/accounts-and-profiles/#verify-your-email-address).
+You’ll still sign in with your sign-in name.
 
 ## Name your server
 

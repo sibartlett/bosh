@@ -330,3 +330,20 @@ test("Account → Sign-in: turning two-step on with passkeys, the password and t
     passkey: usedAnswer,
   });
 });
+
+test("Account → Email accepts a passkey without sending an empty password", async () => {
+  authenticator();
+  const sent = accountServer({}, [macBook], {
+    "GET /api/v1/auth/sso": () => ({ status: 200, body: { ways: [] } }),
+    "GET /api/v1/account/email": () => ({ status: 200, body: { pending: "alex@example.com" } }),
+    "POST /api/v1/account/passkeys/challenge": () => ({ status: 200, body: challenge }),
+    "POST /api/v1/account/email": () => ({ status: 200, body: { pending: null } }),
+  });
+  start("/account/email");
+  await userEvent.click(await screen.findByRole("button", { name: "Remove address…" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Use a passkey" }));
+  expect(await screen.findByText("Email removed.")).toBeTruthy();
+  const body = sentTo(sent, "POST /api/v1/account/email")[0]?.body;
+  expect(body).toMatchObject({ action: "remove", passkey: usedAnswer });
+  expect(body).not.toHaveProperty("password");
+});

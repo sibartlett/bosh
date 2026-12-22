@@ -1150,3 +1150,68 @@ test("this browser waits to be named until the server has it", async () => {
   expect(field.disabled).toBe(true);
   expect(within(section).queryByRole("alert")).toBeNull();
 });
+
+test("Email asks again before discarding a pending change and keeps the verified address", async () => {
+  const email = {
+    verified: "alex@example.com",
+    pending: "sam@example.com",
+    configured: false,
+    has_address: false,
+    sent: false,
+    expired: false,
+    failed: false,
+  };
+  const sent = signedIn({
+    "GET /api/v1/account/email": () => ({ status: 200, body: email }),
+    "GET /api/v1/auth/sso": () => ({ status: 200, body: { ways: [] } }),
+    "POST /api/v1/account/email": () => ({ status: 200, body: { ...email, pending: null } }),
+  });
+  start("/account/email");
+  expect(await screen.findByText(email.pending)).toBeTruthy();
+  expect(screen.getByText(email.verified)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Send verification link" })).toBeNull();
+  const discard = screen.getByRole("button", { name: "Discard pending address…" });
+  await userEvent.click(discard);
+  const field = await screen.findByLabelText("Current password");
+  await waitFor(() => expect(document.activeElement).toBe(field));
+  act(() => void screen.getByRole("dialog").dispatchEvent(new Event("cancel", { cancelable: true })));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(sentTo(sent, "POST /api/v1/account/email")).toHaveLength(0);
+  await userEvent.click(discard);
+  await userEvent.type(await screen.findByLabelText("Current password"), "sample password");
+  await userEvent.click(screen.getByRole("button", { name: "Discard pending address" }));
+  expect(await screen.findByText("Change canceled.")).toBeTruthy();
+  expect(screen.queryByText(email.pending)).toBeNull();
+  expect(screen.getByText(email.verified)).toBeTruthy();
+  expect(sentTo(sent, "POST /api/v1/account/email")[0]?.body).toMatchObject({
+    action: "discard",
+    password: "sample password",
+  });
+});
+
+test("an email link needs an explicit confirmation and a stale answer shows no address", async () => {
+  const sent = signedIn({
+    "POST /api/v1/account/email/verify": (body) => ({
+      status: 200,
+      body: { address: (body as { confirm: boolean }).confirm ? null : "alex@example.com" },
+    }),
+    "GET /api/v1/account/email": () => ({
+      status: 200,
+      body: { verified: "sam@example.com", pending: "alex@example.com", configured: true, has_address: true },
+    }),
+  });
+  start("/account/email/verify#sample");
+  const verify = await screen.findByRole("button", { name: "Verify email" });
+  expect(sentTo(sent, "POST /api/v1/account/email/verify")[0]?.body).toEqual({ token: "sample", confirm: false });
+  await userEvent.click(verify);
+  expect(await screen.findByText(/expired or was already used/)).toBeTruthy();
+  expect(screen.queryByText(/@example.com/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Send another link" })).toBeTruthy();
+});
+
+test("secondary profiles cannot open Email or inspect verification links", async () => {
+  const sent = signedIn({}, kidsMe);
+  start("/account/email/verify#sample");
+  expect(await screen.findByText("Nothing here")).toBeTruthy();
+  expect(sent.some((s) => s.route.includes("/account/email"))).toBe(false);
+});

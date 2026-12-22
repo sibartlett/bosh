@@ -461,3 +461,27 @@ async fn the_command_lines_two_step_reset_never_turns_password_sign_in_back_on()
     assert!(!s.accounts.password_sign_in().await.unwrap());
     assert_eq!(s.accounts.own_passkeys(&jo).await.unwrap().passkeys.len(), 1, "nothing changed");
 }
+
+#[tokio::test]
+async fn a_passkey_alone_confirms_an_email_change_once() {
+    use accounts::{
+        email::{Change, Proof},
+        passkeys::Given,
+    };
+    let s = setup().await;
+    belong_at(&s, HERE).await;
+    let mut phone = SoftPasskey::at(HERE);
+    add(&s, &s.owner, &mut phone).await;
+    let options = s.accounts.begin_own_passkey(&s.owner).await.unwrap();
+    let credential = phone.get(&options);
+    let change = || {
+        s.accounts.change_email(
+            &s.owner,
+            Change::Set("bo@example.com"),
+            Proof::Passkey,
+            Some(Given::Passkey { session: s.owner.session, credential: &credential }),
+        )
+    };
+    change().await.unwrap();
+    assert!(change().await.is_err());
+}

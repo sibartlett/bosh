@@ -1607,3 +1607,89 @@ async fn notification_preferences_tests_and_read_cutoffs_belong_to_one_profile()
     s.api.notify().await.unwrap();
     assert_eq!(call(&s, Method::GET, history, Some(&sam), None).await.1["items"][0]["kind"], "summary");
 }
+
+#[tokio::test]
+async fn email_is_private_and_always_asks_again_even_without_mail() {
+    let s = server().await;
+    let code = s.accounts.setup_code().await.unwrap().unwrap();
+    let setup = |email: &str| json!({"code":code,"name":"Alex","password":PASSWORD,"email":email});
+    let path = "/api/v1/account/email";
+    assert_eq!(
+        send(&s, Method::POST, "/api/v1/auth/setup", None, Some(setup("a@example.com, b@example.com"))).await.status(),
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let response = send(&s, Method::POST, "/api/v1/auth/setup", None, Some(setup(" alex@example.com "))).await;
+    let alex = cookie(&response);
+    assert!(!json(response).await.to_string().contains("example.com"));
+    let (_, email) = call(&s, Method::GET, path, Some(&alex), None).await;
+    assert_eq!(email["pending"], "alex@example.com");
+    assert_eq!(email["configured"], false);
+    assert_eq!(email["sent"], false);
+    assert!(email["verified"].is_null());
+    for action in ["set", "remove", "discard"] {
+        let body = json!({"action":action,"email":"new@example.com","password":"incorrect"});
+        assert!(!send(&s, Method::POST, path, Some(&alex), Some(body)).await.status().is_success());
+    }
+    let body = json!({"name":"Jo","password":PASSWORD,"email":"alex@example.com"});
+    let (status, created) = call(&s, Method::POST, "/api/v1/accounts", Some(&alex), Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert!(!created.to_string().contains("example.com"));
+    for uri in ["/api/v1/accounts", "/api/v1/account", "/api/v1/me"] {
+        assert!(!call(&s, Method::GET, uri, Some(&alex), None).await.1.to_string().contains("example.com"));
+    }
+    let (_, kid) = call(&s, Method::POST, "/api/v1/account/profiles", Some(&alex), Some(json!({"name":"Kid"}))).await;
+    assert_eq!(
+        send(&s, Method::POST, "/api/v1/auth/switch", Some(&alex), Some(json!({"profile":id(&kid)}))).await.status(),
+        StatusCode::OK
+    );
+    assert_eq!(send(&s, Method::GET, path, Some(&alex), None).await.status(), StatusCode::FORBIDDEN);
+    assert_eq!(
+        send(&s, Method::POST, path, Some(&alex), Some(json!({"action":"resend"}))).await.status(),
+        StatusCode::FORBIDDEN
+    );
+}
+
+#[tokio::test]
+async fn verification_is_single_use_and_only_the_newest_link_replaces_email() {
+    let s = server().await;
+    let (sam, _) = owner(&s).await;
+    let (other, _) = join(&s, &sam, "Jo", "member").await;
+    let viewer = s.accounts.session(sam.split_once('=').unwrap().1).await.unwrap().unwrap();
+    let path = "/api/v1/account/email";
+    let verify = "/api/v1/account/email/verify";
+    let change = |action: &str, email: &str| Some(json!({"action":action,"email":email,"password":PASSWORD}));
+    let check = |token: &str, confirm: bool| Some(json!({"token":token,"confirm":confirm}));
+    let first = "sam@example.com";
+    let next = "second@example.com";
+    let (status, _) = call(&s, Method::POST, path, Some(&sam), change("set", first)).await;
+    assert_eq!(status, StatusCode::OK);
+    let old = s.accounts.verification(viewer.account, first).await.unwrap().unwrap();
+    let token = s.accounts.verification(viewer.account, first).await.unwrap().unwrap();
+    s.accounts.delivery_failed(viewer.account, &old).await.unwrap();
+    for (cookie, key) in [(&sam, &old), (&other, &token)] {
+        assert_eq!(call(&s, Method::POST, verify, Some(cookie), check(key, true)).await.1, json!({"address":null}));
+    }
+    assert_eq!(send(&s, Method::POST, verify, None, check(&token, true)).await.status(), StatusCode::UNAUTHORIZED);
+    for confirm in [false, false, true] {
+        assert_eq!(call(&s, Method::POST, verify, Some(&sam), check(&token, confirm)).await.1["address"], first);
+    }
+    assert_eq!(call(&s, Method::POST, verify, Some(&sam), check(&token, true)).await.1, json!({"address":null}));
+    for action in ["discard", "remove"] {
+        let (_, changing) = call(&s, Method::POST, path, Some(&sam), change("set", next)).await;
+        assert_eq!(changing["verified"], first);
+        assert_eq!(changing["pending"], next);
+        let expired = s.accounts.verification(viewer.account, next).await.unwrap().unwrap();
+        s.clock.advance(Duration::from_secs(86400));
+        assert!(s.accounts.verify_email(&viewer, &expired, true).await.unwrap().is_none());
+        assert!(s.accounts.email(&viewer).await.unwrap().expired);
+        let failed = s.accounts.verification(viewer.account, next).await.unwrap().unwrap();
+        s.accounts.delivery_failed(viewer.account, &failed).await.unwrap();
+        assert!(s.accounts.email(&viewer).await.unwrap().failed);
+        assert!(s.accounts.verify_email(&viewer, &failed, true).await.unwrap().is_none());
+        let link = s.accounts.verification(viewer.account, next).await.unwrap().unwrap();
+        let (_, result) = call(&s, Method::POST, path, Some(&sam), change(action, "")).await;
+        assert_eq!(result["verified"].as_str(), (action == "discard").then_some(first));
+        assert!(result["pending"].is_null());
+        assert!(s.accounts.verify_email(&viewer, &link, true).await.unwrap().is_none());
+    }
+}

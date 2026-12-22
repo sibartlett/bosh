@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO account_email(account_id,pending) VALUES(?1,?2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "86ec4fc077b75e4567ca45096136e74ff02bc24b01e5b7184404c36490427457"
+}

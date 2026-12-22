@@ -685,6 +685,17 @@ impl Accounts {
         password: &str,
         profile_name: Option<&str>,
     ) -> Result<Account, AccountsError> {
+        self.make_account_with_email(viewer, name, password, profile_name, None).await
+    }
+
+    pub async fn make_account_with_email(
+        &self,
+        viewer: &SessionViewer,
+        name: &str,
+        password: &str,
+        profile_name: Option<&str>,
+        email: Option<&str>,
+    ) -> Result<Account, AccountsError> {
         self.administration(viewer).await?;
         // Its password would sign it in: while password sign-in is off,
         // accounts join through the provider (accounts.md#password-sign-in).
@@ -698,6 +709,7 @@ impl Accounts {
         let mut tx = self.inner.db.write().await?;
         let (account, _) =
             self.insert_account(&mut tx, &name, Some(&hash), &profile_name, Role::Member, false, true).await?;
+        crate::email::initial(&mut tx, account, email).await?;
         tx.commit().await?;
         tracing::info!(account = %account, by = %viewer.account, "an administrator made an account");
         self.account_row(account).await

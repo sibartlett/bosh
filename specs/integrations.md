@@ -211,8 +211,8 @@ rest.
 
 ### Mail server
 
-Settings → Connections holds one SMTP connection. Account emails and
-email notifications will share it in later batches.
+Settings → Connections holds one SMTP connection. Account verification
+uses it now. Email notifications will share it later.
 Neither depends on enabling the other. Changing notification preferences
 never changes this connection.
 

@@ -1,3 +1,4 @@
+import { emailLanding } from "./emailLink";
 // Quick Connect's address with the code filled in (`/quick-connect/482913`,
 // specs/web.md#signing-in): the code is kept for this tab until the page
 // takes it, so signing in first doesn't lose it, and signing in lands there.
@@ -43,5 +44,5 @@ export function takeCode(): string | null {
 
 /** Where signing in lands: Quick Connect while a code waits for it, else Home. */
 export function landing(): string {
-  return kept() ? "/account/quick-connect" : "/";
+  return emailLanding() ?? (kept() ? "/account/quick-connect" : "/");
 }

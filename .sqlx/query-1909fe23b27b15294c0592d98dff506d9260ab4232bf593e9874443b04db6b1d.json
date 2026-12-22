@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE account_email SET digest=?3,expires=?4,failed=0 WHERE account_id=?1 AND pending=?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "1909fe23b27b15294c0592d98dff506d9260ab4232bf593e9874443b04db6b1d"
+}

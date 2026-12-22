@@ -328,6 +328,8 @@ pub(crate) enum SsoPurpose {
     /// Confirming for administration, or that it's them, by signing in
     /// again there.
     Confirm,
+    /// Confirming one email change on the main profile.
+    Email,
     /// The owner trying a sign-in: it links, makes and signs in nothing.
     Try,
 }
@@ -404,13 +406,15 @@ pub(crate) async fn start(
         return wrong_address(&saved);
     }
     let device = device(&headers, address);
-    let needs_session = matches!(request.purpose, SsoPurpose::Link | SsoPurpose::Confirm | SsoPurpose::Try);
+    let needs_session =
+        matches!(request.purpose, SsoPurpose::Link | SsoPurpose::Confirm | SsoPurpose::Email | SsoPurpose::Try);
     let viewer = if needs_session { Some(with_session!(state, headers)) } else { None };
     let code = request.invitation.unwrap_or_default();
     let start = match (request.purpose, viewer.as_ref()) {
         (SsoPurpose::SignIn, _) => Start::SignIn { device: &device },
         (SsoPurpose::Invitation, _) => Start::Invitation { code: &code, device: &device },
         (SsoPurpose::Link, Some(viewer)) => Start::Link { viewer },
+        (SsoPurpose::Email, Some(viewer)) => Start::Email { viewer },
         (SsoPurpose::Confirm, Some(viewer)) => Start::Confirm { viewer },
         (SsoPurpose::Try, Some(viewer)) => Start::Try { viewer },
         (_, None) => return ApiError::unauthorized().into_response(),

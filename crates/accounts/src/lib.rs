@@ -14,6 +14,7 @@
 
 pub mod app_passwords;
 mod discovery;
+pub mod email;
 pub mod household;
 pub mod invitations;
 mod jellyfin;
@@ -878,6 +879,18 @@ impl Accounts {
         profile_name: Option<&str>,
         device: &Device,
     ) -> Result<SignedIn, AccountsError> {
+        self.setup_with_email(code, name, password, profile_name, device, None).await
+    }
+
+    pub async fn setup_with_email(
+        &self,
+        code: &str,
+        name: &str,
+        password: &str,
+        profile_name: Option<&str>,
+        device: &Device,
+        email: Option<&str>,
+    ) -> Result<SignedIn, AccountsError> {
         self.check_setup_code(code, device).await?;
         let name = check_name("name", name)?;
         let profile_name = check_name("profile_name", profile_name.unwrap_or(&name))?;
@@ -912,6 +925,7 @@ impl Accounts {
         )
         .execute(&mut *tx)
         .await?;
+        email::initial(&mut tx, account, email).await?;
         // Setup's later steps begin.
         Self::write_setup_progress(&mut tx, &SetupProgress::fresh()).await?;
         let token = self.insert_session(&mut tx, account, profile, device).await?;
@@ -1171,8 +1185,7 @@ impl Accounts {
         device: &Device,
         start: sso::SessionStart,
     ) -> Result<SessionToken, AccountsError> {
-        let bytes: [u8; TOKEN_LEN] = self.random();
-        let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        let token = self.hex::<TOKEN_LEN>();
         let (id, hash, now) = (self.inner.context.new_id(), hash_token(&token), self.now());
         // At any sign-in, every account's sessions that ended go, and why
         // sessions ended is forgotten once they'd have ended anyway.

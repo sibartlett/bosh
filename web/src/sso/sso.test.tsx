@@ -1137,3 +1137,69 @@ test("Settings → Users → Sign-in: the owner turns password sign-in off, aske
   await user.click(screen.getByRole("button", { name: /^Remove/ }));
   expect(await screen.findByText(/Password sign-in turns back on/)).toBeTruthy();
 });
+
+test("Email asks the linked provider for a fresh email confirmation", async () => {
+  const sent = accountServer(
+    { password: false, links: [linked()] },
+    {
+      "GET /api/v1/account/email": () => ({ status: 200, body: { pending: "alex@example.com", configured: false } }),
+      "POST /api/v1/auth/sso/start": () => ({ status: 200, body: { address: "https://auth.example.com/authorize" } }),
+    },
+  );
+  start("/account/email");
+  await userEvent.click(await screen.findByRole("button", { name: "Remove address…" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Sign in again with Authentik" }));
+  await waitFor(() => expect(went).toHaveLength(1));
+  expect(sentTo(sent, "POST /api/v1/auth/sso/start")[0]?.body).toMatchObject({
+    purpose: "email",
+    provider: PROVIDER,
+    return_to: "/account/email",
+    again: true,
+  });
+  expect(sentTo(sent, "POST /api/v1/account/email")).toHaveLength(0);
+});
+
+test("returning from email confirmation still waits for a deliberate change", async () => {
+  away("email");
+  const sent = accountServer(
+    { password: false, links: [linked()] },
+    {
+      "GET /api/v1/account/email": () => ({ status: 200, body: { pending: "alex@example.com", configured: false } }),
+      "POST /api/v1/account/email": () => ({ status: 200, body: { pending: null, configured: false } }),
+    },
+  );
+  start("/account/email?sso=confirmed");
+  await userEvent.click(await screen.findByRole("button", { name: "Remove address…" }));
+  expect(sentTo(sent, "POST /api/v1/account/email")).toHaveLength(0);
+  await userEvent.click(await screen.findByRole("button", { name: "Remove email" }));
+  expect(await screen.findByText("Email removed.")).toBeTruthy();
+  expect(sentTo(sent, "POST /api/v1/account/email")[0]?.body).toEqual({ action: "remove", provider: true });
+});
+
+test("Email asks for a local second step only when the provider didn't check one", async () => {
+  away("email");
+  const sent = accountServer(
+    { password: false, links: [linked()] },
+    {
+      "GET /api/v1/account/email": () => ({ status: 200, body: { pending: "alex@example.com", configured: false } }),
+      "GET /api/v1/account/two-step": () => ({ status: 200, body: { app_added: "2026-10-02T09:12:00Z" } }),
+      "POST /api/v1/account/email": (body) =>
+        (body as { code?: string }).code === "123456"
+          ? { status: 200, body: { pending: null, configured: false } }
+          : refused("wrong_code", "Enter the code.", { reason: "needed" }),
+    },
+    { ...ownerMe, account: { ...ownerMe.account, two_step: true } },
+  );
+  start("/account/email?sso=confirmed");
+  await userEvent.click(await screen.findByRole("button", { name: "Remove address…" }));
+  expect(screen.queryByLabelText("Recovery code")).toBeNull();
+  await userEvent.click(await screen.findByRole("button", { name: "Remove email" }));
+  await userEvent.type(await screen.findByLabelText("Code from your app"), "123456");
+  await userEvent.click(screen.getByRole("button", { name: "Remove email" }));
+  expect(await screen.findByText("Email removed.")).toBeTruthy();
+  expect(sentTo(sent, "POST /api/v1/account/email")[1]?.body).toEqual({
+    action: "remove",
+    provider: true,
+    code: "123456",
+  });
+});

@@ -304,6 +304,7 @@ test("a new server is set up: the code, the account, and on to Your server", asy
   // The code was checked on its own.
   expect(sentTo(sent, "POST /api/v1/auth/setup/code")[0]?.body).toEqual({ code });
 
+  await user.type(screen.getByLabelText("Email address (optional)"), "sam@example.com");
   // Rules, as they're typed.
   await user.type(screen.getByLabelText("Sign-in name"), "Sam");
   await user.type(screen.getByLabelText("Password"), "short");
@@ -333,6 +334,7 @@ test("a new server is set up: the code, the account, and on to Your server", asy
   expect(sentTo(sent, "POST /api/v1/auth/setup").at(-1)?.body).toEqual({
     code,
     name: "Sam",
+    email: "sam@example.com",
     password: "correct horse battery",
     profile_name: null,
   });

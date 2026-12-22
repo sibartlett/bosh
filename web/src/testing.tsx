@@ -87,17 +87,14 @@ export function start(path = "/", { strict = false, state }: { strict?: boolean;
   forgetListWait();
   forgetPins();
   if (!(globalThis.WebSocket as unknown as { fake?: boolean } | undefined)?.fake) remoteSockets({ answers: true });
+  const url = new URL(path, "http://x");
   const Wrap = strict ? StrictMode : Fragment;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   at.visited = [];
   render(
     <Wrap>
       <QueryClientProvider client={client}>
-        <MemoryRouter
-          initialEntries={[
-            { pathname: new URL(path, "http://x").pathname, search: new URL(path, "http://x").search, state },
-          ]}
-        >
+        <MemoryRouter initialEntries={[{ pathname: url.pathname, search: url.search, hash: url.hash, state }]}>
           <App />
           <Where />
         </MemoryRouter>

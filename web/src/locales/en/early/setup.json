@@ -1,5 +1,7 @@
 {
   "account": {
+    "email": "Email address (optional)",
+    "emailHint": "You can verify this after you connect a mail server.",
     "codeLength": "Enter all 12 characters of the code.",
     "notACode": "That isn't a setup code. Codes use letters and the numbers 2 to 9.",
     "wrongCode": "That code doesn't match. The server makes a new one each time it starts, so check the newest line in the log.",

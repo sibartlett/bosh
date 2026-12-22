@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO account_email(account_id,pending) VALUES(?1,?2)\n                    ON CONFLICT(account_id) DO UPDATE SET pending=?2,digest=NULL,expires=NULL,failed=0",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "0651ee7bf31afd164625c81bb444c643cec8fce289e2834cb779b5622236a182"
+}

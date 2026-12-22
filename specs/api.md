@@ -229,6 +229,14 @@ questions](#open-questions)
   named proxy the client's address decides. An unnamed proxy's forwarded
   requests count as away), so the web
   client plays a download kept on the device away from home.
+- [Account email](accounts.md#account-email) is optional at `POST /auth/setup`
+  and `POST /accounts` (field `email`). Only the main profile can read
+  `GET /account/email` or post an action there. `set`, `discard` and
+  `remove` require fresh proof. For a provider, start the single sign-on
+  flow with purpose `email` and return to `/account/email`. `resend` uses the stored pending address.
+  `POST /account/email/verify` takes the link fragment as `token` in the
+  body. `confirm: false` checks it, `confirm: true` spends it. A stale or
+  unrelated link returns a null address.
 - Single sign-on ([accounts.md](accounts.md#single-sign-on)): the ways
   in, `GET /api/v1/auth/sso` (each with `here`, whether the page is at
   the saved address); signing in, `GET /api/v1/auth/sso/start`; linking,

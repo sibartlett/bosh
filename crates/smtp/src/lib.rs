@@ -126,6 +126,10 @@ fn classify(e: Error) -> Failure {
         Failure::Connect
     }
 }
+pub fn valid_address(s: &str) -> bool {
+    mailbox(s).is_ok()
+}
+
 fn mailbox(s: &str) -> Result<Address, Failure> {
     if s.len() > 254
         || !s.is_ascii()
@@ -282,6 +286,10 @@ impl Mail {
     pub fn new(context: Context, connections: Connections) -> Self {
         Self { context, connections, changes: Default::default(), tests: Default::default(), sends: Default::default() }
     }
+    pub async fn configured(&self) -> Result<bool, Failure> {
+        Ok(self.saved().await?.is_some())
+    }
+
     async fn saved(&self) -> Result<Option<Uuid>, Failure> {
         self.connections.store().first_id(ID).await.map_err(|_| Failure::Storage)
     }
@@ -349,25 +357,48 @@ impl Mail {
             actor,
             Some(to.to_ascii_lowercase()),
         )?;
-        let (subject, body) = match template {
-            Template::Diagnostic => ("mail.subject", "mail.body"),
-        };
-        let message = Message::builder()
-            .date(self.context.clock().now())
-            .from(server.from.clone().into())
-            .to(recipient.into())
-            .subject(i18n::t(language, subject))
-            .body(i18n::t(language, body))
-            .map_err(|_| Failure::Invalid)?;
+        let builder =
+            Message::builder().date(self.context.clock().now()).from(server.from.clone().into()).to(recipient.into());
+        let message = match template {
+            Template::Diagnostic => {
+                builder.subject(i18n::t(language, "mail.subject")).body(i18n::t(language, "mail.body"))
+            }
+            Template::Verification { name, link } => {
+                let (subject, body) = verification(language, &name, &link);
+                builder.subject(subject).multipart(body)
+            }
+        }
+        .map_err(|_| Failure::Invalid)?;
         let result = server.deliver(message).await;
         self.connections.report_health(id, &connection, health(result));
         result
     }
 }
 
-/// Fixed plain text only. Settings tests use NOOP and never send this.
+/// Settings tests use NOOP and never send a message.
 pub enum Template {
     Diagnostic,
+    Verification { name: String, link: String },
+}
+
+fn verification(language: &str, name: &str, link: &str) -> (String, lettre::message::MultiPart) {
+    let title = i18n::t(language, "mail.verify");
+    let intro = i18n::t_with(language, "mail.intro", &[("server", name)]);
+    let action = i18n::t(language, "mail.action");
+    let expiry = i18n::t(language, "mail.expiry");
+    let fallback = i18n::t(language, "mail.fallback");
+    let ignore = i18n::t(language, "mail.ignore");
+    let plain = format!("{title}\n\n{intro}\n\n{action}: {link}\n\n{expiry}\n\n{ignore}");
+    let escape = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+    let intro = escape(&intro);
+    let link = escape(link);
+    let html = format!(
+        r#"<main style="max-width:560px;margin:auto;padding:32px;font:17px/1.5 sans-serif;color:#20452f">
+        <strong>Bosh</strong><h1>{title}</h1><p>{intro}</p>
+        <p style="margin:28px 0"><a href="{link}" style="padding:12px 22px;border-radius:28px;background:#20452f;color:white;text-decoration:none;font-weight:bold">{action}</a></p>
+        <p>{expiry}</p><hr><p>{fallback}</p><a href="{link}" style="overflow-wrap:anywhere">{link}</a><p>{ignore}</p></main>"#
+    );
+    (title, lettre::message::MultiPart::alternative_plain_html(plain, html))
 }
 
 #[cfg(test)]

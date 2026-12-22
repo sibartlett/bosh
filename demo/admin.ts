@@ -53,6 +53,15 @@ export function serverRead(url: URL, startedAt: number, shown: typeof libraries)
     "/api/v1/auth/setup/keys": { needed: false },
     // Single sign-on isn't set up in the demo.
     "/api/v1/auth/sso": { ways: [] },
+    "/api/v1/account/email": {
+      verified: null,
+      pending: null,
+      configured: false,
+      has_address: false,
+      sent: false,
+      expired: false,
+      failed: false,
+    },
     "/api/v1/account/sign-in": { password: true, links: [] },
     // Passwords sign in, and nobody has two-step sign-in on.
     "/api/v1/auth/sign-in-options": { password: true, owner_password: false, home: true },

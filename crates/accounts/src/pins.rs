@@ -100,9 +100,14 @@ impl Accounts {
             self.right_pin(to, pin).await?;
         }
         let mut tx = self.inner.db.write().await?;
-        sqlx::query!("UPDATE sessions SET profile_id = ?2, confirmed_until = 0 WHERE id = ?1", viewer.session, to)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query!(
+            "UPDATE sessions SET profile_id = ?2, confirmed_until = 0, email_until = 0, email_second = 0
+             WHERE id = ?1",
+            viewer.session,
+            to
+        )
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         self.me(viewer.account, to).await?.ok_or(AccountsError::NotFound)
     }

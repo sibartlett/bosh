@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT verified,pending,expires,failed FROM account_email WHERE account_id=?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "verified",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "account_email",
+            "name": "verified"
+          }
+        }
+      },
+      {
+        "name": "pending",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "account_email",
+            "name": "pending"
+          }
+        }
+      },
+      {
+        "name": "expires",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "account_email",
+            "name": "expires"
+          }
+        }
+      },
+      {
+        "name": "failed",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "account_email",
+            "name": "failed"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "92ddc0f17620c5c9f51a040744bec8dee23563ac319a7b79d78b50e3242be46d"
+}

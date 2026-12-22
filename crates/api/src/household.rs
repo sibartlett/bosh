@@ -1073,6 +1073,7 @@ pub(crate) async fn list_accounts(State(state): State<AppState>, headers: Header
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct NewAccount {
+    email: Option<String>,
     /// The sign-in name.
     name: String,
     /// The password to give them: they choose their own when they first
@@ -1105,9 +1106,16 @@ pub(crate) async fn make_account(
     Json(request): Json<NewAccount>,
 ) -> Response {
     let viewer = with_session!(state, headers);
-    match state.accounts.make_account(&viewer, &request.name, &request.password, request.profile_name.as_deref()).await
+    let email = take!(crate::email::optional(request.email.as_deref()));
+    match state
+        .accounts
+        .make_account_with_email(&viewer, &request.name, &request.password, request.profile_name.as_deref(), email)
+        .await
     {
-        Ok(account) => (StatusCode::CREATED, Json(account_views(&state)(account))).into_response(),
+        Ok(account) => {
+            crate::email::send(&state, viewer.account, account.id, email).await;
+            (StatusCode::CREATED, Json(account_views(&state)(account))).into_response()
+        }
         Err(err) => error(err),
     }
 }

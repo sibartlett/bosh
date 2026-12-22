@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE sessions SET profile_id = ?2, confirmed_until = 0, email_until = 0, email_second = 0\n             WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "1a981d2fcda806393698ee5084975dac7651027a34ad02a4784a6d7ddb7235bc"
+}
