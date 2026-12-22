@@ -1018,6 +1018,12 @@
     .jump-bar button:enabled:is(:hover, :focus-visible) {
       background: var(--color-tint-soft);
     }
+    @media (pointer: coarse) {
+      .jump-bar button {
+        min-width: 44px;
+        height: 44px;
+      }
+    }
     @media (min-width: 1024px) {
       html:not(.tv) main.library:has(.jump-alphabet) {
         padding-right: max(65px, var(--space-gutter));
@@ -1036,6 +1042,7 @@
       }
       html:not(.tv) .jump-alphabet button {
         flex: 0 0 clamp(24px, calc((100dvh - 92px) / 27), 30px);
+        min-width: 32px;
         padding: 0;
         font-size: var(--text-sm);
       }
@@ -1509,6 +1516,16 @@
     }
     #choices button[data-remove] {
       background: var(--color-well);
+    }
+    @media (pointer: coarse) {
+      .movie-filters :is(select, button),
+      #facet-panel select,
+      #choices button {
+        min-height: 44px;
+      }
+      .movie-filters #direction {
+        min-width: 44px;
+      }
     }
     @media (max-width: 680px) {
       .movie-filters {
