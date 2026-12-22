@@ -12,6 +12,17 @@ import { CHANGED as DOWNLOADS_CHANGED } from "../downloads/collector";
 import { forgetPageVersion } from "./serverReach";
 import { forgetShellShown } from "./Shell";
 
+/** Whether this device collects the profile's downloads. */
+const keeping = vi.hoisted(() => ({ on: false }));
+vi.mock("../downloads/access", async (original) => {
+  const real = await original<typeof import("../downloads/access")>();
+  return { ...real, useCollects: () => keeping.on };
+});
+vi.mock("../downloads/collector", async (original) => {
+  const real = await original<typeof import("../downloads/collector")>();
+  return { ...real, startCollecting: () => () => undefined };
+});
+
 const library = { id: "l1", name: "Movies", kind: "movies" };
 
 function signedIn(more: Record<string, Handler> = {}) {
@@ -36,6 +47,7 @@ afterEach(() => {
   focusManager.setFocused(undefined);
   forgetPageVersion();
   forgetShellShown();
+  keeping.on = false;
   delete document.documentElement.dataset.theme;
   vi.restoreAllMocks();
 });
@@ -196,6 +208,7 @@ test("a local server answering while the browser still says offline unpauses the
 });
 
 test.each(["/libraries/l1", "/settings/backups"])("switches in place except during restore at %s", async (path) => {
+  keeping.on = true;
   let down = false;
   const sent = signedIn({
     "GET /api/v1/server": () => (down ? { status: 502 } : { status: 200, body: { version: "1" } }),
@@ -228,6 +241,25 @@ test.each(["/libraries/l1", "/settings/backups"])("switches in place except duri
   fireEvent(window, new Event("online"));
   expect(await screen.findByRole("link", { name: "Skip to content" })).toBeTruthy();
   expect(asked()).toBeGreaterThan(before);
+});
+
+test("where the device keeps no downloads, the page stays and Bosh isn't checked for them", async () => {
+  signedIn({ "GET /api/v1/server": () => ({ status: 502 }) });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={["/libraries/l1"]}>
+        <OfflineSwitch initial={false}>
+          <App />
+        </OfflineSwitch>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByRole("link", { name: "Skip to content" })).toBeTruthy();
+  fireEvent(window, new Event("offline"));
+  expect(await screen.findByText(/Can't reach the server/)).toBeTruthy();
+  expect(client.getQueryState(["offline", "reachable"])).toBeUndefined();
+  expect(screen.getByRole("link", { name: "Skip to content" })).toBeTruthy();
 });
 
 test("a server out of reach says so, keeps the page, and says when it's back", async () => {

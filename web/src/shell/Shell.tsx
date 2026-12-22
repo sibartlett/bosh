@@ -231,7 +231,8 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const items = (libraries.data?.items ?? []).filter((library) => !library.hidden);
   return (
     <PageLibrary.Provider value={pageLibrary}>
-      {goOffline && !matchPath("/settings/backups/*", pathname) && (
+      {/* Only where Downloads has something to show: elsewhere the server bar says it, over what's on screen. */}
+      {goOffline && collects && !matchPath("/settings/backups/*", pathname) && (
         <CheckConnection profile={me.profile.id} goOffline={goOffline} />
       )}
       <div
