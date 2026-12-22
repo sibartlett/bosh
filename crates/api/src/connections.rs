@@ -140,7 +140,7 @@ async fn view(state: &AppState, language: Lang, info: ConnectionInfo) -> Connect
     extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn list(State(state): State<AppState>, language: Lang, headers: HeaderMap) -> Response {
-    if let Err(response) = admin(&state, &headers).await {
+    if let Err(response) = crate::libraries::admin_watching(&state, &headers).await {
         return *response;
     }
     match state.connections.store().list().await {

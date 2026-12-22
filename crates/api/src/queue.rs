@@ -235,15 +235,7 @@ async fn admin(
     owner: Option<Uuid>,
 ) -> Result<Viewer, Box<Response>> {
     let not_found = || Box::new(ApiError::new(ErrorCode::NotFound, "queue.notFound").into_response());
-    match state.auth.confirmation_held(headers).await {
-        Ok(true) => {}
-        Ok(false) => {
-            return Err(Box::new(
-                ApiError::new(ErrorCode::ConfirmationRequired, "auth.confirmationRequired").into_response(),
-            ));
-        }
-        Err(()) => return Err(Box::new(ApiError::new(ErrorCode::Internal, "errors.internal").into_response())),
-    }
+    crate::libraries::confirmation_held(state, headers).await?;
     let owner = owner.ok_or_else(not_found)?;
     let audience = match state.accounts.activity_audience(owner).await {
         Ok(audience) => audience,

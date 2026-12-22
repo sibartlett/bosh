@@ -1465,7 +1465,11 @@ the account's identity confirmed recently, not only its profile:
   stay open to Settings for days. Signing in with the password or a passkey counts as
   confirming, so an administrator who just signed in isn't asked twice
   (not for an administrator by a provider's group, who confirms through
-  the provider).
+  the provider). What a page left open, or the top bar, asks again by
+  itself (Activity, a move or a backup under way, a proxy to trust) needs
+  administration confirmed but isn't using it, so an open page doesn't
+  keep it confirmed. The same reads don't count when the page first makes
+  them, as the server can't tell those apart.
 - **Ends early** when the session switches to another profile and back,
   or when the account's password changes.
 - **Only administration the person is doing asks**: a change (Scan, Add

@@ -20,7 +20,7 @@ use crate::AppState;
 use crate::auth::{error, session};
 use crate::error::{ApiError, ErrorCode};
 use crate::household::on_home_network;
-use crate::libraries::admin;
+use crate::libraries::{admin, admin_watching};
 use crate::places::{PlaceView, place_of};
 
 /// The code a Jellyfin app shows.
@@ -289,7 +289,7 @@ async fn settings(state: &AppState) -> Result<OtherAppsSettings, accounts::Accou
     extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn get_settings(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    if let Err(response) = admin(&state, &headers).await {
+    if let Err(response) = admin_watching(&state, &headers).await {
         return *response;
     }
     match settings(&state).await {

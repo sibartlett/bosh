@@ -19,7 +19,7 @@ use utoipa::ToSchema;
 
 use crate::AppState;
 use crate::error::{ApiError, ErrorCode};
-use crate::libraries::admin;
+use crate::libraries::{admin, admin_watching};
 
 /// What a place is.
 #[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
@@ -260,6 +260,10 @@ pub(crate) struct PlacesChange {
 }
 
 /// The longest path taken.
+    kept(state)
+}
+
+fn kept(state: &AppState) -> Result<Places, Box<Response>> {
 const PATH_AT_MOST: usize = 4096;
 
 async fn places(state: &AppState, headers: &HeaderMap) -> Result<Places, Box<Response>> {
@@ -296,10 +300,9 @@ fn places_error(err: PlacesError) -> Response {
     extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn get_places(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    match places(&state, &headers).await {
-        Ok(places) => Json(PlacesView::from(places.status())).into_response(),
-        Err(response) => *response,
-    }
+    // Settings asks again by itself while a list downloads.
+    take!(admin_watching(&state, &headers).await);
+    Json(PlacesView::from(take!(kept(&state)).status())).into_response()
 }
 
 /// Turns places on or off, or chooses the list: DB-IP's, downloaded from

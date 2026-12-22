@@ -21,7 +21,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::error::{ApiError, ErrorCode};
-use crate::libraries::{admin, invalid};
+use crate::libraries::{admin, admin_watching, invalid};
 use crate::{AppState, Viewer};
 
 /// Where an address or network is.
@@ -289,7 +289,7 @@ async fn view(state: &AppState, proxies: &Proxies, owner: bool, client: &Client)
     extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn get_proxies(State(state): State<AppState>, headers: HeaderMap, client: Client) -> Response {
-    let viewer = take!(admin(&state, &headers).await);
+    let viewer = take!(admin_watching(&state, &headers).await);
     let proxies = take!(proxies_of(&state));
     let owner = take!(owners(&state, &viewer).await);
     view(&state, &proxies, owner, &client).await

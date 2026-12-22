@@ -24,7 +24,7 @@ use uuid::Uuid;
 
 use crate::auth::has_bearer;
 use crate::error::{ApiError, ErrorCode};
-use crate::libraries::admin;
+use crate::libraries::{admin, admin_watching};
 use crate::{AppState, Audience, Event, EventType, Viewer};
 
 /// How to sign in: with nothing, Plex's PIN flow starts; with a token, it
@@ -96,18 +96,35 @@ fn moving_in(state: &AppState) -> Result<&MovingIn, Box<Response>> {
 /// An administrator in the web client's own session, never a token: the
 /// move signs in to another service with the household's own account.
 async fn admin_session(state: &AppState, headers: &HeaderMap) -> Result<(Viewer, MovingIn), Box<Response>> {
+    own_session(headers)?;
+    let viewer = admin(state, headers).await?;
+    let mi = tabs(state, headers, &viewer)?;
+    Ok((viewer, mi))
+}
+
+/// As [`admin_session`], for what the page asks again by itself.
+async fn watching(state: &AppState, headers: &HeaderMap) -> Result<MovingIn, Box<Response>> {
+    own_session(headers)?;
+    let viewer = admin_watching(state, headers).await?;
+    tabs(state, headers, &viewer)
+}
+
+fn own_session(headers: &HeaderMap) -> Result<(), Box<Response>> {
     if has_bearer(headers) {
         return Err(Box::new(ApiError::new(ErrorCode::Forbidden, "movingIn.ownSessionOnly").into_response()));
     }
-    let viewer = admin(state, headers).await?;
+    Ok(())
+}
+
+/// The move, as the request's browser tab sees its wizard.
+fn tabs(state: &AppState, headers: &HeaderMap, viewer: &Viewer) -> Result<MovingIn, Box<Response>> {
     // Older clients share a wizard only within their own administrator account.
     let tab = headers
         .get("x-bosh-plex-tab")
         .and_then(|value| value.to_str().ok())
         .and_then(|id| Uuid::parse_str(id).ok())
         .unwrap_or_default();
-    let mi = moving_in(state)?.for_tab(viewer.account, tab);
-    Ok((viewer, mi))
+    Ok(moving_in(state)?.for_tab(viewer.account, tab))
 }
 
 /// The answer for what the move couldn't do.
@@ -193,7 +210,7 @@ pub(crate) async fn sign_in(State(state): State<AppState>, headers: HeaderMap, b
     extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn sign_in_state(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let (_, mi) = take!(admin_session(&state, &headers).await);
+    let mi = take!(watching(&state, &headers).await);
     match mi.sign_in_state().await {
         Ok(state) => Json(state).into_response(),
         Err(err) => failed(err),
@@ -273,7 +290,7 @@ pub(crate) async fn choose_server(
     extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn plan(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let (_, mi) = take!(admin_session(&state, &headers).await);
+    let mi = take!(watching(&state, &headers).await);
     match mi.plan().await {
         Ok(plan) => Json(plan).into_response(),
         Err(err) => failed(err),
@@ -395,7 +412,7 @@ pub(crate) async fn start(
     extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn get(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let (_, mi) = take!(admin_session(&state, &headers).await);
+    let mi = take!(watching(&state, &headers).await);
     match mi.state().await {
         Ok(state) => Json(state).into_response(),
         Err(err) => failed(err),

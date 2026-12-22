@@ -1880,6 +1880,27 @@ pub(crate) async fn admin(state: &AppState, headers: &HeaderMap) -> Result<Viewe
     Ok(viewer)
 }
 
+/// As [`admin`], for a read a page asks again by itself while it's open:
+/// administration has to be confirmed, but the read doesn't count as using
+/// it. The 4 hours would never end under an open page otherwise.
+pub(crate) async fn admin_watching(state: &AppState, headers: &HeaderMap) -> Result<Viewer, Box<Response>> {
+    let viewer = manager(state, headers).await?;
+    confirmation_held(state, headers).await?;
+    Ok(viewer)
+}
+
+/// Refuses a request whose administration isn't confirmed now, without
+/// counting it as using it.
+pub(crate) async fn confirmation_held(state: &AppState, headers: &HeaderMap) -> Result<(), Box<Response>> {
+    match state.auth.confirmation_held(headers).await {
+        Ok(true) => Ok(()),
+        Ok(false) => {
+            Err(Box::new(ApiError::new(ErrorCode::ConfirmationRequired, "auth.confirmationRequired").into_response()))
+        }
+        Err(()) => Err(Box::new(ApiError::new(ErrorCode::Internal, "errors.internal").into_response())),
+    }
+}
+
 /// Whether a scan is checking `location` now.
 pub(crate) fn scanning(state: &AppState, location: Uuid) -> bool {
     state.scans.get().is_some_and(|(scanner, _)| scanner.progress().iter().any(|p| p.location == location))
