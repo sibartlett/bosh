@@ -319,17 +319,19 @@ Integrations make HTTP requests only through `OutsideClient`, which:
 
 When checking a connection's address, connecting to the mail server or
 resolving a request (including a redirect), a failed or empty lookup
-triggers one lookup of `example.com.`
-through the same system resolver. One that takes more than three seconds
-starts the check beside it, and both end within nine, inside the
-ten-second connect limit: a system whose first DNS server is down asks
-the next one only after five. No request goes to the check address. If
-it resolves, the reason is `name_not_found`. If both fail, it's `dns_down`
-([server health](ops.md#health)). These keys reach connection tests,
-opening and health checks, including the key check in setup. A resolved
-but forbidden address, a connection timeout and a certificate failure
-aren't lookup errors. A lookup's reason replaces only `cant_connect`: an
-integration that knows more (a refused key) keeps its own.
+triggers one lookup of `example.com.` through the same system resolver.
+One that takes more than three seconds starts the check beside it, and
+both end within nine, inside the ten-second connect limit: a system whose
+first DNS server is down asks the next one only after five. No request
+goes to the check address. If it resolves, the reason is
+`name_not_found`. If both fail, it's `dns_down` ([server health](ops.md#health)).
+These keys reach connection tests, opening and health checks, including
+the key check in setup. A server with no internet access can't look the
+check name up either, so a local name that isn't found there is reported
+as `dns_down`. A resolved but forbidden address, a connection timeout and
+a certificate failure aren't lookup errors. A lookup's reason replaces
+only `cant_connect`: an integration that knows more (a refused key) keeps
+its own.
 
 Which addresses a connection may reach is checked when a name is looked up
 (only allowed addresses are kept) and for each address given as it is, the

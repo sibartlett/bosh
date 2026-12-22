@@ -27,6 +27,11 @@ check the network and DNS settings on the computer running Bosh.
 Bosh checks again every five minutes and clears the warning once
 it can look up internet addresses.
 
+If your server has no internet access, you’ll see the same message when
+Bosh can’t find a name on your own network. Bosh tests DNS by looking up
+a public name, so it can’t tell the two apart. Check the name in the
+service’s address, or use its IP address.
+
 If Bosh can’t find just one service, check the name in its address
 and whether your network blocks it. For TMDB, try the same key again
 once the address works.
