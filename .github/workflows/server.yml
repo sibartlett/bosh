@@ -266,19 +266,22 @@ jobs:
         if: ${{ !cancelled() && runner.os != 'Windows' }}
         run: df -h . && du -sh target
 
-  cold:
+  changed:
+    permissions:
+      contents: read
+      actions: read
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/experiment/windows-link-timing'
-    strategy: &trials
+    strategy:
       fail-fast: false
       matrix:
         trial: [1, 2, 3]
         compiler: [default, explicit]
     runs-on: windows-11-arm
-    defaults: &windows
+    defaults:
       run:
         shell: pwsh
     timeout-minutes: 45
-    env: &profile # Match the hosted objects backend. Keep every recorded result until export.
+    env:
       MBX_GC_AUTO: "0"
       # Backtraces keep file and line, without the rest of the debug info:
       # less to build, link and cache. Build scripts and proc macros take
@@ -291,7 +294,7 @@ jobs:
       # (the transcoder's fuzzing), and their messages say where they arose.
       RUST_BACKTRACE: 1
       RUST_LIB_BACKTRACE: 0
-    steps: &benchmark
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -321,14 +324,23 @@ jobs:
           empty-volume-fallback: false
           incremental: true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: github.job == 'warm'
         with:
+          # Reuse the two cold Server archives from the pinned base revision.
+          run-id: 50989108133
+          github-token: ${{ github.token }}
           name: objects-${{ matrix.compiler }}
           path: ${{ runner.temp }}/objects
-      - if: github.job == 'warm'
-        # Import objects without restoring Cargo fingerprints into the checkout.
+      - name: Import mbx cache
         working-directory: ${{ runner.temp }}
         run: mbx cache import "${{ runner.temp }}/objects/cache.tar"
+      - name: Commit the same db change on each runner
+        shell: bash
+        run: |
+          sed -i 's/MIGRATOR.iter().filter/let migrations = MIGRATOR.iter(); migrations.filter/' crates/db/src/lib.rs
+          GIT_AUTHOR_DATE="$(git show -s --format=%cI HEAD)"
+          export GIT_AUTHOR_DATE GIT_COMMITTER_DATE="$GIT_AUTHOR_DATE"
+          git -c user.name=Benchmark -c user.email=benchmark@example.invalid commit -m 'db: name the migration iterator' -- crates/db/src/lib.rs
+          git rev-parse HEAD
       - name: Add the CLI version test
         shell: bash
         run: |
@@ -383,7 +395,7 @@ jobs:
         run: |
           $session = Get-ChildItem "$(mbx cache dir)/sessions/v1/*.jsonl" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
           Get-Content $session | ConvertFrom-Json -AsHashtable | ForEach-Object {
-            if ($_.type -eq 'action' -and $_.crate_name -match 'vswhom|bosh_transcoder|^ring$') {
+            if ($_.type -eq 'action' -and ($_.outcome.kind -ne 'hit' -or $_.crate_name -match 'vswhom|bosh_transcoder|^ring$|^db$')) {
               "ACTION $($_.crate_name) $($_.outcome.kind) $($_.duration_ns)"
             }
             if ($_.type -eq 'wrapper_timing' -and $_.timing.unit -eq 'vswhom_sys') {
@@ -399,22 +411,3 @@ jobs:
           $result = & $exe.FullName --exact cli_version_reports_the_build_revision
           $result
           if ($LASTEXITCODE -or !($result -match '1 passed')) { throw 'CLI test failed' }
-      - if: github.job == 'cold' && matrix.trial == 1
-        run: mbx cache export --group benchmark "${{ runner.temp }}/cache.tar"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.job == 'cold' && matrix.trial == 1
-        with:
-          name: objects-${{ matrix.compiler }}
-          path: ${{ runner.temp }}/cache.tar
-          retention-days: 1
-          if-no-files-found: error
-
-  warm:
-    needs: cold
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/experiment/windows-link-timing'
-    strategy: *trials
-    runs-on: windows-11-arm
-    defaults: *windows
-    timeout-minutes: 45
-    env: *profile
-    steps: *benchmark
