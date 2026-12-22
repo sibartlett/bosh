@@ -46,7 +46,7 @@ Contents: [Terms](#terms) · [What runs](#what-runs) ·
 
 | Program | What | Runs as |
 |---|---|---|
-| `bosh` | The server: API, web client, Jellyfin- and Plex-compatible APIs, scanning, Live TV, iroh (and its relay, when on), casting | The owner's service account |
+| `bosh` | The server: API, web client, Jellyfin-compatible API, scanning, Live TV, casting, and (planned) the Plex-compatible API and iroh with its relay | The owner's service account |
 | `bosh-transcoder` | FFmpeg's only caller: probes, streams, conversions, previews ([playback.md](playback.md#the-transcoder)) | Started by the server, or on its own |
 | `ffmpeg`, `ffprobe` | Run by the transcoder as programs, never linked | The transcoder's account |
 
@@ -414,8 +414,9 @@ Two places, each for its own kind of setting:
   (`problem_reason`: `unreadable`, `inconsistent`, `not_bosh`,
   `undescribed`, `newer`, with `said` or `version`), and so does a backup
   refused as damaged (`details.reason`); a failure is logged as an error, and
-  administrators get `backups_changed` on the event stream; health and
-  notifications take them up when they're built.
+  administrators get `backups_changed` on the event stream; they're
+  told of it too ([notifications.md](notifications.md)). The detailed health
+  route is to take them up when it's built.
 
 ## The server's time zone
 
@@ -531,7 +532,7 @@ Then:
 
 - **Media at other paths**: locations whose root isn't found are offline,
   never empty ([scanning.md](scanning.md#finding-changes)). Settings →
-  Libraries offers **Change folder** for each: the new root is checked
+  Libraries offers **Change folder** (planned) for each: the new root is checked
   against files the location knows (names and sizes match), and every
   file keeps its id, copies, progress and history.
 - **Hardware**: the transcoder finds the new computer's encoders, and
@@ -778,7 +779,7 @@ out. The rows are planned except where they say built:
 
 | Folder | Below 5 GB (or 5%) | Below 1 GB |
 |---|---|---|
-| Data folder | Warns administrators; background work pauses | Refuses new scans' writes and uploads; playback and sign-in go on |
+| Data folder | Warns administrators (built, for any folder's disk); background work pauses | Refuses new scans' writes and uploads; playback and sign-in go on |
 | `transcode/` | The transcoder prunes old segments first | New conversions refused with `no_space`; direct play goes on |
 | Recordings' folder | Warns, naming the recordings coming up | New recordings don't start, and say why in the guide |
 | `backups/` | Older backups beyond the newest 3 removed | Backups fail, and health says so |
@@ -799,7 +800,9 @@ planned.
 
 - Pictures and generated files nothing uses any more are removed by the planned
   pass, never younger than an hour, nor any handed out in the last hour.
-  Today a picture goes when what named it does ([catalog.md](catalog.md#artwork)).
+  Built so far: seek previews no file uses, composed covers no longer asked
+  for, and old posters of titles that aren't here. Other pictures stay
+  ([catalog.md](catalog.md#artwork)).
 - A converted download's file is kept once every download that uses it
   is on its device or ended, for another device to take the same, for 30
   days at most or until its copy goes; a file nobody has collected goes 7

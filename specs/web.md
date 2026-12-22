@@ -1858,7 +1858,7 @@ the device name and playback protocol.
   controls (play, pause, seek,
   tracks, volume where it has it, stop), through the remote socket
   ([api.md](api.md#remote-control)).
-- **Playing together**: "Play together" in the cast menu ticks several of
+- **Playing together** (planned): "Play together" in the cast menu ticks several of
   the account's players to play the title in sync; an open player can
   join a running group from its own menu. The player shows the group's
   devices, which it waits for, and which has sound, with a tap to mute or
