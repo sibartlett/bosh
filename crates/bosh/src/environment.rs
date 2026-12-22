@@ -79,6 +79,7 @@ impl Vars<'_> {
             (None, Some(path)) => (read(&path, &from_file)?, from_file),
             (None, None) => return Ok(None),
         };
+        let value = value.trim_end_matches(['\r', '\n']).to_owned();
         if check(&value) { Ok(Some(value)) } else { Err(EnvironmentError::Invalid(from, should_be)) }
     }
 }
@@ -94,11 +95,12 @@ fn read(path: &str, name: &str) -> Result<String, EnvironmentError> {
         return Err(EnvironmentError::FileTooLong(name.to_owned()));
     }
     let text = String::from_utf8(held).map_err(|_| EnvironmentError::NotText(format!("the file {name} names")))?;
-    let value = text.trim_end_matches(['\r', '\n']);
-    if value.trim().is_empty() {
+    // Some editors on Windows start a file with a byte order mark.
+    let text = text.trim_start_matches('\u{feff}');
+    if text.trim().is_empty() {
         return Err(EnvironmentError::FileEmpty(name.to_owned()));
     }
-    Ok(value.to_owned())
+    Ok(text.to_owned())
 }
 
 /// The connections the environment sets, `var` giving its variables: the
@@ -111,16 +113,6 @@ fn mail_server(vars: &Vars) -> Result<Option<Configured>, EnvironmentError> {
     let host = vars.checked("BOSH_SMTP_HOST", "not a server's name, such as smtp.example.com", |host| {
         smtp::valid_host(host).then(|| host.to_owned())
     })?;
-    // Kubernetes sets it to an address (`tcp://10.0.0.5:25`) for a service
-    // called `bosh-smtp`: that sets nothing here.
-    let port = vars
-        .checked("BOSH_SMTP_PORT", "not a port, from 1 to 65535", |port| {
-            if port.starts_with("tcp://") {
-                return Some(None);
-            }
-            port.parse::<u16>().ok().filter(|port| *port != 0).map(Some)
-        })?
-        .flatten();
     let encryption = vars.checked("BOSH_SMTP_ENCRYPTION", "neither starttls nor tls", |encryption| {
         ["STARTTLS", "TLS"].into_iter().find(|known| known.eq_ignore_ascii_case(encryption))
     })?;
@@ -140,9 +132,17 @@ fn mail_server(vars: &Vars) -> Result<Option<Configured>, EnvironmentError> {
     .into_iter()
     .filter_map(|(missing, name)| missing.then_some(name))
     .collect();
-    if missing.len() == 4 && port.is_none() && encryption.is_none() {
-        return Ok(None);
+    let port = "BOSH_SMTP_PORT";
+    if missing.len() == 4 && encryption.is_none() {
+        // Kubernetes sets the port to an address (`tcp://10.0.0.5:25`) for a
+        // service called `bosh-smtp`: that alone sets nothing.
+        match vars.given(port)? {
+            Some(value) if !value.trim().starts_with("tcp://") => {}
+            _ => return Ok(None),
+        }
     }
+    let port =
+        vars.checked(port, "not a port, from 1 to 65535", |port| port.parse::<u16>().ok().filter(|port| *port != 0))?;
     if !missing.is_empty() {
         return Err(EnvironmentError::PartMail(missing.join(", ")));
     }
@@ -191,6 +191,7 @@ mod tests {
         assert_eq!(config(&[("BOSH_SMTP_ENCRYPTION", "tls")]), expected(465, "TLS"));
         assert_eq!(config(&[("BOSH_SMTP_PORT", "465")]), expected(465, "TLS"));
         assert_eq!(config(&[("BOSH_SMTP_PORT", "2525")]), expected(2525, "STARTTLS"));
+        assert!(given(&[("BOSH_SMTP_USERNAME", " sam \n")]).is_ok(), "a line's end, as a secret's may have");
         let both = [("BOSH_SMTP_PORT", "465"), ("BOSH_SMTP_ENCRYPTION", "StartTLS")];
         assert_eq!(config(&both), expected(465, "STARTTLS"), "what's said wins");
     }
@@ -225,6 +226,7 @@ mod tests {
             ("BOSH_SMTP_HOST", "smtp.example.com:587"),
             ("BOSH_SMTP_PORT", "0"),
             ("BOSH_SMTP_PORT", "70000"),
+            ("BOSH_SMTP_PORT", "tcp://10.0.0.5:25"),
             ("BOSH_SMTP_ENCRYPTION", "none"),
             ("BOSH_SMTP_FROM", "Bosh <bosh@example.com>"),
             ("BOSH_SMTP_PASSWORD", "secret\nsecret"),
@@ -253,6 +255,7 @@ mod tests {
             Vars(&vars).secret("BOSH_SMTP_PASSWORD", "one line", |value| !value.contains('\n'))
         };
         assert_eq!(from_file(" kept as it is \r\n").unwrap().unwrap(), " kept as it is ");
+        assert_eq!(from_file("\u{feff}kept").unwrap().unwrap(), "kept");
         assert_eq!(from_file("\n").unwrap_err().to_string(), "the file BOSH_SMTP_PASSWORD_FILE names is empty");
         let long = from_file(&"é".repeat(FILE_AT_MOST)).unwrap_err();
         assert!(matches!(long, EnvironmentError::FileTooLong(_)), "{long}");

@@ -269,7 +269,9 @@ in place of the one saved, as
 [every setting from the environment](ops.md#settings-from-the-environment)
 is. `BOSH_SMTP_ENCRYPTION` is
 `starttls` or `tls`, and `BOSH_SMTP_PORT` its port: STARTTLS on 587 by
-default, and either says the other where it's 465 or `tls`.
+default, and either says the other where it's 465 or `tls`. Kubernetes
+sets `BOSH_SMTP_PORT` itself, to an address (`tcp://…`), beside a service
+called `bosh-smtp`: with nothing else set, that's ignored.
 
 It's a connection like a saved one, with an id that's the same at every
 start, opened, checked and tested alike. `GET /connections` marks it

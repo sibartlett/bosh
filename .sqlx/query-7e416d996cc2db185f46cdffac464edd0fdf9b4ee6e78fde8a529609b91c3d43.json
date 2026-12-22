@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT configured AS \"configured: Uuid\" FROM notification_mail",
+  "describe": {
+    "columns": [
+      {
+        "name": "configured: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "notification_mail",
+            "name": "configured"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "7e416d996cc2db185f46cdffac464edd0fdf9b4ee6e78fde8a529609b91c3d43"
+}

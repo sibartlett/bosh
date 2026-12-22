@@ -2014,7 +2014,10 @@ async fn emails_go_through_the_mail_server_the_environment_sets_until_it_doesnt(
     let told = notifications::alerts::told(&s.db, "connection_unhealthy", smtp::CONFIGURED).await.unwrap();
     assert_eq!(told, None, "its outage is over with it");
 
+    run("INSERT INTO notification_failures(kind,subject,since,told) SELECT 'connection_unhealthy',id,1,1 FROM connections").await;
     routes::mail_server(&s.db, Some(smtp::CONFIGURED)).await.unwrap();
+    let told = notifications::alerts::told(&s.db, "connection_unhealthy", Uuid::from_u128(9)).await.unwrap();
+    assert_eq!(told, None, "nor does the saved one's go on once it's stood in for");
     run("DELETE FROM connections").await;
     run("DELETE FROM notification_outbox").await;
     queue().await;

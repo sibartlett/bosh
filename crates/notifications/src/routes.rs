@@ -72,10 +72,14 @@ pub async fn audience(db: &Db, value: &str) -> Result<(), DbError> {
 /// Emails go through the mail server the environment sets, `configured`,
 /// or the one saved when it sets none: said at each start.
 pub async fn mail_server(db: &Db, configured: Option<Uuid>) -> Result<(), DbError> {
-    let mut tx = db.write().await?;
-    sqlx::query!("UPDATE notification_mail SET configured=?1 WHERE configured IS NOT ?1", configured)
-        .execute(&mut *tx)
+    let now = sqlx::query_scalar!(r#"SELECT configured AS "configured: Uuid" FROM notification_mail"#)
+        .fetch_one(db.read())
         .await?;
+    if now == configured {
+        return Ok(());
+    }
+    let mut tx = db.write().await?;
+    sqlx::query!("UPDATE notification_mail SET configured=?1", configured).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(())
 }
