@@ -79,7 +79,7 @@
   "notifications": {
     "invalid": "Check the notification choices and try again.",
     "deliveryFailed": "The test didn’t reach its destination. Check the connection and try again.",
-    "tooMany": "Wait ten minutes before sending another test.",
+    "tooMany": "Too many tests. Wait a while, then try again.",
     "group_one": "1 notification",
     "group_other": "{{count}} notifications",
     "episodes_one": "1 new episode",
@@ -226,6 +226,7 @@
       "either": "{{one}} or {{other}}"
     },
     "thisComputer": "This computer",
+    "mailServer": "Mail server",
     "mailServersName": "The mail server doesn't take a name.",
     "integrations": {
       "tmdb": {

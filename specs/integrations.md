@@ -238,9 +238,10 @@ fields are write-only. On `PATCH /connections/{id}`, omit settings to
 test the saved connection. To replace it, supply all six fields again.
 Bosh never sends the saved credentials to a replacement host.
 `DELETE /connections/{id}` removes the settings and both secrets.
-The connection takes no `name`. A second mail server, or one replaced
-meanwhile, answers `409`. Past a test limit the answer is `429` with
-`Retry-After`. Other failures are `422`, with why in `details.reason`.
+The connection takes no `name`: it's listed as "Mail server" in the
+request's language. A second mail server, or one replaced meanwhile,
+answers `409`. Past a test limit the answer is `429` with `Retry-After`.
+Other failures are `422`, with why in `details.reason`.
 
 A test signs in and checks for a reply to NOOP. Each test or delivery
 waits up to five seconds for one of two connection slots. It then has 12
