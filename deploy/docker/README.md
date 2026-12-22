@@ -54,7 +54,24 @@ Without `BOSH_IMAGE`, Compose builds the image from this checkout.
 | `BOSH_PUBLISH` | `127.0.0.1:2674` | Where port 2674 is published |
 | `BOSH_IMAGE` | `bosh:local` | The image |
 | `BOSH_PULL_POLICY` | `build` | `build` from this checkout, or `missing` for a published image |
+| `BOSH_SHM_SIZE` | `2gb` | Shared memory, at most |
 | `BOSH_LOG` | `info` | Log levels |
+| `BOSH_LISTEN` | Port 2674 | Where Bosh listens: a port, or an address and port (`192.168.1.10:2674`). Only for the host's network: with a published port, change `BOSH_PUBLISH` instead |
+| `BOSH_LOG_FORMAT` | `text` | How log lines are written: `text`, or `json` for a log collector |
+| `TZ` | UTC | The time zone, as `Europe/London`, until one is set in setup or Settings → Server |
+| `BOSH_TRUSTED_PROXIES` | Settings' list | The [reverse proxies](#behind-a-reverse-proxy) in front of Bosh, separated by commas; replaces the list in Settings, which then only shows it. Bosh doesn't check it as Settings does: name each proxy's own address, never a whole network |
+| `BOSH_TAILSCALE_SOCKET` | Found by itself | Tailscale's socket in the container, when it's [mounted](#signing-in-with-tailscale) somewhere else |
+| `BOSH_VAAPI_DEVICE` | The first Intel or AMD GPU | The GPU to convert on, as `/dev/dri/renderD129`, once the container is given it |
+
+Keep them in a `.env` file beside `compose.yaml`, `BOSH_IMAGE` and
+`BOSH_PULL_POLICY` too, so every `docker compose` command uses the same
+ones. A variable set in the shell wins over the file, and `docker compose
+config` shows what's used. After a change, run `docker compose up -d`: a
+restart alone keeps the old values.
+
+Any other variable Bosh reads (`docker exec bosh bosh --help`) goes under
+`services.bosh.environment` in a `compose.override.yaml`, which Git
+ignores.
 
 ## Casting
 

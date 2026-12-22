@@ -106,6 +106,43 @@ Bosh needs that location before it can read the file. Restart Bosh
 after editing the file. If it fails to start, undo your last edit and
 [check the startup log](/docs/troubleshooting/logs/#when-bosh-wont-open).
 
+### With Docker Compose
+
+Keep your environment variables in a file named `.env` in
+`bosh/deploy/docker`, beside the supplied Compose file. Include the three
+from [installation](/docs/getting-started/install-bosh/#docker) so you
+don’t have to repeat the `export` commands in each new terminal.
+
+1. Create `.env` with your original values, then add any others you need.
+   Run `id -u` and `id -g` to find your user and group numbers.
+
+   ```sh wrap
+   BOSH_MEDIA_DIR=/srv/media
+   BOSH_UID=1000
+   BOSH_GID=1000
+   TZ=Europe/London
+   ```
+
+2. Run `docker compose config` and check the values. One already set in
+   your terminal is used instead of the one in the file.
+3. Run `docker compose up -d` to apply the change. Restarting the
+   container isn’t enough.
+4. Open Bosh and check the setting. For `TZ`, look at the time zone in
+   **Settings → Server**. A time zone chosen there or during setup is
+   used instead of `TZ`.
+
+If Bosh doesn’t open, run `docker compose logs bosh` and
+[look for the reason](/docs/troubleshooting/logs/#when-bosh-wont-open).
+
+Add reverse proxies in **Settings → Network**, where Bosh suggests the
+address it sees. If you set `BOSH_TRUSTED_PROXIES` instead, it replaces
+that list, so name every proxy. Bosh doesn’t check it for unsafe entries
+as Settings does. Use each proxy’s own address, never a whole network,
+and only [trust addresses you’ve verified](/docs/managing-your-server/away-from-home/#trust-the-proxy).
+
+The [Docker settings table](https://github.com/sibartlett/bosh/blob/main/deploy/docker/README.md#running-it)
+lists the variables you can use and explains how to add others.
+
 ## Network
 
 | Setting in `bosh.toml` | What it controls |

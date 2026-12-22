@@ -52,6 +52,15 @@ services:
       PUID: ${BOSH_UID:-1000}
       PGID: ${BOSH_GID:-1000}
       BOSH_LOG: ${BOSH_LOG:-info}
+      # Passed on only when set (README.md): a name without a value here is
+      # left out of the container when it's in neither the environment nor
+      # .env, so Settings and bosh.toml still decide.
+      TZ:
+      BOSH_LISTEN:
+      BOSH_LOG_FORMAT:
+      BOSH_TRUSTED_PROXIES:
+      BOSH_TAILSCALE_SOCKET:
+      BOSH_VAAPI_DEVICE:
 
     ports:
       # 127.0.0.1: only this computer (a reverse proxy here) reaches Bosh.

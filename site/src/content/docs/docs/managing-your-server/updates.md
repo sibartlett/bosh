@@ -19,7 +19,8 @@ the database in ways an older one can’t read.
 
 If you followed the [Docker installation guide](/docs/getting-started/install-bosh/#docker),
 open a terminal in `bosh/deploy/docker`. Repeat the three `export`
-commands with your original values. Check that `config` still contains
+commands with your original values, unless you
+[keep them in `.env`](/docs/reference/configuration/#with-docker-compose). Check that `config` still contains
 your server data.
 
 If you use extra Compose files, include the same ones when you update.

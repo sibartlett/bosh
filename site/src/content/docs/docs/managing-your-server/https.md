@@ -117,7 +117,7 @@ it can reach Bosh at `127.0.0.1:2674`.
 
 1. Finish setting up your owner account first. In `bosh/deploy/docker`,
    repeat the three `export` commands from installation if you’re in a
-   new terminal.
+   new terminal and don’t [keep them in `.env`](/docs/reference/configuration/#with-docker-compose).
 2. Create `compose.override.yaml` beside `compose.yaml`. If you already
    have an override, add `tailscale` under the existing `services` and
    `tailscale-state` under the top-level `volumes`. Keep your existing

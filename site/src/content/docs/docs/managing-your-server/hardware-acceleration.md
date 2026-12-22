@@ -40,8 +40,9 @@ on the host first.
          - "109"
    ```
 
-3. Set the [same environment variables you used at installation](/docs/getting-started/install-bosh/#docker)
-   and run `docker compose up -d`.
+3. Set the [same environment variables you used at installation](/docs/getting-started/install-bosh/#docker),
+   unless you [keep them in `.env`](/docs/reference/configuration/#with-docker-compose).
+   Then run `docker compose up -d`.
 
 For NVIDIA or Rockchip, follow the [device instructions for the Bosh image](https://github.com/sibartlett/bosh/blob/main/deploy/docker/README.md#hardware-transcoding).
 
