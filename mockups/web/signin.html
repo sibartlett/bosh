@@ -2491,7 +2491,8 @@
           // A provider's or Tailscale's answer leads, above the ways in; a password's sits over the form.
           const notice = `<div class="notice ${state && notices[state] ? notices[state][0] : ""}" id="signin-notice" role="alert" data-say="${state && notices[state] ? esc(noticeHTML(state)) : ""}"></div>`;
           // The server's own art behind the form: a backdrop from a library every
-          // profile sees. The owner can turn it off (Settings → Server).
+          // profile sees. Off until an administrator turns it on (Settings → Server),
+          // so a server's own page has a plain background; drawn here as with it on.
           return `${doorArt}<div class="panel signin">
    <h1 tabindex="-1">Sign in${mock.named ? ` to ${esc(server.name)}` : ""}</h1>
    ${/^(sso|ts|passkey)-|^required$/.test(state) ? `${notice}${ssoBlock(false)}` : `${ssoBlock(false)}${notice}`}

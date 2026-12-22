@@ -4101,7 +4101,7 @@ Password sign-in after its sections, since it depends on them, each
   signed out ("Grandad has no second step, so is signed out everywhere
   now, Jellyfin apps too…"), with **Require it**; an account with
   passkeys and two-step off isn't signed out: its passkeys become its
-  second step. Turning it off saves. "See who doesn't" filters the
+  second step, and the question says how many accounts that is. Turning it off saves. "See who doesn't" filters the
   accounts list by the same rule.
 - **Password sign-in**, only while single sign-on is set up: the **Sign
   in with a password** switch, an **Off** pill when off, owner-only.
