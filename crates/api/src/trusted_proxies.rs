@@ -120,8 +120,8 @@ pub(crate) struct TrustedProxies {
     /// The owner's name, who changes the list.
     owner: Option<String>,
     proxies: Vec<TrustedProxy>,
-    /// A nearby address that sent forwarded headers this run while not on
-    /// the list: a proxy, most likely, to trust.
+    /// A nearby address that sent forwarded headers in the last day while
+    /// not on the list: a proxy, most likely, to trust.
     suggested: Option<ProxyAddress>,
     /// How this request reached the server.
     you: Option<ProxiedRequest>,
@@ -211,7 +211,7 @@ fn address(ip: IpAddr, home: &[Network]) -> ProxyAddress {
 /// The proxy to suggest: the one this request came through, when it's
 /// nearby (or, for the `owner`, on the `home` networks, which may be
 /// public, as its global IPv6 prefix is), not named and sent forwarded headers (the owner's own
-/// proxy, surely); else the one noticed this run, which only a nearby one
+/// proxy, surely); else the one noticed lately, which only a nearby one
 /// may be: a stranger sharing a hosting provider's /64 mustn't take it.
 fn suggested(proxies: &Proxies, client: &Client, home: &[Network], owner: bool) -> Option<IpAddr> {
     let own = client

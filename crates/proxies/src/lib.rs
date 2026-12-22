@@ -27,8 +27,9 @@ use std::convert::Infallible;
 use std::fmt;
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::str::FromStr;
-use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Arc, OnceLock, PoisonError, RwLock};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::time::Duration;
 
 use axum::Router;
 use axum::extract::connect_info::ConnectInfo;
@@ -48,6 +49,11 @@ pub use store::StoreError;
 /// RFC 6666's discard-only prefix (`100::/64`), which is no network's, so it
 /// counts as away from home everywhere and has no place.
 pub const UNKNOWN_CLIENT: IpAddr = IpAddr::V6(Ipv6Addr::new(0x100, 0, 0, 0, 0, 0, 0, 0));
+
+/// How long after its last forwarded request a nearby proxy that isn't
+/// named is still suggested: one taken away, or a device that sent the
+/// headers once, isn't for good.
+const NOTICED_FOR: Duration = Duration::from_secs(24 * 3600);
 
 const X_FORWARDED_FOR: HeaderName = HeaderName::from_static("x-forwarded-for");
 const X_FORWARDED_HOST: HeaderName = HeaderName::from_static("x-forwarded-host");
@@ -273,11 +279,20 @@ struct Inner {
     db: Option<Db>,
     set_by: Option<SetBy>,
     listed: RwLock<Arc<Listed>>,
-    /// The first nearby peer this run that sent forwarded headers and
-    /// wasn't named then.
-    noticed: OnceLock<IpAddr>,
+    /// The nearby peer noticed sending forwarded headers while it wasn't
+    /// named.
+    noticed: Mutex<Option<Noticed>>,
+    /// Whether the log told of one this run.
+    told: AtomicBool,
     /// Held while the list changes: one change at a time.
     changing: tokio::sync::Mutex<()>,
+}
+
+#[derive(Clone, Copy)]
+struct Noticed {
+    peer: IpAddr,
+    /// Its last request with the headers, milliseconds since 1970.
+    last: i64,
 }
 
 #[derive(Default)]
@@ -313,7 +328,8 @@ impl Default for Inner {
             db: None,
             set_by: None,
             listed: RwLock::default(),
-            noticed: OnceLock::new(),
+            noticed: Mutex::default(),
+            told: AtomicBool::new(false),
             changing: tokio::sync::Mutex::default(),
         }
     }
@@ -363,10 +379,25 @@ impl Proxies {
             .collect()
     }
 
-    /// The nearby peer noticed this run sending forwarded headers, while
-    /// it isn't named: a proxy, most likely, to suggest trusting.
+    /// The nearby peer noticed sending forwarded headers in the last day,
+    /// while it isn't named: a proxy, most likely, to suggest trusting.
     pub fn noticed(&self) -> Option<IpAddr> {
-        self.0.noticed.get().copied().filter(|ip| !self.trusted().contains(*ip))
+        let noticed = *self.0.noticed.lock().unwrap_or_else(PoisonError::into_inner);
+        noticed.filter(|n| self.still_noticed(n)).map(|n| n.peer)
+    }
+
+    fn still_noticed(&self, noticed: &Noticed) -> bool {
+        let since = self.0.context.now_ms().saturating_sub(noticed.last);
+        u128::try_from(since).unwrap_or(0) < NOTICED_FOR.as_millis() && !self.trusted().contains(noticed.peer)
+    }
+
+    /// Keeps `peer` as the one noticed, unless another still is: the
+    /// suggestion doesn't move between two.
+    fn notice(&self, peer: IpAddr) {
+        let mut noticed = self.0.noticed.lock().unwrap_or_else(PoisonError::into_inner);
+        if noticed.is_none_or(|n| n.peer == peer || !self.still_noticed(&n)) {
+            *noticed = Some(Noticed { peer, last: self.0.context.now_ms() });
+        }
     }
 
     /// Adds what `typed` names (addresses and networks separated by commas
@@ -422,12 +453,16 @@ impl Proxies {
     pub fn client(&self, peer: Option<IpAddr>, headers: &HeaderMap) -> Client {
         let client = self.seen(peer, headers);
         let Some(peer) = peer.map(|ip| ip.to_canonical()) else { return client };
-        // Once a run: an owner who put a proxy on this computer or the home
-        // network in front and didn't name it learns why it's seen as one
-        // client, and Settings suggests it. Only such a peer: anyone on the
-        // internet may send the headers, and the line mustn't be spent on
-        // them.
-        if client.forwarded_unnamed() && nearby(peer) && self.0.noticed.set(peer).is_ok() {
+        // An owner who put a proxy on this computer or the home network in
+        // front and didn't name it learns why it's seen as one client: the
+        // log says so once a run, and Settings suggests it. Only such a
+        // peer: anyone on the internet may send the headers, and the line
+        // mustn't be spent on them.
+        if !client.forwarded_unnamed() || !nearby(peer) {
+            return client;
+        }
+        self.notice(peer);
+        if !self.0.told.swap(true, Ordering::Relaxed) {
             let hint = match self.set_by() {
                 Some(_) => "name it in trusted_proxies",
                 None => "trust it in Settings → Network",
@@ -723,6 +758,7 @@ fn node_address(node: &str) -> Option<IpAddr> {
 #[cfg(test)]
 mod tests {
     use axum::http::HeaderValue;
+    use context::{ManualClock, SeededRandom};
 
     use super::*;
 
@@ -1049,6 +1085,15 @@ mod tests {
         (dir, Proxies::kept(Context::system(), db).await.unwrap())
     }
 
+    /// As [`kept`], its time moved by the test.
+    async fn kept_at(clock: &Arc<ManualClock>) -> (tempfile::TempDir, Proxies) {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("bosh.db")).await.unwrap();
+        db.migrate().await.unwrap();
+        let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(1)));
+        (dir, Proxies::kept(context, db).await.unwrap())
+    }
+
     #[tokio::test]
     async fn the_kept_list_changes_at_once_and_stays() {
         let (_dir, proxies) = kept().await;
@@ -1156,11 +1201,36 @@ mod tests {
         assert_eq!(proxies.noticed(), None);
         ask("127.0.0.1", true).await.unwrap();
         assert_eq!(proxies.noticed(), Some(ip("127.0.0.1")));
-        // Once a run: another isn't noticed.
+        // Another isn't noticed while this one is.
         ask("192.168.1.2", true).await.unwrap();
         assert_eq!(proxies.noticed(), Some(ip("127.0.0.1")));
         // Trusted, it's no longer suggested.
         proxies.add("127.0.0.1", &[], None, 0).await.unwrap();
         assert_eq!(proxies.noticed(), None);
+        // The other can be, now.
+        ask("192.168.1.2", true).await.unwrap();
+        assert_eq!(proxies.noticed(), Some(ip("192.168.1.2")));
+    }
+
+    #[tokio::test]
+    async fn a_proxy_that_stopped_forwarding_is_suggested_for_a_day() {
+        let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
+        let (_dir, proxies) = kept_at(&clock).await;
+        let mut headers = HeaderMap::new();
+        headers.insert(X_FORWARDED_FOR, "203.0.113.9".parse().unwrap());
+        let half = NOTICED_FOR / 2;
+
+        proxies.client(Some(ip("192.168.1.2")), &headers);
+        clock.advance(half);
+        // Each request keeps it a day more; another's doesn't.
+        proxies.client(Some(ip("192.168.1.2")), &headers);
+        clock.advance(half);
+        proxies.client(Some(ip("192.168.1.3")), &headers);
+        assert_eq!(proxies.noticed(), Some(ip("192.168.1.2")));
+        clock.advance(half);
+        assert_eq!(proxies.noticed(), None);
+        // Then another that forwards is.
+        proxies.client(Some(ip("192.168.1.3")), &headers);
+        assert_eq!(proxies.noticed(), Some(ip("192.168.1.3")));
     }
 }

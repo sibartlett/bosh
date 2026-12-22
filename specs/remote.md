@@ -210,13 +210,17 @@ says.
   it's nearby (this computer, a local network, 100.64.0.0/10, or one of
   the home's own networks as places read them, its global IPv6 prefix
   among them), sent
-  forwarded headers and isn't on the list; else the first nearby peer to
-  do so this run, noticed once, as the log says (not on the home's
+  forwarded headers and isn't on the list; else the nearby peer noticed
+  doing so in the last day, one at a time (not on the home's
   global IPv6 prefix, which a hosting provider may share with strangers:
-  only the owner's own request through it is believed to be theirs). Settings suggests
-  trusting it until it's trusted; any device nearby can send the headers,
-  so the owner trusts only one they know is their proxy. Each entry's
-  last request is kept in memory: a restart starts it again.
+  only the owner's own request through it is believed to be theirs). The
+  log says so once a run. Settings suggests trusting it, and the top bar
+  shows it under Needs attention, until it's trusted or a day passes
+  without a forwarded request from it, so a proxy taken away, or a device
+  that sent the headers once, isn't suggested for good. Any device nearby
+  can send the headers, so the owner trusts only one they know is their
+  proxy. Each entry's last request, and the one noticed, are kept in
+  memory: a restart starts them again.
 - **How this request was seen**: Settings shows the browser's own address
   as the server believes it, and the proxy it came through.
 
