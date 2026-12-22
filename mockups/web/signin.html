@@ -3065,6 +3065,7 @@
           libraryForm.render(libraryHost, {
             docker: libraryHost.dataset.docker === "true",
             serverName: server.name,
+            folderLabel: "Choose folder…",
             submitLabel: "Add library",
             onSave(lib) {
               setup.libraries.push(lib);

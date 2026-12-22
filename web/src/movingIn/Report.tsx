@@ -28,6 +28,7 @@ import { span } from "./Run";
 import {
   filterNotKept,
   libraryProblem,
+  needsALook,
   notFoundWhy,
   notKeptLines,
   personNotKept,
@@ -187,7 +188,7 @@ function PersonCard({ person, history }: { person: PersonProgress; history: bool
     notes.push({
       icon: code.includes("librar") ? "folder" : "alert",
       text: personNotKept(code, person.name),
-      caution: code !== "only_libraries_brought",
+      caution: needsALook(code),
     });
   if (person.pin)
     notes.push({ icon: "lock", text: pinOutcome(person.pin, person.name), caution: person.pin === "not_typed" });
@@ -453,7 +454,9 @@ function Edits({ report }: { report: Report }) {
   const a = report.care.artwork;
   const m = report.care.markers;
   const dates = report.care.dates_added ?? 0;
-  const notKept = Object.entries(e.not_kept ?? {});
+  // Labels always come, and collections' pictures with the collections: said whatever was chosen.
+  const { labels: labelsLost = 0, ...fieldsLost } = e.not_kept ?? {};
+  const notKept = Object.entries(fieldsLost);
   return (
     <Part id="edits" title={t("report.sections.edits")}>
       <ul className="flex flex-col gap-2.5">
@@ -490,11 +493,6 @@ function Edits({ report }: { report: Report }) {
                 {t("report.edits.picturesKept", { count: a.kept_here, n: count(a.kept_here) })}
               </SumItem>
             )}
-            {a.unreadable > 0 && (
-              <SumItem icon="alert" caution>
-                {t("report.edits.unreadable", { count: a.unreadable, n: count(a.unreadable) })}
-              </SumItem>
-            )}
             <SumItem icon="minus" quiet>
               {t("report.edits.matchesLater")}
             </SumItem>
@@ -504,9 +502,18 @@ function Edits({ report }: { report: Report }) {
             {t("report.notChosen")}
           </SumItem>
         )}
+        {a.unreadable > 0 && (
+          <SumItem icon="alert" caution>
+            {t("report.edits.unreadable", { count: a.unreadable, n: count(a.unreadable) })}
+          </SumItem>
+        )}
         <SumItem icon="tag">{t("report.edits.labels", { count: e.labeled, n: count(e.labeled) })}</SumItem>
+        {labelsLost > 0 && (
+          <SumItem icon="alert" caution>
+            {t("report.edits.labelsLost", { count: labelsLost, n: count(labelsLost) })}
+          </SumItem>
+        )}
         <SumItem icon="skip">{t("report.edits.markers", { count: m.copies, n: count(m.copies) })}</SumItem>
-        <SumItem icon="clock">{t("report.edits.dates", { count: dates, n: count(dates) })}</SumItem>
         {m.had_own > 0 && (
           <SumItem icon="check">{t("report.edits.markersOwn", { count: m.had_own, n: count(m.had_own) })}</SumItem>
         )}
@@ -515,6 +522,7 @@ function Edits({ report }: { report: Report }) {
             {t("report.edits.markersParts", { count: m.parts, n: count(m.parts) })}
           </SumItem>
         )}
+        {dates > 0 && <SumItem icon="clock">{t("report.edits.dates", { count: dates, n: count(dates) })}</SumItem>}
       </ul>
     </Part>
   );
@@ -532,10 +540,16 @@ function Rules({ report }: { report: Report }) {
         <p className="text-base text-muted">{t("report.notChosen")}</p>
       ) : (
         <ul className="flex flex-col gap-2.5">
-          {rules.length === 0 && !unread && (
-            <SumItem icon="minus" quiet>
-              {t("report.rules.none")}
+          {unread ? (
+            <SumItem icon="alert" caution>
+              {t("report.rules.unread")}
             </SumItem>
+          ) : (
+            rules.length === 0 && (
+              <SumItem icon="minus" quiet>
+                {t("report.rules.none")}
+              </SumItem>
+            )
           )}
           {made.length > 0 && (
             <SumItem icon="record">

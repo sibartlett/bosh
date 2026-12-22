@@ -478,6 +478,10 @@ test("people: your own PIN is offered when your Plex profile has one", async () 
   expect(screen.queryByText("A PIN is 4 to 6 digits.")).toBeNull();
   await user.tab();
   expect(screen.getByText("A PIN is 4 to 6 digits.")).toBeTruthy();
+  // Come back to, it still says so.
+  cleanup();
+  start("/settings/moving-in/plan/people");
+  expect(await screen.findByText("A PIN is 4 to 6 digits.")).toBeTruthy();
 });
 
 test("not kept: Plex limits matched only nearly are one line, however many; other reasons keep their own", () => {
@@ -836,10 +840,10 @@ test("the report: its sections, and the titles not found with why and what to do
           ],
           playlists: [],
           recording_rules: [],
-          edits: { fields: 0, works: 0, labeled: 0, kept_here: 0, not_kept: {} },
+          edits: { fields: 0, works: 0, labeled: 3, kept_here: 0, not_kept: { labels: 2 } },
           artwork: { pictures: 0, kept_here: 0, overlays_left: 0, unreadable: 0 },
           markers: { copies: 0, had_own: 0, parts: 0 },
-          problems: ["collections_unread", "markers_unread"],
+          problems: ["collections_unread", "markers_unread", "recording_rules_unread"],
           dates_added: 42,
         },
       },
@@ -859,6 +863,9 @@ test("the report: its sections, and the titles not found with why and what to do
     expect(screen.getByRole("heading", { level: 2, name: section })).toBeTruthy();
   }
   expect(screen.getByText("42 titles keep the date they were added on Plex.")).toBeTruthy();
+  expect(screen.getByText(/^2 titles had more labels than fit/)).toBeTruthy();
+  const rules = screen.getByRole("region", { name: "Recording rules" });
+  expect(within(rules).getByText("Plex wouldn't give its recording rules.")).toBeTruthy();
   expect(screen.getByText(/couldn't read some collections/)).toBeTruthy();
   expect(screen.getByText(/couldn't read some skip markers/)).toBeTruthy();
   // Each person's plays, in a line of their own.
@@ -1038,6 +1045,26 @@ test("Done explains a limit mismatch even when everything else came over", async
   start("/settings/moving-in");
   expect(await screen.findByText(/Some of Sam's Plex limits/)).toBeTruthy();
   expect(screen.queryByRole("heading", { name: "What didn't come" })).toBeNull();
+});
+
+test("Done doesn't warn of who was left out, nor of libraries that simply stay closed", async () => {
+  const [sam, robin] = progress().people;
+  const done = progress({
+    people: [
+      { ...sam, not_kept: ["only_libraries_brought"] },
+      { ...robin, state: "left_out", not_kept: ["rating_gap"] },
+    ],
+    titles: { read: 1, found: 1, not_found: 0 },
+  });
+  signedIn({
+    "GET /api/v1/moving-in/plex": () => ({
+      status: 200,
+      body: move({ state: "finished", report: true, run: run({ step: "report", ended: minutes(40), progress: done }) }),
+    }),
+  });
+  start("/settings/moving-in");
+  expect(await screen.findByText(/Sam only opens the libraries you brought/)).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Moved in" })).toBeTruthy();
 });
 
 test("a skipped Plays step and unread collections are explained while moving", async () => {

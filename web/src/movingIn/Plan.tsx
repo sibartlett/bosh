@@ -706,7 +706,8 @@ function PersonCard({
 function You({ me, checked, pin }: { me: Me; checked: Record<string, string>; pin: boolean }) {
   const { t } = useTranslation("movingIn");
   const [open, setOpen] = useState(checked[""] !== undefined);
-  const [blurred, setBlurred] = useState(false);
+  // One typed before, too short, says so without being left again.
+  const [blurred, setBlurred] = useState(checked[""] !== undefined);
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (open && checked[""] === undefined) field.current?.focus();

@@ -306,10 +306,10 @@
   }
   const flash = () =>
     M.flash ? `<p class="notice done flash" role="status">${svg("check")}<span>${M.flash}</span></p>` : "";
-  // Plex's sign-in is kept in memory only: a restart forgets it.
+  // Plex's sign-in is kept in memory only: a restart, or an hour away, forgets it.
   const forgotNotice = () =>
     M.forgot
-      ? `<div class="notice trouble mv-forgot" role="status">${svg("mvKey")}<div><p><strong>Bosh restarted, and forgot the Plex sign-in, as it always does.</strong> Your choices are kept. Sign in with Plex again to go on.</p><button type="button" class="btn secondary" data-mv-signin>Sign in with Plex</button></div></div>`
+      ? `<div class="notice trouble mv-forgot" role="status">${svg("mvKey")}<div><p><strong>Your Plex sign-in ended.</strong> Sign in with Plex again to carry on. Your choices are as you left them.</p><button type="button" class="btn secondary" data-mv-signin>Sign in with Plex</button></div></div>`
       : "";
 
   /* ---------- Before anything: what moving in is ---------- */

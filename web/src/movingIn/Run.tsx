@@ -28,6 +28,7 @@ import {
   careProblem,
   libraryProblem as libraryProblemLine,
   personNotKept,
+  needsALook,
   notKeptLines,
   personWhy,
   pinOutcome,
@@ -423,7 +424,9 @@ export function CareProblems({ care }: { care: Pick<RunProgress["care"], "proble
 function problemsOf(progress: RunProgress) {
   const care = progress.care;
   const people = progress.people.some(
-    (p) => p.state === "incomplete" || p.why || (p.not_kept ?? []).length > 0 || p.pin === "not_typed",
+    (p) =>
+      p.state !== "left_out" &&
+      (p.state === "incomplete" || p.why || (p.not_kept ?? []).some(needsALook) || p.pin === "not_typed"),
   );
   const libraries = progress.libraries.filter((l) => l.problem);
   const asListed = care.collections.filter(
@@ -635,7 +638,10 @@ function PersonSum({ person }: { person: PersonProgress }) {
         )}
         {notKeptLines(person.not_kept).map((code) => (
           <p key={code} className="flex items-start gap-1.5 text-sm">
-            <Icon name="alert" className="mt-px size-4 shrink-0 text-caution" />
+            <Icon
+              name={code.includes("librar") ? "folder" : "alert"}
+              className={cx("mt-px size-4 shrink-0", needsALook(code) ? "text-caution" : "text-muted")}
+            />
             <span>{personNotKept(code, person.name)}</span>
           </p>
         ))}

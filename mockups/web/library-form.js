@@ -14,6 +14,7 @@
                   picker shows only /media and /data, both empty, and the form
                   says plainly what to do.
      serverName   for the picker's heading ("Folders on Simon's server")
+     folderLabel  the button that opens the picker (default "Add a folder")
      submitLabel  the main button's words (default "Add library", or "Save"
                   when editing)
      onSave(lib)  called with { name, kind, locations: [{ path }] } once valid
@@ -159,7 +160,7 @@
           )
           .join("")}
         </ul>
-        ${state.browsing === null ? `<button type="button" class="lf-button lf-secondary lf-add" id="${id("add")}" aria-expanded="false" aria-controls="${id("picker")}">${icon("plus")}Add a folder</button>` : ""}
+        ${state.browsing === null ? `<button type="button" class="lf-button lf-secondary lf-add" id="${id("add")}" aria-expanded="false" aria-controls="${id("picker")}">${icon("plus")}${o.folderLabel || "Add a folder"}</button>` : ""}
         ${pickerHTML()}
         <p class="lf-hint" id="${id("folders-hint")}">Bosh reads these folders and everything in them. It only reads: your files stay as they are.</p>
       </fieldset>`;

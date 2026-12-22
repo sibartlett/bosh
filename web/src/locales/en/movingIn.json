@@ -90,7 +90,7 @@
     "stepOf": "Step {{at}} of {{all}}: <name>{{name}}</name>"
   },
   "forgot": {
-    "title": "Bosh restarted while you were choosing",
+    "title": "Your Plex sign-in ended",
     "line": "Sign in with Plex again to carry on. Your choices are as you left them."
   },
   "looking": {
@@ -510,6 +510,8 @@
       "keptHere_other": "{{n}} edits made here were kept over Plex's.",
       "labels_one": "{{n}} title labeled.",
       "labels_other": "{{n}} titles labeled.",
+      "labelsLost_one": "{{n}} title had more labels than fit. Check it if a label hides it from someone.",
+      "labelsLost_other": "{{n}} titles had more labels than fit. Check them if a label hides them from someone.",
       "studio_one": "{{n}} studio edit isn't kept: studios here come from the metadata.",
       "studio_other": "{{n}} studio edits aren't kept: studios here come from the metadata.",
       "year_one": "{{n}} year edit isn't kept: years here come from the metadata.",
@@ -536,6 +538,7 @@
     },
     "rules": {
       "none": "No recording rules came over.",
+      "unread": "Plex wouldn't give its recording rules.",
       "made_one": "{{n}} rule made.",
       "made_other": "{{n}} rules made.",
       "notKept": "{{title}}: {{what}} isn't kept.",
