@@ -327,16 +327,9 @@ impl Blobs {
             // it is: what's made of it (a composed cover) is made again.
             None => {
                 let (root, damaged) = (self.root.clone(), hash.to_owned());
-                let turn = self.resizer.hash_turn().await?;
-                match tokio::task::spawn_blocking(move || {
-                    let _turn = turn;
-                    remove_damaged(&root, &damaged)
-                })
-                .await
-                {
-                    Ok(Ok(true)) => tracing::warn!(hash, "a blob was damaged: it's removed and fetched again"),
-                    Ok(Ok(false)) => {}
-                    Ok(Err(err)) => tracing::warn!(hash, "a damaged blob can't be removed: {err}"),
+                match self.resizer.hashed(move || remove_damaged(&root, &damaged)).await.flatten() {
+                    Ok(true) => tracing::warn!(hash, "a blob was damaged: it's removed and fetched again"),
+                    Ok(false) => {}
                     Err(err) => tracing::warn!(hash, "a damaged blob can't be removed: {err}"),
                 }
             }
@@ -453,18 +446,13 @@ impl Blobs {
             return Ok(None);
         };
         let hash = hash.to_owned();
-        // Hashed off the async threads, as a blob may be large.
-        let turn = self.resizer.hash_turn().await?;
-        tokio::task::spawn_blocking(move || {
-            let _turn = turn;
-            match std::fs::read(path) {
+        self.resizer
+            .hashed(move || match std::fs::read(path) {
                 Ok(bytes) => Ok((hash_of(&bytes) == hash).then_some(bytes)),
                 Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
                 Err(err) => Err(err),
-            }
-        })
-        .await
-        .map_err(io::Error::other)?
+            })
+            .await?
     }
 }
 
