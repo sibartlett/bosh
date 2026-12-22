@@ -1199,6 +1199,63 @@ test("Email asks again before discarding a pending change and keeps the verified
   });
 });
 
+test("an address that's there already, or that the server refuses, is said beside it", async () => {
+  const email = { verified: "alex@example.com", pending: null, configured: true, has_address: true };
+  const sent = signedIn({
+    "GET /api/v1/account/email": () => ({ status: 200, body: email }),
+    "GET /api/v1/auth/sso": () => ({ status: 200, body: { ways: [] } }),
+    "POST /api/v1/account/email": () => ({
+      status: 422,
+      body: { code: "invalid", message: "Check it", details: { fields: { email: "Enter one valid email address." } } },
+    }),
+  });
+  start("/account/email");
+  await userEvent.click(await screen.findByRole("button", { name: "Change address" }));
+  const field = screen.getByLabelText("New email address");
+  await userEvent.type(field, "alex@example.com");
+  await userEvent.click(screen.getByRole("button", { name: "Send verification link" }));
+  expect(screen.getByText("Enter a different email address.")).toBeTruthy();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await userEvent.clear(field);
+  await userEvent.type(field, "sam@example.com");
+  expect(screen.queryByText("Enter a different email address.")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Send verification link" }));
+  await userEvent.type(await screen.findByLabelText("Current password"), "sample password");
+  await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  expect(await screen.findByText("Enter one valid email address.")).toBeTruthy();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect((screen.getByLabelText("New email address") as HTMLInputElement).value).toBe("sam@example.com");
+  expect(sentTo(sent, "POST /api/v1/account/email")).toHaveLength(1);
+});
+
+test("with password sign-in off, a change of email doesn't ask for a password", async () => {
+  signedIn({
+    "GET /api/v1/account/email": () => ({ status: 200, body: { verified: "alex@example.com", pending: null } }),
+    "GET /api/v1/auth/sso": () => ({ status: 200, body: { ways: [] } }),
+    "GET /api/v1/auth/sign-in-options": () => ({
+      status: 200,
+      body: { password: false, owner_password: false, home: false },
+    }),
+  });
+  start("/account/email");
+  await userEvent.click(await screen.findByRole("button", { name: "Remove address…" }));
+  expect(await screen.findByText(/Your sign-in provider is unavailable/)).toBeTruthy();
+  expect(screen.queryByLabelText("Current password")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Remove email" })).toBeNull();
+});
+
+test("verifying an address says so on Email", async () => {
+  const address = "alex@example.com";
+  signedIn({
+    "POST /api/v1/account/email/verify": () => ({ status: 200, body: { address } }),
+    "GET /api/v1/account/email": () => ({ status: 200, body: { verified: address, pending: null } }),
+  });
+  start("/account/email/verify#sample");
+  await userEvent.click(await screen.findByRole("button", { name: "Verify email" }));
+  expect(await screen.findByText("Email verified.")).toBeTruthy();
+  await waitFor(() => expect(document.activeElement?.textContent).toContain("Email verified."));
+});
+
 test("an email link needs an explicit confirmation and a stale answer shows no address", async () => {
   const sent = signedIn({
     "POST /api/v1/account/email/verify": (body) => ({

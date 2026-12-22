@@ -179,11 +179,13 @@ test("a time is saved once its field is left, not at each digit", async () => {
 });
 
 test("all tasks expands the list independently of read state and the filter", async () => {
-  const items = Array.from({ length: 4 }, (_, i) => ({
+  const items: object[] = Array.from({ length: 4 }, (_, i) => ({
     id: String(i),
     name: "Source " + i,
-    health: { state: "offline" },
+    health: { state: "offline", reason: "cant_connect" },
   }));
+  // Its reason was the server's DNS, which is back: not a task of its own.
+  items.push({ id: "5", name: "Waiting", health: { state: "offline" } });
   signedIn({ "GET /api/v1/connections": () => ({ status: 200, body: { items } }) });
   start("/notifications");
   const bell = await screen.findByRole("button", { name: /Notifications, 2 unread, 4/ });

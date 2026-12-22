@@ -390,7 +390,10 @@ function Form(props: {
   const client = useQueryClient();
   const owner = isOwner(props.me);
   const mail = useQuery(connectionsQuery).data?.items.some((c) => c.integration === "smtp");
-  const way = useQuery({ ...addressQuery, enabled: !!mail }).data?.way ?? "home";
+  const bosh = useQuery({ ...addressQuery, enabled: !!mail }).data;
+  const way = bosh?.way ?? "home";
+  // Nowhere for the link to lead: the message couldn't be sent.
+  const noAddress = bosh && !bosh.url && !bosh.local;
   const [email, setEmail] = useState("");
   const recipient = email.trim();
   const accounts = useQuery(accountsQuery);
@@ -540,18 +543,23 @@ function Form(props: {
         ]}
         onChange={(days) => set({ days: Number(days) })}
       />
-      {(mail || email) && (
+      {mail && noAddress && <p className="text-base text-ink-soft">{t("new.emailNeedsAddress")}</p>}
+      {(mail || email) && !noAddress && (
         <Field
           label={t("make.email")}
           type="email"
           autoComplete="off"
+          required={false}
           value={email}
           readOnly={make.isPending}
           hint={[t("new.emailHint"), !onInternet(way) ? t(way === "tailscale" ? "new.tail" : "new.homeOnly") : ""].join(
             " ",
           )}
           error={fieldError(make.error, "email")}
-          onChange={(e) => setEmail(e.target.value)}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            if (fieldError(make.error, "email")) make.reset();
+          }}
         />
       )}
       {make.error && !aboutFields(make.error) && <Problem error={asError(make.error)} />}

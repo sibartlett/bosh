@@ -1140,11 +1140,23 @@ test("direct creation can suggest an email without changing the sign-in name", a
   );
 });
 
+test("without an address for the link, an invitation isn't offered by email", async () => {
+  signedIn({
+    ...limitsServer("none").routes,
+    "GET /api/v1/connections": () => ({ status: 200, body: { items: [{ integration: "smtp" }] } }),
+    "GET /api/v1/network/address": () => ({ status: 200, body: { way: "home" } }),
+  });
+  start("/settings/users/invitations/new");
+  expect(await screen.findByText(/^To send invitations by email, set Bosh’s address/)).toBeTruthy();
+  expect(screen.queryByLabelText("Email address (optional)")).toBeNull();
+  expect(screen.getByRole("button", { name: "Make the invitation" })).toBeTruthy();
+});
+
 test.each([200, 404])("a failed invitation keeps Copy and retries the original code (%s)", async (status) => {
   const sent = signedIn({
     ...limitsServer("none").routes,
     "GET /api/v1/connections": () => ({ status: 200, body: { items: [{ integration: "smtp" }] } }),
-    "GET /api/v1/network/address": () => ({ status: 200, body: { way: "home" } }),
+    "GET /api/v1/network/address": () => ({ status: 200, body: { way: "home", local: "http://bosh.test" } }),
     "POST /api/v1/invitations": () => ({
       status: 201,
       body: {
@@ -1177,7 +1189,7 @@ test("canceling the password prompt while sending an invitation again keeps its 
   signedIn({
     ...limitsServer("none").routes,
     "GET /api/v1/connections": () => ({ status: 200, body: { items: [{ integration: "smtp" }] } }),
-    "GET /api/v1/network/address": () => ({ status: 200, body: { way: "home" } }),
+    "GET /api/v1/network/address": () => ({ status: 200, body: { way: "home", local: "http://bosh.test" } }),
     "POST /api/v1/invitations": () => ({
       status: 201,
       body: {

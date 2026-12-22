@@ -39,7 +39,8 @@ function useTasks(me: Me) {
       .filter((f) => f.reachable === false)
       .map((f) => ({ id: f.id, to: "/settings/libraries", title: t("nt.folder"), detail: f.root })),
     ...(connections.isSuccess ? connections.data.items : [])
-      .filter((c) => c.health?.state === "offline" && c.health.reason !== "dns_down")
+      // With no reason it was the server's DNS, back now: it waits for its own next try.
+      .filter((c) => c.health?.state === "offline" && c.health.reason && c.health.reason !== "dns_down")
       .map((c) => ({ id: c.id, to: "/settings/connections", title: t("nt.connection"), detail: c.name })),
     ...(waiting ? [{ to: "/settings/libraries/match", title: t("nt.match"), detail: count(waiting) }] : []),
     ...(problems ? [{ to: "/settings/libraries/problems", title: t("nt.problems"), detail: count(problems) }] : []),
