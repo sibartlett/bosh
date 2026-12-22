@@ -7,7 +7,8 @@ Movies catalog and the first Caminandes short. Playback progress and My List are
 stored in the browser, and Reset demo restores the sample household.
 
 Open the bell to read sample notifications, filter unread ones or mark them all
-read. No messages leave the browser. Alex follows Caminandes from watching it.
+read. No messages leave the browser. My List starts with the films they tell of.
+Alex follows Caminandes from watching it.
 As Riley, add it to My List to follow it. More lets either profile follow or
 stop following, and Undo restores the previous choice. Coming soon on Home
 reflects that choice. As Alex, edit the labels on a movie or show under About.

@@ -209,8 +209,8 @@ async function shelf({ page, focus, key, pad, until }) {
   assert.notEqual(await details.getAttribute("href"), original);
   await key("ArrowLeft", ".detail-link");
   assert.equal(await details.getAttribute("href"), original);
-  // Rows such as Coming soon may sit between the carousel and the first poster row.
-  await until("ArrowDown", ".poster-row .entry", 4);
+  // Down past Coming soon and short rows such as My List, to a row long enough to scroll.
+  await until("ArrowDown", ".poster-row:has(> :nth-child(8)) .entry", 6);
   const card = page.locator(".poster-row .entry:focus");
   const title = () => card.getAttribute("href");
   const visible = () =>
@@ -554,7 +554,7 @@ for (const engine of [chromium, webkit]) {
       await key("ArrowLeft", "[data-tv=rail] [aria-current]");
       await key("ArrowUp", '[data-tv=rail] a[href="/demo/"]');
       await page.evaluate(() => window.releaseList());
-      await page.getByText("Your list is empty").waitFor();
+      await page.getByRole("link", { name: "Wing It!" }).first().waitFor();
       await focus('[data-tv=rail] a[href="/demo/"]');
     });
   } finally {

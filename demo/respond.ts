@@ -9,5 +9,8 @@ export function json(body: unknown, init: ResponseInit = {}) {
 }
 
 export const badRequest = (message: string) => json({ code: "bad_request", message }, { status: 400 });
+/** A field that can't be used as it is, named as the server names it. */
+export const invalid = (field: string, message: string) =>
+  json({ code: "invalid", message, details: { fields: { [field]: message } } }, { status: 422 });
 export const notFound = (message: string) => json({ code: "not_found", message }, { status: 404 });
 export const noContent = () => new Response(null, { status: 204 });

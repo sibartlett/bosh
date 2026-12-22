@@ -16,6 +16,8 @@ export interface WatchState {
 export interface State {
   watch: Record<string, WatchState>;
   list: string[];
+  /** Whether the sample films were put in My List. */
+  listed?: boolean;
   read?: Record<number, boolean>;
   /** Explicit choice for Caminandes, the only show. */
   following?: boolean | null;
@@ -31,6 +33,9 @@ export interface State {
   favorites?: string[];
   recentChannels?: string[];
 }
+
+/** In every profile's My List to begin with: the films its sample notifications tell of (notices.ts). */
+const listed = ["wing-it", "charge", "spring"];
 
 const fresh = (): State => ({
   watch: {
@@ -73,6 +78,11 @@ function stored(id: string): State {
 
 export function load(id: string): State {
   const state = stored(id);
+  // Once, so a film taken off stays off, and for a visit saved before there were any too.
+  if (!state.listed) {
+    state.list.push(...listed.filter((work) => !state.list.includes(work)));
+    state.listed = true;
+  }
   if (id === ownerId)
     state.labels ??= { spring: ["Family night"], caminandes: ["Family night", "Shorts"], "wing-it": ["Shorts"] };
   return state;

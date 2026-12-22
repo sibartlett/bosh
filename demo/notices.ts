@@ -15,14 +15,16 @@ export function history(data: ReturnType<typeof catalog>, state: State, start: n
   for (const [index, work] of arrivals.entries()) {
     const episode = work === showId;
     if (episode && !owner) continue;
-    const film = data.detail(work);
-    if (!film) continue;
+    const title = data.detail(work)?.title;
+    if (!title) continue;
+    const { season, number } = data.episodes.at(-1)!.episode!;
     const id = index + 1;
     items.unshift({
       id,
       kind: episode ? "new_episodes" : "list_available",
-      title: film.title,
-      body: episode ? `New episode: ${data.episodes.at(-1)!.title}` : "Now available to watch",
+      // The server's words (crates/i18n/locales/en.json, `notifications.story`).
+      title: episode ? "New episodes are ready to watch" : "Something in My List is ready to watch",
+      body: episode ? `${title} · S${season} E${number}` : title,
       subject: { type: "work", id: work },
       link: "/works/" + work,
       created_at: timeFrom((id - arrivals.length) * day - hour),
@@ -59,7 +61,8 @@ export function noticesRequest(
     case "POST /read": {
       const { ids, through, read } = body;
       const all = typeof through === "number" && read === true && ids == null;
-      const selected = Array.isArray(ids) && ids.every(Number.isInteger) && through == null;
+      const selected =
+        Array.isArray(ids) && ids.length > 0 && ids.length <= 500 && ids.every(Number.isInteger) && through == null;
       if (typeof read !== "boolean" || (!all && !selected)) return badRequest("Choose notifications or mark all read.");
       const changes = (state.read ??= {});
       for (const { id } of page.items) {

@@ -16,7 +16,7 @@ import { createPlaylist, playlistPath, playlistRequest, playlistsOf, visibleEntr
 import { changeQueue, queuePath, queueView, type DemoQueue } from "./queue";
 import { history, noticesRequest } from "./notices";
 import { hasLabel, LABEL_AT_MOST, LABELS_AT_MOST } from "../web/src/limits/labelNames";
-import { badRequest, json } from "./respond";
+import { badRequest, invalid, json } from "./respond";
 import { load, loadAgeLimit, moveAgeLimit, save, saveAgeLimit, selectedProfile, selectProfile } from "./state";
 
 type Schema = components["schemas"];
@@ -289,13 +289,17 @@ export function createTransport(
       if (!state.labels) return unavailable();
       const id = labelsPath[1]!;
       if (!data.detail(id)) return missing();
-      if (!Array.isArray(body.labels) || body.labels.length > LABELS_AT_MOST) return badRequest("Check the labels.");
+      const labels: unknown = body.labels;
+      if (!Array.isArray(labels) || !labels.every((label) => typeof label === "string"))
+        return badRequest("Send the labels.");
       const items: string[] = [];
-      for (const label of body.labels) {
-        const name = typeof label === "string" ? label.trim() : "";
-        if (!name || [...name].length > LABEL_AT_MOST || /\p{Cc}/u.test(name)) return badRequest("Check the label.");
+      for (const label of labels) {
+        const name = label.trim();
+        if (!name || [...name].length > LABEL_AT_MOST || /\p{Cc}/u.test(name))
+          return invalid("labels", "A label needs 1 to 255 characters, none of them unprintable.");
         if (!hasLabel(items, name)) items.push(name);
       }
+      if (items.length > LABELS_AT_MOST) return invalid("labels", "A work can have at most 50 labels.");
       state.labels[id] = items;
       save(state, profile);
       return json({ items });

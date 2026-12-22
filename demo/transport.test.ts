@@ -1,10 +1,12 @@
+import locale from "../crates/i18n/locales/en.json";
 import { expect, setSystemTime, test } from "bun:test";
 import type { components } from "../web/src/schema";
 import { createTransport } from "./transport";
 import media from "./media.json";
 import { liveLineup } from "./schedule";
-import { profileAge } from "./household";
-import { createDemoClock, type DemoClock } from "./clock";
+import { ownerId, profileAge } from "./household";
+import { load, save } from "./state";
+import { createDemoClock, demoStorageKey, type DemoClock } from "./clock";
 
 const assets = Object.fromEntries(
   media.map(({ id }) => [
@@ -866,6 +868,17 @@ test("notification history filters unread entries and marks one or through a cut
   const initial = await page();
   expect(initial.unread).toBe(2);
   for (const item of initial.items) expect((await fetch(url(item.link))).status).toBe(200);
+  // As the server words them: the headline, then what it's about.
+  const words = locale.notifications.story;
+  expect(initial.items.map(({ title, body }) => [title, body])).toEqual([
+    [words.list_available, "Wing It!"],
+    [words.new_episodes, "Caminandes · S1 E3"],
+    [words.list_available, "Charge"],
+    [words.list_available, "Spring"],
+  ]);
+  const listed = (await (await fetch(url("/my-list"))).json()).items.map((work: { id: string }) => work.id);
+  expect(listed).toEqual(["wing-it", "charge", "spring"]);
+  expect(await mark({ ids: [], read: true })).toBe(400);
   expect(await mark({ through: initial.cutoff - 1, read: true })).toBe(204);
   const newest = initial.items[0]!;
   expect((await page("?unread=true")).items).toEqual([newest]);
@@ -919,14 +932,42 @@ test("Alex can edit movie and show labels, which stay private to the main profil
   const put = (id: string, labels: string[]) =>
     fetch(url("/works/" + id + "/labels"), { method: "PUT", body: JSON.stringify({ labels }) });
   expect((await get("/works/spring")).labels).toEqual(["Family night"]);
+  // Counted once spellings of the same label are one.
+  const most = Array.from({ length: 50 }, (_, index) => "label " + index);
+  expect((await (await put("spring", [...most, "Label 0"])).json()).items).toEqual(most);
   expect(await (await put("spring", [" Festival ", "festival"])).json()).toEqual({ items: ["Festival"] });
   expect((await put("caminandes", [])).status).toBe(200);
   expect((await get("/shows/caminandes")).labels).toEqual([]);
   expect((await get("/labels")).items).toEqual(["Festival", "Shorts"]);
-  expect((await put("spring", [" "])).status).toBe(400);
-  expect((await put("spring", ["two\nlines"])).status).toBe(400);
+  for (const refused of [[" "], ["two\nlines"], Array.from({ length: 51 }, (_, index) => "label " + index)]) {
+    const answer = await put("spring", refused);
+    expect(answer.status).toBe(422);
+    expect((await answer.json()).details.fields.labels).toBeTruthy();
+  }
   await fetch(url("/auth/switch"), { method: "POST", body: JSON.stringify({ profile: "demo-riley" }) });
   expect((await get("/works/spring")).labels).toBeUndefined();
   expect((await fetch(url("/labels"))).status).toBe(403);
   expect((await put("spring", [])).status).toBe(403);
+});
+
+test("a visit saved before the sample films has them put in My List once", () => {
+  const kept = new Map([[demoStorageKey, JSON.stringify({ watch: {}, list: ["sintel", "spring"] })]]);
+  const before = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => kept.set(key, value),
+    },
+  });
+  try {
+    const state = load(ownerId);
+    expect(state.list).toEqual(["sintel", "spring", "wing-it", "charge"]);
+    state.list = ["sintel"];
+    save(state, ownerId);
+    expect(load(ownerId).list).toEqual(["sintel"]);
+  } finally {
+    if (before) Object.defineProperty(globalThis, "localStorage", before);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+  }
 });

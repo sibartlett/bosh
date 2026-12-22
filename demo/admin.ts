@@ -151,6 +151,7 @@ export function serverRead(url: URL, startedAt: number, shown: typeof libraries)
       ],
     },
     "/api/v1/network/settings": casting,
+    "/api/v1/network/proxies": { changes: true, owner: "Alex", proxies: [] } satisfies Schema["TrustedProxies"],
     // Bosh's address: at home only, as a new server starts; the checks need a real one.
     "/api/v1/network/address": {
       way: "home",
