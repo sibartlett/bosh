@@ -54,9 +54,11 @@ Each profile turns these on or off for itself:
   found while its location is offline counts once the location is back. An
   episode less than a day old that joins another show when it's matched is
   news of that show, but not to anyone told of it already.
-- A show in My List that becomes available is one notification: the
-  episodes it came with aren't told apart from it, unless the profile has
-  `list_available` off on every channel.
+- A show in My List that becomes available is one notification. The
+  episodes it came with, up to 10 minutes after the profile is told, aren't
+  told apart from it, unless the profile has `list_available` off on every
+  channel. A request that takes its place does the same once it's ready;
+  until then its episodes are told as they arrive.
 - When two works turn out to be the same and merge, their notifications
   stay, about the work that's left.
 

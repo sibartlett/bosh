@@ -13,8 +13,13 @@ pub const DAY: i64 = 86_400_000;
 pub const WINDOW: i64 = 600_000;
 pub const ROUTINE: &[&str] = &["scan_problems", "invitation_used"];
 
+/// A My List event whose request tells of it instead (`notification_inbox`).
+/// Never shown or sent, but kept: the request's notice then tells of the
+/// episodes the show came with, as the list's would have.
+pub const SUPERSEDED: &str = "superseded";
+
 pub fn work_kind(kind: &str) -> bool {
-    matches!(kind, "list_available" | "requests" | "new_episodes")
+    matches!(kind, "list_available" | "requests" | "new_episodes" | SUPERSEDED)
 }
 
 const PERSONAL: &[&str] = &["new_episodes", "list_available", "requests", "download_ready"];
@@ -282,12 +287,14 @@ pub async fn scan_problems(db: &Db) -> Result<bool, DbError> {
     .await?)
 }
 
-/// Whether the profile was told since `from` that a show in its list is
-/// here to watch: that tells of the episodes it came with too.
+/// Whether the profile was told that a show in its list is here to watch,
+/// by the list's notice or by its request's, no more than [`WINDOW`] before
+/// `from`, when the first of some new episodes came: that tells of them too.
 pub async fn told_available(db: &Db, profile: Uuid, show: Uuid, from: i64) -> Result<bool, DbError> {
+    let from = from - WINDOW;
     Ok(sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM notifications WHERE profile=?1 AND kind='list_available'
-               AND subject=?2 AND changed>=?3) AS "told!: bool""#,
+        r#"SELECT coalesce(max(kind='list_available') OR max(kind='superseded') AND max(kind='requests'),0) AS "told!: bool"
+           FROM notifications WHERE profile=?1 AND subject=?2 AND changed>=?3"#,
         profile,
         show,
         from
@@ -347,7 +354,7 @@ impl Incoming {
         Ok(())
     }
 
-    /// Told by another story already: kept where no one sees it, so what
+    /// Told by another story, or about to be: kept where no one sees it, so what
     /// asks whether these were told finds that they were.
     pub async fn told_already(&self, db: &Db, now: i64) -> Result<(), DbError> {
         let mut tx = db.write().await?;
@@ -425,7 +432,7 @@ impl Incoming {
         let bell = channels.bosh && channel.is_none_or(|c| c == "bosh");
         let Self { profile, kind, subject, detail, since, amount, .. } = self;
         // Previous library ids only matter when checking a new arrival.
-        let detail = if kind == "list_available" { "" } else { detail.as_str() };
+        let detail = if matches!(kind.as_str(), "list_available" | SUPERSEDED) { "" } else { detail.as_str() };
         let routine = ROUTINE.contains(&kind.as_str());
         let urgent = kind == "security"
             || kind == "test"

@@ -28,7 +28,7 @@ impl Api {
             let kind = event.kind.as_str();
             let prefs = &who.preferences;
             let mut channels = prefs.channels(kind);
-            if !who.allows(kind) || (who.disabled && kind != "security") {
+            if !(who.allows(kind) || kind == inbox::SUPERSEDED) || (who.disabled && kind != "security") {
                 channels = Channels::default();
             } else if inbox::ROUTINE.contains(&kind) {
                 if !prefs.summary_due(event.since, now, state.context.zone()) {
@@ -44,7 +44,7 @@ impl Api {
                 }
                 let Some(work) = event.subject else { continue };
                 let access = state.seer.effective(profile, who.admin).await?.access;
-                let already_available = kind == "list_available"
+                let already_available = matches!(kind, "list_available" | inbox::SUPERSEDED)
                     && serde_json::from_str::<Vec<Uuid>>(&event.detail)
                         .is_ok_and(|ids| ids.iter().any(|&id| access.sees_library(id)));
                 if already_available
@@ -53,8 +53,9 @@ impl Api {
                     || !episodes::playable(&state.catalog.work_summaries(&access, &[work]).await?, &work)
                 {
                     channels = Channels::default();
-                } else if event.kind == "new_episodes"
-                    && inbox::told_available(&state.db, profile, work, event.first).await?
+                } else if event.kind == inbox::SUPERSEDED
+                    || (event.kind == "new_episodes"
+                        && inbox::told_available(&state.db, profile, work, event.first).await?)
                 {
                     event.told_already(&state.db, now).await?;
                     continue;

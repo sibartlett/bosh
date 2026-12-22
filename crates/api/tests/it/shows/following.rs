@@ -496,6 +496,139 @@ async fn a_listed_shows_first_episodes_come_with_the_news_that_its_here() {
     assert_eq!(told(OWNER.profile).await, [one("new_episodes", 1), one("list_available", 1)]);
 }
 
+/// A show in OWNER's list with nothing there to watch yet, and what they're
+/// told of it from then on.
+async fn listed_and_not_here(s: &Server) -> Uuid {
+    let show = s.work("show", "Severance").await;
+    let mut tx = s.db.write().await.unwrap();
+    for query in ["DELETE FROM files", "DELETE FROM library_works"] {
+        sqlx::query(query).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    s.catalog.set_listed(OWNER.profile, show, true).await.unwrap();
+    show
+}
+
+async fn second_season(s: &Server, number: i64, n: u8) -> Uuid {
+    let (part, mut guess) = Server::episode_file("Severance", 2, &[number], n);
+    guess.ids.push(("tmdb", "95396".into()));
+    s.catalog.add_copy(s.location, vec![part], &guess).await.unwrap()
+}
+
+async fn told_kinds(s: &Server) -> Vec<String> {
+    let now = context::unix_ms(s.clock.now());
+    let stories = notifications::inbox::history(&s.db, OWNER.profile, now).await.unwrap();
+    let mut kinds: Vec<_> = stories.into_iter().map(|story| story.kind).collect();
+    kinds.sort();
+    kinds
+}
+
+#[tokio::test]
+async fn an_episode_just_after_the_news_that_its_show_is_here_isnt_told_apart() {
+    let s = household_as(OWNER).await;
+    let show = listed_and_not_here(&s).await;
+    // The first one tells of the show alone, as one matched into it does.
+    s.catalog.set_following(OWNER.profile, show, Some(false)).await.unwrap();
+    second_season(&s, 1, 6).await;
+    s.api.notify().await.unwrap();
+    s.catalog.set_following(OWNER.profile, show, Some(true)).await.unwrap();
+    s.clock.advance(MINUTE);
+    second_season(&s, 2, 7).await;
+    s.clock.advance(10 * MINUTE);
+    s.api.notify().await.unwrap();
+    assert_eq!(told_kinds(&s).await, ["list_available"]);
+    second_season(&s, 3, 5).await;
+    s.clock.advance(10 * MINUTE);
+    s.api.notify().await.unwrap();
+    assert_eq!(told_kinds(&s).await, ["list_available", "new_episodes"], "the next one is news");
+}
+
+#[tokio::test]
+async fn a_listed_show_that_was_requested_is_told_of_once_when_the_request_is_ready() {
+    let s = household_as(OWNER).await;
+    let show = listed_and_not_here(&s).await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO requests(id,profile_id,work_id,library_id,connection_id,episodes,seasons,made,seq)
+         VALUES(?1,?2,?3,?4,?1,'seasons','[2]',1,1)",
+    )
+    .bind(Uuid::from_u128(0x71))
+    .bind(OWNER.profile)
+    .bind(show)
+    .bind(s.library)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let want = async |id: u8, episode: Uuid| {
+        let mut tx = s.db.write().await.unwrap();
+        sqlx::query(
+            "INSERT INTO wants(id,work_id,reason,library_id,state,since,seq) VALUES(?1,?2,'request',?3,'wanted',1,?4)",
+        )
+        .bind(Uuid::from_u128(id.into()))
+        .bind(episode)
+        .bind(s.library)
+        .bind(i64::from(id))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO want_requests SELECT ?1, id FROM requests")
+            .bind(Uuid::from_u128(id.into()))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    };
+    let ready = async || {
+        let mut tx = s.db.write().await.unwrap();
+        sqlx::query("UPDATE wants SET state = 'met'").execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    };
+    // Asked for by an episode the catalog knows already.
+    want(0x71, s.work("episode", "Half Loop").await).await;
+    second_season(&s, 1, 6).await;
+    s.api.notify().await.unwrap();
+    assert!(told_kinds(&s).await.is_empty(), "the request will tell of it");
+    s.clock.advance(5 * MINUTE);
+    second_season(&s, 2, 7).await;
+    ready().await;
+    s.clock.advance(10 * MINUTE);
+    s.api.notify().await.unwrap();
+    assert_eq!(told_kinds(&s).await, ["requests"]);
+    // More asked for later leaves New episodes to tell of what arrives.
+    s.clock.advance(60 * MINUTE);
+    let third = second_season(&s, 3, 5).await;
+    want(0x72, third).await;
+    ready().await;
+    s.clock.advance(10 * MINUTE);
+    s.api.notify().await.unwrap();
+    assert_eq!(told_kinds(&s).await, ["new_episodes", "requests", "requests"]);
+}
+
+#[tokio::test]
+async fn a_request_that_isnt_ready_never_keeps_the_episodes_quiet() {
+    let s = household_as(OWNER).await;
+    let show = listed_and_not_here(&s).await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO requests(id,profile_id,work_id,library_id,connection_id,episodes,seasons,made,seq)
+         VALUES(?1,?2,?3,?4,?1,'seasons','[2]',1,1)",
+    )
+    .bind(Uuid::from_u128(0x71))
+    .bind(OWNER.profile)
+    .bind(show)
+    .bind(s.library)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    second_season(&s, 1, 6).await;
+    s.api.notify().await.unwrap();
+    s.clock.advance(10 * MINUTE);
+    s.api.notify().await.unwrap();
+    assert_eq!(told_kinds(&s).await, ["new_episodes"]);
+}
+
 #[tokio::test]
 async fn a_list_told_of_a_show_isnt_told_again_when_it_merges() {
     let s = household_as(OWNER).await;
