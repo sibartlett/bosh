@@ -17,9 +17,17 @@ import { demoRecordings } from "./recordings";
 import { createPlaylist, playlistPath, playlistRequest, playlistsOf, visibleEntries } from "./playlists";
 import { changeQueue, queuePath, queueView, type DemoQueue } from "./queue";
 import { history, noticesRequest } from "./notices";
-import { hasLabel, LABEL_AT_MOST, LABELS_AT_MOST } from "../web/src/limits/labelNames";
 import { badRequest, invalid, isObject, json } from "./respond";
-import { load, loadAgeLimit, moveAgeLimit, save, saveAgeLimit, selectedProfile, selectProfile } from "./state";
+import {
+  load,
+  loadAgeLimit,
+  moveAgeLimit,
+  save,
+  saveAgeLimit,
+  selectedProfile,
+  selectProfile,
+  startingLabels,
+} from "./state";
 
 type Schema = components["schemas"];
 const unavailable = () =>
@@ -93,7 +101,7 @@ export function createTransport(
   clock: DemoClock = loadDemoClock(),
 ): typeof fetch {
   moveAgeLimit(childId);
-  const { lib, reloadLibrary, saveLibrary } = loadLibrary(allMovieIds, load(ownerId).labels!);
+  const { lib, reloadLibrary, saveLibrary } = loadLibrary(allMovieIds, startingLabels());
   const {
     householdProfile,
     householdRead,
@@ -102,6 +110,7 @@ export function createTransport(
     anyProfile,
     downloads,
     ageOfProfile,
+    limitsOf,
     changeLimits,
   } = createHousehold(clock, lib, load, { load: loadAgeLimit, keep: saveAgeLimit }, (): Schema["WorkInfo"][] =>
     data.top.map(data.card),
@@ -116,13 +125,19 @@ export function createTransport(
   const state = load(profile);
   let age = ageOfProfile(profile);
   const rebuild = () => {
-    const data = catalog(assets, state, age, clock.startedAt, lib, profile === childId);
-    return { data, views: collections(lib, data, profile === ownerId) };
+    const owner = profile === ownerId;
+    const data = catalog(assets, state, clock.startedAt, lib, { owner, limits: limitsOf(profile) });
+    return { data, views: collections(lib, data, owner) };
   };
   let { data, views } = rebuild();
   const refresh = () => {
     age = ageOfProfile(profile);
     ({ data, views } = rebuild());
+  };
+  /** Keeps a change to the shared library, and shows it. */
+  const saved = () => {
+    saveLibrary();
+    refresh();
   };
   function libraryList() {
     const resume = (id?: string) =>
@@ -163,7 +178,7 @@ export function createTransport(
     if (list || collection) {
       const items = list
         ? visibleEntries(list, data).flatMap(({ id, work }) => queueEntry(work, id) ?? [])
-        : views.members(collection!).flatMap((id) => queueEntry(id, newUuid()) ?? []);
+        : views.members(collection!).flatMap((id) => queueEntry(id) ?? []);
       const at = from?.at ?? -1;
       const start = items[at]?.work === work ? at : items.findIndex((item) => item.work === work);
       return {
@@ -284,35 +299,34 @@ export function createTransport(
     const path = url.pathname;
     if (reloadLibrary() || age !== ageOfProfile(profile)) refresh();
     const owner = profile === ownerId;
-    const collection = collectionPath.exec(path);
-    const edit = /^\/api\/v1\/works\/([^/]+)\/(fields|artwork|match)$/.exec(path);
-    const reorder = path === "/api/v1/libraries/order" && method === "PUT";
-    if (collection || edit || reorder) {
-      const writing = method !== "GET";
-      if ((writing || edit) && !owner) return unavailable();
-      const body = writing ? await readObject(request) : {};
+    if (method === "PUT" && path === "/api/v1/libraries/order") {
+      if (!owner) return unavailable();
+      const body = await readObject(request);
       if (body instanceof Response) return body;
-      if (reorder) {
-        const ids = body.libraries;
-        if (!Array.isArray(ids) || ids.length !== lib.order.length || !lib.order.every((id) => ids.includes(id)))
-          return invalid("libraries", "Choose every library once.");
-        lib.order = ids;
-        saveLibrary();
-        refresh();
-        return libraryList();
-      }
-      const result = collection
-        ? views.request(collection, method, url.searchParams, body)
-        : manage(data, lib, edit![1]!, edit![2]!, method, body);
-      if (result?.ok && writing) {
-        saveLibrary();
-        if (edit) refresh();
-      }
-      return result ?? unavailable();
+      const ids = body.libraries;
+      if (!Array.isArray(ids) || ids.length !== lib.order.length || !lib.order.every((id) => ids.includes(id)))
+        return invalid("libraries", "Choose every library once.");
+      lib.order = ids;
+      saved();
+      return libraryList();
+    }
+    const collection = collectionPath.exec(path);
+    const title = /^\/api\/v1\/works\/([^/]+)\/(labels|fields|artwork|match)$/.exec(path);
+    if (collection || title) {
+      const reading = method === "GET";
+      if (!owner && (title || !reading)) return unavailable();
+      const body = reading ? {} : await readObject(request);
+      if (body instanceof Response) return body;
+      const answer = title
+        ? manage(data, lib, title[1]!, title[2]!, method, body)
+        : views.request(collection!, method, url.searchParams, body);
+      if (!reading && answer?.ok) saved();
+      return answer ?? unavailable();
     }
     if (method === "GET" && path === "/api/v1/metadata/candidates") {
       if (!owner) return unavailable();
-      return candidates(catalog(assets, state, null, clock.startedAt, { ...lib, edits: {} }, false), url.searchParams);
+      const original = catalog(assets, state, clock.startedAt, { ...lib, edits: {} }, { owner, limits: null });
+      return candidates(original, url.searchParams);
     }
     if (path.startsWith("/api/v1/notifications")) {
       const body = method === "POST" ? await readObject(request) : {};
@@ -331,28 +345,6 @@ export function createTransport(
       state.following = following;
       save(state, profile);
       return json({ following, was_following } satisfies Schema["FollowState"]);
-    }
-    const labelsPath = /^\/api\/v1\/works\/([^/]+)\/labels$/.exec(path);
-    if (method === "PUT" && labelsPath) {
-      const body = await readObject(request);
-      if (body instanceof Response) return body;
-      if (!owner) return unavailable();
-      const id = labelsPath[1]!;
-      if (!data.detail(id)) return missing();
-      const labels: unknown = body.labels;
-      if (!Array.isArray(labels) || !labels.every((label) => typeof label === "string"))
-        return badRequest("Send the labels.");
-      const items: string[] = [];
-      for (const label of labels) {
-        const name = label.trim();
-        if (!name || [...name].length > LABEL_AT_MOST || /\p{Cc}/u.test(name))
-          return invalid("labels", "A label needs 1 to 255 characters, none of them unprintable.");
-        if (!hasLabel(items, name)) items.push(name);
-      }
-      if (items.length > LABELS_AT_MOST) return invalid("labels", "A work can have at most 50 labels.");
-      lib.labels[id] = items;
-      saveLibrary();
-      return json({ items });
     }
     if (!ageAllowsLive(age) && (path.startsWith("/api/v1/live/") || path.startsWith("/api/v1/cast/channel"))) {
       return json({ code: "forbidden", message: "Live TV is off for this profile." }, { status: 403 });
@@ -427,7 +419,7 @@ export function createTransport(
       const body = await readObject(request);
       if (body instanceof Response) return body;
       const result = changeLimits(path, profile, body);
-      if (result?.ok) saveLibrary();
+      if (result?.ok) saved();
       return result ?? unavailable();
     }
     const profilePath = /^\/api\/v1\/profiles\/([^/]+)$/.exec(path);

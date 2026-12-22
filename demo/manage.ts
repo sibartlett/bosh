@@ -1,6 +1,6 @@
 import type { components } from "../web/src/schema";
 import type { catalog } from "./catalog";
-import type { LibraryState } from "./library";
+import { cleanLabels, type LibraryState } from "./library";
 import { badRequest, isObject, invalid, json, noContent, notFound } from "./respond";
 
 type Schema = components["schemas"];
@@ -29,6 +29,7 @@ export function candidates(original: Catalog, query: URLSearchParams) {
   return json({ items: items.sort((a, b) => b.score - a.score) });
 }
 
+/** Alex's changes to a title: its labels, details, artwork and match. */
 export function manage(
   data: Catalog,
   lib: LibraryState,
@@ -39,6 +40,13 @@ export function manage(
 ) {
   const work = data.original(id);
   if (!work) return notFound("Title not found.");
+  if (part === "labels") {
+    if (method !== "PUT") return;
+    const items = cleanLabels(body.labels, "labels");
+    if (items instanceof Response) return items;
+    lib.labels[id] = items;
+    return json({ items });
+  }
   const edit = lib.edits[id] ?? {};
   if (part === "match" && method === "POST") {
     const candidate = typeof body.id === "string" ? data.original(body.id) : undefined;

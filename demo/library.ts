@@ -1,18 +1,21 @@
 import type { components } from "../web/src/schema";
-import { hasLabel } from "../web/src/limits/labelNames";
+import { hasLabel, LABEL_AT_MOST, LABELS_AT_MOST } from "../web/src/limits/labelNames";
 import { demoStorageKey } from "./clock";
-import { withinAge } from "./metadata";
+import { badRequest, invalid } from "./respond";
+import { keep } from "./storage";
 
 type Schema = components["schemas"];
-export type Selection = Pick<Schema["Limits"], "libraries" | "hidden" | "shown" | "show" | "unrated">;
+type Selection = Pick<Schema["Limits"], "libraries" | "hidden" | "shown" | "show" | "unrated">;
 export type Collection = Pick<Schema["CollectionInfo"], "id" | "title" | "library" | "summary" | "sort"> & {
   works: string[];
 };
-export type Edit = {
+type Edit = {
   match?: string;
   fields?: Partial<Pick<Schema["WorkDetail"], "title" | "date" | "content_rating" | "genres" | "summary">>;
   artwork?: Record<string, string>;
 };
+/** What limits a profile's viewing, with its age today. */
+export type Limits = Selection & { age: number | null };
 export interface LibraryState {
   labels: Record<string, string[]>;
   edits: Record<string, Edit>;
@@ -49,42 +52,29 @@ export function loadLibrary(movies: string[], labels: LibraryState["labels"]) {
     }
   }
   function saveLibrary() {
-    try {
-      const saved = JSON.stringify(lib);
-      localStorage.setItem(key, saved);
-      last = saved;
-    } catch {
-      /* Changes still apply to this visit. */
-    }
+    const saved = JSON.stringify(lib);
+    if (keep(key, saved)) last = saved;
   }
   reloadLibrary();
   return { lib, reloadLibrary, saveLibrary };
 }
 
-export function hiddenLabel(lib: LibraryState, id: string) {
-  return lib.child.hidden?.some((label) => hasLabel(lib.labels[id] ?? [], label));
+/** The labels in `value` as the server keeps them (trimmed, each once), or the answer refusing them for `field`. */
+export function cleanLabels(value: unknown, field: string): string[] | Response {
+  if (!Array.isArray(value) || !value.every((label) => typeof label === "string"))
+    return badRequest("Send the labels.");
+  const items: string[] = [];
+  for (const label of value) {
+    const name = label.trim();
+    if (!name || [...name].length > LABEL_AT_MOST || /\p{Cc}/u.test(name))
+      return invalid(field, "A label needs 1 to 255 characters, none of them unprintable.");
+    if (!hasLabel(items, name)) items.push(name);
+  }
+  return items.length > LABELS_AT_MOST ? invalid(field, "A list can have at most 50 labels.") : items;
 }
 
-/** The same explanation for the limits preview and the catalog Maya can play. */
-export function hiddenBy(
-  library: LibraryState,
-  id: string,
-  source: string,
-  rating: string | null | undefined,
-  age: number | null,
-) {
-  const { libraries, shown, show, unrated } = library.child;
-  if (libraries && !libraries.includes(source)) return "This library is not shared.";
-  const labels = library.labels[id] ?? [];
-  if (hiddenLabel(library, id)) return "A hidden label applies.";
-  if (shown?.some((label) => hasLabel(labels, label))) return;
-  if (show === "instead" && shown?.length) return "None of the required labels apply.";
-  if (!rating && !unrated && age !== null) return "Unrated works are hidden.";
-  if (rating && !withinAge(rating, age)) return "Rated " + rating + ", above the age limit of " + age + ".";
-}
-
-export function orderedLibraries<T extends { id: string }>(lib: LibraryState, child: boolean, items: T[]) {
+export function orderedLibraries<T extends { id: string }>(lib: LibraryState, limits: Limits | null, items: T[]) {
   return items
-    .filter((l) => !child || !lib.child.libraries || lib.child.libraries.includes(l.id))
+    .filter(({ id }) => limits?.libraries?.includes(id) ?? true)
     .sort((a, b) => lib.order.indexOf(a.id) - lib.order.indexOf(b.id));
 }

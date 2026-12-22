@@ -417,11 +417,11 @@ export function serverRead(url: URL, startedAt: number, shown: typeof libraries)
   // Every file of the demo's titles plays: nothing to forget.
   if (/^\/api\/v1\/works\/[^/]+\/unplayable$/.test(path))
     return { missing: 0, offline: 0, playable: 1 } satisfies Schema["UnplayableInfo"];
-  const library = /^\/api\/v1\/libraries\/([^/]+)(?:\/(scan|rows))?$/.exec(path);
+  const library = /^\/api\/v1\/libraries\/([^/]+)(\/scan)?$/.exec(path);
   const info = shown.find(({ id }) => id === library?.[1]);
   if (info) {
     const files = info.id === movies.id ? info.works : episodeCount;
-    if (library?.[2] === "scan")
+    if (library?.[2])
       return {
         fetched: 0,
         files,

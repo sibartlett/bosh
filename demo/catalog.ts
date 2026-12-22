@@ -1,8 +1,9 @@
-import { hiddenLabel, hiddenBy, orderedLibraries, type LibraryState } from "./library";
 import type { components } from "../web/src/schema";
+import { hasLabel } from "../web/src/limits/labelNames";
 import films from "./media.json";
 import artwork from "./artwork.json";
-import { biographies, foldName, relatedMovies, showMetadata, titleMetadata } from "./metadata";
+import { biographies, foldName, relatedMovies, showMetadata, titleMetadata, withinAge } from "./metadata";
+import { orderedLibraries, type LibraryState, type Limits } from "./library";
 import { artworkFile, stillFile } from "./media-format";
 import type { State, WatchState } from "./state";
 
@@ -23,7 +24,7 @@ export const movies = { id: "movies", name: "Movies", kind: "movies", language: 
 export const shows = { id: "shows", name: "TV Shows", kind: "shows", language: "en", works: 1 };
 export const showId = "caminandes";
 export const showTitle = "Caminandes";
-export const showYear = 2013;
+const showYear = 2013;
 const seasonId = "caminandes-season-1";
 // The order these titles arrived on the sample server, independent of their release dates.
 const arrivalOrder = [
@@ -94,41 +95,44 @@ function localDate(at: number): string {
 /** How many days after the demo starts its show's next episode airs, for Home's Coming soon. */
 const COMING_IN_DAYS = 5;
 
-export function reasonHidden(lib: LibraryState, id: string, age: number | null): string | undefined {
-  if (id !== showId && !allMovieIds.includes(id))
-    return reasonHidden(lib, showId, age) ?? (hiddenLabel(lib, id) ? "A hidden label applies." : undefined);
-  if (id === showId && films.every((f) => f.episode === null || hiddenLabel(lib, f.id)))
-    return "All episodes are hidden.";
-  const source = lib.edits[id]?.match ?? id;
-  const rating = id === showId ? showMetadata.contentRating : titleMetadata[source]?.contentRating;
-  const fields = lib.edits[id]?.fields;
-  return hiddenBy(
-    lib,
-    id,
-    id === showId ? "shows" : "movies",
-    fields && "content_rating" in fields ? fields.content_rating : rating,
-    age,
-  );
+/** Why `limits` hide a title, if they do: one answer for the limits' preview and everything the profile can play. */
+export function reasonHidden(lib: LibraryState, limits: Limits | null, id: string): string | undefined {
+  if (!limits) return;
+  const { age, libraries, shown, show, unrated } = limits;
+  const labelHides = (work: string) => limits.hidden?.some((label) => hasLabel(lib.labels[work] ?? [], label));
+  const series = id === showId;
+  if (!series && !allMovieIds.includes(id))
+    return reasonHidden(lib, limits, showId) ?? (labelHides(id) ? "A hidden label applies." : undefined);
+  if (series && films.every((film) => film.episode === null || labelHides(film.id))) return "All episodes are hidden.";
+  if (libraries && !libraries.includes(series ? shows.id : movies.id)) return "This library is not shared.";
+  if (labelHides(id)) return "A hidden label applies.";
+  if (shown?.some((label) => hasLabel(lib.labels[id] ?? [], label))) return;
+  if (show === "instead" && shown?.length) return "None of the required labels apply.";
+  const edit = lib.edits[id];
+  const rating =
+    edit?.fields?.content_rating !== undefined
+      ? edit.fields.content_rating
+      : (series ? showMetadata : titleMetadata[edit?.match ?? id])?.contentRating;
+  if (!rating && !unrated && age !== null) return "Unrated works are hidden.";
+  if (rating && !withinAge(rating, age)) return "Rated " + rating + ", above the age limit of " + age + ".";
 }
 
 export function catalog(
   assets: Assets,
   state: State,
-  age: number | null,
   startedAt: number,
   lib: LibraryState,
-  child: boolean,
+  { owner, limits }: { owner: boolean; limits: Limits | null },
 ) {
-  const movieIds = allMovieIds.filter((id) => !child || !reasonHidden(lib, id, age));
-  const showVisible = !child || !reasonHidden(lib, showId, age);
+  const sees = (id: string) => !reasonHidden(lib, limits, id);
+  const movieIds = allMovieIds.filter(sees);
+  const showVisible = sees(showId);
   const seriesTitle = lib.edits[showId]?.fields?.title ?? showTitle;
   const movieLibrary = { ...movies, works: movieIds.length };
   const showLibrary = { ...shows, works: Number(showVisible) };
-  const libraries = orderedLibraries(lib, child, [movieLibrary, showLibrary]);
+  const libraries = orderedLibraries(lib, limits, [movieLibrary, showLibrary]);
   const playable = films
-    .filter((film) =>
-      film.episode === null ? movieIds.includes(film.id) : showVisible && (!child || !hiddenLabel(lib, film.id)),
-    )
+    .filter((film) => sees(film.id))
     .map((film) => {
       const asset = assets[film.id];
       if (!asset) throw new Error(`Missing media for ${film.id}`);
@@ -222,7 +226,8 @@ export function catalog(
       ids: [],
       listable: id === showId || movieIds.includes(id),
       in_my_list: state.list.includes(id),
-      labels: state.labels ? lib.labels[id] : undefined,
+      // Only the household's main profile sees them.
+      labels: owner ? lib.labels[id] : undefined,
       watched: seen(id),
       resume: resume(id),
       rating: state.ratings?.[id] ?? null,
