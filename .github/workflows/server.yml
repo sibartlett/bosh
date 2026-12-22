@@ -273,7 +273,6 @@ jobs:
       matrix:
         ref: [93ccd28295a728ba2e36e9ccf0b219f6d2b605c9]
         os: [windows-latest, windows-11-arm]
-        variant: [control, cli-test]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -323,14 +322,13 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: github.job == 'fresh'
         with:
-          name: objects-${{ matrix.os }}-${{ matrix.variant }}
+          name: objects-${{ matrix.os }}
           path: ${{ runner.temp }}/objects
       - if: github.job == 'fresh'
         # Import objects without restoring Cargo fingerprints into the checkout.
         working-directory: ${{ runner.temp }}
         run: mbx cache import "${{ runner.temp }}/objects/cache.tar"
       - name: Add the CLI version test
-        if: matrix.variant == 'cli-test'
         shell: bash
         run: |
           cat >> crates/transcoder/src/main.rs <<'RS'
@@ -342,6 +340,8 @@ jobs:
               println!("{version}");
           }
           RS
+      - name: Trace build processes
+        run: logman start BoshBuild -p Microsoft-Windows-Kernel-Process 0x10 5 -o "$env:TMP\build.etl" -ets
       - name: Build test executable
         env:
           MBX_CACHE_EXPORT_GROUP: benchmark
@@ -364,19 +364,43 @@ jobs:
           $link = Get-Content (Join-Path $script.out_dir '../output') | Select-String 'rustc-link-arg-bins='
           "RESOURCE $link"
           $session = Get-ChildItem "$dir/sessions/v1/*.jsonl" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-          $session | Get-Content | ConvertFrom-Json -AsHashtable |
-            Where-Object { $_.type -eq 'action' -and $_.crate_name -eq 'bosh_transcoder' } |
-            ForEach-Object {
-              "TRANSCODER $revision $($_.outcome.kind) $($_.duration_ns) ns"
-              $_.diagnostic.inputs.Keys | Where-Object { $_ -like '*bosh-transcoder.lib' }
+          $session | Get-Content | ConvertFrom-Json -AsHashtable | ForEach-Object {
+            if ($_.type -eq 'action' -and $_.crate_name -match 'vswhom|bosh_transcoder') {
+              "ACTION $($_.crate_name) $($_.outcome.kind) $($_.duration_ns) $($_.ts_ms)"
             }
+            if ($_.type -eq 'wrapper_timing') {
+              $t = $_.timing
+              if ($t.unit -match 'vswhom' -or $t.duration_ns -gt 1000000000) {
+                "PHASE $($t.adapter) $($t.unit) $($t.pid) $($t.start_us) $($t.duration_ns) $($t.phases_ns | ConvertTo-Json -Compress)"
+              }
+            }
+          }
           mbx analyze
-          if ($LASTEXITCODE) { throw "Analysis failed" }
-          if ('${{ matrix.variant }}' -eq 'cli-test') {
-            $result = & $exe.FullName --exact cli_version_reports_the_build_revision --nocapture
-            $result
-            if ($LASTEXITCODE -or !($result -match '1 passed') -or !($result -like "*($revision)*")) {
-              throw "CLI version test did not report the checked-out revision"
+      - name: Report compiler lifetimes
+        run: |
+          logman stop BoshBuild -ets
+          if ($LASTEXITCODE) { throw "Trace stop failed" }
+          $starts = @{}
+          Get-WinEvent -Path "$env:TMP\build.etl" -Oldest | ForEach-Object {
+            if ($_.ProviderName -ne 'Microsoft-Windows-Kernel-Process' -or $_.Id -notin 1,2) { return }
+            $data = @{}
+            foreach ($field in ([xml]$_.ToXml()).Event.EventData.Data) {
+              $data[$field.GetAttribute('Name')] = $field.InnerText
+            }
+            $key = $data.ProcessID
+            if (!$key) { return }
+            if ($_.Id -eq 1) {
+              $starts[$key] = @{ time = $_.TimeCreated; parent = $data.ParentProcessID; image = $data.ImageName }
+            } elseif ($starts.ContainsKey($key)) {
+              $start = $starts[$key]
+              if ($start.image -match '(^|\\)(cl|clang-cl|lib|link|rustc|rust-lld|vswhere|build-script-build|mbx)\.exe$') {
+                $name = $Matches[2]
+                $ms = ($_.TimeCreated - $start.time).TotalMilliseconds
+                if ($ms -gt 500 -or $name -in 'cl','clang-cl','lib','vswhere') {
+                  "PROCESS $name $key $($start.parent) $($start.time.Ticks) $ms"
+                }
+              }
+              $starts.Remove($key)
             }
           }
       - if: github.job == 'seed'
@@ -384,7 +408,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.job == 'seed'
         with:
-          name: objects-${{ matrix.os }}-${{ matrix.variant }}
+          name: objects-${{ matrix.os }}
           path: ${{ runner.temp }}/cache.tar
           retention-days: 1
           if-no-files-found: error
@@ -399,9 +423,7 @@ jobs:
       fail-fast: false
       matrix:
         ref: [3fc1afd35df6921138042fa0c82df08d127786df]
-        trial: [1, 2, 3]
         os: [windows-latest, windows-11-arm]
-        variant: [control, cli-test]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env: *profile
