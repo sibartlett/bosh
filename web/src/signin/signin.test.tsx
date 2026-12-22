@@ -286,3 +286,19 @@ test("why the session ended stays said when an empty form is sent", async () => 
   expect(screen.getByText("Enter your sign-in name.")).toBeTruthy();
   expect(screen.getByText("An administrator signed you out of this browser.")).toBeTruthy();
 });
+
+test("a remote can move to the form while Tailscale has yet to answer, but isn't started there", async () => {
+  let answer: () => void = () => {};
+  signInServer(() => ({ status: 200, body: me }));
+  const served = globalThis.fetch;
+  vi.stubGlobal("fetch", async (request: Request) => {
+    if (new URL(request.url).pathname.endsWith("/tailscale/device")) await new Promise<void>((done) => (answer = done));
+    return served(request);
+  });
+  start("/sign-in");
+  await screen.findByLabelText("Sign-in name");
+  expect(document.querySelector("[data-start-wait]")).toBeTruthy();
+  expect(document.querySelector("[data-nav-wait]")).toBeNull();
+  answer();
+  await waitFor(() => expect(document.querySelector("[data-start-wait]")).toBeNull());
+});
