@@ -42,7 +42,8 @@ finished setup, go to **Settings → Libraries → Add a library**.
 
 1. Name the library and set **Kind** to **Movies**. You can’t change the
    library type later.
-2. Select **Choose folder** and browse to your movies. If you followed
+2. Select **Choose folder** (**Add a folder** in Settings) and browse to
+   your movies. If you followed
    the [Docker instructions](/docs/getting-started/install-bosh/#docker),
    choose `/media/Movies` for movies stored in `/srv/media/Movies`.
 3. Select **Use this folder**, then **Add library**. Bosh starts scanning
