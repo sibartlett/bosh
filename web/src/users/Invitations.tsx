@@ -241,7 +241,11 @@ function Row({
           <Button
             kind="quiet"
             onClick={onWithdraw}
-            aria-label={t("invitations.withdrawNamed", { note: invitationLabel(i) })}
+            aria-label={
+              i.note
+                ? t("invitations.withdrawNamed", { note: i.note })
+                : t("invitations.withdrawNumbered", { number: count(i.number) })
+            }
           >
             {t("invitations.withdraw")}
           </Button>
@@ -277,7 +281,11 @@ function Withdraw({ invitation, onClose }: { invitation: Invitation; onClose: ()
   });
   return (
     <AskFirst
-      title={t("invitations.askNamed", { note: invitationLabel(invitation) })}
+      title={
+        invitation.note
+          ? t("invitations.askNamed", { note: invitation.note })
+          : t("invitations.askNumbered", { number: count(invitation.number) })
+      }
       confirm={t("invitations.askConfirm")}
       busy={withdraw.isPending && t("invitations.withdrawing")}
       error={withdraw.error}
@@ -791,9 +799,11 @@ function Made({ made, libraries }: { made: ResultLink; libraries: Library[] }) {
   });
   // The invitation may have been used or withdrawn in another browser.
   // Once the server refuses a retry, drop the stale recipient and link.
-  if (retry.error instanceof Failure && [401, 403, 404].includes(retry.error.status))
+  // Canceling the password prompt isn't a refusal: nothing was sent, and the link stays.
+  const canceled = retry.error instanceof Failure && retry.error.code === "confirmation_required";
+  if (!canceled && retry.error instanceof Failure && [401, 403, 404].includes(retry.error.status))
     return <Navigate to="/settings/users/invitations" replace />;
-  const status = retry.error ? "unknown" : deliveryStatus(retry.data ?? i.delivery ?? "");
+  const status = retry.error && !canceled ? "unknown" : deliveryStatus(retry.data ?? i.delivery ?? "");
 
   const copy = async () => {
     const field = document.getElementById(id) as HTMLInputElement | null;

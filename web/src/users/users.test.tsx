@@ -1159,3 +1159,43 @@ test.each([200, 404])("a failed invitation keeps Copy and retries the original c
   expect(sentTo(sent, "POST /api/v1/invitations")).toHaveLength(1);
   expect(sentTo(sent, "POST /api/v1/invitations/i1/retry")[0]?.body).toEqual({ code: "ABCD" });
 });
+
+test("canceling the password prompt while sending an invitation again keeps its link", async () => {
+  signedIn({
+    ...limitsServer("none").routes,
+    "GET /api/v1/connections": () => ({ status: 200, body: { items: [{ integration: "smtp" }] } }),
+    "GET /api/v1/network/address": () => ({ status: 200, body: { way: "home" } }),
+    "POST /api/v1/invitations": () => ({
+      status: 201,
+      body: {
+        code: "ABCD",
+        path: "/invite/ABCD",
+        invitation: { ...waiting, recipient: "river@example.com", delivery: "failed" },
+      },
+    }),
+    "POST /api/v1/invitations/i1/retry": () => ({
+      status: 403,
+      body: { code: "confirmation_required", message: "Confirm it's you." },
+    }),
+  });
+  start("/settings/users/invitations/new");
+  await userEvent.type(await screen.findByLabelText("Email address (optional)"), "river@example.com");
+  await userEvent.click(screen.getByRole("button", { name: "Send invitation" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+  const dialog = await screen.findByRole("dialog");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.getByLabelText("Invitation link")).toBeTruthy();
+  // Nothing was sent, so it's still the first failure.
+  expect(screen.getByText(/couldn’t be sent/)).toBeTruthy();
+  expect(at.current).toBe("/settings/users/invitations/new");
+});
+
+test("an invitation without a note is withdrawn by its number", async () => {
+  signedIn({
+    "GET /api/v1/invitations": () => ({ status: 200, body: [{ ...waiting, note: "", number: 5 }] }),
+  });
+  start("/settings/users/invitations");
+  await userEvent.click(await screen.findByRole("button", { name: "Withdraw invitation 5" }));
+  expect(await screen.findByRole("dialog", { name: "Withdraw invitation 5?" })).toBeTruthy();
+});
