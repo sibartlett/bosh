@@ -208,8 +208,30 @@ const LEAST_VIDEO_KBPS: u32 = 500;
 /// what it takes, playback.md#quality), never above half again the copy's
 /// own.
 pub fn video_kbps(quality: QualityId, copy: CopySize, sound_kbps: u32) -> u32 {
-    let most = copy.kbps().map_or(u32::MAX, |k| k.saturating_add(k / 2));
-    quality.kbps().min(most).saturating_sub(sound_kbps).max(LEAST_VIDEO_KBPS)
+    Budget::new(quality, copy, None).video_kbps(sound_kbps)
+}
+
+/// What a conversion's video and sound share, so its video's bitrate can be
+/// worked out again should the sound change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Budget {
+    /// Both, kbit/s.
+    total: u32,
+    /// The most the device's decoder takes of video.
+    decoder: Option<u32>,
+}
+
+impl Budget {
+    pub fn new(quality: QualityId, copy: CopySize, decoder: Option<u32>) -> Self {
+        let most = copy.kbps().map_or(u32::MAX, |k| k.saturating_add(k / 2));
+        Self { total: quality.kbps().min(most), decoder }
+    }
+
+    /// What the video gets beside sound of `sound_kbps`.
+    pub fn video_kbps(self, sound_kbps: u32) -> u32 {
+        let kbps = self.total.saturating_sub(sound_kbps).max(LEAST_VIDEO_KBPS);
+        self.decoder.map_or(kbps, |most| most.min(kbps))
+    }
 }
 
 /// The width of a 16:9 box `lines` tall, even.

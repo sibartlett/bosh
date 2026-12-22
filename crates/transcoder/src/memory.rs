@@ -104,7 +104,10 @@ pub fn reckoned_bytes(plan: &Plan, media: &MediaInfo) -> u64 {
         None => 0,
     };
     let audio = match &plan.audio {
-        Some(a) if a.copy => stream_kbps(a.stream_index).unwrap_or(1_536).max(0) as u64,
+        Some(a) if a.copy => stream_kbps(a.stream_index)
+            .or_else(|| media.stream(a.stream_index).and_then(|s| s.lossless_kbps()).map(i64::from))
+            .unwrap_or(1_536)
+            .max(0) as u64,
         Some(a) => u64::from(a.bitrate_kbps),
         None => 0,
     };

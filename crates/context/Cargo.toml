@@ -10,7 +10,7 @@ publish.workspace = true
 [dependencies]
 getrandom.workspace = true
 jiff.workspace = true
-tokio = { workspace = true, features = ["rt"] }
+tokio = { workspace = true, features = ["rt", "sync"] }
 uuid.workspace = true
 
 [lints]

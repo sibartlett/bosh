@@ -45,13 +45,14 @@ mod convert;
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
+use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
 use catalog::{Access, CatalogError, CopyToPlay, PlayedTo, WorkToPlay};
+use context::Listeners;
 use db::DbError;
 use jobs::{Class, Jobs};
 use sha2::{Digest, Sha256};
-use tokio::sync::broadcast;
+use tokio::sync::mpsc::UnboundedReceiver;
 use transcoder_api::{MediaInfo, StreamKind};
 use uuid::Uuid;
 
@@ -112,8 +113,6 @@ const ACTIVITY_AT_MOST: i64 = 2000;
 const KEYS_KEPT: i64 = 31;
 /// A key's length: 32 random bytes in hex, as [`Playback`]'s keys.
 const KEY_LENGTH: usize = 64;
-/// Changes told before a slow listener misses some.
-const CHANGES_KEPT: usize = 256;
 
 /// A size from the ladder (playback.md#several-sizes), or the copy's own
 /// video as it is ([`Size::Original`]).
@@ -693,41 +692,7 @@ struct Inner {
     /// How the disk `folder` is on is measured: by looking at it, unless
     /// replaced.
     disk: RwLock<DiskSpace>,
-    changes: Changes,
-}
-
-/// A lagged receiver knows how many changes it missed but not whose.
-/// Keep the profiles in the burst until every receiver catches up.
-struct Changes {
-    sender: broadcast::Sender<Changed>,
-    profiles: Mutex<HashSet<Uuid>>,
-}
-
-impl Changes {
-    fn new() -> Self {
-        Self { sender: broadcast::channel(CHANGES_KEPT).0, profiles: Mutex::default() }
-    }
-
-    fn send(&self, changed: Changed) {
-        if changed.downloads.is_empty() {
-            return;
-        }
-        let mut profiles = self.profiles.lock().unwrap_or_else(PoisonError::into_inner);
-        if self.sender.is_empty() {
-            profiles.clear();
-        }
-        profiles.insert(changed.profile);
-        let _ = self.sender.send(changed);
-    }
-
-    fn refresh(&self) -> Vec<Changed> {
-        self.profiles
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .iter()
-            .map(|&profile| Changed { profile, downloads: Vec::new(), progress: false })
-            .collect()
-    }
+    changes: Listeners<Changed>,
 }
 
 /// A disk's free space and size, in bytes, for a path on it; `None` where
@@ -753,7 +718,7 @@ impl Downloads {
                 folder,
                 jobs: OnceLock::new(),
                 disk: RwLock::new(Arc::new(crate::machine::free_and_total)),
-                changes: Changes::new(),
+                changes: Listeners::default(),
             }),
         }
     }
@@ -782,18 +747,19 @@ impl Downloads {
     }
 
     /// Each change to a profile's downloads, from now on.
-    pub fn changes(&self) -> broadcast::Receiver<Changed> {
-        self.inner.changes.sender.subscribe()
-    }
-
-    /// After a lag, ask each affected profile and its managers to list
-    /// downloads again. An empty list of ids means any download.
-    pub fn refresh_downloads(&self) -> Vec<Changed> {
-        self.inner.changes.refresh()
+    pub fn changes(&self) -> UnboundedReceiver<Changed> {
+        self.inner.changes.listen()
     }
 
     fn changed(&self, profile: Uuid, downloads: Vec<Uuid>) {
-        self.inner.changes.send(Changed { profile, downloads, progress: false });
+        self.tell_changed(Changed { profile, downloads, progress: false });
+    }
+
+    /// Tells the listeners, unless nothing changed.
+    fn tell_changed(&self, changed: Changed) {
+        if !changed.downloads.is_empty() {
+            self.inner.changes.send(changed);
+        }
     }
 
     fn db(&self) -> &db::Db {
@@ -2015,7 +1981,7 @@ impl Downloads {
         if !keyed.collecting {
             self.changed(keyed.profile, vec![keyed.id]);
         } else if passes {
-            self.inner.changes.send(Changed { profile: keyed.profile, downloads: vec![keyed.id], progress: true });
+            self.tell_changed(Changed { profile: keyed.profile, downloads: vec![keyed.id], progress: true });
         }
         Ok(())
     }
@@ -2726,26 +2692,6 @@ mod tests {
     use transcoder_api::MediaStream;
 
     use super::*;
-
-    #[tokio::test]
-    async fn a_lagged_listener_refreshes_even_the_profile_whose_only_change_it_missed() {
-        let changes = Changes::new();
-        let mut listener = changes.sender.subscribe();
-        let send =
-            |n| changes.send(Changed { profile: Uuid::from_u128(n), downloads: vec![Uuid::nil()], progress: true });
-        send(1);
-        listener.recv().await.unwrap();
-        send(2);
-        for _ in 0..CHANGES_KEPT {
-            send(3);
-        }
-        assert_eq!(listener.recv().await, Err(broadcast::error::RecvError::Lagged(1)));
-        let refresh = changes.refresh();
-        assert_eq!(refresh.len(), 2);
-        for n in [2, 3] {
-            assert!(refresh.contains(&Changed { profile: Uuid::from_u128(n), downloads: vec![], progress: false }));
-        }
-    }
 
     #[test]
     fn a_conversion_has_left_what_its_rate_says() {

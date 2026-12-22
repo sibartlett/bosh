@@ -418,7 +418,11 @@ async fn what_a_job_reads_of_the_file_is_kept_with_its_probe() {
     };
     let mut kept = None;
     for _ in 0..200 {
-        let probe = s.catalog.probe_of(file).await.unwrap().unwrap();
+        let probe: String = sqlx::query_scalar("SELECT probe FROM files WHERE id = ?1")
+            .bind(file)
+            .fetch_one(s.db.read())
+            .await
+            .unwrap();
         if video(&probe).rockchip_details {
             kept = Some(video(&probe));
             break;
@@ -2076,6 +2080,19 @@ async fn parts_whose_sound_differs_are_all_converted_to_one_sound() {
     let aac = Some((transcoder_api::AudioMode::Transcode, transcoder_api::AudioCodec::Aac, Some(2), Some(1)));
     assert_eq!(sounds, [aac, aac], "AAC, as the stereo part has it, in its channels");
     assert!(jobs.iter().all(|(_, j)| j.video.as_ref().is_some_and(|v| v.mode == transcoder_api::VideoMode::Copy)));
+}
+
+#[tokio::test]
+async fn a_part_whose_sound_is_converted_for_the_others_gives_its_video_what_that_frees() {
+    let fake = Fake::new(TOKEN);
+    fake.audios.lock().unwrap().push(("cd2.mkv".into(), "ac3".into(), 6, None));
+    let s = two_parts(&fake).await;
+    // The second part's AC-3 would be copied, at 640 kbit/s.
+    let surround = DeviceProfile { audio_decode: vec!["aac".into(), "ac3".into()], audio_channels: 6, ..browser() };
+    s.playback.play(sam_on(PHONE), s.at(surround, Some(Quality::Fixed(QualityId::M4)))).await.unwrap();
+    let jobs = fake.jobs.lock().unwrap().clone();
+    let kbps: Vec<_> = jobs.iter().map(|(_, j)| j.video.as_ref().and_then(|v| v.max_bitrate_kbps)).collect();
+    assert_eq!(kbps, [Some(4_000 - 192), Some(4_000 - 192)], "both beside stereo AAC");
 }
 
 #[tokio::test]

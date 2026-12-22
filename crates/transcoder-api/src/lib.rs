@@ -368,6 +368,23 @@ pub fn video_range_label(
 }
 
 impl MediaStream {
+    /// Whether it's a lossless track that segments can carry
+    /// ([`SegmentFormat::carries_audio`]), which takes megabits where a
+    /// lossy one takes hundreds of kilobits.
+    pub fn copies_lossless(&self) -> bool {
+        self.kind == StreamKind::Audio && matches!(self.codec.as_str(), "flac" | "alac")
+    }
+
+    /// What a lossless track ([`MediaStream::copies_lossless`]) whose file
+    /// doesn't say its bitrate takes, kbit/s: three fifths of its samples
+    /// at 24 bits, about what they compress to.
+    pub fn lossless_kbps(&self) -> Option<u32> {
+        let channels = self.channels.filter(|c| *c > 0).unwrap_or(2);
+        let rate = self.sample_rate.filter(|r| *r > 0).unwrap_or(48_000);
+        self.copies_lossless()
+            .then(|| u32::try_from(channels.saturating_mul(rate).saturating_mul(24) / 1000 * 3 / 5).unwrap_or(u32::MAX))
+    }
+
     /// Whether it's an audio description: marked so
     /// ([`MediaStream::audio_description`]), or titled so. The title counts
     /// for streams from any source: a file that only names it, a probe from
@@ -1448,6 +1465,7 @@ pub fn codec_display_name(codec: &str) -> &str {
         "truehd" => "TrueHD",
         "dts" => "DTS",
         "flac" => "FLAC",
+        "alac" => "ALAC",
         "opus" => "Opus",
         other => other,
     }

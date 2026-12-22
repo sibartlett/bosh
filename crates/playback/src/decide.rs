@@ -284,12 +284,30 @@ pub struct StreamPlan {
     /// What the sound takes of the stream's bitrate, kbit/s, which
     /// converted video gives up ([`quality::video_kbps`]).
     pub sound_kbps: u32,
+    /// What converted video and its sound share, where a quality says.
+    pub budget: Option<quality::Budget>,
     pub segments: SegmentFormat,
     /// Lower sizes of converted video, for a player that moves between
     /// them ([`quality::ladder`]).
     pub variants: Vec<VariantRequest>,
     /// Subtitles drawn into the video.
     pub subtitle: Option<SubtitleBurnRequest>,
+}
+
+impl StreamPlan {
+    /// Sends the sound of `media` as `audio` instead, converted video and
+    /// its lower sizes taking or giving up the difference.
+    pub(crate) fn set_audio(&mut self, audio: AudioRequest, media: Option<&MediaInfo>) {
+        let source = media.and_then(|m| m.streams.iter().find(|s| Some(s.index) == audio.stream_index));
+        self.sound_kbps = source.map_or(self.sound_kbps, |source| sound_kbps(&audio, source));
+        self.audio = Some(audio);
+        let (Some(budget), Some(video)) = (self.budget, self.video.as_mut()) else { return };
+        video.max_bitrate_kbps = Some(budget.video_kbps(self.sound_kbps));
+        if let Some(shown) = media.and_then(MediaInfo::video).filter(|_| !self.variants.is_empty()) {
+            let (width, height) = shown_size(shown);
+            self.variants = quality::ladder(width, height, video);
+        }
+    }
 }
 
 /// The copy doesn't play on this device, and why.
@@ -419,12 +437,20 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
     let copied = video.filter(|_| as_it_is).and_then(|v| copy_segments(&v.codec, ts, fmp4));
     let copy =
         CopySize { width: video.and_then(|v| v.width), height: video.and_then(|v| v.height), bitrate: media.bitrate };
+    // Converted video keeps to a bitrate, with its sound: a lossless
+    // track's megabits would take most of a low one, so it's converted too.
+    let video_converted = video.is_some() && copied.is_none();
     // The sound in `segments`: copied where it plays as it is and its
     // streams take the codec, else converted. What it takes of the
     // stream's bitrate, the video gives up.
     let audio_in = |segments: SegmentFormat| {
         audio.map(|a| {
-            if audio_plays && !recode_audio && segments.carries_audio(&a.codec) && profile.streams_audio(&a.codec) {
+            if audio_plays
+                && !recode_audio
+                && segments.carries_audio(&a.codec)
+                && profile.streams_audio(&a.codec)
+                && !(video_converted && a.copies_lossless())
+            {
                 AudioRequest { stream_index: Some(a.index), mode: AudioMode::Copy, ..AudioRequest::default() }
             } else {
                 convert_audio(a, profile, recode_audio)
@@ -434,6 +460,7 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
     let sound_of = |request: Option<&AudioRequest>| audio.zip(request).map_or(0, |(a, r)| sound_kbps(r, a));
     let sound_in = |segments| sound_of(audio_in(segments).as_ref());
     let mut converted_at = None;
+    let mut budget = None;
     let mut variants = Vec::new();
     let (method, video_request, segments) = match (video, copied) {
         (None, _) => (None, None, SegmentFormat::Ts),
@@ -447,7 +474,7 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
             // as the player may have failed on HEVC, copied or made; but HDR
             // the device shows is kept, as HEVC, rather than tone mapped.
             let hdr_only = recode_video && profile.video.iter().any(|d| d.codec == "h264");
-            let (request, segments, at) = transcode_video(
+            let (request, segments, at, shared) = transcode_video(
                 v,
                 copy,
                 profile,
@@ -460,6 +487,7 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
                 sound_in,
             );
             converted_at = Some(at);
+            budget = Some(shared);
             if hls.variants {
                 let (width, height) = shown_size(v);
                 variants = quality::ladder(width, height, &request);
@@ -493,6 +521,7 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
         stream: Some(StreamPlan {
             video: video_request,
             sound_kbps: sound_of(audio_request.as_ref()),
+            budget,
             audio: audio_request,
             segments,
             variants,
@@ -614,6 +643,7 @@ fn not_probed(input: &Input<'_>) -> Result<Decision, NotPlayable> {
         stream: Some(StreamPlan {
             video: Some(video),
             sound_kbps,
+            budget: input.quality.map(|q| quality::Budget::new(q, CopySize::default(), None)),
             audio: Some(audio),
             segments,
             variants: Vec::new(),
@@ -735,8 +765,9 @@ fn copy_segments(codec: &str, ts: bool, fmp4: bool) -> Option<SegmentFormat> {
 }
 
 /// What `request` of track `a` takes of a stream's bitrate, kbit/s: a
-/// copied track its own (where it isn't known, as much as AC-3 of its
-/// channels), a converted one what the transcoder makes it at.
+/// copied track its own (where it isn't known, what a lossless one
+/// compresses to, else as much as AC-3 of its channels), a converted one
+/// what the transcoder makes it at.
 fn sound_kbps(request: &AudioRequest, a: &MediaStream) -> u32 {
     let source = a.channels.and_then(|c| u32::try_from(c).ok()).unwrap_or(2).max(1);
     if request.mode != AudioMode::Copy {
@@ -745,6 +776,7 @@ fn sound_kbps(request: &AudioRequest, a: &MediaStream) -> u32 {
     a.bitrate
         .and_then(|b| u32::try_from(b / 1000).ok())
         .filter(|kbps| *kbps > 0)
+        .or_else(|| a.lossless_kbps())
         .unwrap_or_else(|| AudioCodec::Ac3.default_kbps(source))
 }
 
@@ -775,7 +807,7 @@ fn transcode_video(
     ts: bool,
     fmp4: bool,
     sound_kbps: impl Fn(SegmentFormat) -> u32,
-) -> (VideoRequest, SegmentFormat, QualityId) {
+) -> (VideoRequest, SegmentFormat, QualityId, quality::Budget) {
     let hevc = converter.hevc_hardware && (fmp4 || ts) && profile.video.iter().any(|d| d.codec == "hevc");
     // HDR is kept only as HEVC Main 10, which the transcoder must make and
     // one of the device's HEVC decoders take: that decoder's limits then.
@@ -833,19 +865,19 @@ fn transcode_video(
     let lines = at.lines();
     let box_width = u32::try_from(quality::box_width(i64::from(lines))).unwrap_or(u32::MAX);
     let (box_width, box_height) = if portrait { (lines, box_width) } else { (box_width, lines) };
-    let kbps = quality::video_kbps(at, copy, sound_kbps(segments));
     let decoder_kbps = decoder.and_then(|d| d.max_bitrate).and_then(|b| u32::try_from(b / 1000).ok());
+    let budget = quality::Budget::new(at, copy, decoder_kbps);
     let request = VideoRequest {
         stream_index: Some(v.index),
         mode: VideoMode::Transcode,
         codec,
         max_width: Some(most_width.map_or(box_width, |w| w.min(box_width))),
         max_height: Some(most_height.map_or(box_height, |h| h.min(box_height))),
-        max_bitrate_kbps: Some(decoder_kbps.map_or(kbps, |d| d.min(kbps))),
+        max_bitrate_kbps: Some(budget.video_kbps(sound_kbps(segments))),
         dynamic_range,
         ..VideoRequest::default()
     };
-    (request, segments, at)
+    (request, segments, at, budget)
 }
 
 /// A video's width and height as it's shown, turned upright: a phone's
@@ -1655,6 +1687,51 @@ mod tests {
             assert_eq!(decision.method, Method::Audio);
             assert_eq!(decision.stream.unwrap().segments, SegmentFormat::Ts);
         }
+    }
+
+    #[test]
+    fn a_lossless_track_is_converted_beside_converted_video() {
+        let converter = Converter { hevc_hardware: true, fmp4_segments: true, ..Converter::default() };
+        let mut profile = browser();
+        profile.audio_channels = 6;
+        profile.audio_decode = vec!["flac".into(), "eac3".into(), "aac".into()];
+        profile.video.push(crate::profile::VideoDecoder { codec: "hevc".into(), ..Default::default() });
+        let plan = |profile: &DeviceProfile, codec, bitrate, quality| {
+            let mut track = audio(1, "flac", 6, "eng");
+            track.bitrate = bitrate;
+            let m = media(vec![video(codec, 1920, 1080), track]);
+            let input = Input {
+                media: Some(&m),
+                container: Some("mkv"),
+                profile,
+                audio: None,
+                audio_languages: &[],
+                asked: None,
+                no_copy: NoCopy::default(),
+                converter,
+                quality,
+                subtitles: &Wanted::Unchosen,
+            };
+            decide(&input).unwrap().stream.unwrap()
+        };
+        // A codec the browser doesn't play: its video is converted.
+        profile.hls.as_mut().unwrap().variants = false;
+        let at_2m = plan(&profile, "mpeg2video", Some(2_500_000), Some(QualityId::M2));
+        assert_eq!(at_2m.segments, SegmentFormat::Fmp4);
+        let sound = at_2m.audio.unwrap();
+        assert_eq!((sound.mode, sound.codec, sound.channels), (AudioMode::Transcode, AudioCodec::Eac3, Some(6)));
+        assert_eq!((at_2m.sound_kbps, at_2m.video.unwrap().max_bitrate_kbps), (640, Some(2_000 - 640)));
+        // At the Original too, which is made at a quality the server picks.
+        let original = plan(&profile, "mpeg2video", None, None);
+        assert_eq!((original.audio.unwrap().mode, original.sound_kbps), (AudioMode::Transcode, 640));
+        // Beside video sent as it is it stays, and what it takes is
+        // reckoned where the file doesn't say.
+        let copied = plan(&profile, "hevc", None, None);
+        assert_eq!((copied.audio.unwrap().mode, copied.sound_kbps), (AudioMode::Copy, 4_147));
+        profile.hls.as_mut().unwrap().variants = true;
+        let sized = plan(&profile, "mpeg2video", None, None);
+        assert!(!sized.variants.is_empty());
+        assert_eq!(sized.audio.unwrap().mode, AudioMode::Transcode);
     }
 
     #[test]

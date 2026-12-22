@@ -73,7 +73,21 @@ export function deviceProfile(video: HTMLVideoElement = document.createElement("
   ].filter((c): c is string => !!c);
 
   // Safari plays HLS itself; elsewhere hls.js does, on Media Source Extensions.
-  const hls = plays("application/vnd.apple.mpegurl") || streams('video/mp4; codecs="avc1.42E01E,mp4a.40.2"');
+  const native = plays("application/vnd.apple.mpegurl");
+  const hls = native || streams('video/mp4; codecs="avc1.42E01E,mp4a.40.2"');
+  // The sound its streams take, asked of whichever plays them, surround's first choice first. Opus comes in MP4
+  // there, which Safari plays only from version 17: one that plays it in WebM alone gets it converted. hls.js takes
+  // no E-AC-3 in MPEG-TS, where copied H.264 comes, whatever Media Source says.
+  const inStreams = native ? plays : streams;
+  const streamed = [
+    native && plays('audio/mp4; codecs="ec-3"') && "eac3",
+    inStreams('audio/mp4; codecs="ac-3"') && "ac3",
+    // Firefox takes it in MP4 alone.
+    (inStreams("audio/mpeg") || inStreams('audio/mp4; codecs="mp3"')) && "mp3",
+    inStreams('audio/mp4; codecs="flac"') && "flac",
+    inStreams('audio/mp4; codecs="opus"') && "opus",
+    "aac",
+  ].filter((c): c is string => !!c);
   const scale = globalThis.devicePixelRatio || 1;
   const screen = globalThis.screen?.width
     ? { width: Math.round(globalThis.screen.width * scale), height: Math.round(globalThis.screen.height * scale) }
@@ -89,13 +103,13 @@ export function deviceProfile(video: HTMLVideoElement = document.createElement("
     // Safari, which plays HLS itself and has AirPlay, mixes 5.1 down to the speakers it has, so a 5.1 track plays
     // as it is there. Elsewhere two channels, as a conversion for Media Source keeps to: other browsers that play
     // HLS themselves (Chrome's, lately) aren't known to mix down as well.
-    audio_channels: plays("application/vnd.apple.mpegurl") && "webkitShowPlaybackTargetPicker" in video ? 6 : 2,
+    audio_channels: native && "webkitShowPlaybackTargetPicker" in video ? 6 : 2,
     // Text comes beside the stream as WebVTT, which `<track>` shows; pictures are drawn into the video.
     subtitles: ["webvtt"],
     audio_track_switching: false,
     // It plays the next stream beside this one, and moves over on the last picture.
     seamless_switch: hls,
-    hls: hls ? { segments: ["ts", "fmp4"], variants: true } : null,
+    hls: hls ? { segments: ["ts", "fmp4"], variants: true, audio: streamed } : null,
     screen,
     // A copy of several parts plays as it is, file after file (Player.tsx).
     part_lists: true,

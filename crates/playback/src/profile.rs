@@ -115,7 +115,7 @@ pub struct Hls {
     /// playlist, rather than drawn in.
     pub subtitles: bool,
     /// The audio codecs its streams take, where it says (a Jellyfin app's
-    /// HLS profile): a track is copied into one, or converted to E-AC-3 or
+    /// HLS profile, the web client): a track is copied into one, or converted to E-AC-3 or
     /// AC-3, only in a codec named; AAC, the last resort, always. Empty:
     /// any it plays.
     pub audio: Vec<String>,
@@ -165,7 +165,12 @@ impl DeviceProfile {
             if hls.segments.is_empty() {
                 hls.segments.push(Segments::Ts);
             }
+            let said = !hls.audio.is_empty();
             hls.audio = known(std::mem::take(&mut hls.audio), AUDIO_CODECS);
+            // Only names the server doesn't know: AAC, not any it plays.
+            if said && hls.audio.is_empty() {
+                hls.audio.push("aac".into());
+            }
         }
         self.screen = self.screen.filter(|s| s.width > 0 && s.height > 0);
         self

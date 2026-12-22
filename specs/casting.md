@@ -180,6 +180,9 @@ them by model, as Pley does. Each model is a device profile for playback:
 - A device that refuses its stream gets a new one with its kind's basic
   profile, and its model keeps the basic profile until the server
   restarts.
+- A copy the device's own profile has no stream for goes with the basic
+  one, which its model doesn't keep: sound alone comes in MPEG-TS, which
+  a Chromecast Ultra's row leaves out.
 - The table lives in the `cast` crate as data, with a test per model, so a
   new model is a row.
 

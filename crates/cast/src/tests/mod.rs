@@ -65,6 +65,7 @@ struct Setup {
     _dir: tempfile::TempDir,
     _media: tempfile::TempDir,
     clock: Arc<ManualClock>,
+    db: db::Db,
     catalog: Catalog,
     playback: Playback,
     casting: Casting,
@@ -164,12 +165,12 @@ async fn setup_within(file: &str, listening: Listening, setup_port: u16, cast_wi
         seer: Some(seer),
         live_rules: None,
     };
-    let casting = Casting::new(context, db, catalog.clone(), playback.clone(), &[3; 32], options);
+    let casting = Casting::new(context, db.clone(), catalog.clone(), playback.clone(), &[3; 32], options);
     casting.load().await.unwrap();
     let targets = targets::Targets::new();
     casting.serve_targets(targets.clone());
     casting.set_casting(true).await.unwrap();
-    Setup { _dir: dir, _media: media, clock, catalog, playback, casting, targets, seen, work }
+    Setup { _dir: dir, _media: media, clock, db, catalog, playback, casting, targets, seen, work }
 }
 
 /// The server as tests run it: on this computer, devices here taken as
@@ -376,6 +377,29 @@ async fn a_device_that_refuses_its_stream_gets_the_basic_one_and_its_model_keeps
     assert_ne!(again.session, started.session);
     let (_, third) = next(&mut sent, "LOAD").await;
     assert_eq!(third["media"].get("hlsSegmentFormat"), None);
+}
+
+#[tokio::test]
+async fn sound_alone_is_cast_in_mpeg_ts_to_a_device_whose_own_row_takes_only_fmp4() {
+    let s = setup().await;
+    let probe: String = sqlx::query_scalar("SELECT probe FROM files").fetch_one(s.db.read()).await.unwrap();
+    let mut media: transcoder_api::MediaInfo = serde_json::from_str(&probe).unwrap();
+    media.streams.retain(|stream| stream.kind == transcoder_api::StreamKind::Audio);
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE files SET probe = ?1")
+        .bind(serde_json::to_string(&media).unwrap())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let (address, mut sent, _say, _) = fake_device().await;
+    let tv = cast_device(address, "Chromecast Ultra");
+    s.sees(vec![tv.clone()]);
+    s.casting.cast(SAM, s.cast(&tv)).await.unwrap();
+    let (_, load) = next(&mut sent, "LOAD").await;
+    assert_eq!(load["media"].get("hlsSegmentFormat"), None);
+    // The device refused nothing: its own row stays its own.
+    assert!(s.casting.state().refused.is_empty());
 }
 
 #[tokio::test]
