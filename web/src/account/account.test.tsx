@@ -1226,6 +1226,12 @@ test("an address that's there already, or that the server refuses, is said besid
   expect(screen.queryByRole("dialog")).toBeNull();
   expect((screen.getByLabelText("New email address") as HTMLInputElement).value).toBe("sam@example.com");
   expect(sentTo(sent, "POST /api/v1/account/email")).toHaveLength(1);
+  // Gone as it's put right, and with the form.
+  await userEvent.type(screen.getByLabelText("New email address"), "x");
+  expect(screen.queryByText("Enter one valid email address.")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByText("Enter one valid email address.")).toBeNull();
+  expect(screen.queryByText("Check it")).toBeNull();
 });
 
 test("with password sign-in off, a change of email doesn't ask for a password", async () => {
@@ -1254,6 +1260,9 @@ test("verifying an address says so on Email", async () => {
   await userEvent.click(await screen.findByRole("button", { name: "Verify email" }));
   expect(await screen.findByText("Email verified.")).toBeTruthy();
   await waitFor(() => expect(document.activeElement?.textContent).toContain("Email verified."));
+  // Once: what a reload would start from doesn't say it.
+  await waitFor(() => expect(at.state).toBeNull());
+  expect(screen.getByText("Email verified.")).toBeTruthy();
 });
 
 test("an email link needs an explicit confirmation and a stale answer shows no address", async () => {

@@ -394,7 +394,8 @@ function Form(props: {
   // Nowhere for the link to lead: the message couldn't be sent.
   const noAddress = bosh && !bosh.url && !bosh.local;
   const [email, setEmail] = useState("");
-  const recipient = email.trim();
+  // Typed before it was known no address could go in the link: the field is gone, so it isn't sent.
+  const recipient = noAddress ? "" : email.trim();
   const accounts = useQuery(accountsQuery);
   const country = startingCountry(props.systems, null, useServerCountry());
   const [draft, setDraft] = useState<Draft>(() => ({

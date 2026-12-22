@@ -27,6 +27,9 @@ const post = (body: Request) => call(api.POST("/api/v1/account/email", { body })
 const row = "flex flex-wrap items-center gap-3";
 const area = "flex max-w-[40rem] flex-col gap-5 [overflow-wrap:anywhere]";
 
+/** A refusal of the address itself: said beside it, where it can be changed. */
+const aboutAddress = (error: Error): error is Failure => error instanceof Failure && !!error.fields.email;
+
 export function EmailArea({ me }: { me: Me }) {
   const { t } = useTranslation("account");
   const client = useQueryClient();
@@ -39,6 +42,7 @@ export function EmailArea({ me }: { me: Me }) {
   const answer = refused && arrival ? confirmAnswer(arrival, oidcWay(ways.data)?.name, me.account.name) : null;
   // Back from the link in the message: its address is verified.
   const { state } = useLocation();
+  const navigate = useNavigate();
   const [verifiedNow] = useState(state === justVerified);
   const [said, say] = useState(
     verifiedNow ? t("email.done") : arrival?.code === "confirmed" ? t("email.confirmed") : "",
@@ -53,8 +57,7 @@ export function EmailArea({ me }: { me: Me }) {
     onError: (error) => {
       if (!(error instanceof Failure)) return;
       if (error.reason === "confirm_through_provider") setProvider(false);
-      // About the address itself: said beside it, where it can be changed.
-      if (error.fields.email) {
+      if (aboutAddress(error)) {
         setWrong(error.fields.email);
         ask(null);
       }
@@ -76,6 +79,10 @@ export function EmailArea({ me }: { me: Me }) {
   useEffect(() => {
     if (verifiedNow && shown) region.current?.focus();
   }, [verifiedNow, shown]);
+  // Said once: not again on a reload or Back.
+  useEffect(() => {
+    if (state === justVerified) void navigate(home, { replace: true, state: null });
+  }, [navigate, state]);
   if (!e)
     return email.error ? (
       <Problem error={email.error} retry={() => void email.refetch()} />
@@ -132,6 +139,7 @@ export function EmailArea({ me }: { me: Me }) {
               kind="quiet"
               onClick={() => {
                 setAddress(null);
+                change.reset();
                 requestAnimationFrame(() => region.current?.focus());
               }}
             >
@@ -196,7 +204,7 @@ export function EmailArea({ me }: { me: Me }) {
       <p role="status" className="text-ink-soft">
         {said}
       </p>
-      {!action && change.error && !wrong && <Problem error={change.error} />}
+      {!action && change.error && !(address !== null && aboutAddress(change.error)) && <Problem error={change.error} />}
       {action && (
         <Confirm
           me={me}
@@ -251,8 +259,10 @@ function Confirm({
   const step = usePasskeyStep(me.account.passkeys);
   const { t: signIn } = useTranslation("signin");
   // Off, a password still confirms the owner's change at home.
-  const options = useQuery({ ...signInOptionsQuery, enabled: !provider }).data;
-  const passwordWorks = !options || options.password || (options.owner_password && me.profile.role === "owner");
+  const { data: options, isPending } = useQuery({ ...signInOptionsQuery, enabled: !provider });
+  const passwordWorks = options
+    ? options.password || (options.owner_password && me.profile.role === "owner")
+    : !isPending;
   const withPassword = !provider && !!own.data?.password && passwordWorks;
   // The provider may already have checked the second factor. Once the
   // server says it hasn't, the code stays asked for.
@@ -314,7 +324,7 @@ function Confirm({
           </Button>
         )}
         {!provider && linked && !way.here && <p>{t("email.openAt", { address: way.address, provider: way.name })}</p>}
-        {!provider && own.data && !withPassword && !linked && !step.offered && ways.isSuccess && (
+        {!provider && own.data && !isPending && !withPassword && !linked && !step.offered && ways.isSuccess && (
           <p>{t("email.unavailable")}</p>
         )}
         {!provider && ways.error && !withPassword && <Problem error={ways.error} retry={() => void ways.refetch()} />}

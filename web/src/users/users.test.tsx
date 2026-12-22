@@ -1167,7 +1167,16 @@ test("without an address for the link, an invitation isn't offered by email", as
     "GET /api/v1/connections": () => ({ status: 200, body: { items: [{ integration: "smtp" }] } }),
     "GET /api/v1/network/address": () => ({ status: 200, body: { way: "home" } }),
   });
+  let known = () => {};
+  const routes = globalThis.fetch;
+  vi.stubGlobal("fetch", async (request: Request) => {
+    if (request.url.endsWith("/api/v1/network/address")) await new Promise<void>((done) => (known = done));
+    return routes(request);
+  });
   start("/settings/users/invitations/new");
+  // Typed before it's known.
+  await userEvent.type(await screen.findByLabelText("Email address (optional)"), "sam@example.com");
+  known();
   expect(await screen.findByText(/^To send invitations by email, set Bosh’s address/)).toBeTruthy();
   expect(screen.queryByLabelText("Email address (optional)")).toBeNull();
   expect(screen.getByRole("button", { name: "Make the invitation" })).toBeTruthy();
