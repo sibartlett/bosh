@@ -883,7 +883,7 @@ pub(crate) async fn remove_location(
     let Ok(Path((id, location))) = ids else {
         return ApiError::not_found().into_response();
     };
-    match state.catalog.remove_location(id, location).await {
+    match state.catalog.remove_location(id, location, &scan::names(&state.context)).await {
         Ok(true) => {
             publish(&state, id);
             StatusCode::NO_CONTENT.into_response()
@@ -1018,7 +1018,7 @@ pub(crate) async fn remove(
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
     };
-    match state.catalog.remove_library(id).await {
+    match state.catalog.remove_library(id, &scan::names(&state.context)).await {
         Ok(true) => {
             publish(&state, id);
             crate::requests::release_soon(&state).await;
@@ -1322,7 +1322,7 @@ pub(crate) async fn forget_location(
     if scanning(&state, location) {
         return ApiError::new(ErrorCode::Conflict, "libraries.folderBeingChecked").into_response();
     }
-    match state.catalog.forget_location(id, location, scan::name_after_forget).await {
+    match state.catalog.forget_location(id, location, &scan::names(&state.context)).await {
         Ok(Some(files)) => {
             publish(&state, id);
             Json(Forgotten { files }).into_response()
@@ -1373,7 +1373,7 @@ pub(crate) async fn forget_missing(
     if scanning(&state, location) {
         return ApiError::new(ErrorCode::Conflict, "libraries.folderBeingChecked").into_response();
     }
-    match state.catalog.forget_missing(id, location, scan::name_after_forget).await {
+    match state.catalog.forget_missing(id, location, &scan::names(&state.context)).await {
         Ok(Some(files)) => {
             publish(&state, id);
             Json(Forgotten { files }).into_response()

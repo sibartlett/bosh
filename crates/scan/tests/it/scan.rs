@@ -443,7 +443,7 @@ async fn the_same_file_elsewhere_joins_its_work() {
 async fn a_location_of_a_library_that_went_scans_as_nothing() {
     let s = setup().await;
     s.file("Heat (1995)/Heat (1995).mkv", 300_000);
-    assert!(s.catalog.remove_library(s.library).await.unwrap());
+    assert!(s.catalog.remove_library(s.library, &scan::names(&s.context)).await.unwrap());
     assert_eq!(s.scan().await, Scanned::default());
 }
 
@@ -636,7 +636,7 @@ async fn a_removed_library_takes_its_copies() {
     let s = setup().await;
     s.file("Heat (1995)/Heat (1995).mkv", 300_000);
     s.scan().await;
-    assert!(s.catalog.remove_library(s.library).await.unwrap());
+    assert!(s.catalog.remove_library(s.library, &scan::names(&s.context)).await.unwrap());
     let left: (i64, Option<i64>) =
         sqlx::query_as("SELECT (SELECT COUNT(*) FROM copies), (SELECT copies_gone FROM works WHERE title = 'Heat')")
             .fetch_one(s.db.read())
@@ -1365,7 +1365,7 @@ async fn an_nfo_that_gave_nothing_takes_nothing_back() {
         .await
         .unwrap();
     tx.commit().await.unwrap();
-    let name_of = |_: &str| catalog::Named { title: "Heat".into(), year: Some(1995) };
+    let name_of = |_: &str, _: &str| catalog::Named { title: "Heat".into(), year: Some(1995) };
     let nfo = elsewhere.nfo.clone().unwrap();
     assert!(!nfo.said);
     s.catalog.set_nfo(elsewhere.id, Some(&nfo), None, &name_of).await.unwrap();
@@ -1756,7 +1756,7 @@ async fn a_link_only_nfos_lock_keeps_the_work_locked_when_anothers_nfo_goes() {
     let file = files.into_iter().find(|f| f.path == "Heat (1995)/Heat (1995) 2160p.mkv").unwrap();
     let link = catalog::NfoSidecar { locked: true, ..file.nfo.clone().unwrap() };
     assert!(!link.said, "{link:?}");
-    let name_of = |_: &str| catalog::Named { title: "Heat".into(), year: Some(1995) };
+    let name_of = |_: &str, _: &str| catalog::Named { title: "Heat".into(), year: Some(1995) };
     s.catalog.set_nfo(file.id, Some(&link), None, &name_of).await.unwrap();
 
     std::fs::remove_file(s.media.path().join("Heat (1995)/Heat (1995).nfo")).unwrap();
@@ -2575,8 +2575,67 @@ async fn forgetting_missing_files_releases_their_nfo_fields() {
     assert!(s.work_fields("Heat").await.0.is_some());
     std::fs::remove_file(s.media.path().join("Heat (1995)/Heat (1995).mkv")).unwrap();
     assert_eq!(s.scan().await.missing, 1);
-    assert_eq!(s.catalog.forget_missing(s.library, s.location, scan::name_after_forget).await.unwrap(), Some(1));
+    assert_eq!(s.catalog.forget_missing(s.library, s.location, &scan::names(&s.context)).await.unwrap(), Some(1));
     let (_, sources, ..) = s.work_fields("Heat").await;
     let sources: serde_json::Value = serde_json::from_str(&sources).unwrap();
     assert!(sources.get("summary").is_none(), "{sources}");
+}
+
+/// Heat in the library's folder, saying nothing of itself, and in another
+/// folder, whose id is given, with an NFO that says it: of `library`, or
+/// of a new library, which is given too.
+async fn heat_in_two_folders(s: &Setup, media: &tempfile::TempDir, own_library: bool) -> (Uuid, Uuid) {
+    s.file("Heat (1995) {tmdb-949}/Heat (1995) {tmdb-949}.mkv", 300_000);
+    s.scan().await;
+    let folder = media.path().join("Heat (1995)");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("Heat (1995).mkv"), vec![7_u8; 250_000]).unwrap();
+    std::fs::write(folder.join("Heat (1995).nfo"), HEAT_NFO.replace("</movie>", "<lockdata>true</lockdata></movie>"))
+        .unwrap();
+    let connection = sqlx::query_scalar("SELECT connection_id FROM locations").fetch_one(s.db.read()).await.unwrap();
+    let new = NewLocation { connection, root: media.path().to_str().unwrap().to_owned() };
+    let (library, location) = if own_library {
+        let new = NewLibrary {
+            name: "More movies".into(),
+            kind: "movies".into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![new],
+        };
+        let added = s.catalog.add_library(new).await.unwrap();
+        (added.library.id, added.locations[0].id)
+    } else {
+        (s.library, s.catalog.add_location(s.library, new).await.unwrap().unwrap().id)
+    };
+    s.scanner.scan(location, || false).await.unwrap();
+    let copies: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM copies").fetch_one(s.db.read()).await.unwrap();
+    let works: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM works").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!((copies, works), (2, 1), "both are Heat's");
+    let (summary, sources, .., locked) = s.work_fields("Heat").await;
+    assert!(summary.is_some() && sources.contains("summary") && locked, "{sources}");
+    (library, location)
+}
+
+/// The NFO went with its folder: what it gave the work that stays is let
+/// go, and its lock.
+async fn heat_let_go(s: &Setup) {
+    assert_eq!(s.works().await, ["Heat (1995): 1/1"]);
+    let (summary, sources, .., locked) = s.work_fields("Heat").await;
+    assert!(summary.is_none() && !sources.contains("local") && !locked, "{summary:?} {sources} {locked}");
+}
+
+#[tokio::test]
+async fn removing_a_folder_releases_its_nfo_fields() {
+    let (s, media) = (setup().await, tempfile::tempdir().unwrap());
+    let (library, location) = heat_in_two_folders(&s, &media, false).await;
+    assert!(s.catalog.remove_location(library, location, &scan::names(&s.context)).await.unwrap());
+    heat_let_go(&s).await;
+}
+
+#[tokio::test]
+async fn removing_a_library_releases_its_nfo_fields() {
+    let (s, media) = (setup().await, tempfile::tempdir().unwrap());
+    let (library, _) = heat_in_two_folders(&s, &media, true).await;
+    assert!(s.catalog.remove_library(library, &scan::names(&s.context)).await.unwrap());
+    heat_let_go(&s).await;
 }

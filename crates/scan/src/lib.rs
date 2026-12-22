@@ -931,7 +931,7 @@ impl Scanner {
             } else {
                 HashMap::new()
             };
-            let name_of = |path: &str| named(kind, path, max_year);
+            let name_of = names(&self.context);
             for (path, change) in &nfos.changed {
                 let Some(file) = change.file.or_else(|| ids.get(path).copied()) else { continue };
                 let (nfo, fields) = match &change.now {
@@ -1081,7 +1081,7 @@ impl Scanner {
             tracing::warn!(%location, absent, "so many files are missing that none is removed");
             scanned.holding = true;
         } else {
-            let name_of = |path: &str| named(kind, path, max_year);
+            let name_of = names(&self.context);
             scanned.removed = self.catalog.remove_missing(location, &name_of).await?;
         }
         // Read to the end: its first scan, if it was, is done.
@@ -1843,17 +1843,17 @@ async fn read_nfo(kind: Kind, source: &dyn Source, entry: &Entry) -> Result<Read
     Ok(ReadNfo { sidecar, fields: Some(local) })
 }
 
-/// The filename fallback when an administrator forgets a file with an NFO.
-pub fn name_after_forget(kind: &str, path: &str, max_year: i32) -> Named {
-    named(if kind == "episode" { Kind::Shows } else { Kind::Movies }, path, max_year)
-}
-
-/// The title and year a file's name gives, for what its NFO leaves out.
-fn named(kind: Kind, path: &str, max_year: i32) -> Named {
-    match kind.parse(path, max_year) {
-        Name::Movie(name) => Named { title: name.title, year: name.year },
-        // An episode's own title, as a new one has it.
-        Name::Episode(name) => Named { title: episode_title(&name), year: None },
+/// The titles and years files' names give, as [`catalog::NameOf`] asks:
+/// what a work takes again once no NFO of its files gives them.
+pub fn names(context: &Context) -> impl Fn(&str, &str) -> Named + Sync + use<> {
+    let max_year = context::time::max_year(context.clock().now());
+    move |work_kind, path| {
+        let kind = if work_kind == "episode" { Kind::Shows } else { Kind::Movies };
+        match kind.parse(path, max_year) {
+            Name::Movie(name) => Named { title: name.title, year: name.year },
+            // An episode's own title, as a new one has it.
+            Name::Episode(name) => Named { title: episode_title(&name), year: None },
+        }
     }
 }
 
