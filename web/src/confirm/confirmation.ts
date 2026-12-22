@@ -18,9 +18,9 @@ let cancellations = 0;
  */
 let declinedAt: number | null = null;
 const CONFIRMED_FOR_MS = 4 * 60 * 60 * 1000;
-/** When the person last pressed or typed something: what's read just after is taken as asked for. */
+/** When the person last pressed a control or changed a field: what's read just after is taken as asked for. */
 let actedAt = -Infinity;
-const ASKED_FOR_MS = 1000;
+const ASKED_FOR_MS = 500;
 /** How many prompts are in the page to ask; with none, nothing can answer. */
 let prompts = 0;
 const listeners = new Set<() => void>();
@@ -91,17 +91,28 @@ export function administering(): boolean {
   return ADMINISTRATION.test(shown);
 }
 
-/** Whether a read the page shown sends now may open the prompt. */
-export function readsAsk(): boolean {
+/**
+ * Whether a read the page shown sent at `sent` may open the prompt, asked
+ * once it's refused: pressing Try again while the page's own read is on
+ * its way joins that one.
+ */
+export function readsAsk(sent: number): boolean {
   if (!administering()) return false;
   if (declinedAt === null || Date.now() - declinedAt >= CONFIRMED_FOR_MS) return true;
-  return Date.now() - actedAt < ASKED_FOR_MS;
+  return actedAt > sent - ASKED_FOR_MS;
 }
 
-const acted = () => {
-  actedAt = Date.now();
+/** What a press reads something by; typing in any other field, moving about or a press beside them doesn't. */
+const CONTROLS = "a, button, label, summary, select, input, [role=button], [role=tab], [role=option], [role=switch]";
+const acted = ({ type, target }: Event) => {
+  if (!(target instanceof Element)) return;
+  const asks =
+    type === "click"
+      ? target.closest(CONTROLS) !== null && !target.matches("input:not([type=checkbox], [type=radio]), textarea")
+      : type !== "input" || target.matches("input[type=search]");
+  if (asks) actedAt = Date.now();
 };
-const ACTIONS = ["click", "keydown", "input", "change"] as const;
+const ACTIONS = ["click", "submit", "input", "change"] as const;
 
 /** Whether a request is waiting on the password. */
 export function isAsking(): boolean {

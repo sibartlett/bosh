@@ -110,7 +110,24 @@ test("cancelled, a page's own reads don't ask again until the person does someth
   await change;
 
   // Try again, a filter changed, Show more: what's read for it asks.
-  document.dispatchEvent(new Event("click", { bubbles: true }));
+  const button = document.body.appendChild(document.createElement("button"));
+  const field = document.body.appendChild(document.createElement("textarea"));
+  // Typing, or a press beside the controls, reads nothing.
+  for (const type of ["keydown", "input", "click"]) field.dispatchEvent(new Event(type, { bubbles: true }));
+  document.body.dispatchEvent(new Event("click", { bubbles: true }));
+  expect((await read()).status).toBe(403);
+  expect(isAsking()).toBe(false);
+  // Pressed while the page's own read was on its way: it's the one that answers.
+  const joined = confirming(
+    async () => (button.dispatchEvent(new Event("click", { bubbles: true })), refused()),
+    "read",
+  );
+  await expect.poll(isAsking).toBe(true);
+  settleConfirmation(false);
+  await joined;
+  button.click();
+  button.remove();
+  field.remove();
   const again = read();
   await expect.poll(isAsking).toBe(true);
   settleConfirmation(false);

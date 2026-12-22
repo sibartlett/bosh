@@ -135,7 +135,8 @@ export async function confirming(
 ): Promise<Response> {
   // A read asks only while administration is shown: where it was sent from,
   // and still where the person is once it's refused.
-  const mayAsk = from === "action" || (from === "read" && readsAsk());
+  const sentFromAdministration = administering();
+  const sent = Date.now();
   const before = answers();
   const response = await send();
   if (!(await confirmationRequired(response))) return response;
@@ -144,7 +145,7 @@ export async function confirming(
   // cancelled, it isn't asked about again, unless another asking is open.
   if (now.confirmations === before.confirmations) {
     if (now.cancellations !== before.cancellations && !isAsking()) return response;
-    const asks = mayAsk && (from === "action" || administering());
+    const asks = from === "action" || (from === "read" && sentFromAdministration && readsAsk(sent));
     if (!asks && !isAsking()) return response;
     if (!(await confirmAdministration())) return response;
   }
