@@ -150,7 +150,7 @@ export function Earlier({
   const up = useRef(false);
   useEffect(() => {
     const ask = () => {
-      if (!up.current || loading || error || !marker.current || !besideGrid()) return;
+      if (!up.current || loading || error || !marker.current) return;
       if (marker.current.getBoundingClientRect().bottom < -500) return;
       up.current = false;
       load();
@@ -159,7 +159,7 @@ export function Earlier({
     ask();
     let last = window.scrollY;
     const scrolled = () => {
-      up.current = window.scrollY < last;
+      up.current = window.scrollY < last && !!besideGrid();
       last = window.scrollY;
       ask();
     };

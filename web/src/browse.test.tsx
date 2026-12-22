@@ -2332,6 +2332,7 @@ test("after a jump, earlier titles wait for the way up and leave the page where 
   // Under a bar above the posters, the way up leads back to the bar.
   scroll(300);
   scroll(200);
+  await act(() => new Promise((done) => setTimeout(done, 20)));
   expect(requests.some((r) => r.includes("before="))).toBe(false);
   // Beside the desktop alphabet, it loads what's before.
   const beside = document.createElement("style");
@@ -2439,6 +2440,42 @@ test("earlier titles asked for as the library changes still come, once it's been
   const came = await screen.findByRole("link", { name: /Heat, 1995/ });
   await waitFor(() => expect(document.activeElement).toBe(came));
   expect(requests.slice(-3).map((r) => r.includes("before="))).toEqual([true, false, true]);
+});
+
+test("earlier titles asked for as the library changes leave a failed refresh in sight", async () => {
+  const stream = events();
+  const requests: string[] = [];
+  signedIn({
+    "GET /api/v1/libraries/l1/letters": () => ({
+      status: 200,
+      body: [
+        { value: "H", count: 1 },
+        { value: "T", count: 1 },
+      ],
+    }),
+    "GET /api/v1/libraries/l1/works": async (_, url) => {
+      requests.push(url.search);
+      if (url.searchParams.has("from") && requests.some((r) => r.includes("before=")))
+        return { status: 400, body: { code: "invalid", message: "The refresh broke." } };
+      if (url.searchParams.has("before")) await new Promise((done) => setTimeout(done, 50));
+      return {
+        status: 200,
+        body: url.searchParams.has("from")
+          ? { start: 1, total: 2, previous: "earlier", items: [work("w2", "Tenet", 2020)] }
+          : { start: 0, total: 2, items: [heat] },
+      };
+    },
+  });
+  start("/libraries/l1");
+  await userEvent.click(await screen.findByRole("button", { name: "T" }));
+  const target = await screen.findByRole("link", { name: "Tenet, 2020" });
+  await waitFor(() => expect(document.activeElement).toBe(target));
+  await userEvent.click(await screen.findByRole("button", { name: "Show earlier titles" }));
+  stream.send("works_changed", { libraries: ["l1"] });
+  await screen.findByText("The refresh broke.", { exact: false });
+  await act(() => new Promise((done) => setTimeout(done, 100)));
+  expect(screen.getByText("The refresh broke.", { exact: false })).toBeTruthy();
+  expect(requests.filter((r) => r.includes("before=")).length).toBe(1);
 });
 
 test("earlier titles that failed don't stop the ones after from loading by themselves", async () => {

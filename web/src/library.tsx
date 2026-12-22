@@ -226,7 +226,14 @@ function Library({ id, me }: { id: string; me: Me }) {
   const anchor = useRef<{ cell: Element; top: number; id: string; page: unknown } | null>(null);
   // Whether focus is on Show earlier titles, or was as it went with the last page.
   const onEarlier = useRef(false);
-  const { fetchPreviousPage, isFetching, isFetchingPreviousPage, isFetchPreviousPageError, hasPreviousPage } = works;
+  const {
+    fetchPreviousPage,
+    isFetching,
+    isFetchingPreviousPage,
+    isFetchPreviousPageError,
+    isRefetchError,
+    hasPreviousPage,
+  } = works;
   const firstId = first?.items[0]?.id;
   const firstPage = works.data?.pageParams[0];
   const earlier = useCallback(() => {
@@ -244,7 +251,9 @@ function Library({ id, me }: { id: string; me: Me }) {
     const saved = anchor.current;
     if (!saved || isFetchingPreviousPage) return;
     // A refresh took its place before it came: ask again once that's done.
-    if (saved.page === firstPage && hasPreviousPage && !isFetchPreviousPageError) {
+    // One that failed says so above, which asking again would clear.
+    const refreshed = isFetching || !isRefetchError;
+    if (saved.page === firstPage && hasPreviousPage && !isFetchPreviousPageError && refreshed) {
       if (!isFetching) earlier();
       return;
     }
@@ -277,7 +286,16 @@ function Library({ id, me }: { id: string; me: Me }) {
       if (at.bottom >= -at.height && at.top <= window.innerHeight + at.height)
         active.scrollIntoView?.({ block: "center" });
     }
-  }, [firstId, firstPage, isFetching, isFetchingPreviousPage, isFetchPreviousPageError, hasPreviousPage, earlier]);
+  }, [
+    firstId,
+    firstPage,
+    isFetching,
+    isFetchingPreviousPage,
+    isFetchPreviousPageError,
+    isRefetchError,
+    hasPreviousPage,
+    earlier,
+  ]);
   // While it's scanned, its first page alone, put in place of the one
   // shown; the pages after it wait for the scan's end. Only while it's
   // scanned, and only one newer than what's shown: an answer that comes
