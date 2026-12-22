@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM notification_attempts WHERE rowid=\n         (SELECT rowid FROM notification_attempts WHERE service=?1 AND sent=?2 LIMIT 1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "2a824c137ff07d78e39d91d76fb0a614a3280429672ec5e6c5e764b3ebce60f0"
+}

@@ -102,5 +102,16 @@ async fn a_notifier_can_cancel_after_waiting_for_the_budget() {
     let addr = serve().await;
     let call = Call::get(url(&format!("http://{addr}/ok")));
     let result = client(Reach::Local).send_if(call, async { false }).await;
-    assert!(matches!(result, Err(OutsideError::Forbidden { .. })));
+    assert!(matches!(result, Err(OutsideError::Withdrawn)));
+}
+
+#[tokio::test]
+async fn a_call_that_may_not_wait_for_the_budget_fails_unsent() {
+    let addr = serve().await;
+    let client = client(Reach::Local);
+    client.budget().slow_down(Some(Duration::from_secs(600)));
+    let call = Call::get(url(&format!("http://{addr}/ok"))).waiting_at_most(Duration::from_secs(10));
+    let asked = client.send_if(call, async { panic!("never asked: there's no room") });
+    let result = tokio::time::timeout(Duration::from_secs(5), asked).await.unwrap();
+    assert!(matches!(result, Err(OutsideError::Busy)));
 }

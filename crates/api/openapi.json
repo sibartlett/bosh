@@ -7220,8 +7220,28 @@
               }
             }
           },
+          "409": {
+            "description": "There's a mail server already",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "A field can't be used, or it didn't open; `details.reason` says why it didn't, as a key the client words, with `details.reason_values`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many tests of a mail server; `Retry-After` says when to try again",
             "content": {
               "application/json": {
                 "schema": {
@@ -7380,7 +7400,7 @@
             }
           },
           "409": {
-            "description": "It's this computer's, which doesn't change",
+            "description": "It's this computer's, which doesn't change, or a mail server replaced meanwhile",
             "content": {
               "application/json": {
                 "schema": {
@@ -7391,6 +7411,16 @@
           },
           "422": {
             "description": "A field can't be used, or it didn't open; `details.reason` says why it didn't, as a key the client words, with `details.reason_values`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many tests of a mail server; `Retry-After` says when to try again",
             "content": {
               "application/json": {
                 "schema": {
@@ -20136,6 +20166,16 @@
               }
             }
           },
+          "422": {
+            "description": "The test didn't reach its destination",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too many tests",
             "content": {
@@ -26003,6 +26043,16 @@
           },
           "403": {
             "description": "Administration required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The test didn't reach its destination",
             "content": {
               "application/json": {
                 "schema": {
@@ -34702,7 +34752,7 @@
               "string",
               "null"
             ],
-            "description": "As administrators see it; kept if not sent."
+            "description": "As administrators see it; kept if not sent. The mail server takes\nnone."
           },
           "settings": {
             "type": [
@@ -41009,7 +41059,7 @@
               "string",
               "null"
             ],
-            "description": "As administrators see it; the integration's id if not sent."
+            "description": "As administrators see it; the integration's id if not sent. The mail\nserver takes none."
           },
           "settings": {
             "type": [

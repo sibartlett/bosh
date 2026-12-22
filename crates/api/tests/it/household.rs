@@ -26,6 +26,7 @@ struct Server {
     db: db::Db,
     api: Api,
     accounts: Accounts,
+    connections: integrations::Connections,
     clock: Arc<ManualClock>,
 }
 
@@ -37,6 +38,7 @@ async fn server() -> Server {
     let accounts = Accounts::new(context.clone(), db.clone());
     let mut registry = integrations::Registry::new();
     registry.register(Arc::new(sources_local::Local)).unwrap();
+    registry.register(Arc::new(smtp::Smtp)).unwrap();
     let connections = integrations::Connections::new(
         context.clone(),
         db.clone(),
@@ -50,11 +52,11 @@ async fn server() -> Server {
         db.clone(),
         accounts.clone(),
         catalog::Catalog::new(context, db.clone()),
-        connections,
+        connections.clone(),
         jobs,
         Arc::new(SessionAuth::new(accounts.clone())),
     );
-    Server { _dir: dir, db, api, accounts, clock }
+    Server { _dir: dir, db, api, accounts, connections, clock }
 }
 
 /// A request as the web client sends it: JSON, with `X-Requested-With`.
@@ -1925,6 +1927,7 @@ async fn security_uses_only_verified_mail_and_never_the_shared_or_personal_topic
         seq: 0,
         since: 1,
         amount: 1,
+        restored: false,
     };
     event.record(&s.db, 1, Channels::defaults("test")).await.unwrap();
     let due = notifications::delivery::due(&s.db, 1).await.unwrap();
@@ -1944,8 +1947,9 @@ async fn security_uses_only_verified_mail_and_never_the_shared_or_personal_topic
 #[tokio::test]
 async fn notifier_retries_finish_on_the_original_channel_and_mark_the_story() {
     use notifications::{
-        Sent, delivery,
+        delivery::{self, Outcome},
         inbox::{Channels, Incoming},
+        routes,
     };
     let s = server().await;
     let (sam, id) = owner(&s).await;
@@ -1957,8 +1961,16 @@ async fn notifier_retries_finish_on_the_original_channel_and_mark_the_story() {
     let view = call(&s, Method::GET, personal, Some(&sam), None).await.1;
     let target = json!({"service":"discord","revision":view[0]["revision"],"action":"save","target":{"destination":"https://discord.com/api/webhooks/1/example"}});
     assert_eq!(send(&s, Method::POST, personal, Some(&sam), Some(target)).await.status(), StatusCode::NO_CONTENT);
-    let event =
-        Incoming { profile, kind: "test".into(), subject: None, detail: String::new(), seq: 0, since: 1, amount: 1 };
+    let event = Incoming {
+        profile,
+        kind: "test".into(),
+        subject: None,
+        detail: String::new(),
+        seq: 0,
+        since: 1,
+        amount: 1,
+        restored: false,
+    };
     event.record(&s.db, 1, Channels::defaults("test")).await.unwrap();
     for attempt in 0..3 {
         let now = 1 + attempt * 1200000;
@@ -1966,12 +1978,203 @@ async fn notifier_retries_finish_on_the_original_channel_and_mark_the_story() {
         assert_eq!(pending.len(), 1);
         assert_eq!(pending[0].service, "discord");
         assert_eq!(pending[0].tries, attempt);
-        let failed = Ok(Sent::Failed { why: String::new(), gave_up: false });
-        assert_eq!(pending[0].finish(&s.db, now, &failed).await.unwrap(), attempt == 2);
+        assert_eq!(pending[0].finish(&s.db, now, Outcome::Failed).await.unwrap(), attempt == 2);
         assert!(delivery::due(&s.db, now + 1199999).await.unwrap().is_empty());
     }
     assert!(delivery::due(&s.db, 3600001).await.unwrap().is_empty());
     let history = notifications::inbox::history(&s.db, profile, 3600001).await.unwrap();
     assert_eq!(history[0].failed, 8);
-    assert_eq!(call(&s, Method::GET, personal, Some(&sam), None).await.1[0]["failed"], true);
+    let marked = async || call(&s, Method::GET, personal, Some(&sam), None).await.1[0]["failed"].clone();
+    assert_eq!(marked().await, true);
+    routes::works(&s.db, "discord", Some(profile)).await.unwrap();
+    assert_eq!(marked().await, false, "a test reached it since");
+}
+
+#[tokio::test]
+async fn what_waited_for_a_summary_before_a_restore_shows_only_in_bosh() {
+    use notifications::{
+        delivery,
+        inbox::{self, Channels},
+    };
+    let s = server().await;
+    let (sam, id) = owner(&s).await;
+    let profile = Uuid::parse_str(&id).unwrap();
+    let settings = json!({"service":"discord","audience":"admins"});
+    let policy = "/api/v1/server/notifications";
+    assert_eq!(send(&s, Method::PUT, policy, Some(&sam), Some(settings)).await.status(), StatusCode::NO_CONTENT);
+    let personal = "/api/v1/notifications/destinations";
+    let revision = call(&s, Method::GET, personal, Some(&sam), None).await.1[0]["revision"].clone();
+    let target = json!({"service":"discord","revision":revision,"action":"save","target":{"destination":"https://discord.com/api/webhooks/1/key"}});
+    assert_eq!(send(&s, Method::POST, personal, Some(&sam), Some(target)).await.status(), StatusCode::NO_CONTENT);
+
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("DELETE FROM notification_events").execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO restored_backups (made, kind) VALUES (100, 'daily')").execute(&mut *tx).await.unwrap();
+    for (kind, since) in [("invitation_used", 50), ("invitation_used", 100), ("move_finished", 50)] {
+        sqlx::query("INSERT INTO notification_events (profile, kind, since) VALUES (?1, ?2, ?3)")
+            .bind(profile)
+            .bind(kind)
+            .bind(since)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let channels = Channels { discord: true, ..Channels::defaults("invitation_used") };
+    let told = async || {
+        for event in inbox::pending(&s.db, 200).await.unwrap() {
+            event.record(&s.db, 200, channels).await.unwrap();
+        }
+        let mut kinds: Vec<_> =
+            delivery::due(&s.db, 200).await.unwrap().into_iter().map(|d| (d.story.kind, d.story.amount)).collect();
+        kinds.sort();
+        kinds
+    };
+    assert_eq!(told().await, [("move_finished".to_owned(), 1)], "only what no summary holds goes out");
+    let summary = async || {
+        let history = inbox::history(&s.db, profile, 200).await.unwrap();
+        history.into_iter().find(|story| story.kind == "summary").unwrap().amount
+    };
+    assert_eq!(summary().await, 2);
+
+    // Used again since the restore, beside what it brought back.
+    let mut tx = s.db.write().await.unwrap();
+    for since in [60, 101] {
+        sqlx::query("INSERT INTO notification_events (profile, kind, since) VALUES (?1, 'invitation_used', ?2)")
+            .bind(profile)
+            .bind(since)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    assert_eq!(told().await, [("move_finished".to_owned(), 1), ("summary".to_owned(), 1)]);
+    assert_eq!(summary().await, 4, "Bosh's own list has them all");
+}
+
+#[tokio::test]
+async fn a_delivery_kept_back_by_a_limit_or_a_new_destination_still_goes() {
+    use notifications::{
+        delivery::{self, Outcome},
+        inbox::{Channels, Incoming},
+    };
+    let s = server().await;
+    let (sam, id) = owner(&s).await;
+    let profile = Uuid::parse_str(&id).unwrap();
+    let personal = "/api/v1/notifications/destinations";
+    let settings = json!({"service":"discord","audience":"admins"});
+    let policy = "/api/v1/server/notifications";
+    assert_eq!(send(&s, Method::PUT, policy, Some(&sam), Some(settings)).await.status(), StatusCode::NO_CONTENT);
+    let revision = call(&s, Method::GET, personal, Some(&sam), None).await.1[0]["revision"].clone();
+    let save = async |key: &str| {
+        let target = json!({"service":"discord","revision":revision,"action":"save","target":{"destination":format!("https://discord.com/api/webhooks/1/{key}")}});
+        assert_eq!(send(&s, Method::POST, personal, Some(&sam), Some(target)).await.status(), StatusCode::NO_CONTENT);
+    };
+    save("first").await;
+    // A day's summary: a story of its own for each channel.
+    let channels = Channels { discord: true, email: false, push: false, ..Channels::defaults("scan_problems") };
+    let event = |kind: &str| Incoming {
+        profile,
+        kind: kind.into(),
+        subject: None,
+        detail: String::new(),
+        seq: 0,
+        since: 1,
+        amount: 1,
+        restored: false,
+    };
+    event("scan_problems").record(&s.db, 1, channels).await.unwrap();
+    let mut now = 1;
+    for _ in 0..5 {
+        let due = delivery::due(&s.db, now).await.unwrap();
+        assert_eq!((due.len(), due[0].tries), (1, 0), "a limit spends no try");
+        assert!(!due[0].finish(&s.db, now, Outcome::Later(Duration::from_secs(60))).await.unwrap());
+        assert!(delivery::due(&s.db, now + 59_999).await.unwrap().is_empty());
+        now += 60_000;
+    }
+    for _ in 0..2 {
+        let due = delivery::due(&s.db, i64::MAX).await.unwrap();
+        assert!(!due[0].finish(&s.db, now, Outcome::Failed).await.unwrap());
+    }
+    let stale = delivery::due(&s.db, i64::MAX).await.unwrap().remove(0);
+    assert_eq!(stale.tries, 2);
+    save("second").await;
+    let due = delivery::due(&s.db, now).await.unwrap();
+    assert_eq!((due.len(), due[0].tries), (1, 0), "a new webhook gets what waited for the old one");
+    assert!(!stale.finish(&s.db, now, Outcome::Failed).await.unwrap(), "its first try, not the old one's third");
+    assert!(due[0].held, "those kept back go together");
+    assert!(due[0].finish(&s.db, now, Outcome::GivenUp).await.unwrap());
+    assert!(delivery::due(&s.db, i64::MAX).await.unwrap().is_empty());
+    let history = notifications::inbox::history(&s.db, profile, now).await.unwrap();
+    assert_eq!((history.len(), history[0].failed), (1, 8), "marked on the summary people see");
+}
+
+#[tokio::test]
+async fn an_email_past_the_days_limit_waits_without_using_up_other_sends() {
+    use integrations::Integration as _;
+    use notifications::{
+        delivery,
+        inbox::{Channels, Incoming},
+        routes,
+    };
+    let s = server().await;
+    let (sam, id) = owner(&s).await;
+    let profile = Uuid::parse_str(&id).unwrap();
+    // Nothing listens there: a send that got that far would fail.
+    let settings = json!({"host":"127.0.0.1","port":1,"encryption":"TLS","from":"library@example.com","username":"user","password":"pass"});
+    let mail = s.connections.store().create(&smtp::Smtp, "smtp", smtp::Smtp.roles(), settings).await.unwrap();
+    s.connections.open(mail.id).await.unwrap();
+    let everyone = json!({"service":"email","audience":"everyone"});
+    let policy = "/api/v1/server/notifications";
+    assert_eq!(send(&s, Method::PUT, policy, Some(&sam), Some(everyone)).await.status(), StatusCode::NO_CONTENT);
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO account_email(account_id,verified) SELECT account_id,'sam@example.org' FROM profiles WHERE id=?1",
+    )
+    .bind(profile)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let now = 1_795_000_000_000;
+    for _ in 0..50 {
+        assert!(routes::reserve_email(&s.db, "sam@example.org", now, false).await.unwrap());
+    }
+    let event = Incoming {
+        profile,
+        kind: "security".into(),
+        subject: None,
+        detail: "password_changed".into(),
+        seq: 0,
+        since: now,
+        amount: 1,
+        restored: false,
+    };
+    event.record(&s.db, now, Channels::defaults("security")).await.unwrap();
+    let sends = || sqlx::query_scalar::<_, i64>("SELECT count(*) FROM notification_sends").fetch_one(s.db.read());
+    s.api.notify().await.unwrap();
+    let waiting = delivery::due(&s.db, i64::MAX).await.unwrap();
+    assert!(!waiting.is_empty() && waiting.iter().all(|d| d.tries == 0 && d.held));
+    assert!(delivery::due(&s.db, now + 60_000).await.unwrap().is_empty());
+    assert_eq!(sends().await.unwrap(), 0, "it never went, so other channels keep their sends");
+    s.clock.advance(Duration::from_secs(86_400));
+    s.api.notify().await.unwrap();
+    let waiting = delivery::due(&s.db, i64::MAX).await.unwrap();
+    assert!(waiting.iter().all(|d| d.tries == 1), "tried once there's room");
+    assert_eq!(sends().await.unwrap(), i64::try_from(waiting.len()).unwrap());
+}
+
+#[tokio::test]
+async fn test_emails_dont_use_up_an_addresss_alerts() {
+    use notifications::routes::reserve_email;
+    let s = server().await;
+    let reserve = async |test| reserve_email(&s.db, "sam@example.org", 1, test).await.unwrap();
+    for _ in 0..50 {
+        assert!(reserve(true).await);
+    }
+    assert!(!reserve(true).await);
+    for _ in 0..50 {
+        assert!(reserve(false).await);
+    }
+    assert!(!reserve(false).await);
 }

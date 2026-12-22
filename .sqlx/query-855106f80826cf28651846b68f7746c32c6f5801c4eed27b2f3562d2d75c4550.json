@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE notification_outbox SET tries=0,due=0 WHERE service=?1 AND shared=?2\n             AND (shared OR story IN (SELECT id FROM notifications WHERE profile=?3))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "855106f80826cf28651846b68f7746c32c6f5801c4eed27b2f3562d2d75c4550"
+}

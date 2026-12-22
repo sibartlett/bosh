@@ -4,10 +4,10 @@ use super::{changed, episodes, render};
 use crate::Api;
 use db::DbError;
 use notifications::{
-    PushError, delivery,
+    delivery::{self, Outcome},
     inbox::{self, Channels, WINDOW},
 };
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use uuid::Uuid;
 
 pub(super) type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -56,6 +56,8 @@ impl Api {
         let state = &self.state;
 
         let mut reserved = HashMap::new();
+        // The reserved stories that went to at least one channel.
+        let mut went = HashSet::new();
         let mut groups = BTreeMap::new();
         for send in delivery::due(&state.db, now).await? {
             if send.service == "push" && state.push.get().is_none() {
@@ -76,7 +78,7 @@ impl Api {
             for mut send in group {
                 let story = &mut send.story;
                 if !shared && !who.may_send(story, &service) {
-                    send.finish(&state.db, now, &Err(PushError::NotFound)).await?;
+                    send.finish(&state.db, now, Outcome::Dropped).await?;
                     continue;
                 }
                 if !shared && quiet && !send.urgent {
@@ -94,7 +96,7 @@ impl Api {
                         || !episodes::recount(story, &mut ids, &works)
                         || (story.kind == "new_episodes" && !state.catalog.follows_show(profile, id).await?)
                     {
-                        send.finish(&state.db, now, &Err(PushError::NotFound)).await?;
+                        send.finish(&state.db, now, Outcome::Dropped).await?;
                         continue;
                     }
                 }
@@ -107,10 +109,10 @@ impl Api {
                     notifications::routes::reserve(&state.db, &service, now, false).await?
                 } else {
                     match reserved.get(&story.id) {
-                        Some(&allowed) => allowed,
+                        Some(&(_, allowed)) => allowed,
                         None => {
                             let allowed = inbox::reserve(&state.db, profile, now, false).await?;
-                            reserved.insert(story.id, allowed);
+                            reserved.insert(story.id, (profile, allowed));
                             allowed
                         }
                     }
@@ -122,7 +124,9 @@ impl Api {
                     continue;
                 }
             }
-            let language = self.language_of(profile).await;
+            // A shared destination is no one's own.
+            let language =
+                if shared { crate::language::server_language(state).await } else { self.language_of(profile).await };
             let (title, body, link) = if ready.len() == 1 {
                 let notice = render(state, story, language, None);
                 (notice.title, notice.body, notice.link)
@@ -133,14 +137,14 @@ impl Api {
                     "/notifications".to_owned(),
                 )
             };
-            let result = if service == "push" {
+            let outcome = if service == "push" {
                 let Some(push) = state.push.get() else { continue };
                 let message = serde_json::json!({"kind":story.kind,"title":title,"body":body,"link":link,"profile":profile,
                 "tag":format!("notification-{}-{}",profile.simple(),story.id)});
-                push.send_story(first, &message).await
+                push.send_story(first, &message).await.into()
             } else {
                 let owner = (!shared).then_some(profile);
-                match super::services::deliver(
+                super::services::deliver(
                     state,
                     owner,
                     &service,
@@ -150,16 +154,21 @@ impl Api {
                     body,
                 )
                 .await?
-                {
-                    None => Err(PushError::NotFound),
-                    Some(true) => Ok(notifications::Sent::Delivered),
-                    Some(false) => Ok(notifications::Sent::Failed { why: String::new(), gave_up: false }),
-                }
             };
+            if !matches!(outcome, Outcome::Later(_)) {
+                went.insert(story.id);
+            } else if shared && story.kind != "test" {
+                notifications::routes::give_back(&state.db, &service, now).await?;
+            }
             for send in ready {
-                if send.finish(&state.db, now, &result).await? {
+                if send.finish(&state.db, now, outcome).await? {
                     changed(state, profile);
                 }
+            }
+        }
+        for (story, (profile, allowed)) in reserved {
+            if allowed && !went.contains(&story) {
+                inbox::give_back(&state.db, profile, now).await?;
             }
         }
         Ok(())

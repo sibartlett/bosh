@@ -522,7 +522,7 @@ async fn deliver(
             match state.mail.send(viewer.account, &recipient, language, message).await {
                 Ok(()) => "sent",
                 Err(smtp::Failure::Limited) => "limited",
-                Err(smtp::Failure::Timeout | smtp::Failure::Connect) => "unknown",
+                Err(smtp::Failure::Unconfirmed) => "unknown",
                 Err(_) => "failed",
             }
         } else {

@@ -14,6 +14,7 @@ use axum::{
 use notifications::inbox::{self, Channels, Incoming, Preferences, Recipient, Story};
 use notifications::updates::{self, Updates};
 use serde::{Deserialize, Serialize};
+use std::time::Duration;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -421,8 +422,16 @@ pub(crate) async fn test(State(state): State<AppState>, headers: HeaderMap, body
         return invalid();
     }
     let now = take!(reserve_test(&state, profile).await);
-    let event =
-        Incoming { profile, seq: 0, kind: "test".into(), detail: String::new(), subject: None, since: now, amount: 1 };
+    let event = Incoming {
+        profile,
+        seq: 0,
+        kind: "test".into(),
+        detail: String::new(),
+        subject: None,
+        since: now,
+        amount: 1,
+        restored: false,
+    };
     take!(event.record(&state.db, now, Channels::defaults("test")).await.map_err(failed));
     changed(&state, profile);
     StatusCode::NO_CONTENT.into_response()
@@ -470,13 +479,15 @@ pub(crate) async fn set_updates(
 async fn reserve_test(state: &AppState, profile: Uuid) -> Result<i64, Box<Response>> {
     let now = state.context.now_ms();
     if !inbox::reserve(&state.db, profile, now, true).await.map_err(failed)? {
-        return Err(Box::new(
-            (
-                [(axum::http::header::RETRY_AFTER, "600")],
-                ApiError::new(ErrorCode::TooManyRequests, "notifications.tooMany"),
-            )
-                .into_response(),
-        ));
+        return Err(Box::new(too_many(Duration::from_secs(600))));
     }
     Ok(now)
+}
+
+fn too_many(wait: Duration) -> Response {
+    (
+        [(axum::http::header::RETRY_AFTER, wait.as_secs().max(1).to_string())],
+        ApiError::new(ErrorCode::TooManyRequests, "notifications.tooMany"),
+    )
+        .into_response()
 }

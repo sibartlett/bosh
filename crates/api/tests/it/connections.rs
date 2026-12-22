@@ -388,7 +388,7 @@ async fn smtp_hides_both_credentials_and_never_forwards_them_to_a_replacement_ho
     use integrations::Integration;
     let s = server(Some(OWNER)).await;
     let settings = json!({"host":"localhost","port":587,"encryption":"STARTTLS","from":"library@example.com","username":"private-username","password":"private-password"});
-    let saved = s.connections.store().create(&smtp::Smtp, "smtp", smtp::Smtp.roles(), settings).await.unwrap();
+    let saved = s.connections.store().create(&smtp::Smtp, "smtp", smtp::Smtp.roles(), settings.clone()).await.unwrap();
     let uri = format!("/api/v1/connections/{}", saved.id);
     let list = json(s.send(Method::GET, "/api/v1/connections", None).await).await;
     assert!(!list.to_string().contains("private-"));
@@ -398,6 +398,19 @@ async fn smtp_hides_both_credentials_and_never_forwards_them_to_a_replacement_ho
     assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(json(response).await["details"]["reason"], "smtp.invalid");
     assert_eq!(s.connections.store().get(saved.id).await.unwrap().unwrap().config, saved.config);
+    let named = s.send(Method::PATCH, &uri, Some(json!({"name":"Mail"}))).await;
+    assert_eq!(named.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let another = json!({"integration":"smtp","settings":settings});
+    for _ in 0..4 {
+        let exists = s.send(Method::POST, "/api/v1/connections", Some(another.clone())).await;
+        assert_eq!(exists.status(), StatusCode::CONFLICT);
+        assert_eq!(json(exists).await["details"]["reason"], "smtp.exists");
+    }
+    let limited = s.send(Method::POST, "/api/v1/connections", Some(another)).await;
+    assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(limited.headers()["retry-after"], "60");
+    assert_eq!(json(limited).await["details"]["reason"], "rate_limited");
     assert_eq!(s.send(Method::DELETE, &uri, None).await.status(), StatusCode::NO_CONTENT);
+    assert_eq!(s.send(Method::DELETE, &uri, None).await.status(), StatusCode::NOT_FOUND);
     assert!(s.connections.store().get(saved.id).await.unwrap().is_none());
 }

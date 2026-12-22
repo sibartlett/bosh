@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM notification_sends WHERE rowid=\n         (SELECT rowid FROM notification_sends WHERE profile=?1 AND sent=?2 AND test=0 LIMIT 1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "b4ff675701ab06f5710e3b124b25c0c360058992a842e9d4e3c6a5a2377d5b63"
+}

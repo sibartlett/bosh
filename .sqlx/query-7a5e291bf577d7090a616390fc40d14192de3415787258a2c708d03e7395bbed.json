@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT tries FROM notification_outbox WHERE story=?1 AND service=?2 AND shared=?3",
+  "describe": {
+    "columns": [
+      {
+        "name": "tries",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "notification_outbox",
+            "name": "tries"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7a5e291bf577d7090a616390fc40d14192de3415787258a2c708d03e7395bbed"
+}

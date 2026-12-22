@@ -690,15 +690,11 @@ impl Connections {
             }
         }
 
-        let open: Vec<(Uuid, Arc<dyn Connection>, Budget)> =
-            self.state().open.iter().map(|(id, live)| (*id, live.connection.clone(), live.budget.clone())).collect();
-        let checks = open.into_iter().map(|(id, connection, budget)| async move {
+        let open: Vec<(Uuid, Arc<dyn Connection>)> =
+            self.state().open.iter().map(|(id, live)| (*id, live.connection.clone())).collect();
+        let checks = open.into_iter().map(|(id, connection)| async move {
             let health = match tokio::time::timeout(HEALTH_CHECK_WAIT, with_lookup_reason(connection.health())).await {
                 Ok((Health::Offline { .. }, Some(key))) => Health::offline(Reason::new(key)),
-                Ok((Health::Online, _)) => match budget.degraded() {
-                    Some(reason) => Health::Degraded { reason },
-                    None => Health::Online,
-                },
                 Ok((health, _)) => health,
                 Err(_) => Health::offline(Reason::new("not_answering")),
             };
@@ -709,12 +705,17 @@ impl Connections {
         }
     }
 
-    /// Ignore a result that arrived after disconnection or replacement.
+    /// Records what a check or a call found: one online but waiting after a
+    /// "slow down" is degraded. Ignores a result that arrived after
+    /// disconnection or replacement.
     pub fn report_health(&self, id: Uuid, connection: &Arc<dyn Connection>, health: Health) {
         let state = self.state();
-        if state.open.get(&id).is_some_and(|live| Arc::ptr_eq(&live.connection, connection)) {
-            self.inner.board.set(id, health, self.inner.context.now_ms());
-        }
+        let Some(live) = state.open.get(&id).filter(|live| Arc::ptr_eq(&live.connection, connection)) else { return };
+        let health = match (health, live.budget.degraded()) {
+            (Health::Online, Some(reason)) => Health::Degraded { reason },
+            (health, _) => health,
+        };
+        self.inner.board.set(id, health, self.inner.context.now_ms());
     }
 
     /// The health check's handler and schedule, for the job queue.

@@ -623,6 +623,7 @@ async fn notification_grouping_retention_and_budgets_are_independent() {
         subject: Some(SAMS_PHONE),
         since: now,
         amount: 1,
+        restored: false,
     };
     let channels = Channels { bosh: true, ..Default::default() };
     for at in [now, now + 59_000, now + 700_000] {

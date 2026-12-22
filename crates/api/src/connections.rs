@@ -159,7 +159,8 @@ pub(crate) async fn list(State(state): State<AppState>, language: Lang, headers:
 pub(crate) struct NewConnectionRequest {
     /// The integration: `tmdb`.
     integration: String,
-    /// As administrators see it; the integration's id if not sent.
+    /// As administrators see it; the integration's id if not sent. The mail
+    /// server takes none.
     name: Option<String>,
     /// Its settings, secrets included (a secret is never sent back); none
     /// if not sent.
@@ -193,7 +194,9 @@ pub(crate) struct AddedConnection {
         (status = 400, description = "The body isn't a connection", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 409, description = "There's a mail server already", body = ApiError),
         (status = 422, description = "A field can't be used, or it didn't open; `details.reason` says why it didn't, as a key the client words, with `details.reason_values`", body = ApiError),
+        (status = 429, description = "Too many tests of a mail server; `Retry-After` says when to try again", body = ApiError),
     ),
     extensions(("x-access" = json!("admin_session"))),
 )]
@@ -217,6 +220,9 @@ pub(crate) async fn add(
         _ => return invalid("integration", "connections.noSuchIntegration"),
     };
     if integration.id() == smtp::ID {
+        if request.name.is_some() {
+            return invalid("name", "connections.mailServersName");
+        }
         return mail(state, language, viewer.account, None, request.settings).await;
     }
     let name = request.name.unwrap_or_else(|| integration.id().to_owned());
@@ -307,7 +313,8 @@ pub(crate) async fn add_and_open(
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ConnectionChangeRequest {
-    /// As administrators see it; kept if not sent.
+    /// As administrators see it; kept if not sent. The mail server takes
+    /// none.
     name: Option<String>,
     /// Its settings. One not sent keeps its value, and one sent as null is
     /// removed (TMDB then uses the project's key, where the build has
@@ -333,8 +340,9 @@ pub(crate) struct ConnectionChangeRequest {
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 404, description = "There's no such connection", body = ApiError),
-        (status = 409, description = "It's this computer's, which doesn't change", body = ApiError),
+        (status = 409, description = "It's this computer's, which doesn't change, or a mail server replaced meanwhile", body = ApiError),
         (status = 422, description = "A field can't be used, or it didn't open; `details.reason` says why it didn't, as a key the client words, with `details.reason_values`", body = ApiError),
+        (status = 429, description = "Too many tests of a mail server; `Retry-After` says when to try again", body = ApiError),
     ),
     extensions(("x-access" = json!("admin_session"))),
 )]
@@ -360,6 +368,9 @@ pub(crate) async fn change(
             return ApiError::new(ErrorCode::Conflict, "connections.thisComputersDoesntChange").into_response();
         }
         Ok(Some(info)) if info.integration == smtp::ID => {
+            if request.name.is_some() {
+                return invalid("name", "connections.mailServersName");
+            }
             return mail(state, language, viewer.account, Some(id), request.settings).await;
         }
         Ok(Some(_)) => {}
@@ -518,8 +529,10 @@ pub(crate) async fn remove(
         Ok(Some(info)) if info.integration == smtp::ID => {
             return match tokio::spawn(async move { state.mail.disconnect(id).await }).await {
                 Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
+                // Replaced or disconnected since it was read.
+                Ok(Err(smtp::Failure::Unavailable)) => ApiError::not_found().into_response(),
                 Ok(Err(e)) => mail_failure(e),
-                Err(_) => mail_failure(smtp::Failure::Storage),
+                Err(err) => mail_stopped(&err),
             };
         }
         Ok(Some(_)) => {}
@@ -560,13 +573,29 @@ async fn mail(
             (if id.is_some() { StatusCode::OK } else { StatusCode::CREATED }, Json(answer)).into_response()
         }
         Ok(Err(e)) => mail_failure(e),
-        Err(_) => mail_failure(smtp::Failure::Storage),
+        Err(err) => mail_stopped(&err),
     }
 }
 
 fn mail_failure(e: smtp::Failure) -> Response {
-    let code = if e == smtp::Failure::Storage { ErrorCode::Internal } else { ErrorCode::Invalid };
-    ApiError::new(code, "mail.failed").with_details(serde_json::json!({"reason":e.reason().key})).into_response()
+    use smtp::Failure;
+    let code = match e {
+        Failure::Storage => ErrorCode::Internal,
+        Failure::Limited => ErrorCode::TooManyRequests,
+        Failure::AlreadyConnected | Failure::Unavailable => ErrorCode::Conflict,
+        _ => ErrorCode::Invalid,
+    };
+    let mut response =
+        ApiError::new(code, "mail.failed").with_details(serde_json::json!({"reason":e.reason().key})).into_response();
+    if e == Failure::Limited {
+        response.headers_mut().insert(axum::http::header::RETRY_AFTER, smtp::LIMITED_FOR.as_secs().into());
+    }
+    response
+}
+
+fn mail_stopped(err: &tokio::task::JoinError) -> Response {
+    tracing::error!("changing the mail server failed: {err}");
+    mail_failure(smtp::Failure::Storage)
 }
 
 async fn admin(state: &AppState, headers: &HeaderMap) -> Result<Viewer, Box<Response>> {

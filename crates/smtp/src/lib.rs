@@ -5,14 +5,19 @@
 use context::Context;
 use integrations::{
     BoxFuture, Budget, Config, Connection, ConnectionContext, ConnectionInfo, Connections, Health, Integration, Limits,
-    OpenError, Opened, Priority, Reason, Role, RoleHandle, Secret, Secrets, Summary,
+    OpenError, Opened, OutsideError, Permit, Priority, Reason, Role, RoleHandle, Secret, Secrets, Summary,
 };
 use lettre::{
-    Address, AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
+    Address, Message,
+    address::Envelope,
+    message::header::ContentType,
     transport::smtp::{
         Error,
-        authentication::Credentials,
-        client::{Tls, TlsParameters},
+        authentication::{Credentials, DEFAULT_MECHANISMS},
+        client::{AsyncSmtpConnection, TlsParameters},
+        commands,
+        extension::ClientId,
+        response::Severity,
     },
 };
 use serde::Deserialize;
@@ -26,7 +31,17 @@ use std::{
 use tokio::time::timeout;
 use uuid::Uuid;
 
+/// How long to connect, sign in and address a message, and again to send it.
 const WAIT: Duration = Duration::from_secs(12);
+/// How long to wait for one of the connections allowed at once.
+const SLOT_WAIT: Duration = Duration::from_secs(5);
+/// How long each of the server's addresses may take to connect, so one that
+/// never answers leaves time for the next.
+const CONNECT_WAIT: Duration = Duration::from_secs(4);
+/// How long to say goodbye once the outcome is known.
+const QUIT_WAIT: Duration = Duration::from_secs(1);
+/// How long the send and test limits look back.
+pub const LIMITED_FOR: Duration = Duration::from_secs(60);
 pub const ID: &str = "smtp";
 pub struct Smtp;
 
@@ -91,11 +106,19 @@ pub enum Failure {
     Unavailable,
     AlreadyConnected,
     Limited,
+    DnsDown,
+    NameNotFound,
     Timeout,
     Connect,
     Encryption,
     SignIn,
+    /// The server refused the connection.
     Refused,
+    /// The server refused this message, its sender or its recipient.
+    Rejected,
+    /// The connection was lost once sending began: the server may have
+    /// accepted the message.
+    Unconfirmed,
     Storage,
 }
 impl Failure {
@@ -105,19 +128,23 @@ impl Failure {
             Self::Unavailable => "smtp.unavailable",
             Self::AlreadyConnected => "smtp.exists",
             Self::Limited => "rate_limited",
+            Self::DnsDown => "dns_down",
+            Self::NameNotFound => "name_not_found",
             Self::Timeout => "not_answering",
             Self::Connect => "cant_connect",
             Self::Encryption => "smtp.encryption",
             Self::SignIn => "smtp.sign_in",
-            Self::Refused => "smtp.refused",
+            Self::Refused | Self::Rejected => "smtp.refused",
+            Self::Unconfirmed => "smtp.unconfirmed",
             Self::Storage => "smtp.storage",
         })
     }
 }
+/// A failure to connect, encrypt or sign in.
 fn classify(e: Error) -> Failure {
     if e.is_timeout() {
         Failure::Timeout
-    } else if e.is_tls() {
+    } else if e.is_tls() || refused_certificate(&e) {
         Failure::Encryption
     } else if matches!(e.status().map(u16::from), Some(530 | 534 | 535 | 538)) {
         Failure::SignIn
@@ -127,6 +154,18 @@ fn classify(e: Error) -> Failure {
         Failure::Connect
     }
 }
+/// lettre gives a failed TLS handshake as a connection's.
+fn refused_certificate(e: &Error) -> bool {
+    std::iter::successors(std::error::Error::source(e), |e| e.source())
+        .filter_map(|e| e.downcast_ref::<std::io::Error>()?.get_ref())
+        .any(|e| e.is::<rustls::Error>())
+}
+
+fn storage(err: impl std::fmt::Display) -> Failure {
+    tracing::error!("the mail server's connection can't be read or written: {err}");
+    Failure::Storage
+}
+
 pub fn valid_address(s: &str) -> bool {
     mailbox(s).is_ok()
 }
@@ -152,14 +191,25 @@ impl Connection for Live {
         Box::pin(std::future::ready(()))
     }
     fn health(&self) -> BoxFuture<'_, Health> {
-        Box::pin(async move { health(self.0.test().await) })
+        Box::pin(async move {
+            // Beside the sends' connections: waiting for theirs would show a
+            // busy server as one that isn't answering.
+            let result = self.0.check().await;
+            health(result).unwrap_or_else(|| Health::offline(Failure::Connect.reason()))
+        })
     }
 }
 
-fn health(result: Result<(), Failure>) -> Health {
+/// What a test or a send says about the server, if anything. A message it
+/// refused reached a server that works.
+fn health(result: Result<(), Failure>) -> Option<Health> {
+    use Failure::*;
     match result {
-        Ok(()) => Health::Online,
-        Err(f) => Health::offline(f.reason()),
+        Ok(()) | Err(Rejected) => Some(Health::Online),
+        Err(f @ (DnsDown | NameNotFound | Timeout | Connect | Encryption | SignIn | Refused)) => {
+            Some(Health::offline(f.reason()))
+        }
+        Err(Invalid | Unavailable | AlreadyConnected | Limited | Unconfirmed | Storage) => None,
     }
 }
 
@@ -205,7 +255,8 @@ impl Server {
             closed: AtomicBool::new(false),
         })
     }
-    async fn transport(&self) -> Result<AsyncSmtpTransport<Tokio1Executor>, Failure> {
+    /// Connects, encrypts and signs in.
+    async fn connect(&self) -> Result<AsyncSmtpConnection, Failure> {
         // Looking up the system trust roots can read files.
         let host = self.settings.host.clone();
 
@@ -223,42 +274,106 @@ impl Server {
         if self.closed.load(Ordering::Acquire) {
             return Err(Failure::Unavailable);
         }
-        let mode = match self.settings.encryption {
-            Encryption::Starttls => Tls::Required(tls),
-            Encryption::Tls => Tls::Wrapper(tls),
+        let addresses = integrations::outside::addresses(&self.settings.host, self.settings.port).await.map_err(
+            |err| match err {
+                OutsideError::DnsDown => Failure::DnsDown,
+                OutsideError::NameNotFound => Failure::NameNotFound,
+                _ => Failure::Connect,
+            },
+        )?;
+        let hello = ClientId::Domain(self.from.domain().to_owned());
+        let (at_once, after) = match self.settings.encryption {
+            Encryption::Tls => (Some(tls), None),
+            Encryption::Starttls => (None, Some(tls)),
         };
-        Ok(AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&self.settings.host)
-            .port(self.settings.port)
-            .tls(mode)
-            .timeout(Some(WAIT))
-            .credentials(Credentials::new(self.user.expose().into(), self.password.expose().into()))
-            .build())
+        let mut connection =
+            AsyncSmtpConnection::connect_tokio1(addresses.as_slice(), Some(CONNECT_WAIT), &hello, at_once, None)
+                .await
+                .map_err(classify)?;
+        if let Some(tls) = after {
+            if !connection.can_starttls() {
+                goodbye(connection).await;
+                return Err(Failure::Encryption);
+            }
+            connection.starttls(tls, &hello).await.map_err(classify)?;
+        }
+        if connection.server_info().get_auth_mechanism(DEFAULT_MECHANISMS).is_none() {
+            goodbye(connection).await;
+            return Err(Failure::SignIn);
+        }
+        let credentials = Credentials::new(self.user.expose().into(), self.password.expose().into());
+        connection.auth(DEFAULT_MECHANISMS, &credentials).await.map_err(classify)?;
+        Ok(connection)
     }
     async fn test(&self) -> Result<(), Failure> {
-        timeout(WAIT, async {
-            let _permit = self.budget.acquire(Priority::Interactive).await;
-            if self.transport().await?.test_connection().await.map_err(classify)? {
-                Ok(())
-            } else {
-                Err(Failure::Connect)
-            }
+        let _permit = self.slot(Priority::Interactive).await?;
+        self.check().await
+    }
+    /// One of the server's connections. Waiting for one says nothing about
+    /// the server.
+    async fn slot(&self, priority: Priority) -> Result<Permit, Failure> {
+        self.budget.acquire_within(priority, SLOT_WAIT).await.ok_or(Failure::Limited)
+    }
+    async fn check(&self) -> Result<(), Failure> {
+        let connection = timeout(WAIT, async {
+            let mut connection = self.connect().await?;
+            if connection.test_connected().await { Ok(connection) } else { Err(Failure::Connect) }
         })
         .await
-        .map_err(|_| Failure::Timeout)?
+        .map_err(|_| Failure::Timeout)??;
+        goodbye(connection).await;
+        Ok(())
     }
     async fn deliver(&self, message: Message, allowed: impl Future<Output = bool>) -> Result<(), Failure> {
-        timeout(WAIT, async {
-            let _permit = self.budget.acquire(Priority::Background).await;
-            let transport = self.transport().await?;
-            if !allowed.await || self.closed.load(Ordering::Acquire) {
+        let _permit = self.slot(Priority::Background).await?;
+        let (mut connection, addressed) = timeout(WAIT, async {
+            if !allowed.await {
                 return Err(Failure::Unavailable);
             }
-            transport.send(message).await.map_err(classify)?;
-            Ok(())
+            let mut connection = self.connect().await?;
+            if self.closed.load(Ordering::Acquire) {
+                return Err(Failure::Unavailable);
+            }
+            let addressed = address(&mut connection, message.envelope()).await;
+            Ok((connection, addressed))
         })
         .await
-        .map_err(|_| Failure::Timeout)?
+        .map_err(|_| Failure::Timeout)??;
+        if let Err(failure) = addressed {
+            if failure == Failure::Rejected {
+                goodbye(connection).await;
+            }
+            return Err(failure);
+        }
+        // From here the server may accept it, whatever we hear.
+        match timeout(WAIT, connection.message(&message.formatted())).await {
+            Ok(Ok(reply)) if reply.code().severity == Severity::PositiveCompletion => {
+                goodbye(connection).await;
+                Ok(())
+            }
+            Ok(Err(e)) if e.status().is_some() => Err(Failure::Rejected),
+            _ => Err(Failure::Unconfirmed),
+        }
     }
+}
+
+/// Everything before the message itself: nothing is accepted yet. Messages
+/// and addresses are always ASCII, so no extension is needed.
+async fn address(connection: &mut AsyncSmtpConnection, envelope: &Envelope) -> Result<(), Failure> {
+    let refused = |e: Error| if e.status().is_some() { Failure::Rejected } else { classify(e) };
+    connection.command(commands::Mail::new(envelope.from().cloned(), vec![])).await.map_err(refused)?;
+    for to in envelope.to() {
+        connection.command(commands::Rcpt::new(to.clone(), vec![])).await.map_err(refused)?;
+    }
+    let ready = connection.command(commands::Data).await.map_err(refused)?;
+    // Another positive reply answers an earlier command: the message would
+    // be read as commands.
+    if ready.code().severity == Severity::PositiveIntermediate { Ok(()) } else { Err(Failure::Connect) }
+}
+
+/// A server slow to say goodbye doesn't change what happened before.
+async fn goodbye(mut connection: AsyncSmtpConnection) {
+    let _ = timeout(QUIT_WAIT, connection.abort()).await;
 }
 
 // Two bounded sliding windows. Replacing the connection doesn't reset either.
@@ -272,7 +387,7 @@ struct Window {
 impl Window {
     fn take(&mut self, now: Duration, actor: Uuid, to: Option<String>) -> Result<(), Failure> {
         let to = to.map(|address| self.recipients.hash_one(address));
-        self.attempts.retain(|(at, _, _)| now.saturating_sub(*at) < Duration::from_secs(60));
+        self.attempts.retain(|(at, _, _)| now.saturating_sub(*at) < LIMITED_FOR);
         let (server, per_actor) = if to.is_some() { (60, 20) } else { (12, 5) };
         if self.attempts.len() >= server
             || self.attempts.iter().filter(|(_, a, _)| *a == actor).count() >= per_actor
@@ -302,7 +417,7 @@ impl Mail {
     }
 
     async fn saved(&self) -> Result<Option<Uuid>, Failure> {
-        self.connections.store().first_id(ID).await.map_err(|_| Failure::Storage)
+        self.connections.store().first_id(ID).await.map_err(storage)
     }
     fn server(&self, id: Uuid) -> Result<(Arc<dyn Connection>, Arc<Server>), Failure> {
         let connection = self.connections.get(id).ok_or(Failure::Unavailable)?;
@@ -318,7 +433,7 @@ impl Mail {
         settings: Option<Value>,
     ) -> Result<ConnectionInfo, Failure> {
         self.tests.lock().unwrap_or_else(PoisonError::into_inner).take(self.context.clock().elapsed(), admin, None)?;
-        let _change = self.changes.try_lock().map_err(|_| Failure::Limited)?;
+        let _change = self.changes.lock().await;
         let saved = self.saved().await?;
         if saved != id {
             return Err(if id.is_none() { Failure::AlreadyConnected } else { Failure::Unavailable });
@@ -327,9 +442,9 @@ impl Mail {
             let id = saved.ok_or(Failure::Invalid)?;
             let (connection, server) = self.server(id)?;
             let result = server.test().await;
-            self.connections.report_health(id, &connection, health(result));
+            self.report(id, &connection, result);
             result?;
-            return self.connections.store().get(id).await.map_err(|_| Failure::Storage)?.ok_or(Failure::Unavailable);
+            return self.connections.store().get(id).await.map_err(storage)?.ok_or(Failure::Unavailable);
         };
         let (config, secrets) =
             integrations::settings::complete(&Smtp.config_schema(), settings.clone()).map_err(|_| Failure::Invalid)?;
@@ -344,16 +459,16 @@ impl Mail {
             Some(id) => store.update(id, &Smtp, ID, Smtp.roles(), settings).await,
             None => store.create(&Smtp, ID, Smtp.roles(), settings).await,
         }
-        .map_err(|_| Failure::Storage)?;
-        self.connections.open(info.id).await.map_err(|_| Failure::Storage)?;
+        .map_err(storage)?;
+        self.connections.open(info.id).await.map_err(storage)?;
         Ok(info)
     }
     pub async fn disconnect(&self, id: Uuid) -> Result<(), Failure> {
-        let _change = self.changes.try_lock().map_err(|_| Failure::Limited)?;
+        let _change = self.changes.lock().await;
         if self.saved().await? != Some(id) {
             return Err(Failure::Unavailable);
         }
-        self.connections.store().delete(id).await.map_err(|_| Failure::Storage)?;
+        self.connections.store().delete(id).await.map_err(storage)?;
         self.connections.close(id).await;
         Ok(())
     }
@@ -380,17 +495,21 @@ impl Mail {
             actor,
             Some(to.to_ascii_lowercase()),
         )?;
-        let builder =
-            Message::builder().date(self.context.clock().now()).from(server.from.clone().into()).to(recipient.into());
+        let builder = Message::builder()
+            .date(self.context.clock().now())
+            .message_id(Some(format!("<{}@{}>", self.context.new_id(), server.from.domain())))
+            .from(server.from.clone().into())
+            .to(recipient.into());
         let message = match template {
             Template::Invitation { name, inviter, link, expires, access } => {
                 let (subject, body) = invitation(language, &name, &inviter, &link, &expires, access);
                 builder.subject(subject).multipart(body)
             }
-            Template::Notice { title, body } => builder.subject(title).body(body),
-            Template::Diagnostic => {
-                builder.subject(i18n::t(language, "mail.subject")).body(i18n::t(language, "mail.body"))
-            }
+            Template::Notice { title, body } => builder.subject(title).header(ContentType::TEXT_PLAIN).body(body),
+            Template::Diagnostic => builder
+                .subject(i18n::t(language, "mail.subject"))
+                .header(ContentType::TEXT_PLAIN)
+                .body(i18n::t(language, "mail.body")),
             Template::Verification { name, link } => {
                 let (subject, body) = verification(language, &name, &link);
                 builder.subject(subject).multipart(body)
@@ -398,11 +517,14 @@ impl Mail {
         }
         .map_err(|_| Failure::Invalid)?;
         let result = server.deliver(message, allowed).await;
-        if matches!(result, Err(Failure::Unavailable)) {
-            return result;
-        }
-        self.connections.report_health(id, &connection, health(result));
+        self.report(id, &connection, result);
         result
+    }
+
+    fn report(&self, id: Uuid, connection: &Arc<dyn Connection>, result: Result<(), Failure>) {
+        if let Some(health) = health(result) {
+            self.connections.report_health(id, connection, health);
+        }
     }
 }
 

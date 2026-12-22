@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT max(seq) AS \"seq!\",profile AS \"profile!: Uuid\",category AS \"kind!: String\",\n        subject AS \"subject?: Uuid\",\n        CASE WHEN category='new_episodes' THEN json_group_array(json(detail)) FILTER (WHERE category='new_episodes')\n             ELSE detail END AS \"detail!: String\",\n        CASE WHEN category='new_episodes' THEN max(since) ELSE min(since) END AS \"since!: i64\",count(*) AS \"amount!: i64\"\n        FROM notification_inbox WHERE since IS NOT NULL GROUP BY profile,category,subject,\n        CASE WHEN category<>'new_episodes' THEN detail END,\n        CASE WHEN kind='security' THEN seq ELSE 0 END ORDER BY seq",
+  "query": "SELECT max(seq) AS \"seq!\",profile AS \"profile!: Uuid\",category AS \"kind!: String\",\n        subject AS \"subject?: Uuid\",\n        CASE WHEN category='new_episodes' THEN json_group_array(json(detail)) FILTER (WHERE category='new_episodes')\n             ELSE detail END AS \"detail!: String\",\n        CASE WHEN category='new_episodes' THEN max(since) ELSE min(since) END AS \"since!: i64\",count(*) AS \"amount!: i64\",\n        category IN ('scan_problems','invitation_used')\n            AND since<=coalesce((SELECT max(made) FROM restored_backups),-1) AS \"restored!: bool\"\n        FROM notification_inbox WHERE since IS NOT NULL GROUP BY profile,category,subject,\"restored!: bool\",\n        CASE WHEN category<>'new_episodes' THEN detail END,\n        CASE WHEN kind='security' THEN seq ELSE 0 END ORDER BY seq",
   "describe": {
     "columns": [
       {
@@ -54,6 +54,12 @@
         "ordinal": 6,
         "type_info": "Integer",
         "origin": "Expression"
+      },
+      {
+        "name": "restored!: bool",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -66,8 +72,9 @@
       true,
       true,
       true,
-      false
+      false,
+      true
     ]
   },
-  "hash": "48cb089e316f9658ddf8d0adc1dd571ce87dbcbca9324b3490c2c0a26b93ad5c"
+  "hash": "62742dd48d93669e60d7947e47d9aeecffb6febc6b93f7e199fd41bd0ea3192e"
 }

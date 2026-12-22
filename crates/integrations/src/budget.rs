@@ -199,6 +199,21 @@ impl Budget {
         }
     }
 
+    /// Room for one request within `wait`, or none: at once when a "slow
+    /// down" lasts longer.
+    pub async fn acquire_within(&self, priority: Priority, wait: Duration) -> Option<Permit> {
+        if self.paused().is_some_and(|left| left > wait) {
+            return None;
+        }
+        tokio::time::timeout(wait, self.acquire(priority)).await.ok()
+    }
+
+    /// How much longer a "slow down" lasts, if one does.
+    pub fn paused(&self) -> Option<Duration> {
+        let now = self.now();
+        self.state().paused_until.filter(|&until| until > now).map(|until| until - now)
+    }
+
     /// The service said to slow down (a `429`, a `503`, its own words):
     /// no requests for `retry_after`, or else a wait that grows each time.
     pub fn slow_down(&self, retry_after: Option<Duration>) {
@@ -230,10 +245,7 @@ impl Budget {
     /// Why the connection is degraded by its budget, if it is: waiting
     /// after a "slow down".
     pub fn degraded(&self) -> Option<Reason> {
-        let state = self.state();
-        let now = self.now();
-        let until = state.paused_until.filter(|&until| until > now)?;
-        let seconds = (until - now).as_millis().div_ceil(1000).max(1);
+        let seconds = self.paused()?.as_millis().div_ceil(1000).max(1);
         Some(Reason::new(RATE_LIMITED).with("seconds", seconds.to_string()))
     }
 }
@@ -320,6 +332,19 @@ mod tests {
         clock.advance(Duration::from_secs(30));
         assert!(budget.degraded().is_none());
         assert!(!waits(&budget, Priority::Interactive).await);
+    }
+
+    #[tokio::test]
+    async fn a_caller_that_cant_wait_out_a_slow_down_is_told_at_once() {
+        let (clock, context) = manual();
+        let budget = Budget::new(context, Limits { at_once: 1, ..Limits::default() });
+        budget.slow_down(Some(Duration::from_secs(3600)));
+        let asked = budget.acquire_within(Priority::Background, Duration::from_secs(60));
+        assert!(tokio::time::timeout(Duration::from_secs(5), asked).await.unwrap().is_none());
+        clock.advance(Duration::from_secs(3600));
+        let held = budget.acquire_within(Priority::Background, Duration::from_millis(30)).await;
+        assert!(held.is_some());
+        assert!(budget.acquire_within(Priority::Background, Duration::from_millis(30)).await.is_none());
     }
 
     #[tokio::test]

@@ -98,6 +98,14 @@ async fn a_backup_holds_the_database_the_keys_and_uploads_but_no_sessions() {
         "INSERT INTO push_subscriptions (profile_id, device_id, nonce, sealed, created) VALUES (X'02', X'05', X'00', X'00', 1)",
     )
     .await;
+    sql(
+        &s.db,
+        "INSERT INTO notifications (id, profile, kind, detail, created, changed, amount, bell, urgent)
+         VALUES (1, X'02', 'backup_failed', '', 1, 1, 1, 1, 0)",
+    )
+    .await;
+    sql(&s.db, "INSERT INTO notification_outbox (story, service, shared, due) VALUES (1, 'email', 0, 1)").await;
+    sql(&s.db, "INSERT INTO notification_push (story, profile, device, due) VALUES (1, X'02', X'05', 1)").await;
     s.backups.set_passphrase(Passphrase::new(PASSPHRASE.into())).await.unwrap();
 
     let made = s.backups.back_up(Kind::Manual).await.unwrap();
@@ -125,6 +133,13 @@ async fn a_backup_holds_the_database_the_keys_and_uploads_but_no_sessions() {
     assert_eq!(covers, 0, "covers are made again as they're asked for");
     let pushes: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM push_subscriptions").fetch_one(&mut conn).await.unwrap();
     assert_eq!(pushes, 0, "browsers subscribe again");
+    let waiting: i64 = sqlx::query_scalar(
+        "SELECT (SELECT COUNT(*) FROM notification_outbox) + (SELECT COUNT(*) FROM notification_push)",
+    )
+    .fetch_one(&mut conn)
+    .await
+    .unwrap();
+    assert_eq!(waiting, 0, "a restored server doesn't send old alerts again");
     let named: Option<String> =
         sqlx::query_scalar("SELECT chosen FROM account_devices").fetch_one(&mut conn).await.unwrap();
     assert_eq!(named.as_deref(), Some("Studio"), "the account's devices are kept, with the names people gave them");

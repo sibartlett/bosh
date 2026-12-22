@@ -20,6 +20,7 @@ pub use reqwest::{Method, StatusCode};
 use url::{Host, Url};
 
 use crate::budget::{Budget, Priority};
+use crate::health::Reason;
 use crate::secrets::Redactor;
 
 /// How long a connection may take to open.
@@ -149,6 +150,12 @@ async fn lookup(name: &str) -> Result<impl Iterator<Item = SocketAddr>, OutsideE
     classify(&DNS_DOWN, resolve(name).await, async { resolve("example.com.").await.is_some() }).await
 }
 
+/// Where `host` is, for an integration that opens its own connection (mail):
+/// looked up as a request's is, so a DNS outage is told from a wrong name.
+pub async fn addresses(host: &str, port: u16) -> Result<Vec<SocketAddr>, OutsideError> {
+    Ok(lookup(host).await?.map(|addr| SocketAddr::new(addr.ip(), port)).collect())
+}
+
 async fn classify<T>(
     down: &AtomicBool,
     answer: Option<T>,
@@ -222,6 +229,8 @@ pub struct Call {
     pub body: Option<Vec<u8>>,
     pub priority: Priority,
     pub timeout: Duration,
+    /// How long it may wait for the budget's room, or as long as it takes.
+    pub wait: Option<Duration>,
     pub at_most: usize,
     pub follow_redirects: bool,
 }
@@ -235,6 +244,7 @@ impl Call {
             body: None,
             priority: Priority::Background,
             timeout: CALL_TIMEOUT,
+            wait: None,
             at_most: ANSWER_AT_MOST,
             follow_redirects: true,
         }
@@ -251,6 +261,13 @@ impl Call {
 
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
+        self
+    }
+
+    /// Fails as [`OutsideError::Busy`], unsent, rather than wait longer for
+    /// the budget: for a caller that has others to get to.
+    pub fn waiting_at_most(mut self, wait: Duration) -> Self {
+        self.wait = Some(wait);
         self
     }
 
@@ -298,6 +315,12 @@ pub enum OutsideError {
     NameNotFound,
     #[error("{host} is an address this connection may not reach")]
     Forbidden { host: String },
+    /// What the caller checks just before sending no longer held.
+    #[error("the request was withdrawn before it was sent")]
+    Withdrawn,
+    /// The budget had no room in the time the call may wait.
+    #[error("the connection's budget has no room yet")]
+    Busy,
     #[error("{host} didn't answer in time")]
     TimedOut { host: String },
     #[error("{host}'s answer is larger than {at_most} bytes")]
@@ -314,6 +337,14 @@ impl OutsideError {
     /// Network failures can clear without changing the address.
     pub fn is_network_failure(&self) -> bool {
         matches!(self, Self::DnsDown | Self::NameNotFound | Self::TimedOut { .. } | Self::Failed { .. })
+    }
+
+    /// Why a connection whose call failed this way is offline.
+    pub fn reason(&self) -> Reason {
+        Reason::new(match self {
+            Self::TimedOut { .. } => "not_answering",
+            _ => self.lookup_reason().unwrap_or("cant_connect"),
+        })
     }
 
     pub(crate) fn lookup_reason(&self) -> Option<&'static str> {
@@ -447,9 +478,12 @@ impl OutsideClient {
     pub async fn send_if(&self, call: Call, allowed_now: impl Future<Output = bool>) -> Result<Answer, OutsideError> {
         let _ = LOOKUP_REASON.try_with(|reason| reason.set(None));
         allowed(self.reach, &call.url)?;
-        let _permit = self.budget.acquire(call.priority).await;
+        let _permit = match call.wait {
+            Some(wait) => self.budget.acquire_within(call.priority, wait).await.ok_or(OutsideError::Busy)?,
+            None => self.budget.acquire(call.priority).await,
+        };
         if !allowed_now.await {
-            return Err(OutsideError::Forbidden { host: self.host(&call.url) });
+            return Err(OutsideError::Withdrawn);
         }
         let started = self.context.clock().elapsed();
         let result = match tokio::time::timeout(call.timeout, self.exchange(&call)).await {
