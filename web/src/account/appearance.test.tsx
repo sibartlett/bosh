@@ -157,8 +157,10 @@ beforeEach(() => {
   forgetShellShown();
 });
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  // Leaving the page sends a choice still settling: its save ends here, not once the test's page is gone.
+  await waitFor(() => expect([SIMON, KIDS].map(savingFor)).toEqual([0, 0]));
   vi.unstubAllGlobals();
   forgetLook();
   delete root.dataset.theme;
