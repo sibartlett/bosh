@@ -89,9 +89,6 @@ pub async fn save(
     {
         return Ok(false);
     }
-    sqlx::query!("DELETE FROM notification_targets WHERE service=?1 AND profile IS ?2", service, owner)
-        .execute(&mut *tx)
-        .await?;
     if let Some(target) = target {
         let Some(r) = sqlx::query!(
             r#"SELECT id AS "id!: Uuid",origin AS "origin?: String" FROM notification_services
@@ -108,8 +105,10 @@ pub async fn save(
         };
         let secret = Secret::new(serde_json::to_string(target).map_err(|e| sqlx::Error::Encode(Box::new(e)))?);
         let value = connections.store().seal_target(r.id, &binding(owner, r.origin.as_deref()), &secret);
+        // Replaced in place: removing it would cancel what's waiting to go.
         sqlx::query!(
-            "INSERT INTO notification_targets(service,profile,nonce,sealed) VALUES(?1,?2,?3,?4)",
+            "INSERT INTO notification_targets(service,profile,nonce,sealed) VALUES(?1,?2,?3,?4)
+             ON CONFLICT(service,ifnull(profile,x'')) DO UPDATE SET nonce=excluded.nonce,sealed=excluded.sealed,failed=0",
             service,
             owner,
             value.nonce,
@@ -117,9 +116,39 @@ pub async fn save(
         )
         .execute(&mut *tx)
         .await?;
+    } else {
+        sqlx::query!("DELETE FROM notification_targets WHERE service=?1 AND profile IS ?2", service, owner)
+            .execute(&mut *tx)
+            .await?;
     }
     tx.commit().await?;
     Ok(true)
+}
+
+/// Whether a saved destination keeps failing.
+pub(crate) async fn mark(
+    conn: &mut sqlx::SqliteConnection,
+    service: &str,
+    owner: Option<Uuid>,
+    failed: bool,
+) -> Result<(), DbError> {
+    sqlx::query!(
+        "UPDATE notification_targets SET failed=?1 WHERE service=?2 AND profile IS ?3",
+        failed,
+        service,
+        owner
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// A test reached the saved destination.
+pub async fn works(db: &Db, service: &str, owner: Option<Uuid>) -> Result<(), DbError> {
+    let mut tx = db.write().await?;
+    mark(&mut tx, service, owner, false).await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 #[derive(PartialEq)]
@@ -166,9 +195,13 @@ pub async fn reserve(db: &Db, key: &str, now: i64, email: bool) -> Result<bool, 
     Ok(true)
 }
 
-pub async fn reserve_email(db: &Db, address: &str, now: i64) -> Result<bool, DbError> {
+/// Tests have as many of their own, so they can't use up real alerts.
+pub async fn reserve_email(db: &Db, address: &str, now: i64, test: bool) -> Result<bool, DbError> {
     use base64::Engine as _;
     use sha2::{Digest, Sha256};
-    let key = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(address.to_ascii_lowercase()));
+    let mut key = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(address.to_ascii_lowercase()));
+    if test {
+        key.push_str(":test");
+    }
     reserve(db, &key, now, true).await
 }

@@ -1944,8 +1944,9 @@ async fn security_uses_only_verified_mail_and_never_the_shared_or_personal_topic
 #[tokio::test]
 async fn notifier_retries_finish_on_the_original_channel_and_mark_the_story() {
     use notifications::{
-        Sent, delivery,
+        delivery::{self, Outcome},
         inbox::{Channels, Incoming},
+        routes,
     };
     let s = server().await;
     let (sam, id) = owner(&s).await;
@@ -1966,12 +1967,78 @@ async fn notifier_retries_finish_on_the_original_channel_and_mark_the_story() {
         assert_eq!(pending.len(), 1);
         assert_eq!(pending[0].service, "discord");
         assert_eq!(pending[0].tries, attempt);
-        let failed = Ok(Sent::Failed { why: String::new(), gave_up: false });
-        assert_eq!(pending[0].finish(&s.db, now, &failed).await.unwrap(), attempt == 2);
+        assert_eq!(pending[0].finish(&s.db, now, Outcome::Failed).await.unwrap(), attempt == 2);
         assert!(delivery::due(&s.db, now + 1199999).await.unwrap().is_empty());
     }
     assert!(delivery::due(&s.db, 3600001).await.unwrap().is_empty());
     let history = notifications::inbox::history(&s.db, profile, 3600001).await.unwrap();
     assert_eq!(history[0].failed, 8);
-    assert_eq!(call(&s, Method::GET, personal, Some(&sam), None).await.1[0]["failed"], true);
+    let marked = async || call(&s, Method::GET, personal, Some(&sam), None).await.1[0]["failed"].clone();
+    assert_eq!(marked().await, true);
+    routes::works(&s.db, "discord", Some(profile)).await.unwrap();
+    assert_eq!(marked().await, false, "a test reached it since");
+}
+
+#[tokio::test]
+async fn a_delivery_kept_back_by_a_limit_or_a_new_destination_still_goes() {
+    use notifications::{
+        delivery::{self, Outcome},
+        inbox::{Channels, Incoming},
+    };
+    let s = server().await;
+    let (sam, id) = owner(&s).await;
+    let profile = Uuid::parse_str(&id).unwrap();
+    let personal = "/api/v1/notifications/destinations";
+    let settings = json!({"service":"discord","audience":"admins"});
+    let policy = "/api/v1/server/notifications";
+    assert_eq!(send(&s, Method::PUT, policy, Some(&sam), Some(settings)).await.status(), StatusCode::NO_CONTENT);
+    let revision = call(&s, Method::GET, personal, Some(&sam), None).await.1[0]["revision"].clone();
+    let save = async |key: &str| {
+        let target = json!({"service":"discord","revision":revision,"action":"save","target":{"destination":format!("https://discord.com/api/webhooks/1/{key}")}});
+        assert_eq!(send(&s, Method::POST, personal, Some(&sam), Some(target)).await.status(), StatusCode::NO_CONTENT);
+    };
+    save("first").await;
+    // A day's summary: a story of its own for each channel.
+    let channels = Channels { discord: true, email: false, push: false, ..Channels::defaults("scan_problems") };
+    let event = |kind: &str| Incoming {
+        profile,
+        kind: kind.into(),
+        subject: None,
+        detail: String::new(),
+        seq: 0,
+        since: 1,
+        amount: 1,
+    };
+    event("scan_problems").record(&s.db, 1, channels).await.unwrap();
+    let mut now = 1;
+    for _ in 0..5 {
+        let due = delivery::due(&s.db, now).await.unwrap();
+        assert_eq!((due.len(), due[0].tries), (1, 0), "a limit spends no try");
+        assert!(!due[0].finish(&s.db, now, Outcome::Later(Duration::from_secs(60))).await.unwrap());
+        assert!(delivery::due(&s.db, now + 59_999).await.unwrap().is_empty());
+        now += 60_000;
+    }
+    save("second").await;
+    let due = delivery::due(&s.db, now).await.unwrap();
+    assert_eq!(due.len(), 1, "a new webhook gets what waited for the old one");
+    assert!(due[0].held, "those kept back go together");
+    assert!(due[0].finish(&s.db, now, Outcome::GivenUp).await.unwrap());
+    assert!(delivery::due(&s.db, i64::MAX).await.unwrap().is_empty());
+    let history = notifications::inbox::history(&s.db, profile, now).await.unwrap();
+    assert_eq!((history.len(), history[0].failed), (1, 8), "marked on the summary people see");
+}
+
+#[tokio::test]
+async fn test_emails_dont_use_up_an_addresss_alerts() {
+    use notifications::routes::reserve_email;
+    let s = server().await;
+    let reserve = async |test| reserve_email(&s.db, "sam@example.org", 1, test).await.unwrap();
+    for _ in 0..50 {
+        assert!(reserve(true).await);
+    }
+    assert!(!reserve(true).await);
+    for _ in 0..50 {
+        assert!(reserve(false).await);
+    }
+    assert!(!reserve(false).await);
 }

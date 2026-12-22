@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE notifications SET failed=failed | ?2 WHERE id=?1 OR (channel='bosh' AND\n                     (profile,kind,created)=(SELECT profile,kind,created FROM notifications WHERE id=?1 AND channel IS NOT NULL))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "23d0385fb5c4895b027f372ad2ed1b45ba48ed9ff55eeeb120ccdff11836737e"
+}

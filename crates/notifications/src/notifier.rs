@@ -1,17 +1,27 @@
 //! The connection chooses the network boundary. A profile supplies only
 //! credentials for that boundary, never headers or a redirect destination.
+use crate::delivery::Outcome;
 use integrations::{
-    BoxFuture, Call, Config, Connection, ConnectionContext, Connections, Health, Integration, Method, OpenError,
-    Opened, OutsideClient, Reason, Redactor, Role, RoleHandle, Secret, Secrets, Summary,
+    Answer, BoxFuture, Call, Config, Connection, ConnectionContext, Connections, Health, Integration, Method,
+    OpenError, Opened, OutsideClient, OutsideError, Reason, Redactor, Role, RoleHandle, Secret, Secrets, Summary,
 };
 use serde::{Deserialize, Serialize};
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
 };
 use url::Url;
 use utoipa::ToSchema;
 use uuid::Uuid;
+
+/// How long a message waits for the connection's budget. The worker sends
+/// one at a time, so a service that says to slow down never holds up the
+/// others.
+const WAIT: Duration = Duration::from_secs(5);
+const ANSWER_AT_MOST: usize = 64 * 1024;
 
 pub struct Service(pub &'static str);
 impl Service {
@@ -27,7 +37,33 @@ struct Live(Arc<Sender>);
 struct Sender {
     http: OutsideClient,
     origin: Option<Url>,
+    /// Answers without a topic or webhook: asked only after a send failed.
+    check: Url,
     online: AtomicBool,
+}
+impl Sender {
+    fn new(http: OutsideClient, origin: Option<Url>) -> Result<Self, OpenError> {
+        // Neither needs a credential.
+        let check = match &origin {
+            Some(origin) => origin.join("v1/health"),
+            None => Url::parse("https://discord.com/api/v10/gateway"),
+        }
+        .map_err(|_| OpenError::new(Reason::new("address_not_found")))?;
+        Ok(Self { http, origin, check, online: AtomicBool::new(true) })
+    }
+
+    /// What an answer, or none, says about the service, if anything. A
+    /// rejected topic, webhook or token belongs to the destination.
+    fn found(&self, answer: &Result<Answer, OutsideError>) -> Option<Health> {
+        let health = match answer {
+            Ok(a) if a.status.is_server_error() => Health::offline(Reason::new("cant_connect")),
+            Ok(_) => Health::Online,
+            Err(OutsideError::Withdrawn | OutsideError::Busy) => return None,
+            Err(err) => Health::offline(err.reason()),
+        };
+        self.online.store(health == Health::Online, Ordering::Relaxed);
+        Some(health)
+    }
 }
 
 pub fn origin(s: &str) -> Option<Url> {
@@ -72,7 +108,7 @@ impl Integration for Service {
                 return Err(OpenError::new(Reason::new("address_not_found")));
             }
             Ok(Opened {
-                connection: Arc::new(Live(Arc::new(Sender { http: cx.http, origin, online: AtomicBool::new(true) }))),
+                connection: Arc::new(Live(Arc::new(Sender::new(cx.http, origin)?))),
                 summary: Summary::default(),
             })
         })
@@ -83,11 +119,20 @@ impl Connection for Live {
         (role == Role::Notifier).then(|| self.0.clone() as RoleHandle)
     }
     fn health(&self) -> BoxFuture<'_, Health> {
-        Box::pin(async move { health(self.0.online.load(Ordering::Relaxed)) })
+        Box::pin(async move {
+            let sender = &self.0;
+            if sender.online.load(Ordering::Relaxed) {
+                return Health::Online;
+            }
+            let mut call = Call::get(sender.check.clone())
+                .timeout(Duration::from_secs(20))
+                .waiting_at_most(WAIT)
+                .at_most(ANSWER_AT_MOST);
+            call.follow_redirects = false;
+            // Still told to slow down, it shows as degraded.
+            sender.found(&sender.http.send(call).await).unwrap_or(Health::Online)
+        })
     }
-}
-fn health(ok: bool) -> Health {
-    if ok { Health::Online } else { Health::offline(Reason::new("cant_connect")) }
 }
 
 #[derive(PartialEq, Serialize, Deserialize, ToSchema)]
@@ -138,16 +183,16 @@ impl Target {
         expected: Option<&str>,
         message: &str,
         allowed: impl Future<Output = bool>,
-    ) -> bool {
+    ) -> Outcome {
         if !self.valid(service) {
-            return false;
+            return Outcome::Failed;
         }
-        let Some(connection) = connections.get(id) else { return false };
+        let Some(connection) = connections.get(id) else { return Outcome::Failed };
         let Some(sender) = connection.role(Role::Notifier).and_then(|r| r.downcast::<Sender>().ok()) else {
-            return false;
+            return Outcome::Failed;
         };
         if sender.origin.as_ref().map(Url::as_str) != expected || (service == "ntfy") != expected.is_some() {
-            return false;
+            return Outcome::Failed;
         }
         let mut call = if let Some(base) = &sender.origin {
             let mut url = base.clone();
@@ -155,7 +200,7 @@ impl Target {
             let mut call = Call::new(Method::POST, url);
             if let Some(token) = &self.token {
                 let Ok(mut value) = format!("Bearer {token}").parse::<integrations::HeaderValue>() else {
-                    return false;
+                    return Outcome::Failed;
                 };
                 value.set_sensitive(true);
                 call.headers.insert("authorization", value);
@@ -163,7 +208,7 @@ impl Target {
             call.body = Some(message.as_bytes().to_vec());
             call
         } else {
-            let Ok(url) = Url::parse(&self.destination) else { return false };
+            let Ok(url) = Url::parse(&self.destination) else { return Outcome::Failed };
             let mut call = Call::new(Method::POST, url);
             call.headers.insert("content-type", integrations::HeaderValue::from_static("application/json"));
             call.body =
@@ -172,23 +217,131 @@ impl Target {
         };
         call.follow_redirects = false;
         let http = sender.http.redacting(&Redactor::new([&Secret::new(call.url.path().to_owned())]));
-        let answer = http.send_if(call.at_most(65536), allowed).await;
-        // A rejected topic, webhook or token belongs to the destination.
-        // It does not tell us that the service is down.
-        let online = match &answer {
-            Err(integrations::OutsideError::Forbidden { .. }) => return false,
-            Ok(a) => !a.status.is_server_error(),
-            Err(_) => false,
-        };
-        sender.online.store(online, Ordering::Relaxed);
-        connections.report_health(id, &connection, health(online));
-        answer.is_ok_and(|a| a.status.is_success())
+        let answer = http.send_if(call.at_most(ANSWER_AT_MOST).waiting_at_most(WAIT), allowed).await;
+        if let Some(health) = sender.found(&answer) {
+            connections.report_health(id, &connection, health);
+        }
+        match answer {
+            Ok(a) if a.status.is_success() => Outcome::Delivered,
+            Err(OutsideError::Busy) => Outcome::Later(http.budget().paused().unwrap_or(WAIT)),
+            _ => Outcome::Failed,
+        }
     }
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+    use integrations::{Registry, SecretKey};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// ntfy without the rule that its address is https.
+    struct Plain;
+    impl Integration for Plain {
+        fn id(&self) -> &'static str {
+            "ntfy"
+        }
+        fn roles(&self) -> &'static [Role] {
+            &[Role::Notifier]
+        }
+        fn config_schema(&self) -> schemars::Schema {
+            schemars::json_schema!({"type":"object","properties":{"origin":{"type":"string"}}})
+        }
+        fn address(&self, config: &Config, _: &Secrets) -> Option<Url> {
+            Url::parse(config.as_map().get("origin")?.as_str()?).ok()
+        }
+        fn open<'a>(
+            &'a self,
+            cx: ConnectionContext,
+            config: Config,
+            secrets: Secrets,
+        ) -> BoxFuture<'a, Result<Opened, OpenError>> {
+            let origin = self.address(&config, &secrets).unwrap();
+            let sender = Sender::new(cx.http, Some(origin)).unwrap();
+            Box::pin(
+                async move { Ok(Opened { connection: Arc::new(Live(Arc::new(sender))), summary: Summary::default() }) },
+            )
+        }
+    }
+
+    /// Answers each request in turn, then refuses connections. Gives back
+    /// what was asked for.
+    async fn service(answers: &'static [&'static str]) -> (String, tokio::task::JoinHandle<Vec<String>>) {
+        let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}/", socket.local_addr().unwrap());
+        let task = tokio::spawn(async move {
+            let mut asked = Vec::new();
+            for answer in answers {
+                let (mut stream, _) = socket.accept().await.unwrap();
+                let mut request = vec![0; 4096];
+                let read = stream.read(&mut request).await.unwrap();
+                let request = String::from_utf8_lossy(&request[..read]).into_owned();
+                asked.push(request.lines().next().unwrap().to_owned());
+                let answer = format!("HTTP/1.1 {answer}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                stream.write_all(answer.as_bytes()).await.unwrap();
+            }
+            asked
+        });
+        (origin, task)
+    }
+
+    async fn connected(origin: &str) -> (Connections, Uuid, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+        db.migrate().await.unwrap();
+        let mut registry = Registry::new();
+        registry.register(Arc::new(Plain)).unwrap();
+        let context = context::Context::system();
+        let connections =
+            Connections::new(context, db, registry, SecretKey::derive(&[1; 32]), dir.path().join("cache"));
+        let settings = serde_json::json!({ "origin": origin });
+        let id = connections.store().create(&Plain, "ntfy", Plain.roles(), settings).await.unwrap().id;
+        connections.open(id).await.unwrap();
+        (connections, id, dir)
+    }
+
+    async fn sent(connections: &Connections, id: Uuid, origin: &str) -> Outcome {
+        let target = Target { destination: "topic".into(), token: None };
+        target.send(connections, id, "ntfy", Some(origin), "A test", std::future::ready(true)).await
+    }
+
+    #[tokio::test]
+    async fn a_failed_send_is_offline_only_until_the_service_answers() {
+        let (origin, task) = service(&["500 Oops", "502 Bad Gateway", "200 OK", "404 Not Found"]).await;
+        let (connections, id, _dir) = connected(&origin).await;
+        let offline = || matches!(connections.health().get(id), Some(Health::Offline { .. }));
+        // Working, it isn't asked.
+        connections.check_health().await;
+        assert_eq!(connections.health().get(id), Some(Health::Online));
+        assert_eq!(sent(&connections, id, &origin).await, Outcome::Failed);
+        assert!(offline());
+        connections.check_health().await;
+        assert!(offline(), "still down");
+        connections.check_health().await;
+        assert_eq!(connections.health().get(id), Some(Health::Online));
+        assert_eq!(sent(&connections, id, &origin).await, Outcome::Failed);
+        assert_eq!(connections.health().get(id), Some(Health::Online), "a refused topic isn't the service failing");
+        let check = "GET /v1/health HTTP/1.1";
+        assert_eq!(task.await.unwrap(), ["POST /topic HTTP/1.1", check, check, "POST /topic HTTP/1.1"]);
+        assert_eq!(sent(&connections, id, &origin).await, Outcome::Failed);
+        assert!(offline(), "nothing answers");
+    }
+
+    #[tokio::test]
+    async fn a_service_that_says_to_slow_down_never_holds_up_the_worker() {
+        let (origin, task) = service(&["429 Too Many Requests\r\nRetry-After: 600"]).await;
+        let (connections, id, _dir) = connected(&origin).await;
+        let degraded = || matches!(connections.health().get(id), Some(Health::Degraded { .. }));
+        assert_eq!(sent(&connections, id, &origin).await, Outcome::Failed);
+        assert!(degraded());
+        task.await.unwrap();
+        let next = tokio::time::timeout(Duration::from_secs(4), sent(&connections, id, &origin)).await.unwrap();
+        assert!(matches!(next, Outcome::Later(wait) if wait > Duration::from_secs(500)), "{next:?}");
+        connections.check_health().await;
+        assert!(degraded());
+    }
+
     #[test]
     fn restricted_destinations() {
         for bad in ["https://a@b", "http://example.org", "https://a/?q", "https://a/x/..", "https://a#x"] {

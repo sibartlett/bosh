@@ -399,7 +399,8 @@ pub trait Notifier: Send + Sync {
 - **Personal destinations** belong to a profile. In Account →
   Notifications, a profile can set its topic and optional access token
   for the configured ntfy server, or its own Discord webhook. Each is
-  a secret. Show the ntfy origin before asking for credentials. Warn
+  a secret. Replacing one sends what was waiting to the new one. Show the
+  ntfy origin before asking for credentials. Warn
   that other readers of the topic or channel can see the message.
 - **Losing access**. When the audience narrows or a role changes,
   immediately stop setup, tests, delivery and retries for profiles
@@ -413,9 +414,14 @@ pub trait Notifier: Send + Sync {
   personal and shared topic, token and pending send bound to the old
   origin. Require fresh setup. Never forward a saved credential to a
   different server. Reject stale edits against the previous connection.
-- A notifier that keeps failing goes offline
-  ([integrations.md](integrations.md#health)), and its notifications stay in
-  the web client.
+- A send that finds ntfy or Discord unreachable, or answering with a
+  server error, takes its connection offline
+  ([integrations.md](integrations.md#health)). Notifications stay in the
+  web client. Each health check then asks the service itself, without a
+  topic, webhook or token (`/v1/health` on the ntfy server, Discord's
+  public gateway address), until it answers. A service that works isn't
+  asked. A refused topic, webhook or token is the destination's failure,
+  never the connection's.
 - Extensions, if taken on, add notifiers as WebAssembly components, and
   webhooks may carry eligible events as JSON. The same security
   exclusions apply.
@@ -508,7 +514,14 @@ server even if a client omits the corresponding controls.
 - A channel that fails (email refused, push subscription gone, Discord
   answering `404`) is retried three times over an hour, then dropped for
   that notification; the person sees "Couldn't send by email" in the web
-  client, and a target that keeps failing is marked so in their settings.
+  client, and a target that keeps failing is marked so in their settings
+  until a delivery or a test of it works. A failed daily summary is marked
+  on the summary in Bosh.
+- A send that a limit keeps back (the mail limits, or a service that said
+  to slow down) waits without spending a try or holding up other channels,
+  and is grouped with others waiting.
+- An email the mail server may have accepted isn't sent again. It's marked
+  as failed.
 - A notification never fails the thing it's about: a recording finishes
   whether or not its notification goes out.
 
@@ -522,7 +535,7 @@ server even if a client omits the corresponding controls.
 | Download nudges | One every 3 hours a device ([Downloads by web push](#downloads-by-web-push)) |
 | Test sends, including draft and shared tests | 5 per profile per 10 minutes, 30 per server per 10 minutes. A test of all channels counts once against both limits |
 | Notifier targets | 5 per profile |
-| Email to one address | 50 a day |
+| Email to one address | 50 a day, and 50 tests a day |
 
 ## Security
 

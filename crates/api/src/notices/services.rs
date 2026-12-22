@@ -3,10 +3,12 @@
 use super::*;
 use integrations::Integration;
 use notifications::{
+    delivery::Outcome,
     notifier::{self, Target},
     routes::{self, ServiceView},
 };
 use serde_json::json;
+use std::time::Duration;
 
 #[utoipa::path(get,path="/notifications/destinations",operation_id="notification_destinations",tag="notifications",
  responses((status=200,description="Available and paused channels",body=Vec<ServiceView>),(status=401,description="Session required",body=ApiError)),extensions(("x-access"=json!("session"))))]
@@ -38,6 +40,14 @@ pub(crate) async fn configure(
     headers: HeaderMap,
     body: Result<Json<NotificationPolicy>, JsonRejection>,
 ) -> Response {
+    // Saved and opened together even if the browser leaves.
+    match tokio::spawn(apply(state, headers, body)).await {
+        Ok(response) => response,
+        Err(err) => *failed(err),
+    }
+}
+
+async fn apply(state: AppState, headers: HeaderMap, body: Result<Json<NotificationPolicy>, JsonRejection>) -> Response {
     let _guard = state.notifier_changes.lock().await;
     take!(crate::libraries::admin(&state, &headers).await);
     let Ok(Json(p)) = body else { return invalid() };
@@ -90,7 +100,7 @@ pub(crate) struct DestinationChange {
     target: Option<Target>,
 }
 #[utoipa::path(post,path="/notifications/destinations",operation_id="change_destination",tag="notifications",request_body=DestinationChange,
- responses((status=204,description="Done"),(status=400,description="Invalid destination",body=ApiError),(status=401,description="Session required",body=ApiError),(status=429,description="Too many tests",body=ApiError)),extensions(("x-access"=json!("session"))))]
+ responses((status=204,description="Done"),(status=400,description="Invalid destination",body=ApiError),(status=401,description="Session required",body=ApiError),(status=422,description="The test didn't reach its destination",body=ApiError),(status=429,description="Too many tests",body=ApiError)),extensions(("x-access"=json!("session"))))]
 pub(crate) async fn destination(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -100,7 +110,7 @@ pub(crate) async fn destination(
     change(&state, viewer.profile, false, &headers, body).await
 }
 #[utoipa::path(post,path="/server/notifications",operation_id="change_shared_destination",tag="notifications",request_body=DestinationChange,
- responses((status=204,description="Done"),(status=400,description="Invalid destination",body=ApiError),(status=403,description="Administration required",body=ApiError),(status=429,description="Too many tests",body=ApiError)),extensions(("x-access"=json!("admin_session"))))]
+ responses((status=204,description="Done"),(status=400,description="Invalid destination",body=ApiError),(status=403,description="Administration required",body=ApiError),(status=422,description="The test didn't reach its destination",body=ApiError),(status=429,description="Too many tests",body=ApiError)),extensions(("x-access"=json!("admin_session"))))]
 pub(crate) async fn shared(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -151,7 +161,7 @@ async fn change(
         take!(reserve_test(state, profile).await);
         let language = crate::language::server_language(state).await;
         let title = i18n::t(language, "notifications.story.test");
-        let ok = if let Some(target) = &p.target {
+        let outcome = if let Some(target) = &p.target {
             let Some(id) = take!(state.connections.store().first_id(service).await.map_err(failed)) else {
                 return invalid();
             };
@@ -167,10 +177,14 @@ async fn change(
                 .await
         } else {
             take!(deliver(state, owner, service, source, language, title, String::new()).await.map_err(failed))
-                == Some(true)
         };
-        if !ok {
-            return ApiError::new(ErrorCode::Invalid, "notifications.deliveryFailed").into_response();
+        match outcome {
+            Outcome::Delivered => {}
+            Outcome::Later(_) => return too_many(),
+            _ => return ApiError::new(ErrorCode::Invalid, "notifications.deliveryFailed").into_response(),
+        }
+        if p.target.is_none() && service != "email" {
+            take!(routes::works(&state.db, service, owner).await.map_err(failed));
         }
     }
     if p.action == "save" && !source.allowed(state, owner, service).await {
@@ -195,6 +209,9 @@ async fn change(
     }
     StatusCode::NO_CONTENT.into_response()
 }
+
+/// How long an email waits once its address has had a day's worth.
+const EMAILS_FULL: Duration = Duration::from_secs(20 * 60);
 
 #[derive(Clone, Copy)]
 pub(super) enum Source<'a> {
@@ -235,13 +252,14 @@ pub(super) async fn deliver(
     language: &str,
     title: String,
     body: String,
-) -> Result<Option<bool>, db::DbError> {
+) -> Result<Outcome, db::DbError> {
+    let test = !matches!(source, Source::Queued(story) if story.kind != "test");
     let story = match source {
         Source::Queued(story) => Some(story.id),
         Source::Test { .. } => None,
     };
     let Some(route) = routes::resolve(&state.db, &state.connections, owner, service, story).await? else {
-        return Ok(None);
+        return Ok(Outcome::Dropped);
     };
     let allowed = async {
         source.allowed(state, owner, service).await
@@ -249,21 +267,19 @@ pub(super) async fn deliver(
                 == Some(&route)
     };
     if let (Some(profile), Some(address)) = (owner, route.address.as_deref()) {
-        if !routes::reserve_email(&state.db, address, state.context.now_ms()).await? {
-            return Ok(Some(false));
+        if !routes::reserve_email(&state.db, address, state.context.now_ms(), test).await? {
+            return Ok(Outcome::Later(EMAILS_FULL));
         }
-        return Ok(Some(
-            state
-                .mail
-                .send_if(profile, address, language, smtp::Template::Notice { title, body }, allowed)
-                .await
-                .is_ok(),
-        ));
+        let notice = smtp::Template::Notice { title, body };
+        return Ok(match state.mail.send_if(profile, address, language, notice, allowed).await {
+            Ok(()) => Outcome::Delivered,
+            Err(smtp::Failure::Limited) => Outcome::Later(smtp::LIMITED_FOR),
+            Err(smtp::Failure::Unconfirmed) => Outcome::GivenUp,
+            Err(_) => Outcome::Failed,
+        });
     }
-    let Some(target) = &route.target else { return Ok(Some(false)) };
-    Ok(Some(
-        target
-            .send(&state.connections, route.id, service, route.origin.as_deref(), &format!("{title}\n{body}"), allowed)
-            .await,
-    ))
+    let Some(target) = &route.target else { return Ok(Outcome::Failed) };
+    Ok(target
+        .send(&state.connections, route.id, service, route.origin.as_deref(), &format!("{title}\n{body}"), allowed)
+        .await)
 }

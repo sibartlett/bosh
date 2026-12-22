@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO notification_targets(service,profile,nonce,sealed) VALUES(?1,?2,?3,?4)\n             ON CONFLICT(service,ifnull(profile,x'')) DO UPDATE SET nonce=excluded.nonce,sealed=excluded.sealed,failed=0",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "6361972e7cd00d0173274e4f40e7b94bb5f2ad7b2e4894388bbbfd688ebce415"
+}

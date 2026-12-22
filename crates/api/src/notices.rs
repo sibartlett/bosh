@@ -470,13 +470,12 @@ pub(crate) async fn set_updates(
 async fn reserve_test(state: &AppState, profile: Uuid) -> Result<i64, Box<Response>> {
     let now = state.context.now_ms();
     if !inbox::reserve(&state.db, profile, now, true).await.map_err(failed)? {
-        return Err(Box::new(
-            (
-                [(axum::http::header::RETRY_AFTER, "600")],
-                ApiError::new(ErrorCode::TooManyRequests, "notifications.tooMany"),
-            )
-                .into_response(),
-        ));
+        return Err(Box::new(too_many()));
     }
     Ok(now)
+}
+
+fn too_many() -> Response {
+    ([(axum::http::header::RETRY_AFTER, "600")], ApiError::new(ErrorCode::TooManyRequests, "notifications.tooMany"))
+        .into_response()
 }
