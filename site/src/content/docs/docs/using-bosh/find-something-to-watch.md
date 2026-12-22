@@ -22,6 +22,18 @@ its own history, so make sure you’re using the same one as last time.
    **Comedy** and **Watch status** to **Not started**. Choose **Clear filters**
    to see the whole library again.
 
+Choose **Sort** to put the newest arrivals first with **Date added**, or
+choose **Title** to browse alphabetically. Use **Reverse sort order** to
+switch direction.
+
+Select a letter or year to jump to its first title. On a phone, swipe
+along the bar. On TV, move left or right and press OK. The bar appears
+when there are at least two letters or years to choose from. Try **#**
+for numbers and titles in other scripts. Choose **Show earlier titles**
+above the posters to see what comes before. With the letters beside the
+posters, as on a computer, more also load as you scroll back up.
+Your filters stay in place.
+
 For a group of related movies, look under [Collections](/docs/using-bosh/lists-and-playlists/#browse-a-collection).
 
 <span id="discover-something-new"></span>

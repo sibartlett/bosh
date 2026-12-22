@@ -1386,6 +1386,15 @@ pub(crate) async fn forget_missing(
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct WorksQuery {
+    /// title (default), year, released, added, audience_rating, critic_rating,
+    /// content_rating, duration, times_watched, last_watched or random.
+    sort: Option<String>,
+    /// Reverse the primary sort.
+    descending: Option<bool>,
+    /// Inclusive letter, year or calendar date. Choose only one of from, before and after.
+    from: Option<String>,
+    /// The following page's previous cursor.
+    before: Option<String>,
     /// 1 to 200; 50 if not sent.
     limit: Option<i64>,
     /// The `next` of the page before.
@@ -1404,6 +1413,11 @@ pub(crate) struct WorksQuery {
 /// A page of a library's works.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct WorkList {
+    /// Number of matches before this page.
+    start: usize,
+    /// Pass as before to get the preceding page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    previous: Option<String>,
     items: Vec<WorkInfo>,
     /// Passed as `after`, the next page; none at the end.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1689,7 +1703,7 @@ pub(crate) struct ProviderId {
     pub(crate) value: String,
 }
 
-/// A library's works, by title. Until one is matched online, it's titled as
+/// A library's works in the requested order. Until one is matched online, it's titled as
 /// its files' names say.
 #[utoipa::path(
     get,
@@ -1711,6 +1725,48 @@ pub(crate) async fn works(
     id: Result<Path<Uuid>, PathRejection>,
     query: Result<Query<WorksQuery>, QueryRejection>,
 ) -> Response {
+    listing(state, headers, id, query, false).await
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct LibraryStop {
+    /// Pass to the listing as from.
+    value: String,
+    count: usize,
+}
+
+/// Letter or year counts in the order of the filtered library.
+#[utoipa::path(
+    get,
+    path = "/libraries/{id}/letters",
+    operation_id = "list_library_letters",
+    tag = "libraries",
+    params(("id" = Uuid, Path, description = "The library's id"), WorksQuery),
+    responses(
+        (status = 200, description = "Stops in listing order", body = [LibraryStop]),
+        (status = 400, description = "Invalid sort, filter or page", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 404, description = "There's no such library", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn letters(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    query: Result<Query<WorksQuery>, QueryRejection>,
+) -> Response {
+    listing(state, headers, id, query, true).await
+}
+
+async fn listing(
+    state: AppState,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    query: Result<Query<WorksQuery>, QueryRejection>,
+    letters: bool,
+) -> Response {
+    use catalog::{LibraryOrder, LibraryPlace, WorksAfter};
     let Some(viewer) = state.auth.viewer(&headers).await else {
         return ApiError::unauthorized().into_response();
     };
@@ -1722,11 +1778,26 @@ pub(crate) async fn works(
         return bad();
     };
     let limit = take!(paging::limit(query.limit));
-    // Where the page before ended: its last work's sort title and id.
-    let after = match query.after.as_deref().map(paging::read) {
-        Some(Some((id, title))) => Some((title, id)),
-        Some(None) => return paging::bad_after(),
-        None => None,
+    let Some(order) = LibraryOrder::named(
+        query.sort.as_deref().unwrap_or("title"),
+        query.descending.unwrap_or(false),
+        viewer.profile,
+    ) else {
+        return bad();
+    };
+    let key = |(id, (key, sort_title))| WorksAfter { id, key, sort_title };
+    let after = take!(paging::after(query.after.as_deref())).map(key);
+    let before = take!(paging::after(query.before.as_deref())).map(key);
+    let place = match (after, before, query.from.as_deref()) {
+        (None, None, None) => LibraryPlace::Start,
+        _ if letters => return bad(),
+        (Some(key), None, None) => LibraryPlace::After(key),
+        (None, Some(key), None) => LibraryPlace::Before(key),
+        (None, None, Some(from)) => match order.from(from) {
+            Some(place) => place,
+            None => return bad(),
+        },
+        _ => return bad(),
     };
     let effective = take!(crate::profile_limits::effective_in(&state, &viewer, id).await);
     match state.catalog.library(id).await {
@@ -1744,16 +1815,28 @@ pub(crate) async fn works(
         watch,
         genre: query.genre.filter(|g| !g.is_empty()),
     };
-    let page = match state.catalog.library_works_filtered(&effective.access, id, after, limit, &filter).await {
+    let cpu = state.jobs.cpu();
+    let access = &effective.access;
+    if letters {
+        return match state.catalog.library_letters(cpu, access, id, &filter, order).await {
+            Ok(stops) => Json(stops.into_iter().map(|(value, count)| LibraryStop { value, count }).collect::<Vec<_>>())
+                .into_response(),
+            Err(err) => internal(&err),
+        };
+    }
+    let page = match state.catalog.library_window(cpu, access, id, &filter, order, (place, limit)).await {
         Ok(page) => page,
         Err(err) => return internal(&err),
     };
-    let items = match cards(&state, viewer.profile, &effective.access, page.items, false).await {
+    let write = |r: &WorksAfter| paging::write_keys(r.id, &(&r.key, &r.sort_title));
+    let previous = page.rows.first().filter(|_| page.start > 0).map(write);
+    let next = page.rows.last().filter(|_| page.start + page.rows.len() < page.total).map(write);
+    let ids: Vec<Uuid> = page.rows.iter().map(|r| r.id).collect();
+    let items = match crate::collections::in_order(&state, viewer.profile, access, &ids).await {
         Ok(items) => items,
         Err(err) => return internal(&err),
     };
-    Json(WorkList { items, next: page.next.map(|(title, id)| paging::write(id, &title)), total: page.total })
-        .into_response()
+    Json(WorkList { items, previous, next, start: page.start, total: page.total as i64 }).into_response()
 }
 
 /// The genres among a library's works, for its Filters.

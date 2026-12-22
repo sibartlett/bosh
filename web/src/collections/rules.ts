@@ -141,21 +141,6 @@ export const FIELD_GROUPS: readonly { name: string; fields: readonly string[] }[
 /** The kinds a rule lists. */
 export const KINDS = ["movie", "show", "episode"] as const;
 
-/** What a rule may be sorted by, as the server has them. */
-export const SORTS = [
-  "title",
-  "year",
-  "released",
-  "added",
-  "audience_rating",
-  "critic_rating",
-  "content_rating",
-  "duration",
-  "times_watched",
-  "last_watched",
-  "random",
-] as const;
-
 /** How far "in the last…" counts. */
 export const UNITS = ["days", "weeks", "months", "years"] as const;
 

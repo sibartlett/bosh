@@ -1,9 +1,46 @@
 import { shown } from "../ui/focusable";
-import { across, edge, type Handler } from "./direction";
+import { across, edge, forward, type Handler } from "./direction";
 import { cards, remembered } from "./shelf";
 
+export function verticalJumpBar(el: Element) {
+  return getComputedStyle(el).flexDirection === "column";
+}
+
+/** The alphabet fixed beside a library's posters, while it's shown there. */
+export function besideGrid() {
+  const bar = document.querySelector<HTMLElement>(".jump-alphabet");
+  return bar && verticalJumpBar(bar) ? bar : null;
+}
+
+/** Where a jump bar is entered: the letter being read, else its Tab stop. */
+export function jumpStop(bar: Element) {
+  return (
+    bar.querySelector<HTMLElement>("[aria-current]:enabled") ??
+    bar.querySelector<HTMLElement>("button[tabindex='0']") ??
+    undefined
+  );
+}
+
 export const library: Handler = ({ from, key, nearest, rail }) => {
+  const jumps = from.closest(".jump-bar");
+  if (jumps && across(key) !== verticalJumpBar(jumps)) {
+    // Past the first of a horizontal bar, the sidebar.
+    const stops = [...jumps.querySelectorAll("button:enabled")];
+    const last = forward(jumps, key) ? stops[stops.length - 1] : stops[0];
+    return key === "ArrowLeft" && from === last ? edge(key, rail) : "native";
+  }
   const strip = from.closest(".library-sections");
+  const page = from.closest(".library");
+  if (page && key === "ArrowDown") {
+    if (strip) {
+      const sort = page.querySelector<HTMLElement>(".library-sort select");
+      if (sort && shown(sort)) return sort;
+    }
+    if (from.closest(".filter-tools") && !page.querySelector(".filter-panel:not([hidden]), .filter-chips")) {
+      const bar = page.querySelector<HTMLElement>(".jump-bar");
+      if (bar && !verticalJumpBar(bar)) return jumpStop(bar);
+    }
+  }
   const row = from.closest(".poster-row");
   if (strip && across(key)) {
     const links = [...strip.querySelectorAll<HTMLAnchorElement>("a[href]")].filter((el) => el !== from && shown(el));

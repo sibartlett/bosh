@@ -6,7 +6,7 @@ error shape, the event stream, the headers, the time and body limits,
 with a password (`/api/v1/auth/…`, `/api/v1/me`), libraries (listing
 them, each with how many works at its top the profile sees there, and
 for administrators adding and removing them: `/api/v1/libraries`), scanning one and listing its works
-(`/api/v1/libraries/{id}/scan` and `/works`, by title only, with each
+(`/api/v1/libraries/{id}/scan` and `/works`, with each
 work's poster), a work's chosen picture of a kind
 (`/api/v1/works/{id}/artwork/{kind}`, as fetched, cached by its hash,
 with the session's cookie), Home's rows (`/api/v1/home`: Continue Watching
@@ -458,7 +458,7 @@ Every list is paged the same way, by **keyset** (the catalog's indexes,
 [catalog.md](catalog.md#storage)), never by offset:
 
 ```
-GET /api/v1/libraries/{id}/works?genre=Drama&watch=not_started&limit=60
+GET /api/v1/libraries/{id}/works?sort=added&descending=true&genre=Drama&watch=not_started&limit=60
 ```
 
 ```json
@@ -503,12 +503,24 @@ GET /api/v1/libraries/{id}/works?genre=Drama&watch=not_started&limit=60
 - `total` counts every match; it's given where the catalog keeps the count
   or it is cheap, and left out otherwise (`total_estimate` may say about how
   many).
-- **Jumping (planned)**: lists sorted by title also take `from=M` (the first title
-  at or after "M"), for alphabet bars; lists sorted by date take a date.
-  `GET …/letters` gives each letter's count for the bar.
+- **Library order**: `GET /libraries/{id}/works` takes `sort` (default
+  `title`) and `descending` (default false). The choices are `title`, `year`,
+  `released`, `added`, `audience_rating`, `critic_rating`, `content_rating`,
+  `duration`, `times_watched`, `last_watched` and `random`
+  ([catalog order](catalog.md#libraries)).
+- **Jumping**: `GET /libraries/{id}/letters` takes the same sort, direction
+  and filters. It returns an array of `{ "value": "M", "count": 12 }` in
+  listing order. Title order includes # and A to Z, even when empty.
+  Year, release date, date added and last watched give the years present.
+  Other orders give an empty array. On `/works`, pass a value as `from`
+  (encode # as `%23`) for the first match at or past that stop in this
+  direction. Date sorts also accept `YYYY-MM-DD`. The page's `start` counts
+  the matches before it. Pass its `previous` as `before` to read the page
+  above it, still in listing order. Choose at most one of `from`, `before`
+  and `after`. A bad sort, date, letter or combination gives 400.
 - **Filters**: a library's works take `genre` (as `GET
   /api/v1/libraries/{id}/genres` names it), `watch` (`not_started`,
-  `started` or `watched`) and `available`, in title order. A parameter the
+  `started` or `watched`) and `available`. A parameter the
   route doesn't know is ignored.
 - **Sorts and filters from the server (planned)**: `GET
   /api/v1/libraries/{id}/browse` describes the available

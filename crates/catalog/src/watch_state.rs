@@ -788,10 +788,10 @@ mod tests {
                 }
             }
         }
-        // Its two queries here, the filter's two, the sorts' and the rules'
+        // Its two queries here, the filter's, the sorts' and the rules'
         // two; this file's constant and the test's own text start alike but
         // name their parameters by letter.
-        assert_eq!(uses, 9, "{uses} found");
+        assert_eq!(uses, 8, "{uses} found");
         assert_eq!(matched + 2, uses, "a query works a show's watch state out differently from WATCH_SQL");
     }
 

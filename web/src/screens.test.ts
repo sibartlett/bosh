@@ -323,6 +323,7 @@ describe("isKept", () => {
       ["activity", "sessions"],
       ["live", "guide"],
       ["works", "l1", "head", 1],
+      ["works", "l1", "filtered", '[{},"k1"]', "jump"],
       ["work", "w1", "previews"],
       ["box-sets", "posters", "b1"],
       ["libraries", "order"],

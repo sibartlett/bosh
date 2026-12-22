@@ -9,7 +9,58 @@ import { useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { api, call } from "./api";
-import { Icon } from "./ui";
+import { Field, Icon, IconButton } from "./ui";
+import { SORTS, startsDescending, type Sort } from "./workSorts";
+
+export function useOrder() {
+  const [params, setParams] = useSearchParams();
+  const sort = SORTS.find((value) => value === params.get("sort")) ?? "title";
+  const descending = params.get("descending") === "1";
+  function change(value: Sort, reverse: boolean) {
+    const next = new URLSearchParams(params);
+    if (value === "title") next.delete("sort");
+    else next.set("sort", value);
+    if (reverse) next.set("descending", "1");
+    else next.delete("descending");
+    setParams(next, { replace: true });
+  }
+  return { sort, descending, change };
+}
+
+function LibrarySort() {
+  const { t } = useTranslation("library");
+  const { sort, descending, change } = useOrder();
+  return (
+    <div className="library-sort">
+      <Field label={t("sort")} className="library-sort-field">
+        {({ id }) => (
+          <select
+            id={id}
+            value={sort}
+            onChange={(event) => {
+              const next = SORTS.find((value) => value === event.target.value);
+              if (next) change(next, startsDescending(next));
+            }}
+          >
+            {SORTS.map((value) => (
+              <option key={value} value={value}>
+                {t(`sorts.${value}`)}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      {sort !== "random" && (
+        <IconButton
+          icon={descending ? "down" : "up"}
+          label={t("reverse")}
+          aria-description={t(descending ? "descending" : "ascending")}
+          onClick={() => change(sort, !descending)}
+        />
+      )}
+    </div>
+  );
+}
 
 /** The filters chosen, as the address and the server name them. */
 export interface Filters {
@@ -31,7 +82,8 @@ export function useFilters(): [Filters, (next: Filters) => void] {
     ...(params.get("available") === "1" ? { available: true } : {}),
   };
   const set = (next: Filters) => {
-    const kept = new URLSearchParams();
+    const kept = new URLSearchParams(params);
+    for (const key of ["watch", "genre", "available"]) kept.delete(key);
     if (next.watch) kept.set("watch", next.watch);
     if (next.genre) kept.set("genre", next.genre);
     if (next.available) kept.set("available", "1");
@@ -85,6 +137,7 @@ export function LibraryFilters({
   return (
     <>
       <div className="tools filter-tools">
+        <LibrarySort />
         <button
           ref={toggle}
           type="button"

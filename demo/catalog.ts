@@ -36,6 +36,9 @@ const featuredLimit = 6;
 export const demoUrl = (path: string) => `${import.meta.env.BASE_URL ?? "/demo/"}${path}`;
 export const mediaUrl = (file: string) => demoUrl(`media/${file}`);
 
+/** A title as the server sorts it: folded, without its leading article. */
+const sortTitle = (title: string) => foldName(title.trim()).replace(/^(the|a|an) +/, "");
+
 const artworkPicture = (picture: (typeof artwork)[number], width = 0, height = 0): Schema["PictureInfo"] => {
   const file = artworkFile(picture);
   return { address: mediaUrl(file), hash: file, width: picture.width ?? width, height: picture.height ?? height };
@@ -449,17 +452,81 @@ export function catalog(assets: Assets, state: State, age: number | null = null,
     return state.list.filter((id) => top.includes(id)).map(card);
   }
 
+  // The whole sample library fits on a page. A jump splits it into
+  // that page and the titles a viewer can scroll back to.
+  function libraryPage(items: Schema["WorkInfo"][], params: URLSearchParams, letters: boolean) {
+    const sort = params.get("sort") ?? "title";
+    if (letters && !["title", "year", "released", "added", "last_watched"].includes(sort)) return [];
+    const direction = params.get("descending") === "true" ? -1 : 1;
+    const rows = items.map((work, index) => {
+      const title = sortTitle(work.title);
+      const film = filmById(work.id);
+      const at = state.watch[work.id]?.at;
+      let date = String(work.year);
+      if (sort === "added") date = localDate(startedAt - recent.indexOf(work.id) * 86400000);
+      else if (sort === "last_watched") date = at ? localDate(at) : "";
+      else if (sort === "released") date = film?.metadata.date ?? date;
+      const stop = sort === "title" ? (title[0]?.toUpperCase().match(/^[A-Z]$/)?.[0] ?? "#") : date.slice(0, 4);
+      function key() {
+        switch (sort) {
+          case "title":
+            return stop + title;
+          case "year":
+          case "released":
+          case "added":
+            return date;
+          case "last_watched":
+            return at ?? 0;
+          case "duration":
+            return film?.duration ?? 0;
+          case "times_watched":
+            return Number(work.watched);
+          case "content_rating":
+            return parseInt(film?.metadata.contentRating ?? "", 10) || 0;
+          case "random":
+            return (index * 17 + startedAt) % 31;
+          default:
+            return 0; // No outside ratings in the sample catalog.
+        }
+      }
+      return { work, title, stop, key: key() };
+    });
+    if (letters) {
+      const stops =
+        sort === "title"
+          ? [..."#ABCDEFGHIJKLMNOPQRSTUVWXYZ"]
+          : [...new Set(rows.map((row) => row.stop).filter(Boolean))].sort();
+      if (direction < 0) stops.reverse();
+      return stops.map((value) => ({ value, count: rows.filter((row) => row.stop === value).length }));
+    }
+    rows.sort((a, b) => direction * (a.key < b.key ? -1 : a.key > b.key ? 1 : 0) || a.title.localeCompare(b.title));
+    const from = params.get("from");
+    const before = params.get("before");
+    const after = params.get("after");
+    const start = after
+      ? rows.findIndex((row) => row.work.id === after) + 1
+      : from
+        ? Math.max(
+            0,
+            rows.findIndex((row) => row.stop === from),
+          )
+        : 0;
+    const end = before ? rows.findIndex((row) => row.work.id === before) : rows.length;
+    return {
+      items: rows.slice(start, end).map((row) => row.work),
+      start,
+      total: rows.length,
+      previous: start ? rows[start]?.work.id : undefined,
+      next: before ? rows[end - 1]?.work.id : undefined,
+    };
+  }
+
   function collectionMovies(sort: string | null) {
     if (sort === "added") return recent.filter((id) => id !== showId);
     if (sort !== "title" && sort !== "release") return movieIds;
     const key = (id: string) => {
       const film = filmById(id)!;
-      return sort === "release"
-        ? (film.metadata.date ?? String(film.year))
-        : film.title
-            .trim()
-            .toLowerCase()
-            .replace(/^(the|a|an) +/, "");
+      return sort === "release" ? (film.metadata.date ?? String(film.year)) : sortTitle(film.title);
     };
     return [...movieIds].sort((a, b) => key(a).localeCompare(key(b)));
   }
@@ -469,6 +536,7 @@ export function catalog(assets: Assets, state: State, age: number | null = null,
     episodes,
     movieIds,
     collectionMovies,
+    libraryPage,
     libraries,
     detail,
     card,
