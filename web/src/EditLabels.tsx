@@ -2,7 +2,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call, type WorkDetail, workQuery } from "./api";
-import { hasLabel, LABEL_AT_MOST, LABELS_AT_MOST, labelsQuery, sameLabel } from "./limits/labelData";
+import { labelsQuery } from "./limits/labelData";
+import { hasLabel, LABEL_AT_MOST, LABELS_AT_MOST, sameLabel } from "./limits/labelNames";
 import { announce, Button, Dialog, DialogCancel, DialogFoot, Field, Problem } from "./ui";
 
 type Props = { work: WorkDetail; labels: string[] };

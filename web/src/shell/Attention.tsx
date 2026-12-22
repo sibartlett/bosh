@@ -98,7 +98,7 @@ function useRead() {
   });
 }
 
-/** Demo images are static files. Only the server has artwork routes. */
+/** The demo's posters are static files at their own addresses, which its service worker doesn't map from the server's. */
 function DemoPoster({ id }: { id: string }) {
   const poster = useQuery(workQuery(id)).data?.poster;
   return poster ? (

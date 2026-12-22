@@ -14,9 +14,9 @@ import { liveApi } from "./live";
 import { demoRecordings } from "./recordings";
 import { createPlaylist, playlistPath, playlistRequest, playlistsOf, visibleEntries } from "./playlists";
 import { changeQueue, queuePath, queueView, type DemoQueue } from "./queue";
-import { history } from "./notices";
+import { history, noticesRequest } from "./notices";
 import { hasLabel, LABEL_AT_MOST, LABELS_AT_MOST } from "../web/src/limits/labelNames";
-import { badRequest, json, noContent } from "./respond";
+import { badRequest, json } from "./respond";
 import { load, loadAgeLimit, moveAgeLimit, save, saveAgeLimit, selectedProfile, selectProfile } from "./state";
 
 type Schema = components["schemas"];
@@ -264,19 +264,12 @@ export function createTransport(
       ({ data, views } = rebuild());
     }
     const { collection } = views;
-    if (method === "POST" && path === "/api/v1/notifications/read") {
-      const body = await readObject(request);
+    if (path.startsWith("/api/v1/notifications")) {
+      const body = method === "POST" ? await readObject(request) : {};
       if (body instanceof Response) return body;
-      const { ids, through, read } = body;
-      const all = typeof through === "number" && read === true && ids == null;
-      const selected = Array.isArray(ids) && ids.every(Number.isInteger) && through == null;
-      if (typeof read !== "boolean" || (!all && !selected)) return badRequest("Choose notifications or mark all read.");
-      const changes = (state.read ??= {});
-      for (const { id } of history(data, state, clock.startedAt, profile === ownerId, false).items) {
-        if (all ? id <= through : selected && ids.includes(id)) changes[id] = read;
-      }
-      save(state, profile);
-      return noContent();
+      const notices = history(data, state, clock.startedAt, profile === ownerId);
+      const answer = noticesRequest(method, url, body, notices, state, () => save(state, profile));
+      if (answer) return answer;
     }
     if (method === "PUT" && path === `/api/v1/works/${showId}/follow`) {
       const body = await readObject(request);
@@ -293,7 +286,7 @@ export function createTransport(
     if (method === "PUT" && labelsPath) {
       const body = await readObject(request);
       if (body instanceof Response) return body;
-      if (profile !== ownerId || !state.labels) return unavailable();
+      if (!state.labels) return unavailable();
       const id = labelsPath[1]!;
       if (!data.detail(id)) return missing();
       if (!Array.isArray(body.labels) || body.labels.length > LABELS_AT_MOST) return badRequest("Check the labels.");
@@ -459,20 +452,9 @@ export function createTransport(
     }
     if (method === "GET") {
       switch (path) {
-        case "/api/v1/notifications":
-          return json(
-            history(data, state, clock.startedAt, profile === ownerId, url.searchParams.get("unread") === "true"),
-          );
-        case "/api/v1/notifications/settings":
-          return json({
-            kinds: { new_episodes: { bosh: true, push: false } },
-            summary_at: 540,
-          } satisfies Schema["Preferences"]);
-        case "/api/v1/notifications/destinations":
-          return json([]);
         case "/api/v1/labels":
-          return profile === ownerId
-            ? json({ items: [...new Set(Object.values(state.labels ?? {}).flat())].sort() })
+          return state.labels
+            ? json({ items: [...new Set(Object.values(state.labels).flat())].sort() })
             : unavailable();
         case "/api/v1/auth/setup":
           return json({ needed: false, keys_needed: false, docker: false } satisfies Schema["SetupState"]);
