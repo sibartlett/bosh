@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { at, serve, start, type Handler } from "../testing";
+import { forgetEmailLink, keepEmailLink } from "../account/emailLink";
 import { forgetShellShown } from "../shell/Shell";
 import { forgetDoorShown } from "./Door";
 
@@ -449,4 +450,22 @@ test("a switch refused for a stopped PIN, where none was asked, says so", async 
   start("/profiles");
   await user.click(await screen.findByRole("button", { name: "Robin" }));
   expect(await screen.findByText("Robin's PIN has stopped working")).toBeTruthy();
+});
+
+test("a kept verification link is opened by the main profile only", async () => {
+  const link = "#" + "a1".repeat(32);
+  keepEmailLink(link);
+  try {
+    household(kids, switched);
+    start("/profiles");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Kids" }));
+    await waitFor(() => expect(at.current).toBe("/"));
+    cleanup();
+    start("/profiles");
+    await user.click(await screen.findByRole("button", { name: "Simon" }));
+    await waitFor(() => expect(at.current).toBe("/account/email/verify"));
+  } finally {
+    forgetEmailLink();
+  }
 });
