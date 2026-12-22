@@ -986,6 +986,7 @@
   align-items: center;
   gap: 6px;
   width: 100%;
+  min-width: 0;
   padding: 5px 6px;
 }
 .cl-tags:focus-within {
@@ -1007,18 +1008,28 @@
 .cl-tags input:focus-visible {
   outline: 0;
 }
+/* One line, then "…": the whole value is in the × button's name. */
 .cl-tag {
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  min-width: 0;
+  max-width: 100%;
   padding: 2px 2px 2px 10px;
   border-radius: var(--radius-full);
   background: var(--color-tint);
   color: var(--color-ink);
   font: 500 var(--text-sm)/1.5 var(--font-sans);
 }
+.cl-tag bdi {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .cl-tag button {
   display: grid;
+  flex: none;
   place-items: center;
   width: 24px;
   height: 24px;
@@ -2013,6 +2024,7 @@
 .cl-rule-list li {
   margin: 2px 0;
   text-wrap: pretty;
+  overflow-wrap: anywhere;
 }
 .cl-words .cl-rule-list {
   padding-left: 20px;

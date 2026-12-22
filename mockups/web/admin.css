@@ -1046,6 +1046,10 @@ header.area-head {
   gap: 6px;
   align-items: flex-start;
 }
+.why li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .why .adm-icon {
   width: 16px;
   height: 16px;

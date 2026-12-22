@@ -581,7 +581,12 @@
   gap: 6px;
   align-items: center;
 }
+.mv-limits span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .mv-limits .adm-icon {
+  flex: none;
   width: 16px;
   height: 16px;
   color: var(--color-muted);

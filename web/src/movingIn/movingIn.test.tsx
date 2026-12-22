@@ -1088,6 +1088,52 @@ test("a skipped Plays step and unread collections are explained while moving", a
   expect(screen.getByText(/couldn't read the titles in Shorts/)).toBeTruthy();
 });
 
+test("a profile already here keeps its own limits, so Plex's aren't shown", async () => {
+  choosing({
+    "GET /api/v1/moving-in/plex/plan": () => {
+      const body = plan();
+      body.plan.people[1] = person({ becomes: "join", profile: "p-robin", profile_name: "Robin" });
+      body.plan.people.push(
+        person({
+          plex_user: "u-again",
+          name: "Kids",
+          found_again: true,
+          profile: "p-kids",
+          profile_name: "Little ones",
+        }),
+      );
+      return { status: 200, body };
+    },
+  });
+  const user = userEvent.setup();
+  start("/settings/moving-in/plan/people");
+  const card = (await screen.findByText("Robin keeps its own limits here.")).closest("li")!;
+  expect(within(card).queryByRole("list")).toBeNull();
+  const again = screen.getByText("Little ones keeps its own limits here.").closest("li")!;
+  expect(within(again).queryByRole("list")).toBeNull();
+  // A new profile takes them.
+  await user.selectOptions(within(card).getByRole("combobox"), "profile");
+  expect(within(card).getByRole("list", { name: "Robin's limits from Plex" })).toBeTruthy();
+  expect(within(card).queryByText(/keeps its own limits/)).toBeNull();
+});
+
+test("a long label in Plex's limits is cut, and heard whole", async () => {
+  const long = "Not for anyone under sixteen, whatever the rating on the box says";
+  choosing({
+    "GET /api/v1/moving-in/plex/plan": () => {
+      const body = plan();
+      body.plan.people[1] = person({
+        limits: { age: null, hidden: [long, "Scary"], shown: [], show: "as_well", not_kept: [], sections: null },
+      });
+      return { status: 200, body };
+    },
+  });
+  start("/settings/moving-in/plan/people");
+  const limits = await screen.findByRole("list", { name: "Robin's limits from Plex" });
+  expect(within(limits).getByText("Not for anyone under sixteen, whatever…").getAttribute("aria-hidden")).toBe("true");
+  expect(within(limits).getByText(long).className).toBe("sr-only");
+});
+
 test("only a profile shows the limits it will receive", async () => {
   choosing();
   const user = userEvent.setup();

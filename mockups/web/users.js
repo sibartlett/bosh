@@ -342,6 +342,7 @@
     ]
       .filter(Boolean)
       .join(" · ");
+  const lblHtml = (i) => A.namesIn(esc(lblText(i)), [...(i.hide ?? []), ...(i.show ?? [])]);
   const mail = window.boshMail;
   const emailProblem = "Enter an email address like name@example.com, or leave it blank.";
   mail.links.push('<a class="btn secondary" href="#settings/users/invitations/new">Invite someone</a>');
@@ -366,7 +367,7 @@
     const waiting = U.invites.filter((i) => i.state === "waiting"),
       done = U.invites.filter((i) => i.state !== "waiting");
     const row = (i) => `<li class="inv-row is-${i.state}" id="${i.id}">
-      <div class="inv-main"><strong>${i.for ? esc(i.for) : `Invitation #${i.number}`}</strong>${canManageInvite(i) && i.recipient ? `<small class="inv-recipient">${esc(i.recipient)}</small>` : ""}<small>${roleName[i.role]} · ${esc(libsText(i.libraries))} · ${esc(ageText(i.age))}${lblText(i) ? ` · ${esc(lblText(i))}` : ""}${i.home ? " · Home" : ""}</small></div>
+      <div class="inv-main"><strong>${i.for ? esc(i.for) : `Invitation #${i.number}`}</strong>${canManageInvite(i) && i.recipient ? `<small class="inv-recipient">${esc(i.recipient)}</small>` : ""}<small>${roleName[i.role]} · ${esc(libsText(i.libraries))} · ${esc(ageText(i.age))}${lblText(i) ? ` · ${lblHtml(i)}` : ""}${i.home ? " · Home" : ""}</small></div>
       <div class="inv-state">${i.state === "waiting" ? `<span class="pill ok">Waiting</span><small>Until ${A.when(i.expires + "T23:59")}</small>` : i.state === "used" ? `<span class="pill">Used</span><small>By <span class="mono">${esc(i.usedBy)}</span>, ${A.when(i.used)}</small>` : i.state === "withdrawn" ? `<span class="pill">Withdrawn</span><small>${A.when(i.withdrawn)}</small>` : `<span class="pill">Expired</span><small>${A.when(i.expires + "T23:59")}</small>`}${i.delivery ? `<small>${sentStatus[i.delivery]}</small>` : ""}</div>
       <div class="inv-act">${canManageInvite(i) ? `<button type="button" class="btn quiet small" data-withdraw="${i.id}">Withdraw…</button>` : ""}</div>
       <p class="inv-by">Made by ${esc(i.by)} ${A.when(i.made)}</p></li>`;
@@ -495,7 +496,7 @@
           <p class="hint copy-said" id="copy-said" role="status"></p>
           ${AA().AD.way === "home" ? "" : AA().addresses({ path: invitePath, purpose: "Works only on your home network", page: true })}</div>
         <div class="notice trouble">${svg("alert")}<p><strong>This is the only time the link is shown.</strong> Copy it now. If it’s lost, withdraw this invitation and make another.</p></div>
-        <dl class="facts"><div><dt>They start as</dt><dd>${roleName[i.role]}</dd></div><div><dt>Libraries</dt><dd>${esc(libsText(i.libraries))}</dd></div><div><dt>Age limit</dt><dd>${esc(ageText(i.age))}</dd></div>${i.role === "admin" ? "" : `<div><dt>Labels</dt><dd>${esc(lblText(i) || "None")}</dd></div>`}<div><dt>Home</dt><dd>${i.home ? "Yes" : "No"}</dd></div></dl>
+        <dl class="facts"><div><dt>They start as</dt><dd>${roleName[i.role]}</dd></div><div><dt>Libraries</dt><dd>${esc(libsText(i.libraries))}</dd></div><div><dt>Age limit</dt><dd>${esc(ageText(i.age))}</dd></div>${i.role === "admin" ? "" : `<div><dt>Labels</dt><dd>${lblHtml(i) || "None"}</dd></div>`}<div><dt>Home</dt><dd>${i.home ? "Yes" : "No"}</dd></div></dl>
         <div class="form-actions"><a class="btn primary" href="#settings/users/invitations" data-made-done>Done</a></div>
       </div>`;
   }

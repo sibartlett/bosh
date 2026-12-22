@@ -28,6 +28,7 @@ import {
   Stale,
   UndoNote,
   usePageTitle,
+  NamesIn,
 } from "../ui";
 import { PlaylistCover, titlesCount } from "./covers";
 import {
@@ -247,7 +248,9 @@ function Playlist_({ id }: { id: string; me: Me }) {
                 {words.lines.length > 0 && (
                   <ul className="cl-rule-list">
                     {words.lines.map((text, i) => (
-                      <li key={i}>{text}</li>
+                      <li key={i}>
+                        <NamesIn text={text} names={words.named} />
+                      </li>
                     ))}
                   </ul>
                 )}

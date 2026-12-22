@@ -127,7 +127,16 @@ export function Details({
             <div className="work-labels">
               <dt>{t("labels.term")}</dt>
               <dd>
-                {labels.length > 0 && <span dir="auto">{labels.join(" · ")}</span>}
+                {labels.length > 0 && (
+                  <span>
+                    {labels.map((label, i) => (
+                      <Fragment key={label}>
+                        {i > 0 && " · "}
+                        <bdi>{label}</bdi>
+                      </Fragment>
+                    ))}
+                  </span>
+                )}
                 {admin && <EditLabels work={work} labels={labels} />}
               </dd>
             </div>

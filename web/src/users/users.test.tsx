@@ -445,6 +445,17 @@ test("invitations: waiting, used, and withdrawn after asking", async () => {
   expect(sentTo(sent, "DELETE /api/v1/invitations/i1")).toHaveLength(1);
 });
 
+test("invitations: a long label is cut in the line, and heard whole", async () => {
+  const long = "Not for anyone under sixteen, whatever the rating on the box says";
+  const limits = { ...waiting.limits, labels_hidden: ["Scary"], labels_shown: [long] };
+  signedIn({ "GET /api/v1/invitations": () => ({ status: 200, body: [{ ...waiting, limits }] }) });
+  start("/settings/users/invitations");
+  const cut = await screen.findByText("Not for anyone under sixteen, whatever…");
+  expect(cut.getAttribute("aria-hidden")).toBe("true");
+  expect(screen.getByText(long).className).toBe("sr-only");
+  expect(cut.closest("small")!.textContent).toMatch(/Hides “Scary” · Shows “.*” past the age limit$/);
+});
+
 test("an invitation is made with its limits, and its link shown once", async () => {
   const writeText = vi.fn(async () => undefined);
   vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });

@@ -209,6 +209,40 @@ test("labels: collapsed while none are set; with an age limit, also show as well
   expect(screen.queryByText(/whatever their rating/)).toBeNull();
 });
 
+test("a long label: whole in its chip and its button's name, cut in the sentences", async () => {
+  const long = "Not for anyone under sixteen, whatever the rating on the box says";
+  const server = limitsServer(KIDS, { hidden: ["Scary", long], shown: [long + "!"], show: "instead" });
+  signedIn({
+    ...server.routes,
+    [`GET /api/v1/profiles/${KIDS}/sees/check`]: () => ({
+      status: 200,
+      body: {
+        items: [
+          {
+            id: "w1",
+            title: "Tenet",
+            year: 2020,
+            sees: false,
+            reasons: [{ against: true, text: `It's labeled ${long.toUpperCase()}, which Kids never sees.` }],
+          },
+        ],
+      },
+    }),
+  });
+  start(kidsPage);
+  const remove = await screen.findByRole("button", { name: `Stop hiding ${long}` });
+  expect(remove.closest("li")!.querySelector("bdi")!.textContent).toBe(long);
+  const cut = "Not for anyone under sixteen, whatever…";
+  // The summary row and What Kids sees.
+  await waitFor(() => expect(screen.getAllByText(cut)).toHaveLength(2));
+  for (const short of screen.getAllByText(cut)) expect(short.getAttribute("aria-hidden")).toBe("true");
+  expect(screen.getByRole("link", { name: new RegExp(`^Never anything labeled Scary, ${long}\\.`) })).toBeTruthy();
+  // Why a title is hidden, the label as the work has it.
+  await userEvent.type(screen.getByRole("searchbox", { name: "Check a title" }), "Tenet");
+  await userEvent.click(await screen.findByRole("button", { name: /^Tenet/ }));
+  expect(screen.getByText(long.toUpperCase()).className).toBe("sr-only");
+});
+
 test("labels without an age limit only show, and leftovers from a removed one are idle", async () => {
   const server = limitsServer(KIDS, { shown: ["Christmas"], show: "as_well" });
   const sent = signedIn(server.routes);

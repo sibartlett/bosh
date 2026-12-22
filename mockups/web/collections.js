@@ -883,7 +883,13 @@
             "Thriller",
           ],
         ],
-        ["label", "Label", "tag", ["Scary", "Family Night", "Too sad"], "admin"],
+        [
+          "label",
+          "Label",
+          "tag",
+          ["Scary", "Family Night", "Too sad", "Not for anyone under sixteen, whatever the rating on the box says"],
+          "admin",
+        ],
         ["collection", "Collection", "tag", null],
         ["studio", "Studio", "tag", ["A24", "Legendary", "Pixar", "Warner Bros."]],
         ["country", "Country", "tag", ["United Kingdom", "United States"]],
@@ -1041,12 +1047,16 @@
     audience: "highest rated first",
     contentRating: "rated for the youngest first",
   };
+  // The labels, people and genres a rule quotes, which can be long.
+  const tagsIn = (g) =>
+    g.items.flatMap((n) => (n.items ? tagsIn(n) : Array.isArray(n.value) ? n.value.map(String) : []));
   function ruleHtml(rule) {
     const top = rule.where,
-      lines = top.items.map((n) => (n.items ? (n.items.length ? groupWords(n) : "") : condWords(n))).filter(Boolean);
+      lines = top.items.map((n) => (n.items ? (n.items.length ? groupWords(n) : "") : condWords(n))).filter(Boolean),
+      named = tagsIn(top);
     const lead = `${rule.limit ? `The first ${rule.limit}` : "All the"} ${LISTS[rule.list][0].toLowerCase()}, ${sortShort[rule.sort] || sortShort.added}`;
     if (!lines.length) return `<span class="cl-rule-lead">${lead}.</span>`;
-    return `<span class="cl-rule-lead">${lead}, where${top.match === "any" && lines.length > 1 ? " any of these is true" : ""}:</span><ul class="cl-rule-list">${lines.map((l) => `<li>${l}</li>`).join("")}</ul>`;
+    return `<span class="cl-rule-lead">${lead}, where${top.match === "any" && lines.length > 1 ? " any of these is true" : ""}:</span><ul class="cl-rule-list">${lines.map((l) => `<li>${A.namesIn(l, named)}</li>`).join("")}</ul>`;
   }
 
   /* ---------- A collection's backdrop ---------- */
@@ -2071,7 +2081,7 @@
                   .map((x) => `${x.name} (${libOf(x).name})`),
               ),
             ]);
-      value = `<div class="cl-tags${err ? " bad" : ""}">${chosen.map((v) => `<span class="cl-tag">${esc(v)}<button type="button" data-tag-remove="${esc(v)}" data-at="${at}" aria-label="Remove ${esc(v)}">${ic("close", "cl-icon tiny")}</button></span>`).join("")}
+      value = `<div class="cl-tags${err ? " bad" : ""}">${chosen.map((v) => `<span class="cl-tag"><bdi>${esc(v)}</bdi><button type="button" data-tag-remove="${esc(v)}" data-at="${at}" aria-label="Remove ${esc(v)}">${ic("close", "cl-icon tiny")}</button></span>`).join("")}
       <input list="${id}-l" data-c="tag" data-at="${at}" placeholder="${chosen.length ? "or…" : type === "person" ? "A name" : "Choose"}" aria-label="${esc(label)}${chosen.length ? ", add another" : ""}"${err ? ` aria-invalid="true" aria-describedby="${id}-err"` : ""}><datalist id="${id}-l">${list
         .filter((x) => !chosen.includes(x))
         .map((x) => `<option value="${esc(x)}">`)

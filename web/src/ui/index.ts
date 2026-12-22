@@ -8,6 +8,7 @@ export { announce, useBackOut, DiscardQuestion } from "./backOut";
 export { AskFirst } from "./AskFirst";
 export { Dialog, DialogCancel, DialogFoot, useModal } from "./Dialog";
 export { showModal } from "./modal";
+export { NamesIn } from "./NamesIn";
 export { inDragOrder, useDragOrder } from "./dragOrder";
 export { EmptyState } from "./EmptyState";
 export { controlClass, Field, fieldsOf } from "./Field";

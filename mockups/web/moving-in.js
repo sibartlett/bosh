@@ -151,6 +151,7 @@
       plex: "managed",
       preset: "Teen",
       age: 14,
+      never: "Not for anyone under sixteen, whatever the rating on the box says",
       libs: "every library but Documentaries",
       watched: 288,
       resume: 14,
@@ -515,10 +516,10 @@
       ].filter(Boolean);
       const val = b === "profile" ? "new" : b;
       becomes = `<div class="field mv-becomes-field"><label for="mv-becomes-${p.id}">Becomes</label><div class="control"><select id="mv-becomes-${p.id}" data-mv-becomes="${p.id}">${opts.map(([v, t]) => `<option value="${v}"${v === val ? " selected" : ""}>${t}</option>`).join("")}</select>${svg("down", "chev")}</div>
-        ${val === "account" ? `<p class="hint">Bosh makes ${esc(p.name)} an account with what they watched, and a link to choose a password. They sign in as themselves; nobody switches to them.</p>` : val === "here" ? `<p class="hint">${esc(p.here)} keeps its own limits and gains Plex's history. Plex's limits are shown below for comparing.</p>` : ""}</div>`;
+        ${val === "account" ? `<p class="hint">Bosh makes ${esc(p.name)} an account with what they watched, and a link to choose a password. They sign in as themselves; nobody switches to them.</p>` : val === "here" ? `<p class="hint">${esc(p.here)} keeps its own limits and gains Plex's history.</p>` : ""}</div>`;
     }
     const limits = p.age
-      ? `<ul class="mv-limits" aria-label="${esc(p.name)}'s limits"><li>${svg("lock")}Up to age ${p.age}, from Plex's ${p.preset}</li><li>${svg("folder")}Opens ${esc(p.libs)}, as Plex shared</li>${p.never ? `<li>${svg("mvTag")}Never shows what's labeled ${esc(p.never)}</li>` : ""}</ul>`
+      ? `<ul class="mv-limits" aria-label="${esc(p.name)}'s limits"><li>${svg("lock")}Up to age ${p.age}, from Plex's ${p.preset}</li><li>${svg("folder")}Opens ${esc(p.libs)}, as Plex shared</li>${p.never ? `<li>${svg("mvTag")}<span>Never shows what's labeled ${A.namesIn(esc(p.never), [p.never])}</span></li>` : ""}</ul>`
       : p.plex === "owner"
         ? ""
         : `<ul class="mv-limits" aria-label="${esc(p.name)}'s limits"><li>${svg("check")}No limits on Plex, so none here</li></ul>`;
@@ -528,7 +529,7 @@
         : "";
     return `<li class="mv-person${out ? " is-off" : ""}${pinMissing && !out ? " is-look" : ""}">
       <div class="mv-person-head">${avatar(p)}<div class="mv-person-title"><h3>${esc(p.name)}</h3><p>${kind}</p></div>${pinMissing && !out ? '<span class="pill mv-look">Needs a PIN</span>' : ""}</div>
-      <div class="mv-person-body">${becomes}${out || b === "account" ? "" : limits}${pin}</div></li>`;
+      <div class="mv-person-body">${becomes}${out || b === "account" || b === "here" ? "" : limits}${pin}</div></li>`;
   }
   function peoplePage() {
     return `${A.areaHead("moving-in", { title: `Who's on ${PLEX.name}`, back: [at, "Moving in"] })}${stepper("people")}${flash()}${forgotNotice()}

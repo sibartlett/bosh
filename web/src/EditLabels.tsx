@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call, type WorkDetail, workQuery } from "./api";
-import { hasLabel, LABELS_AT_MOST, labelsQuery, sameLabel } from "./limits/labelData";
+import { hasLabel, LABEL_AT_MOST, LABELS_AT_MOST, labelsQuery, sameLabel } from "./limits/labelData";
 import { announce, Button, Dialog, DialogCancel, DialogFoot, Field, Problem } from "./ui";
 
 type Props = { work: WorkDetail; labels: string[] };
@@ -78,8 +78,8 @@ function LabelDialog({ work, labels, close }: Props & { close: () => void }) {
   // A merge can leave more than 50. Removing labels must still be possible.
   const error = /\p{Cc}/u.test(trimmed)
     ? t("labels.control")
-    : [...trimmed].length > 50
-      ? t("labels.long")
+    : [...trimmed].length > LABEL_AT_MOST
+      ? t("labels.long", { most: LABEL_AT_MOST })
       : next.length > LABELS_AT_MOST && next.some((label) => !hasLabel(labels, label))
         ? t("labels.limit")
         : undefined;
@@ -118,7 +118,7 @@ function LabelDialog({ work, labels, close }: Props & { close: () => void }) {
                 checked={ticks.get(label) ?? hasLabel(labels, label)}
                 onChange={(event) => setTicks(new Map(ticks).set(label, event.target.checked))}
               />
-              {label}
+              <bdi>{label}</bdi>
             </label>
           ))}
           <Field

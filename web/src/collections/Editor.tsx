@@ -23,7 +23,19 @@ import { count } from "../format";
 import { NothingHere } from "../nothingHere";
 import { librariesQuery, useSetCurrentLibrary } from "../shell";
 import { accountsQuery, askedAccountsQuery } from "../users/data";
-import { Button, buttonClass, EmptyState, Icon, kindIcon, Notice, Problem, Spinner, Switch, usePageTitle } from "../ui";
+import {
+  Button,
+  buttonClass,
+  EmptyState,
+  Icon,
+  kindIcon,
+  NamesIn,
+  Notice,
+  Problem,
+  Spinner,
+  Switch,
+  usePageTitle,
+} from "../ui";
 import {
   change,
   collectionQuery,
@@ -444,7 +456,9 @@ function Editor(props: {
         {words.lines.length > 0 && (
           <ul className="cl-rule-list">
             {words.lines.map((line, i) => (
-              <li key={i}>{line}</li>
+              <li key={i}>
+                <NamesIn text={line} names={words.named} />
+              </li>
             ))}
           </ul>
         )}
@@ -528,7 +542,9 @@ function Editor(props: {
                 {words.lines.length > 0 && (
                   <ul className="cl-rule-list">
                     {words.lines.map((line, i) => (
-                      <li key={i}>{line}</li>
+                      <li key={i}>
+                        <NamesIn text={line} names={words.named} />
+                      </li>
                     ))}
                   </ul>
                 )}

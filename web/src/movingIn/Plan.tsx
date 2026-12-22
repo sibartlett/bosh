@@ -23,6 +23,7 @@ import {
   Spinner,
   Switch,
   type IconName,
+  NamesIn,
 } from "../ui";
 import {
   aboutOf,
@@ -688,7 +689,9 @@ function PersonCard({
         ) : (
           <BecomesField person={person} choice={choice} />
         )}
-        {!out && choice.becomes !== "account" && person.kind !== "you" && <Limits person={person} plan={plan} />}
+        {choice.becomes === "profile" && person.kind !== "you" && !person.found_again && (
+          <Limits person={person} plan={plan} />
+        )}
         {!out && person.kind !== "you" && person.protected && (
           <PinRow
             person={person}
@@ -773,8 +776,8 @@ function BecomesField({
   const hint =
     choice.becomes === "account"
       ? t("people.accountHint", { name: person.name })
-      : choice.becomes === "join"
-        ? t("people.joinHint", { name: person.profile_name ?? "" })
+      : choice.becomes === "join" || (choice.becomes === "profile" && person.found_again)
+        ? t("people.joinHint", { name: person.profile_name ?? person.name })
         : choice.becomes === "leave_out"
           ? t("people.leaveOutHint", { name: person.name })
           : undefined;
@@ -803,12 +806,12 @@ function BecomesField({
   );
 }
 
-/** A person's limits from Plex, as one quiet row of icons and words. */
+/** A person's limits from Plex, as one quiet row of icons and words: for a new profile, as one already here keeps its own. */
 function Limits({ person, plan }: { person: PlanPerson; plan: Plan }) {
   const { t } = useTranslation("movingIn");
   const l = person.limits;
   const labelsReplaceAge = Boolean(l.shown?.length && l.show !== "as_well");
-  const items: { icon: IconName; text: string }[] = [];
+  const items: { icon: IconName; text: string; labels?: string[] }[] = [];
   const preset = presetName(person.restriction);
   if (l.age != null && !labelsReplaceAge)
     items.push({
@@ -825,11 +828,13 @@ function Limits({ person, plan }: { person: PlanPerson; plan: Plan }) {
     });
   } else if (l.age != null || l.hidden?.length || labelsReplaceAge)
     items.push({ icon: "folder", text: t("limits.opensAll") });
-  if (l.hidden?.length) items.push({ icon: "tag", text: t("limits.hidden", { labels: nameList(l.hidden) }) });
+  if (l.hidden?.length)
+    items.push({ icon: "tag", text: t("limits.hidden", { labels: nameList(l.hidden) }), labels: l.hidden });
   // Beside a rating on Plex, labels show past the age as well; with no age, they change nothing.
-  if (labelsReplaceAge && l.shown) items.push({ icon: "tag", text: t("limits.shown", { labels: nameList(l.shown) }) });
+  if (labelsReplaceAge && l.shown)
+    items.push({ icon: "tag", text: t("limits.shown", { labels: nameList(l.shown) }), labels: l.shown });
   else if (l.shown?.length && l.age != null)
-    items.push({ icon: "tag", text: t("limits.shownAsWell", { labels: nameList(l.shown) }) });
+    items.push({ icon: "tag", text: t("limits.shownAsWell", { labels: nameList(l.shown) }), labels: l.shown });
   for (const code of notKeptLines(l.not_kept)) {
     const text = planNotKept(code);
     if (text) items.push({ icon: "alert", text });
@@ -841,9 +846,11 @@ function Limits({ person, plan }: { person: PlanPerson; plan: Plan }) {
       aria-label={t("limits.label", { name: person.name })}
     >
       {items.map((item) => (
-        <li key={item.text} className="flex items-center gap-1.5">
-          <Icon name={item.icon} className="size-4 shrink-0 text-muted" />
-          {item.text}
+        <li key={item.text} className="flex items-start gap-1.5">
+          <Icon name={item.icon} className="mt-0.5 size-4 shrink-0 text-muted" />
+          <span className="min-w-0 [overflow-wrap:anywhere]">
+            <NamesIn text={item.text} names={item.labels ?? []} />
+          </span>
         </li>
       ))}
     </ul>

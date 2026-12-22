@@ -28,6 +28,7 @@ import {
   Stale,
   UndoNote,
   usePageTitle,
+  NamesIn,
 } from "../ui";
 import {
   allCollectionWorks,
@@ -437,7 +438,9 @@ function SourceBox({ collection, rule }: { collection: Collection; rule: ReturnT
             {words.lines.length > 0 && (
               <ul className="cl-rule-list">
                 {words.lines.map((line, i) => (
-                  <li key={i}>{line}</li>
+                  <li key={i}>
+                    <NamesIn text={line} names={words.named} />
+                  </li>
                 ))}
               </ul>
             )}
