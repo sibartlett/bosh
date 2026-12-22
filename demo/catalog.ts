@@ -1,7 +1,8 @@
+import { hiddenLabel, hiddenBy, orderedLibraries, type LibraryState } from "./library";
 import type { components } from "../web/src/schema";
 import films from "./media.json";
 import artwork from "./artwork.json";
-import { biographies, foldName, relatedMovies, showMetadata, titleMetadata, withinAge } from "./metadata";
+import { biographies, foldName, relatedMovies, showMetadata, titleMetadata } from "./metadata";
 import { artworkFile, stillFile } from "./media-format";
 import type { State, WatchState } from "./state";
 
@@ -17,9 +18,6 @@ type Asset = {
 export type Assets = Record<string, Asset>;
 
 export const allMovieIds = films.filter((film) => film.episode === null).map((film) => film.id);
-export const visibleMovies = (age: number | null) =>
-  allMovieIds.filter((id) => withinAge(titleMetadata[id]?.contentRating, age));
-export const seesShow = (age: number | null) => withinAge(showMetadata.contentRating, age);
 export const episodeCount = films.length - allMovieIds.length;
 export const movies = { id: "movies", name: "Movies", kind: "movies", language: "en", works: allMovieIds.length };
 export const shows = { id: "shows", name: "TV Shows", kind: "shows", language: "en", works: 1 };
@@ -96,22 +94,52 @@ function localDate(at: number): string {
 /** How many days after the demo starts its show's next episode airs, for Home's Coming soon. */
 const COMING_IN_DAYS = 5;
 
-export function catalog(assets: Assets, state: State, age: number | null = null, startedAt = 0) {
-  const movieIds = visibleMovies(age);
-  const showVisible = seesShow(age);
+export function reasonHidden(lib: LibraryState, id: string, age: number | null): string | undefined {
+  if (id !== showId && !allMovieIds.includes(id))
+    return reasonHidden(lib, showId, age) ?? (hiddenLabel(lib, id) ? "A hidden label applies." : undefined);
+  if (id === showId && films.every((f) => f.episode === null || hiddenLabel(lib, f.id)))
+    return "All episodes are hidden.";
+  const source = lib.edits[id]?.match ?? id;
+  const rating = id === showId ? showMetadata.contentRating : titleMetadata[source]?.contentRating;
+  const fields = lib.edits[id]?.fields;
+  return hiddenBy(
+    lib,
+    id,
+    id === showId ? "shows" : "movies",
+    fields && "content_rating" in fields ? fields.content_rating : rating,
+    age,
+  );
+}
+
+export function catalog(
+  assets: Assets,
+  state: State,
+  age: number | null,
+  startedAt: number,
+  lib: LibraryState,
+  child: boolean,
+) {
+  const movieIds = allMovieIds.filter((id) => !child || !reasonHidden(lib, id, age));
+  const showVisible = !child || !reasonHidden(lib, showId, age);
+  const seriesTitle = lib.edits[showId]?.fields?.title ?? showTitle;
   const movieLibrary = { ...movies, works: movieIds.length };
   const showLibrary = { ...shows, works: Number(showVisible) };
-  const libraries = [movieLibrary, showLibrary];
+  const libraries = orderedLibraries(lib, child, [movieLibrary, showLibrary]);
   const playable = films
-    .filter((film) => (film.episode === null ? movieIds.includes(film.id) : showVisible))
+    .filter((film) =>
+      film.episode === null ? movieIds.includes(film.id) : showVisible && (!child || !hiddenLabel(lib, film.id)),
+    )
     .map((film) => {
       const asset = assets[film.id];
       if (!asset) throw new Error(`Missing media for ${film.id}`);
-      const metadata = titleMetadata[film.id];
+      const source = films.find((item) => item.id === lib.edits[film.id]?.match) ?? film;
+      const metadata = titleMetadata[source.id];
       if (!metadata) throw new Error(`Missing metadata for ${film.id}`);
       const { width, height, duration } = asset;
-      const picture = backdrops.get(film.id) ?? { address: mediaUrl(stillFile(film.id)), hash: film.id, width, height };
-      const episode = film.episode === null ? null : { id: showId, title: showTitle, season: 1, number: film.episode };
+      const frame = { address: mediaUrl(stillFile(film.id)), hash: film.id, width, height };
+      const picture = backdrops.get(source.id) ?? frame;
+      const episode =
+        film.episode === null ? null : { id: showId, title: seriesTitle, season: 1, number: film.episode };
       const library = episode ? showLibrary : movieLibrary;
       const copy: Schema["CopyInfo"] = {
         id: `${film.id}-copy`,
@@ -145,7 +173,20 @@ export function catalog(assets: Assets, state: State, age: number | null = null,
         audio_description: false,
       };
       const credits = withPortraits(metadata.credits);
-      return { ...film, metadata, credits, duration, picture, library, episode, copy, formats };
+      return {
+        ...source,
+        id: film.id,
+        source: source.id,
+        frame,
+        metadata,
+        credits,
+        duration,
+        picture,
+        library,
+        episode,
+        copy,
+        formats,
+      };
     });
 
   const filmById = (id: string) => playable.find((film) => film.id === id);
@@ -168,10 +209,10 @@ export function catalog(assets: Assets, state: State, age: number | null = null,
   const following = () =>
     state.following ?? (state.list.includes(showId) || episodes.some((film) => seen(film.id) || !!resume(film.id)));
 
-  function detail(id: string): Schema["WorkDetail"] | undefined {
+  function original(id: string): Schema["WorkDetail"] | undefined {
     const common = {
       id,
-      ...logos.get(id),
+      ...logos.get(lib.edits[id]?.match ?? id),
       available: true,
       origin: "owners_own",
       genres: ["Animation"],
@@ -181,7 +222,7 @@ export function catalog(assets: Assets, state: State, age: number | null = null,
       ids: [],
       listable: id === showId || movieIds.includes(id),
       in_my_list: state.list.includes(id),
-      labels: state.labels?.[id],
+      labels: state.labels ? lib.labels[id] : undefined,
       watched: seen(id),
       resume: resume(id),
       rating: state.ratings?.[id] ?? null,
@@ -216,7 +257,7 @@ export function catalog(assets: Assets, state: State, age: number | null = null,
         summary: film.summary,
         genres: film.genres ?? common.genres,
         library: film.library,
-        poster: posters.get(id) ?? film.picture,
+        poster: posters.get(film.source) ?? film.picture,
         backdrop: film.picture,
         duration_ms: film.duration,
         copies: [film.copy],
@@ -224,6 +265,44 @@ export function catalog(assets: Assets, state: State, age: number | null = null,
         show: film.episode,
       }
     );
+  }
+
+  function pictures(id: string, work: Schema["WorkDetail"]) {
+    const frame = filmById(id)?.frame ?? episodes[0]?.frame;
+    const choices = lib.edits[id]?.artwork;
+    const kinds = (["poster", "backdrop", "logo"] as const).map((kind) => {
+      const options: Schema["ArtworkChoices"]["kinds"][number]["options"] = [];
+      const candidates =
+        kind === "logo" ? [work.logo] : [work[kind], frame, kind === "poster" ? work.backdrop : work.poster];
+      for (const picture of candidates) {
+        if (!picture || options.some((o) => o.id === picture.hash)) continue;
+        options.push({
+          ...picture,
+          id: picture.hash,
+          source: picture === frame ? "generated" : "local",
+          chosen: choices?.[kind] ? choices[kind] === picture.hash : !options.length,
+          tone: kind === "logo" ? work.logo_tone : undefined,
+        });
+      }
+      return { kind, options, by_owner: !!choices?.[kind], none: choices?.[kind] === "none" };
+    });
+    return { kinds } satisfies Schema["ArtworkChoices"];
+  }
+  function detail(id: string): Schema["WorkDetail"] | undefined {
+    const work = original(id);
+    if (!work) return;
+    const edit = lib.edits[id];
+    if (!edit) return work;
+    if (edit.artwork)
+      for (const kind of pictures(id, work).kinds) {
+        const chosen = kind.options.find((o) => o.chosen);
+        if (kind.none) work[kind.kind] = null;
+        else if (chosen) work[kind.kind] = { ...chosen, hash: chosen.id };
+      }
+    if (edit.match) work.ids = [{ provider: "local", value: edit.match }];
+    Object.assign(work, edit.fields);
+    if (edit.fields?.date) work.year = Number(edit.fields.date.slice(0, 4));
+    return work;
   }
 
   function card(id: string): Schema["WorkInfo"] {
@@ -239,7 +318,7 @@ export function catalog(assets: Assets, state: State, age: number | null = null,
         ? {
             episode: {
               show: showId,
-              show_title: showTitle,
+              show_title: seriesTitle,
               season: 1,
               number: film.episode.number,
               next: !work.resume,
@@ -256,9 +335,9 @@ export function catalog(assets: Assets, state: State, age: number | null = null,
 
   // The show's next episode, yet to air: listed in its season, and on Home's Coming soon.
   const coming = {
-    id: `${showId}-episode-${episodes.length + 1}`,
-    number: episodes.length + 1,
-    title: `Episode ${episodes.length + 1}`,
+    id: `${showId}-episode-${episodeCount + 1}`,
+    number: episodeCount + 1,
+    title: `Episode ${episodeCount + 1}`,
     airs: localDate(startedAt + COMING_IN_DAYS * 86_400_000),
   };
 
@@ -298,7 +377,7 @@ export function catalog(assets: Assets, state: State, age: number | null = null,
         id: next.id,
         season: 1,
         number: next.episode!.number,
-        title: next.title,
+        title: detail(next.id)!.title,
         duration_ms: next.duration,
         resume: resume(next.id),
         why: resume(next.id) ? "resume" : watched === 0 ? "start" : watched === episodes.length ? "caught_up" : "next",
@@ -314,20 +393,23 @@ export function catalog(assets: Assets, state: State, age: number | null = null,
       number: 1,
       poster: posters.get(showId),
       episodes: [
-        ...episodes.map((film) => ({
-          id: film.id,
-          number: film.episode!.number,
-          title: film.title,
-          summary: film.summary,
-          date: film.metadata.date,
-          runtime_ms: film.duration,
-          copies: 1,
-          available: true,
-          state: "here" as const,
-          watched: seen(film.id),
-          resume: resume(film.id),
-          still: film.picture,
-        })),
+        ...episodes.map((film) => {
+          const { title, summary, date } = detail(film.id)!;
+          return {
+            id: film.id,
+            number: film.episode!.number,
+            title,
+            summary,
+            date,
+            runtime_ms: film.duration,
+            copies: 1,
+            available: true,
+            state: "here" as const,
+            watched: seen(film.id),
+            resume: resume(film.id),
+            still: film.picture,
+          };
+        }),
         // Its next, yet to air.
         {
           id: coming.id,
@@ -368,7 +450,7 @@ export function catalog(assets: Assets, state: State, age: number | null = null,
     return [{ kind: "because_you_watched", title: `Because you watched ${detail(from)!.title}`, from, items }];
   }
 
-  function home(library?: string): Schema["Home"] {
+  function home(library?: string, pinned: Schema["HomeRow"][] = []): Schema["Home"] {
     const inLibrary = (id: string) => !library || detail(id)?.library?.id === library;
     const next = nextEpisode();
     const continuing = playable.filter((film) => {
@@ -388,6 +470,7 @@ export function catalog(assets: Assets, state: State, age: number | null = null,
         ...(!library ? becauseYouWatched(continuing.map((film) => film.id)) : []),
         ...(!library ? comingSoon() : []),
         ...(!library ? [{ kind: "my_list" as const, title: "My List", items: myList() }] : []),
+        ...pinned,
         ...libraries
           .map(({ id }) => id)
           .filter((id) => !library || id === library)
@@ -464,7 +547,7 @@ export function catalog(assets: Assets, state: State, age: number | null = null,
       let date = String(work.year);
       if (sort === "added") date = localDate(startedAt - recent.indexOf(work.id) * 86400000);
       else if (sort === "last_watched") date = at ? localDate(at) : "";
-      else if (sort === "released") date = film?.metadata.date ?? date;
+      else if (sort === "released") date = detail(work.id)?.date ?? date;
       const stop = sort === "title" ? (title[0]?.toUpperCase().match(/^[A-Z]$/)?.[0] ?? "#") : date.slice(0, 4);
       function key() {
         switch (sort) {
@@ -481,7 +564,7 @@ export function catalog(assets: Assets, state: State, age: number | null = null,
           case "times_watched":
             return Number(work.watched);
           case "content_rating":
-            return parseInt(film?.metadata.contentRating ?? "", 10) || 0;
+            return parseInt(detail(work.id)?.content_rating ?? "", 10) || 0;
           case "random":
             return (index * 17 + startedAt) % 31;
           default:
@@ -520,21 +603,23 @@ export function catalog(assets: Assets, state: State, age: number | null = null,
     };
   }
 
-  function collectionMovies(sort: string | null) {
-    if (sort === "added") return recent.filter((id) => id !== showId);
-    if (sort !== "title" && sort !== "release") return movieIds;
+  function inOrder(ids: string[], sort: string) {
+    if (sort === "added") return recent.filter((id) => ids.includes(id));
+    if (sort !== "title" && sort !== "release") return ids;
     const key = (id: string) => {
-      const film = filmById(id)!;
-      return sort === "release" ? (film.metadata.date ?? String(film.year)) : sortTitle(film.title);
+      const work = detail(id)!;
+      return sort === "release" ? (work.date ?? String(work.year)) : sortTitle(work.title);
     };
-    return [...movieIds].sort((a, b) => key(a).localeCompare(key(b)));
+    return [...ids].sort((a, b) => key(a).localeCompare(key(b)));
   }
 
   return {
     filmById,
     episodes,
     movieIds,
-    collectionMovies,
+    inOrder,
+    original,
+    pictures,
     libraryPage,
     libraries,
     detail,

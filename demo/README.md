@@ -129,3 +129,20 @@ node site/capture/navigation.mjs
 On Linux, add `--with-deps` after `install` if browser system packages are missing.
 The Web workflow runs the same journeys. On failure, the test prints the journey name
 and the element that held focus.
+
+## Try library management
+
+As Alex, open Movies → Collections → New collection. Name it, select Home
+or Movies home and choose Make the collection. On a movie, choose More →
+Add to a collection. A row appears when it has a title the viewer can see.
+Arrange rows on each page and reorder libraries under Settings → Libraries.
+
+More also offers Edit details, Choose artwork and Choose the match. Match
+search uses the sample catalog. Choosing another entry changes the details
+for this copy and leaves the video in place. Pick the original title again
+to restore its match. The demo supports collections chosen by hand.
+
+In Settings → Users → Maya → What Maya sees, choose libraries and labels.
+Hide Family night, then switch to Maya. Spring and Caminandes disappear.
+Switch back to Alex and remove that label from Spring to let Maya watch it
+again. Library changes stay in this browser until Reset demo.

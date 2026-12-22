@@ -1,12 +1,14 @@
 import type { components } from "../web/src/schema";
 import { newUuid } from "../web/src/profile";
-import { catalog, mediaUrl, movies, showId, showTitle, type Assets } from "./catalog";
+import { catalog, allMovieIds, mediaUrl, movies, showId, type Assets } from "./catalog";
 import type { LiveCasting } from "./cast-controls";
 import { serverRead } from "./admin";
 import { casting, devices } from "./devices";
 import { ageAllowsLive, childId, createHousehold, ownerId, serverName } from "./household";
 import { loadDemoClock, type DemoClock } from "./clock";
-import { mediaViews } from "./media-views";
+import { collections, collectionPath } from "./collections";
+import { loadLibrary } from "./library";
+import { candidates, manage } from "./manage";
 import { previewColumns, previewRows, previewSet, videoFile } from "./media-format";
 import { relatedMovies } from "./metadata";
 import { demoLogs } from "./logs";
@@ -16,7 +18,7 @@ import { createPlaylist, playlistPath, playlistRequest, playlistsOf, visibleEntr
 import { changeQueue, queuePath, queueView, type DemoQueue } from "./queue";
 import { history, noticesRequest } from "./notices";
 import { hasLabel, LABEL_AT_MOST, LABELS_AT_MOST } from "../web/src/limits/labelNames";
-import { badRequest, invalid, json } from "./respond";
+import { badRequest, invalid, isObject, json } from "./respond";
 import { load, loadAgeLimit, moveAgeLimit, save, saveAgeLimit, selectedProfile, selectProfile } from "./state";
 
 type Schema = components["schemas"];
@@ -34,8 +36,6 @@ const sizes: readonly string[] = ["standard", "larger"] satisfies Schema["TextSi
 const subtitleSettings: readonly string[] = ["off", "foreign", "always"] satisfies Schema["SubtitlesName"][];
 const forbidden = (reason: string) =>
   json({ code: "forbidden", message: "Only the profile itself chooses this.", details: { reason } }, { status: 403 });
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 // A page's id, written any way the server reads one: hyphenated, plain, braced or as a URN.
 const uuid = /^(?:urn:uuid:)?(?:[0-9a-f]{32}|\{?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}?)$/i;
 
@@ -93,8 +93,19 @@ export function createTransport(
   clock: DemoClock = loadDemoClock(),
 ): typeof fetch {
   moveAgeLimit(childId);
-  const { householdProfile, householdRead, signedIn, changeProfile, anyProfile, downloads, ageOfProfile, changeAge } =
-    createHousehold(clock, load, { load: loadAgeLimit, keep: saveAgeLimit });
+  const { lib, reloadLibrary, saveLibrary } = loadLibrary(allMovieIds, load(ownerId).labels!);
+  const {
+    householdProfile,
+    householdRead,
+    signedIn,
+    changeProfile,
+    anyProfile,
+    downloads,
+    ageOfProfile,
+    changeLimits,
+  } = createHousehold(clock, lib, load, { load: loadAgeLimit, keep: saveAgeLimit }, (): Schema["WorkInfo"][] =>
+    data.top.map(data.card),
+  );
   let profile = householdProfile(selectedProfile())?.id ?? ownerId;
   // The number of each page's last choice that set the theme, the font set and the text size, by profile and page.
   const choiceOrders = new Map<string, { theme: number; fonts: number; size: number }>();
@@ -105,10 +116,23 @@ export function createTransport(
   const state = load(profile);
   let age = ageOfProfile(profile);
   const rebuild = () => {
-    const data = catalog(assets, state, age, clock.startedAt);
-    return { data, views: mediaViews(data) };
+    const data = catalog(assets, state, age, clock.startedAt, lib, profile === childId);
+    return { data, views: collections(lib, data, profile === ownerId) };
   };
   let { data, views } = rebuild();
+  const refresh = () => {
+    age = ageOfProfile(profile);
+    ({ data, views } = rebuild());
+  };
+  function libraryList() {
+    const resume = (id?: string) =>
+      data.home(id).rows.some((row) => row.kind === "continue_watching" && row.items.length > 0);
+    return json({
+      items: data.libraries.map((library) => ({ ...library, resume_layout: resume(library.id) })),
+      scan_kinds: ["movies", "shows"],
+      resume_layout: resume(),
+    });
+  }
   const live = liveApi(assets, liveReady, state, () => save(state, profile));
   const recording = demoRecordings(clock.startedAt, live.programs, assets["llama-drama"]?.duration ?? 0);
   const logs = demoLogs(clock.startedAt);
@@ -121,7 +145,7 @@ export function createTransport(
       id: key,
       work: film.id,
       kind: film.episode ? "episode" : "film",
-      title: film.title,
+      title: data.detail(id)!.title,
       duration_ms: film.duration,
       show: film.episode?.title,
       season: film.episode?.season,
@@ -135,11 +159,11 @@ export function createTransport(
   const lists = () => playlistsOf(state, clock.startedAt);
   function sourceOf(from: Schema["PlayBody"]["from"], work: string): Schema["SourceAnswer"] | null {
     const list = from?.kind === "playlist" ? lists().find((list) => list.id === from.id) : undefined;
-    const collection = from?.kind === "collection" && from.id === views.collection.id ? views.collection : undefined;
+    const collection = from?.kind === "collection" ? views.find(from.id) : undefined;
     if (list || collection) {
       const items = list
         ? visibleEntries(list, data).flatMap(({ id, work }) => queueEntry(work, id) ?? [])
-        : data.movieIds.map((id) => entry(id, newUuid()));
+        : views.members(collection!).flatMap((id) => queueEntry(id, newUuid()) ?? []);
       const at = from?.at ?? -1;
       const start = items[at]?.work === work ? at : items.findIndex((item) => item.work === work);
       return {
@@ -154,7 +178,7 @@ export function createTransport(
       ? {
           id: showId,
           kind: "show",
-          title: showTitle,
+          title: data.detail(showId)!.title,
           next: data.episodes.filter((film) => film.episode!.number > episode.number).map((film) => entry(film.id)),
         }
       : null;
@@ -258,12 +282,38 @@ export function createTransport(
     const url = new URL(request.url);
     const { method } = request;
     const path = url.pathname;
-    const ageNow = ageOfProfile(profile);
-    if (age !== ageNow) {
-      age = ageNow;
-      ({ data, views } = rebuild());
+    if (reloadLibrary() || age !== ageOfProfile(profile)) refresh();
+    const owner = profile === ownerId;
+    const collection = collectionPath.exec(path);
+    const edit = /^\/api\/v1\/works\/([^/]+)\/(fields|artwork|match)$/.exec(path);
+    const reorder = path === "/api/v1/libraries/order" && method === "PUT";
+    if (collection || edit || reorder) {
+      const writing = method !== "GET";
+      if ((writing || edit) && !owner) return unavailable();
+      const body = writing ? await readObject(request) : {};
+      if (body instanceof Response) return body;
+      if (reorder) {
+        const ids = body.libraries;
+        if (!Array.isArray(ids) || ids.length !== lib.order.length || !lib.order.every((id) => ids.includes(id)))
+          return invalid("libraries", "Choose every library once.");
+        lib.order = ids;
+        saveLibrary();
+        refresh();
+        return libraryList();
+      }
+      const result = collection
+        ? views.request(collection, method, url.searchParams, body)
+        : manage(data, lib, edit![1]!, edit![2]!, method, body);
+      if (result?.ok && writing) {
+        saveLibrary();
+        if (edit) refresh();
+      }
+      return result ?? unavailable();
     }
-    const { collection } = views;
+    if (method === "GET" && path === "/api/v1/metadata/candidates") {
+      if (!owner) return unavailable();
+      return candidates(catalog(assets, state, null, clock.startedAt, { ...lib, edits: {} }, false), url.searchParams);
+    }
     if (path.startsWith("/api/v1/notifications")) {
       const body = method === "POST" ? await readObject(request) : {};
       if (body instanceof Response) return body;
@@ -286,7 +336,7 @@ export function createTransport(
     if (method === "PUT" && labelsPath) {
       const body = await readObject(request);
       if (body instanceof Response) return body;
-      if (!state.labels) return unavailable();
+      if (!owner) return unavailable();
       const id = labelsPath[1]!;
       if (!data.detail(id)) return missing();
       const labels: unknown = body.labels;
@@ -300,8 +350,8 @@ export function createTransport(
         if (!hasLabel(items, name)) items.push(name);
       }
       if (items.length > LABELS_AT_MOST) return invalid("labels", "A work can have at most 50 labels.");
-      state.labels[id] = items;
-      save(state, profile);
+      lib.labels[id] = items;
+      saveLibrary();
       return json({ items });
     }
     if (!ageAllowsLive(age) && (path.startsWith("/api/v1/live/") || path.startsWith("/api/v1/cast/channel"))) {
@@ -376,7 +426,9 @@ export function createTransport(
     if (method === "PUT" && /^\/api\/v1\/profiles\/[^/]+\/limits$/.test(path)) {
       const body = await readObject(request);
       if (body instanceof Response) return body;
-      return changeAge(path, profile, body) ?? unavailable();
+      const result = changeLimits(path, profile, body);
+      if (result?.ok) saveLibrary();
+      return result ?? unavailable();
     }
     const profilePath = /^\/api\/v1\/profiles\/([^/]+)$/.exec(path);
     if (method === "PATCH" && profilePath) {
@@ -451,15 +503,14 @@ export function createTransport(
       // The catalog and Live TV hold this object. Replace all its fields, including optional ones.
       for (const key of Object.keys(state)) Reflect.deleteProperty(state, key);
       Object.assign(state, load(profile));
+      refresh();
       selectProfile(profile);
       return json(signedIn(profile));
     }
     if (method === "GET") {
       switch (path) {
         case "/api/v1/labels":
-          return state.labels
-            ? json({ items: [...new Set(Object.values(state.labels).flat())].sort() })
-            : unavailable();
+          return owner ? json({ items: [...new Set(Object.values(lib.labels).flat())].sort() }) : unavailable();
         case "/api/v1/auth/setup":
           return json({ needed: false, keys_needed: false, docker: false } satisfies Schema["SetupState"]);
         case "/api/v1/me":
@@ -472,7 +523,7 @@ export function createTransport(
             language: "en",
           } satisfies Schema["ServerInfo"]);
         case "/api/v1/home":
-          return json(data.home());
+          return json(data.home(undefined, views.shelves()));
         // No Radarr or Sonarr in the demo: nothing to request, and no requests.
         case "/api/v1/requests/options":
           return json({
@@ -487,13 +538,7 @@ export function createTransport(
           return json({ rows: [] } satisfies Schema["RequestsRows"]);
         case "/api/v1/libraries":
         case "/api/v1/libraries/order": {
-          const resume = (id?: string) =>
-            data.home(id).rows.some((row) => row.kind === "continue_watching" && row.items.length > 0);
-          return json({
-            items: data.libraries.map((library) => ({ ...library, resume_layout: resume(library.id) })),
-            scan_kinds: ["movies", "shows"],
-            resume_layout: resume(),
-          });
+          return libraryList();
         }
         case "/api/v1/my-list": {
           const items = data.myList();
@@ -501,18 +546,6 @@ export function createTransport(
         }
         case "/api/v1/cast/devices":
           return json({ devices, status: casting } satisfies Schema["CastDevices"]);
-        case `/api/v1/collections/${collection.id}`:
-          return json(collection);
-        case `/api/v1/collections/${collection.id}/artwork`:
-          return json({
-            poster: { chosen: "automatic", works: [], automatic: collection.poster ?? null },
-            backdrop: { chosen: "automatic", works: [] },
-          } satisfies Schema["CollectionArtwork"]);
-        case `/api/v1/collections/${collection.id}/works`:
-          return json({
-            items: data.collectionMovies(url.searchParams.get("sort")).map(data.card),
-            total: collection.count,
-          });
         case "/api/v1/search": {
           const query = url.searchParams.get("q")?.toLowerCase().trim() ?? "";
           const titles = [...data.top, ...data.episodes.map((film) => film.id)].map((id) => data.detail(id)!);
@@ -532,18 +565,11 @@ export function createTransport(
         const person = data.person(personPath[1]!);
         return person ? json(person) : missing();
       }
-      const library = /^\/api\/v1\/libraries\/(movies|shows)\/(works|letters|genres|collections|box-sets|home)$/.exec(
-        path,
-      );
+      const library = /^\/api\/v1\/libraries\/(movies|shows)\/(works|letters|genres|box-sets|home)$/.exec(path);
       if (library) {
         const id = library[1]!;
-        if (library[2] === "home") return json(data.home(id));
-        if (library[2] === "collections") {
-          const query = url.searchParams.get("q")?.trim().toLowerCase() ?? "";
-          return json({
-            items: id === movies.id && collection.title.toLowerCase().includes(query) ? [collection] : [],
-          });
-        }
+        if (!data.libraries.some((l) => l.id === id)) return missing();
+        if (library[2] === "home") return json(data.home(id, views.shelves(id)));
         if (library[2] === "box-sets") return json({ items: [], total: 0 });
         const ids = id === movies.id ? data.movieIds : data.top.filter((work) => work === showId);
         if (library[2] === "genres") {
@@ -573,14 +599,13 @@ export function createTransport(
         });
         return json(data.libraryPage(items, url.searchParams, library[2] === "letters"));
       }
-      const work =
-        /^\/api\/v1\/works\/([^/]+)(?:\/(collections|playlists|fields|artwork|previews|box-set|related))?$/.exec(path);
+      const work = /^\/api\/v1\/works\/([^/]+)(?:\/(collections|playlists|previews|box-set|related))?$/.exec(path);
       if (work) {
         const detail = data.detail(work[1]!);
         if (!detail) return missing();
         switch (work[2]) {
           case "collections":
-            return json(data.movieIds.includes(detail.id) ? [collection] : []);
+            return json(views.forWork(detail.id));
           case "playlists":
             return json({
               playlists: lists()
@@ -608,46 +633,6 @@ export function createTransport(
                 : [],
             } satisfies { items: Schema["CopyPreviewsView"][] });
           }
-          case "artwork": {
-            const kinds = (
-              [
-                ["poster", detail.poster],
-                ["backdrop", detail.backdrop],
-                ["logo", detail.logo],
-              ] as const
-            ).flatMap(([kind, picture]) =>
-              picture
-                ? [
-                    {
-                      kind,
-                      by_owner: false,
-                      options: [
-                        {
-                          ...picture,
-                          id: picture.hash,
-                          chosen: true,
-                          source: kind === "backdrop" ? "generated" : "local",
-                          tone: kind === "logo" ? detail.logo_tone : undefined,
-                        },
-                      ],
-                    },
-                  ]
-                : kind === "logo"
-                  ? [{ kind, by_owner: false, options: [] }]
-                  : [],
-            );
-            return json({ kinds } satisfies Schema["ArtworkChoices"]);
-          }
-          case "fields":
-            return json({
-              fields: [
-                { field: "title", value: detail.title, source: "local" },
-                { field: "date", value: detail.date ?? null, source: "local" },
-                { field: "content_rating", value: detail.content_rating, source: "generated" },
-                { field: "genres", value: detail.genres, source: "local" },
-                { field: "summary", value: detail.summary, source: "local" },
-              ],
-            });
           default:
             return json(detail);
         }

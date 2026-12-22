@@ -74,7 +74,6 @@ export function serverRead(url: URL, startedAt: number, shown: typeof libraries)
     },
     // Passkeys aren't set up: the demo has no address of its own to give them.
     "/api/v1/account/passkeys": { passkeys: [], at_most: 10 },
-    "/api/v1/metadata/candidates": noItems,
     "/api/v1/server/setup": { at: "done", docker: false, done: [], skipped: [], finished: true },
     "/api/v1/server/settings": {
       sign_in_art: false,
@@ -110,7 +109,6 @@ export function serverRead(url: URL, startedAt: number, shown: typeof libraries)
         },
       ],
     },
-    "/api/v1/rows/home": noItems,
     "/api/v1/connections": {
       items: [
         {
@@ -423,7 +421,6 @@ export function serverRead(url: URL, startedAt: number, shown: typeof libraries)
   const info = shown.find(({ id }) => id === library?.[1]);
   if (info) {
     const files = info.id === movies.id ? info.works : episodeCount;
-    if (library?.[2] === "rows") return noItems;
     if (library?.[2] === "scan")
       return {
         fetched: 0,

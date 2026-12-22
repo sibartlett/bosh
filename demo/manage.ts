@@ -1,0 +1,107 @@
+import type { components } from "../web/src/schema";
+import type { catalog } from "./catalog";
+import type { LibraryState } from "./library";
+import { badRequest, isObject, invalid, json, noContent, notFound } from "./respond";
+
+type Schema = components["schemas"];
+type Catalog = ReturnType<typeof catalog>;
+const fields = ["title", "date", "content_rating", "genres", "summary"] as const;
+export function candidates(original: Catalog, query: URLSearchParams) {
+  const title = query.get("title")?.trim().toLowerCase() ?? "";
+  const kind = query.get("kind") ?? "movie";
+  const items = original.top
+    .map((id) => original.detail(id)!)
+    .filter((w) => w.kind === kind && w.title.toLowerCase().includes(title))
+    .map((w) => {
+      const same = w.title.toLowerCase() === title;
+      return {
+        provider: "local",
+        id: w.id,
+        title: w.title,
+        kind,
+        year: w.year,
+        poster: w.poster?.address,
+        score: same ? 100 : 75,
+        same_title: same,
+        reasons: [{ kind: same ? "title_same" : "title_partly", good: true }],
+      } satisfies Schema["CandidateInfo"];
+    });
+  return json({ items: items.sort((a, b) => b.score - a.score) });
+}
+
+export function manage(
+  data: Catalog,
+  lib: LibraryState,
+  id: string,
+  part: string,
+  method: string,
+  body: Record<string, unknown>,
+) {
+  const work = data.original(id);
+  if (!work) return notFound("Title not found.");
+  const edit = lib.edits[id] ?? {};
+  if (part === "match" && method === "POST") {
+    const candidate = typeof body.id === "string" ? data.original(body.id) : undefined;
+    if (body.provider !== "local" || !candidate || candidate.kind !== work.kind || !data.top.includes(candidate.id))
+      return invalid("id", "Choose a title in the sample library.");
+    if ((edit.match ?? id) !== candidate.id) lib.edits[id] = { match: candidate.id, fields: edit.fields };
+    return json({ work: id, merged: false, alike: 0 } satisfies Schema["MatchResult"]);
+  }
+  if (part === "artwork") {
+    const choices = data.pictures(id, work);
+    if (method === "GET") return json(choices);
+    if (method !== "PATCH" || !isObject(body.choose)) return badRequest("Choose a picture.");
+    const artwork = { ...edit.artwork };
+    for (const [kind, value] of Object.entries(body.choose)) {
+      const group = choices.kinds.find((g) => g.kind === kind);
+      if (!group) return badRequest("Choose a picture kind.");
+      if (value === null) delete artwork[kind];
+      else if (
+        typeof value === "string" &&
+        ((kind === "logo" && value === "none") || group.options.some((o) => o.id === value))
+      )
+        artwork[kind] = value;
+      else return invalid(kind, "Choose one of the sample pictures.");
+    }
+    lib.edits[id] = { ...edit, artwork };
+    return noContent();
+  }
+  if (part !== "fields") return;
+  const values = { ...edit.fields };
+  if (method === "PATCH") {
+    const { set = {}, revert = [] } = body;
+    if (
+      !isObject(set) ||
+      !Array.isArray(revert) ||
+      ![...Object.keys(set), ...revert].every((key) => fields.some((f) => f === key))
+    )
+      return badRequest("Choose fields to edit.");
+    for (const field of fields) {
+      if (revert.includes(field)) delete values[field];
+      if (!(field in set)) continue;
+      const value = set[field];
+      if (field === "genres") {
+        if (!Array.isArray(value) || !value.every((v) => typeof v === "string"))
+          return invalid(field, "Choose genres.");
+        values.genres = value;
+      } else if (field === "title") {
+        if (typeof value !== "string" || !value.trim()) return invalid(field, "Enter a title.");
+        values.title = value.trim();
+      } else {
+        if (value !== null && typeof value !== "string") return invalid(field, "Enter text.");
+        if (field === "date" && value && !/^\d{4}-\d{2}-\d{2}$/.test(value))
+          return invalid(field, "Enter a release date.");
+        values[field] = value;
+      }
+    }
+    lib.edits[id] = { ...edit, fields: values };
+  } else if (method !== "GET") return;
+  return json({
+    fields: fields.map((field) => {
+      const original = { value: work[field] ?? null, source: field === "content_rating" ? "generated" : "local" };
+      return field in values
+        ? { field, source: "owner", value: values[field], replaced: original }
+        : { field, ...original };
+    }),
+  });
+}

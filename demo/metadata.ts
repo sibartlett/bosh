@@ -5,7 +5,7 @@ type CrewRole = "creator" | "director" | "writer" | "producer" | "composer";
 type DemoRating = "All ages" | "7+" | "13+" | "16+";
 type TitleMetadata = { date?: string; audioLanguage?: string; contentRating: DemoRating; credits: Credit[] };
 
-export function withinAge(rating: DemoRating | undefined, limit: number | null) {
+export function withinAge(rating: string | undefined, limit: number | null) {
   if (limit === null || rating === "All ages") return true;
   return rating !== undefined && Number.parseInt(rating, 10) <= limit;
 }

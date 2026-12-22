@@ -15,7 +15,7 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { api, call, Failure, isAdmin, type Me } from "../api";
+import { api, call, Failure, isAdmin, usesServerTransport, type Me } from "../api";
 import { libraryKindOf, MissingArt, Picture } from "../browse";
 import { CollectionArtworkDialog, collectionArtworkQuery, savedPick, type ArtworkDraft } from "./artwork";
 import { CollectionCover } from "./covers";
@@ -155,7 +155,7 @@ function Editor(props: {
   const [name, setName] = useState(existing?.title ?? "");
   const [summary, setSummary] = useState(props.collection?.summary ?? "");
   const [smart, setSmart] = useState<boolean>(
-    props.startSmart || (existing ? !!existingRule : target.kind === "collection"),
+    props.startSmart || (existing ? !!existingRule : target.kind === "collection" && usesServerTransport()),
   );
   const [rule, setRule] = useState<Rule>(() => (existingRule ? readRule(existingRule) : newRule(kinds[0] ?? "movie")));
   const [onHome, setOnHome] = useState(!!props.collection?.made?.home_row);

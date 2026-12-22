@@ -50,6 +50,7 @@ export function createDownloads(
   startedAt: number,
   profiles: { id: string; name: string; picture: string | null }[],
   ids: { owner: string; riley: string; child: string },
+  sees: (profile: string, work: string) => boolean,
 ) {
   const devices: Device[] = [
     {
@@ -133,7 +134,9 @@ export function createDownloads(
   };
   const deviceName = (d: Device) => d.named ?? d.own;
   const deviceView = (d: Device, viewer: string): Schema["AccountDeviceView"] => {
-    const counted = held.filter((h) => h.download.device === d.id && (manages(viewer) || h.profile === viewer));
+    const counted = held.filter(
+      (h) => h.download.device === d.id && (manages(viewer) || (h.profile === viewer && sees(viewer, h.download.work))),
+    );
     const byProfile = [...new Set(counted.map((h) => h.profile))]
       .sort((a, b) => (a === viewer ? -1 : b === viewer ? 1 : nameOf(a).localeCompare(nameOf(b))))
       .map((profile) => {
@@ -187,7 +190,7 @@ export function createDownloads(
     const { method } = request;
     if (method === "GET" && path === "/api/v1/conversions") {
       return json({
-        downloads: held.filter((h) => h.profile === viewer).map((h) => h.download),
+        downloads: held.filter((h) => h.profile === viewer && sees(viewer, h.download.work)).map((h) => h.download),
         others: manages(viewer)
           ? held
               .filter((h) => h.profile !== viewer)
@@ -199,6 +202,7 @@ export function createDownloads(
       const body = (await request.json()) as Schema["DownloadAskBody"];
       const r = rights[viewer];
       if (!r || !mayOn(viewer, body.device)) return refuse(403, "not_there", "Not one of your download devices.");
+      if (!body.works.every((work) => sees(viewer, work))) return refuse(404, "not_found", "Title not found.");
       const added = body.works.map((work) => made(viewer, work, body.device, "queued", { size: body.size }));
       for (const h of added) h.download.asked = Date.now();
       held.push(...added);
