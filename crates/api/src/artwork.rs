@@ -131,44 +131,72 @@ impl PictureQuery {
     extensions(("x-access" = json!("public"))),
 )]
 pub(crate) async fn sign_in_art(State(state): State<AppState>) -> Response {
-    let mut response = match shared_backdrop(&state).await {
-        Some(picture) => {
-            serve_blob(&state, &HeaderMap::new(), &picture.hash, &PictureQuery { v: None, width: Some("320".into()) })
-                .await
+    let picture = match shared_backdrop(&state).await {
+        Ok(Some(hash)) => small(&state, &hash).await,
+        Ok(None) => None,
+        Err(err) => {
+            tracing::error!("can't choose the sign-in page's backdrop: {err}");
+            None
         }
-        None => StatusCode::NO_CONTENT.into_response(),
     };
-    if !response.status().is_success() {
-        response = StatusCode::NO_CONTENT.into_response();
-    }
+    let mut response = picture.unwrap_or_else(|| StatusCode::NO_CONTENT.into_response());
     response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response
 }
 
-async fn shared_backdrop(state: &AppState) -> Option<Picture> {
-    if !state.accounts.sign_in_art().await.ok()? {
-        return None;
+/// How wide the sign-in page's backdrop is, at most: it's blurred.
+const SIGN_IN_ART: u32 = 320;
+
+/// The picture `hash`, no wider than [`SIGN_IN_ART`]; none when it isn't
+/// there, or is too large to be made smaller: the original isn't given to
+/// people who haven't signed in.
+async fn small(state: &AppState, hash: &str) -> Option<Response> {
+    let ask = metadata::Ask { max_width: Some(SIGN_IN_ART), ..metadata::Ask::default() };
+    match state.blobs.get()?.serve(hash, &ask, None).await {
+        Ok(Served::Picture { bytes, format }) => {
+            metadata::resize::seen(&bytes).filter(|(_, width, _)| *width <= SIGN_IN_ART)?;
+            Some(answer(StatusCode::OK, &ask.etag(hash), "no-store", Some(format), Body::from(bytes)))
+        }
+        Ok(Served::NotModified | Served::Missing) => None,
+        Err(err) => {
+            tracing::error!(hash, "can't read a picture from the blob store: {err}");
+            None
+        }
     }
-    let profiles = state.accounts.every_profile().await.ok()?;
+}
+
+/// The hash of a backdrop every profile may see, of those that can be made
+/// small; none while artwork before sign-in is off.
+async fn shared_backdrop(state: &AppState) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
+    if !state.accounts.sign_in_art().await? {
+        return Ok(None);
+    }
+    let profiles = state.accounts.every_profile().await?;
     if profiles.is_empty() {
-        return None;
+        return Ok(None);
     }
     let mut access = catalog::Access::everything();
     for profile in profiles {
-        access = access.and(&state.seer.effective(profile, false).await.ok()?.access);
+        access = access.and(&state.seer.effective(profile, false).await?.access);
         if access.libraries() == Some(&[]) {
-            return None;
+            return Ok(None);
         }
     }
-    for library in state.catalog.libraries_seen(&access).await.ok()? {
-        let recent = state.catalog.recently_added(&access, library.id, 24).await.ok()?;
+    for library in state.catalog.libraries_seen(&access).await? {
+        let recent = state.catalog.recently_added(&access, library.id, 24).await?;
         let ids: Vec<_> = recent.iter().map(|work| work.id).collect();
-        let mut pictures = state.catalog.chosen_pictures(&ids, "backdrop").await.ok()?;
-        if let Some(picture) = ids.iter().find_map(|id| pictures.remove(id)) {
-            return Some(picture);
+        let mut pictures = state.catalog.chosen_pictures(&ids, "backdrop").await?;
+        if let Some(picture) = ids.iter().filter_map(|id| pictures.remove(id)).find(can_be_small) {
+            return Ok(Some(picture.hash));
         }
     }
-    None
+    Ok(None)
+}
+
+/// Whether a picture is within what's resized, as far as its size is known.
+fn can_be_small(picture: &Picture) -> bool {
+    let pixels = |side: Option<i64>| side.and_then(|side| u64::try_from(side).ok()).unwrap_or(0);
+    pixels(picture.width).saturating_mul(pixels(picture.height)) <= metadata::resize::MAX_PIXELS
 }
 
 /// A work's chosen picture of a kind: `poster`, `backdrop`, `logo`,
