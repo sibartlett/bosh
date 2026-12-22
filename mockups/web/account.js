@@ -128,6 +128,11 @@
     newPassword: null,
     flash: "",
   };
+  // An account made a moment ago has only this browser.
+  if (sampleProfiles.joined) {
+    S.sessions = [{ ...S.sessions[0], first: "2026-11-24T10:00" }];
+    S.apps = [];
+  }
   const prefsOf = (id) =>
     (S.prefs[id] ||= {
       language: "The server’s (English)",
@@ -655,6 +660,14 @@
     let body;
     if (!sec)
       body = `<header class="area-head"><h1 tabindex="-1">Account</h1><p class="area-line">${esc(me().name)} · ${me().role === "owner" ? "Owner" : me().role === "admin" ? "Administrator" : "Member"}</p></header>`;
+    else if (sec === "email" && sub === "verify" && !isMain())
+      body = emptyState(
+        A.P.lock,
+        "Verify email",
+        `${possessive(mainOf(myAccount()).name)} profile looks after this account’s email. Switch to it to verify this address.`,
+        '<a class="empty-action" href="signin.html#profiles">Switch profile</a>',
+        "h1",
+      );
     else if (!s || !allowed(s))
       body = emptyState(
         "search",
@@ -1102,12 +1115,8 @@
     // Two-step sign-in's buttons are sign-in-safety.js's.
   });
 
-  // Asking for the password (and the second step) in a dialog, before a change to sign-in: sign-in-safety.js.
-  const passwordAsk = (...args) => window.boshSafety.confirmAsk(...args);
-
-  // For sign-on.js: asking for the password before a change, a note at the top, and setting a first password.
+  // For sign-on.js: a note at the top, and setting a first password.
   window.boshAccount = {
-    passwordAsk,
     flash: (text) => {
       S.flash = text;
     },

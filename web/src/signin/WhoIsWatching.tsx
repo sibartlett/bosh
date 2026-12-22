@@ -27,7 +27,7 @@ export function WhoIsWatchingPage() {
   const client = useQueryClient();
   // Read as the page opens, so choosing doesn't move the note.
   const [lastUsed] = useState(lastUsedHere);
-  const switching = useSwitchProfile(() => navigate(landing(), { replace: true }));
+  const switching = useSwitchProfile((me) => navigate(landing(me.profile.main), { replace: true }));
   const refusal = switching.error ? pinRefusal(switching.error) : null;
   const chosen = switching.variables?.profile;
   // It asked for a PIN after all (the household changed meanwhile): its
@@ -44,7 +44,7 @@ export function WhoIsWatchingPage() {
     if (switching.isPending) return;
     if (pick.current) {
       usedHere(pick.id);
-      return navigate(landing(), { replace: true });
+      return navigate(landing(pick.main), { replace: true });
     }
     if (pick.pin_needed) return navigate(`/profiles/${pick.id}`);
     switching.mutate({ profile: pick.id });
@@ -157,7 +157,7 @@ function PinScreen({ pick, main }: { pick: Pick; main?: Pick }) {
   const { t } = useTranslation("profiles");
   const server = useQuery(serverQuery);
   const navigate = useNavigate();
-  const pin = usePinSwitch(pick.id, () => navigate(landing(), { replace: true }));
+  const pin = usePinSwitch(pick.id, (me) => navigate(landing(me.profile.main), { replace: true }));
   const titleId = useId();
   const back = (
     <Link

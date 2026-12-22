@@ -609,9 +609,10 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
     Swipe along the line on a phone (44px or more per stop). On TV give
     each stop at least 48 × 52px.
   - Tab visits the bar once. Up and Down move through the desktop
-    alphabet, Left and Right through a horizontal bar. Skip empty
-    letters, keep focus in view and let Home and End reach the extremes.
-    Choosing a stop rings the first matching poster even after a tap.
+    alphabet, Left and Right through a horizontal bar. On desktop Right
+    from the last poster in a row reaches the alphabet, and Up and Down
+    among the posters never do. Skip empty letters, keep focus in view
+    and let Home and End reach the extremes. Choosing a stop rings the first matching poster even after a tap.
     Keep the rest of the library on either side. A jump adds no filter.
 
 ### Hero and banner
@@ -657,7 +658,7 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   with their icons, and no more than three sit beside it: My List, the
   rating, and **More**. A show has no Follow beside them: adding it to My
   List follows it too ("Added to My List. Bosh will tell you when new
-  episodes arrive (stop in More)."), and More holds Follow or Stop
+  episodes arrive (stop in More).", under the actions), and More holds Follow or Stop
   following. They keep to one line:
   when the row has less than 600px (a container query on the row, so a
   narrow window gets it as a phone does), it becomes the phone's layout
@@ -2485,7 +2486,10 @@ adds a test there. The mockup simulates verification and delivery locally.
   show). Watching in the last 60 days or adding to My List follows it.
   Removing from My List ends only a follow that came from the list alone.
   Stop following holds until Follow. A show can still be followed with
-  all new episode channels off. More then says so.
+  all new episode channels off. More then says so. With only push left
+  on, and not allowed on this device, More and My List's message say
+  "Alerts go to devices where you allow push notifications." A ticked
+  service counts only while it's connected.
 
 #### Settings → Connections
 
@@ -2497,7 +2501,8 @@ and links to Notifications. Add the other one there.
 When the [shared mail server](specs/integrations.md#mail-server)
 is connected, **Email notifications** opens the audience setting.
 The mail server page also links back to **Notification settings**.
-Cancel or Back from first setup opened here returns to the email audience.
+Cancel or Back returns to the page setup was opened from: Connections,
+or the email audience in Notifications.
 
 #### Settings → Notifications
 
@@ -2516,7 +2521,8 @@ from the first setup leaves the list as it was.
   and every administrator. **Everyone** includes all profiles. The
   active profile's role decides which services appear in Account.
 - In either enabled mode a confirmed administrator can set up a
-  shared topic or webhook for server alerts. Test before saving.
+  shared topic or webhook for server alerts. **Test and save** keeps the
+  form open if the test fails.
   Confirm changing the ntfy server before removing everyone's saved
   topics and tokens.
 - With email notifications enabled and no SMTP connection, **Set up
@@ -2527,8 +2533,6 @@ from the first setup leaves the list as it was.
 When availability or a role changes, a profile that loses access sees
 its saved destination as Paused with Disconnect as the only action.
 Restoring access resumes future deliveries. Off pauses shared alerts too.
-
-NT1 covers the design. Which services ship in 0.1 is question 67 in #492.
 
 Mockup states → Notifications links the full set (`?channels=on&push=on`),
 empty, read and failed delivery (`?notices=empty`, `read` or `failed`),
@@ -3295,6 +3299,8 @@ apply before any delivery channel is enabled.
   on separate lines. Label each. Offer the appropriate confirmation
   before changes, including removal. Keep the old address active during
   a change. Distinguish discarding a pending address from removing both addresses.
+  A verification link opened on another profile says the main one looks
+  after the account's email and offers **Switch profile**.
 - **Verification email** (`mockups/web/verification.html`) names the
   server, shows a single action, expiry, fallback link and what to do
   if unexpected. The link opens **Verify email** (`#account/email/verify`)
@@ -3330,9 +3336,10 @@ Tabs: Accounts, Invitations (with its count), Home network.
   invitation.” Keep the separate Tailscale hint for private Tailscale
   addresses. Without SMTP keep the link flow.
 - **Invitation made** shows the link once with Copy. **Invitation sent**
-  means the mail server accepted it. On failure (`?mail=failed`) offer
+  means the mail server accepted it. Both say it's the only time the link
+  is shown ([Shown once](#shown-once)). On failure (`?mail=failed`) offer
   Try again on that same invitation. At the send limit (`?mail=limited`)
-  keep Copy available. If acceptance is uncertain (`?mail=unknown`),
+  say so, with Try again and Copy. If acceptance is uncertain (`?mail=unknown`),
   suggest checking with the recipient before sharing the link again.
   In the list keep send status separate from the
   invitation's state. Give an unlabeled invitation a stable number on
@@ -3359,9 +3366,10 @@ in `em` and sunk to the baseline: never a chip with its own line box.
 Each account's row ends with its own **+ Profile** button (named "Add a
 profile to Simon's account" for screen readers), beside the
 link to the account, so adding a profile never goes through Invite
-someone. Invite someone's page opens by saying it makes an account and
-offers "Add a profile…" to a chosen account instead; the Make an account
-and Add a profile dialogs each say the other exists.
+someone. Invite someone's page opens by saying it makes a new account and
+offers "Add a profile…" to a chosen account instead. The Make an account
+and Add a profile dialogs each say the other exists, and Make an account
+says that it starts with every library and no age limit.
 
 ### The limits editor
 
@@ -6155,8 +6163,7 @@ Everyone's at that request. Only the owner sees a [proxy to trust](#reverse-prox
 
 A task has no unread dot or dismiss button. Following its link leaves
 the profile's read state alone. Resolved tasks disappear even if the
-original notification remains unread. The current web client's separate
-indicator is replaced when the bell ships.
+original notification remains unread.
 
 ### Notices and live regions
 
@@ -6372,7 +6379,7 @@ What the mockup uses, and the rules for the client:
   inline script.
 - **First components**, the ones phase 1a needs, in about this order:
   1. The shell: `Sidebar`, `TopBar`, `BottomBar`, `UserMenu` (with
-     Light or dark), `AdminIndicator`.
+     Light or dark), the notifications bell.
   2. `Button`, `IconButton`, `Field` (with its error and hint), `Switch`,
      `NumberStepper`, `Notice`, `Badge`, `Dialog`, `Menu`, `Skeleton`,
      `Spinner`, `EmptyState`, `ServerBar`; with them `AskFirst` (the
@@ -6397,7 +6404,7 @@ What the mockup uses, and the rules for the client:
      `HowItPlays`, `UpNext`, `MiniPlayer`, `KeyboardHelp`.
   6. Settings, loaded on demand: `SettingsNav`, `LibrariesSettings`,
      `CandidateList`, `FilesWithProblems`, `PlaybackSettings`,
-     `ServerSettings`, `ConnectionsSettings` (TMDB only), `ConfirmAdmin`,
+     `ServerSettings`, `ConnectionsSettings`, `MailServer`, `ConfirmAdmin`,
      `LogsSettings` (`LogFilters`, `LogLine`, `RequestLines`,
      `LogMoreDialog`);
      with phase 1c, `MovingIn` (its steps, `PlexFolderQuestion`, `MoveRun`,

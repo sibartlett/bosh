@@ -1,5 +1,5 @@
-// Settings → Connections: of it, phase 1a has TMDB's key, which setup lets
-// you skip: whether one is built into this copy, yours (by its last four
+// Settings → Connections: TMDB's key, notification services, the mail server
+// (MailServer.tsx), and Radarr and Sonarr. Setup lets you skip TMDB's key: whether one is built into this copy, yours (by its last four
 // characters, never more), or none, with what's missing without it. A key
 // is checked with TMDB before it's kept.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";

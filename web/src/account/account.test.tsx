@@ -6,6 +6,7 @@ import { forgetShellShown } from "../shell/Shell";
 import { at, lineBefore, serve, start, type Handler } from "../testing";
 import { limitsServer } from "../limits/testing";
 import { browserOf } from "./data";
+import { emailLanding } from "./emailLink";
 import { deviceId } from "../profile";
 
 const ACCOUNT = "a0000000-0000-4000-8000-000000000001";
@@ -1218,9 +1219,22 @@ test("an email link needs an explicit confirmation and a stale answer shows no a
   expect(screen.getByRole("button", { name: "Send another link" })).toBeTruthy();
 });
 
-test("secondary profiles cannot open Email or inspect verification links", async () => {
+test("secondary profiles cannot open Email", async () => {
   const sent = signedIn({}, kidsMe);
-  start("/account/email/verify#sample");
+  start("/account/email");
   expect(await screen.findByText("Nothing here")).toBeTruthy();
+  expect(sent.some((s) => s.route.includes("/account/email"))).toBe(false);
+});
+
+test("a verification link opened by another profile isn't inspected, and waits for a switch to the main one", async () => {
+  const link = "#" + "a1".repeat(32);
+  const sent = signedIn({}, kidsMe);
+  start("/account/email/verify" + link);
+  expect(await screen.findByText(/^Simon's profile looks after this account's email/)).toBeTruthy();
+  expect(emailLanding()).toBeNull();
+  await userEvent.click(screen.getByRole("link", { name: "Switch profile" }));
+  await waitFor(() => expect(at.current).toBe("/profiles"));
+  // Where choosing a profile goes on to.
+  expect(emailLanding()).toBe("/account/email/verify" + link);
   expect(sent.some((s) => s.route.includes("/account/email"))).toBe(false);
 });

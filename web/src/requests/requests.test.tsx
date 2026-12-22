@@ -549,7 +549,7 @@ test("every page of requests is read", async () => {
   expect(pages.slice(0, 2)).toEqual(["200", "200"]);
 });
 
-test("the administrator's indicator lists other people's requests that couldn't be got, each opening its line", async () => {
+test("the bell lists other people's requests that couldn't be got, each opening its line", async () => {
   const failed = [
     asked("failed", { id: "r2", work: "w2", title: "Past Lives", profile: "m", by: ["m"], names: ["Alex"] }),
     asked("failed", { id: "r3", work: "w3", title: "Tron" }),

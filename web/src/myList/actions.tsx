@@ -16,15 +16,40 @@ import {
 import { useTranslation } from "react-i18next";
 import type { WorkDetail } from "../api";
 import { Icon, MenuButton } from "../ui";
-import { patchWork, refreshList, refreshRating, setListed, setRating, starShort, starWords } from "./myList";
+import {
+  followedByList,
+  patchWork,
+  refreshList,
+  refreshRating,
+  setListed,
+  setRating,
+  starShort,
+  starWords,
+} from "./myList";
 import "./myList.css";
 
 /** My List, for a work at the top of its tree: added, or not. */
-export function ListButton({ work, onProblem }: { work: WorkDetail; onProblem: (message: string) => void }) {
+export function ListButton({
+  work,
+  onProblem,
+  onFollow,
+}: {
+  work: WorkDetail;
+  onProblem: (message: string) => void;
+  /**
+   * For a show: called at a press, for what says that it's followed with the
+   * list, or no longer is. That's read later, so a newer message can stand.
+   */
+  onFollow?: () => (message: string) => void;
+}) {
   const { t } = useTranslation("myList");
   const client = useQueryClient();
   const latest = useRef(onProblem);
   latest.current = onProblem;
+  // Whether the show was followed as the first of these presses was made.
+  const followed = useRef<boolean | null | undefined>(undefined);
+  const tell = useRef<((message: string) => void) | undefined>(undefined);
+  const presses = useRef(0);
   // One change on its way at a time; a press meanwhile waits, and only the
   // newest waiting is sent, so the last pressed is the one kept. What was
   // last pressed shows while they're on their way, whatever a read of the
@@ -51,13 +76,23 @@ export function ListButton({ work, onProblem }: { work: WorkDetail; onProblem: (
     chosen.current = null;
     patchWork(client, work.id, { in_my_list: holds });
     void refreshList(client, work.id, holds);
+    if (!tell.current || followed.current == null) return;
+    // The newest press speaks for them all.
+    const press = presses.current;
+    const said = await followedByList(client, work.id, followed.current);
+    if (said && press === presses.current) tell.current(said);
   };
   const press = () => {
     const to = !listed;
     chosen.current = to;
+    tell.current = onFollow?.();
+    presses.current += 1;
     patchWork(client, work.id, { in_my_list: to });
     if (busy.current) waiting.current = to;
-    else void send(to, listed);
+    else {
+      followed.current = work.following;
+      void send(to, listed);
+    }
   };
   return (
     <button

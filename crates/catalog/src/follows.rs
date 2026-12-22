@@ -33,8 +33,15 @@ impl Catalog {
         Ok(self.followed_shows(profile, &[show]).await?.contains(&show))
     }
 
-    /// Keep an explicit choice even if the automatic rule agrees today.
-    pub async fn set_following(&self, profile: Uuid, show: Uuid, follow: bool) -> Result<Option<()>, CatalogError> {
+    /// Keep an explicit choice even if the automatic rule agrees today. No
+    /// choice leaves it to the automatic rules again. Gives the choice there
+    /// was, or `None` for no such work.
+    pub async fn set_following(
+        &self,
+        profile: Uuid,
+        show: Uuid,
+        follow: Option<bool>,
+    ) -> Result<Option<Option<bool>>, CatalogError> {
         let mut tx = self.db.write().await?;
         let Some(row) = sqlx::query!(
             r#"SELECT w.kind, s.following AS "following?: bool" FROM works w
@@ -50,7 +57,7 @@ impl Catalog {
         if row.kind != "show" {
             return Err(crate::invalid("work", "catalog.invalid.notShow"));
         }
-        if row.following != Some(follow) {
+        if row.following != follow {
             let seq = next_seq(&mut tx, profile).await?;
             sqlx::query!(
                 "INSERT INTO work_states (profile_id, work_id, following, seq) VALUES (?1, ?2, ?3, ?4)
@@ -65,7 +72,7 @@ impl Catalog {
             tx.commit().await?;
             self.changed(PeopleChange::one(profile, show, seq, vec![DataField::Following]));
         }
-        Ok(Some(()))
+        Ok(Some(row.following))
     }
 }
 

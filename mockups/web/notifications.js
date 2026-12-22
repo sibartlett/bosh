@@ -3,7 +3,8 @@
   const A = window.boshAdmin,
     push = window.boshPush;
   const query = new URLSearchParams(location.search),
-    sample = query.get("notices");
+    sample = query.get("notices"),
+    deliveryFails = sample === "failed";
   const bell = document.querySelector(".nt-bell"),
     panel = document.querySelector("#nt-list"),
     badge = bell.querySelector(".nt-count");
@@ -32,15 +33,15 @@
   const destinations = ["Email", ...services];
   const audiences = { off: "Off", admins: "Administrators only", everyone: "Everyone" };
   const initial = mode === "admins" ? "admins" : demo ? "everyone" : "off";
-  const availability = { ntfy: initial, Discord: initial, Email: sample === "failed" ? "everyone" : initial };
-  if (demo || sample === "failed") window.boshMail.example();
+  const availability = { ntfy: initial, Discord: initial, Email: deliveryFails ? "everyone" : initial };
+  if (demo || deliveryFails) window.boshMail.example();
   const ready = (name) => (name === "Email" ? window.boshMail.connected() : configuredServices.has(name));
   const allowed = (name) =>
     (name !== "Email" || main()) &&
     ready(name) &&
     (availability[name] === "everyone" || (availability[name] === "admins" && mock.admin));
   const email = window.boshEmail;
-  if ((mode === "on" || sample === "failed") && main() && !query.has("email"))
+  if ((mode === "on" || deliveryFails) && main() && !query.has("email"))
     email.example(window.boshHousehold.accountOf(window.boshHousehold.profiles[mock.profile.id].account), "verified");
   const sampleTargets = new Set(mode === "on" ? services : []);
   const connected = () =>
@@ -58,57 +59,77 @@
     button.textContent = testLabel();
     button.nextElementSibling.textContent = "";
   }
-  // The mock's timestamps are sample labels. The client groups by local date.
-  const dayOf = ([, , time]) => (time === "Yesterday" ? time : time.endsWith("days ago") ? "Earlier" : "Today");
   function current() {
     const id = mock.profile.id;
     if (!profiles.has(id)) {
+      // Times are sample labels. The client groups by local date.
       const news = [];
       if (sample !== "empty" && sample !== "attention" && mock.state !== "empty") {
         if (shows.some((s) => s.id === "show-slow-horses") && !["kids", "theo", "robin"].includes(id))
-          news.push([
-            "3 new episodes of Slow Horses",
-            "Season 5, episodes 4 to 6",
-            "8 min ago",
-            "#show/show-slow-horses/season-5",
-            "shows/slow-horses/poster.jpg",
-          ]);
+          news.push({
+            title: "3 new episodes of Slow Horses",
+            body: "Season 5, episodes 4 to 6",
+            day: "Today",
+            time: "8 min ago",
+            href: "#show/show-slow-horses/season-5",
+            icon: "shows/slow-horses/poster.jpg",
+          });
         if (main())
-          news.push(["New sign-in", "Firefox on Windows · London, UK", "24 min ago", "#account/sessions", "lock"]);
+          news.push({
+            title: "New sign-in",
+            body: "Firefox on Windows · London, UK",
+            day: "Today",
+            time: "24 min ago",
+            href: "#account/sessions",
+            icon: "lock",
+            action: "Review sessions",
+            emailed: true,
+          });
         if (admin())
-          news.push([
-            "Backup failed",
-            "There’s no space left on the backup disk.",
-            "1 hr ago",
-            "#settings/backups",
-            "alert",
-            "admin",
-          ]);
-        news.push([
-          "2 downloads are ready",
-          "Open Downloads to collect them on this device.",
-          "Yesterday",
-          "#downloads",
-          "check",
-        ]);
+          news.push({
+            title: "Backup failed",
+            body: "There’s no space left on the backup disk.",
+            day: "Today",
+            time: "1 hr ago",
+            href: "#settings/backups",
+            icon: "alert",
+            admin: true,
+            emailed: true,
+          });
+        news.push({
+          title: "2 downloads are ready",
+          body: "Open Downloads to collect them on this device.",
+          day: "Yesterday",
+          time: "Yesterday",
+          href: "#downloads",
+          icon: "check",
+        });
         if (admin())
-          news.push([
-            "Daily summary",
-            "3 files need attention and 2 invitations were used.",
-            "Yesterday",
-            "#settings/libraries/problems",
-            "file",
-            "admin",
-          ]);
-        news.push(["Download ready", "Open Downloads to watch on this device.", "3 days ago", "#downloads", "check"]);
+          news.push({
+            title: "Daily summary",
+            body: "3 files need attention and 2 invitations were used.",
+            day: "Yesterday",
+            time: "Yesterday",
+            href: "#settings/libraries/problems",
+            icon: "file",
+            admin: true,
+          });
+        news.push({
+          title: "Download ready",
+          body: "Open Downloads to watch on this device.",
+          day: "Earlier",
+          time: "3 days ago",
+          href: "#downloads",
+          icon: "check",
+        });
       }
       profiles.set(id, {
         news,
-        failedStory: sample === "failed" ? news[0] : null,
-        read: new Set(news.filter((n) => sample === "read" || dayOf(n) !== "Today")),
+        // Only the main profile has email, and only some news goes by it.
+        failedStory: deliveryFails ? news.findLast((story) => story.emailed) : null,
+        read: new Set(news.filter((story) => sample === "read" || story.day !== "Today")),
         targets: new Set(sampleTargets),
         choices: new Map(),
-        emailFailed: sample === "failed",
         quiet: false,
         from: "22:00",
         to: "07:00",
@@ -118,7 +139,7 @@
     return profiles.get(id);
   }
   // Recheck the active role even when the profile already has stories.
-  const visibleNews = ({ news }) => (admin() ? news : news.filter((story) => story[5] !== "admin"));
+  const visibleNews = ({ news }) => (admin() ? news : news.filter((story) => !story.admin));
   const phone = matchMedia("(max-width: 680px)");
   const direct = () => phone.matches || document.documentElement.classList.contains("tv");
   const historyLink = "#notifications";
@@ -142,12 +163,12 @@
     return `<details class="nt-attention"${collapsed ? "" : " open"}><summary>Needs attention <span>${tasks.length}</span></summary>${links}</details>`;
   }
   function storyLink(story, index, { read, failedStory }, group) {
-    const [title, body, time, link, icon] = story;
+    const { title, body, time, href, icon, action } = story;
     const isRead = read.has(story);
-    return `<a href="${link}" data-news="${index}" class="nt-item${isRead ? "" : " nt-new"}">
+    return `<a href="${href}" data-news="${index}" class="nt-item${isRead ? "" : " nt-new"}">
       ${icon.includes("/") ? `<img alt="" src="${icon}">` : A.svg(icon)}
       <span><strong>${isRead ? "" : '<span class="adm-sr">Unread. </span>'}${title}</strong>
-      <span>${body}</span>${group === time ? "" : `<small>${time}${icon === "lock" ? " · Review sessions" : ""}</small>`}
+      <span>${body}</span>${group === time ? "" : `<small>${time}${action ? " · " + action : ""}</small>`}
       ${story === failedStory ? '<span class="nt-fail">Couldn’t send by email</span>' : ""}</span></a>`;
   }
   function historyPage(page, tasks, news, n, state) {
@@ -156,10 +177,9 @@
     news.forEach((story, index) => {
       const isRead = state.read.has(story);
       if (unreadOnly && isRead) return;
-      const day = dayOf(story);
       const label = isRead ? "Mark as unread" : "Mark as read";
-      groups[day].push(
-        `<div class="nt-story-row">${storyLink(story, index, state, day)}<button data-toggle-news="${index}" aria-label="${label}, ${story[0]}">${label}</button></div>`,
+      groups[story.day].push(
+        `<div class="nt-story-row">${storyLink(story, index, state, story.day)}<button data-toggle-news="${index}" aria-label="${label}, ${story.title}">${label}</button></div>`,
       );
     });
     const rows = Object.entries(groups)
@@ -174,11 +194,9 @@
       <a href="#notifications/unread"${unreadOnly ? ' aria-current="page"' : ""}>Unread${n ? ` (${n})` : ""}</a></nav>
       ${markAll(n)}</div>
       ${rows || `<p class="nt-empty">${unreadOnly ? "No unread notifications." : "No notifications yet."}</p>`}`;
+    // Only a person's press is their choice: a toggle also fires as it's drawn open.
     const details = page.querySelector("details");
-    if (details)
-      details.ontoggle = () => {
-        if (details.isConnected) state.collapsed = !details.open;
-      };
+    if (details) details.firstElementChild.onclick = () => (state.collapsed = details.open);
   }
   function paint() {
     const state = current(),
@@ -306,8 +324,24 @@
   const enabled = (kind, ch) =>
     current().choices.get(kind + "-" + ch) ??
     (ch === "Bosh" || ch === "Push" || (ch === "Email" && emailed.includes(kind)));
-  const check = (label, id, on, attrs = "") =>
-    `<div class="switch-row"><label class="switch"><input type="checkbox" role="switch" id="${id}" ${attrs} ${on ? "checked" : ""}><span class="track" aria-hidden="true"></span><span class="switch-label">${label}</span></label></div>`;
+  function pushSwitch() {
+    const state = push.state(),
+      available = push.available();
+    const why = !available
+      ? "Push is unavailable on this device."
+      : state === "blocked"
+        ? "Allow notifications in your browser’s settings."
+        : state === "refused"
+          ? push.reason()
+          : "";
+    return A.sw(
+      "nt-push",
+      "Push notifications on this device",
+      available && state === "on",
+      why,
+      !available || state === "blocked",
+    );
+  }
   const time = (label, key) =>
     `<div class="field"><label for="nt-${key}">${label}</label><input id="nt-${key}" type="time" required data-time="${key}" value="${current()[key]}"></div>`;
   function kinds(title, items) {
@@ -338,7 +372,7 @@
   function emailDelivery() {
     if (!allowed("Email")) return "";
     const value = email.verified();
-    const failed = current().emailFailed && value;
+    const failed = deliveryFails && value;
     return `<details class="nt-target" id="nt-account-email"><summary>Email<small class="${failed ? "nt-fail" : ""}">${failed ? "Delivery failed" : value ? "Verified" : "Set up"}</small></summary>
       <div class="nt-saved" data-saved="Email">
       <p class="area-sub">${value ? escapeText(value) : "Verify your account email to receive notifications."}</p>
@@ -361,24 +395,22 @@
         : `<form data-target="${name}" ${group ? "data-group" : ""} autocomplete="off">
     ${name === "ntfy" ? `<p class="hint">Posts to ${escapeText(ntfyOrigin)}. Anyone who can read the topic can see these notifications.</p>` : '<p class="hint">Everyone in the Discord channel can read these notifications.</p>'}
     ${fields[name].map(([label, required], i) => `<div class="field"><label for="nt-${name}-${i}">${label}</label><input id="nt-${name}-${i}" type="password" ${required ? "required" : ""} autocomplete="new-password"></div>`).join("")}
-    <div class="row-actions"><button class="btn primary">Save</button>
-    <button class="btn secondary" value="test">Test</button>
+    <div class="row-actions"><button class="btn primary">${group ? "Test and save" : "Save"}</button>
+    ${group ? "" : '<button class="btn secondary" value="test">Test</button>'}
     ${configured ? '<button type="button" class="btn quiet" data-replace>Cancel</button>' : ""}</div>
     <p class="hint" role="status"></p></form>`
     }</details>`;
   }
   function account() {
-    const s = current(),
-      state = push.state();
+    const s = current();
     return `<div class="nt-prefs"><section class="pb-section"><div class="pb-head"><h2>Delivery</h2></div>
-    ${check("Push notifications on this device", "nt-push", push.available() && state === "on", 'aria-describedby="nt-reason"' + (!push.available() || state === "blocked" ? " disabled" : ""))}
-    <p class="hint" id="nt-reason">${!push.available() ? "Push is unavailable on this device." : state === "blocked" ? "Allow notifications in your browser’s settings." : state === "refused" ? push.reason() : ""}</p>
+    ${pushSwitch()}
     ${emailDelivery()}${services.map((n) => form(n)).join("")}
     <button type="button" class="btn secondary" data-test-all>${testLabel()}</button><p class="hint" role="status"></p></section>
     ${kinds("Your library", everyday)}
     ${main() ? `<section class="pb-section"><div class="pb-head"><h2>Account security</h2></div><p class="area-sub">Sign-in and security alerts always appear in Bosh, even during quiet hours. ${allowed("Email") ? "Only push and verified email can also receive them." : "Only push can also receive them."}</p><a href="#account/sessions">Review sessions</a></section>` : ""}
     <section class="pb-section"><div class="pb-head"><h2>Timing</h2></div>
-    ${check("Quiet hours", "nt-quiet", s.quiet)}
+    ${A.sw("nt-quiet", "Quiet hours", s.quiet)}
     <div id="nt-hours" ${s.quiet ? "" : "hidden"}><div class="nt-times">${time("From", "from")}${time("Until", "to")}</div>
     <p class="hint">Times are local to you. Bosh keeps adding to the list and sends the rest together afterward.</p></div>
     ${admin() ? time("Daily summary", "summary") + '<p class="hint">Scan problems and invitations used, only on days with news.</p>' : ""}</section>${admin() ? kinds("Server", server) : ""}</div>`;
@@ -387,29 +419,32 @@
     paint,
     account,
     connections,
-    listArea,
     downloads: () => enabled("Downloads", "Push"),
     setDownloads: (on) => current().choices.set("Downloads-Push", on),
-    episodes: () => ["Bosh", "Push", ...connected()].some((c) => enabled(everyday[0], c)),
+    // Where new episodes are told of: somewhere ("on"), only devices with push
+    // allowed, which this one isn't ("push"), or nowhere ("off").
+    episodes: () => {
+      if (testChannels().some((c) => enabled(everyday[0], c === "push" ? "Push" : c))) return "on";
+      return enabled(everyday[0], "Push") ? "push" : "off";
+    },
   };
   // Like Automation, first setup starts at Connections. The sidebar follows
   // the current route so Cancel and Back leave no empty area behind.
+  // `home/email` (or ntfy, discord) is the same page, at that service's audience.
   const home = "#settings/notifications";
   const hub = "#settings/connections";
   const mail = hub + "/smtp";
-  window.boshMail.links.push(`<a class="btn secondary" id="nt-return" href="${home}">Notification settings</a>`);
+  window.boshMail.links.push(`<a class="btn secondary" href="${home}/email">Notification settings</a>`);
   const hasService = () => configuredServices.size > 0 || window.boshMail.connected() || availability.Email !== "off";
   const adding = (parts) =>
     parts[1] === "notifications" &&
     parts[2] === "new" &&
     services.find((n) => n.toLowerCase() === parts[3] && !ready(n));
-  function listArea(parts) {
-    A.addArea(
-      ["notifications", "Notifications", "Choose who can use each service."],
-      "Upkeep",
-      hasService() || !!adding(parts),
-    );
-  }
+  A.addArea(
+    ["notifications", "Notifications", "Choose who can use each service."],
+    "Upkeep",
+    () => hasService() || !!adding(location.hash.slice(1).split("/")),
+  );
   function addLink(name, fromSettings = false) {
     return `<a class="btn secondary" href="${home}/new/${name.toLowerCase()}${fromSettings ? "/more" : ""}">${A.svg("plus")}Add ${name}</a>`;
   }
@@ -420,15 +455,14 @@
       <div class="pb-head"><h2 id="nt-hub">Notifications</h2></div>
       ${added.length ? `<p class="area-sub">Manage ${added.join(" and ")}${missing ? " or add " + missing : ""} in <a href="${home}">Notifications</a>.</p>` : '<p class="area-sub">Send updates to a topic or a Discord channel.</p>'}
       ${!added.length ? `<div class="row-actions">${services.map((n) => addLink(n)).join("")}</div>` : ""}
-      ${ready("Email") ? `<p class="area-sub"><a data-email-settings href="${home}">Email notifications</a></p>` : ""}
+      ${ready("Email") ? `<p class="area-sub"><a href="${home}/email">Email notifications</a></p>` : ""}
     </section>`;
   }
   function addressForm(isNew) {
     return `<form id="nt-origin" novalidate>
       <div class="field"><label for="nt-address">ntfy server address</label>
-        <input type="url" id="nt-address" required value="${escapeText(ntfyOrigin)}" placeholder="https://ntfy.example.org" aria-describedby="nt-address-help nt-address-error">
+        <input type="url" id="nt-address" required value="${escapeText(ntfyOrigin)}" placeholder="https://ntfy.example.org" aria-describedby="nt-address-help">
         <p class="hint" id="nt-address-help">All topics use this server.</p>
-        <p class="field-error" id="nt-address-error" role="alert" hidden></p>
       </div>
       <div class="row-actions">${isNew ? addActions("ntfy") : '<button class="btn secondary">Save address</button>'}</div></form>`;
   }
@@ -471,23 +505,17 @@
       ${name === "ntfy" ? addressForm(true) : `<div class="row-actions">${addActions(name)}</div>`}</section></div>`
     );
   }
-  function focusService(name) {
-    addEventListener(
-      "hashchange",
-      () => {
-        if (location.hash !== home) return;
-        const field = document.getElementById("nt-" + name);
-        field?.focus({ preventScroll: true });
-        field?.scrollIntoView({ block: "center" });
-      },
-      { once: true },
-    );
-  }
+  // Run after the page's normal hash navigation has focused main.
+  addEventListener("hashchange", () => {
+    const name = destinations.find((n) => location.hash === `${home}/${n.toLowerCase()}`);
+    const field = name && document.getElementById("nt-" + name);
+    field?.focus({ preventScroll: true });
+    field?.scrollIntoView({ block: "center" });
+  });
   function addService(name) {
     configuredServices.add(name);
     availability[name] = document.getElementById("nt-" + name).value;
-    focusService(name);
-    location.hash = home;
+    location.hash = `${home}/${name.toLowerCase()}`;
   }
   function redrawService(name) {
     document.querySelector(`[data-service="${name}"]`).outerHTML = service(name);
@@ -529,8 +557,9 @@
     if (t.id === "nt-push") {
       if (push.available()) push.set(t.checked);
       resetTest();
-      t.checked = push.state() === "on";
-      if (push.state() === "refused") document.querySelector("#nt-reason").textContent = push.reason();
+      t.closest(".switch-row").outerHTML = pushSwitch();
+      document.getElementById("nt-push").focus();
+      if (push.state() === "refused") A.say(push.reason());
       return;
     }
     if (t.id === "nt-quiet") {
@@ -586,26 +615,22 @@
   }
   document.addEventListener("click", (e) => {
     const t = e.target;
-    if (
-      t.closest("#nt-return,[data-email-settings]") ||
-      (location.hash === mail + "/notifications" && t.closest(`a[href="${home}"]`))
-    )
-      focusService("Email");
     if (t.matches("[data-add-discord]")) addService("Discord");
     if (t.matches("[data-test-all]")) {
       const status = t.nextElementSibling;
       if (!canTest(status)) return;
       const news = current().news;
-      news.unshift([
-        "Test notification",
-        "Sent from Notification settings.",
-        "Just now",
-        "#account/notifications",
-        "check",
-      ]);
+      news.unshift({
+        title: "Test notification",
+        body: "Sent from Notification settings.",
+        day: "Today",
+        time: "Just now",
+        href: "#account/notifications",
+        icon: "check",
+      });
       paint();
       status.textContent =
-        current().emailFailed && connected().includes("Email")
+        deliveryFails && connected().includes("Email")
           ? "Couldn’t send by email. Check your address."
           : "Test sent to " + testChannels().join(", ") + ".";
     }
@@ -614,9 +639,7 @@
       const status = saved.querySelector('[role="status"]');
       if (!canTest(status)) return;
       status.textContent =
-        saved.dataset.saved === "Email" && current().emailFailed
-          ? "Couldn’t send. Check the destination."
-          : "Test sent.";
+        saved.dataset.saved === "Email" && deliveryFails ? "Couldn’t send. Check the destination." : "Test sent.";
     }
     if (t.matches("[data-replace]")) refresh(t.closest("form,.nt-saved"), !t.form);
     if (t.matches("[data-remove-target]")) {
@@ -630,7 +653,6 @@
     }
   });
   function saveOrigin(f) {
-    const status = f.querySelector("#nt-address-error");
     const input = f.querySelector("input");
     const value = input.value.trim();
     let url;
@@ -647,14 +669,10 @@
       url.pathname !== "/" ||
       !/^https:\/\/[^/?#@\\\s]+\/?$/i.test(value)
     ) {
-      input.setAttribute("aria-invalid", "true");
-      status.hidden = false;
-      input.focus();
-      status.textContent = "Use an HTTPS server address without a topic or sign-in details.";
+      A.fieldError(input, "Use an HTTPS server address without a topic or sign-in details.");
       return;
     }
-    status.hidden = true;
-    input.removeAttribute("aria-invalid");
+    A.clearFieldError(input);
     const save = () => {
       if (ntfyOrigin && ntfyOrigin !== url.origin) {
         sampleTargets.delete("ntfy");
@@ -701,10 +719,19 @@
     e.preventDefault();
     const status = f.querySelector('[role="status"]');
     if (!validTarget(f, status)) return;
-    if (e.submitter?.value === "test") {
+    // A shared destination is saved only once a test has reached it.
+    const testing = e.submitter?.value === "test";
+    if (testing || f.hasAttribute("data-group")) {
       if (!canTest(status)) return;
-      status.textContent =
-        sample === "failed" ? "Couldn’t connect. Check the address and sign-in details." : "Test sent.";
-    } else finish(f);
+      if (deliveryFails) {
+        status.textContent = "Couldn’t connect. Check the address and sign-in details.";
+        return;
+      }
+      if (testing) {
+        status.textContent = "Test sent.";
+        return;
+      }
+    }
+    finish(f);
   });
 })();

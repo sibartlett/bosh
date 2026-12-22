@@ -290,7 +290,7 @@ html:is(.tv, .pad) .lo-face:focus strong {
   overflow-wrap: anywhere;
 }
 .lo-options input {
-  accent-color: var(--color-accent);
+  accent-color: var(--color-primary);
   width: 20px;
   height: 20px;
   flex: none;

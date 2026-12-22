@@ -268,8 +268,8 @@ One helper reads who each request is from, for every route of both APIs:
   however near the peer is. A
   proxy is how outside players reach a server that looks local, so
   counting them as home would give the internet the original quality and
-  Jellyfin's public profile list. Settings' suggestion and the
-  administrator's indicator ask the owner to trust it, and Settings →
+  Jellyfin's public profile list. Settings' suggestion and **Needs
+  attention** in the bell ask the owner to trust it, and Settings →
   Network says the owner's own request counts as away until it is.
 - **On the server's own computer**, with loopback named for a proxy
   there, a browser opening Bosh at `localhost` reaches it from a named

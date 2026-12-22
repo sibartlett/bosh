@@ -2178,7 +2178,7 @@
           ? `<strong>Passkeys need Bosh’s address.</strong> <a href="https://${passkeyName}/signin.html">Open this page at <span class="mono">${passkeyName}</span></a>`
           : `Passkeys here belong to <span class="mono">${passkeyName}</span>. Open Bosh there to use them.`;
       const mailedInvite = new URLSearchParams(location.search).get("mail") === "invite";
-      const server = { name: mailedInvite ? "The Living Room" : "Simon's server", provider: "Authentik" };
+      const server = { name: "Simon's server", provider: "Authentik" };
       const tsUser = { known: "simon@example.com", unknown: "sam@example.com" };
       const profiles = [
         { id: "simon", name: "Simon", tone: 1, last: true },
@@ -2797,9 +2797,7 @@
    <a class="back-link" href="#signin">${icon("back")}Sign in to the account it's linked to</a></div>`;
           return accountScreen({
             title: mock.named ? `You've been invited to ${server.name}` : "You've been invited",
-            lede: mailedInvite
-              ? "Alex invited you. This invitation works once, until December 2."
-              : `Simon invited you. ${mock.sso || !mock.pw || mock.tailnet === "unknown" ? "" : "Choose a sign-in name and password. "}This invitation works once, until December 1.`,
+            lede: `Simon invited you. ${mock.sso || !mock.pw || mock.tailnet === "unknown" ? "" : "Choose a sign-in name and password. "}This invitation works once, until December 1.`,
             button: "Create account",
             invite: true,
           });
@@ -3447,10 +3445,9 @@
         }
         if (form.id === "account-form") {
           const email = form.querySelector("#new-email");
-          if (email && !email.reportValidity()) return;
           const name = form.querySelector("#new-name"),
             pw = form.querySelector("#new-password");
-          [name, pw].forEach(clearFieldError);
+          [name, pw, email].filter(Boolean).forEach(clearFieldError);
           const n = name.value.trim(),
             p = pw.value;
           const problems = [];
@@ -3470,28 +3467,26 @@
             updateRules();
             problems.push([pw, "That's a common password, so it's easy to guess. Choose another."]);
           }
+          if (email && !email.validity.valid)
+            problems.push([email, "Enter an email address like name@example.com, or leave it blank."]);
           if (problems.length) {
             problems.forEach(([i, m]) => showFieldError(i, m));
             problems[0][0].focus();
             return;
           }
           setSigning(true, page === "choose-password" ? "Saving…" : "Creating your account…");
-          if (email) {
-            try {
+          // Kept for this tab (sample.js, account-email.js), until the next one's made.
+          const address = email?.value ?? "",
+            owner = page === "setup";
+          try {
+            if (owner) sessionStorage.setItem("bosh-setup-email", address);
+            else
               sessionStorage.setItem(
-                "bosh-new-email",
-                JSON.stringify({
-                  account: page === "invite" ? "joined" : "simon",
-                  value: email.value,
-                  ...(page === "invite" ? { sign: n, method: step } : {}),
-                  mailed: page === "invite" && !!email.value && mailedInvite,
-                }),
+                "bosh-joined",
+                JSON.stringify({ sign: n, method: step, email: address, mailed: !!address && mailedInvite }),
               );
-            } catch {}
-          }
-          later(() =>
-            page === "invite" ? enterAs("joined") : page === "choose-password" ? enterAs("robin") : go("#setup/server"),
-          );
+          } catch {}
+          later(() => (owner ? go("#setup/server") : enterAs("joined")));
         }
       });
 

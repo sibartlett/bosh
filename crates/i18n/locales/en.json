@@ -962,6 +962,9 @@
     "badLimit": "`limit` must be a number from 1 to 200.",
     "badQuery": "That page can't be read: `limit` is a number, and `after` is given once."
   },
+  "follows": {
+    "notAChoice": "The body doesn't say whether to follow the show."
+  },
   "myList": {
     "notAChange": "The body isn't a change to My List.",
     "notARating": "The body isn't a rating.",

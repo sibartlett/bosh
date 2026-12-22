@@ -4,7 +4,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { me, serve, start, type Handler } from "../testing";
+import { me, serve, start, type Route } from "../testing";
 
 vi.mock("hls.js", () => ({ default: class {} }));
 
@@ -51,7 +51,7 @@ const collection = (id: string, title: string, count = 2) => ({
   made: { kind: "manual", builtin: null, home_row: null, library_row: null, kept_by: null, renamed: false, rule: null },
 });
 
-function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
+function signedIn(routes: Record<string, Route> = {}, who: unknown = me) {
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: who }),
@@ -410,4 +410,29 @@ test("a card's Mark as watched marks the work its page has, at once", async () =
   const menu = await screen.findByRole("dialog", { name: "Tenet" });
   await user.click(await within(menu).findByRole("button", { name: /Mark as watched/ }));
   await waitFor(() => expect(client.getQueryData<{ watched: boolean }>(["work", "w1"])?.watched).toBe(true));
+});
+
+test("a card's My List pressed twice while the first is on its way sends one change", async () => {
+  let answer = () => {};
+  const asked = new Promise<void>((done) => (answer = done));
+  let listed = false;
+  const sent = signedIn({
+    ...home([card("w1", "Tenet")]),
+    "GET /api/v1/works/w1": () => ({ status: 200, body: { ...detail("w1", "Tenet"), in_my_list: listed } }),
+    "PUT /api/v1/works/w1/my-list": async () => {
+      await asked;
+      listed = true;
+      return { status: 200, body: { listed, was_listed: false } };
+    },
+  });
+  start("/");
+  fireEvent.keyDown(await screen.findByRole("link", { name: /Tenet/ }), { key: "ContextMenu" });
+  const menu = await screen.findByRole("dialog", { name: "Tenet" });
+  const list = within(menu).getByRole("button", { name: "Add to My List" });
+  fireEvent.click(list);
+  fireEvent.click(list);
+  answer();
+  expect(await within(menu).findByText("Added Tenet to My List.")).toBeTruthy();
+  expect(await within(menu).findByRole("button", { name: "In My List" })).toBeTruthy();
+  expect(sent.filter((s) => s.route === "PUT /api/v1/works/w1/my-list")).toHaveLength(1);
 });

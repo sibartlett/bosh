@@ -32,7 +32,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { api, call, isAdmin, type Me, workQuery, type WorkSummary } from "../api";
-import { refreshList, setListed, starShort, starWords } from "../myList/myList";
+import { followedByList, patchWork, refreshList, setListed, starShort, starWords } from "../myList/myList";
 import { RatingStars, useRatingWriter } from "../myList/actions";
 import { usePlayWhere } from "../play";
 import { QueueMenuItems, useQueueTarget } from "../queue/QueueMenuItems";
@@ -491,17 +491,37 @@ export function WorkCardMenu({ work, more, onDone }: CardMenuProps & { work: Wor
       said((error as Error).message);
     }
   };
+  // One change at a time: a press while one is on its way would send it again.
+  const listing = useRef(false);
   const toggleList = async () => {
+    if (listing.current) return;
+    listing.current = true;
     try {
+      // Whether the show was followed before, which its details say.
+      const was = show
+        ? await client.ensureQueryData(workQuery(work.id)).then(
+            (before) => before.following,
+            () => undefined,
+          )
+        : undefined;
       const state = await setListed(work.id, !listed);
+      patchWork(client, work.id, { in_my_list: state.listed });
       void refreshList(client, work.id, state.listed);
-      said(
-        state.listed
+      listing.current = false;
+      const changed = {
+        text: state.listed
           ? t("collections:card.listed", { title: work.title })
           : t("collections:card.unlisted", { title: work.title }),
-      );
+      };
+      setNote(changed);
+      if (was == null) return;
+      // Read after the change: a message shown since stands.
+      const text = await followedByList(client, work.id, was);
+      if (text) setNote((now) => (now === changed ? { text } : now));
     } catch (error) {
       said((error as Error).message);
+    } finally {
+      listing.current = false;
     }
   };
   const mark = async () => {

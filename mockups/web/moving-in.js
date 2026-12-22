@@ -445,7 +445,7 @@
         <div class="mv-ask" role="group" aria-labelledby="mv-ask-${l.id}-q" data-mv-ask-group>
           <p class="mv-ask-q" id="mv-ask-${l.id}-q">${q}</p>
           <div class="mv-chosen${err || needs ? " bad" : ""}"><p id="mv-ask-${l.id}-c">${svg("folder")}${chosen ? `<span class="mono">${esc(chosen)}</span>` : '<span class="muted">No folder chosen</span>'}</p>
-            <button type="button" class="btn secondary" id="mv-ask-${l.id}" data-mv-pick-open="${l.id}" aria-expanded="${dir !== undefined}"${dir !== undefined ? ` aria-controls="mv-pick-${l.id}"` : ""} aria-describedby="mv-ask-${l.id}-c${err || needs ? ` mv-ask-${l.id}-error` : ""}">${M.askBusy === l.id ? `${svg("busy", "spin")}Checking…` : chosen ? "Change…" : "Choose folder…"}</button></div>
+            <button type="button" class="btn secondary" id="mv-ask-${l.id}" data-mv-pick-open="${l.id}" data-tv-first aria-expanded="${dir !== undefined}"${dir !== undefined ? ` aria-controls="mv-pick-${l.id}"` : ""} aria-describedby="mv-ask-${l.id}-c${err || needs ? ` mv-ask-${l.id}-error` : ""}">${M.askBusy === l.id ? `${svg("busy", "spin")}Checking…` : chosen ? "Change…" : "Choose folder…"}</button></div>
           ${err ? `<p class="field-error" id="mv-ask-${l.id}-error" role="alert">${svg("alert")}None of Plex's files are in ${esc(err)}. Bosh looked for <span class="mono">${esc(l.example.replace("/data/anime/", ""))}</span>.</p>` : needs ? `<p class="field-error" id="mv-ask-${l.id}-error" role="alert">${svg("alert")}Choose where its folder is, or turn Bring off.</p>` : ""}
           ${panel}
         </div>`;
@@ -490,7 +490,7 @@
   // What each Home user becomes. A member with their own Plex account may
   // also become an account of their own; a name already here can be joined.
   function pinField(p) {
-    return `<form class="mv-pin-form" data-mv-pin="${p.id}" novalidate><div class="field"><label for="mv-pin-${p.id}">${esc(p.name)}'s Plex PIN</label><div class="row"><input id="mv-pin-${p.id}" class="mono mv-pin-input" inputmode="numeric" maxlength="4" autocomplete="off" aria-describedby="mv-pin-${p.id}-hint" value="${typed(`mv-pin-${p.id}`)}"><button class="btn secondary">Check with Plex</button></div><p class="hint" id="mv-pin-${p.id}-hint">Plex asks for it before Bosh can read what ${esc(p.name)} watched. Ask them to type it, or leave them out.</p></div></form>`;
+    return `<form class="mv-pin-form" data-mv-pin="${p.id}" novalidate><div class="field"><label for="mv-pin-${p.id}">${esc(p.name)}'s Plex PIN</label><div class="row"><input id="mv-pin-${p.id}" class="mono mv-pin-input" data-tv-first inputmode="numeric" maxlength="4" autocomplete="off" aria-describedby="mv-pin-${p.id}-hint" value="${typed(`mv-pin-${p.id}`)}"><button class="btn secondary">Check with Plex</button></div><p class="hint" id="mv-pin-${p.id}-hint">Plex asks for it before Bosh can read what ${esc(p.name)} watched. Ask them to type it, or leave them out.</p></div></form>`;
   }
   function personRow(p) {
     const b = M.becomes[p.id],
@@ -629,7 +629,7 @@
           ].filter(Boolean);
     return `${A.areaHead("moving-in", { title: pickUp ? "Pick up the move" : again ? "Catch up with Plex" : "Check, then move in", back: [at, "Moving in"] })}${again ? "" : stepper("check")}${flash()}${forgotNotice()}
       <p class="area-sub mv-lede">${pickUp ? `It stopped at 3:36 PM, on ${RUN[M.at].on}. Your choices hold.` : again ? `What's new on ${esc(PLEX.name)} since you moved in on November 23. Your earlier choices hold.` : `What Bosh will bring from ${esc(PLEX.name)}.`}</p>
-      <section class="mv-sum" aria-labelledby="mv-comes-h"><h2 id="mv-comes-h">${pickUp ? "Still to come" : again ? "New since last time" : "Comes over"}</h2>
+      <section class="mv-sum" aria-labelledby="mv-comes-h"><h2 id="mv-comes-h" data-tv-first>${pickUp ? "Still to come" : again ? "New since last time" : "Comes over"}</h2>
         <ul class="mv-sum-list">${comes.map(([i, t]) => `<li>${svg(i)}<span>${t}</span></li>`).join("")}</ul></section>
       ${
         again

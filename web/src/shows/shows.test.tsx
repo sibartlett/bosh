@@ -1,7 +1,7 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
-import { at, me, serve, start, type Handler } from "../testing";
+import { at, me, serve, start, type Route } from "../testing";
 
 // The player isn't tested here.
 vi.mock("hls.js", () => ({ default: class {} }));
@@ -154,7 +154,7 @@ const specials = {
 };
 
 /** A signed-in server with Slow Horses, as `who`, and `routes`. */
-function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
+function signedIn(routes: Record<string, Route> = {}, who: unknown = me) {
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: who }),
@@ -991,28 +991,105 @@ test("a season whose box says what isn't here doesn't say it again in its line",
   expect(screen.queryByText(/not in the library$/)).toBeNull();
 });
 
-test("More follows and stops following even when episode alerts are off", async () => {
-  let following = false;
-  signedIn({
-    "GET /api/v1/works/s1": () => ({ status: 200, body: { ...showWork, following } }),
-    "GET /api/v1/notifications/settings": () => ({
+/** A show whose follow choice and place in My List are kept, as the server keeps them. */
+function followedShow(
+  kept: { following: boolean | null; listed: boolean },
+  channels: Record<string, boolean>,
+  settingsAfter?: Promise<void>,
+) {
+  const put = <Key extends keyof typeof kept>(key: Key, value: (typeof kept)[Key]) => {
+    const was = kept[key];
+    kept[key] = value;
+    return { status: 200, body: { [key]: value, ["was_" + key]: was } };
+  };
+  return signedIn({
+    "GET /api/v1/works/s1": () => ({
       status: 200,
-      body: { kinds: { new_episodes: { push: false, bosh: false } } },
+      body: { ...showWork, listable: true, in_my_list: kept.listed, following: kept.following ?? kept.listed },
     }),
-    "PUT /api/v1/works/s1/follow": () => {
-      following = true;
-      return { status: 204 };
+    "GET /api/v1/notifications/settings": async () => {
+      await settingsAfter;
+      return { status: 200, body: { kinds: { new_episodes: channels } } };
     },
-    "DELETE /api/v1/works/s1/follow": () => {
-      following = false;
-      return { status: 204 };
-    },
+    "GET /api/v1/notifications/destinations": () => ({
+      status: 200,
+      body: [{ service: "ntfy", connected: false, paused: false, configured: true, failed: false }],
+    }),
+    "PUT /api/v1/works/s1/follow": (body) => put("following", (body as { following: boolean | null }).following),
+    "PUT /api/v1/works/s1/my-list": (body) => put("listed", (body as { listed: boolean }).listed),
   });
+}
+
+test("More follows and stops following even when episode alerts are off, and Undo leaves no choice behind", async () => {
+  // A ticked box for a service that isn't connected delivers nothing.
+  const kept = { following: null as boolean | null, listed: false };
+  followedShow(kept, { push: false, bosh: false, ntfy: true });
   start("/works/s1");
   await userEvent.click(await screen.findByRole("button", { name: "More" }));
   expect(await screen.findByText("New episode notifications are off.")).toBeTruthy();
   await userEvent.click(screen.getByText("Follow"));
   expect(await screen.findByText("Following this show.")).toBeTruthy();
+  expect(kept.following).toBe(true);
   await userEvent.click(screen.getByRole("button", { name: "Undo" }));
-  expect(await screen.findByText("Stopped following this show.")).toBeTruthy();
+  expect(await screen.findByText("Undone.")).toBeTruthy();
+  expect(kept.following).toBeNull();
+  expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+});
+
+test("adding a show to My List says it's followed too, and taking it out that it isn't", async () => {
+  followedShow({ following: null, listed: false }, { push: true, bosh: true });
+  start("/works/s1");
+  await userEvent.click(await screen.findByRole("button", { name: "My List" }));
+  expect(
+    await screen.findByText("Added to My List. Bosh will tell you when new episodes arrive (stop in More)."),
+  ).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "In My List" }));
+  expect(await screen.findByText("Removed from My List. Stopped following this show.")).toBeTruthy();
+});
+
+test("what My List says about following never replaces a newer message", async () => {
+  let answer = () => {};
+  const asked = new Promise<void>((done) => (answer = done));
+  const sent = followedShow({ following: null, listed: false }, { push: true, bosh: true }, asked);
+  start("/works/s1");
+  await userEvent.click(await screen.findByRole("button", { name: "My List" }));
+  await waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/notifications/settings")).toBe(true));
+  await userEvent.click(screen.getByRole("button", { name: "More" }));
+  await userEvent.click(await screen.findByText("Stop following"));
+  expect(await screen.findByRole("button", { name: "Undo" })).toBeTruthy();
+  // Long enough for the answers to be read and anything they'd say to show.
+  await act(async () => {
+    answer();
+    await new Promise((done) => setTimeout(done, 50));
+  });
+  expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+  expect(screen.queryByText(/Added to My List/)).toBeNull();
+});
+
+test("pressing My List twice ends on what the second press did", async () => {
+  let answer = () => {};
+  const asked = new Promise<void>((done) => (answer = done));
+  const sent = followedShow({ following: null, listed: false }, { push: true, bosh: true }, asked);
+  start("/works/s1");
+  await userEvent.click(await screen.findByRole("button", { name: "My List" }));
+  await waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/notifications/settings")).toBe(true));
+  await userEvent.click(screen.getByRole("button", { name: "In My List" }));
+  await act(async () => answer());
+  expect(await screen.findByText("Removed from My List. Stopped following this show.")).toBeTruthy();
+  expect(screen.queryByText(/Added to My List/)).toBeNull();
+});
+
+test("a list follow that only push would tell of says so where this browser has none", async () => {
+  followedShow({ following: null, listed: false }, { push: true, bosh: false });
+  start("/works/s1");
+  await userEvent.click(await screen.findByRole("button", { name: "My List" }));
+  expect(await screen.findByText(/^Added to My List\. .*devices where you allow push notifications\.$/)).toBeTruthy();
+});
+
+test("a show followed by hand stays as it was when My List changes, with nothing said", async () => {
+  followedShow({ following: true, listed: false }, { push: true, bosh: true });
+  start("/works/s1");
+  await userEvent.click(await screen.findByRole("button", { name: "My List" }));
+  await screen.findByRole("button", { name: "In My List" });
+  expect(screen.queryByText(/Added to My List/)).toBeNull();
 });

@@ -1,4 +1,6 @@
 // A simulated connection. Only display settings survive a save.
+// ?mail=on, test (setup fails once), down or refused (connected, but every
+// test fails). failed, limited and unknown are an invitation's (users.js).
 (() => {
   const A = window.boshAdmin,
     esc = escapeText;
@@ -8,15 +10,21 @@
   const standardPorts = { STARTTLS: "587", TLS: "465" };
   const defaults = { host: "", port: standardPorts.STARTTLS, encryption: "STARTTLS", from: "" };
   let saved = null;
-  let failTest = sample === "test";
+  const failures = {
+    test: "Couldn’t connect. Check the server address and port, then try again.",
+    refused: "The mail server refused the sign-in. Check the username and password.",
+  };
+  failures.down = failures.test;
+  let failure = failures[sample] || "";
   const links = [];
   function example() {
     saved = { ...defaults, host: "smtp.example.com", from: "library@example.com" };
   }
-  if (sample === "on") example();
-  const status = '<p id="mail-status" role="status" class="hint"></p>';
+  if (["on", "down", "refused", "failed", "limited", "unknown"].includes(sample)) example();
+  // What the last test found: filled in by test(), which also announces it.
+  const status = '<div id="mail-status"></div>';
   function section() {
-    return `<section class="pb-section"><div class="pb-head"><h2>Mail server</h2></div>
+    return `<section class="pb-section" aria-labelledby="mail-h"><div class="pb-head"><h2 id="mail-h">Mail server</h2></div>
       <p class="area-sub mail-from">${saved ? esc(saved.from) : "Connect an SMTP server for outgoing email."}</p>
       <div class="row-actions"><a class="btn secondary" href="${smtp}">${saved ? "Manage mail server" : "Set up email"}</a></div></section>`;
   }
@@ -25,7 +33,7 @@
     const back = replacing ? [smtp, "Mail server"] : origin;
     const head = A.areaHead("connections", {
       title: replacing ? "Replace mail server" : "Mail server",
-      guide: null,
+      guide: "smtp",
       back,
     });
     if (saved && !replacing)
@@ -52,49 +60,65 @@
       ${status}<div class="form-actions"><button class="btn primary">Test and save</button><a href="${back[0]}" class="btn quiet">Cancel</a></div></form>`
     );
   }
-  function test() {
-    const failed = failTest;
-    failTest = false;
-    const feedback = document.getElementById("mail-status");
-    feedback.className = failed ? "field-error" : "hint";
-    feedback.textContent = failed
-      ? "Couldn’t connect. Check the server address and port, then try again."
-      : "Connection successful.";
-    return !failed;
+  // Tests, with `button` busy meanwhile. Leaving the page drops the answer.
+  function test(button, passed) {
+    if (button.getAttribute("aria-disabled") === "true") return;
+    const label = button.innerHTML,
+      feedback = document.getElementById("mail-status");
+    feedback.innerHTML = "";
+    button.setAttribute("aria-disabled", "true");
+    button.innerHTML = `${A.svg("busy", "spin")}Testing…`;
+    A.say("Testing…");
+    A.later(() => {
+      if (!button.isConnected) return;
+      button.removeAttribute("aria-disabled");
+      button.innerHTML = label;
+      if (!failure) return passed(feedback);
+      feedback.innerHTML = `<p class="field-error" role="alert">${A.svg("alert")}${failure}</p>`;
+      feedback.scrollIntoView({ block: "center" });
+      if (sample === "test") failure = "";
+    });
+  }
+  // A finished form leaves the history, so Back doesn't open it again.
+  function finish(hash, message) {
+    history.replaceState(null, "", hash);
+    route();
+    document.querySelector("main h1")?.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+    A.say(message);
   }
   document.addEventListener("change", (e) => {
+    // Before the form checks it: a pasted name often brings a space.
+    if (e.target.id === "mail-host") e.target.value = e.target.value.trim();
     if (e.target.id !== "mail-security") return;
     const port = document.getElementById("mail-port");
-    const previous = e.target.value === "TLS" ? "STARTTLS" : "TLS";
-    if (port.value === standardPorts[previous]) port.value = standardPorts[e.target.value];
+    if (Object.values(standardPorts).includes(port.value)) port.value = standardPorts[e.target.value];
   });
   document.addEventListener("input", (e) => {
-    if (e.target.closest("#mail-form")) document.getElementById("mail-status").textContent = "";
+    if (e.target.closest("#mail-form")) document.getElementById("mail-status").innerHTML = "";
   });
   document.addEventListener("submit", (e) => {
     if (e.target.id !== "mail-form") return;
     e.preventDefault();
-    if (!test()) {
-      e.target.querySelector(".form-actions").scrollIntoView({ block: "center" });
-      return;
-    }
     const value = (id) => e.target.elements.namedItem("mail-" + id).value;
-    saved = {
+    const settings = {
       host: value("host"),
       port: String(Number(value("port"))),
       encryption: value("security"),
       from: value("from"),
     };
-    if (location.hash !== smtp) location.hash = smtp;
-    else {
-      route();
-      document.querySelector("main h1")?.focus({ preventScroll: true });
-      window.scrollTo(0, 0);
-    }
-    A.say("Mail server connected.");
+    test(e.target.querySelector(".btn.primary"), () => {
+      saved = settings;
+      finish(smtp, "Mail server connected.");
+    });
   });
   document.addEventListener("click", (e) => {
-    if (e.target.id === "mail-test") test();
+    const check = e.target.closest("#mail-test");
+    if (check)
+      test(check, (feedback) => {
+        feedback.innerHTML = '<p class="hint">Connection successful.</p>';
+        A.say("Connection successful.");
+      });
     if (e.target.id === "mail-remove")
       A.askFirst({
         title: "Disconnect the mail server?",
@@ -102,8 +126,7 @@
         body: "<p>Bosh won’t be able to send email until you connect a mail server again.</p>",
         onConfirm: () => {
           saved = null;
-          location.hash = hub;
-          A.say("Mail server disconnected.");
+          finish(hub, "Mail server disconnected.");
         },
       });
   });
@@ -113,6 +136,8 @@
     `
     <a href="${smtp}">Mail server</a>
     <a href="?mail=test${smtp}">Connection fails once</a>
-    <a href="?mail=on${smtp}">Connected mail server</a>`,
+    <a href="?mail=on${smtp}">Connected mail server</a>
+    <a href="?mail=down${smtp}">Connected, but can’t be reached</a>
+    <a href="?mail=refused${smtp}/edit">A replacement’s sign-in is refused</a>`,
   );
 })();

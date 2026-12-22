@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate } from "react-router";
 import { api, call } from "../api";
-import { AskFirst, Button, buttonClass, Field, fieldsOf, Problem, Skeleton } from "../ui";
+import { AskFirst, Button, buttonClass, Field, fieldsOf, Icon, Problem, Skeleton } from "../ui";
 import { areaName } from "./areas";
 import { AreaHead, callWithReason, reasonOf, Section, useSay } from "./common";
 import { connectionsQuery, type Connection } from "./tmdb";
@@ -46,8 +46,9 @@ function Failure({ error, reason }: { error?: Error; reason?: string | null }) {
   if (error && !code) return <Problem error={error} />;
   const message = t(code && Object.hasOwn(messages, code) ? messages[code as keyof typeof messages] : "mail.failed");
   return (
-    <p role="alert" className="text-base text-danger">
-      {message}
+    <p role="alert" className="flex items-start gap-1.5 text-base text-danger">
+      <Icon name="alert" className="mt-1 size-4" />
+      <span className="min-w-0">{message}</span>
     </p>
   );
 }
@@ -107,7 +108,8 @@ function MailForm({ saved, cancel }: { saved?: Connection; cancel: string }) {
   const save = useMutation({
     gcTime: 0,
     mutationFn: (values: Record<string, string>) => {
-      const settings = { ...values, port: Number(values.port) };
+      // A pasted name often brings a space.
+      const settings = { ...values, host: values.host!.trim(), port: Number(values.port) };
       return saved
         ? callWithReason(
             api.PATCH("/api/v1/connections/{id}", { params: { path: { id: saved.id } }, body: { settings } }),
@@ -213,7 +215,12 @@ function Saved({ saved }: { saved: Connection }) {
   const params = { path: { id: saved.id } };
   const test = useMutation({
     mutationFn: () => callWithReason(api.PATCH("/api/v1/connections/{id}", { params, body: {} })),
-    onSuccess: (answer) => changed(answer.connection),
+    // The last test's words mustn't outlast it.
+    onMutate: () => say(""),
+    onSuccess: (answer) => {
+      say(t("mail.success"));
+      return changed(answer.connection);
+    },
   });
   const remove = useMutation({
     mutationFn: () => call(api.DELETE("/api/v1/connections/{id}", { params })),
@@ -256,7 +263,7 @@ function Saved({ saved }: { saved: Connection }) {
       ) : saved.health?.state === "offline" ? (
         <Failure reason={saved.health.reason} />
       ) : (
-        test.isSuccess && <p role="status">{t("mail.success")}</p>
+        test.isSuccess && <p>{t("mail.success")}</p>
       )}
       {asking && (
         <AskFirst

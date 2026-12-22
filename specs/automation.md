@@ -86,7 +86,8 @@ shows it cares about, not the whole library:
   days, or has the show in My List.
 - **By hand** from More on the show or its card, or through the API. Follow lasts until Stop following, even
   when the show leaves My List. Stop following overrides all automatic
-  reasons until the profile follows again.
+  reasons until the profile follows again. Undo puts back what was there
+  before, so a show followed from My List alone still ends with the list.
 - **Recording rules** follow their show for the profile that made them
   while a recording under the rule identifies an episode in the catalog.
   A guide title alone can't identify a show.
@@ -144,15 +145,16 @@ AUTO-7. Nothing in the server depends on automation:
 The server handles wants, requests, search, import targets and webhooks.
 The calendar and its feed are planned. Show cards, show details and
 work details for shows include `following`, the signed-in profile's
-current choice including automatic follows. Both follow routes return
-204, including for a repeated choice. A new manual choice sends that
-profile a `work_changed` event with `following` among its fields.
+current choice including automatic follows. The follow route answers
+with the profile's own choice and the one before it (`was_following`),
+which Undo sends back. A new choice sends that profile a `work_changed`
+event with `following` among its fields.
 
 | Method | Path | What |
 |---|---|---|
 | `GET` | `/api/v1/wanted` | Wants: the profile's own, everyone's for administrators (`all=true`), or every want of a work the profile sees (`work`, a movie, show or season; of recordings' wants, a member's own alone); filtered by `state`, `reason` and `library`; at most `limit` (1 to 1,000, 200 unless asked), with `more` when there were more |
 | `GET` | `/api/v1/calendar?from=&to=` | Calendar entries in a range (at most 92 days), the profile's or, for administrators, `all=true` |
-| `PUT`, `DELETE` | `/api/v1/works/{id}/follow` | Follow or unfollow a show |
+| `PUT` | `/api/v1/works/{id}/follow` | Follow a show or stop (`{ "following" }`: true or false, or null to leave it to the [automatic reasons](#following) again) |
 | `POST`, `DELETE` | `/api/v1/calendar/feed` | Make (or make again) or end the profile's iCalendar address |
 | `GET` | `/api/v1/calendar/feed/{key}.ics` | The feed, by its key, without a token |
 | `POST` | `/api/v1/requests` | From phase 7: request a work (`{ "work", "seasons"?, "episodes"?, "library"? }`) or a title that isn't here (`{ "tmdb", "kind", "seasons"?, "episodes"?, "library"? }`). For a show, `seasons` lists the seasons asked for; without it, `episodes` is `all` (the whole show, the default) or `coming` (only episodes still to air) |

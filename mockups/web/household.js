@@ -344,19 +344,28 @@
       { id: "priya-ipad", name: "iPad · Bosh app", free: 40, seen: "last week" },
     ],
   };
-  // The mockup's bigger household (sample.js → moreProfiles) joins Simon's account.
+  // Whoever joined by invitation or was given an account (sample.js): an account of its own.
   if (sampleProfiles.joined) {
-    profiles.joined = { name: "Sam", role: "member", tone: 2, account: "joined", main: true, limits: limits({}, true) };
+    devices.joined = devices.simon.filter((d) => !d.app).map((d) => ({ ...d }));
+    profiles.joined = {
+      name: joinedAs.sign,
+      role: "member",
+      tone: 2,
+      account: "joined",
+      main: true,
+      limits: limits({}, true),
+    };
     accounts.push({
       id: "joined",
-      sign: "sam",
+      sign: joinedAs.sign,
       profiles: ["joined"],
       twoStep: false,
       home: false,
-      created: "2026-11-25",
-      seen: "2026-11-25T10:00",
+      created: "2026-11-24",
+      seen: "2026-11-24T10:00",
     });
   }
+  // The mockup's bigger household (sample.js → moreProfiles) joins Simon's account.
   for (const [id, sp] of Object.entries(sampleProfiles))
     if (!profiles[id]) {
       profiles[id] = {

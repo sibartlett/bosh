@@ -1179,7 +1179,7 @@ fn libraries_and_works() -> OpenApiRouter<AppState> {
         .routes(routes!(works::get))
         .routes(routes!(watched::mark))
         .routes(routes!(watched::hide))
-        .routes(routes!(follows::follow, follows::unfollow))
+        .routes(routes!(follows::follow))
         .routes(routes!(my_list::set_listed))
         .routes(routes!(my_list::rate))
         .routes(routes!(my_list::list))

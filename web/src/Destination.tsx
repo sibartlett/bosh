@@ -3,14 +3,11 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import { api, call } from "./api";
+import { destinations } from "./notices";
 import type { components } from "./schema";
 import { AskFirst, Button, Dialog, DialogCancel, Field } from "./ui";
 
 export type Service = components["schemas"]["ServiceView"];
-export const destinations = {
-  queryKey: ["destinations"],
-  queryFn: () => call(api.GET("/api/v1/notifications/destinations")),
-};
 export function Destination({ view, shared = false }: { view: Service; shared?: boolean }) {
   const { t } = useTranslation("common");
   const client = useQueryClient();
@@ -39,13 +36,19 @@ export function Destination({ view, shared = false }: { view: Service; shared?: 
       await client.invalidateQueries({ queryKey: shared ? ["notification-services"] : destinations.queryKey });
     },
   });
-  const result = send.error ? (
-    <p role="alert" className="text-danger">
-      {send.error.message}
-    </p>
-  ) : send.isSuccess && send.variables === "test" ? (
-    <p role="status">{t("notify.sent")}</p>
-  ) : null;
+  // The status line is there before it says anything, so screen readers hear it.
+  const result = (
+    <>
+      {send.error && (
+        <p role="alert" className="text-danger">
+          {send.error.message}
+        </p>
+      )}
+      <p role="status" className="empty:sr-only">
+        {send.isSuccess && send.variables === "test" && t("notify.sent")}
+      </p>
+    </>
+  );
   return (
     <div className="flex flex-col gap-2 border-t border-line pt-4">
       <p className="font-semibold">{shared ? t("notify.shared") : name}</p>

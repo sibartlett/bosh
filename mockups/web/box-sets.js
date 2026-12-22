@@ -120,7 +120,6 @@
   const libFor = (b) =>
     accessibleLibraries.find((l) => l.id === "library" && had(b, l).length) ||
     accessibleLibraries.find((l) => l.items && had(b, l).length);
-  const sortName = (n) => n.replace(/^(the|a|an) /i, "");
   // Its cover, as a collection's (catalog.md → A box set's cover): the poster
   // an administrator chose; else its own poster from TMDB (lettered with its
   // name, as a set's poster is), where a collection has the one brought from
@@ -164,7 +163,7 @@
   function boxSetsTab(lib) {
     if (bsState === "loading")
       return `<div class="cl-skel-grid bs-skel" aria-hidden="true">${'<span class="cl-skel poster"></span>'.repeat(6)}</div><p class="sr-only" role="status">Loading box sets…</p>`;
-    const mine = listedIn(lib).sort((a, b) => sortName(a.name).localeCompare(sortName(b.name)));
+    const mine = listedIn(lib).sort((a, b) => byTitle(a.name, b.name));
     const shown = mine.filter((b) => !b.hidden),
       hidden = mine.filter((b) => b.hidden);
     if (!mine.length)

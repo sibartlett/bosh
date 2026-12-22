@@ -7,7 +7,7 @@
 // Couldn't get, On the way, Ready to watch and Following; each row opens
 // its title and says what was asked, for which library, who asked and when,
 // and its state, with Play, Request again or Remove. A card that couldn't
-// be got, and the administrator's indicator, open All requests at the
+// be got, and Needs attention in the bell, open All requests at the
 // request's line (`/requests/all/<id>`). A row of titles to request whose
 // list holds more than it shows has See all, its whole list as a grid (`/requests/list/<kind>`,
 // RequestsList.tsx).
@@ -362,7 +362,7 @@ function AllRequests({
   optionsFailed: { error: Error; retry: () => void } | null;
   list: RequestsQuery;
   everyone: boolean;
-  /** The request whose line to open at, from a card or the indicator. */
+  /** The request whose line to open at, from a card or the bell. */
   line: string | undefined;
 }) {
   const { t } = useTranslation("requests");

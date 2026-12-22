@@ -245,7 +245,11 @@ function Loaded({
         )}
         <RowBreak />
         <ShowRequest show={show} />
-        <ListButton work={work} onProblem={(title) => setFlash({ tone: "problem", title })} />
+        <ListButton
+          work={work}
+          onProblem={(title) => setFlash({ tone: "problem", title })}
+          onFollow={() => (text) => setNote((now) => (now === note ? { text } : now))}
+        />
         <RatingButton work={work} onProblem={(title) => setFlash({ tone: "problem", title })} />
         <MoreMenu
           work={work}

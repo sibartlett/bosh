@@ -8,6 +8,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { api, call, workQuery, type WorkDetail } from "../api";
 import { count } from "../format";
 import { t } from "../i18n";
+import { episodeAlerts } from "../notices";
 import type { components } from "../schema";
 
 export type ListState = components["schemas"]["ListState"];
@@ -89,6 +90,22 @@ export async function refreshList(client: QueryClient, work: string, listed?: bo
     client.invalidateQueries({ queryKey: ["search"] }),
     client.invalidateQueries({ queryKey: ["related"] }),
   ]);
+}
+
+/**
+ * What a change to My List did to following a show, in words: adding one
+ * follows it, and taking it out ends a follow that came from the list
+ * alone. Nothing where the follow stayed as it was, or can't be read. Asked
+ * after `refreshList`, whose read of the work it shares.
+ */
+export async function followedByList(client: QueryClient, work: string, was: boolean): Promise<string | undefined> {
+  try {
+    const { following } = await client.fetchQuery({ ...workQuery(work), staleTime: 0 });
+    if (following == null || following === was) return undefined;
+    return following ? t(`shell:nt.listed.${await episodeAlerts(client)}`) : t("shell:nt.unlisted");
+  } catch {
+    return undefined;
+  }
 }
 
 /**

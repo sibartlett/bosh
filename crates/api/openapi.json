@@ -28025,7 +28025,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "Follow a show even after it leaves My List or its last watch expires.",
+        "summary": "Follow a show, stop following it, or leave it to the automatic rules.",
         "operationId": "follow_show",
         "parameters": [
           {
@@ -28039,64 +28039,36 @@
             }
           }
         ],
-        "responses": {
-          "204": {
-            "description": "Choice saved"
-          },
-          "401": {
-            "description": "Not signed in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FollowChange"
               }
             }
           },
-          "404": {
-            "description": "There's no such work",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Only shows can be followed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
+          "required": true
         },
-        "x-access": "session"
-      },
-      "delete": {
-        "tags": [
-          "libraries"
-        ],
-        "summary": "Stop following a show until the profile explicitly follows it again.",
-        "operationId": "unfollow_show",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The show's id",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
         "responses": {
-          "204": {
-            "description": "Choice saved"
+          "200": {
+            "description": "Choice saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body doesn't say whether to follow",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "401": {
             "description": "Not signed in",
@@ -37146,6 +37118,42 @@
           }
         },
         "additionalProperties": false
+      },
+      "FollowChange": {
+        "type": "object",
+        "description": "Whether to follow a show.",
+        "required": [
+          "following"
+        ],
+        "properties": {
+          "following": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "True follows and false stops, each until changed by hand. Null\nleaves it to My List, what's watched and recording rules."
+          }
+        }
+      },
+      "FollowState": {
+        "type": "object",
+        "description": "The profile's own choice for a show, after a change.",
+        "properties": {
+          "following": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Null with no choice of its own."
+          },
+          "was_following": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "As it was before: what Undo sends."
+          }
+        }
       },
       "FontSetName": {
         "type": "string",

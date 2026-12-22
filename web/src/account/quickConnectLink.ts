@@ -42,7 +42,11 @@ export function takeCode(): string | null {
   return code;
 }
 
-/** Where signing in lands: Quick Connect while a code waits for it, else Home. */
-export function landing(): string {
-  return emailLanding() ?? (kept() ? "/account/quick-connect" : "/");
+/**
+ * Where signing in or choosing a profile lands: a kept verification link,
+ * which only a main profile can use, then Quick Connect while a code waits
+ * for it, else Home.
+ */
+export function landing(main = true): string {
+  return (main && emailLanding()) || (kept() ? "/account/quick-connect" : "/");
 }

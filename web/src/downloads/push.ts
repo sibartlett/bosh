@@ -70,6 +70,11 @@ export function pushBlocked(): boolean {
   return typeof Notification !== "undefined" && Notification.permission === "denied";
 }
 
+/** Whether push notifications are on in this browser. */
+export function usePushHere(): boolean {
+  return usePushAnswer() === "on" && !pushBlocked();
+}
+
 /** How long Allow waits to hear whether the server took the subscription, before saying it's on. */
 const HEARD_WITHIN = 4_000;
 

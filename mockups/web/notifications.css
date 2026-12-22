@@ -391,8 +391,9 @@
   flex: 1;
   min-width: 115px;
 }
+/* Kept in the page while empty, so screen readers hear a test's result. */
 .nt-prefs .hint:empty {
-  display: none;
+  margin: 0;
 }
 .nt-item > span > .nt-fail,
 .nt-target summary .nt-fail {
@@ -442,6 +443,12 @@
   z-index: 1;
   padding-block: 10px;
 }
+@media (max-width: 680px) {
+  .nt-table thead th,
+  .nt-table thead td {
+    top: 52px;
+  }
+}
 .nt-table input:disabled {
   opacity: 1;
 }
@@ -462,12 +469,6 @@
 }
 .nt-prefs #nt-origin {
   margin-block: 14px;
-}
-.nt-prefs #nt-address-error[hidden] {
-  display: none;
-}
-.nt-prefs #nt-address[aria-invalid="true"] {
-  border-color: var(--color-danger);
 }
 .nt-prefs .hint {
   overflow-wrap: anywhere;
