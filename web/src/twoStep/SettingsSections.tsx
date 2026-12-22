@@ -38,6 +38,7 @@ function useChange(said: (answer: SignInSettings) => string) {
 export function TwoStepSettings({ me }: { me: Me }) {
   const { t } = useTranslation(["users", "signin"]);
   const settings = useQuery(signInSettingsQuery);
+  const accounts = useQuery(accountsQuery);
   const [asking, setAsking] = useState(false);
   // Requiring it turned on this administrator's own, with their passkeys: their codes, shown once.
   const [codes, setCodes] = useState<string[] | null>(null);
@@ -57,6 +58,7 @@ export function TwoStepSettings({ me }: { me: Me }) {
       </Section>
     );
   const missing = now.without_second_step;
+  const usingPasskeys = accounts.data?.filter((a) => a.password && !a.two_step && a.passkeys > 0).length ?? 0;
   // Requiring it starts with one's own: an administrator without a second step can't.
   const mine = me.account.second_step;
   const required = change.isPending ? Boolean(change.variables?.two_step_required) : now.two_step_required;
@@ -114,6 +116,7 @@ export function TwoStepSettings({ me }: { me: Me }) {
               ? t("safety.signsOut", { count: missing.length, names: andList(missing.map((a) => a.name)) })
               : t("safety.nobodyOut")}
           </p>
+          {usingPasskeys > 0 && <p className="mt-3">{t("safety.usePasskeys", { count: usingPasskeys })}</p>}
         </AskFirst>
       )}
       {codes && (

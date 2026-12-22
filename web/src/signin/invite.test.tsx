@@ -25,6 +25,7 @@ const made = {
 function invitations(
   preview: () => ReturnType<Handler>,
   accept: () => ReturnType<Handler> = () => ({ status: 200, body: made }),
+  options?: Handler,
 ) {
   let signedIn = false;
   return serve({
@@ -37,10 +38,12 @@ function invitations(
     [`GET /api/v1/auth/invitations/${CODE}`]: preview,
     "POST /api/v1/auth/invitations/prefill": () => ({ status: 200, body: "river@example.com" }),
     "GET /api/v1/auth/sso": () => ({ status: 200, body: { ways: [] } }),
-    "GET /api/v1/auth/sign-in-options": () => ({
-      status: 200,
-      body: { password: true, owner_password: false, home: false },
-    }),
+    "GET /api/v1/auth/sign-in-options":
+      options ??
+      (() => ({
+        status: 200,
+        body: { password: true, owner_password: false, home: false },
+      })),
 
     "POST /api/v1/auth/invitations/accept": () => {
       const answer = accept();
@@ -55,6 +58,21 @@ function invitations(
 const waiting = () => ({
   status: 200,
   body: { expires: "2026-12-01T12:00:00Z", made_by: "Simon", server: "Simon's server" },
+});
+
+test("when sign-in options fail, the invitation offers a retry and a way back", async () => {
+  let failed = true;
+  invitations(waiting, undefined, () =>
+    failed
+      ? { status: 503, body: { code: "unavailable", message: "Unavailable" } }
+      : { status: 200, body: { password: true, owner_password: false, home: false } },
+  );
+  start(`/invite/${CODE}`);
+  expect(await screen.findByRole("heading", { name: "You've been invited" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Back to sign in" }).getAttribute("href")).toBe("/sign-in");
+  failed = false;
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("heading", { name: "You've been invited to Simon's server" })).toBeTruthy();
 });
 
 test("an invitation's link says who invited them and until when, and makes the account they choose", async () => {

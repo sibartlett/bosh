@@ -1236,7 +1236,9 @@ As Pley's:
   ([ops.md](ops.md#keys)); recovery codes
   are stored hashed.
 - **Required of everyone**: only an administrator who uses it can turn it
-  on. Accounts without a second step are signed out everywhere (their
+  on. Before confirming, they see who will be signed out and how many
+  accounts will start using passkeys as their second step.
+  Accounts without a second step are signed out everywhere (their
   sessions, app grants, Jellyfin tokens and app passwords) and set it up
   at their next sign-in, after the password and before anything else,
   with an app or a passkey. An account with passkeys meets it already:
@@ -1246,9 +1248,9 @@ As Pley's:
   only moved to another app, and an account's last passkey can't be
   removed while it's the account's only second step. Accounts without a
   password (single sign-on) follow the provider's own second step.
-- **Turned off by an administrator**: for someone who has lost both their
-  app and their recovery codes, whoever can set the account's password
-  can turn its two-step off. That signs the account out everywhere, and
+- **Turned off by an administrator**: for someone who has lost their
+  recovery codes and access to their app or passkeys, whoever can set
+  the account's password can turn its two-step off. That signs the account out everywhere, and
   can remove its passkeys too.
 - **Offered firmly, never forced** (decided by the owner, 2026-12-19):
   while Bosh's address is set ([remote.md](remote.md#being-on-the-internet)),

@@ -74,7 +74,7 @@ That only happens after someone entered your password, so they may know
 it. Sign in with a recovery code, change your password in
 **Account → Sign-in**, then choose **Set up your app again…**.
 
-If you’ve lost your phone and your recovery codes, ask an administrator
+If you’ve lost your devices and your recovery codes, ask an administrator
 to turn off your two-step sign-in. You can then sign in with your password
 and turn it on again. If you’re the owner and no other administrator can
 do it, [reset it from the server’s computer](/docs/troubleshooting/sign-in/).
@@ -86,8 +86,9 @@ Administrators can require two-step sign-in once their own is on.
 1. Open **Settings → Users → Sign-in**. **Two-step sign-in** shows how
    many accounts with a password have a second step. Choose
    **See who doesn’t** to list the others.
-2. Turn on **Require it of everyone**. Bosh names who will be signed out
-   and asks before going ahead.
+2. Turn on **Require it of everyone**. Before you confirm, Bosh names
+   who will be signed out and shows how many accounts will start using
+   passkeys as their second step.
 
 People without a second step are signed out everywhere, including their
 Jellyfin apps. At their next sign-in, Bosh asks them to set up an
@@ -96,7 +97,7 @@ People with a passkey already aren’t signed out: their passkeys become
 their second step, and Bosh shows them ten recovery codes at their next
 sign-in.
 
-To turn it off for someone who lost their phone and recovery codes, open
+To turn it off for someone who lost their devices and recovery codes, open
 their account in **Settings → Users**, then choose **Turn off…** beside
 **Two-step sign-in**. They’re signed out everywhere. Their passkeys still
 sign them in, unless you tick **Also remove their passkeys**, for when a

@@ -417,6 +417,7 @@ function TwoStepFact(props: { account: Account; manage: boolean; own: boolean; p
           onCancel={() => setAsking(false)}
         >
           <p>
+            {t(account.two_step_app ? "signing.lostPhone" : "signing.lostDevices", { name })}{" "}
             {required
               ? t(passkeys > 0 ? "signing.turnOffLineRequiredPasskeys" : "signing.turnOffLineRequired", { name })
               : t("signing.turnOffLine", { name })}
