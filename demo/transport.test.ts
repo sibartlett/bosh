@@ -1338,7 +1338,7 @@ test("a profile's subtitles and quality for the sample episode stay chosen until
     await play({ audio: 2, subtitles: 3, quality: "2m" });
     expect(await page()).toEqual({ audio: 1, subtitles: 3 });
     await play({ work: "gran-dillama" });
-    // Played again after its end, or opened anew: the player names none of them.
+    // Opened anew, the player names none of them. The audio isn't kept.
     const again = await play({ audio: null, quality: null });
     expect(again).toMatchObject({
       audio: 1,
