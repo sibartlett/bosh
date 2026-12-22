@@ -1417,3 +1417,55 @@ test("a sample device collects a download while a cancelled one leaves Activity"
     setSystemTime();
   }
 });
+
+test("a second profile sees a pending request without the requester's identity", async () => {
+  const { get, change, switchTo } = libraryVisit();
+  const work = "the-daily-dweebs";
+  const request = await change("/requests", "POST", { work });
+  await switchTo("demo-riley");
+  expect((await get("/requests")).requests).toHaveLength(0);
+  expect((await get("/wanted?work=" + work)).wants[0]).toMatchObject({ state: "downloading", by: [] });
+  await switchTo(ownerId);
+  await change("/requests/" + request.id, "DELETE");
+  expect((await get("/wanted?work=" + work)).wants).toHaveLength(0);
+});
+test("following through My List sends the episode story unless a limit hides the episode", async () => {
+  await withStorage(new Map(), async () => {
+    const start = Date.now();
+    try {
+      setSystemTime(new Date(start));
+      const { get, change, switchTo } = libraryVisit();
+      await switchTo("demo-jamie");
+      await change("/works/caminandes/my-list", "PUT", { listed: true });
+      setSystemTime(new Date(start + 13000));
+      const episodes = async () =>
+        (await get("/notifications")).items.filter((item: { kind: string }) => item.kind === "new_episodes");
+      expect(await episodes()).toHaveLength(1);
+      await switchTo(ownerId);
+      await change("/works/llamigos/labels", "PUT", { labels: ["Hidden"] });
+      const path = "/profiles/demo-jamie/limits";
+      await change(path, "PUT", { ...(await get(path)).limits, hidden: ["Hidden"] });
+      await switchTo("demo-jamie");
+      expect(await episodes()).toHaveLength(0);
+    } finally {
+      setSystemTime();
+    }
+  });
+});
+
+test("a profile's subtitle default changes after a play but never overrides an explicit choice", async () => {
+  await withStorage(new Map(), async () => {
+    const { get, change, switchTo } = libraryVisit();
+    const play = () => change("/play", "POST", { work: "llama-drama", device: "screen" });
+    await play();
+    await change("/profiles/" + ownerId, "PATCH", { name: "Jamie", subtitles: "always", subtitle_language: "en" });
+    expect((await play()).subtitles.track).toBe(3);
+    await switchTo("demo-riley");
+    expect((await get("/me")).profile.name).toBe("Riley");
+    expect((await play()).subtitles).toBeNull();
+    await switchTo(ownerId);
+    expect((await get("/me")).profile.name).toBe("Jamie");
+    await change("/play", "POST", { work: "llama-drama", device: "screen", subtitles: null });
+    expect((await play()).subtitles).toBeNull();
+  });
+});

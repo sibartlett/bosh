@@ -10,7 +10,13 @@ export function activity() {
     if (play && !play.ended) play.ended = new Date().toISOString();
     active.delete(id);
   }
-  function start(id: string, profile: Schema["ProfileView"], work: Schema["WorkDetail"], position: number) {
+  function start(
+    id: string,
+    profile: Schema["ProfileView"],
+    work: Schema["WorkDetail"],
+    position: number,
+    options: Pick<Schema["Decision"], "quality" | "reasons">,
+  ) {
     const started = new Date().toISOString();
     const who = { id: profile.id, name: profile.name };
     const device = { kind: "browser" as const, name: "This browser", app: "", version: "" };
@@ -35,10 +41,10 @@ export function activity() {
       ...common,
       work: { ...title, show: work.show?.title, library: work.library?.name },
       state: "playing",
-      reasons: [],
+      reasons: options.reasons,
       home: true,
       address: "192.0.2.23",
-      quality: { chosen: "original", playing: "original" },
+      quality: options.quality,
       copy: { id: work.copies[0]!.id },
     });
     plays.set(id, {

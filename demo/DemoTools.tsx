@@ -18,7 +18,7 @@ export function DemoTools({ restart, moving }: { restart: () => void; moving: ()
       if (next || active)
         void client.invalidateQueries({
           predicate: ({ queryKey: [area, part] }) =>
-            (area === "requests" && part === "list") ||
+            (area === "requests" && (part === "list" || part === "wanted")) ||
             (area === "downloads" && part === "list") ||
             (area === "activity" && part === "downloads") ||
             area === "notifications" ||

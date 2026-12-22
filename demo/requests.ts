@@ -1,11 +1,11 @@
 import type { components } from "../web/src/schema";
 import type { catalog } from "./catalog";
+import { hour } from "./clock";
 import { json, noContent } from "./respond";
 import type { LibraryState } from "./library";
 
 type Schema = components["schemas"];
 export const missingMovie = "the-daily-dweebs";
-import { hour } from "./clock";
 const importingAfter = 17_000;
 export const readyAt = (made: number) => made + 20_000;
 export function pending(lib: LibraryState) {
@@ -55,7 +55,7 @@ export function requests(
   if (viewer === ownerId && data.detail("spring") && !lib.removedSample)
     list.push(view("spring", ownerId, start - hour));
   return {
-    get(path: string) {
+    get(path: string, query: URLSearchParams) {
       switch (path) {
         case "/api/v1/requests/options":
           return json({
@@ -65,11 +65,34 @@ export function requests(
             requests: list.length > 0,
           } satisfies Schema["RequestOptions"]);
         case "/api/v1/requests":
-          return json({ requests: list });
+          return json({
+            requests: query.get("all") === "true" ? list : list.filter((item) => item.profile === viewer),
+          });
         case "/api/v1/requests/rows":
           return json({ rows: [] });
         case "/api/v1/wanted":
-          return json({ wants: [] });
+          if (!allowed || !order || !pending(lib) || query.get("work") !== missingMovie) return json({ wants: [] });
+          // Another profile can see progress without seeing who asked.
+          const item = view(missingMovie, order.profile, order.made);
+          return json({
+            wants: [
+              {
+                id: item.id,
+                work: item.work,
+                kind: item.kind,
+                title: item.title,
+                library: item.library,
+                show: item.work,
+                show_title: item.title,
+                reason: "request",
+                state: item.state,
+                since: item.made,
+                done_at: item.done_at,
+                progress: item.progress,
+                by: [],
+              } satisfies Schema["WantView"],
+            ],
+          });
       }
     },
     ask(work: unknown) {

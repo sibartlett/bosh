@@ -53,9 +53,12 @@ export function history(
       id,
       kind,
       title: headlines[kind],
-      body: film.title,
+      body:
+        kind === "new_episodes" && film.show
+          ? `${film.show.title} · S${film.show.season} E${film.show.number}`
+          : film.title,
       subject: { type: "work", id: work },
-      link: kind === "download_ready" ? "/downloads" : "/works/" + work,
+      link: kind === "download_ready" ? "/downloads" : "/works/" + (film.show?.id ?? work),
       created_at: new Date(time).toISOString(),
       count: 1,
       read: state.read?.[id] ?? false,

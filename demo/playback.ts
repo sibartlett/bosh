@@ -66,7 +66,7 @@ export interface Choices {
 
 /** The choices once a request is made: it changes what it names, and what it leaves out stays as chosen before. */
 export const chosenBy = (body: Schema["PlayBody"], before: Choices = {}): Choices => ({
-  subtitles: body.subtitles === undefined ? before.subtitles : body.subtitles,
+  ...(body.subtitles === undefined ? before : { subtitles: body.subtitles }),
   quality: body.quality ?? before.quality,
 });
 
