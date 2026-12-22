@@ -3163,6 +3163,35 @@ async fn a_profile_made_as_the_move_halted_still_says_its_limits() {
     assert_eq!(s.count("SELECT COUNT(*) FROM profiles WHERE name = 'Robin'").await, 1);
 }
 
+/// A person whose earlier profile is gone is made again with their limits,
+/// even when setting them fails at first.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_profile_made_again_never_goes_without_its_limits() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    s.until(MoveStateName::Finished).await;
+    s.execute("DELETE FROM profiles WHERE name = 'Robin'").await;
+
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.execute(
+        "CREATE TRIGGER refuse_limits BEFORE INSERT ON profile_limits
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    )
+    .await;
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    s.refused().await;
+    s.execute("DROP TRIGGER refuse_limits").await;
+    s.until(MoveStateName::Finished).await;
+    let (robin, _) = s.profile_named("Robin").await.unwrap();
+    let limits = s.limits.get(robin).await.unwrap().expect("Robin's limits");
+    assert!(limits.hidden.iter().any(|l| l == "Horror"), "{limits:?}");
+}
+
 /// A move keeps the sign-in one tab gave it over an older window's from
 /// another, with Plex away or before the move has begun to use it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

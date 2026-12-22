@@ -527,17 +527,18 @@ impl MovingIn {
                 run.progress.people.push(progress);
                 continue;
             }
-            // One this move was making as it halted is made as it was, not
-            // found again, but keeps limits set and maybe changed since.
-            let making = run.progress.making.as_ref().is_some_and(|m| m.key == person_key(&choice.plex_user));
-            let known = self.inner.store.person(&run.server_id, &choice.plex_user).await.map_err(failed)?;
-            let limited = making && known.is_some();
-            let earlier = match known.filter(|_| !making) {
+            let known = match self.inner.store.person(&run.server_id, &choice.plex_user).await.map_err(failed)? {
                 Some((account, profile)) => {
                     self.inner.accounts.profile_by_id(profile).await.map_err(failed)?.map(|_| (account, profile))
                 }
                 None => None,
             };
+            // The one this move was making as it halted, kept once its
+            // limits were set, is made as it was, not found again: only
+            // its limits, maybe changed since, stay.
+            let making = run.progress.making.as_ref().filter(|m| m.key == person_key(&choice.plex_user));
+            let limited = known.is_some_and(|(_, profile)| making.and_then(|m| m.profile) == Some(profile));
+            let earlier = known.filter(|_| !limited);
             // An account of their own takes neither Plex's limits nor its
             // PIN: it's a member with every library, signing in with a
             // password, as one made by hand.
