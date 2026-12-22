@@ -29,7 +29,7 @@ Choose **Sign in with Plex**. Sign in and select **Allow** in the Plex
 window. If the window doesn’t open, allow pop-ups for your Bosh server
 and try again.
 
-Back in Bosh, select your Plex server and continue. If you’re still in
+Back in the same Bosh tab, select your Plex server and continue. If you’re still in
 setup, finish the **Playback** step while Bosh prepares the preview.
 When it’s ready, select **Choose what comes over**.
 
@@ -46,7 +46,9 @@ When it’s ready, select **Choose what comes over**.
    includes ratings and where each person stopped watching. You can also
    bring over collections and playlists, edits and artwork, and recording rules.
 4. **Check and move in**. Compare **Comes over** with **Stays behind**.
-   Check for missing folders or PINs before you choose **Move in now**.
+   Choose each missing folder or go back to **Libraries** and turn off
+   **Bring** for that library. Enter any missing PINs for the history
+   you want to keep, then choose **Move in now**.
 
 Bosh makes a backup before it starts the import. You can leave the page
 while the import runs.
@@ -58,15 +60,17 @@ see its report. You can also go to **Settings → Moving in → See the report**
 The report stays available for a week. If the move stopped, open
 **Settings → Moving in** to see why and what came over.
 
-Check each person’s totals and look for missing titles. Resume a movie you started in
-Plex and check that a favorite playlist has the titles you expect. If you created separate accounts,
+Check each person’s totals and look for missing titles. Under **Edits and artwork**,
+you can see how many titles kept the earlier date you added them to Plex.
+
+Resume a movie you started in Plex and check that a favorite playlist has the titles you expect. If you created separate accounts,
 set their passwords in **Users**.
 
 If a smart collection lists unwatched shows, you’ll still see a show
 you’ve started until you’ve watched every episode in your library.
 
 If you keep watching in Plex, choose **Move in again** to update your
-watch history. You can also use this option after fixing a missing folder
+watch history. You can also use this option after fixing a missing folder or a problem reading from Plex
 or after setting up Live TV in Bosh to import your recording rules.
 
 :::caution[Undo restores the whole server]

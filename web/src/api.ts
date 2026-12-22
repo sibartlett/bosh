@@ -4,7 +4,7 @@
 import createClient from "openapi-fetch";
 import { administering, answers, confirmAdministration, isAsking } from "./confirm/confirmation";
 import { locale, t } from "./i18n";
-import { deviceId } from "./profile";
+import { deviceId, newUuid } from "./profile";
 import type { components, paths } from "./schema";
 
 export type Me = components["schemas"]["MeInfo"];
@@ -60,6 +60,23 @@ export function streamsEvents() {
   return localTransport === undefined && typeof EventSource !== "undefined";
 }
 
+// A new document gets its own Plex wizard, even when a browser duplicates
+// a tab (and its sessionStorage). A reload continues the same wizard.
+function plexTabId() {
+  const id = newUuid();
+  try {
+    const key = "bosh-plex-tab";
+    const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+    const tab = navigation?.type === "reload" ? (sessionStorage.getItem(key) ?? id) : id;
+    sessionStorage.setItem(key, tab);
+    return tab;
+  } catch {
+    return id;
+  }
+}
+
+let plexTab: string | undefined;
+
 export const api = createClient<paths>({
   // The server that served the page.
   baseUrl: globalThis.location?.origin ?? "",
@@ -70,6 +87,8 @@ export const api = createClient<paths>({
   // writes its words in the language shown (specs/api.md#languages).
   fetch: async (request) => {
     request.headers.set("Accept-Language", locale());
+    if (new URL(request.url).pathname.startsWith("/api/v1/moving-in/plex"))
+      request.headers.set("X-Bosh-Plex-Tab", (plexTab ??= plexTabId()));
     // This browser's own id: what it added to a queue says its name (specs/api.md#headers).
     request.headers.set("X-Bosh-Device", deviceId());
     // A read asks for the password only where the person asked for it

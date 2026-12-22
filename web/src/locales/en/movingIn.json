@@ -169,7 +169,7 @@
     "notThereExample": "None of Plex's files are in {{path}}. Bosh looked for {{example}}."
   },
   "people": {
-    "lede": "Choose what each person becomes here. Their history and ratings come with them.",
+    "lede": "Choose a profile or account for each person you want to bring over.",
     "none": "Nobody else is in this server's Plex Home.",
     "friends_one": "{{n}} friend you share with stays behind; <users>invite them in Users</users>.",
     "friends_other": "{{n}} friends you share with stay behind; <users>invite them in Users</users>.",
@@ -250,6 +250,7 @@
     "lede": "What Bosh will bring from {{name}}.",
     "comesTitle": "Comes over",
     "attention": "Needs your attention",
+    "missingFolder": "Choose each missing folder or turn off Bring for its library before moving in.",
     "unresolved_one": "If you move now, 1 issue will remain unresolved.",
     "unresolved_other": "If you move now, {{count, number}} issues will remain unresolved.",
     "chooseFolder": "Choose folder",
@@ -480,6 +481,7 @@
       "copyFailed": "Couldn't copy. Select the list and copy it instead."
     },
     "cols": {
+      "unreadable": "Bosh couldn't read the titles in {{title}} from Plex. Move in again to retry.",
       "manual_one": "{{n}} made by hand, as on Plex.",
       "manual_other": "{{n}} made by hand, as on Plex.",
       "smart_one": "{{n}} smart collection, made the same way.",
@@ -522,6 +524,8 @@
       "overlays_other": "{{n}} posters with a tool's overlay were left out.",
       "unreadable_one": "{{n}} picture Plex wouldn't give.",
       "unreadable_other": "{{n}} pictures Plex wouldn't give.",
+      "dates_one": "{{n}} title keeps the date it was added on Plex.",
+      "dates_other": "{{n}} titles keep the date they were added on Plex.",
       "markers_one": "{{n}} skip marker came over.",
       "markers_other": "{{n}} skip markers came over.",
       "markersOwn_one": "{{n}} episode already had its own and kept them.",
@@ -605,7 +609,7 @@
     "history_unread": "Plex wouldn't give {{name}}'s history. Move in again to try once more.",
     "plays_unread": "Plex wouldn't give {{name}}'s plays. Move in again to try once more.",
     "playlists_unread": "Plex wouldn't give {{name}}'s playlists. Move in again to try once more.",
-    "picture_unread": "Plex wouldn't give {{name}}'s picture. Move in again to try once more.",
+    "picture_unread": "Bosh couldn't load {{name}}'s picture. Move in again to try once more.",
     "picture_unsupported": "{{name}}'s Plex picture can't be a profile picture here: choose one in Users.",
     "limits": "{{name}}'s limits couldn't be set. Set them in Users.",
     "other": "Some of {{name}}'s Plex limits didn't carry over exactly. Check them in Users."
@@ -659,6 +663,11 @@
     "other": "a setting"
   },
   "careProblem": {
+    "collections_unread": "Bosh couldn't read some collections from Plex. Move in again to retry.",
+    "edits_unread": "Bosh couldn't read some edits from Plex. Move in again to retry.",
+    "labels_unread": "Bosh couldn't read some labels from Plex. Move in again to retry.",
+    "artwork_unread": "Bosh couldn't read some artwork from Plex. Move in again to retry.",
+    "markers_unread": "Bosh couldn't read some skip markers from Plex. Move in again to retry.",
     "recording_rules_unread": "Plex wouldn't give its recording rules. Move in again to try once more.",
     "other": "Plex wouldn't give part of its setup. Move in again to try once more."
   },

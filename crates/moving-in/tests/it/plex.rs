@@ -730,6 +730,8 @@ async fn a_move_waits_for_plex_and_for_a_sign_in() {
     let s = server(&fake).await;
     s.signed_in(&fake).await;
     let _ = s.plan().await;
+    let planning = s.moving_in.for_tab(s.account, Uuid::from_u128(1));
+    planning.start_sign_in().await.unwrap();
     fake.set_down(true);
     s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
     s.until(MoveStateName::WaitingForPlex).await;
@@ -738,7 +740,17 @@ async fn a_move_waits_for_plex_and_for_a_sign_in() {
     s.moving_in.forget();
     s.until(MoveStateName::NeedsSignIn).await;
     fake.set_down(false);
-    s.signed_in(&fake).await;
+    // A window opened before the move belongs to the planning tab.
+    s.clock.advance(Duration::from_secs(1));
+    assert!(planning.sign_in_state().await.unwrap().signed_in);
+    assert!(planning.sign_in_state().await.unwrap().signed_in);
+    assert!(!s.moving_in.state().await.unwrap().signed_in);
+
+    let resume = s.moving_in.for_tab(s.account, Uuid::from_u128(2));
+    resume.start_sign_in().await.unwrap();
+    assert!(resume.sign_in_state().await.unwrap().signed_in);
+    assert!(!resume.sign_in_state().await.unwrap().signed_in);
+    assert!(planning.sign_in_state().await.unwrap().signed_in);
     s.until(MoveStateName::Finished).await;
     assert_eq!(s.watched(s.profile, s.arrival).await, Some((true, 1)));
     assert!(s.profile_named("Sam").await.is_none(), "Sam was left out");
@@ -2404,7 +2416,8 @@ async fn a_failed_move_stopped_and_picked_up_goes_on() {
 async fn a_move_whose_job_cant_be_queued_stops_signed_in() {
     let fake = FakePlex::start().await;
     plex(&fake);
-    let s = server(&fake).await;
+    let mut s = server(&fake).await;
+    s.moving_in = s.moving_in.for_tab(s.account, Uuid::from_u128(1));
     s.signed_in(&fake).await;
     let _ = s.plan().await;
     s.execute(

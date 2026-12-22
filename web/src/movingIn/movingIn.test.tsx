@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { forgetDoorShown } from "../signin/Door";
 import { at, me, serve, start, type Handler } from "../testing";
-import { forgetChoices } from "./data";
+import { chooseLibrary, forgetChoices } from "./data";
 import { forgetSignInPage } from "./SignIn";
 import { libraryProblem, notFoundWhy, notKeptLines, personNotKept, pinOutcome, stepName } from "./words";
 
@@ -433,6 +433,7 @@ test("Continue goes on once the missing folder is found", async () => {
   await user.click(await screen.findByRole("button", { name: "anime" }));
   await user.click(await screen.findByRole("button", { name: "Use this folder" }));
   await waitFor(() => expect(screen.queryByRole("group", { name: "Where is /data/anime on this server?" })).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByText("/media/anime").closest("li")));
   expect(screen.queryByText(/still needs/)).toBeNull();
   await user.click(screen.getByRole("link", { name: "Continue" }));
   expect(await screen.findByRole("heading", { level: 1, name: "People on DS920" })).toBeTruthy();
@@ -471,7 +472,12 @@ test("people: your own PIN is offered when your Plex profile has one", async () 
   const user = userEvent.setup();
   start("/settings/moving-in/plan/people");
   await user.click(await screen.findByRole("button", { name: "Type your PIN" }));
-  expect(document.activeElement).toBe(screen.getByLabelText("Your profile's PIN (optional)"));
+  const field = screen.getByLabelText("Your profile's PIN (optional)");
+  expect(document.activeElement).toBe(field);
+  await user.type(field, "1");
+  expect(screen.queryByText("A PIN is 4 to 6 digits.")).toBeNull();
+  await user.tab();
+  expect(screen.getByText("A PIN is 4 to 6 digits.")).toBeTruthy();
 });
 
 test("not kept: Plex limits matched only nearly are one line, however many; other reasons keep their own", () => {
@@ -522,7 +528,7 @@ test("people: labels show alone, or as well as what the age allows", async () =>
         plex_user: "u-kid",
         name: "Kids",
         kind: "managed",
-        limits: { age: null, hidden: [], shown: ["Cartoons"], show: "instead", not_kept: [], sections: null },
+        limits: { age: 8, hidden: [], shown: ["Cartoons"], show: "instead", not_kept: [], sections: null },
       });
       // With no age, labels shown as well change nothing.
       body.plan.people.push(
@@ -540,6 +546,7 @@ test("people: labels show alone, or as well as what the age allows", async () =>
   expect(within(robin).getByText("Also Override: Kids, even above the age")).toBeTruthy();
   expect(within(robin).queryByText(/^Only/)).toBeNull();
   const kids = screen.getByRole("list", { name: "Kids's limits from Plex" });
+  expect(within(kids).queryByText(/8/)).toBeNull();
   expect(within(kids).getByText("Only Cartoons")).toBeTruthy();
   const idle = screen.getByRole("list", { name: "Idle's limits from Plex" });
   expect(
@@ -608,7 +615,7 @@ test("review opens the missing folder or PIN directly and updates after a verifi
   await waitFor(() =>
     expect(document.activeElement === screen.getByRole("button", { name: /Choose folder/ })).toBe(true),
   );
-  expect(screen.getByText(/1 issue will remain/)).toBeTruthy();
+  expect(screen.getByText(/Choose each missing folder/)).toBeTruthy();
 });
 
 test("check and move in: the request carries the choices, then the move's progress shows", async () => {
@@ -632,13 +639,17 @@ test("check and move in: the request carries the choices, then the move's progre
   const comesOver = screen.getByRole("heading", { name: "Comes over" }).parentElement!;
   // The libraries and people coming, by name.
   expect(within(comesOver).getByText("Movies")).toBeTruthy();
-  expect(within(comesOver).getByText("Sam, Robin and Kids")).toBeTruthy();
+  expect(within(comesOver).getByText("Sam, Robin, and Kids")).toBeTruthy();
   expect(screen.getByText("A backup comes first").tagName).toBe("STRONG");
   expect(screen.getByText(/, so the move can be undone\./)).toBeTruthy();
   expect(screen.getByText("The move can take a while. You can leave this page; it carries on.")).toBeTruthy();
   const attention = screen.getByRole("region", { name: "Needs your attention" });
   expect(within(attention).getByText("Bosh can't find a folder for Anime.")).toBeTruthy();
   expect(within(attention).getByText("History for Kids needs a PIN.")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Move in now" }));
+  expect(sentTo(sent, "POST /api/v1/moving-in/plex/start")).toHaveLength(0);
+  chooseLibrary("2", { bring: false }, { bring: true });
+  await waitFor(() => expect(screen.queryByText(/Choose each missing folder/)).toBeNull());
   await user.click(screen.getByRole("button", { name: "Move in now" }));
   expect(await screen.findByRole("heading", { name: "Moving in" })).toBeTruthy();
   const body = sentTo(sent, "POST /api/v1/moving-in/plex/start")[0]?.body as {
@@ -828,7 +839,8 @@ test("the report: its sections, and the titles not found with why and what to do
           edits: { fields: 0, works: 0, labeled: 0, kept_here: 0, not_kept: {} },
           artwork: { pictures: 0, kept_here: 0, overlays_left: 0, unreadable: 0 },
           markers: { copies: 0, had_own: 0, parts: 0 },
-          problems: [],
+          problems: ["collections_unread", "markers_unread"],
+          dates_added: 42,
         },
       },
     }),
@@ -846,6 +858,9 @@ test("the report: its sections, and the titles not found with why and what to do
   ]) {
     expect(screen.getByRole("heading", { level: 2, name: section })).toBeTruthy();
   }
+  expect(screen.getByText("42 titles keep the date they were added on Plex.")).toBeTruthy();
+  expect(screen.getByText(/couldn't read some collections/)).toBeTruthy();
+  expect(screen.getByText(/couldn't read some skip markers/)).toBeTruthy();
   // Each person's plays, in a line of their own.
   expect(screen.getByText("950 plays in History. 4 more were of titles not found here.")).toBeTruthy();
   expect(screen.getByText("1 play in History.")).toBeTruthy();
@@ -1007,4 +1022,55 @@ test("a catch-up whose server the server no longer has chosen asks to choose it 
   await user.click(screen.getByRole("button", { name: "Choose DS920 again" }));
   await waitFor(() => expect(chosen).toBe(1));
   expect(sentTo(sent, "POST /api/v1/moving-in/plex/server")[0]?.body).toEqual({ id: "m1" });
+});
+
+test("Done explains a limit mismatch even when everything else came over", async () => {
+  const done = progress({
+    people: [{ ...progress().people[0], not_kept: ["filters_by_type", "rating_gap"] }],
+    titles: { read: 1, found: 1, not_found: 0 },
+  });
+  signedIn({
+    "GET /api/v1/moving-in/plex": () => ({
+      status: 200,
+      body: move({ state: "finished", report: true, run: run({ step: "report", ended: minutes(40), progress: done }) }),
+    }),
+  });
+  start("/settings/moving-in");
+  expect(await screen.findByText(/Some of Sam's Plex limits/)).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "What didn't come" })).toBeNull();
+});
+
+test("a skipped Plays step and unread collections are explained while moving", async () => {
+  const current = progress({
+    steps: [{ step: "plays", ended: minutes(5), brought: {} }],
+    care: {
+      ...progress().care,
+      problems: ["edits_unread"],
+      collections: [{ title: "Shorts", how: "not_made", problem: "plex_unreadable", plex_key: "1" }],
+    },
+  });
+  signedIn({
+    "GET /api/v1/moving-in/plex": () => ({
+      status: 200,
+      body: move({ state: "running", run: run({ step: "artwork", progress: current }) }),
+    }),
+  });
+  start("/settings/moving-in");
+  expect(await screen.findByText("Not chosen")).toBeTruthy();
+  expect(screen.getByText(/couldn't read some edits/)).toBeTruthy();
+  expect(screen.getByText(/couldn't read the titles in Shorts/)).toBeTruthy();
+});
+
+test("only a profile shows the limits it will receive", async () => {
+  choosing();
+  const user = userEvent.setup();
+  start("/settings/moving-in/plan/people");
+  const card = (await screen.findByRole("list", { name: "Robin's limits from Plex" })).closest("li")!;
+  const choice = within(card).getByRole("combobox");
+  for (const next of ["account", "leave_out"]) {
+    await user.selectOptions(choice, next);
+    expect(within(card).queryByRole("list")).toBeNull();
+  }
+  await user.selectOptions(choice, "profile");
+  expect(within(card).getByRole("list", { name: "Robin's limits from Plex" })).toBeTruthy();
 });

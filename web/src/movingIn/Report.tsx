@@ -8,7 +8,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate } from "react-router";
 import { Failure } from "../api";
-import { andList, count, date, duration } from "../format";
+import { CareProblems } from "./Run";
+import { andList, nameList, count, date, duration } from "../format";
 import { useSay } from "../settings/common";
 import { Dialog, buttonClass, EmptyState, Icon, Problem, Skeleton } from "../ui";
 import {
@@ -25,7 +26,6 @@ import {
 import { Avatar, SumItem } from "./Plan";
 import { span } from "./Run";
 import {
-  careProblem,
   filterNotKept,
   libraryProblem,
   notFoundWhy,
@@ -120,6 +120,7 @@ function ReportDetails() {
           </a>
         ))}
       </nav>
+      <CareProblems care={r.care} />
       <People report={r} />
       <Libraries report={r} />
       <Collections report={r} />
@@ -377,7 +378,8 @@ function Collections({ report }: { report: Report }) {
     (c) => "differs" in c && c.differs && (c.differs.only_here > 0 || c.differs.only_on_plex > 0),
   );
   const looks = [...cols, ...lists].filter(
-    (c) => c.how === "as_listed" || c.how === "not_made" || c.how === "removed_here",
+    (c) =>
+      c.how === "as_listed" || (c.how === "not_made" && c.problem !== "plex_unreadable") || c.how === "removed_here",
   );
   const playlistsMade = lists.filter((c) => c.how === "manual" || c.how === "smart" || c.how === "found_again").length;
   if (!report.bring.collections_and_playlists) {
@@ -397,7 +399,7 @@ function Collections({ report }: { report: Report }) {
         {again > 0 && <SumItem icon="refresh">{t("report.cols.again", { count: again, n: count(again) })}</SumItem>}
         {boxSets.length > 0 && (
           <SumItem icon="stack">
-            {t("report.cols.boxSets", { count: boxSets.length, list: andList(boxSets.map((c) => c.title)) })}
+            {t("report.cols.boxSets", { count: boxSets.length, list: nameList(boxSets.map((c) => c.title)) })}
           </SumItem>
         )}
         {differs.map((c) => {
@@ -410,7 +412,7 @@ function Collections({ report }: { report: Report }) {
         })}
         {madeSmart.length > 0 && (
           <SumItem icon="check">
-            {t("report.cols.madeSmart", { count: madeSmart.length, list: andList(madeSmart.map((c) => c.title)) })}
+            {t("report.cols.madeSmart", { count: madeSmart.length, list: nameList(madeSmart.map((c) => c.title)) })}
           </SumItem>
         )}
         {reordered.map((c) => (
@@ -420,7 +422,7 @@ function Collections({ report }: { report: Report }) {
         ))}
         {byTool.length > 0 && (
           <SumItem icon="info">
-            {t("report.cols.byTool", { count: byTool.length, list: andList(byTool.map((c) => c.title)) })}
+            {t("report.cols.byTool", { count: byTool.length, list: nameList(byTool.map((c) => c.title)) })}
           </SumItem>
         )}
         <SumItem icon="playlist">
@@ -450,6 +452,7 @@ function Edits({ report }: { report: Report }) {
   const e = report.care.edits;
   const a = report.care.artwork;
   const m = report.care.markers;
+  const dates = report.care.dates_added ?? 0;
   const notKept = Object.entries(e.not_kept ?? {});
   return (
     <Part id="edits" title={t("report.sections.edits")}>
@@ -503,6 +506,7 @@ function Edits({ report }: { report: Report }) {
         )}
         <SumItem icon="tag">{t("report.edits.labels", { count: e.labeled, n: count(e.labeled) })}</SumItem>
         <SumItem icon="skip">{t("report.edits.markers", { count: m.copies, n: count(m.copies) })}</SumItem>
+        <SumItem icon="clock">{t("report.edits.dates", { count: dates, n: count(dates) })}</SumItem>
         {m.had_own > 0 && (
           <SumItem icon="check">{t("report.edits.markersOwn", { count: m.had_own, n: count(m.had_own) })}</SumItem>
         )}
@@ -521,14 +525,14 @@ function Rules({ report }: { report: Report }) {
   const rules = report.care.recording_rules;
   const made = rules.filter((r) => r.made);
   const notMade = rules.filter((r) => !r.made);
-  const problems = report.care.problems ?? [];
+  const unread = report.care.problems?.includes("recording_rules_unread");
   return (
     <Part id="rules" title={t("report.sections.rules")}>
       {!report.bring.recording_rules ? (
         <p className="text-base text-muted">{t("report.notChosen")}</p>
       ) : (
         <ul className="flex flex-col gap-2.5">
-          {rules.length === 0 && problems.length === 0 && (
+          {rules.length === 0 && !unread && (
             <SumItem icon="minus" quiet>
               {t("report.rules.none")}
             </SumItem>
@@ -551,11 +555,6 @@ function Rules({ report }: { report: Report }) {
           {notMade.map((r) => (
             <SumItem key={r.plex_key} icon="alert" caution={r.why !== "removed_here"} quiet={r.why === "removed_here"}>
               <strong className="font-semibold">{r.title}</strong> {ruleWhy(r.why ?? "", r.channel)}
-            </SumItem>
-          ))}
-          {problems.map((code) => (
-            <SumItem key={code} icon="alert" caution>
-              {careProblem(code)}
             </SumItem>
           ))}
         </ul>

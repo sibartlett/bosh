@@ -211,6 +211,7 @@ function AgainSignedIn({
               <ul className="flex flex-col gap-3">
                 {fresh.map((library) => (
                   <li
+                    tabIndex={-1}
                     key={library.section}
                     className={cx(
                       "flex flex-col gap-3 rounded-lg border p-4",

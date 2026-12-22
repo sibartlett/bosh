@@ -2218,7 +2218,7 @@ and a Plex library's folder when moving in (`web/src/ui/FolderPicker.tsx`).
   `line-control` edge shows the folder in mono, or "No folder chosen" in
   `muted`, and **Choose folder…** (a secondary button) at its end; once
   one is chosen, the button says **Change…**. Where it adds folders to a
-  list, only the button shows, under the list.
+  list in Settings, **Add a folder** shows under the list.
 - **Open**: the button (`aria-expanded`, `aria-controls`) opens it in
   place under itself: a labeled region ("Choose a folder", or the
   question it answers), focused as it opens, with where it is ("Folders on
@@ -4713,8 +4713,9 @@ every state below.
   coming by name, with every name visible). **Needs your attention**
   precedes both when there are missing folders or PINs. **Choose folder**
   and **Enter PIN** lead straight to the existing picker or PIN field.
-  Success focuses the next issue or **Move in now**, which shows how
-  many issues remain. **Back to review** returns
+  Success focuses the next issue or **Move in now**. A missing folder
+  blocks the move until found or its library left out. With only PINs
+  missing, the button shows how many issues remain. **Back to review** returns
   without changing the selection. Unsupported and deliberately excluded
   items have no action. The lists are followed by a
   `sunken` block of what happens: the backup first, so it can be undone;

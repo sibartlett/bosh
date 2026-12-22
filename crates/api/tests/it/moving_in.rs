@@ -214,6 +214,17 @@ async fn a_move_runs_through_the_api_from_the_sign_in_to_the_report() {
     fake.allow();
     assert_eq!(s.get("/api/v1/moving-in/plex/sign-in").await.1["signed_in"], true);
 
+    // A second tab of the same administrator has no access to the first
+    // tab's sign-in, even after Plex accepts the first tab's PIN.
+    let other = Request::builder()
+        .uri("/api/v1/moving-in/plex/sign-in")
+        .header("x-test-viewer", "alex")
+        .header("x-bosh-plex-tab", Uuid::from_u128(1).to_string())
+        .body(Body::empty())
+        .unwrap();
+    let answer = s.api.router().oneshot(other).await.unwrap();
+    assert_eq!(json(answer).await["signed_in"], false);
+
     let (status, servers) = s.get("/api/v1/moving-in/plex/servers").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(servers.as_array().unwrap().len(), 1);
