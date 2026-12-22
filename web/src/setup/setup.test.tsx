@@ -762,6 +762,9 @@ test("a scan the server can't say is over isn't called finished, and is asked fo
   // It yields to other work: still this library's, by the files it has.
   status = { first: false, scanning: false, queued: true, listed: true, found: 0, grouped: 0, files: 70 };
   expect(await screen.findByText(/70 files ready so far/, undefined, { timeout: 5000 })).toBeTruthy();
+  // Ended.
+  status = { ...status, queued: false, files: 240 };
+  expect(await screen.findByText("Open Home to see what Bosh found.", undefined, { timeout: 5000 })).toBeTruthy();
 });
 
 test("a failed scan read can be retried without leaving setup", async () => {

@@ -330,8 +330,8 @@ function cancelPending() {
 
 // Only observe loading while a directional start is outstanding. A lazy route
 // can mount its main after the shell, and a retry can replace the whole list.
-function waitForContent(root: Element) {
-  pending = new MutationObserver(() => focusFirst());
+function waitForContent(root: Element, key?: string) {
+  pending = new MutationObserver(() => focusFirst(key));
   pending.observe(root, { childList: true, subtree: true, attributeFilter: ["aria-busy"] });
 }
 
@@ -475,7 +475,7 @@ function focusFirst(key?: string) {
   if (!first && busy && (!to || busy.compareDocumentPosition(to) & Node.DOCUMENT_POSITION_FOLLOWING)) {
     const exit = key === "ArrowLeft" && shellStart();
     if (exit) move(exit, "ArrowLeft");
-    else waitForContent(main);
+    else waitForContent(main, key);
     return;
   }
   // A shelf can still be settling when Enter opens a title. A few pixels

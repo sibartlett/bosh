@@ -268,8 +268,9 @@ test("a first scan that yields goes on, never said to be less ready than before"
 
 test("a library being added on an empty Home keeps its form as a first scan starts", async () => {
   const stream = events();
+  let rows: unknown[] = [];
   signedIn({
-    "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
+    "GET /api/v1/home": () => ({ status: 200, body: { rows } }),
     "GET /api/v1/libraries/l1/scan": () => ({ status: 200, body: movies }),
   });
   start("/");
@@ -277,6 +278,11 @@ test("a library being added on an empty Home keeps its form as a first scan star
   await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "Anime");
   stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   await screen.findByRole("region", { name: "Getting ready" });
+  expect((screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement).value).toBe("Anime");
+  // And as its first titles come.
+  rows = [{ kind: "recently_added", title: "Recently Added", library: "l1", items: [heat] }];
+  stream.send("works_changed", { libraries: ["l1"], library: "l1" });
+  await screen.findByRole("link", { name: "Heat, 1995, just found" });
   expect((screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement).value).toBe("Anime");
 });
 

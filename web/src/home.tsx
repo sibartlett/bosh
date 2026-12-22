@@ -140,7 +140,8 @@ export function HomePage({ me }: { me: Me }) {
   const features = home.data.featured ?? [];
   const continuing = rows.find((row) => row.kind === "continue_watching");
   const empty = rows.length === 0 && features.length === 0 && !noting(removed);
-  const emptyState = empty && (
+  // A library being added keeps its form as the first titles come.
+  const emptyState = (empty || adding) && (
     <EmptyState icon="movie" title={t("empty.title")} action={isAdmin(me) && <AddLibrary onForm={setAdding} />}>
       {libraries.data.items.some((library) => scanKinds(libraries.data).includes(library.kind))
         ? t("empty.body")

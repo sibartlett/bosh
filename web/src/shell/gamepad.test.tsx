@@ -1137,6 +1137,24 @@ test("Home's start waits to hear of a first scan, but not once a key asks to mov
   await vi.waitFor(() => expect(focused()).toBe("0"));
 });
 
+test("an arrow pressed before a page has anything still moves once it does", async () => {
+  const signIn = (form: boolean) => (
+    <main>
+      {form ? <span key="start" hidden data-start-wait /> : <span key="nav" hidden data-nav-wait />}
+      {form && <input data-n="0" />}
+      <a href="/invite" data-n="1">
+        Use an invitation
+      </a>
+    </main>
+  );
+  const { rerender } = render(signIn(false));
+  const pad = makePad();
+  beginNavigation(pad);
+  press(pad, "down");
+  rerender(signIn(true));
+  await vi.waitFor(() => expect(focused()).toBe("0"));
+});
+
 test("TV focus waits for the playable card instead of trying to focus its skeleton", async () => {
   const { rerender } = render(
     <main>

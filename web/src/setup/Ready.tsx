@@ -130,7 +130,10 @@ function FirstScan({ libraries }: { libraries: { id: string; name: string }[] })
     return scan ? [{ library, scan }] : [];
   });
   const { library, scan } = scans.find(({ library }) => library.id === begun) ?? scans[0] ?? {};
-  if (library && library.id !== begun) setBegun(library.id);
+  // Ended: a later scan of the library isn't its first.
+  const shown = statuses[libraries.findIndex(({ id }) => id === begun)];
+  const next = library?.id ?? (shown?.data && !shown.error ? undefined : begun);
+  if (next !== begun) setBegun(next);
   const failed = statuses.find(({ error }) => error);
   const finished = !failed && statuses.every(({ data }) => data && !unfinished(data));
   const last = useRef({ id: "", quarter: 0, timed: false });
