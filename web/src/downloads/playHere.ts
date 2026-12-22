@@ -5,6 +5,7 @@
 // ▾ beside Play offers the other. Casting always streams.
 import { useQuery } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
+import { hearOnline } from "../offline/reach";
 import { useServerLost } from "../shell/serverReach";
 import { meQuery } from "../signin/session";
 import { useHereOf } from "./collector";
@@ -36,15 +37,6 @@ export const keptFor = (kept: readonly Kept[], work: string, now = Date.now()): 
 export function useKeptHere(work: string): Kept | null {
   return useHereOf((here) => keptFor(here.kept, work));
 }
-
-const hearOnline = (changed: () => void) => {
-  window.addEventListener("online", changed);
-  window.addEventListener("offline", changed);
-  return () => {
-    window.removeEventListener("online", changed);
-    window.removeEventListener("offline", changed);
-  };
-};
 
 /** Whether Bosh can be reached, as far as the page knows: the browser online and the server bar not saying otherwise. */
 export function useReachable(): boolean {

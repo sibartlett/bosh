@@ -1,7 +1,10 @@
-import { focusManager, onlineManager } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { focusManager, onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, screen, within, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { MemoryRouter } from "react-router";
+import { OfflineSwitch } from "../offline/OfflinePage";
+import { App } from "../App";
 import { Failure, retry } from "../api";
 import { i18n } from "../i18n";
 import { at, events, me, serve, start, type Handler } from "../testing";
@@ -175,6 +178,56 @@ test("signing out from the user menu goes to signing in", async () => {
   await user.click(screen.getByRole("button", { name: "Sign out" }));
   await vi.waitFor(() => expect(at.current).toBe("/sign-in"));
   expect(out).toBe(true);
+});
+
+test("a local server answering while the browser still says offline unpauses the session check", async () => {
+  signedIn({ "GET /api/v1/server": () => ({ status: 200, body: { version: "1" } }) });
+  onlineManager.setOnline(false);
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={["/downloads"]}>
+        <OfflineSwitch initial>
+          <App />
+        </OfflineSwitch>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByRole("link", { name: "Skip to content" })).toBeTruthy();
+});
+
+test.each(["/libraries/l1", "/settings/backups"])("switches in place except during restore at %s", async (path) => {
+  let down = false;
+  const sent = signedIn({
+    "GET /api/v1/server": () => (down ? { status: 502 } : { status: 200, body: { version: "1" } }),
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}>
+        <OfflineSwitch initial={false}>
+          <App />
+        </OfflineSwitch>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByRole("link", { name: "Skip to content" })).toBeTruthy();
+  const asked = () => sent.filter((s) => s.route === "GET /api/v1/me").length;
+  const before = asked();
+  down = true;
+  if (path === "/settings/backups") {
+    fireEvent(window, new Event("offline"));
+    expect(await screen.findByText(/Can't reach the server/)).toBeTruthy();
+    expect(client.getQueryState(["offline", "reachable"])).toBeUndefined();
+    return;
+  }
+  await waitFor(() => expect(client.getQueryData(["offline", "reachable"])).toBe(true));
+  fireEvent(window, new Event("offline"));
+  expect(await screen.findByText(/server can’t be reached/)).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Skip to content" })).toBeNull();
+  down = false;
+  fireEvent(window, new Event("online"));
+  expect(await screen.findByRole("link", { name: "Skip to content" })).toBeTruthy();
+  expect(asked()).toBeGreaterThan(before);
 });
 
 test("a server out of reach says so, keeps the page, and says when it's back", async () => {

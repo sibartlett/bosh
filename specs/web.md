@@ -317,12 +317,15 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   never answered offline. With no page
   kept yet, the network's answer is waited for, however long. For a minute
   after opening offline, the build's other files come from what's kept
-  first, so the page isn't held up asking the server again. The page asks
-  the server again every 10 seconds and when the browser says it's
-  online; once Bosh answers (its own `/api/v1/server`, not a proxy's
-  error or a portal's page), its line says so, with Go to Home, rather
-  than moving the person off what they're watching, and goes on asking,
-  so a link that drops again says so.
+  first, so the page isn't held up asking the server again.
+- **Switching in place**: while browsing, the client checks Bosh every
+  10 seconds and on a change of connection. If its own `/api/v1/server`
+  doesn't answer within five seconds (a proxy error or portal page
+  doesn't count), the app switches to Downloads alone. Setup and
+  Settings → Backups handle restore restarts themselves. Once Bosh
+  answers, the full app opens on Downloads after checking the session.
+  A playing download carries on either way, even across repeated changes.
+  The switch waits until the person leaves the player.
 - **Updates**: the browser asks for the worker's script on each opening,
   never from its cache, and a new build's worker fetches its build in the
   background. It takes over at the next opening, once no page of the old
@@ -2390,8 +2393,8 @@ confirmed web-client session:
 
 ## When things go wrong
 
-- **The server out of reach**: a bar saying so, retrying, with what was on
-  screen kept; the player keeps playing what it has.
+- **The server out of reach**: the server bar retries while the client
+  checks the connection. A confirmed outage opens [offline Downloads](#the-installed-app).
 - **Errors** show the server's `message`, in the person's language, never
   a raw code; what can be retried has a button.
   For administrators, an error of the server's own (a 5xx) has **See it

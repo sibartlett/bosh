@@ -3122,9 +3122,9 @@ browser.
   `ink-soft`; the rows' stills go gray and they don't play, but stay,
   and the trash can still removes one. Online nothing is said: the limit is for
   time away, and reaching Bosh starts it again.
-- **Back online** (`?offline=back#downloads`) the page stays where it is
-  and the line says so instead, with the online icon: "Connected to
-  Simon's server again." and **Go to Home**.
+- **Back online** (`?offline=back#downloads`): the full navigation and
+  Downloads controls return on their own. A playing download continues
+  until the person leaves the player, whichever way the connection changes.
 - **Playing offline** (`?offline=1#play/show-slow-horses/5/2/resume/state-offline`):
   the same player, with the stored file. The play-mode badge reads
   "Downloaded · 720p" and opens nothing; Settings keeps Playback speed
@@ -5961,9 +5961,9 @@ website's away-from-home guide. Three sections:
 - **Errors**: the server's message, never a code, with Try again where it
   can help; for the player, a card over the picture
   (`index.html#play/film-1538251548/resume/state-not-playable`).
-- **Offline**: what's on screen stays; a bar says so and retries
-  (`?state=offline#home`). An app opened with no server at all opens on
-  its Downloads, and nothing else ([Opened offline](#downloads)).
+- **Offline**: the bar retries while Bosh checks the connection
+  (`?state=offline#home`). Once the check fails, the app switches to
+  [Downloads alone](#downloads), just as when it opens offline.
 - **Out of date**: when asking again for what's shown fails while the
   server is in reach, what's on screen stays, under a `trouble` notice
   ("This page couldn't be brought up to date.", the server's message,

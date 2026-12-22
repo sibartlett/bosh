@@ -204,8 +204,6 @@
   "offline": {
     "unreached": "The server can’t be reached.",
     "unreachedOwner": "{{owner}}’s server can’t be reached.",
-    "back": "Connected to the server again.",
-    "backOwner": "Connected to {{owner}}’s server again.",
     "goesOn": "These go on when Bosh is reachable.",
     "missing": "This download is no longer in this browser’s storage.",
     "nothingMore": "Nothing more of {{show}} is downloaded here, and Bosh can’t be reached."

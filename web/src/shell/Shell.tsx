@@ -37,6 +37,7 @@ import {
 import { lineupInterval, stopLookingForLineup } from "./liveEntry";
 import { playingQuery } from "./playing";
 import { useScrollPlace } from "./scrollPlace";
+import { CheckConnection, GoOffline } from "../offline/reach";
 import { useServerReach } from "./serverReach";
 import { isSidebarKey, shortWindow, toggleSidebar, useSidebarCollapsed } from "./sidebar";
 import { keepSidebarFocus, onTv } from "./tv";
@@ -215,11 +216,15 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
     return () => document.removeEventListener("keydown", key);
   }, [toggle]);
   const reach = useServerReach();
+  const goOffline = useContext(GoOffline);
   const { t } = useTranslation("shell");
   // Those the profile hides stay out of the way here; search and links still reach them.
   const items = (libraries.data?.items ?? []).filter((library) => !library.hidden);
   return (
     <PageLibrary.Provider value={pageLibrary}>
+      {goOffline && !matchPath("/settings/backups/*", pathname) && (
+        <CheckConnection profile={me.profile.id} goOffline={goOffline} />
+      )}
       <div
         className="shell min-h-dvh wide:grid"
         data-rail={collapsed ? "collapsed" : undefined}

@@ -5,7 +5,7 @@ import { BrowserRouter } from "react-router";
 import { App } from "./App";
 import { setLanguage, shownLanguage } from "./i18n";
 import { ChannelLogoUrl } from "./live/logoUrl";
-import { OfflinePage } from "./offline/OfflinePage";
+import { OfflineSwitch } from "./offline/OfflinePage";
 import { newQueryClient } from "./queries";
 import { keepScreens } from "./screens";
 import { HeaderActions } from "./shell/headerActions";
@@ -25,6 +25,7 @@ startGamepad();
 export function mount(
   root: HTMLElement,
   options: {
+    offline?: boolean;
     basename?: string;
     headerActions?: ReactNode;
     keepScreens?: boolean;
@@ -41,22 +42,15 @@ export function mount(
         <BrowserRouter basename={basename}>
           <HeaderActions.Provider value={headerActions ?? null}>
             <ChannelLogoUrl.Provider value={channelLogoUrl ?? null}>
-              <App />
+              {options.offline === undefined ? (
+                <App />
+              ) : (
+                <OfflineSwitch initial={options.offline}>
+                  <App />
+                </OfflineSwitch>
+              )}
             </ChannelLogoUrl.Provider>
           </HeaderActions.Provider>
-        </BrowserRouter>
-      </QueryClientProvider>
-    </StrictMode>,
-  );
-}
-
-/** Draws the app opened offline (offline/OfflinePage.tsx): its downloads alone, with no server to ask. */
-export function mountOffline(root: HTMLElement) {
-  createRoot(root).render(
-    <StrictMode>
-      <QueryClientProvider client={newQueryClient()}>
-        <BrowserRouter>
-          <OfflinePage />
         </BrowserRouter>
       </QueryClientProvider>
     </StrictMode>,

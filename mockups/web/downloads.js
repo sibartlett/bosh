@@ -43,8 +43,7 @@
   const H = window.boshHousehold;
   const params = new URLSearchParams(location.search);
   const dlParam = params.get("dl") || "";
-  const offlineParam = params.get("offline") || "";
-  const offline = offlineParam === "1";
+  const offline = params.get("offline") === "1";
   const insecure = params.get("http") === "1";
   const isTV = () => document.documentElement.classList.contains("tv");
   // Notifications that downloads are ready (?push=on|off|blocked|refused;
@@ -1640,9 +1639,7 @@
           }</details>`;
     const offlineLine = offline
       ? `<p class="dl-offline-line" role="status">${ic("offline")}Simon’s server can’t be reached.</p>`
-      : offlineParam === "back"
-        ? `<p class="dl-offline-line is-back" role="status">${ic("online")}Connected to Simon’s server again. <a href="#home">Go to Home</a></p>`
-        : "";
+      : "";
     const empty =
       !onDevice.length && !coming.length && !ended.length
         ? `<div class="dl-empty">${ic("download", "dl-empty-icon")}<p><strong>Nothing downloaded yet.</strong> Choose Download on a film or an episode to watch it without Bosh.</p></div>`
