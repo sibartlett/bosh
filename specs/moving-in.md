@@ -81,7 +81,8 @@ afterward too ([DESIGN.md](../DESIGN.md#moving-in)).
 Nothing is written until step 6: the steps between are a dry run of what
 was found.
 
-1. **Sign in with Plex.** Plex's sign-in page opens in a window (Plex's
+1. **Sign in with Plex.** Each tab signs in and chooses a server
+   independently. Plex's sign-in page opens in a window (Plex's
    PIN flow); the administrator allows the server there. A Plex token can
    be pasted instead, for a server signed in to another way.
 2. **Choose the server.** Only a server the account owns: only its owner
@@ -92,8 +93,11 @@ was found.
    *Already here* (its files are in one of this server's libraries),
    *Check this* (some are, or they are split across libraries; it goes
    into the one with most), or *New* (a library made from Plex's folders,
-   with Plex's name). Any library can be left out.
-4. **People.** Each Home user, with the profile and limits they'll get. Any
+   with Plex's name). Any library can be left out. Finding a folder
+   returns focus to its library card.
+4. **People.** Each Home user, with the profile and limits they'll get.
+   People left out or given separate accounts show no profile limits.
+   When labels replace the age limit, omit the age. Any
    can be left out. A profile of the administrator's account already
    named as the Home user is offered to join (it keeps its own limits and
    gains Plex's history); a Home member with a Plex account of their own
@@ -101,7 +105,7 @@ was found.
    link to choose a password, as an administrator makes one
    ([accounts.md](accounts.md#moving-in)). Where the administrator's own Plex profile has a PIN, their
    profile here may be given one too, so the Home users can't switch to
-   it; it's optional
+   it. Check the PIN format on leaving the field. It's optional
    ([accounts.md](accounts.md#switching-profile)). A protected Home user's
    Plex PIN can be typed for their profile to keep it.
 5. **What to bring.** Watch history, collections and playlists, matches
@@ -110,7 +114,8 @@ was found.
    what was found. **Needs your attention** lists each missing folder and
    required PIN with a link to its picker or field. Validation errors stay
    there. Success focuses the next issue or **Move in now**. The button
-   stays available with a count of unresolved issues. Unsupported items and
+   stays disabled until each chosen library has its folders. Missing PINs
+   alone leave it available with a count of unresolved issues. Unsupported items and
    deliberate exclusions stay informational. The review explains what
    happens first: a backup of this server, made
    before anything is written, so the move can be undone. Moving in shows
@@ -509,9 +514,12 @@ The move turns it into a [smart rule](catalog.md#smart-rules):
   Pin the move under Needs attention in the bell only while Plex is
   unreachable or an administrator needs to sign in again.
 - **When it ends**, Moving in says how it went, with each person's sum
-  and what didn't come over, and **See everything that came over** opens
+  and what didn't come over, and **See the report** opens
   the report in a dialog for a week. The notification opens the same
-  dialog, or Moving in with the reason if the move stopped. The report lists per library, titles found and not found (listed,
+  dialog, or Moving in with the reason if the move stopped. Under skip
+  markers the report counts titles that kept an earlier date added from
+  Plex. It names unread parts even when recording rules weren't chosen.
+  The report lists per library, titles found and not found (listed,
   with why and what to do); per person, the profile, its limits and what
   couldn't be kept, watched titles, resume points, ratings, plays and
   playlists; collections made, smart ones translated, and those brought
@@ -588,6 +596,14 @@ anything away:
   move makes none: the stopped move's backup still stands for it.
 
 ## The API
+
+The web client sends a random UUID in `X-Bosh-Plex-Tab` on these calls.
+The sign-in and plan belong to that administrator and tab. Older clients
+without the header share a plan per administrator. The server keeps up to
+32 plans in memory, dropping those idle for an hour on the next request.
+Only one move runs at a time. Starting it hands that tab's sign-in to the
+job. A move waiting for sign-in takes a fresh one only if it was already
+waiting when the administrator began signing in.
 
 Administrators only, in the web client's own session
 (`admin_session`; [api.md](api.md#scopes)), never apps:

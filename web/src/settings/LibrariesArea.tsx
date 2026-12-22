@@ -683,6 +683,7 @@ export function NewLibrary(props: {
           </p>
         )}
         <FolderPicker
+          buttonLabel={props.onAdded ? undefined : t("libraries.addFolder")}
           label={t("libraries.addFolder")}
           onEmptyRoot={props.folderHelp && setEmptyRoot}
           onChoose={(root) => setFolders((was) => (was.includes(root) ? was : [...was, root]))}
@@ -880,6 +881,7 @@ function EditLibrary({ library, canScan }: { library: Detail; canScan: boolean }
         </ul>
         <FolderPicker
           label={t("libraries.addFolder")}
+          buttonLabel={t("libraries.addFolder")}
           onChoose={(root) => addFolder.mutate(root)}
           onCancel={() => addFolder.reset()}
           busy={addFolder.isPending && t("libraries.adding")}

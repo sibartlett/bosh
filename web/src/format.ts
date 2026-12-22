@@ -117,7 +117,11 @@ export function compact(n: number): string {
   return n.toLocaleString(locale(), { notation: "compact", maximumFractionDigits: 1 });
 }
 
-/** A list as it's said: "A, B and C". */
+/** Names use the locale’s punctuation, including the serial comma in US English. */
+export function nameList(items: readonly string[]): string {
+  return new Intl.ListFormat(locale()).format(items);
+}
+
 export function andList(items: readonly string[]): string {
   if (items.length <= 1) return items[0] ?? "";
   return t("list.and", { items: items.slice(0, -1).join(t("list.separator")), last: items.at(-1) });

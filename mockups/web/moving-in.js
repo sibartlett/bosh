@@ -528,11 +528,11 @@
         : "";
     return `<li class="mv-person${out ? " is-off" : ""}${pinMissing && !out ? " is-look" : ""}">
       <div class="mv-person-head">${avatar(p)}<div class="mv-person-title"><h3>${esc(p.name)}</h3><p>${kind}</p></div>${pinMissing && !out ? '<span class="pill mv-look">Needs a PIN</span>' : ""}</div>
-      <div class="mv-person-body">${becomes}${out ? "" : limits}${pin}</div></li>`;
+      <div class="mv-person-body">${becomes}${out || b === "account" ? "" : limits}${pin}</div></li>`;
   }
   function peoplePage() {
     return `${A.areaHead("moving-in", { title: `Who's on ${PLEX.name}`, back: [at, "Moving in"] })}${stepper("people")}${flash()}${forgotNotice()}
-      <p class="area-sub mv-lede">Choose what each person becomes here. Their history and ratings come with them.</p>
+      <p class="area-sub mv-lede">Choose a profile or account for each person you want to bring over.</p>
       <ul class="mv-people">${PEOPLE.map(personRow).join("")}</ul>
       <p class="mv-friends">${svg("mvPerson")}<span><strong>${and(FRIENDS)}</strong>, friends this server is shared with, stay behind: nothing of theirs comes over. Invite them from <a href="#settings/users/invitations/new">Users</a> afterward, and they start fresh.</span></p>
       ${planFoot("libraries", "bring")}`;
@@ -587,6 +587,7 @@
     // Moving in again: after a finished move it catches up; after a stopped one it picks up.
     const again = M.catching,
       pickUp = again && M.state === "running";
+    const missingFolder = !again && LIBS.some((l) => fateOf(l) === "ask" && !M.off[l.id]);
     const still = RUN.slice(M.at);
     const comes = pickUp
       ? [
@@ -642,8 +643,8 @@
           <li>${svg("shield")}<span><strong>Plex isn't changed.</strong> Bosh only reads it, and it keeps playing for everyone while the move runs.</span></li>
           <li>${svg("clock")}<span>${pickUp || again ? `${pickUp ? (M.at <= 4 ? "About 12 minutes." : "A few minutes.") : "About 2 minutes."} Closing this page doesn't stop it, and a restart doesn't lose it.` : "The move can take a while. You can leave this page; it carries on."}</span></li>
         </ul></section>
-      <div class="mv-foot">${again ? `<a class="btn quiet" href="${at}">Cancel</a>` : `<a class="btn quiet" href="${at}/plan/bring">${svg("left")}Back</a>`}<button type="button" class="btn primary" data-mv-start${M.forgot ? ' aria-disabled="true" aria-describedby="mv-start-why"' : ""}>${svg("mvMove")}${pickUp ? "Pick up now" : again ? "Catch up now" : "Move in now"}</button></div>
-      ${M.forgot ? '<p class="hint mv-start-why" id="mv-start-why">Sign in with Plex again first.</p>' : ""}`;
+      <div class="mv-foot">${again ? `<a class="btn quiet" href="${at}">Cancel</a>` : `<a class="btn quiet" href="${at}/plan/bring">${svg("left")}Back</a>`}<button type="button" class="btn primary" data-mv-start${M.forgot || missingFolder ? ' aria-disabled="true" aria-describedby="mv-start-why"' : ""}>${svg("mvMove")}${pickUp ? "Pick up now" : again ? "Catch up now" : "Move in now"}</button></div>
+      ${M.forgot ? '<p class="hint mv-start-why" id="mv-start-why">Sign in with Plex again first.</p>' : missingFolder ? '<p class="hint mv-start-why" id="mv-start-why">Choose each missing folder or turn off Bring for its library before moving in.</p>' : ""}`;
   }
 
   /* ---------- The move under way ---------- */
@@ -918,7 +919,8 @@
       <section class="pb-section mv-r" id="mv-r-edits" aria-labelledby="mv-r-edits-h"><h2 id="mv-r-edits-h">Matches and edits</h2>
         <ul class="mv-sum-list"><li>${svg("match")}<span>23 titles matched to Plex's choice, as overrides you can clear on each title</span></li>
         <li>${svg("mvPen")}<span>418 edited details: titles, sort titles, summaries, years and content ratings</span></li>
-        <li>${svg("image")}<span>49 chosen posters and backgrounds. 12 posters a tool drew on stayed behind: each title shows its own poster until the tool draws on it here.</span></li></ul></section>
+        <li>${svg("image")}<span>49 chosen posters and backgrounds. 12 posters a tool drew on stayed behind: each title shows its own poster until the tool draws on it here.</span></li>
+        <li>${svg("clock")}<span>9,410 titles keep the date they were added on Plex.</span></li></ul></section>
       <section class="pb-section mv-r" id="mv-r-rules" aria-labelledby="mv-r-rules-h"><h2 id="mv-r-rules-h">Recording rules</h2>
         <ul class="mv-sum-list"><li>${svg("mvRec")}<span>10 rules, in <a href="#live/recordings">Live TV's recordings</a></span></li>
         ${problems ? `<li class="is-look">${svg("alert", "mv-caution")}<span><strong>The Late Show</strong> and <strong>Newsnight</strong> wait: no channel here has BBC One HD's guide id, its number 101 or its call sign. Add the channel in <a href="#settings/live-tv">Live TV</a>, then move in again.</span></li>` : ""}</ul></section>

@@ -9,7 +9,7 @@ import { useState, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { api, call } from "../api";
-import { andList, count, date, timeOfDay, when } from "../format";
+import { andList, nameList, count, date, timeOfDay, when } from "../format";
 import { AreaHead, useSay } from "../settings/common";
 import { t as i18nT } from "../i18n";
 import { serverQuery } from "../signin/session";
@@ -28,6 +28,7 @@ import {
   careProblem,
   libraryProblem as libraryProblemLine,
   personNotKept,
+  notKeptLines,
   personWhy,
   pinOutcome,
   stepInSentence,
@@ -172,6 +173,7 @@ export function Progress({ move, flash }: { move: MoveState; flash: ReactNode })
           );
         })}
       </ol>
+      <CareProblems care={run.progress.care} />
       {stopped && <UndoSection move={move} />}
       {asking && (
         <AskFirst
@@ -273,13 +275,13 @@ function broughtLine(step: string, progress: RunProgress, kind: string): string 
       return L(kind === "catch_up" ? "backupCatchUp" : "backup");
     case "libraries": {
       const made = progress.libraries.filter((l) => l.made).map((l) => l.title);
-      return made.length ? L("librariesMade", { list: andList(made) }) : L("librariesHere");
+      return made.length ? L("librariesMade", { list: nameList(made) }) : L("librariesHere");
     }
     case "people": {
       const names = progress.people
         .filter((p) => p.state !== "left_out" && (p.profile || p.account))
         .map((p) => p.name);
-      return names.length ? L("people", { list: andList(names) }) : L("nobody");
+      return names.length ? L("people", { list: nameList(names) }) : L("nobody");
     }
     case "reading": {
       const s = sumPeople(progress);
@@ -288,6 +290,9 @@ function broughtLine(step: string, progress: RunProgress, kind: string): string 
     case "finding":
       return L("finding", { found: count(progress.titles.found), read: count(progress.titles.read) });
     case "plays": {
+      // A completed history import records a count even when it found no plays.
+      const plays = progress.steps.find((s) => s.step === step);
+      if (plays?.ended != null && plays.brought?.plays == null) return i18nT("movingIn:report.notChosen");
       const n = progress.people.reduce((sum, p) => sum + p.plays, 0);
       return L("plays", { count: n, n: count(n) });
     }
@@ -368,7 +373,7 @@ function NowDetail({ step, run }: { step: string; run: RunInfo }) {
   }
   if (step === "libraries") {
     const making = p.libraries.filter((l) => l.made).map((l) => l.title);
-    return box(<p>{making.length ? t("now.libraries", { list: andList(making) }) : t("now.librariesHere")}</p>);
+    return box(<p>{making.length ? t("now.libraries", { list: nameList(making) }) : t("now.librariesHere")}</p>);
   }
   if (step === "backup") return box(<p>{t(run.kind === "catch_up" ? "now.backupCatchUp" : "now.backup")}</p>);
   const so = broughtLine(step, p, run.kind);
@@ -394,34 +399,49 @@ function personNow(person: PersonProgress): string {
 
 // When it ends -----------------------------------------------------------
 
-/** Whether anything didn't come over, as the move's progress says. */
+/** Problems shared by progress, the finished move and its report. */
+export function CareProblems({ care }: { care: Pick<RunProgress["care"], "problems" | "collections"> }) {
+  const { t } = useTranslation("movingIn");
+  const unread = care.collections.filter((c) => c.problem === "plex_unreadable");
+  if (!unread.length && !care.problems?.length) return null;
+  return (
+    <ul className="flex max-w-[52rem] flex-col gap-3">
+      {unread.map((c) => (
+        <SumItem key={c.plex_key} icon="stack" caution>
+          {t("report.cols.unreadable", { title: c.title })}
+        </SumItem>
+      ))}
+      {care.problems?.map((code) => (
+        <SumItem key={code} icon="alert" caution>
+          {careProblem(code)}
+        </SumItem>
+      ))}
+    </ul>
+  );
+}
+
 function problemsOf(progress: RunProgress) {
   const care = progress.care;
-  const people = progress.people.filter(
+  const people = progress.people.some(
     (p) => p.state === "incomplete" || p.why || (p.not_kept ?? []).length > 0 || p.pin === "not_typed",
   );
   const libraries = progress.libraries.filter((l) => l.problem);
-  const asListed = care.collections.filter((c) => c.how === "as_listed" || c.how === "not_made");
+  const asListed = care.collections.filter(
+    (c) => c.how === "as_listed" || (c.how === "not_made" && c.problem !== "plex_unreadable"),
+  );
   const playlistsAsListed = care.playlists.filter((c) => c.how === "as_listed" || c.how === "not_made");
+  const asListedCount = asListed.length + playlistsAsListed.length;
   const rules = care.recording_rules.filter((r) => !r.made && r.why !== "removed_here");
   const waitingLive = rules.filter((r) => r.why === "live_tv_not_set_up");
   return {
     people,
     libraries,
     notFound: progress.titles.not_found,
-    asListed,
-    playlistsAsListed,
+    asListedCount,
     rules,
     waitingLive,
-    care: care.problems ?? [],
-    any:
-      people.length +
-        libraries.length +
-        asListed.length +
-        playlistsAsListed.length +
-        rules.length +
-        (care.problems ?? []).length >
-        0 || progress.titles.not_found > 0,
+    care: care.collections.some((c) => c.problem === "plex_unreadable") || Boolean(care.problems?.length),
+    other: libraries.length + asListedCount + rules.length > 0 || progress.titles.not_found > 0,
   };
 }
 
@@ -429,6 +449,7 @@ export function Done({ move, flash }: { move: MoveState; flash: ReactNode }) {
   const { t } = useTranslation("movingIn");
   const run = move.run!;
   const problems = problemsOf(run.progress);
+  const any = problems.care || problems.other || problems.people;
   const catchUp = run.kind === "catch_up";
   const people = run.progress.people.filter((p) => p.state !== "left_out");
   const liveChannels = useQuery({
@@ -444,26 +465,23 @@ export function Done({ move, flash }: { move: MoveState; flash: ReactNode }) {
       {flash}
       <section
         aria-labelledby="mv-done"
-        className={cx(
-          "flex max-w-[52rem] items-start gap-4 rounded-lg p-5",
-          problems.any ? "bg-sunken" : "bg-tint-soft",
-        )}
+        className={cx("flex max-w-[52rem] items-start gap-4 rounded-lg p-5", any ? "bg-sunken" : "bg-tint-soft")}
       >
         <span
           className={cx(
             "grid size-10 shrink-0 place-items-center rounded-full",
-            problems.any ? "bg-caution-soft text-caution" : "bg-primary text-on-night",
+            any ? "bg-caution-soft text-caution" : "bg-primary text-on-night",
           )}
         >
-          <Icon name={problems.any ? "alert" : "check"} className="size-5" />
+          <Icon name={any ? "alert" : "check"} className="size-5" />
         </span>
         <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
           <h2 id="mv-done" className="font-display text-subheading">
-            {catchUp ? t("done.caughtUp") : problems.any ? t("done.butFew") : t("done.title")}
+            {catchUp ? t("done.caughtUp") : any ? t("done.butFew") : t("done.title")}
           </h2>
           <p className="text-base text-ink-soft">
             {t("done.when", { name: run.server_name, span: span(run.started, run.ended) })}{" "}
-            {problems.any ? t("done.mostCame") : t("done.allCame")}
+            {any ? t("done.mostCame") : t("done.allCame")}
           </p>
           {move.report && (
             <Link className={buttonClass("secondary")} to={`${area}/report`}>
@@ -498,7 +516,8 @@ export function Done({ move, flash }: { move: MoveState; flash: ReactNode }) {
           </ul>
         </section>
       )}
-      {problems.any && (
+      <CareProblems care={run.progress.care} />
+      {problems.other && (
         <section aria-labelledby="mv-left" className="flex max-w-[52rem] flex-col gap-4 border-t border-line pt-6">
           <h2 id="mv-left" className="font-display text-subheading">
             {t("done.didntCome")}
@@ -523,11 +542,11 @@ export function Done({ move, flash }: { move: MoveState; flash: ReactNode }) {
                 {libraryProblemLine(l.problem!, l.title)}
               </SumItem>
             ))}
-            {problems.asListed.length + problems.playlistsAsListed.length > 0 && (
+            {problems.asListedCount > 0 && (
               <SumItem icon="stack" caution>
                 {t("done.asListed", {
-                  count: problems.asListed.length + problems.playlistsAsListed.length,
-                  n: count(problems.asListed.length + problems.playlistsAsListed.length),
+                  count: problems.asListedCount,
+                  n: count(problems.asListedCount),
                 })}{" "}
                 <Link to={`${area}/report#mv-r-cols`} className="font-semibold">
                   {t("done.seeThem")}
@@ -544,11 +563,6 @@ export function Done({ move, flash }: { move: MoveState; flash: ReactNode }) {
                 </Link>
               </SumItem>
             )}
-            {problems.care.map((code) => (
-              <SumItem key={code} icon="alert" caution>
-                {careProblem(code)}
-              </SumItem>
-            ))}
           </ul>
         </section>
       )}
@@ -559,22 +573,13 @@ export function Done({ move, flash }: { move: MoveState; flash: ReactNode }) {
         <h2 id="mv-again" className="font-display text-subheading">
           {t("done.stillUsing")}
         </h2>
-        <p className="text-base text-ink-soft">{problems.any ? t("done.againLineProblems") : t("done.againLine")}</p>
+        <p className="text-base text-ink-soft">{any ? t("done.againLineProblems") : t("done.againLine")}</p>
         <MoveAgainButton move={move} />
       </section>
       <UndoSection move={move} />
     </div>
   );
 }
-
-/** What the report says of a person's not kept: what Plex wouldn't give. */
-const REPORTED_NOT_KEPT = new Set([
-  "history_unread",
-  "plays_unread",
-  "playlists_unread",
-  "picture_unread",
-  "picture_unsupported",
-]);
 
 function PersonSum({ person }: { person: PersonProgress }) {
   const { t } = useTranslation("movingIn");
@@ -628,14 +633,12 @@ function PersonSum({ person }: { person: PersonProgress }) {
             </span>
           </p>
         )}
-        {(person.not_kept ?? [])
-          .filter((code) => REPORTED_NOT_KEPT.has(code))
-          .map((code) => (
-            <p key={code} className="flex items-start gap-1.5 text-sm">
-              <Icon name="alert" className="mt-px size-4 shrink-0 text-caution" />
-              <span>{personNotKept(code, person.name)}</span>
-            </p>
-          ))}
+        {notKeptLines(person.not_kept).map((code) => (
+          <p key={code} className="flex items-start gap-1.5 text-sm">
+            <Icon name="alert" className="mt-px size-4 shrink-0 text-caution" />
+            <span>{personNotKept(code, person.name)}</span>
+          </p>
+        ))}
       </div>
     </li>
   );

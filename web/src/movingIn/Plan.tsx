@@ -8,7 +8,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { Trans, useTranslation } from "react-i18next";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
 import { api, call, Failure, type Me } from "../api";
-import { andList, count } from "../format";
+import { nameList, count } from "../format";
 import { AreaHead, asError, useFlash, useSay } from "../settings/common";
 import {
   Badge,
@@ -301,6 +301,7 @@ function LibraryCard({ library, chosen, tried }: { library: PlanLibrary; chosen:
   const headingId = useId();
   return (
     <li
+      tabIndex={-1}
       aria-labelledby={headingId}
       className={cx(
         "flex flex-col gap-3 rounded-lg border p-4",
@@ -374,7 +375,7 @@ function Dest({
 function Where({ library, chosen, tried }: { library: PlanLibrary; chosen: Choices; tried: boolean }) {
   const { t } = useTranslation("movingIn");
   const choice = libraryChoice(library, chosen);
-  const plexPaths = andList(library.folders.map((f) => f.plex_path));
+  const plexPaths = nameList(library.folders.map((f) => f.plex_path));
   const checked = library.folders.reduce((n, f) => n + f.checked, 0);
   const sampled = library.folders.reduce((n, f) => n + f.sampled, 0);
   switch (library.status) {
@@ -398,7 +399,7 @@ function Where({ library, chosen, tried }: { library: PlanLibrary; chosen: Choic
         <>
           <Dest icon="alert" caution>
             {t("libraries.split", {
-              split: andList(
+              split: nameList(
                 (library.split ?? []).map((s) => t("libraries.splitPart", { count: s.files, name: s.name })),
               ),
             })}
@@ -534,7 +535,10 @@ export function FolderAsk({
       }
       setNotThere(null);
       say(t("libraries.foundSaid", { path: chosen, count: result.sampled, checked: result.checked }));
-      void client.invalidateQueries({ queryKey: planQuery.queryKey });
+      const card = document.getElementById(`${id}-q`)?.closest("li");
+      void client.invalidateQueries({ queryKey: planQuery.queryKey }).then(() => {
+        if (card) requestAnimationFrame(() => card.focus());
+      });
     },
   });
   const choose = (chosen: string) => {
@@ -684,7 +688,7 @@ function PersonCard({
         ) : (
           <BecomesField person={person} choice={choice} />
         )}
-        {!out && person.kind !== "you" && <Limits person={person} plan={plan} />}
+        {!out && choice.becomes !== "account" && person.kind !== "you" && <Limits person={person} plan={plan} />}
         {!out && person.kind !== "you" && person.protected && (
           <PinRow
             person={person}
@@ -702,6 +706,7 @@ function PersonCard({
 function You({ me, checked, pin }: { me: Me; checked: Record<string, string>; pin: boolean }) {
   const { t } = useTranslation("movingIn");
   const [open, setOpen] = useState(checked[""] !== undefined);
+  const [blurred, setBlurred] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (open && checked[""] === undefined) field.current?.focus();
@@ -727,7 +732,9 @@ function You({ me, checked, pin }: { me: Me; checked: Record<string, string>; pi
           autoComplete="off"
           className="max-w-[16rem] [&_input]:font-mono"
           hint={t("people.ownPinHint")}
-          error={(checked[""] ?? "").length > 0 && (checked[""] ?? "").length < 4 ? t("people.ownPinShape") : undefined}
+          onFocus={() => setBlurred(false)}
+          onBlur={() => setBlurred(true)}
+          error={blurred && checked[""] && checked[""].length < 4 ? t("people.ownPinShape") : undefined}
         />
       ) : (
         <Button kind="quiet" icon="lock" className="-ml-2 self-start" onClick={() => setOpen(true)}>
@@ -799,9 +806,10 @@ function BecomesField({
 function Limits({ person, plan }: { person: PlanPerson; plan: Plan }) {
   const { t } = useTranslation("movingIn");
   const l = person.limits;
+  const labelsReplaceAge = Boolean(l.shown?.length && l.show !== "as_well");
   const items: { icon: IconName; text: string }[] = [];
   const preset = presetName(person.restriction);
-  if (l.age != null)
+  if (l.age != null && !labelsReplaceAge)
     items.push({
       icon: "lock",
       text: preset ? t("limits.agePreset", { age: l.age, preset }) : t("limits.age", { age: l.age }),
@@ -812,16 +820,15 @@ function Limits({ person, plan }: { person: PlanPerson; plan: Plan }) {
       .filter((x): x is string => Boolean(x));
     items.push({
       icon: "folder",
-      text: names.length ? t("limits.opens", { libraries: andList(names) }) : t("limits.opensNone"),
+      text: names.length ? t("limits.opens", { libraries: nameList(names) }) : t("limits.opensNone"),
     });
-  } else if (l.age != null || l.hidden?.length || (l.shown?.length && l.show !== "as_well"))
+  } else if (l.age != null || l.hidden?.length || labelsReplaceAge)
     items.push({ icon: "folder", text: t("limits.opensAll") });
-  if (l.hidden?.length) items.push({ icon: "tag", text: t("limits.hidden", { labels: andList(l.hidden) }) });
+  if (l.hidden?.length) items.push({ icon: "tag", text: t("limits.hidden", { labels: nameList(l.hidden) }) });
   // Beside a rating on Plex, labels show past the age as well; with no age, they change nothing.
-  if (l.shown?.length && l.show !== "as_well")
-    items.push({ icon: "tag", text: t("limits.shown", { labels: andList(l.shown) }) });
+  if (labelsReplaceAge && l.shown) items.push({ icon: "tag", text: t("limits.shown", { labels: nameList(l.shown) }) });
   else if (l.shown?.length && l.age != null)
-    items.push({ icon: "tag", text: t("limits.shownAsWell", { labels: andList(l.shown) }) });
+    items.push({ icon: "tag", text: t("limits.shownAsWell", { labels: nameList(l.shown) }) });
   for (const code of notKeptLines(l.not_kept)) {
     const text = planNotKept(code);
     if (text) items.push({ icon: "alert", text });
@@ -1012,8 +1019,8 @@ function Check({ plan, forgot }: { plan: Plan; forgot: boolean }) {
     },
   });
   const comesList: { icon: IconName; text: string }[] = [
-    ...(libraries.length ? [{ icon: "movie" as const, text: andList(libraries.map((l) => l.title)) }] : []),
-    ...(c.people.length ? [{ icon: "person" as const, text: andList(c.people.map((p) => p.name)) }] : []),
+    ...(libraries.length ? [{ icon: "movie" as const, text: nameList(libraries.map((l) => l.title)) }] : []),
+    ...(c.people.length ? [{ icon: "person" as const, text: nameList(c.people.map((p) => p.name)) }] : []),
   ];
   if (chosen.bring.watch_history)
     comesList.push({
@@ -1064,6 +1071,7 @@ function Check({ plan, forgot }: { plan: Plan; forgot: boolean }) {
   if (chosen.bring.watch_history) {
     for (const person of plan.people) if (needsPin(person, chosen, checked)) attention.push({ person });
   }
+  const missingFolder = attention.some((item) => "folder" in item);
   const stays: ReactNode[] = [
     ...plan.libraries
       .filter((l) => l.status === "stays_behind" || !libraryChoice(l, chosen).bring)
@@ -1177,7 +1185,7 @@ function Check({ plan, forgot }: { plan: Plan; forgot: boolean }) {
         <div className="flex flex-col items-end gap-1 max-wide:items-stretch">
           {attention.length > 0 && (
             <p role="status" id="mv-unresolved" className="text-sm text-ink-soft">
-              {t("check.unresolved", { count: attention.length })}
+              {missingFolder ? t("check.missingFolder") : t("check.unresolved", { count: attention.length })}
             </p>
           )}
           <Button
@@ -1185,10 +1193,10 @@ function Check({ plan, forgot }: { plan: Plan; forgot: boolean }) {
             kind="primary"
             icon="move"
             busy={start.isPending && t("check.starting")}
-            aria-disabled={signedOutNow || undefined}
+            aria-disabled={signedOutNow || missingFolder || undefined}
             aria-describedby={signedOutNow ? "mv-start-why" : attention.length ? "mv-unresolved" : undefined}
             onClick={() => {
-              if (!signedOutNow) start.mutate();
+              if (!signedOutNow && !missingFolder) start.mutate();
             }}
           >
             {t("check.moveIn")}

@@ -42,6 +42,7 @@ export function FolderPicker(props: {
   error?: string;
   /** What the opened picker is called; Choose a folder if not said. */
   label?: string;
+  buttonLabel?: string;
   /** A folder to start near: its deepest parent that's there, else the top. */
   near?: string;
   /** Closed without a choice. */
@@ -98,7 +99,7 @@ export function FolderPicker(props: {
             props.onCancel?.();
           }}
         >
-          {props.chosen ? t("folders.change") : t("folders.choose")}
+          {props.chosen ? t("folders.change") : (props.buttonLabel ?? t("folders.choose"))}
         </Button>
         {/* Where a choice is sent, mounted while idle too, so what it says as it fills is heard. */}
         {props.busy !== undefined && (

@@ -95,12 +95,19 @@ fn moving_in(state: &AppState) -> Result<&MovingIn, Box<Response>> {
 
 /// An administrator in the web client's own session, never a token: the
 /// move signs in to another service with the household's own account.
-async fn admin_session<'a>(state: &'a AppState, headers: &HeaderMap) -> Result<(Viewer, &'a MovingIn), Box<Response>> {
+async fn admin_session(state: &AppState, headers: &HeaderMap) -> Result<(Viewer, MovingIn), Box<Response>> {
     if has_bearer(headers) {
         return Err(Box::new(ApiError::new(ErrorCode::Forbidden, "movingIn.ownSessionOnly").into_response()));
     }
     let viewer = admin(state, headers).await?;
-    Ok((viewer, moving_in(state)?))
+    // Older clients share a wizard only within their own administrator account.
+    let tab = headers
+        .get("x-bosh-plex-tab")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|id| Uuid::parse_str(id).ok())
+        .unwrap_or_default();
+    let mi = moving_in(state)?.for_tab(viewer.account, tab);
+    Ok((viewer, mi))
 }
 
 /// The answer for what the move couldn't do.

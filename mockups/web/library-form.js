@@ -159,7 +159,7 @@
           )
           .join("")}
         </ul>
-        ${state.browsing === null ? `<button type="button" class="lf-button lf-secondary lf-add" id="${id("add")}" aria-expanded="false" aria-controls="${id("picker")}">${icon("plus")}Choose folder…</button>` : ""}
+        ${state.browsing === null ? `<button type="button" class="lf-button lf-secondary lf-add" id="${id("add")}" aria-expanded="false" aria-controls="${id("picker")}">${icon("plus")}Add a folder</button>` : ""}
         ${pickerHTML()}
         <p class="lf-hint" id="${id("folders-hint")}">Bosh reads these folders and everything in them. It only reads: your files stay as they are.</p>
       </fieldset>`;
