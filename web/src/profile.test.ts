@@ -42,3 +42,31 @@ test("a Media Source browser takes no MOV, and two channels", () => {
   expect(profile.containers).not.toContain("mov");
   expect(profile.audio_channels).toBe(2);
 });
+
+test("streams take Opus only where the browser plays it in MP4, not in WebM alone", () => {
+  const aac = 'audio/mp4; codecs="mp4a.40.2"';
+  const webm = 'audio/webm; codecs="opus"';
+  const mp4 = 'audio/mp4; codecs="opus"';
+  // An older Safari: files with Opus play, streams get it converted.
+  const older = deviceProfile(element([h264, hls, aac, webm], true));
+  expect(older.audio_decode).toContain("opus");
+  expect(older.hls?.audio).toEqual(["aac"]);
+  expect(deviceProfile(element([h264, hls, aac, webm, mp4], true)).hls?.audio).toEqual(["opus", "aac"]);
+  // Elsewhere Media Source is asked, not the element.
+  const mseHls = 'video/mp4; codecs="avc1.42E01E,mp4a.40.2"';
+  mse([mseHls, aac, webm]);
+  expect(deviceProfile(element([h264, webm, mp4])).hls?.audio).toEqual(["aac"]);
+  mse([mseHls, aac, webm, mp4]);
+  expect(deviceProfile(element([h264, webm])).hls?.audio).toEqual(["opus", "aac"]);
+});
+
+test("streams take what their own player does: hls.js or Safari", () => {
+  const eac3 = 'audio/mp4; codecs="ec-3"';
+  const ac3 = 'audio/mp4; codecs="ac-3"';
+  expect(deviceProfile(element([h264, hls, eac3, ac3], true)).hls?.audio).toEqual(["eac3", "ac3", "aac"]);
+  // hls.js takes no E-AC-3 in MPEG-TS, though Media Source plays it, nor AC-3 the element alone plays.
+  mse(['video/mp4; codecs="avc1.42E01E,mp4a.40.2"', eac3, 'audio/mp4; codecs="mp3"']);
+  const hlsJs = deviceProfile(element([h264, eac3, ac3, "audio/mpeg"]));
+  expect(hlsJs.audio_decode).toEqual(expect.arrayContaining(["eac3", "ac3", "mp3"]));
+  expect(hlsJs.hls?.audio).toEqual(["mp3", "aac"]);
+});

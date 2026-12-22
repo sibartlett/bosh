@@ -140,7 +140,7 @@ interface DeviceProfile {
   subtitles: string[];                  // shown by the player itself: "webvtt", "subrip", "ass", "hdmv_pgs_subtitle"
   picture_subtitles_beside: boolean;    // shows picture subtitles fetched beside an HLS stream
   audio_track_switching: boolean;       // switches a file's audio tracks itself
-  hls: { segments: ("ts" | "fmp4")[]; variants: boolean; audio?: string[] } | null; // null: plays no HLS; audio: the codecs its streams take converted, from a Jellyfin app's HLS profile only
+  hls: { segments: ("ts" | "fmp4")[]; variants: boolean; audio?: string[] } | null; // null: plays no HLS; audio: the codecs its streams take, copied or converted, first choice first; empty: every one it decodes
   seamless_switch: boolean;             // moves to a new stream on the old one's last picture
   part_lists: boolean;                  // plays a list of files one after the other, as one (Streams)
   screen?: { width: number; height: number; refresh_rates?: number[] };
@@ -162,7 +162,7 @@ Where profiles come from:
   casting and remote control is planned.
 - A profile is bounded (64 entries per list, known names only; unknown
   names are dropped, not refused) and kept as sent, so the decision can be
-  explained later.
+  explained later. `hls.audio` with unknown names alone is taken as AAC.
 - **A decoder's size** (`max_width`, `max_height`) holds either way
   round: a video fits when its long side is within the limits' long one
   and its short side within their short one, upright or stored sideways.

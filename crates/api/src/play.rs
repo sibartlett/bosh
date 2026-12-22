@@ -244,6 +244,9 @@ pub(crate) struct HlsBody {
     segments: Vec<String>,
     /// It moves between sizes by itself.
     variants: bool,
+    /// The audio codecs its streams take, by FFprobe's names, the first
+    /// choice first; empty, every one it decodes. AAC is always taken.
+    audio: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, ToSchema, Default)]
@@ -301,8 +304,7 @@ impl ProfileBody {
                     .collect(),
                 variants: h.variants,
                 subtitles: false,
-                // The web client streams the audio it plays.
-                audio: Vec::new(),
+                audio: h.audio,
             }),
             screen: self.screen.map(|s| Screen { width: s.width, height: s.height }),
             part_lists: self.part_lists,
@@ -1421,6 +1423,20 @@ fn play_error(err: PlayError) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_profile_says_the_sound_its_streams_take() {
+        let said = |hls: serde_json::Value| {
+            let body: ProfileBody = serde_json::from_value(serde_json::json!({ "hls": hls })).unwrap();
+            body.into_profile()
+        };
+        let older = said(serde_json::json!({ "segments": ["fmp4"], "variants": true, "audio": ["eac3", "aac"] }));
+        assert!(older.streams_audio("eac3") && !older.streams_audio("opus"));
+        let unknown = said(serde_json::json!({ "segments": ["fmp4"], "audio": ["mp4a.40.2"] }));
+        assert!(unknown.streams_audio("aac") && !unknown.streams_audio("opus"));
+        // One that doesn't say takes whatever it decodes.
+        assert!(said(serde_json::json!({ "segments": ["fmp4"] })).streams_audio("opus"));
+    }
 
     #[test]
     fn a_stream_says_what_it_sends_as_it_is_named() {

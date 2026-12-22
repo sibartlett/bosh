@@ -37829,6 +37829,14 @@
       "HlsBody": {
         "type": "object",
         "properties": {
+          "audio": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The audio codecs its streams take, by FFprobe's names, the first\nchoice first; empty, every one it decodes. AAC is always taken.",
+            "default": []
+          },
           "segments": {
             "type": "array",
             "items": {
