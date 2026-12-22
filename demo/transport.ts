@@ -14,7 +14,9 @@ import { liveApi } from "./live";
 import { demoRecordings } from "./recordings";
 import { createPlaylist, playlistPath, playlistRequest, playlistsOf, visibleEntries } from "./playlists";
 import { changeQueue, queuePath, queueView, type DemoQueue } from "./queue";
-import { badRequest, json } from "./respond";
+import { history, noticesRequest } from "./notices";
+import { hasLabel, LABEL_AT_MOST, LABELS_AT_MOST } from "../web/src/limits/labelNames";
+import { badRequest, invalid, json } from "./respond";
 import { load, loadAgeLimit, moveAgeLimit, save, saveAgeLimit, selectedProfile, selectProfile } from "./state";
 
 type Schema = components["schemas"];
@@ -262,6 +264,46 @@ export function createTransport(
       ({ data, views } = rebuild());
     }
     const { collection } = views;
+    if (path.startsWith("/api/v1/notifications")) {
+      const body = method === "POST" ? await readObject(request) : {};
+      if (body instanceof Response) return body;
+      const notices = history(data, state, clock.startedAt, profile === ownerId);
+      const answer = noticesRequest(method, url, body, notices, state, () => save(state, profile));
+      if (answer) return answer;
+    }
+    if (method === "PUT" && path === `/api/v1/works/${showId}/follow`) {
+      const body = await readObject(request);
+      if (body instanceof Response) return body;
+      if (!data.detail(showId)) return missing();
+      const { following } = body;
+      if (following !== null && typeof following !== "boolean") return badRequest("Choose whether to follow.");
+      const was_following = state.following ?? null;
+      state.following = following;
+      save(state, profile);
+      return json({ following, was_following } satisfies Schema["FollowState"]);
+    }
+    const labelsPath = /^\/api\/v1\/works\/([^/]+)\/labels$/.exec(path);
+    if (method === "PUT" && labelsPath) {
+      const body = await readObject(request);
+      if (body instanceof Response) return body;
+      if (!state.labels) return unavailable();
+      const id = labelsPath[1]!;
+      if (!data.detail(id)) return missing();
+      const labels: unknown = body.labels;
+      if (!Array.isArray(labels) || !labels.every((label) => typeof label === "string"))
+        return badRequest("Send the labels.");
+      const items: string[] = [];
+      for (const label of labels) {
+        const name = label.trim();
+        if (!name || [...name].length > LABEL_AT_MOST || /\p{Cc}/u.test(name))
+          return invalid("labels", "A label needs 1 to 255 characters, none of them unprintable.");
+        if (!hasLabel(items, name)) items.push(name);
+      }
+      if (items.length > LABELS_AT_MOST) return invalid("labels", "A work can have at most 50 labels.");
+      state.labels[id] = items;
+      save(state, profile);
+      return json({ items });
+    }
     if (!ageAllowsLive(age) && (path.startsWith("/api/v1/live/") || path.startsWith("/api/v1/cast/channel"))) {
       return json({ code: "forbidden", message: "Live TV is off for this profile." }, { status: 403 });
     }
@@ -406,24 +448,18 @@ export function createTransport(
       Object.assign(run, { work: "", count: 0 });
       choiceOrders.clear();
       profile = next.id;
-      // Every key, so nothing of the last profile's stays.
-      Object.assign(
-        state,
-        {
-          ratings: {},
-          favorites: [],
-          recentChannels: [],
-          appearance: undefined,
-          autoplay: undefined,
-          playlists: undefined,
-        },
-        load(profile),
-      );
+      // The catalog and Live TV hold this object. Replace all its fields, including optional ones.
+      for (const key of Object.keys(state)) Reflect.deleteProperty(state, key);
+      Object.assign(state, load(profile));
       selectProfile(profile);
       return json(signedIn(profile));
     }
     if (method === "GET") {
       switch (path) {
+        case "/api/v1/labels":
+          return state.labels
+            ? json({ items: [...new Set(Object.values(state.labels).flat())].sort() })
+            : unavailable();
         case "/api/v1/auth/setup":
           return json({ needed: false, keys_needed: false, docker: false } satisfies Schema["SetupState"]);
         case "/api/v1/me":

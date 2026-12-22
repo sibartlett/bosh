@@ -16,6 +16,13 @@ export interface WatchState {
 export interface State {
   watch: Record<string, WatchState>;
   list: string[];
+  /** Whether the sample films were put in My List. */
+  listed?: boolean;
+  read?: Record<number, boolean>;
+  /** Explicit choice for Caminandes, the only show. */
+  following?: boolean | null;
+  /** Only Alex, the household's sole main profile, sees and edits labels. */
+  labels?: Record<string, string[]>;
   playlists?: DemoPlaylist[];
   /** The profile's own ratings, 1 to 10, by work. */
   ratings?: Record<string, number>;
@@ -26,6 +33,9 @@ export interface State {
   favorites?: string[];
   recentChannels?: string[];
 }
+
+/** In every profile's My List to begin with: the films its sample notifications tell of (notices.ts). */
+const listed = ["wing-it", "charge", "spring"];
 
 const fresh = (): State => ({
   watch: {
@@ -56,7 +66,7 @@ export function selectProfile(id: string) {
   }
 }
 
-export function load(id: string): State {
+function stored(id: string): State {
   try {
     const saved = localStorage.getItem(forProfile(id));
     if (saved) return JSON.parse(saved) as State;
@@ -64,6 +74,18 @@ export function load(id: string): State {
     // The demo works for this visit even when storage is unavailable.
   }
   return id === ownerId ? fresh() : { watch: {}, list: [] };
+}
+
+export function load(id: string): State {
+  const state = stored(id);
+  // Once, so a film taken off stays off, and for a visit saved before there were any too.
+  if (!state.listed) {
+    state.list.push(...listed.filter((work) => !state.list.includes(work)));
+    state.listed = true;
+  }
+  if (id === ownerId)
+    state.labels ??= { spring: ["Family night"], caminandes: ["Family night", "Shorts"], "wing-it": ["Shorts"] };
+  return state;
 }
 
 export function save(state: State, id: string) {

@@ -225,6 +225,10 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   group stories by date and offer per-story read and unread actions.
   Both surfaces can mark the entire history read and open notification
   settings. See the [page design](../DESIGN.md#notifications-page).
+  The [browser demo](../demo/README.md) gives each profile sample history
+  with read and unread actions. It omits delivery settings and sends nothing
+  outside the browser. Profiles can follow Caminandes and the owner can edit
+  labels. Reset demo restores all three to their starting state.
 - **Live updates**: the web client holds the event stream
   ([api.md](api.md#events)) and refreshes what changed (a new episode, a
   watched mark from the TV, a connection's health) without reloading.

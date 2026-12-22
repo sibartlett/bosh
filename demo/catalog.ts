@@ -165,6 +165,9 @@ export function catalog(assets: Assets, state: State, age: number | null = null,
   const recent = arrivalOrder.filter((id) => top.includes(id));
   const watchedEpisodes = () => episodes.filter((film) => seen(film.id)).length;
 
+  const following = () =>
+    state.following ?? (state.list.includes(showId) || episodes.some((film) => seen(film.id) || !!resume(film.id)));
+
   function detail(id: string): Schema["WorkDetail"] | undefined {
     const common = {
       id,
@@ -178,6 +181,7 @@ export function catalog(assets: Assets, state: State, age: number | null = null,
       ids: [],
       listable: id === showId || movieIds.includes(id),
       in_my_list: state.list.includes(id),
+      labels: state.labels?.[id],
       watched: seen(id),
       resume: resume(id),
       rating: state.ratings?.[id] ?? null,
@@ -185,6 +189,7 @@ export function catalog(assets: Assets, state: State, age: number | null = null,
     if (id === showId && showVisible)
       return {
         ...common,
+        following: following(),
         credits: seriesCredits,
         kind: "show",
         title: showTitle,
@@ -339,14 +344,8 @@ export function catalog(assets: Assets, state: State, age: number | null = null,
     };
   }
 
-  /**
-   * Coming soon: the show's next episode, while the profile follows it (in
-   * My List, or an episode of it watched or begun), as the server's does.
-   */
   function comingSoon(): Schema["HomeRow"][] {
-    const follows =
-      showVisible && (state.list.includes(showId) || episodes.some((film) => seen(film.id) || !!resume(film.id)));
-    if (!follows) return [];
+    if (!showVisible || !following()) return [];
     const episode = { id: coming.id, show: card(showId), title: coming.title, season: 1, number: coming.number };
     return [{ kind: "coming_soon", title: "Coming soon", items: [], episodes: [{ ...episode, airs: coming.airs }] }];
   }

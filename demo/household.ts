@@ -3,7 +3,7 @@ import { allMovieIds, demoUrl, movies, seesShow, showId, shows, showTitle, showY
 import { day, hour, noItems, relativeTime, type DemoClock } from "./clock";
 import { createDownloads } from "./downloads";
 import films from "./media.json";
-import { json } from "./respond";
+import { invalid, json } from "./respond";
 import { showMetadata, titleMetadata, withinAge } from "./metadata";
 import { liveLineup } from "./schedule";
 
@@ -271,8 +271,6 @@ export function createHousehold(
         ] satisfies Schema["InvitationView"][];
       case "/api/v1/auth/invitations/demo-invitation":
         return { expires: timeFrom(2 * day), server: serverName } satisfies Schema["InvitationPreviewView"];
-      case "/api/v1/labels":
-        return noItems;
       case "/api/v1/limits/ratings":
         return ratingSystems;
     }
@@ -371,15 +369,7 @@ export function createHousehold(
     if (path !== `/api/v1/profiles/${childId}/limits` || viewer !== ownerId) return;
     const before = householdRead(path, viewer, new URLSearchParams()) as Schema["ProfileLimitsInfo"];
     const age = body.age;
-    if (!validAge(age, before.month))
-      return json(
-        {
-          code: "invalid",
-          message: "Choose a valid age limit.",
-          details: { fields: { age: "Choose a valid age limit." } },
-        },
-        { status: 422 },
-      );
+    if (!validAge(age, before.month)) return invalid("age", "Choose a valid age limit.");
     const original: Record<string, unknown> = { ...before.limits };
     if (
       Object.entries(body).some(

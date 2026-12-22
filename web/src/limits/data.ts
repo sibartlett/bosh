@@ -10,7 +10,8 @@ import { date } from "../format";
 import { locale, t } from "../i18n";
 import type { components } from "../schema";
 
-export { labelsQuery, LABELS_AT_MOST, sameLabel, hasLabel } from "./labelData";
+export { labelsQuery } from "./labelData";
+export { LABELS_AT_MOST, sameLabel, hasLabel } from "./labelNames";
 
 export type Limits = components["schemas"]["Limits"];
 export type AgeLimit = components["schemas"]["AgeLimit"];

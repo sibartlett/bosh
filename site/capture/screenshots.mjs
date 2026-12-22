@@ -324,7 +324,10 @@ async function takeScreenshot(browser, capture, fixture, directory, encoder) {
       await page.getByText("Living Room Apple TV", { exact: true }).waitFor();
     }
 
-    await page.addStyleTag({ content: ".demo-tools { display: none !important; }" });
+    // Without the demo's control, a phone's top bar has the product's spacing again.
+    await page.addStyleTag({
+      content: ".demo-tools { display: none !important; } header:has(.demo-tools) { gap: 0.75rem !important; }",
+    });
     if (otherDevices) {
       await page.getByRole("link", { name: "Other devices", exact: true }).waitFor();
       await page.getByText("The Last Train · S1 E3", { exact: true }).waitFor();

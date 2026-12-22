@@ -65,8 +65,17 @@ header .demo-tools {
   }
 }
 
-@media (max-width: 375px) {
-  .demo-tools-chevron {
+@media (max-width: 440px) {
+  header:has(.demo-tools) {
+    gap: 0.25rem;
+  }
+
+  header .demo-tools {
+    margin-inline-start: 0;
+  }
+
+  header .demo-tools-icon,
+  header .demo-tools-chevron {
     display: none;
   }
 }

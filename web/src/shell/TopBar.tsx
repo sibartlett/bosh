@@ -1,7 +1,7 @@
 import { useContext, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useMatch, useNavigate, useNavigationType, useSearchParams } from "react-router";
-import { usesServerTransport, type Me } from "../api";
+import { type Me } from "../api";
 import { Icon } from "../ui";
 import { leaveThen } from "../collections/leaving";
 import { Attention } from "./Attention";
@@ -87,7 +87,7 @@ export function TopBar({ me }: { me: Me }) {
       </form>
       <span className="flex-1" />
       {headerActions}
-      {usesServerTransport() && <Attention me={me} />}
+      <Attention me={me} />
       <DeviceMenu />
       <UserMenu me={me} />
     </header>

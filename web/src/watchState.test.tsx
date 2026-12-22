@@ -1,7 +1,9 @@
+import { QueryClient } from "@tanstack/react-query";
 import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { events, me, serve, start, type Handler } from "./testing";
+import { refreshWatchState } from "./watchState";
 
 // The player isn't tested here.
 vi.mock("hls.js", () => ({ default: class {} }));
@@ -288,4 +290,16 @@ test("a × refused says why and brings Home back as the server has it", async ()
   await user.click(within(row).getByRole("button", { name: "Remove Ronin from Continue Watching" }));
   expect(await within(row).findByText("The mark couldn't be kept.")).toBeTruthy();
   expect(await within(row).findByRole("button", { name: /^Resume Ronin, / })).toBeTruthy();
+});
+
+test.each([
+  ["its season was asked for", { episodes: [{ id: "e1" }] }],
+  ["its show can't be told", undefined],
+])("playing an episode asks again whether its show is followed, when %s", async (_, season) => {
+  const client = new QueryClient();
+  client.setQueryData(["work", "s1"], { kind: "show", following: false });
+  client.setQueryData(["show", "s1"], { seasons: [] });
+  if (season) client.setQueryData(["season", "s1", 1], season);
+  await refreshWatchState(client, "e1");
+  expect(client.getQueryState(["work", "s1"])?.isInvalidated).toBe(true);
 });
