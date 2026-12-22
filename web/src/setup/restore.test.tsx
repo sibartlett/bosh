@@ -93,10 +93,13 @@ test("setup offers restoring instead; a wrong code, a damaged file and a newer o
   answer = { status: 422, body: { code: "backup_damaged", message: "It doesn't open." } };
   await userEvent.click(screen.getByRole("button", { name: "Check the backup" }));
   expect(await screen.findByText("This file isn't a Bosh backup, or it's damaged.")).toBeTruthy();
-  answer = { status: 422, body: { code: "backup_newer", message: "It's from Bosh 0.3.0; this server is 0.1.0." } };
+  answer = {
+    status: 422,
+    body: { code: "backup_newer", message: "It's from Bosh 0.3.0.", details: { version: "0.3.0" } },
+  };
   await userEvent.click(screen.getByRole("button", { name: "Check the backup" }));
-  expect(await screen.findByText("This backup is from a newer Bosh.")).toBeTruthy();
-  expect(screen.getByText(/It's from Bosh 0\.3\.0/)).toBeTruthy();
+  expect(await screen.findByText("This backup is from a newer Bosh (0.3.0).")).toBeTruthy();
+  expect(screen.getByText("Update this server first, then restore it.")).toBeTruthy();
 });
 
 test("a checked backup asks for its passphrase, says when it's wrong, and restores; sign-in says it was restored", async () => {

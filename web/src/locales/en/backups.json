@@ -34,7 +34,7 @@
     "inconsistent": "The backup failed its integrity check. The database reported “{{said}}”.",
     "notBosh": "This file isn't a Bosh backup.",
     "undescribed": "The backup is missing its description.",
-    "newer": "This backup was made with a newer version of Bosh ({{version}})."
+    "newer": "This backup was made with a newer version of Bosh ({{version}}). Update this server first to restore it."
   },
   "list": {
     "title": "Backups to restore",
@@ -160,6 +160,7 @@
   },
   "check": {
     "newer": "This backup is from a newer Bosh.",
+    "newerVersion": "This backup is from a newer Bosh ({{version}}).",
     "newerMore": "Update this server first, then restore it.",
     "damaged": "This file isn't a Bosh backup, or it's damaged.",
     "damagedMore": "Nothing was changed. Try another copy of it."

@@ -288,11 +288,11 @@
       ev.preventDefault();
       const said = D.querySelector("#rf-said");
       if (B.upload === "newer") {
-        said.innerHTML = `<div class="notice problem">${svg("alert")}<p><strong>This backup is from a newer Bosh (0.3.0).</strong> This server is 0.1.0. Update the server first, then restore it.</p></div>`;
+        said.innerHTML = `<div class="notice problem">${svg("alert")}<p><strong>This backup is from a newer Bosh (0.3.0).</strong> Update this server first, then restore it.</p></div>`;
         return;
       }
       if (B.upload === "damaged") {
-        said.innerHTML = `<div class="notice problem">${svg("alert")}<p><strong>This file isn't a Bosh backup, or it's damaged.</strong> Nothing was changed. Try another copy of it.</p></div>`;
+        said.innerHTML = `<div class="notice problem">${svg("alert")}<p><strong>This file isn't a Bosh backup, or it's damaged.</strong> The backup is missing its description. Nothing was changed. Try another copy of it.</p></div>`;
         return;
       }
       restoreDialog({ id: "b-file", at: "2026-11-18T03:00", kind: "", size: "402 MB", keys: true });

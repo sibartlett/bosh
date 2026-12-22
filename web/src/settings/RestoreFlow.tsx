@@ -235,20 +235,25 @@ export function backupProblem(reason: string | null | undefined, values: unknown
 export function CheckFailed({ error, live }: { error: unknown; live?: boolean }) {
   const { t } = useTranslation("backups");
   const code = codeOf(error);
+  const version = error instanceof Failure ? error.details.version : undefined;
   const title =
     code === "backup_newer"
-      ? t("check.newer")
+      ? typeof version === "string"
+        ? t("check.newerVersion", { version })
+        : t("check.newer")
       : code === "backup_damaged"
         ? t("check.damaged")
         : asError(error).message;
   return (
     <Notice tone="problem" alert live={live} title={title}>
-      {code === "backup_newer" || code === "backup_damaged" ? (
+      {code === "backup_newer" ? (
+        t("check.newerMore")
+      ) : code === "backup_damaged" ? (
         <>
-          {error instanceof Failure && code === "backup_damaged"
+          {error instanceof Failure
             ? backupProblem(error.reason, error.details.reason_values, error.message)
             : asError(error).message}{" "}
-          {code === "backup_newer" ? t("check.newerMore") : t("check.damagedMore")}
+          {t("check.damagedMore")}
         </>
       ) : null}
     </Notice>
@@ -355,7 +360,12 @@ function Question(props: {
           <span>{t("restore.safe")}</span>
         </p>
       </div>
-      {other && <Problem error={asError(props.error)} />}
+      {other &&
+        (code === "backup_newer" || code === "backup_damaged" ? (
+          <CheckFailed error={props.error} />
+        ) : (
+          <Problem error={asError(props.error)} />
+        ))}
       <div className="flex flex-wrap justify-end gap-3">
         <Button kind="secondary" onClick={props.onCancel} ref={cancel}>
           {t("cancel")}
