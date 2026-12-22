@@ -5,6 +5,22 @@
 use crate::{Accounts, AccountsError, check_name};
 
 impl Accounts {
+    /// Whether a backdrop may be shown before sign-in.
+    pub async fn sign_in_art(&self) -> Result<bool, AccountsError> {
+        Ok(sqlx::query_scalar!(r#"SELECT sign_in_art AS "art!: bool" FROM server_name WHERE id = 1"#)
+            .fetch_one(self.inner.db.read())
+            .await?)
+    }
+
+    /// Saves the choice alongside the rest of the server's settings.
+    pub async fn set_sign_in_art_in(
+        tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
+        enabled: bool,
+    ) -> Result<(), AccountsError> {
+        sqlx::query!("UPDATE server_name SET sign_in_art = ?1 WHERE id = 1", enabled).execute(&mut **tx).await?;
+        Ok(())
+    }
+
     /// The server's name, once it has one.
     pub async fn server_name(&self) -> Result<Option<String>, AccountsError> {
         Ok(sqlx::query_scalar!("SELECT name FROM server_name WHERE id = 1").fetch_one(self.inner.db.read()).await?)

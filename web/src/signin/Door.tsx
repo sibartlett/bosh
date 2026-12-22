@@ -22,8 +22,8 @@ export function Door(props: {
   side?: ReactNode;
   /** Light or dark at the sidebar's foot (setup; sign-in follows the system). */
   appearance?: boolean;
-  /** Sign-in's card over the whole window, on art: its address, if there's art. */
-  art?: string | null;
+  /** Sign-in's card over the whole window, on the server's art when enabled. */
+  art?: boolean;
   /** Setup's steps start level with the step list, so the title stays put. */
   steps?: boolean;
   /** The end of setup, under its light. */
@@ -32,7 +32,7 @@ export function Door(props: {
   screen?: string;
 }) {
   const headerActions = useContext(HeaderActions);
-  const onArt = props.art !== undefined;
+  const onArt = props.art === true;
   const main = useMoveFocus(props.screen);
   // Before a profile is chosen, or as one signs in: Bosh's own look, its green logo.
   useBeforeProfile();
@@ -45,14 +45,7 @@ export function Door(props: {
         onArt && "door-on-art",
       )}
     >
-      {onArt && (
-        <div
-          className="door-art"
-          aria-hidden="true"
-          data-art={props.art ? "" : undefined}
-          style={props.art ? ({ "--art": `url("${props.art}")` } as React.CSSProperties) : undefined}
-        />
-      )}
+      {onArt && <div className="door-art" aria-hidden="true" />}
       <aside
         aria-label="Bosh"
         className={cx(

@@ -252,7 +252,7 @@ export function SignInPage() {
   };
   if (screen.kind !== "password")
     return (
-      <Door art={null} screen={screen.kind}>
+      <Door art screen={screen.kind}>
         <WindowTitle title={t("pageTitle", { server: server.data?.name || "Bosh" })} />
         <Panel width={screen.kind === "setup" ? "wider" : undefined}>
           {screen.kind === "second" && (
@@ -368,7 +368,7 @@ export function SignInPage() {
   );
 
   return (
-    <Door art={null}>
+    <Door art>
       <WindowTitle title={t("pageTitle", { server: serverName || "Bosh" })} />
       <Panel>
         <Title>{serverName ? t("titleTo", { server: serverName }) : t("signIn")}</Title>

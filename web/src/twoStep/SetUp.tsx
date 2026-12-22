@@ -301,7 +301,7 @@ export function TwoStepSetUpPage({ me, onCodes }: { me: Me; onCodes: (shown: boo
     onCodes(false);
   };
   return (
-    <Door art={null} screen="two-step-setup">
+    <Door art screen="two-step-setup">
       <WindowTitle title={t("twoStep.setUpTitle")} />
       <Panel width="wider">
         {/* For password managers: whose code this is. */}

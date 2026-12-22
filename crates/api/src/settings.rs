@@ -26,6 +26,8 @@ use crate::libraries::{admin, invalid, publish};
 /// The server's name, language, country and time zone.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct ServerSettings {
+    /// Show a shared backdrop before sign-in. Off by default.
+    sign_in_art: bool,
     /// What people see signing in; none until it's named.
     name: Option<String>,
     /// The BCP 47 language titles and summaries are fetched in, for
@@ -54,6 +56,8 @@ pub(crate) struct ServerSettings {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ServerSettingsChange {
+    /// Show a shared backdrop before sign-in. Off by default.
+    sign_in_art: Option<bool>,
     /// 1 to 64 characters.
     name: Option<String>,
     /// A BCP 47 language tag: `en`, `fr`, `pt-BR`.
@@ -93,6 +97,7 @@ async fn read(state: &AppState) -> Result<ServerSettings, Box<Response>> {
     let saved = state.accounts.saved_time_zone().await.map_err(|err| Box::new(accounts_failed(&err)))?;
     let host = Zone::host();
     Ok(ServerSettings {
+        sign_in_art: state.accounts.sign_in_art().await.map_err(|err| Box::new(accounts_failed(&err)))?,
         name,
         language: defaults.language,
         country: defaults.country,
@@ -208,6 +213,11 @@ pub(crate) async fn change_server(
     });
     let changing = (country_changed || zone_changed)
         .then(|| crate::profile_limits::changing(&state, playback::LimitsChange::Everything));
+    if let Some(enabled) = change.sign_in_art
+        && let Err(err) = Accounts::set_sign_in_art_in(&mut tx, enabled).await
+    {
+        return accounts_failed(&err);
+    }
     if let Some(name) = name
         && let Err(err) = Accounts::set_server_name_in(&mut tx, &name).await
     {

@@ -448,7 +448,7 @@ function Accept(props: {
     />
   );
   return (
-    <Door screen={joining ? "invite-tailscale" : "invite"} art={passwordOff ? null : undefined}>
+    <Door screen={joining ? "invite-tailscale" : "invite"} art={passwordOff}>
       <PageTitle />
       <Panel>
         <Title>{preview.server ? t("invite.titleTo", { server: preview.server }) : t("invite.title")}</Title>
@@ -673,7 +673,7 @@ function ChooseName({
   const other =
     failure && !failure.fields.name && !failure.fields.email && failure.status !== 404 ? failure.message : undefined;
   return (
-    <Door screen="invite-sso" art={passwordOff ? null : undefined}>
+    <Door screen="invite-sso" art={passwordOff}>
       <PageTitle />
       <Panel>
         <Title>{title}</Title>
@@ -768,7 +768,7 @@ function AlreadyHere({
   useShownAgain(again.reset);
   const name = way?.name ?? t("sso.yourProvider");
   return (
-    <Door screen="invite-sso-taken" art={passwordOff ? null : undefined}>
+    <Door screen="invite-sso-taken" art={passwordOff}>
       <PageTitle />
       <Panel>
         <Title>{t("invite.takenTitle", { name })}</Title>
