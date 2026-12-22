@@ -3,12 +3,12 @@
 // server is ready and what happens now, then Home when the owner chooses.
 // With no library yet, Add a library leads and Go to Home follows.
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import iconUrl from "../brand/icon.svg";
 import { count, scanLeft } from "../format";
-import { filesReady, scanEvery, scanQuery } from "../scanStatus";
+import { filesReady, firstScan, scanEvery, scanQuery, unfinished } from "../scanStatus";
 import { scanKinds } from "../scanKinds";
 import { librariesQuery } from "../shell";
 import { Door, Lede, Panel, Title } from "../signin/Door";
@@ -118,15 +118,21 @@ function FirstScan({ libraries }: { libraries: { id: string; name: string }[] })
     queries: libraries.map(({ id }) => ({
       ...scanQuery(id),
       staleTime: 0,
-      refetchInterval: (query: { state: { data?: { scanning: boolean; queued?: boolean | null } } }) =>
-        query.state.data?.scanning || query.state.data?.queued ? scanEvery : false,
+      refetchInterval: (query: { state: { data?: Parameters<typeof unfinished>[0] } }) =>
+        query.state.data && unfinished(query.state.data) ? scanEvery : false,
     })),
   });
-  const index = statuses.findIndex(({ data, error }) => !error && data?.scanning && data.first);
-  const scan = statuses[index]?.data;
-  const library = libraries[index];
+  // Once shown, a first scan stays while it yields to another library's.
+  const [begun, setBegun] = useState<string>();
+  const scans = libraries.flatMap((library, n) => {
+    const { data, error } = statuses[n] ?? {};
+    const scan = !error && data && firstScan(data, library.id === begun);
+    return scan ? [{ library, scan }] : [];
+  });
+  const { library, scan } = scans.find(({ library }) => library.id === begun) ?? scans[0] ?? {};
+  if (library && library.id !== begun) setBegun(library.id);
   const failed = statuses.find(({ error }) => error);
-  const finished = !failed && statuses.every(({ data }) => data && !data.scanning && !data.queued);
+  const finished = !failed && statuses.every(({ data }) => data && !unfinished(data));
   const last = useRef({ id: "", quarter: 0, timed: false });
   useEffect(() => {
     if (finished && last.current.id) {

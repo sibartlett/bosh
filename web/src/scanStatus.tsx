@@ -43,6 +43,27 @@ export function useArrivals(ids: readonly string[] | undefined, filling: boolean
   return (id) => filling && first !== null && !first.has(id);
 }
 
+/**
+ * Whether a library's scans have more to do: one runs, or is due. When the
+ * server can't read its queue it doesn't know, so it's asked again.
+ */
+export function unfinished({ scanning, queued }: Pick<Status, "scanning" | "queued">): boolean {
+  return scanning || queued === null || queued === true;
+}
+
+/**
+ * A library's first scan as `status` has it, or null when it isn't one.
+ * `begun`: seen running before, and not ended. It can yield to another job
+ * and go back in the queue. Between runs, and until its folder is found
+ * again, only the files already in the library are known. The first flag
+ * comes with the folder.
+ */
+export function firstScan(status: Status, begun: boolean): Status | null {
+  if (status.scanning && status.first) return status;
+  if (!begun || !unfinished(status) || (status.scanning && status.listed)) return null;
+  return { ...status, listed: false, grouped: status.files };
+}
+
 /** A library's first scan, as Home's strip says it. */
 export type FirstScan = { library: Library; status: Status; running: boolean };
 
@@ -56,39 +77,35 @@ function filesLeft({ status }: FirstScan): number {
  * until it's dismissed. Those running come first, the one with the most
  * left leading.
  */
-export function useFirstScans(profile: string): {
+export function useFirstScans(
+  profile: string,
+  /** Whether a move from Plex holds the strip: it says what ends meanwhile, so nothing is kept to say later. */
+  moving: boolean,
+): {
   scans: FirstScan[];
   /** Whether every scan's status has come, so which has the most left is known. */
   settled: boolean;
+  /** Whether a status is on its way that may bring a first scan. */
+  pending: boolean;
   dismiss: (libraries: string[]) => void;
 } {
   const scanning = useScanning();
   const libraries = useQuery(librariesQuery);
-  // Keep only IDs in this tab. On return, ask for current counts only
-  // for libraries this profile can still see.
+  // Keep only IDs in this tab, those ended apart: a later scan of theirs
+  // isn't their first. On return, ask for current counts only for
+  // libraries this profile can still see.
   const key = `bosh-first-scans-${profile}`;
-  const [shown, setShown] = useState<ReadonlySet<string>>(() => {
-    try {
-      return new Set(sessionStorage.getItem(key)?.split(" ") ?? []);
-    } catch {
-      return new Set();
-    }
-  });
+  const [shown, setShown] = useState<ReadonlyMap<string, Seen>>(() => remembered(key));
   useEffect(() => {
     try {
-      if (shown.size) sessionStorage.setItem(key, [...shown].join(" "));
+      if (shown.size && !moving) sessionStorage.setItem(key, JSON.stringify([...shown]));
       else sessionStorage.removeItem(key);
     } catch {
       // The current page still remembers.
     }
-  }, [key, shown]);
+  }, [key, shown, moving]);
   const dismiss = useCallback(
-    (ids: string[]) =>
-      setShown((was) => {
-        const next = new Set(was);
-        for (const id of ids) next.delete(id);
-        return next;
-      }),
+    (ids: string[]) => setShown((was) => new Map([...was].filter(([id]) => !ids.includes(id)))),
     [],
   );
   const candidates = libraries.data?.items.filter(({ id }) => scanning.has(id) || shown.has(id)) ?? [];
@@ -100,31 +117,25 @@ export function useFirstScans(profile: string): {
       // starts. (A first says so once its listing has found the folder.)
       refetchInterval: (query: { state: { data?: Status } }) => {
         const data = query.state.data;
-        return (scanning.has(id) || data?.scanning || data?.queued) && !(data?.scanning && data.listed && !data.first)
-          ? scanEvery
-          : false;
+        const more = scanning.has(id) || (data && unfinished(data));
+        return more && !(data?.scanning && data.listed && !data.first) ? scanEvery : false;
       },
     })),
   });
   const scans = candidates.flatMap((library, n): FirstScan[] => {
-    const { id } = library;
     const status = statuses[n]?.data;
     if (!status) return [];
-    // A scan can yield to another job and go back in the queue. Between
-    // runs and until the folder is found again, only the files already
-    // in the library are known. The first flag comes with the folder.
-    const resuming = status.scanning ? !status.listed && !status.first : status.queued;
-    if (shown.has(id) && resuming) {
-      return [{ library, status: { ...status, listed: false, grouped: status.files }, running: true }];
-    }
-    const running = status.scanning && status.first;
-    if (!running && !shown.has(id)) return [];
-    return [{ library, status, running }];
+    const seen = shown.get(library.id);
+    const first = firstScan(status, seen === "running");
+    if (first) return [{ library, status: first, running: true }];
+    return seen ? [{ library, status, running: false }] : [];
   });
-  const fresh = scans.filter((f) => f.running && !shown.has(f.library.id));
-  if (fresh.length > 0) setShown((was) => new Set([...was, ...fresh.map((f) => f.library.id)]));
+  const changed = scans.filter((scan) => shown.get(scan.library.id) !== seenAs(scan));
+  if (changed.length > 0)
+    setShown((was) => new Map([...was, ...changed.map((s) => [s.library.id, seenAs(s)] as const)]));
   scans.sort((a, b) => {
     if (a.running !== b.running) return a.running ? -1 : 1;
+    if (!a.running) return 0;
     const [left, right] = [filesLeft(a), filesLeft(b)];
     return left === right ? 0 : left > right ? -1 : 1;
   });
@@ -135,8 +146,23 @@ export function useFirstScans(profile: string): {
     settled:
       statuses.every((status) => status.data !== undefined || status.isError) &&
       scans.every((scan) => !scan.running || scan.status.listed),
+    // One that failed and is asked for again is no reason to wait.
+    pending: statuses.some((status) => status.isPending && status.failureCount === 0),
     dismiss,
   };
+}
+
+/** A first scan Home has shown: running, or ended and not yet dismissed. */
+type Seen = "running" | "ended";
+const seenAs = ({ running }: FirstScan): Seen => (running ? "running" : "ended");
+
+/** The first scans this tab showed, by library. */
+function remembered(key: string): ReadonlyMap<string, Seen> {
+  try {
+    return new Map(JSON.parse(sessionStorage.getItem(key) ?? "[]") as [string, Seen][]);
+  } catch {
+    return new Map();
+  }
 }
 
 type Status = NonNullable<ReturnType<typeof useScanStatus>["data"]>;

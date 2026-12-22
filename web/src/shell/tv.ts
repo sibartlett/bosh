@@ -462,6 +462,10 @@ function focusFirst(key?: string) {
     followScroll(kept, sight, inSight);
     return;
   }
+  // Something still loading may change where the page starts (a first scan's
+  // strip on Home, another way to sign in): wait to hear of it, but not once
+  // a key asks to move.
+  if (!key && main.querySelector("[data-start-wait]")) return waitForContent(main);
   // A title's sheet starts on Play (or Resume), not the link back above it.
   const first = preferredStart(main);
   // Wait for earlier content (profiles above Sign out). A later busy

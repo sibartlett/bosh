@@ -1106,6 +1106,37 @@ test.each([true, false])(
   },
 );
 
+test("Home's start waits to hear of a first scan, but not once a key asks to move", async () => {
+  const home = (scan: React.ReactNode) => (
+    <main>
+      <div className="home-continue">
+        <button className="resume-card" data-n="0">
+          Resume
+        </button>
+      </div>
+      <section className="home-feature">
+        <div className="hero-copy">
+          <a className="detail-link" href="/works/w1" data-n="3">
+            Details
+          </a>
+        </div>
+      </section>
+      {scan}
+    </main>
+  );
+  const { rerender } = render(home(<span hidden data-start-wait />));
+  const pad = makePad();
+  beginNavigation(pad);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(document.activeElement).toBe(document.body);
+  rerender(home(<section className="getting-ready" />));
+  await vi.waitFor(() => expect(focused()).toBe("3"));
+  (document.activeElement as HTMLElement).blur();
+  rerender(home(<span hidden data-start-wait />));
+  press(pad, "down");
+  await vi.waitFor(() => expect(focused()).toBe("0"));
+});
+
 test("TV focus waits for the playable card instead of trying to focus its skeleton", async () => {
   const { rerender } = render(
     <main>

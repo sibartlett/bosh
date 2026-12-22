@@ -225,3 +225,96 @@ test("a first scan that finishes while a move holds the strip isn't said once th
   await waitFor(() => expect(screen.queryByRole("region", { name: "Moving in from Plex" })).toBeNull());
   expect(strips()).toHaveLength(0);
 });
+
+test("a first scan that ended stays finished while later scans run", async () => {
+  const stream = events();
+  let status: Record<string, unknown> = shows;
+  signedIn({ "GET /api/v1/libraries/l2/scan": () => ({ status: 200, body: status }) });
+  start("/");
+  await screen.findByRole("link", { name: "Heat, 1995" });
+  stream.send("scan_started", { library: "l2", location: "o2", scan: 1 });
+  await screen.findByRole("region", { name: "Scanning TV Shows" });
+  status = { ...shows, scanning: false, first: false, queued: false, files: 6638 };
+  stream.send("scan_finished", { library: "l2", location: "o2", scan: 1 });
+  await screen.findByRole("region", { name: "First scan finished" });
+  // A later scan, due and then finding its files.
+  for (const later of [
+    { ...status, queued: true, files: 6639 },
+    { ...status, queued: true, scanning: true, listed: false, files: 6640 },
+  ]) {
+    status = later;
+    stream.send("scan_started", { library: "l2", location: "o2", scan: 2 });
+    await screen.findByText(`${later.files.toLocaleString("en")} files in TV Shows are ready.`);
+    expect(screen.getByRole("region", { name: "First scan finished" })).toBeTruthy();
+  }
+});
+
+test("a first scan that yields goes on, never said to be less ready than before", async () => {
+  const stream = events();
+  let status: Record<string, unknown> = scan(100, 60);
+  signedIn({ "GET /api/v1/libraries/l2/scan": () => ({ status: 200, body: status }) });
+  start("/");
+  await screen.findByRole("link", { name: "Heat, 1995" });
+  stream.send("scan_started", { library: "l2", location: "o2", scan: 1 });
+  await screen.findByText(/TV Shows scan: 50 % ready/);
+  // The queue couldn't be read either: not known to be over.
+  for (const queued of [true, null]) {
+    status = { ...scan(0, 0), scanning: false, first: false, queued, files: queued ? 61 : 62 };
+    stream.send("scan_finished", { library: "l2", location: "o2", scan: 1 });
+    await screen.findByText(`${queued ? 61 : 62} so far`);
+    expect(screen.getByText(/TV Shows scan: 50 % ready/)).toBeTruthy();
+  }
+});
+
+test("a library being added on an empty Home keeps its form as a first scan starts", async () => {
+  const stream = events();
+  signedIn({
+    "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
+    "GET /api/v1/libraries/l1/scan": () => ({ status: 200, body: movies }),
+  });
+  start("/");
+  await userEvent.click(await screen.findByRole("button", { name: "Add a library" }));
+  await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "Anime");
+  stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
+  await screen.findByRole("region", { name: "Getting ready" });
+  expect((screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement).value).toBe("Anime");
+});
+
+test("a first scan that ends with Home closed during a move isn't said once the move ends", async () => {
+  const stream = events();
+  let moving: unknown = finding;
+  signedIn({
+    "GET /api/v1/home": () => ({
+      status: 200,
+      body: {
+        rows: [{ kind: "recently_added", title: "Recently Added", library: "l1", items: [heat] }],
+        moving_in: moving,
+      },
+    }),
+    "GET /api/v1/libraries/l2/scan": () => ({ status: 200, body: shows }),
+  });
+  start("/");
+  const strip = await screen.findByRole("region", { name: "Moving in from Plex" });
+  stream.send("scan_started", { library: "l2", location: "o2", scan: 2 });
+  await within(strip).findByRole("progressbar");
+  cleanup();
+  moving = null;
+  start("/");
+  await screen.findByRole("link", { name: "Heat, 1995" });
+  expect(Object.keys(sessionStorage).filter((key) => key.includes("first-scans"))).toEqual([]);
+  expect(strips()).toHaveLength(0);
+});
+
+test("focus on See the scan goes to Dismiss as the last scan ends", async () => {
+  const stream = events();
+  let status: Record<string, unknown> = shows;
+  signedIn({ "GET /api/v1/libraries/l2/scan": () => ({ status: 200, body: status }) });
+  start("/");
+  await screen.findByRole("link", { name: "Heat, 1995" });
+  stream.send("scan_started", { library: "l2", location: "o2", scan: 2 });
+  (await screen.findByRole("link", { name: "See the scan" })).focus();
+  status = { ...shows, scanning: false, first: false, queued: false, files: 6638 };
+  stream.send("scan_finished", { library: "l2", location: "o2", scan: 2 });
+  const dismiss = await screen.findByRole("button", { name: "Dismiss" });
+  await waitFor(() => expect(document.activeElement).toBe(dismiss));
+});

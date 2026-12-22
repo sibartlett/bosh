@@ -90,6 +90,8 @@ export type Progress = {
   skipped: LaterStep[];
   /** The step just skipped, said on the one after it: this page's alone, never kept. */
   lastSkipped?: LaterStep;
+  /** The steps changed that the server hasn't kept yet, to go with the next change: this page's alone too. */
+  unsaved?: LaterStep[];
   finished?: boolean;
 };
 
@@ -181,14 +183,19 @@ export type ChangeProgress = (update: (was: Progress) => Progress, changed?: Lat
 export function useProgress(): [Progress | null, ChangeProgress] {
   const client = useQueryClient();
   const progress = useQuery(setupProgressQuery);
-  // A failed change travels with the next write, still in this tab's order.
-  const unsaved = useRef<LaterStep[]>([]);
   const keep = useMutation({
     mutationKey: progressKey,
     scope: { id: "setup-progress" },
     retry: (failures: number, error: Error) => failures < 2 && retry(failures, error),
     mutationFn: async ({ kept, changed }: { kept: Progress; changed: LaterStep[] }) => {
-      unsaved.current = [...new Set([...unsaved.current, ...changed])];
+      // A failed change travels with the next write, still in this tab's
+      // order. Kept beside the progress it changed, so leaving setup and
+      // coming back doesn't lose it, and reading the server's again does.
+      const view = client.getQueryData<SetupView>(setupProgressQuery.queryKey);
+      const unsaved = [...new Set([...(view?.unsaved ?? []), ...changed])];
+      const keepUnsaved = (steps: LaterStep[]) =>
+        client.setQueryData<SetupView>(setupProgressQuery.queryKey, (was) => was && { ...was, unsaved: steps });
+      keepUnsaved(unsaved);
       const answer = await call(
         api.PUT("/api/v1/server/setup", {
           body: {
@@ -196,11 +203,11 @@ export function useProgress(): [Progress | null, ChangeProgress] {
             done: kept.done,
             skipped: kept.skipped,
             finished: kept.finished === true,
-            changed: unsaved.current,
+            changed: unsaved,
           },
         }),
       );
-      unsaved.current = [];
+      keepUnsaved([]);
       return answer;
     },
     onSuccess: (answer) => {

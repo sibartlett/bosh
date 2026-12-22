@@ -1,11 +1,13 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { at, me, serve, start, type Handler } from "../testing";
 import { formatCode } from "./FirstAccount";
 import { encoderNames } from "./PlaybackStep";
 import { forgetDoorShown } from "../signin/Door";
-import { forgetProgress, type Progress } from "./progress";
+import { forgetProgress, setupProgressQuery, useProgress, type Progress } from "./progress";
 
 /** Setup's progress as the server keeps it: none until the account is made. */
 let kept: Progress | null = null;
@@ -559,6 +561,36 @@ test("a step change names only that step, even with another step already done", 
   );
 });
 
+test("a step the server didn't keep goes with the next change, even after setup was left", async () => {
+  let down = true;
+  const sent = serve({
+    "PUT /api/v1/server/setup": (body) =>
+      down
+        ? { status: 422, body: { code: "invalid", message: "Not now." } }
+        : { status: 200, body: { ...(body as object), docker: false } },
+  });
+  const client = new QueryClient();
+  client.setQueryData(setupProgressQuery.queryKey, { at: "libraries", done: ["server"], skipped: [], docker: false });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  const changed = () =>
+    sentTo(sent, "PUT /api/v1/server/setup").map(({ body }) => (body as { changed: string[] }).changed);
+  const first = renderHook(() => useProgress(), { wrapper });
+  act(() => first.result.current[1](({ skipped }) => ({ at: "playback", done: [], skipped }), ["libraries"]));
+  await waitFor(() => expect(changed()).toEqual([["libraries"]]));
+  await waitFor(() => expect(client.isMutating()).toBe(0));
+  first.unmount();
+  down = false;
+  const again = renderHook(() => useProgress(), { wrapper });
+  act(() => again.result.current[1]((was) => was, ["playback"]));
+  await waitFor(() => expect(changed().at(-1)).toEqual(["libraries", "playback"]));
+  await waitFor(() => expect(client.isMutating()).toBe(0));
+  // Kept now: not sent again.
+  act(() => again.result.current[1]((was) => was, ["server"]));
+  await waitFor(() => expect(changed().at(-1)).toEqual(["server"]));
+});
+
 test("Playback saves discovery in Network only when changed", async () => {
   const { sent } = midway({ at: "playback" });
   const user = userEvent.setup();
@@ -714,6 +746,22 @@ test.each([
   server.withLibrary();
   start("/setup/ready");
   expect(await screen.findByText(line)).toBeTruthy();
+});
+
+test("a scan the server can't say is over isn't called finished, and is asked for again", async () => {
+  let status: Record<string, unknown> = { scanning: false, queued: null };
+  const server = midway(
+    { at: "playback", finished: true },
+    { "GET /api/v1/libraries/l1/scan": () => ({ status: 200, body: status }) },
+  );
+  server.withLibrary();
+  start("/setup/ready");
+  expect(await screen.findByText(/It's reading your library now/)).toBeTruthy();
+  status = { first: true, scanning: true, queued: true, listed: true, found: 240, grouped: 60 };
+  expect(await screen.findByText(/60 of 240 files ready/, undefined, { timeout: 5000 })).toBeTruthy();
+  // It yields to other work: still this library's, by the files it has.
+  status = { first: false, scanning: false, queued: true, listed: true, found: 0, grouped: 0, files: 70 };
+  expect(await screen.findByText(/70 files ready so far/, undefined, { timeout: 5000 })).toBeTruthy();
 });
 
 test("a failed scan read can be retried without leaving setup", async () => {
