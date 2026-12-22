@@ -1,4 +1,4 @@
-import { captures, gallery, replaceSection, screenshotError } from "./pr-screenshots.mjs";
+import { captures, gallery, publish, replaceSection, screenshotError, siteOnly } from "./pr-screenshots.mjs";
 import { checkDocuments } from "./check-doc-links.mjs";
 import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync, renameSync } from "node:fs";
@@ -284,19 +284,20 @@ test("template instructions and repository-root paths are checked even inside a 
   ]);
 });
 
+const png = (content) => Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.from(content)]);
+
 test("visible pull requests need a complete published comparison in Screenshots", () => {
   const dir = mkdtempSync(join(tmpdir(), "shots-"));
   try {
-    const png = Buffer.from("89504e470d0a1a0a", "hex");
     const urls = new Map();
-    const add = (name) => {
-      writeFileSync(join(dir, name), png);
+    const add = (name, content = name) => {
+      writeFileSync(join(dir, name), png(content));
       urls.set(name, "https://github.com/user-attachments/assets/" + crypto.randomUUID());
     };
     const addPair = (view) => {
       for (const side of ["before", "after"]) add(side + "-" + view + "-01-home.png");
     };
-    const check = (body) => screenshotError({ body, labels: [{ name: "visible" }] });
+    const check = (body, site) => screenshotError({ body, labels: [{ name: "visible" }] }, site);
     expect(screenshotError({ body: "", labels: [] })).toBeUndefined();
     expect(check("Waiting for the owner")).toBeTruthy();
     addPair("desktop");
@@ -304,10 +305,10 @@ test("visible pull requests need a complete published comparison in Screenshots"
     addPair("phone");
     expect(() => captures(dir, false)).toThrow();
     const site = captures(dir, true);
-    expect(check(gallery(site, urls, true))).toBeUndefined();
+    expect(check(gallery(site, urls), true)).toBeUndefined();
     expect(check(gallery(site, urls))).toBeTruthy();
     addPair("tv");
-    for (const view of ["desktop", "phone", "tv"]) add("after-" + view + "-02-new.png");
+    add("after-phone-02-new.png");
     const rows = captures(dir, false);
     expect(check(gallery(rows))).toBeTruthy();
     const partial = new Map(urls);
@@ -321,10 +322,129 @@ test("visible pull requests need a complete published comparison in Screenshots"
     const body = "Intro\n\n## Screenshots\n\nWaiting\n\n## Reviews\n\nDone";
     expect(replaceSection(body, published)).toBe("Intro\n\n" + published + "## Reviews\n\nDone");
     expect(replaceSection("## Screenshots\nold\n# Follow-up", published)).toBe(published + "# Follow-up");
+    expect(replaceSection("Intro\n\n## Screenshots", published)).toBe("Intro\n\n" + published);
     expect(() => replaceSection("Intro", published)).toThrow();
+    const hidden = "<!--\n## Screenshots\nold\n-->\n\n";
+    expect(() => replaceSection(hidden + "## Reviews", published)).toThrow();
+    expect(replaceSection(hidden + "## Screenshots\n\n## Reviews", published)).toBe(hidden + published + "## Reviews");
+    expect(check("<!--\n" + published)).toBeTruthy();
+    expect(check("Skips an open `<!--` marker, or <!-- here\n\n" + published)).toBeUndefined();
+    expect(check("- item\n  <!-- note -->\n\n" + published)).toBeUndefined();
+    // Each device a state has needs the same sides.
+    add("before-desktop-03-menu.png");
+    add("after-desktop-03-menu.png");
+    expect(captures(dir, false)).toHaveLength(5);
+    add("after-tv-03-menu.png");
+    expect(() => captures(dir, false)).toThrow("tv 03-menu");
+    add("before-tv-03-menu.png");
+    // A state can be unchanged, but not all of them.
+    for (const view of ["desktop", "tv"]) add("before-" + view + "-03-menu.png", "after-" + view + "-03-menu.png");
+    expect(captures(dir, false).map((row) => row.state)).toEqual([
+      "01-home",
+      "01-home",
+      "01-home",
+      "02-new",
+      "03-menu",
+      "03-menu",
+    ]);
+    for (const view of ["desktop", "phone", "tv"])
+      add("before-" + view + "-01-home.png", "after-" + view + "-01-home.png");
+    expect(() => captures(dir, false)).toThrow("the same in every comparison");
     add("unreviewed.png");
     expect(() => captures(dir, false)).toThrow();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("only the public website leaves out TV", () => {
+  expect(siteOnly(["site/src/pages/index.astro", "specs/web.md"])).toBe(true);
+  expect(siteOnly(["site/src/content/docs/docs/index.mdx", "web/src/a.tsx"])).toBe(false);
+  expect(siteOnly(["mockups/web/index.html"])).toBe(false);
+  expect(siteOnly(["site/src/pages/index.astro", "crates/api/src/lib.rs"])).toBe(false);
+  expect(siteOnly(["site/src/pages/index.astro", "crates/api/tests/it/main.rs"])).toBe(true);
+  expect(siteOnly(["crates/i18n/locales/en.json", "site/src/content/docs/docs/index.mdx"])).toBe(false);
+});
+
+// GitHub as gh shows it: it uploads first, then saves the whole description.
+function fakePull(body, meanwhile = {}, fail, older = []) {
+  const versions = [body, ...older];
+  let edits = 0;
+  const gh = (args, options) => {
+    if (args[0] === "repo") return "owner/name\n";
+    if (args[0] === "api")
+      return JSON.stringify({
+        data: {
+          repository: {
+            pullRequest: {
+              userContentEdits: { nodes: versions.map((diff, i) => ({ id: versions.length - i, diff })) },
+            },
+          },
+        },
+      });
+    if (args[1] === "view") return JSON.stringify({ body: versions[0], headRefOid: "head", state: "OPEN" });
+    let input = options.input;
+    // Nothing reached GitHub.
+    if (fail === "unsaved" && ++edits) throw Error("not signed in");
+    for (const [i, arg] of args.entries())
+      if (arg === "--attach")
+        input = input.replaceAll(
+          "(" + args[i + 1] + ")",
+          "(https://github.com/user-attachments/assets/" + crypto.randomUUID() + ")",
+        );
+    if (fail === ++edits) input = input.replace(/https:[^)]+/, args[args.indexOf("--attach") + 1]);
+    const other = meanwhile[edits];
+    if (other) versions.unshift(other(versions[0]));
+    // GitHub records no version when the text stays the same.
+    if (input !== versions[0]) versions.unshift(input);
+    if (fail === edits) throw Error("1 of 50 failed");
+    return "";
+  };
+  return { gh, body: () => versions[0], edits: () => edits };
+}
+
+test("publishing keeps what others write in the description during the upload", () => {
+  const rows = Array.from({ length: 60 }, (_, i) => ({
+    state: String(i + 1).padStart(2, "0") + "-tv-pin",
+    view: "desktop",
+    after: "after-desktop-" + String(i + 1).padStart(2, "0") + "-tv-pin.png",
+  }));
+  rows[0].before = "before-desktop-01-tv-pin.png";
+  const start = "Intro\n\n## Screenshots\n\nWaiting\n\n## Reviews\n\nNone";
+  const quiet = fakePull(start);
+  expect(publish("1", ".", rows, "head", quiet.gh)).toBe(61);
+  expect(quiet.edits()).toBe(2);
+  expect(quiet.body()).not.toContain("(after-");
+  expect(quiet.body()).toContain("| TV pin · Desktop |");
+  for (const during of [1, 2]) {
+    const busy = fakePull(start, { [during]: (body) => body.replace("None", "Round 1") });
+    publish("1", ".", rows, "head", busy.gh);
+    expect(busy.body()).toEndWith("## Reviews\n\nRound 1");
+    expect(busy.body()).toStartWith("Intro\n\n## Screenshots");
+    expect(busy.body().match(/user-attachments/g)).toHaveLength(61);
+  }
+  // A second edit while the first is put back, based on what the script saved over it.
+  const twice = fakePull(start, {
+    1: (body) => body.replace("None", "Round 1"),
+    2: (body) => body.replace("None", "Round 2"),
+  });
+  publish("1", ".", rows, "head", twice.gh);
+  expect(twice.body()).toEndWith("Round 2");
+  // An approval of the screenshots being replaced isn't put back.
+  const approved = fakePull(start, { 1: (body) => body.replace(/Waiting[^\n]*/, "Approved.") });
+  publish("1", ".", rows, "head", approved.gh);
+  expect(approved.body()).toContain("Waiting for the owner.");
+  // A failure that saved nothing changes nothing, though the old screenshots are still there.
+  const small = rows.slice(0, 3);
+  const again = fakePull(start);
+  publish("1", ".", small, "head", again.gh);
+  const edited = again.body().replace("None", "Round 1");
+  const unsaved = fakePull(edited, {}, "unsaved", [again.body()]);
+  expect(() => publish("1", ".", small, "head", unsaved.gh)).toThrow("not signed in");
+  expect(unsaved.body()).toBe(edited);
+  expect(unsaved.edits()).toBe(1);
+  const broken = fakePull(start, { 1: (body) => body.replace("None", "Round 1") }, 1);
+  expect(() => publish("1", ".", rows, "head", broken.gh)).toThrow("1 of 50 failed");
+  expect(broken.body()).toEndWith("Round 1");
+  expect(() => publish("1", ".", rows, "other", quiet.gh)).toThrow("current head");
 });

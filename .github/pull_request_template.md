@@ -15,8 +15,8 @@ Waiting for the owner.
 
 <!--
 For visible changes add the visible label. After opening, replace this section with
-bun scripts/pr-screenshots.mjs NUMBER DIRECTORY --publish (add --site for website only).
-Inspect every image for private data first. See AGENTS.md, Screenshots.
+bun scripts/pr-screenshots.mjs NUMBER DIRECTORY --publish.
+Inspect every image for private data first. See [Screenshots](../AGENTS.md#screenshots).
 The script shows the first pair here and groups the other states by device.
 
 | View | Before | After |

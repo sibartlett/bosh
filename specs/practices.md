@@ -246,12 +246,16 @@ Checked by hand, in two tiers:
     Install nextest with `cargo install --locked cargo-nextest`. See [migrations](../crates/db/migrations/README.md)
     for the SQLite CLI and refreshing saved queries.
   - Client, demo, API or OpenAPI changes: web checks and build, then demo checks and tests. Site changes run
-    the site build and guide checks. On web changes CI runs client checks and tests in parallel with the builds.
-    The build job tests the demo, checks navigation against both builds and assembles the site with the demo.
+    the site build and guide checks.
+  - Not run by the script: the [navigation tests](../demo/README.md#navigation-regression-tests). Run them
+    when a change touches focus or the keyboard.
+- **The Web workflow** runs client checks and tests in one job. Beside it, the build job builds the client and
+  demo, tests the demo and navigation, then builds the site with the demo and checks the guides.
 - **Repository rules** run on every pull request, including description and label changes. For `visible`
   pull requests they require a matching before and after pair on desktop, phone and TV (desktop and
-  phone for the public website). Reviewers check the content and coverage. They also run on `main`, where two
-  pull requests that passed alone can break a link between them. The rules check migration numbers
+  phone when the change is to the public website and nothing the client shows). Reviewers check the
+  content and coverage. They also run on `main`, where two pull requests that passed alone can break a
+  link between them. The rules check migration numbers
   against the base, commit and pull request attribution lines, and emoji in client and website sources.
   They also check local links and images in Markdown and MDX, written as Markdown or HTML, against repository
   paths, and links to headings in Markdown files. The guide checks (`bun run check:docs`) cover published routes. Each `AGENTS.md` needs a neighboring `CLAUDE.md`
@@ -277,9 +281,9 @@ Checked by hand, in two tiers:
   them. Windows keeps the mbx store, builds and temporary files on a Dev
   Drive, which the virus scanner doesn't hold up; on Linux the tests'
   temporary files are kept in memory.
-- CI and `bun scripts/check.mjs` give the API tests a temporary folder
-  for the run (`BOSH_TEST_DB_DIR`). Each test can copy an empty migrated
-  database from there. Without the folder each makes its own from scratch.
+- CI and `bun scripts/check.mjs` give the API tests a new temporary
+  folder for each run (`BOSH_TEST_DB_DIR`, a full path). Each test can
+  copy an empty migrated database from there. Without the folder each makes its own from scratch.
   Migration and restore tests still start from their own databases.
 - Clippy, the server tests on every platform and the sign-in provider
   tests use mr boxington (`mbx`). Only pushes to `main` save these
