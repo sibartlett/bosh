@@ -801,7 +801,7 @@
     return `${A.areaHead("moving-in")}${flash()}
       <div class="mv-done${problems ? " has-problems" : ""}"><span class="mv-done-chip">${svg(problems ? "alert" : "check")}</span><div>
         <h2>${again ? "Caught up with Plex" : problems ? "Moved in, but for a few things" : "Moved in from Plex"}</h2>
-        <p>${again ? "Today at 9:04 AM: 38 plays, 6 newly watched and 1 new playlist came over. Nothing twice, and nothing here was taken away." : `From ${esc(PLEX.name)}, November 23, 3:12 to 3:58 PM. ${problems ? "Most of it came over. What didn't is below, each with what to do; moving in again brings it without bringing anything twice." : "Everything you chose came over."}`}</p>
+        <p>${again ? "Today at 9:04 AM: 38 plays, 6 newly watched and 1 new playlist came over. Nothing twice, and nothing here was taken away." : `From ${esc(PLEX.name)}, November 23, 3:12 to 3:58 PM. ${problems ? "Most of it came over. What didn't is below, each with what to do; moving in again brings what still can come, and nothing twice." : "Everything you chose came over."}`}</p>
         <a class="btn secondary" href="${at}/report">See everything that came over</a></div></div>
       <section class="pb-section" aria-labelledby="mv-ppl-h"><div class="pb-head"><h2 id="mv-ppl-h">Each person</h2></div>
         <ul class="mv-who-cards">${people.map((p) => personSum(p, { short: true })).join("")}</ul></section>
@@ -811,6 +811,8 @@
         <ul class="mv-sum-list mv-todo">
           <li>${svg("film")}<span><strong>178 titles weren't found here</strong>, in 4 libraries: their files aren't in the folders Bosh reads, and Plex had no id for them. <a href="${at}/report" data-mv-jump-to="mv-r-libs">See which</a></span></li>
           <li>${svg("mvStack")}<span><strong>Recently rated by me</strong> came as an ordinary collection: its rule asks when you rated a title, which Bosh doesn't keep. <a href="${at}/report" data-mv-jump-to="mv-r-cols">See it</a></span></li>
+          <li>${svg("mvTag")}<span><strong>2 titles had more labels than fit.</strong> Check them if a label hides them from someone. <a href="${at}/report" data-mv-jump-to="mv-r-edits">See them</a></span></li>
+          <li>${svg("mvPhoto")}<span><strong>Plex wouldn't give 3 pictures.</strong> <a href="${at}/report" data-mv-jump-to="mv-r-edits">See them</a></span></li>
           <li>${svg("mvRec")}<span><strong>2 recording rules wait</strong> for BBC One HD, which isn't in Live TV here. <a href="${at}/report" data-mv-jump-to="mv-r-rules">See them</a></span></li>
         </ul></section>`
           : ""
@@ -921,7 +923,12 @@
         <ul class="mv-sum-list"><li>${svg("match")}<span>23 titles matched to Plex's choice, as overrides you can clear on each title</span></li>
         <li>${svg("mvPen")}<span>418 edited details: titles, sort titles, summaries, years and content ratings</span></li>
         <li>${svg("image")}<span>49 chosen posters and backgrounds. 12 posters a tool drew on stayed behind: each title shows its own poster until the tool draws on it here.</span></li>
-        <li>${svg("clock")}<span>9,410 titles keep the date they were added on Plex.</span></li></ul></section>
+        <li>${svg("clock")}<span>9,410 titles keep the date they were added on Plex.</span></li>${
+          problems
+            ? `<li class="is-look">${svg("alert", "mv-caution")}<span>2 titles had more labels than fit. Check them if a label hides them from someone.</span></li>
+        <li class="is-look">${svg("alert", "mv-caution")}<span>3 pictures Plex wouldn't give.</span></li>`
+            : ""
+        }</ul></section>
       <section class="pb-section mv-r" id="mv-r-rules" aria-labelledby="mv-r-rules-h"><h2 id="mv-r-rules-h">Recording rules</h2>
         <ul class="mv-sum-list"><li>${svg("mvRec")}<span>10 rules, in <a href="#live/recordings">Live TV's recordings</a></span></li>
         ${problems ? `<li class="is-look">${svg("alert", "mv-caution")}<span><strong>The Late Show</strong> and <strong>Newsnight</strong> wait: no channel here has BBC One HD's guide id, its number 101 or its call sign. Add the channel in <a href="#settings/live-tv">Live TV</a>, then move in again.</span></li>` : ""}</ul></section>

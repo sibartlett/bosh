@@ -435,6 +435,9 @@ function problemsOf(progress: RunProgress) {
   const playlistsAsListed = care.playlists.filter((c) => c.how === "as_listed" || c.how === "not_made");
   const asListedCount = asListed.length + playlistsAsListed.length;
   const rules = care.recording_rules.filter((r) => !r.made && r.why !== "removed_here");
+  // Said by the report whatever was chosen, so Done doesn't say everything came.
+  const labelsLost = care.edits.not_kept?.labels ?? 0;
+  const picturesUnread = care.artwork.unreadable;
   const waitingLive = rules.filter((r) => r.why === "live_tv_not_set_up");
   return {
     people,
@@ -443,8 +446,12 @@ function problemsOf(progress: RunProgress) {
     asListedCount,
     rules,
     waitingLive,
+    labelsLost,
+    picturesUnread,
     care: care.collections.some((c) => c.problem === "plex_unreadable") || Boolean(care.problems?.length),
-    other: libraries.length + asListedCount + rules.length > 0 || progress.titles.not_found > 0,
+    other:
+      libraries.length + asListedCount + rules.length + labelsLost + picturesUnread > 0 ||
+      progress.titles.not_found > 0,
   };
 }
 
@@ -552,6 +559,22 @@ export function Done({ move, flash }: { move: MoveState; flash: ReactNode }) {
                   n: count(problems.asListedCount),
                 })}{" "}
                 <Link to={`${area}/report#mv-r-cols`} className="font-semibold">
+                  {t("done.seeThem")}
+                </Link>
+              </SumItem>
+            )}
+            {problems.labelsLost > 0 && (
+              <SumItem icon="tag" caution>
+                {t("done.labelsLost", { count: problems.labelsLost, n: count(problems.labelsLost) })}{" "}
+                <Link to={`${area}/report#mv-r-edits`} className="font-semibold">
+                  {t("done.seeThem")}
+                </Link>
+              </SumItem>
+            )}
+            {problems.picturesUnread > 0 && (
+              <SumItem icon="image" caution>
+                {t("done.picturesUnread", { count: problems.picturesUnread, n: count(problems.picturesUnread) })}{" "}
+                <Link to={`${area}/report#mv-r-edits`} className="font-semibold">
                   {t("done.seeThem")}
                 </Link>
               </SumItem>

@@ -875,7 +875,11 @@ test("the report: its sections, and the titles not found with why and what to do
   expect(
     screen.getAllByText("Some of Robin's Plex limits didn't carry over exactly. Check them in Users."),
   ).toHaveLength(1);
-  expect(screen.getByText("Some libraries stay closed to Robin, as on Plex.")).toBeTruthy();
+  expect(
+    screen.getByText(
+      "Some libraries Plex shares with Robin aren't open to them here: they were left out, or hold more here than on Plex. Check Robin's limits.",
+    ),
+  ).toBeTruthy();
   expect(screen.getByText(/^Akira/)).toBeTruthy();
   expect(screen.getByText("Its file isn't in this library's folders here.")).toBeTruthy();
   expect(screen.getByText("Copy the file into the library's folders, then move in again.")).toBeTruthy();
@@ -986,7 +990,9 @@ test("codes the client doesn't know yet are said generally, never dropped", () =
   expect(notFoundWhy("not_identified").todo).toBe("Identify it from its page here, then move in again.");
   expect(notFoundWhy("odd").why).toBe("Bosh couldn't find it here.");
   expect(libraryProblem("folder_missing", "Anime")).toMatch(/^Anime's folder wasn't found here/);
-  expect(personNotKept("libraries_closed", "Robin")).toBe("Some libraries stay closed to Robin, as on Plex.");
+  expect(personNotKept("libraries_closed", "Robin")).toBe(
+    "Some libraries Plex shares with Robin aren't open to them here: they were left out, or hold more here than on Plex. Check Robin's limits.",
+  );
   expect(personNotKept("something_new", "Robin")).toBe(
     "Some of Robin's Plex limits didn't carry over exactly. Check them in Users.",
   );
@@ -1047,7 +1053,7 @@ test("Done explains a limit mismatch even when everything else came over", async
   expect(screen.queryByRole("heading", { name: "What didn't come" })).toBeNull();
 });
 
-test("Done doesn't warn of who was left out, nor of libraries that simply stay closed", async () => {
+test("Done doesn't warn of who was left out, nor of libraries that weren't on Plex", async () => {
   const [sam, robin] = progress().people;
   const done = progress({
     people: [
@@ -1065,6 +1071,24 @@ test("Done doesn't warn of who was left out, nor of libraries that simply stay c
   start("/settings/moving-in");
   expect(await screen.findByText(/Sam only opens the libraries you brought/)).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Moved in" })).toBeTruthy();
+});
+
+test("Done says labels and pictures were lost, not that everything came", async () => {
+  const done = progress({ titles: { read: 1, found: 1, not_found: 0 } });
+  done.care.edits.not_kept = { labels: 2 };
+  done.care.artwork.unreadable = 1;
+  signedIn({
+    "GET /api/v1/moving-in/plex": () => ({
+      status: 200,
+      body: move({ state: "finished", report: true, run: run({ step: "report", ended: minutes(40), progress: done }) }),
+    }),
+  });
+  start("/settings/moving-in");
+  const lost = (await screen.findByText(/^2 titles had more labels than fit\./)).closest("li")!;
+  expect(within(lost).getByRole("link").getAttribute("href")).toBe("/settings/moving-in/report#mv-r-edits");
+  expect(lost.textContent).toMatch(/if a label hides them from someone/);
+  expect(screen.getByText(/^Plex wouldn't give 1 picture\./)).toBeTruthy();
+  expect(screen.queryByText(/Everything you chose came over/)).toBeNull();
 });
 
 test("a skipped Plays step and unread collections are explained while moving", async () => {
