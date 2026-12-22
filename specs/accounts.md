@@ -883,7 +883,7 @@ Every way in besides a password feeds one layer, written once:
   through; Unlink offers, when there are any, to sign those out too
   (the person's own browser stays: the API's `sign_out`); left unticked,
   they stay until they sign out or are ended from the account's Sessions.
-  Administration confirmed through the provider ends either way.
+  Administration confirmed through any provider ends either way.
 - **Refused**: an identity that isn't linked is told why on the sign-in
   page, with how to join, and nothing is made: with automatic accounts
   for nobody, that it isn't linked (open an invitation, or link it from

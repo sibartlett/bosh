@@ -5,7 +5,7 @@ use super::{
     two_step,
 };
 use sha2::{Digest, Sha256};
-use std::{net::IpAddr, time::Duration};
+use std::{collections::HashMap, net::IpAddr, time::Duration};
 use uuid::Uuid;
 
 /// How long the same failures stay away before they're told again.
@@ -182,52 +182,50 @@ impl Alert {
 /// emails a new sign-in needs.
 struct Told {
     lately: Window<Alert>,
-    today: Window<Alert>,
-    /// By account, or none across names.
-    addresses: Window<Option<Uuid>>,
+    /// When each was last told, in the last day.
+    today: HashMap<Alert, Duration>,
+}
+
+/// A notice being written.
+struct Telling {
+    alert: Alert,
+    /// When it was told before, in the last day.
+    before: Option<Duration>,
 }
 
 impl Told {
     fn new() -> Self {
-        Self {
-            lately: Window::new(QUIET_FOR, 1),
-            today: Window::new(TOLD_FOR, 1),
-            addresses: Window::new(TOLD_FOR, ADDRESSES_TOLD),
-        }
+        Self { lately: Window::new(QUIET_FOR, 1), today: HashMap::new() }
     }
 
     /// Whether to tell of `alert` now, counting it as told.
-    fn tell(&mut self, alert: Alert, now: Duration) -> bool {
+    fn tell(&mut self, alert: Alert, now: Duration) -> Option<Telling> {
         let lately = self.lately.wait(&alert, now).is_some();
         self.lately.forget(&alert);
         self.lately.count(alert.clone(), now);
-        if lately && self.today.wait(&alert, now).is_some() {
-            return false;
+        self.today.retain(|_, at| now.saturating_sub(*at) < TOLD_FOR);
+        let before = self.today.get(&alert).copied();
+        if lately && before.is_some() {
+            return None;
         }
         // One told today has its place among the addresses already.
-        if self.today.wait(&alert, now).is_none()
+        if before.is_none()
             && let Some(of) = alert.addresses_of()
+            && self.today.keys().filter(|told| told.addresses_of() == Some(of)).count() >= ADDRESSES_TOLD
         {
-            if self.addresses.wait(&of, now).is_some() {
-                return false;
-            }
-            self.addresses.count(of, now);
+            return None;
         }
-        self.today.forget(&alert);
-        self.today.count(alert, now);
-        true
+        self.today.insert(alert.clone(), now);
+        Some(Telling { alert, before })
     }
 
-    /// `alerts`, told `at`, weren't written after all: the next failures
-    /// tell again.
-    fn forget(&mut self, alerts: &[Alert], at: Duration) {
-        for alert in alerts {
-            if let Some(of) = alert.addresses_of() {
-                self.addresses.uncount(&of, at);
-            }
-            self.lately.forget(alert);
-            self.today.forget(alert);
-        }
+    /// `telling` wasn't written after all: the next failures tell again.
+    fn forget(&mut self, telling: Telling) {
+        self.lately.forget(&telling.alert);
+        match telling.before {
+            Some(at) => self.today.insert(telling.alert, at),
+            None => self.today.remove(&telling.alert),
+        };
     }
 }
 
@@ -255,9 +253,10 @@ impl Default for Failures {
 
 impl Accounts {
     pub(crate) fn wrong_password(&self, account: Option<Uuid>, address: Option<IpAddr>, across: Option<IpAddr>) {
-        let mut alerts = Vec::new();
+        let mut telling = Vec::new();
         let at = self.elapsed();
         {
+            let mut alerts = Vec::new();
             let failures = &mut self.attempts().failures;
             if let Some(id) = account {
                 if failures.local.reached((id, address), at) {
@@ -270,10 +269,10 @@ impl Accounts {
             if let Some(ip) = across.filter(|&ip| failures.across.reached(ip, at)) {
                 alerts.push(Alert::AcrossNames(ip));
             }
-            alerts.retain(|alert| failures.told.tell(alert.clone(), at));
+            telling.extend(alerts.into_iter().filter_map(|alert| failures.told.tell(alert, at)));
         }
-        if !alerts.is_empty() {
-            let personal = account.filter(|_| alerts.iter().any(|a| !matches!(a, Alert::AcrossNames(_))));
+        if !telling.is_empty() {
+            let personal = account.filter(|_| telling.iter().any(|t| !matches!(t.alert, Alert::AcrossNames(_))));
             // Waiting for the writer only for a known name would give it
             // away. Finish the write even if the request goes away.
             let accounts = self.clone();
@@ -281,7 +280,8 @@ impl Accounts {
             tokio::spawn(async move {
                 if let Err(err) = Self::queue_attack(&accounts.inner.db, personal, now).await {
                     tracing::warn!("couldn't queue a sign-in alert: {err}");
-                    accounts.attempts().failures.told.forget(&alerts, at);
+                    let told = &mut accounts.attempts().failures.told;
+                    telling.into_iter().for_each(|t| told.forget(t));
                 }
             });
         }
@@ -309,12 +309,15 @@ impl Accounts {
         account: Uuid,
     ) -> Result<(), AccountsError> {
         let at = self.elapsed();
-        let tell = {
+        let telling = {
             let failures = &mut self.attempts().failures;
-            failures.codes.reached(account, at) && failures.told.tell(Alert::Codes(account), at)
+            let reached = failures.codes.reached(account, at);
+            reached.then(|| failures.told.tell(Alert::Codes(account), at)).flatten()
         };
-        if tell && let Err(err) = security(tx, account, "account_attacked", self.now()).await {
-            self.attempts().failures.told.forget(&[Alert::Codes(account)], at);
+        if let Some(telling) = telling
+            && let Err(err) = security(tx, account, "account_attacked", self.now()).await
+        {
+            self.attempts().failures.told.forget(telling);
             return Err(err);
         }
         Ok(())
@@ -330,11 +333,13 @@ mod tests {
         let mut told = Told::new();
         let alert = || Alert::FromAll(Uuid::from_u128(1));
         let minutes = |n: u64| Duration::from_secs(n * 60);
-        let times: Vec<_> = (0..=192).filter(|n| told.tell(alert(), minutes(n * 15))).collect();
+        let times: Vec<_> = (0..=192).filter(|n| told.tell(alert(), minutes(n * 15)).is_some()).collect();
         assert_eq!(times, [0, 96, 192], "each day's first");
         let at = minutes(193 * 15);
-        assert!(!told.tell(alert(), at));
-        assert!(told.tell(alert(), at + minutes(60)), "after an hour without");
+        assert!(told.tell(alert(), at).is_none());
+        let again = told.tell(alert(), at + minutes(60)).expect("after an hour without");
+        told.forget(again);
+        assert!(told.tell(alert(), at + minutes(61)).is_some(), "it wasn't written");
     }
 
     #[test]
@@ -343,17 +348,30 @@ mod tests {
         let from = |n: u8| Alert::FromAnAddress(Uuid::from_u128(1), Some(IpAddr::from([10, 0, 0, n])));
         let hours = |n: u64| Duration::from_secs(n * 60 * 60);
         for n in 0..8 {
-            assert!(told.tell(from(1), hours(n)), "one takes one place, however often it's back");
+            assert!(told.tell(from(1), hours(n)).is_some(), "one takes one place, however often it's back");
         }
         for n in 0..8 {
-            assert!(told.tell(from(2), hours(8 + n)));
-            told.forget(&[from(2)], hours(8 + n));
+            let telling = told.tell(from(2), hours(8 + n)).unwrap();
+            told.forget(telling);
         }
         for n in 2..=5 {
-            assert!(told.tell(from(n), hours(16)));
+            assert!(told.tell(from(n), hours(16)).is_some());
         }
-        assert!(!told.tell(from(6), hours(16)));
-        assert!(told.tell(Alert::AcrossNames([10, 0, 0, 6].into()), hours(16)), "across names on their own");
-        assert!(told.tell(from(6), hours(40)), "the next day");
+        assert!(told.tell(from(6), hours(16)).is_none());
+        let across = Alert::AcrossNames([10, 0, 0, 6].into());
+        assert!(told.tell(across, hours(16)).is_some(), "across names on their own");
+        // One whose notice wasn't written keeps the place it had.
+        let telling = told.tell(from(5), hours(18)).unwrap();
+        told.forget(telling);
+        assert!(told.tell(from(6), hours(18)).is_none());
+        assert!(told.tell(from(5), hours(18)).is_some());
+        // Those that go on keep their places past the day.
+        for at in [30, 42] {
+            for n in 1..=5 {
+                assert!(told.tell(from(n), hours(at)).is_some());
+            }
+            assert!(told.tell(from(6), hours(at)).is_none());
+        }
+        assert!(told.tell(from(6), hours(66)).is_some(), "a day after");
     }
 }

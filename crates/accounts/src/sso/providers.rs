@@ -676,7 +676,7 @@ impl Accounts {
             0
         };
         sqlx::query!("DELETE FROM sign_in_links WHERE id = ?1", id).execute(&mut *tx).await?;
-        // What was confirmed through it goes with it.
+        // What was confirmed through a provider ends: which one isn't kept.
         sqlx::query!(
             "UPDATE sessions SET email_until = 0, email_second = 0,
                     confirmed_until = IIF(confirmed_by_link, 0, confirmed_until)
