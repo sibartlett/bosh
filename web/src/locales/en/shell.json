@@ -183,21 +183,22 @@
     "playable": "What's found so far can be played.",
     "ready_one": "{{files}} file in {{library}} is ready.",
     "ready_other": "{{files}} files in {{library}} are ready.",
-    "detailsOf": "Details of {{library}}'s scan",
-    "details": "Details",
+    "gettingReady": "Getting ready",
+    "waiting": "You can start watching as soon as the first titles appear.",
+    "heading": "Scanning {{library}}",
+    "alsoScanning": "Also scanning {{library}}",
+    "milestone": "{{library}} scan: {{percent}} ready.",
+    "details": "See the scan",
     "dismiss": "Dismiss",
     "progress": "{{library}}'s first scan, files ready",
     "countOf": "{{ready}} / {{total}}",
     "countSoFar": "{{ready}} so far",
     "more": "+{{n, number}} more",
-    "detailsMore": "+{{n, number}} more · Details",
-    "detailsMoreOf": "+{{n, number}} more · Details of {{all, number}} first scans",
     "leftShort": {
       "underAMinute": "<1 min",
       "minutes": "~{{n, number}} min",
       "hours": "~{{n, number}} hr"
-    },
-    "alsoFinished": "Also finished: {{libraries}}."
+    }
   },
   "attention": {
     "title": "Needs attention",

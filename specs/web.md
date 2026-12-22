@@ -13,7 +13,7 @@ menu with profile switching and Sign out, [Settings](#administration), Skip to c
 visible libraries, Continue Watching with a × and Undo for each work,
 and each library's Recently Added), unknown row kinds skipped, and filling while
 a library is scanned, with a library's first scan above the rows (the
-files ready, the time left once known, Details to Settings for
+files ready, the time left once known, See the scan in Settings for
 administrators, and Dismiss once it's finished) and the works it finds
 arriving with Bosh's ticket mark; a library as a grid of posters by title, a page at a
 time, with placeholders, the watched and unavailable badges and the
@@ -891,7 +891,8 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
   and skeletons. Clip longer text visually and keep the full name
   available to assistive technology.
   On TV the first playable card in Continue Watching gets focus, falling
-  back to Details on the featured arrival. If loading fails, focus goes
+  back to Details on the featured arrival. While the first-scan strip is
+  visible, the featured arrival’s Details takes priority. If loading fails, focus goes
   to Try again. After a successful retry, restore the usual Home focus.
   Leave focus alone if the viewer already moved elsewhere.
 - **Rows** as the server composes them
@@ -915,14 +916,13 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
 - **Status** in one place above the rows. A move from Plex leads with
   its step and the first scan it waits on as its progress
   ([moving-in.md](moving-in.md#progress-and-the-report)). Otherwise
-  the current strip links administrators to Libraries with **Details**.
-  The planned first-scan layout shows **Getting ready** until the first
+  Home shows **Getting ready** until the first
   playable feature appears.
   Then a slim strip below the feature names the library being scanned,
   with files ready and time left once known. Administrators can
   **See the scan** in Settings. Lead with the scan with the most left
   until it finishes. Show each visible
-  library's completion as it happens and on returning Home until
+  library's completion as it happens and on returning Home in the same tab until
   dismissed. A pairing waiting for confirmation also uses Home's status.
   Show playable arrivals immediately. The featured title leads once
   available and its Details takes initial TV focus on a fresh Home.

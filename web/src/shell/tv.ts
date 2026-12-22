@@ -344,8 +344,16 @@ function currentRail() {
   return rail && available(rail) ? rail : undefined;
 }
 
-const starts =
-  "#mv-comes, [data-section-link][aria-current], .recent-list a, .who-choice, input.pin-input, .p-action, .sheet-actions .action, .home-continue button.resume-card, .home-feature .hero-copy:not([inert]) .detail-link, [data-page-start]";
+const featuredDetails = ".home-feature .hero-copy:not([inert]) .detail-link";
+const starts = `#mv-comes, [data-section-link][aria-current], .recent-list a, .who-choice, input.pin-input, .p-action, .sheet-actions .action, .home-continue button.resume-card, ${featuredDetails}, [data-page-start]`;
+
+function preferredStart(main: Element) {
+  if (main.querySelector(".getting-ready")) {
+    const details = main.querySelector<HTMLElement>(featuredDetails);
+    if (details && available(details)) return details;
+  }
+  return [...main.querySelectorAll<HTMLElement>(starts)].find(available);
+}
 
 function pageControls(main: Element) {
   return candidates(null).filter(
@@ -357,7 +365,7 @@ function pageControls(main: Element) {
 function pageStart() {
   const main = document.querySelector("main");
   if (!main) return;
-  return currentOf([...main.querySelectorAll<HTMLElement>(starts)].find(available) ?? pageControls(main)[0]);
+  return currentOf(preferredStart(main) ?? pageControls(main)[0]);
 }
 
 let following: (() => void) | undefined;
@@ -455,7 +463,7 @@ function focusFirst(key?: string) {
     return;
   }
   // A title's sheet starts on Play (or Resume), not the link back above it.
-  const first = [...main.querySelectorAll<HTMLElement>(starts)].find(available);
+  const first = preferredStart(main);
   // Wait for earlier content (profiles above Sign out). A later busy
   // region such as a guide row needn't hold up the page's first control.
   const busy = main.querySelector("[aria-busy=true]:not([data-load-more]), [data-nav-wait], :scope > [data-spinner]");

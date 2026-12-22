@@ -65,6 +65,7 @@ function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
 
 beforeEach(() => {
   localStorage.clear();
+  sessionStorage.clear();
 });
 
 afterEach(() => {
@@ -73,14 +74,14 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-test("a first scan shows above Home's rows: the files ready, the time left once known, and Details", async () => {
+test("a first scan shows above Home's rows: the files ready, the time left once known, and See the scan", async () => {
   const stream = events();
   let status: Record<string, unknown> = { ...scanning, listed: false };
   signedIn({ "GET /api/v1/libraries/l1/scan": () => ({ status: 200, body: status }) });
   start("/");
   expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
   stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
-  const panel = await screen.findByRole("region", { name: "First scan of Movies" });
+  const panel = await screen.findByRole("region", { name: "Scanning Movies" });
   // One slim line: the files ready, briefly; said whole to screen readers.
   expect(within(panel).getByText("120 so far")).toBeTruthy();
   expect(
@@ -100,7 +101,7 @@ test("a first scan shows above Home's rows: the files ready, the time left once 
     (within(panel).getByRole("progressbar", { name: "Movies's first scan, files ready" }) as HTMLProgressElement).value,
   ).toBe(0.3);
 
-  await userEvent.click(within(panel).getByRole("link", { name: "Details of Movies's scan" }));
+  await userEvent.click(within(panel).getByRole("link", { name: "See the scan" }));
   expect(at.current).toBe("/settings/libraries");
 });
 
@@ -111,24 +112,32 @@ test("once it ends, Home says the library is ready until it's dismissed", async 
   start("/");
   expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
   stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
-  expect(await screen.findByRole("region", { name: "First scan of Movies" })).toBeTruthy();
-  status = idle;
+  expect(await screen.findByRole("region", { name: "Scanning Movies" })).toBeTruthy();
+  status = { ...idle, queued: true, files: 120 };
   stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
+  await screen.findByText("120 so far");
+  expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+  status = { ...idle, scanning: true, listed: false, files: 125 };
+  stream.send("scan_started", { library: "l1", location: "o1", scan: 2 });
+  await screen.findByText("125 so far");
+  expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+  status = idle;
+  stream.send("scan_finished", { library: "l1", location: "o1", scan: 2 });
   // "First scan finished", naming the library to screen readers, as several may finish.
-  const done = await screen.findByRole("region", { name: "First scan of Movies finished" });
+  const done = await screen.findByRole("region", { name: "First scan finished" });
   // The files, not the works: the scan's status counts only files.
   expect(within(done).getByText("400 files in Movies are ready.")).toBeTruthy();
   await userEvent.click(within(done).getByRole("button", { name: "Dismiss" }));
-  expect(screen.queryByRole("region", { name: /First scan/ })).toBeNull();
+  expect(screen.queryByRole("region", { name: /Scanning|First scan/ })).toBeNull();
 });
 
-test("a member sees the first scan without Details", async () => {
+test("a member sees the first scan without a scan link", async () => {
   const stream = events();
   signedIn({ "GET /api/v1/libraries/l1/scan": () => ({ status: 200, body: scanning }) }, member);
   start("/");
   expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
   stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
-  const panel = await screen.findByRole("region", { name: "First scan of Movies" });
+  const panel = await screen.findByRole("region", { name: "Scanning Movies" });
   expect(within(panel).queryByRole("link")).toBeNull();
 });
 
@@ -141,7 +150,7 @@ test("a later scan isn't said on Home", async () => {
   expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
   stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   await waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/libraries/l1/scan")).toBe(true));
-  expect(screen.queryByRole("region", { name: /First scan/ })).toBeNull();
+  expect(screen.queryByRole("region", { name: /Scanning|First scan/ })).toBeNull();
   // Nor asked for again while it runs.
   const asked = sent.filter((s) => s.route === "GET /api/v1/libraries/l1/scan").length;
   await new Promise((resolve) => setTimeout(resolve, 2500));
@@ -156,12 +165,12 @@ test("a scan still listing is asked for until it says whether it's a first", asy
   expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
   stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   await new Promise((resolve) => setTimeout(resolve, 100));
-  expect(screen.queryByRole("region", { name: /First scan/ })).toBeNull();
+  expect(screen.queryByRole("region", { name: /Scanning|First scan/ })).toBeNull();
   status = { ...scanning, first: true, listed: false };
-  expect(await screen.findByRole("region", { name: "First scan of Movies" })).toBeTruthy();
+  expect(await screen.findByRole("region", { name: "Scanning Movies" })).toBeTruthy();
 });
 
-test("a first scan with nothing found yet shows above Home's empty state", async () => {
+test("a first scan explains when watching can start", async () => {
   const stream = events();
   signedIn({
     "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
@@ -173,7 +182,8 @@ test("a first scan with nothing found yet shows above Home's empty state", async
   start("/");
   expect(await screen.findByText("Nothing here yet")).toBeTruthy();
   stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
-  expect(await screen.findByRole("region", { name: "First scan of Movies" })).toBeTruthy();
+  expect(await screen.findByRole("region", { name: "Getting ready" })).toBeTruthy();
+  expect(screen.getByText(/You can start watching/)).toBeTruthy();
   expect(screen.getByText("0 so far")).toBeTruthy();
 });
 

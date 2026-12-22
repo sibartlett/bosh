@@ -4,7 +4,7 @@
 // status strip (homeStatus.tsx); the works they find arrive in their rows
 // as they go.
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api, call, type Library } from "./api";
 import { count } from "./format";
 import { t } from "./i18n";
@@ -56,7 +56,7 @@ function filesLeft({ status }: FirstScan): number {
  * until it's dismissed. Those running come first, the one with the most
  * left leading.
  */
-export function useFirstScans(): {
+export function useFirstScans(profile: string): {
   scans: FirstScan[];
   /** Whether every scan's status has come, so which has the most left is known. */
   settled: boolean;
@@ -64,29 +64,60 @@ export function useFirstScans(): {
 } {
   const scanning = useScanning();
   const libraries = useQuery(librariesQuery);
-  // The libraries whose first scan this page has shown, so its end is said.
-  const [shown, setShown] = useState<ReadonlySet<string>>(() => new Set());
-  const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set());
-  const dismiss = useCallback((ids: string[]) => setDismissed((was) => new Set([...was, ...ids])), []);
-  const candidates = [...new Set([...scanning, ...shown])].filter((id) => !dismissed.has(id));
+  // Keep only IDs in this tab. On return, ask for current counts only
+  // for libraries this profile can still see.
+  const key = `bosh-first-scans-${profile}`;
+  const [shown, setShown] = useState<ReadonlySet<string>>(() => {
+    try {
+      return new Set(sessionStorage.getItem(key)?.split(" ") ?? []);
+    } catch {
+      return new Set();
+    }
+  });
+  useEffect(() => {
+    try {
+      if (shown.size) sessionStorage.setItem(key, [...shown].join(" "));
+      else sessionStorage.removeItem(key);
+    } catch {
+      // The current page still remembers.
+    }
+  }, [key, shown]);
+  const dismiss = useCallback(
+    (ids: string[]) =>
+      setShown((was) => {
+        const next = new Set(was);
+        for (const id of ids) next.delete(id);
+        return next;
+      }),
+    [],
+  );
+  const candidates = libraries.data?.items.filter(({ id }) => scanning.has(id) || shown.has(id)) ?? [];
   const statuses = useQueries({
-    queries: candidates.map((id) => ({
+    queries: candidates.map(({ id }) => ({
       ...scanQuery(id),
       // Once a scan has listed its files and says it isn't a first, Home
       // has nothing to say of it: it isn't asked again until the next
       // starts. (A first says so once its listing has found the folder.)
-      refetchInterval: (query: { state: { data?: { first: boolean; scanning: boolean; listed: boolean } } }) => {
+      refetchInterval: (query: { state: { data?: Status } }) => {
         const data = query.state.data;
-        return scanning.has(id) && !(data?.scanning && data.listed && !data.first) ? scanEvery : false;
+        return (scanning.has(id) || data?.scanning || data?.queued) && !(data?.scanning && data.listed && !data.first)
+          ? scanEvery
+          : false;
       },
     })),
   });
-  const scans = candidates.flatMap((id, n): FirstScan[] => {
+  const scans = candidates.flatMap((library, n): FirstScan[] => {
+    const { id } = library;
     const status = statuses[n]?.data;
-    const library = libraries.data?.items.find((l) => l.id === id);
-    if (!status || !library) return [];
-    const running = scanning.has(id) && status.scanning;
-    if (running && !status.first) return [];
+    if (!status) return [];
+    // A scan can yield to another job and go back in the queue. Between
+    // runs and until the folder is found again, only the files already
+    // in the library are known. The first flag comes with the folder.
+    const resuming = status.scanning ? !status.listed && !status.first : status.queued;
+    if (shown.has(id) && resuming) {
+      return [{ library, status: { ...status, listed: false, grouped: status.files }, running: true }];
+    }
+    const running = status.scanning && status.first;
     if (!running && !shown.has(id)) return [];
     return [{ library, status, running }];
   });

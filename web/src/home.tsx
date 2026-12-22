@@ -120,7 +120,7 @@ export function HomePage({ me }: { me: Me }) {
       <div className="home">
         <h1 className="sr-only">{t("title")}</h1>
         {stale}
-        <HomeStatus me={me} line={home.data.moving_in} />
+        <HomeStatus key={me.profile.id} me={me} line={home.data.moving_in} />
         <EmptyState
           icon="libraries"
           title={t("noLibraries.title")}
@@ -138,11 +138,18 @@ export function HomePage({ me }: { me: Me }) {
   const features = home.data.featured ?? [];
   const continuing = rows.find((row) => row.kind === "continue_watching");
   const empty = rows.length === 0 && features.length === 0 && !noting(removed);
+  const emptyState = empty && (
+    <EmptyState icon="movie" title={t("empty.title")} action={isAdmin(me) && <AddLibrary />}>
+      {libraries.data.items.some((library) => scanKinds(libraries.data).includes(library.kind))
+        ? t("empty.body")
+        : t("empty.unsupported")}
+    </EmptyState>
+  );
   return (
     <div className="home">
       <h1 className="sr-only">{t("title")}</h1>
       {stale}
-      <HomeStatus me={me} line={home.data.moving_in} />
+      {home.data.moving_in && <HomeStatus key={me.profile.id} me={me} line={home.data.moving_in} />}
       <ContinueRow
         title={continuing?.title ?? t("continue.title")}
         items={continuing?.items ?? []}
@@ -151,6 +158,11 @@ export function HomePage({ me }: { me: Me }) {
         setRemoved={setRemoved}
       />
       {features.length > 0 && <HomeCarousel compact={!!continuing} items={features} libraries={libraries.data.items} />}
+      {home.data.moving_in ? (
+        emptyState
+      ) : (
+        <HomeStatus key={me.profile.id} me={me} line={null} emptyState={emptyState} />
+      )}
       {rows
         .filter((row) => row.kind !== "continue_watching")
         .map((row) => (
@@ -161,13 +173,6 @@ export function HomePage({ me }: { me: Me }) {
             arrived={arrived}
           />
         ))}
-      {empty && (
-        <EmptyState icon="movie" title={t("empty.title")} action={isAdmin(me) && <AddLibrary />}>
-          {libraries.data.items.some((library) => scanKinds(libraries.data).includes(library.kind))
-            ? t("empty.body")
-            : t("empty.unsupported")}
-        </EmptyState>
-      )}
       {!empty && isAdmin(me) && !onTv() && (
         <footer className="cl-arrange">
           <Link className={buttonClass("quiet", "home-arrange-link")} to="/rows/home">
