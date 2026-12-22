@@ -51,14 +51,24 @@ async fn choices_override_the_list_and_recent_watches_for_one_profile() {
     s.clock.advance(Duration::from_millis(1));
     assert_eq!(s.get(&page).await["following"], false);
     let mut changes = s.catalog.people_changes();
-    for _ in 0..2 {
-        assert_eq!(s.send(Method::DELETE, &follow, None).await.status(), StatusCode::NO_CONTENT);
+    let choose = |following: Value| s.send(Method::PUT, &follow, Some(json!({ "following": following })));
+    for was in [Value::Null, Value::Bool(false)] {
+        let response = choose(Value::Bool(false)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(json(response).await, json!({ "following": false, "was_following": was }));
     }
     assert_eq!(changes.recv().await.unwrap().fields, [catalog::DataField::Following]);
     assert!(changes.is_empty());
     s.catalog.set_listed(profile, show, true).await.unwrap();
     assert_eq!(s.get(&page).await["following"], false);
-    assert_eq!(s.send(Method::PUT, &follow, None).await.status(), StatusCode::NO_CONTENT);
+    // Undo puts back no choice, so the list decides again.
+    let undone = json(choose(Value::Null).await).await;
+    assert_eq!(undone, json!({ "following": null, "was_following": false }));
+    assert_eq!(s.get(&page).await["following"], true);
+    s.catalog.set_listed(profile, show, false).await.unwrap();
+    assert_eq!(s.get(&page).await["following"], false);
+    s.catalog.set_listed(profile, show, true).await.unwrap();
+    assert_eq!(choose(Value::Bool(true)).await.status(), StatusCode::OK);
     s.catalog.set_listed(profile, show, false).await.unwrap();
     assert_eq!(s.get(&page).await["following"], true);
     assert_eq!(s.get(&format!("/api/v1/works/{show}")).await["following"], true);
@@ -66,12 +76,14 @@ async fn choices_override_the_list_and_recent_watches_for_one_profile() {
     let card = cards["items"].as_array().unwrap().iter().find(|w| w["id"] == show.to_string()).unwrap();
     assert_eq!(card["following"], true);
     assert!(s.catalog.followed_shows(OTHER, &[show]).await.unwrap().is_empty());
+    let follow_it = Some(json!({ "following": true }));
     assert_eq!(
-        s.send(Method::PUT, &format!("/api/v1/works/{episode}/follow"), None).await.status(),
+        s.send(Method::PUT, &format!("/api/v1/works/{episode}/follow"), follow_it).await.status(),
         StatusCode::UNPROCESSABLE_ENTITY
     );
+    assert_eq!(s.send(Method::PUT, &follow, Some(json!({}))).await.status(), StatusCode::BAD_REQUEST);
     s.api.seer().limits().set(profile, limits::Limits { libraries: Some(vec![]), ..Default::default() }).await.unwrap();
-    assert_eq!(s.send(Method::DELETE, &follow, None).await.status(), StatusCode::NOT_FOUND);
+    assert_eq!(choose(Value::Bool(false)).await.status(), StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
@@ -120,11 +132,11 @@ async fn a_season_settles_once_for_followers_and_only_counts_visible_episodes() 
     let show = s.work("show", "Severance").await;
     let profile = MEMBER.profile;
     s.catalog.set_listed(profile, show, true).await.unwrap();
-    s.catalog.set_following(OTHER, show, true).await.unwrap();
+    s.catalog.set_following(OTHER, show, Some(true)).await.unwrap();
     s.add("Severance", 1, &[3], 5).await;
     s.clock.advance(9 * MINUTE);
     s.add("Severance", 2, &[1], 6).await;
-    s.catalog.set_following(OTHER, show, false).await.unwrap();
+    s.catalog.set_following(OTHER, show, Some(false)).await.unwrap();
     let history = "/api/v1/notifications";
     s.clock.advance(MINUTE);
     s.api.notify().await.unwrap();
@@ -150,7 +162,7 @@ async fn returning_files_late_follows_and_hidden_episodes_dont_notify() {
     let s = household().await;
     let show = s.work("show", "Severance").await;
     let profile = MEMBER.profile;
-    s.catalog.set_following(profile, show, true).await.unwrap();
+    s.catalog.set_following(profile, show, Some(true)).await.unwrap();
     s.catalog.set_reachable(s.location, false).await.unwrap();
     s.catalog.set_reachable(s.location, true).await.unwrap();
     assert!(
@@ -162,7 +174,7 @@ async fn returning_files_late_follows_and_hidden_episodes_dont_notify() {
     );
     hide_third_episode(&s).await;
     s.add("Severance", 1, &[3], 5).await;
-    s.catalog.set_following(OTHER, show, true).await.unwrap();
+    s.catalog.set_following(OTHER, show, Some(true)).await.unwrap();
     s.clock.advance(10 * MINUTE);
     s.api.notify().await.unwrap();
     assert_eq!(s.get("/api/v1/notifications").await["unread"], 0);
@@ -202,8 +214,8 @@ async fn a_second_library_only_notifies_followers_without_the_first_copy() {
         })
         .await
         .unwrap();
-    s.catalog.set_following(MEMBER.profile, show, true).await.unwrap();
-    s.catalog.set_following(OTHER, show, true).await.unwrap();
+    s.catalog.set_following(MEMBER.profile, show, Some(true)).await.unwrap();
+    s.catalog.set_following(OTHER, show, Some(true)).await.unwrap();
     s.api
         .seer()
         .limits()
@@ -228,7 +240,7 @@ async fn a_second_library_only_notifies_followers_without_the_first_copy() {
 async fn a_rule_preview_never_shows_another_profiles_follows() {
     let s = household_as(OWNER).await;
     let show = s.work("show", "Severance").await;
-    s.catalog.set_following(OTHER, show, true).await.unwrap();
+    s.catalog.set_following(OTHER, show, Some(true)).await.unwrap();
     let rule = json!({"version":1,"kind":"show",
         "match":{"all":[{"field":"title","op":"contains","values":["Severance"]}]},
         "sort":{"by":"title"}});
@@ -247,7 +259,7 @@ async fn a_rule_preview_never_shows_another_profiles_follows() {
 async fn the_bell_shows_a_range_for_one_run_of_episodes() {
     let s = household().await;
     let show = s.work("show", "Severance").await;
-    s.catalog.set_following(MEMBER.profile, show, true).await.unwrap();
+    s.catalog.set_following(MEMBER.profile, show, Some(true)).await.unwrap();
     s.add("Severance", 2, &[2], 7).await;
     s.add("Severance", 2, &[1], 6).await;
     s.clock.advance(10 * MINUTE);

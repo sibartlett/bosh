@@ -98,8 +98,10 @@ pub(crate) struct RatingChange {
 }
 
 /// A field that's there, null or not, as `Some`; one left out stays `None`.
-fn present<'de, D: serde::Deserializer<'de>>(field: D) -> Result<Option<Option<i64>>, D::Error> {
-    Option::<i64>::deserialize(field).map(Some)
+pub(crate) fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    field: D,
+) -> Result<Option<Option<T>>, D::Error> {
+    Option::<T>::deserialize(field).map(Some)
 }
 
 /// The profile's rating of a work, after a change.

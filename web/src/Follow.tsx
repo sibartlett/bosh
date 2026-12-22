@@ -15,28 +15,36 @@ export function Follow({
   notify: (note: Note) => void;
   close?: () => void;
 }) {
-  const { t } = useTranslation("shell");
+  const { t } = useTranslation(["shell", "work"]);
   const client = useQueryClient();
   const episodes = useQuery(choices).data?.kinds.new_episodes;
   const toggle = useMutation({
-    mutationFn: async (on: boolean) => {
-      const params = { path: { id } };
-      if (on) await call(api.PUT("/api/v1/works/{id}/follow", { params }));
-      else await call(api.DELETE("/api/v1/works/{id}/follow", { params }));
+    // Undo sends back the choice there was. None (null) leaves the show to
+    // My List and what's watched again.
+    mutationFn: async ({ following }: { following: boolean | null; undoing?: boolean }) => {
+      const state = await call(api.PUT("/api/v1/works/{id}/follow", { params: { path: { id } }, body: { following } }));
       await Promise.all(["work", "show"].map((key) => client.invalidateQueries({ queryKey: [key, id] })));
+      return state;
     },
-    onSuccess: (_, on) => {
+    onSuccess: ({ was_following }, { following, undoing }) => {
       close?.();
-      notify({ text: t(on ? "nt.followed" : "nt.stopped"), undo: () => toggle.mutate(!on) });
+      if (undoing) notify({ text: t("work:mark.undone") });
+      else
+        notify({
+          text: t(following ? "nt.followed" : "nt.stopped"),
+          undo: () => toggle.mutate({ following: was_following ?? null, undoing: true }),
+        });
     },
     onError: (error) => notify({ text: error.message }),
   });
   return (
-    <button type="button" disabled={toggle.isPending} onClick={() => toggle.mutate(!following)}>
+    <button type="button" disabled={toggle.isPending} onClick={() => toggle.mutate({ following: !following })}>
       <Icon name="bell" />
       <span>
         {t(following ? "nt.stop" : "nt.follow")}
-        <small className="block">{t(episodes && !Object.values(episodes).some(Boolean) ? "nt.off" : "nt.alert")}</small>
+        <small className="block">
+          {t(episodes && !Object.values(episodes).some(Boolean) ? "nt.off" : "nt.alert")}
+        </small>
         {toggle.error && <small role="alert">{toggle.error.message}</small>}
       </span>
     </button>
