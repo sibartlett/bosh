@@ -106,6 +106,27 @@ Bosh needs that location before it can read the file. Restart Bosh
 after editing the file. If it fails to start, undo your last edit and
 [check the startup log](/docs/troubleshooting/logs/#when-bosh-wont-open).
 
+### With Docker Compose
+
+Put environment variables in a file named `.env` in `deploy/docker`,
+beside the supplied Compose file, with one on each line.
+
+```sh wrap
+TZ=Europe/London
+BOSH_TRUSTED_PROXIES=192.168.1.2
+```
+
+Replace `192.168.1.2` with your own reverse proxy’s address, or leave
+that line out. Only [trust addresses you’ve verified](/docs/managing-your-server/away-from-home/#trust-the-proxy).
+
+Run `docker compose up -d` in that folder to apply a change. Restarting
+the container isn’t enough. A time zone chosen in **Settings → Server**
+is used instead of `TZ`.
+
+The Compose file passes on only the variables it names. The
+[Docker settings table](https://github.com/sibartlett/bosh/blob/main/deploy/docker/README.md#running-it)
+lists them.
+
 ## Network
 
 | Setting in `bosh.toml` | What it controls |
