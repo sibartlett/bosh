@@ -53,14 +53,20 @@ fn spawn(data: &Path, mut command: Command) -> Child {
 /// Waits (10 s at most) for a line of the log holding `words`.
 fn log_line(data: &Path, words: &str) -> String {
     let log = data.join("logs").join("bosh.log");
+    let read = || std::fs::read_to_string(&log).unwrap_or_default();
+    wait_for(|| read().lines().find(|line| line.contains(words)).map(str::to_owned))
+        .unwrap_or_else(|| panic!("the log never said {words:?}:\n{}", read()))
+}
+
+/// What `poll` gives once it does, tried for 10 s at most.
+fn wait_for<T>(mut poll: impl FnMut() -> Option<T>) -> Option<T> {
     for _ in 0..200 {
-        let text = std::fs::read_to_string(&log).unwrap_or_default();
-        if let Some(line) = text.lines().find(|line| line.contains(words)) {
-            return line.to_owned();
+        if let Some(found) = poll() {
+            return Some(found);
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-    panic!("the log never said {words:?}:\n{}", std::fs::read_to_string(&log).unwrap_or_default());
+    None
 }
 
 /// Waits (10 s at most) until the log says the server started, and gives
@@ -289,16 +295,10 @@ fn the_mail_servers_password_is_never_written_nor_handed_to_the_transcoder() {
         .env("BOSH_SMTP_PASSWORD_FILE", &password);
     let mut child = spawn(&data, command);
     started(&data, &mut child);
-    let given = dir.path().join("transcoder.env");
-    for _ in 0..200 {
-        if given.exists() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    let given = wait_for(|| std::fs::read_to_string(dir.path().join("transcoder.env")).ok());
     child.kill().unwrap();
     child.wait().unwrap();
-    let given = std::fs::read_to_string(given).unwrap();
+    let given = given.expect("the transcoder started");
     assert!(!given.contains("BOSH_SMTP") && !given.contains("sam-the-user"), "{given}");
     assert!(given.contains("BOSH_VAAPI_DEVICE=/dev/dri/renderD129"), "{given}");
     let mut files = vec![data.clone()];

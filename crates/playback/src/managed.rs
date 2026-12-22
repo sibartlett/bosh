@@ -63,12 +63,11 @@ pub struct Managed {
 fn is_the_servers(name: &OsStr) -> bool {
     // Windows' names ignore case.
     let name = name.to_string_lossy().to_ascii_uppercase();
-    let the_transcoders = match name.as_str() {
-        "BOSH_TRANSCODER_LISTEN" | "BOSH_TRANSCODER_WORK_DIR" => false,
-        "BOSH_FFMPEG" | "BOSH_FFPROBE" | "BOSH_LOG" | "BOSH_VAAPI_DEVICE" => true,
-        other => other.starts_with("BOSH_TRANSCODER_"),
-    };
-    name.starts_with("BOSH_") && !the_transcoders
+    match name.as_str() {
+        "BOSH_TRANSCODER_LISTEN" | "BOSH_TRANSCODER_WORK_DIR" => true,
+        "BOSH_FFMPEG" | "BOSH_FFPROBE" | "BOSH_LOG" | "BOSH_VAAPI_DEVICE" => false,
+        other => other.starts_with("BOSH_") && !other.starts_with("BOSH_TRANSCODER_"),
+    }
 }
 
 impl Managed {

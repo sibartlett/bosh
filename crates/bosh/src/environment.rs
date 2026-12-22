@@ -6,7 +6,7 @@
 use std::ffi::OsString;
 use std::io::{self, Read};
 
-use integrations::Configured;
+use integrations::{Configured, SettingsError};
 use serde_json::json;
 
 /// The longest value read from a `…_FILE`'s file, in bytes.
@@ -34,6 +34,8 @@ pub enum EnvironmentError {
     FileTooLong(String),
     #[error("{0} can't be used: it's {1}")]
     Invalid(String, &'static str),
+    #[error("the connection the environment sets can't be used: {0}")]
+    Settings(#[from] SettingsError),
     #[error("the mail server is only partly set: set {0} too")]
     PartMail(String),
 }
@@ -63,40 +65,39 @@ impl Vars<'_> {
     }
 
     /// `name`, or what the file `name_FILE` names holds, without the line's
-    /// end; and which of the two it came from.
-    fn secret(&self, name: &str) -> Result<Option<(String, String)>, EnvironmentError> {
+    /// end; checked as [`Vars::checked`] does.
+    fn secret(
+        &self,
+        name: &str,
+        should_be: &'static str,
+        check: impl FnOnce(&str) -> bool,
+    ) -> Result<Option<String>, EnvironmentError> {
         let from_file = format!("{name}_FILE");
-        match (self.given(name)?, self.given(&from_file)?) {
-            (Some(_), Some(_)) => Err(EnvironmentError::Both(name.to_owned())),
-            (Some(value), None) => Ok(Some((value, name.to_owned()))),
-            (None, Some(path)) => {
-                // The path isn't said: it may be the secret, set by mistake
-                // where its file goes.
-                let failed = |err| EnvironmentError::File(from_file.clone(), err);
-                let mut text = String::new();
-                let file = std::fs::File::open(path).map_err(failed)?;
-                file.take(FILE_AT_MOST as u64 + 1).read_to_string(&mut text).map_err(failed)?;
-                if text.len() > FILE_AT_MOST {
-                    return Err(EnvironmentError::FileTooLong(from_file));
-                }
-                let value = text.trim_end_matches(['\r', '\n']);
-                if value.trim().is_empty() {
-                    return Err(EnvironmentError::FileEmpty(from_file));
-                }
-                Ok(Some((value.to_owned(), from_file)))
-            }
-            (None, None) => Ok(None),
-        }
+        let (value, from) = match (self.given(name)?, self.given(&from_file)?) {
+            (Some(_), Some(_)) => return Err(EnvironmentError::Both(name.to_owned())),
+            (Some(value), None) => (value, name.to_owned()),
+            (None, Some(path)) => (read(&path, &from_file)?, from_file),
+            (None, None) => return Ok(None),
+        };
+        if check(&value) { Ok(Some(value)) } else { Err(EnvironmentError::Invalid(from, should_be)) }
     }
+}
 
-    /// The same, as a mail server's username or password may be.
-    fn credential(&self, name: &str) -> Result<Option<String>, EnvironmentError> {
-        let Some((value, from)) = self.secret(name)? else { return Ok(None) };
-        if !smtp::valid_credential(&value) {
-            return Err(EnvironmentError::Invalid(from, "too long, or more than one line"));
-        }
-        Ok(Some(value))
+/// What the file at `path`, which `name` gave, holds. An error doesn't say
+/// the path: it may be the secret, set by mistake where its file goes.
+fn read(path: &str, name: &str) -> Result<String, EnvironmentError> {
+    let failed = |err| EnvironmentError::File(name.to_owned(), err);
+    let mut text = String::new();
+    let file = std::fs::File::open(path).map_err(failed)?;
+    file.take(FILE_AT_MOST as u64 + 1).read_to_string(&mut text).map_err(failed)?;
+    if text.len() > FILE_AT_MOST {
+        return Err(EnvironmentError::FileTooLong(name.to_owned()));
     }
+    let value = text.trim_end_matches(['\r', '\n']);
+    if value.trim().is_empty() {
+        return Err(EnvironmentError::FileEmpty(name.to_owned()));
+    }
+    Ok(value.to_owned())
 }
 
 /// The connections the environment sets, `var` giving its variables: the
@@ -118,8 +119,8 @@ fn mail_server(vars: &Vars) -> Result<Option<Configured>, EnvironmentError> {
     let from = vars.checked("BOSH_SMTP_FROM", "not an email address, such as bosh@example.com", |from| {
         smtp::valid_address(from).then(|| from.to_owned())
     })?;
-    let username = vars.credential("BOSH_SMTP_USERNAME")?;
-    let password = vars.credential("BOSH_SMTP_PASSWORD")?;
+    let credential = |name| vars.secret(name, "too long, or more than one line", smtp::valid_credential);
+    let (username, password) = (credential("BOSH_SMTP_USERNAME")?, credential("BOSH_SMTP_PASSWORD")?);
 
     let missing: Vec<&str> = [
         (host.is_none(), "BOSH_SMTP_HOST"),
@@ -143,10 +144,7 @@ fn mail_server(vars: &Vars) -> Result<Option<Configured>, EnvironmentError> {
         "host": host, "port": port, "encryption": encryption, "from": from,
         "username": username, "password": password,
     });
-    // Each was checked as the mail server's schema asks.
-    Configured::new(&smtp::Smtp, smtp::CONFIGURED, settings)
-        .map(Some)
-        .map_err(|_| EnvironmentError::PartMail("every BOSH_SMTP variable".to_owned()))
+    Ok(Some(Configured::new(&smtp::Smtp, smtp::CONFIGURED, settings)?))
 }
 
 #[cfg(test)]
@@ -162,36 +160,30 @@ mod tests {
 
     /// What the environment sets, with `changes` over [`WHOLE`]: one changed
     /// to nothing is taken out.
-    fn read(changes: &[(&str, &str)]) -> Result<Vec<Configured>, EnvironmentError> {
+    fn given(changes: &[(&str, &str)]) -> Result<Vec<Configured>, EnvironmentError> {
         connections(&|name| {
             let changed = changes.iter().find(|(n, _)| *n == name);
             changed.or(WHOLE.iter().find(|(n, _)| *n == name)).map(|(_, value)| OsString::from(value))
         })
     }
 
-    async fn config(changes: &[(&str, &str)]) -> serde_json::Value {
-        let configured = read(changes).unwrap();
+    fn config(changes: &[(&str, &str)]) -> serde_json::Value {
+        let configured = given(changes).unwrap();
         assert_eq!(configured.len(), 1);
         assert!(!format!("{configured:?}").contains("hunter2"));
-        let dir = tempfile::tempdir().unwrap();
-        let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-        db.migrate().await.unwrap();
-        let key = std::sync::Arc::new(integrations::SecretKey::derive(&[1; 32]));
-        let store = integrations::Store::new(db, context::Context::system(), key).with_configured(configured);
-        let info = store.get(smtp::CONFIGURED).await.unwrap().unwrap();
-        assert_eq!(info.secrets_set, ["password", "username"]);
-        info.config.into()
+        assert_eq!(configured[0].info().secrets_set, ["password", "username"]);
+        configured[0].info().config.clone().into()
     }
 
-    #[tokio::test]
-    async fn the_mail_server_with_its_defaults() {
+    #[test]
+    fn the_mail_server_with_its_defaults() {
         let expected = |port: u16, encryption: &str| json!({"host":"smtp.example.com","port":port,"encryption":encryption,"from":"bosh@example.com"});
-        assert_eq!(config(&[]).await, expected(587, "STARTTLS"));
-        assert_eq!(config(&[("BOSH_SMTP_ENCRYPTION", "tls")]).await, expected(465, "TLS"));
-        assert_eq!(config(&[("BOSH_SMTP_PORT", "465")]).await, expected(465, "TLS"));
-        assert_eq!(config(&[("BOSH_SMTP_PORT", "2525")]).await, expected(2525, "STARTTLS"));
+        assert_eq!(config(&[]), expected(587, "STARTTLS"));
+        assert_eq!(config(&[("BOSH_SMTP_ENCRYPTION", "tls")]), expected(465, "TLS"));
+        assert_eq!(config(&[("BOSH_SMTP_PORT", "465")]), expected(465, "TLS"));
+        assert_eq!(config(&[("BOSH_SMTP_PORT", "2525")]), expected(2525, "STARTTLS"));
         let both = [("BOSH_SMTP_PORT", "465"), ("BOSH_SMTP_ENCRYPTION", "StartTLS")];
-        assert_eq!(config(&both).await, expected(465, "STARTTLS"), "what's said wins");
+        assert_eq!(config(&both), expected(465, "STARTTLS"), "what's said wins");
     }
 
     #[test]
@@ -201,7 +193,7 @@ mod tests {
     }
 
     fn refused(changes: &[(&str, &str)]) -> String {
-        read(changes).unwrap_err().to_string()
+        given(changes).unwrap_err().to_string()
     }
 
     #[test]
@@ -247,7 +239,7 @@ mod tests {
         let from_file = |text: &str| {
             std::fs::write(path, text).unwrap();
             let vars = |name: &str| (name == "BOSH_SMTP_PASSWORD_FILE").then(|| path.into());
-            Vars(&vars).credential("BOSH_SMTP_PASSWORD")
+            Vars(&vars).secret("BOSH_SMTP_PASSWORD", "one line", |value| !value.contains('\n'))
         };
         assert_eq!(from_file(" kept as it is \r\n").unwrap().unwrap(), " kept as it is ");
         assert_eq!(from_file("\n").unwrap_err().to_string(), "the file BOSH_SMTP_PASSWORD_FILE names is empty");

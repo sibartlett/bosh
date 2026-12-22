@@ -79,8 +79,8 @@ impl Configured {
         Ok(Self { info, secrets: Secrets::new(secrets) })
     }
 
-    pub fn id(&self) -> Uuid {
-        self.info.id
+    pub fn info(&self) -> &ConnectionInfo {
+        &self.info
     }
 }
 
@@ -178,6 +178,10 @@ impl Store {
     /// The connection of `integration` the environment sets, if it does.
     pub fn configured(&self, integration: &str) -> Option<&ConnectionInfo> {
         self.configured.iter().map(|c| &c.info).find(|info| info.integration == integration)
+    }
+
+    fn configured_by_id(&self, id: Uuid) -> Option<&Configured> {
+        self.configured.iter().find(|c| c.info.id == id)
     }
 
     fn refuse_configured(&self, integration: &str) -> Result<(), StoreError> {
@@ -327,7 +331,7 @@ impl Store {
 
     /// None for one saved that the environment's stands in for.
     pub async fn get(&self, id: Uuid) -> Result<Option<ConnectionInfo>, StoreError> {
-        if let Some(configured) = self.configured.iter().find(|c| c.id() == id) {
+        if let Some(configured) = self.configured_by_id(id) {
             return Ok(Some(configured.info.clone()));
         }
         let row = sqlx::query_as!(
@@ -370,10 +374,8 @@ impl Store {
                 infos.push(self.info(row).await?);
             }
         }
-        if !self.configured.is_empty() {
-            infos.extend(self.configured.iter().map(|c| c.info.clone()));
-            infos.sort_by(|a, b| (&a.name, a.id).cmp(&(&b.name, b.id)));
-        }
+        infos.extend(self.configured.iter().map(|c| c.info.clone()));
+        infos.sort_by(|a, b| (&a.name, a.id).cmp(&(&b.name, b.id)));
         Ok(infos)
     }
 
@@ -398,7 +400,7 @@ impl Store {
 
     /// Removes a connection and its secrets. False if there was none.
     pub async fn delete(&self, id: Uuid) -> Result<bool, StoreError> {
-        if let Some(configured) = self.configured.iter().find(|c| c.id() == id) {
+        if let Some(configured) = self.configured_by_id(id) {
             return Err(StoreError::Configured(configured.info.integration.clone()));
         }
         let mut tx = self.db.write().await?;
@@ -432,7 +434,7 @@ impl Store {
 
     /// A connection with its settings and its secrets opened, to open it.
     pub(crate) async fn load(&self, id: Uuid) -> Result<Option<(ConnectionInfo, Config, Secrets)>, StoreError> {
-        if let Some(Configured { info, secrets }) = self.configured.iter().find(|c| c.id() == id) {
+        if let Some(Configured { info, secrets }) = self.configured_by_id(id) {
             return Ok(Some((info.clone(), Config::new(info.config.clone()), secrets.clone())));
         }
         let Some(info) = self.get(id).await? else {

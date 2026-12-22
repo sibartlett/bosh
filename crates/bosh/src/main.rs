@@ -309,10 +309,6 @@ fn run_once(
                 tracing::error!("an integration couldn't register: {err}");
             }
         }
-        let mail_server = configured.iter().map(|c| c.id()).find(|id| *id == smtp::CONFIGURED);
-        if let Err(err) = notifications::routes::mail_server(&db, mail_server).await {
-            tracing::error!("notifications can't be sent through the mail server the environment sets: {err}");
-        }
         let connections = integrations::Connections::with_configured(
             context.clone(),
             db.clone(),
@@ -321,6 +317,10 @@ fn run_once(
             folder.path().join("cache").join("connections"),
             configured.to_vec(),
         );
+        let mail_server = connections.store().configured(smtp::ID).map(|info| info.id);
+        if let Err(err) = notifications::routes::mail_server(&db, mail_server).await {
+            tracing::error!("notifications can't be told which mail server to use: {err}");
+        }
         // The parts register their jobs' handlers and schedules here as
         // they're built.
         let (health_check, health_schedule) = connections.health_check();
