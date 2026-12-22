@@ -199,7 +199,9 @@ says.
   containers' bridges; none in a container's bridge network, where the
   home can't be seen); one on the list already, however it's written
   (`127.0.0.1/32` is `127.0.0.1`, `::ffff:127.0.0.1` too), or typed twice;
-  and more than 64 in all. A network is private only when all of it lies
+  and more than 64 in all. A list from the config file, the environment or
+  a flag is refused at the start for holding every address or a public
+  network that wide. A network is private only when all of it lies
   in one private block (this computer, 10/8, 172.16/12, 192.168/16,
   link-local, 100.64/10, fc00::/7): `10.0.0.0/1` is mostly the internet.
 - **One on the internet** (any that isn't private, nor inside the home's

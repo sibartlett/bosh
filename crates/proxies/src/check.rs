@@ -139,13 +139,21 @@ pub fn read_new(typed: &str, listed: &Trusted, home: &[Network]) -> Result<Vec<N
     Ok(new)
 }
 
-/// Why `network` can't join `listed`, if it can't.
-fn refusal(network: &Network, listed: &Trusted, home: &[Network]) -> Option<Refusal> {
+/// Why `network` is too wide to trust wherever it's named: in Settings, or
+/// in the server's configuration.
+pub fn too_wide(network: &Network) -> Option<Refusal> {
     let widest = if network.address.is_ipv4() { WIDEST_PUBLIC_V4 } else { WIDEST_PUBLIC_V6 };
     if network.prefix == 0 {
         Some(Refusal::Everyone)
-    } else if network.is_public() && network.prefix < widest {
-        Some(Refusal::TooWide)
+    } else {
+        (network.is_public() && network.prefix < widest).then_some(Refusal::TooWide)
+    }
+}
+
+/// Why `network` can't join `listed`, if it can't.
+fn refusal(network: &Network, listed: &Trusted, home: &[Network]) -> Option<Refusal> {
+    if let Some(why) = too_wide(network) {
+        Some(why)
     } else if home.contains(network) {
         Some(Refusal::Home)
     } else if home.iter().any(|home| network.holds(home)) {

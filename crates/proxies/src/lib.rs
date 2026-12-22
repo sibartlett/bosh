@@ -200,6 +200,11 @@ impl Trusted {
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
+
+    /// The first of them too wide to trust, wherever it's named, and why.
+    pub fn too_wide(&self) -> Option<(Network, Refusal)> {
+        self.0.iter().find_map(|network| check::too_wide(network).map(|why| (*network, why)))
+    }
 }
 
 impl fmt::Display for Trusted {
