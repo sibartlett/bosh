@@ -78,6 +78,7 @@
   },
   "notifications": {
     "invalid": "Check the notification choices and try again.",
+    "deliveryFailed": "The test didn’t reach its destination. Check the connection and try again.",
     "tooMany": "Wait ten minutes before sending another test.",
     "group_one": "1 notification",
     "group_other": "{{count}} notifications",

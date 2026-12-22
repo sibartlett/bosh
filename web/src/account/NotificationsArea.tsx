@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import { timeZoneChoices } from "../settings/places";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Destination, destinations } from "../Destination";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api, call } from "../api";
 import { allowPush, pushBlocked, pushPossible, refusePush, usePushAnswer, usePushRefusal } from "../downloads/push";
@@ -8,13 +9,16 @@ import { usePreferences } from "../notices";
 import { Button, Field, Problem, Switch } from "../ui";
 import { AccountHead } from "./parts";
 
-const columns = ["bosh", "push"] as const;
 const library = ["new_episodes", "list_available", "requests", "download_ready"];
 function clock(minutes: number) {
   return [Math.floor(minutes / 60), minutes % 60].map((n) => String(n).padStart(2, "0")).join(":");
 }
 export function NotificationsArea({ main }: { main: boolean }) {
   const { t } = useTranslation("account");
+  const services = useQuery(destinations);
+  const columns = (["bosh", "push", "email", "ntfy", "discord"] as const).filter(
+    (c) => c === "bosh" || c === "push" || services.data?.some((v) => v.service === c && v.connected && !v.paused),
+  );
   const { prefs, save, change } = usePreferences();
   const client = useQueryClient();
   const test = useMutation({
@@ -51,12 +55,15 @@ export function NotificationsArea({ main }: { main: boolean }) {
                 {held && <small className="block text-muted">{t("nt.held")}</small>}
               </div>
               {columns.map((channel) => (
-                <label key={channel} className="flex min-h-11 w-20 items-center justify-center gap-2 text-sm">
+                <label
+                  key={channel}
+                  className="flex min-h-11 w-1/3 items-center gap-2 text-sm wide:w-20 wide:justify-center"
+                >
                   <input
                     type="checkbox"
                     className="size-5 accent-primary"
                     aria-label={name + ", " + t(`nt.${channel}`)}
-                    checked={channels[channel]}
+                    checked={!!channels[channel]}
                     disabled={save.isPending || (held && channel === "bosh")}
                     onChange={(e) => change(kind, channel, e.target.checked)}
                   />
@@ -102,9 +109,13 @@ export function NotificationsArea({ main }: { main: boolean }) {
           }
           onChange={(value) => void (value ? allowPush() : refusePush())}
         />
+        {services.data?.map((view) => (
+          <Destination key={view.service + view.revision} view={view} />
+        ))}
+        {services.error && <Problem error={services.error} retry={() => void services.refetch()} />}
         <div>
           <Button kind="secondary" disabled={test.isPending} onClick={() => test.mutate()}>
-            {t(on ? "nt.test" : "nt.local")}
+            {t(on || columns.length > 2 ? "nt.test" : "nt.local")}
           </Button>
           {test.isSuccess && <p role="status">{t("nt.sent")}</p>}
           {test.error && <p role="alert">{test.error.message}</p>}

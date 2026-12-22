@@ -1112,3 +1112,48 @@ test("mail setup keeps a failed draft, tests without credentials and asks before
   await userEvent.click(within(await screen.findByRole("dialog")).getByText("Disconnect"));
   expect(await screen.findByText("Set up email")).toBeTruthy();
 });
+
+test("first notifier setup stays off until saved and needs no shared credentials", async () => {
+  const user = userEvent.setup();
+  let configured = false;
+  const sent = signedIn({
+    "GET /api/v1/connections": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/integrations": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/server/notifications": () => ({
+      status: 200,
+      body: configured
+        ? [
+            {
+              service: "discord",
+              revision: "one",
+              audience: "everyone",
+              configured: true,
+              paused: false,
+              connected: false,
+            },
+          ]
+        : [],
+    }),
+    "PUT /api/v1/server/notifications": () => {
+      configured = true;
+      return { status: 204 };
+    },
+  });
+  start("/settings/connections");
+  await user.click(await screen.findByRole("link", { name: "Add Discord" }));
+  const audience = await screen.findByLabelText("Available to");
+  expect((audience as HTMLSelectElement).value).toBe("off");
+  await user.selectOptions(audience, "everyone");
+  await user.click(screen.getByRole("link", { name: "Cancel" }));
+  expect(sentTo(sent, "PUT /api/v1/server/notifications")).toHaveLength(0);
+  await user.click(await screen.findByRole("link", { name: "Add Discord" }));
+  await user.selectOptions(await screen.findByLabelText("Available to"), "everyone");
+  await user.click(screen.getByRole("button", { name: "Add" }));
+  expect(await screen.findByText("Server alerts for administrators")).toBeTruthy();
+  expect(sentTo(sent, "PUT /api/v1/server/notifications")[0]?.body).toEqual({
+    service: "discord",
+    audience: "everyone",
+    origin: null,
+    confirm: false,
+  });
+});

@@ -124,6 +124,14 @@ fn json(value: &impl Serialize) -> String {
 }
 
 impl Store {
+    /// Bind a notifier credential to this connection and recipient.
+    pub fn seal_target(&self, id: Uuid, owner: &str, value: &crate::Secret) -> Sealed {
+        self.key.seal(self.context.random(), id, &format!("target:{owner}"), value)
+    }
+    pub fn open_target(&self, id: Uuid, owner: &str, value: &Sealed) -> Result<crate::Secret, Unreadable> {
+        self.key.open(id, &format!("target:{owner}"), value)
+    }
+
     pub fn new(db: Db, context: Context, key: Arc<SecretKey>) -> Self {
         Self { db, context, key }
     }

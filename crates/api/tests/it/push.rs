@@ -620,7 +620,7 @@ async fn notification_grouping_retention_and_budgets_are_independent() {
         since: now,
         amount: 1,
     };
-    let channels = Channels { bosh: true, push: false };
+    let channels = Channels { bosh: true, ..Default::default() };
     for at in [now, now + 59_000, now + 700_000] {
         event.record(&s.db, at, channels).await.unwrap();
     }

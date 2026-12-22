@@ -1,0 +1,170 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useNavigate, useParams, useLocation } from "react-router";
+import { api, call } from "../api";
+import { Destination, destinations, type Service } from "../Destination";
+import { AskFirst, Button, Field, Problem, buttonClass } from "../ui";
+import { AreaHead, Section } from "./common";
+import { connectionsQuery } from "./tmdb";
+
+export const policies = {
+  queryKey: ["notification-services"],
+  queryFn: () => call(api.GET("/api/v1/server/notifications")),
+};
+
+const hub = "/settings/notifications";
+export function AddServices({ existing = [] }: { existing?: string[] }) {
+  const { t } = useTranslation("settings");
+  const { pathname } = useLocation();
+  return (
+    <div className="flex flex-wrap gap-3">
+      {["ntfy", "discord"]
+        .filter((id) => !existing.includes(id))
+        .map((id) => (
+          <Link key={id} className={buttonClass("secondary")} state={{ back: pathname }} to={hub + "/new/" + id}>
+            {t(`notifiers.add.${id}`, { defaultValue: id })}
+          </Link>
+        ))}
+    </div>
+  );
+}
+
+export function NotifierArea() {
+  const { t } = useTranslation("settings");
+  const query = useQuery(policies);
+  const { service } = useParams();
+  const { state } = useLocation();
+  const existing = query.data?.filter((v) => v.configured).map((v) => v.service) ?? [];
+  const back = state?.back === hub ? hub : "/settings/connections";
+  return (
+    <div className="flex max-w-[44rem] flex-col gap-section">
+      <AreaHead
+        area="notifications"
+        back={
+          service
+            ? { to: back, label: t(back === hub ? "areas.notifications.name" : "areas.connections.name") }
+            : undefined
+        }
+      />
+      {query.error && <Problem error={query.error} retry={() => void query.refetch()} />}
+      {query.data
+        ?.filter((v) => (service ? v.service === service : v.configured || v.service === "email"))
+        .map((v) => (
+          <Policy key={v.service + v.revision + v.audience} view={v} back={back} />
+        ))}
+      {service && !existing.includes(service) && ["ntfy", "discord"].includes(service) && query.data && (
+        <Policy
+          key={service}
+          back={back}
+          view={{ service, connected: false, configured: false, paused: true, failed: false, audience: "off" }}
+        />
+      )}
+      {!service && <AddServices existing={existing} />}
+    </div>
+  );
+}
+function Policy({ view, back }: { view: Service; back: string }) {
+  const { service, configured, revision } = view;
+  const { t } = useTranslation("settings");
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const { hash } = useLocation();
+  const [audience, setAudience] = useState(view.audience ?? "off");
+  const [origin, setOrigin] = useState(view.origin ?? "");
+  const [confirm, setConfirm] = useState(false);
+  const email = service === "email";
+  const adding = !configured && !email;
+  const save = useMutation({
+    mutationFn: (value: string) =>
+      call(
+        api.PUT("/api/v1/server/notifications", {
+          body: { service, revision, audience: value, origin: service === "ntfy" ? origin : null, confirm },
+        }),
+      ),
+    onSuccess: async () => {
+      setConfirm(false);
+      await Promise.all(
+        [policies.queryKey, connectionsQuery.queryKey, destinations.queryKey].map((queryKey) =>
+          client.invalidateQueries({ queryKey }),
+        ),
+      );
+      if (adding) navigate(hub + "#" + service, { replace: true });
+    },
+  });
+  return (
+    <Section
+      id={service}
+      title={
+        adding
+          ? t(`notifiers.add.${service}`, { defaultValue: service })
+          : t(`notifiers.name.${service}`, { defaultValue: service })
+      }
+    >
+      <Field label={t("notifiers.audience")}>
+        {(control) => (
+          <select
+            {...control}
+            autoFocus={hash === "#" + service}
+            disabled={save.isPending}
+            value={adding ? audience : (view.audience ?? "off")}
+            onChange={(e) => (adding ? setAudience(e.target.value) : save.mutate(e.target.value))}
+          >
+            {["off", "admins", "everyone"].map((v) => (
+              <option key={v} value={v}>
+                {t(`notifiers.${v}`, { defaultValue: v })}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      {service === "ntfy" && (
+        <Field label={t("notifiers.origin")}>
+          {(control) => (
+            <input {...control} type="url" required value={origin} onChange={(e) => setOrigin(e.target.value)} />
+          )}
+        </Field>
+      )}
+      {email ? (
+        <Link to="/settings/connections/smtp" state={{ notifications: true }}>
+          {t(configured ? "mail.manage" : "mail.setup")}
+        </Link>
+      ) : (
+        <>
+          {(adding || (origin !== view.origin && service === "ntfy")) && (
+            <div className="flex flex-wrap gap-3">
+              <Button
+                disabled={save.isPending || (service === "ntfy" && !origin)}
+                onClick={() => (adding ? save.mutate(audience) : setConfirm(true))}
+              >
+                {t(adding ? "notifiers.create" : "notifiers.save")}
+              </Button>
+              {adding && (
+                <Link className={buttonClass("quiet")} to={back}>
+                  {t("notifiers.cancel")}
+                </Link>
+              )}
+            </div>
+          )}
+          {!adding && (!view.paused || view.connected) && <Destination view={view} shared />}
+        </>
+      )}
+      {save.error && !confirm && (
+        <p role="alert" className="text-danger">
+          {save.error.message}
+        </p>
+      )}
+      {confirm && (
+        <AskFirst
+          title={t("notifiers.change")}
+          confirm={t("notifiers.save")}
+          error={save.error}
+          onConfirm={() => save.mutate(audience)}
+          onCancel={() => setConfirm(false)}
+        >
+          {t("notifiers.reset")}
+        </AskFirst>
+      )}
+    </Section>
+  );
+}

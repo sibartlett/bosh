@@ -1780,3 +1780,152 @@ async fn expired_invitation_addresses_are_hidden_before_cleanup_and_deleted_afte
             .unwrap();
     assert_eq!(left, 0);
 }
+
+#[tokio::test]
+async fn notifier_access_and_origin_changes_cancel_old_deliveries() {
+    let s = server().await;
+    let (sam, _) = owner(&s).await;
+    let (alex, _) = join(&s, &sam, "Alex", "member").await;
+    let policy = "/api/v1/server/notifications";
+    let personal = "/api/v1/notifications/destinations";
+    let mut settings = json!({"service":"ntfy","audience":"everyone","origin":"https://127.0.0.1:19443"});
+    assert_eq!(
+        send(&s, Method::PUT, policy, Some(&alex), Some(settings.clone())).await.status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        send(&s, Method::PUT, policy, Some(&sam), Some(settings.clone())).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    let views = call(&s, Method::GET, personal, Some(&alex), None).await.1;
+    assert_eq!(views[0]["origin"], "https://127.0.0.1:19443/");
+    let mut target = json!({"service":"ntfy","revision":views[0]["revision"],"action":"save","target":{"destination":"test-topic","token":"never-return"}});
+    assert_eq!(
+        send(&s, Method::POST, personal, Some(&alex), Some(target.clone())).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    let saved = call(&s, Method::GET, personal, Some(&alex), None).await.1;
+    assert_eq!(saved[0]["connected"], true);
+    assert!(!saved.to_string().contains("never-return"));
+    assert!(!saved.to_string().contains("test-topic"));
+    assert_eq!(
+        send(&s, Method::POST, "/api/v1/notifications/test", Some(&alex), None).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    let queued = || sqlx::query_scalar::<_, i64>("SELECT count(*) FROM notification_outbox").fetch_one(s.db.read());
+    assert_eq!(queued().await.unwrap(), 1);
+    settings["revision"] = views[0]["revision"].clone();
+    settings["audience"] = json!("admins");
+    assert_eq!(
+        send(&s, Method::PUT, policy, Some(&sam), Some(settings.clone())).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(queued().await.unwrap(), 0);
+    let paused = call(&s, Method::GET, personal, Some(&alex), None).await.1;
+    assert_eq!(paused[0]["paused"], true);
+    assert!(paused[0]["origin"].is_null());
+    target["revision"] = paused[0]["revision"].clone();
+    assert_eq!(
+        send(&s, Method::POST, personal, Some(&alex), Some(target.clone())).await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    let mut test = target.clone();
+    test["action"] = json!("test");
+    assert_eq!(send(&s, Method::POST, personal, Some(&alex), Some(test)).await.status(), StatusCode::BAD_REQUEST);
+    settings["revision"] = paused[0]["revision"].clone();
+    settings["origin"] = json!("https://127.0.0.1:19444");
+    settings["audience"] = json!("everyone");
+    assert_eq!(
+        send(&s, Method::PUT, policy, Some(&sam), Some(settings.clone())).await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    settings["confirm"] = json!(true);
+    assert_eq!(send(&s, Method::PUT, policy, Some(&sam), Some(settings)).await.status(), StatusCode::NO_CONTENT);
+    assert_eq!(call(&s, Method::GET, personal, Some(&alex), None).await.1[0]["connected"], false);
+    assert_eq!(
+        send(&s, Method::POST, personal, Some(&alex), Some(target.clone())).await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    target["action"] = json!("remove");
+    target["target"] = json!(null);
+    assert_eq!(send(&s, Method::POST, personal, Some(&alex), Some(target)).await.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn security_uses_only_verified_mail_and_never_the_shared_or_personal_topic() {
+    use notifications::inbox::{Channels, Incoming};
+    let s = server().await;
+    let (sam, id) = owner(&s).await;
+    let profile = Uuid::parse_str(&id).unwrap();
+    let uri = "/api/v1/notifications/destinations";
+    let policy = "/api/v1/server/notifications";
+    let email = json!({"service":"email","audience":"everyone"});
+    assert_eq!(send(&s, Method::PUT, policy, Some(&sam), Some(email)).await.status(), StatusCode::NO_CONTENT);
+    assert_eq!(call(&s, Method::GET, uri, Some(&sam), None).await.1, json!([]));
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("INSERT INTO account_email(account_id,verified,pending) SELECT account_id,'first@example.org','next@example.org' FROM profiles WHERE id=?1")
+        .bind(profile).execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO connections(id,integration,name,roles,config,created,updated) VALUES(randomblob(16),'smtp','smtp','[]','{}',1,1),(randomblob(16),'ntfy','ntfy','[]','{\"audience\":\"everyone\"}',1,1)").execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO notification_targets(service,profile,nonce,sealed) VALUES('ntfy',?1,x'00',x'00'),('ntfy',NULL,x'00',x'00')").bind(profile).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let views = call(&s, Method::GET, uri, Some(&sam), None).await.1;
+    assert!(views.to_string().contains("first@example.org"));
+    assert!(!views.to_string().contains("next@example.org"));
+    let event = Incoming {
+        profile,
+        kind: "security".into(),
+        subject: None,
+        detail: "password".into(),
+        seq: 0,
+        since: 1,
+        amount: 1,
+    };
+    event.record(&s.db, 1, Channels::defaults("test")).await.unwrap();
+    let due = notifications::delivery::due(&s.db, 1).await.unwrap();
+    assert_eq!(due.len(), 1);
+    assert_eq!(due[0].service, "email");
+    assert!(!due[0].shared);
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("DELETE FROM connections WHERE integration='smtp'").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert!(notifications::delivery::due(&s.db, 1).await.unwrap().is_empty());
+    assert_eq!(
+        sqlx::query_scalar::<_, String>("SELECT verified FROM account_email").fetch_one(s.db.read()).await.unwrap(),
+        "first@example.org"
+    );
+}
+
+#[tokio::test]
+async fn notifier_retries_finish_on_the_original_channel_and_mark_the_story() {
+    use notifications::{
+        Sent, delivery,
+        inbox::{Channels, Incoming},
+    };
+    let s = server().await;
+    let (sam, id) = owner(&s).await;
+    let profile = Uuid::parse_str(&id).unwrap();
+    let policy = "/api/v1/server/notifications";
+    let personal = "/api/v1/notifications/destinations";
+    let settings = json!({"service":"discord","audience":"admins"});
+    assert_eq!(send(&s, Method::PUT, policy, Some(&sam), Some(settings)).await.status(), StatusCode::NO_CONTENT);
+    let view = call(&s, Method::GET, personal, Some(&sam), None).await.1;
+    let target = json!({"service":"discord","revision":view[0]["revision"],"action":"save","target":{"destination":"https://discord.com/api/webhooks/1/example"}});
+    assert_eq!(send(&s, Method::POST, personal, Some(&sam), Some(target)).await.status(), StatusCode::NO_CONTENT);
+    let event =
+        Incoming { profile, kind: "test".into(), subject: None, detail: String::new(), seq: 0, since: 1, amount: 1 };
+    event.record(&s.db, 1, Channels::defaults("test")).await.unwrap();
+    for attempt in 0..3 {
+        let now = 1 + attempt * 1200000;
+        let pending = delivery::due(&s.db, now).await.unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].service, "discord");
+        assert_eq!(pending[0].tries, attempt);
+        let failed = Ok(Sent::Failed { why: String::new(), gave_up: false });
+        assert_eq!(pending[0].finish(&s.db, now, &failed).await.unwrap(), attempt == 2);
+        assert!(delivery::due(&s.db, now + 1199999).await.unwrap().is_empty());
+    }
+    assert!(delivery::due(&s.db, 3600001).await.unwrap().is_empty());
+    let history = notifications::inbox::history(&s.db, profile, 3600001).await.unwrap();
+    assert_eq!(history[0].failed, 8);
+    assert_eq!(call(&s, Method::GET, personal, Some(&sam), None).await.1[0]["failed"], true);
+}

@@ -16,6 +16,8 @@ const LIVE = [
   "me",
   "notifications",
   "notice-settings",
+  "destinations",
+  "notification-services",
   "setup",
   "server",
   "activity",

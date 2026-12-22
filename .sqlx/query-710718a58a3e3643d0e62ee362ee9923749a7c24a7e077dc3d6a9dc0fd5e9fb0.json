@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE notification_targets SET failed=?1 WHERE service=?2 AND profile IS ?3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "710718a58a3e3643d0e62ee362ee9923749a7c24a7e077dc3d6a9dc0fd5e9fb0"
+}

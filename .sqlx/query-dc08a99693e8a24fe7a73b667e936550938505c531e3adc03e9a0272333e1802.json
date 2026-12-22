@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM notification_targets WHERE service=?1 AND profile IS ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "dc08a99693e8a24fe7a73b667e936550938505c531e3adc03e9a0272333e1802"
+}

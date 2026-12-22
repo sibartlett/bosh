@@ -25,6 +25,11 @@
     "none": "No unread notifications.",
     "empty": "No notifications yet.",
     "failed": "Push delivery failed.",
+    "failure": {
+      "email": "Couldn't send by email.",
+      "ntfy": "Couldn't send to ntfy.",
+      "discord": "Couldn't send to Discord."
+    },
     "today": "Today",
     "yesterday": "Yesterday",
     "earlier": "Earlier",

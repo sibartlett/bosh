@@ -1,4 +1,19 @@
 {
+  "notifiers": {
+    "add": { "ntfy": "Add ntfy", "discord": "Add Discord" },
+    "name": { "ntfy": "ntfy", "discord": "Discord", "email": "Email notifications" },
+    "audience": "Available to",
+    "off": "Off",
+    "admins": "Administrators only",
+    "everyone": "Everyone",
+    "origin": "ntfy server address (HTTPS)",
+    "create": "Add",
+    "save": "Save address",
+    "cancel": "Cancel",
+    "change": "Change the ntfy server?",
+    "reset": "This removes everyone’s saved topics and access tokens, including the shared topic. Everyone will need to set up ntfy again.",
+    "manage": "Notification settings"
+  },
   "window": "{{area}} · Settings",
   "notAdmin": "Settings are for the server's administrators. Ask the owner if something needs changing.",
   "notAdminNamed": "Settings are for the server's administrators. Ask {{owner}}, who runs this server, if something needs changing.",

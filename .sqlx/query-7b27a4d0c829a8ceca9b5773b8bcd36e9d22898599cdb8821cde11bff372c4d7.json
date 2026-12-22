@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT n.id AS \"id!\",n.kind,n.subject AS \"subject?: Uuid\",n.detail,n.created,n.amount,\n        n.urgent AS \"urgent!: bool\",p.profile AS \"profile!: Uuid\",p.device AS \"device!: Uuid\",p.tries,p.held AS \"held!: bool\"\n        FROM notification_push p JOIN notifications n ON n.id=p.story\n        WHERE p.due<=?1 ORDER BY p.profile,p.device,n.urgent DESC,n.id DESC",
+  "query": "SELECT n.id AS \"id!\",n.kind,n.subject AS \"subject?: Uuid\",n.detail,n.created,n.amount,\n        n.urgent AS \"urgent!: bool\",p.profile AS \"profile!: Uuid\",p.device AS \"device!: Uuid\",'push' AS \"service!: String\",0 AS \"shared!: bool\",p.tries,p.held AS \"held!: bool\"\n        FROM notification_push p JOIN notifications n ON n.id=p.story\n        WHERE p.due<=?1\n        UNION ALL SELECT n.id,n.kind,n.subject,n.detail,n.created,n.amount,n.urgent,n.profile,zeroblob(16),o.service,o.shared,o.tries,o.held\n        FROM notification_outbox o JOIN notifications n ON n.id=o.story WHERE o.due<=?1 ORDER BY 1 DESC",
   "describe": {
     "columns": [
       {
@@ -103,8 +103,20 @@
         }
       },
       {
-        "name": "tries",
+        "name": "service!: String",
         "ordinal": 9,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "shared!: bool",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "tries",
+        "ordinal": 11,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -115,7 +127,7 @@
       },
       {
         "name": "held!: bool",
-        "ordinal": 10,
+        "ordinal": 12,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -139,8 +151,10 @@
       false,
       false,
       false,
+      false,
+      false,
       false
     ]
   },
-  "hash": "4df30bd33b7dbf614b11076b53304adb77e138e46fb0f5a649557cb0d6c94638"
+  "hash": "7b27a4d0c829a8ceca9b5773b8bcd36e9d22898599cdb8821cde11bff372c4d7"
 }

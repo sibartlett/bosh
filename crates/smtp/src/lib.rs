@@ -246,10 +246,14 @@ impl Server {
         .await
         .map_err(|_| Failure::Timeout)?
     }
-    async fn deliver(&self, message: Message) -> Result<(), Failure> {
+    async fn deliver(&self, message: Message, allowed: impl Future<Output = bool>) -> Result<(), Failure> {
         timeout(WAIT, async {
             let _permit = self.budget.acquire(Priority::Background).await;
-            self.transport().await?.send(message).await.map_err(classify)?;
+            let transport = self.transport().await?;
+            if !allowed.await || self.closed.load(Ordering::Acquire) {
+                return Err(Failure::Unavailable);
+            }
+            transport.send(message).await.map_err(classify)?;
             Ok(())
         })
         .await
@@ -356,6 +360,18 @@ impl Mail {
     /// Each attempt, including a caller's retry, spends a slot. No automatic
     /// retry: a dropped reply after DATA can mean the message was accepted.
     pub async fn send(&self, actor: Uuid, to: &str, language: &str, template: Template) -> Result<(), Failure> {
+        self.send_if(actor, to, language, template, std::future::ready(true)).await
+    }
+
+    /// Recheck a notification destination after waiting for SMTP.
+    pub async fn send_if(
+        &self,
+        actor: Uuid,
+        to: &str,
+        language: &str,
+        template: Template,
+        allowed: impl Future<Output = bool>,
+    ) -> Result<(), Failure> {
         let recipient = mailbox(to)?;
         let id = self.saved().await?.ok_or(Failure::Unavailable)?;
         let (connection, server) = self.server(id)?;
@@ -371,6 +387,7 @@ impl Mail {
                 let (subject, body) = invitation(language, &name, &inviter, &link, &expires, access);
                 builder.subject(subject).multipart(body)
             }
+            Template::Notice { title, body } => builder.subject(title).body(body),
             Template::Diagnostic => {
                 builder.subject(i18n::t(language, "mail.subject")).body(i18n::t(language, "mail.body"))
             }
@@ -380,7 +397,10 @@ impl Mail {
             }
         }
         .map_err(|_| Failure::Invalid)?;
-        let result = server.deliver(message).await;
+        let result = server.deliver(message, allowed).await;
+        if matches!(result, Err(Failure::Unavailable)) {
+            return result;
+        }
         self.connections.report_health(id, &connection, health(result));
         result
     }
@@ -388,6 +408,7 @@ impl Mail {
 
 /// Settings tests use NOOP and never send a message.
 pub enum Template {
+    Notice { title: String, body: String },
     Diagnostic,
     Invitation { name: String, inviter: String, link: String, expires: String, access: Access },
     Verification { name: String, link: String },

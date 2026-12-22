@@ -2,6 +2,7 @@
   "guide": "Guide",
   "newTab": "(opens in a new tab)",
   "areas": {
+    "notifications": { "name": "Notifications", "line": "Who can use email, ntfy and Discord for alerts." },
     "libraries": {
       "name": "Libraries",
       "line": "Your libraries, the folders each one reads, and their scans."

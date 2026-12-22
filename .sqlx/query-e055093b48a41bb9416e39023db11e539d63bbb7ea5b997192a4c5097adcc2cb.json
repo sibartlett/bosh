@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!\",amount,detail FROM notifications WHERE profile=?1 AND kind=?2 AND subject IS ?3\n                AND (detail=?4 OR ?2='summary') AND changed>?5\n                AND (?2<>'summary' OR bell=?6) ORDER BY id DESC LIMIT 1",
+  "query": "SELECT id AS \"id!\",amount,detail FROM notifications WHERE profile=?1 AND kind=?2 AND subject IS ?3\n                AND (detail=?4 OR ?2='summary') AND changed>?5\n                AND channel IS ?6 ORDER BY id DESC LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -46,5 +46,5 @@
       false
     ]
   },
-  "hash": "2d9a391ca970f0136548474bd71db0cde92e2f4590bd2ec5c2c1429724994da9"
+  "hash": "e055093b48a41bb9416e39023db11e539d63bbb7ea5b997192a4c5097adcc2cb"
 }

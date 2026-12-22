@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { api, call } from "../api";
 import { AskFirst, Button, buttonClass, Field, fieldsOf, Problem, Skeleton } from "../ui";
 import { areaName } from "./areas";
@@ -24,6 +24,7 @@ export function MailSection({ items }: { items: Connection[] }) {
       <Link className={buttonClass("secondary") + " self-start"} to={path}>
         {saved ? t("mail.manage") : t("mail.setup")}
       </Link>
+      {saved && <Link to="/settings/notifications#email">{t("notifiers.name.email")}</Link>}
     </Section>
   );
 }
@@ -56,10 +57,16 @@ export function MailPage({ edit = false }: { edit?: boolean }) {
   const connections = useQuery(connectionsQuery);
   const saved = smtp(connections.data?.items ?? []);
   const replacing = edit && !!saved;
-  const back = replacing ? { to: path, label: t("mail.title") } : { to: hub, label: areaName("connections") };
+  const fromNotifications = useLocation().state?.notifications;
+  const back = fromNotifications
+    ? { to: "/settings/notifications#email", label: t("notifiers.name.email") }
+    : replacing
+      ? { to: path, label: t("mail.title") }
+      : { to: hub, label: areaName("connections") };
   return (
     <div className="flex max-w-[36rem] flex-col gap-6">
       <AreaHead area="connections" guide="smtp" title={replacing ? t("mail.replacing") : t("mail.title")} back={back} />
+      {saved && <Link to="/settings/notifications#email">{t("notifiers.manage")}</Link>}
       {connections.error && !connections.data ? (
         <Problem error={connections.error} retry={() => void connections.refetch()} />
       ) : !connections.data ? (
@@ -76,6 +83,7 @@ export function MailPage({ edit = false }: { edit?: boolean }) {
 function useMailChange() {
   const client = useQueryClient();
   return async (saved?: Connection) => {
+    void client.invalidateQueries({ queryKey: ["notification-services"] });
     await client.cancelQueries({ queryKey: connectionsQuery.queryKey });
     client.setQueryData(connectionsQuery.queryKey, (list: { items: Connection[] } | undefined) => {
       if (!list) return list;

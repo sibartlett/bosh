@@ -3,7 +3,7 @@
 Status: **draft**. The server keeps profile history and choices and sends
 web push for new episodes of followed shows, new sign-ins and repeated
 sign-in failures. The web client has the bell, Follow and notification settings.
-Email and notifier delivery are separate batches.
+Email, ntfy and Discord are available when an administrator enables them.
 Meets NOTE-1 to NOTE-4 in the [overview](overview.md#notifications-note).
 
 What the server tells people, and how: new episodes and recordings for
@@ -429,6 +429,8 @@ pub trait Notifier: Send + Sync {
 | `GET`, `PUT` | `/api/v1/notifications/settings` | The profile's kinds by channels, quiet hours, summary time |
 | `GET` | `/api/v1/notifications/push?device=` | The server's VAPID public key (`applicationServerKey`), and whether the profile has a subscription on this device (built) |
 | `POST`, `DELETE` | `/api/v1/notifications/push` | Adds (`{ "device", "subscription": PushSubscription.toJSON() }`) or removes (`?device=`) this browser's push subscription for one of the account's devices (built) |
+| `GET`, `POST` | `/api/v1/notifications/destinations` | List available and paused services, test a saved or draft target, save or remove a destination |
+| `GET`, `PUT`, `POST` | `/api/v1/server/notifications` | Confirmed administrators list services, set policy or manage shared destinations |
 | `POST` | `/api/v1/notifications/test` | Sends a fixed test to the profile's enabled, connected channels |
 
 - A new notification is also an event, `notification`, on the profile's
@@ -452,22 +454,29 @@ History returns `items`, `next`, `unread` and `cutoff`. Send `next` as
 `after` with a `limit` of 1 to 200. Story ids and the cutoff are integers.
 Send `{"read": false, "ids": [42]}` to change individual stories or
 `{"read": true, "through": 42}` with the cutoff to mark all read.
-`push_failed` marks a delivery that ran out of tries. The event stream
+`push_failed` marks a push that ran out of tries. `delivery_failures` lists other channels that exhausted their retries. The event stream
 says to refresh without carrying the story itself.
 
 PUT settings takes the full table GET returned. Each key in `kinds`
-has `bosh` and `push` switches. `quiet` is null or holds `from` and
+has `bosh`, `push`, `email`, `ntfy` and `discord` switches. `quiet` is null or holds `from` and
 `until`, minutes after midnight like `summary_at`. `time_zone` is an
 IANA name or null to follow the server. Account security has no switch.
 The test takes an empty body or an empty object. To subscribe a registered
 browser without download reminders, send `downloads: false` alongside
 `device` and `subscription`.
 
-Once notifier connections are built, tests can also select one saved destination or validate a draft with
+Tests can also select one saved destination or validate a draft with
 the same field restrictions. Use a fixed, non-sensitive message. Never
 include a real notification in a test.
 
-Settings return the services available to the active profile, including
+Send `service` and the current `revision` with changes. PUT takes
+`audience` (`off`, `admins` or `everyone`), the `origin` for ntfy, and
+`confirm: true` when replacing that origin. POST takes an `action`
+(`save`, `remove` or `test`). Include a `target` for saves and draft tests
+with the topic or webhook in `destination` and an optional ntfy `token`.
+Saving a shared destination sends a test first.
+
+Destination settings return the services available to the active profile, including
 the ntfy origin only for an eligible profile. Return only a paused
 status and a way to remove a previously saved, unavailable destination.
 Check the current role and service audience on every write, test,

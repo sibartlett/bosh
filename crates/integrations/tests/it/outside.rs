@@ -87,3 +87,20 @@ async fn a_429_slows_the_connection_down() {
     let reason = local.budget().degraded().unwrap();
     assert_eq!((reason.key.as_str(), reason.values["seconds"].as_str()), ("rate_limited", "7"));
 }
+
+#[tokio::test]
+async fn a_notifier_stops_at_the_first_redirect_even_with_local_reach() {
+    let addr = serve().await;
+    let mut call = Call::get(url(&format!("http://{addr}/to-loopback")));
+    call.follow_redirects = false;
+    let answer = client(Reach::Local).send(call).await.unwrap();
+    assert!(answer.status.is_redirection());
+}
+
+#[tokio::test]
+async fn a_notifier_can_cancel_after_waiting_for_the_budget() {
+    let addr = serve().await;
+    let call = Call::get(url(&format!("http://{addr}/ok")));
+    let result = client(Reach::Local).send_if(call, async { false }).await;
+    assert!(matches!(result, Err(OutsideError::Forbidden { .. })));
+}

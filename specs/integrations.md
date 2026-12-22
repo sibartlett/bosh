@@ -212,7 +212,7 @@ rest.
 ### Mail server
 
 Settings → Connections holds one SMTP connection. Account verification
-uses it now. Email notifications will share it later.
+and email notifications share it.
 Neither depends on enabling the other. Changing notification preferences
 never changes this connection.
 

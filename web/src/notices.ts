@@ -22,7 +22,7 @@ export function usePreferences(enabled = true) {
       client.setQueryData(choices.queryKey, data);
     },
   });
-  function change(kind: string, channel: "bosh" | "push", on: boolean, saved?: () => void) {
+  function change(kind: string, channel: keyof components["schemas"]["Channels"], on: boolean, saved?: () => void) {
     // A browser permission prompt can outlast the page or the profile.
     if (!profile || profile !== current()) return;
     const data = client.getQueryData<Preferences>(choices.queryKey);

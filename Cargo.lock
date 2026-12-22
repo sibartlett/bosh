@@ -3923,6 +3923,7 @@ dependencies = [
  "hmac",
  "integrations",
  "p256",
+ "schemars 1.2.3",
  "seal",
  "semver",
  "serde",

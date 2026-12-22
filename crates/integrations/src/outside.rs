@@ -175,6 +175,7 @@ pub struct Call {
     pub priority: Priority,
     pub timeout: Duration,
     pub at_most: usize,
+    pub follow_redirects: bool,
 }
 
 impl Call {
@@ -187,6 +188,7 @@ impl Call {
             priority: Priority::Background,
             timeout: CALL_TIMEOUT,
             at_most: ANSWER_AT_MOST,
+            follow_redirects: true,
         }
     }
 
@@ -371,8 +373,16 @@ impl OutsideClient {
     /// whole. A `429` or `503` is an answer, and slows the connection down
     /// as the service says.
     pub async fn send(&self, call: Call) -> Result<Answer, OutsideError> {
+        self.send_if(call, std::future::ready(true)).await
+    }
+
+    /// Check permission after any wait for the connection's budget.
+    pub async fn send_if(&self, call: Call, allowed_now: impl Future<Output = bool>) -> Result<Answer, OutsideError> {
         allowed(self.reach, &call.url)?;
         let _permit = self.budget.acquire(call.priority).await;
+        if !allowed_now.await {
+            return Err(OutsideError::Forbidden { host: self.host(&call.url) });
+        }
         let started = self.context.clock().elapsed();
         let result = match tokio::time::timeout(call.timeout, self.exchange(&call)).await {
             Ok(result) => result,
@@ -462,7 +472,9 @@ impl OutsideClient {
             let status = response.status();
 
             let location = response.headers().get(LOCATION).and_then(|l| l.to_str().ok());
-            if let (Some(next), true) = (location.and_then(|l| url.join(l).ok()), is_redirect(status)) {
+            if call.follow_redirects
+                && let (Some(next), true) = (location.and_then(|l| url.join(l).ok()), is_redirect(status))
+            {
                 redirects += 1;
                 if redirects > REDIRECTS_AT_MOST {
                     return Err(OutsideError::TooManyRedirects { host });

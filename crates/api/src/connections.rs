@@ -201,7 +201,11 @@ pub(crate) async fn add(
     };
     // This computer's connection is the server's own, made once.
     let integration = match state.connections.registry().get(&request.integration) {
-        Some(integration) if integration.id() != "local" => integration.clone(),
+        Some(integration)
+            if integration.id() != "local" && notifications::notifier::Service::from_id(integration.id()).is_none() =>
+        {
+            integration.clone()
+        }
         _ => return invalid("integration", "connections.noSuchIntegration"),
     };
     if integration.id() == smtp::ID {
@@ -341,6 +345,9 @@ pub(crate) async fn change(
         return ApiError::new(ErrorCode::BadRequest, "connections.notAChange").into_response();
     };
     match state.connections.store().get(id).await {
+        Ok(Some(info)) if notifications::notifier::Service::from_id(&info.integration).is_some() => {
+            return invalid("integration", "connections.noSuchIntegration");
+        }
         Ok(Some(info)) if info.integration == "local" => {
             return ApiError::new(ErrorCode::Conflict, "connections.thisComputersDoesntChange").into_response();
         }
@@ -494,6 +501,9 @@ pub(crate) async fn remove(
         return ApiError::not_found().into_response();
     };
     match state.connections.store().get(id).await {
+        Ok(Some(info)) if notifications::notifier::Service::from_id(&info.integration).is_some() => {
+            return invalid("integration", "connections.noSuchIntegration");
+        }
         Ok(Some(info)) if info.integration == "local" => {
             return ApiError::new(ErrorCode::Conflict, "connections.thisComputersStays").into_response();
         }
