@@ -567,6 +567,15 @@ test("Playback: what was found, limits changed, and Finish setup arrives", async
   expect(readProgress(me.account.id)?.finished).toBe(true);
 });
 
+test("a step change names only that step, even with another step already done", async () => {
+  const { sent } = midway({ at: "libraries", done: ["server"] });
+  start("/setup/libraries");
+  await userEvent.click(await screen.findByRole("button", { name: "Skip for now" }));
+  await waitFor(() =>
+    expect(sentTo(sent, "PUT /api/v1/server/setup")[0]?.body).toMatchObject({ changed: ["libraries"] }),
+  );
+});
+
 test("Playback's limits left as they are aren't sent, so they follow the hardware", async () => {
   const { sent } = midway({ at: "playback" });
   const user = userEvent.setup();

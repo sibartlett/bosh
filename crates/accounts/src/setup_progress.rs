@@ -68,9 +68,15 @@ fn json(steps: &[SetupStep]) -> String {
 impl Accounts {
     /// Setup's progress; none while the server has no account.
     pub async fn setup_progress(&self) -> Result<Option<SetupProgress>, AccountsError> {
+        Self::read_setup_progress(self.inner.db.read()).await
+    }
+
+    async fn read_setup_progress<'e>(
+        db: impl sqlx::SqliteExecutor<'e>,
+    ) -> Result<Option<SetupProgress>, AccountsError> {
         let row =
             sqlx::query!(r#"SELECT at, done, skipped, finished AS "finished: bool" FROM setup_progress WHERE id = 1"#)
-                .fetch_optional(self.inner.db.read())
+                .fetch_optional(db)
                 .await?;
         Ok(row.map(|row| SetupProgress {
             at: SetupStep::parse(&row.at).unwrap_or(SetupStep::Server),
@@ -83,13 +89,45 @@ impl Accounts {
     /// Keeps setup's progress. A step is done or skipped, never both: done
     /// wins. Setup once finished stays finished, whatever a page that
     /// didn't know says.
-    pub async fn set_setup_progress(&self, progress: &SetupProgress) -> Result<(), AccountsError> {
+    pub async fn set_setup_progress(
+        &self,
+        progress: &SetupProgress,
+        changed: Option<&[SetupStep]>,
+    ) -> Result<(), AccountsError> {
         let mut tx = self.inner.db.write().await?;
         let any =
             sqlx::query_scalar!("SELECT EXISTS (SELECT 1 FROM accounts) AS \"any: bool\"").fetch_one(&mut *tx).await?;
         if !any {
             return Err(AccountsError::NotFound);
         }
+        // The writer lock keeps another browser from changing the row
+        // between this read and the write. Older clients send a full replacement.
+        let kept = Self::read_setup_progress(&mut *tx).await?;
+        if kept.as_ref().is_some_and(|p| p.finished) {
+            return Ok(());
+        }
+        let merged;
+        let progress = if let (Some(kept), Some(changed)) = (kept, changed) {
+            // How to start records the chosen path by skipping the other step.
+            // A page still open on that other path cannot undo the choice.
+            let plex = kept.done.contains(&SetupStep::Start)
+                && kept.skipped.contains(&SetupStep::Libraries)
+                && !kept.skipped.contains(&SetupStep::Plex);
+            let excluded = if plex { SetupStep::Libraries } else { SetupStep::Plex };
+            let changes =
+                |step: &SetupStep| changed.contains(step) && (*step != excluded || changed.contains(&SetupStep::Start));
+            let merge = |sent: &[SetupStep], kept: Vec<SetupStep>| {
+                sent.iter().copied().filter(changes).chain(kept.into_iter().filter(|step| !changes(step))).collect()
+            };
+            merged = SetupProgress {
+                done: merge(&progress.done, kept.done),
+                skipped: merge(&progress.skipped, kept.skipped),
+                ..*progress
+            };
+            &merged
+        } else {
+            progress
+        };
         Self::write_setup_progress(&mut tx, progress).await?;
         tx.commit().await?;
         Ok(())

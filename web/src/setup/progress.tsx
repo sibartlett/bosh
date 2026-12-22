@@ -167,6 +167,9 @@ export function finishLater(later: boolean) {
 /** The changes to setup's progress, sent one at a time, in order. */
 const progressKey = ["setup", "progress", "change"];
 
+/** Navigation changes only the resume point. A choice also changes the steps it names. */
+export type ChangeProgress = (update: (was: Progress) => Progress, changed?: LaterStep[]) => void;
+
 /**
  * Setup's progress, as the server keeps it (none while it's loading), and
  * a change to it: shown at once, and sent to the server one change at a
@@ -175,19 +178,31 @@ const progressKey = ["setup", "progress", "change"];
  * kept (setup finished elsewhere stays finished) is shown once the last
  * change is in.
  */
-export function useProgress(): [Progress | null, (change: (was: Progress) => Progress) => void] {
+export function useProgress(): [Progress | null, ChangeProgress] {
   const client = useQueryClient();
   const progress = useQuery(setupProgressQuery);
+  // A failed change travels with the next write, still in this tab's order.
+  const unsaved = useRef<LaterStep[]>([]);
   const keep = useMutation({
     mutationKey: progressKey,
     scope: { id: "setup-progress" },
     retry: (failures: number, error: Error) => failures < 2 && retry(failures, error),
-    mutationFn: (kept: Progress) =>
-      call(
+    mutationFn: async ({ kept, changed }: { kept: Progress; changed: LaterStep[] }) => {
+      unsaved.current = [...new Set([...unsaved.current, ...changed])];
+      const answer = await call(
         api.PUT("/api/v1/server/setup", {
-          body: { at: kept.at, done: kept.done, skipped: kept.skipped, finished: kept.finished === true },
+          body: {
+            at: kept.at,
+            done: kept.done,
+            skipped: kept.skipped,
+            finished: kept.finished === true,
+            changed: unsaved.current,
+          },
         }),
-      ),
+      );
+      unsaved.current = [];
+      return answer;
+    },
     onSuccess: (answer) => {
       // The last change in: what the server kept, with what only this page says.
       if (client.isMutating({ mutationKey: progressKey }) > 1) return;
@@ -203,11 +218,11 @@ export function useProgress(): [Progress | null, (change: (was: Progress) => Pro
   });
   const { mutate } = keep;
   const change = useCallback(
-    (update: (was: Progress) => Progress) => {
+    (update: (was: Progress) => Progress, changed: LaterStep[] = []) => {
       const was = client.getQueryData<SetupView>(setupProgressQuery.queryKey) ?? { ...fresh, docker: false };
       const next = { ...was, ...update(was) };
       client.setQueryData(setupProgressQuery.queryKey, next);
-      mutate(next);
+      mutate({ kept: next, changed });
     },
     [client, mutate],
   );

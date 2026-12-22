@@ -50028,6 +50028,16 @@
             "type": "string",
             "description": "The step last open, where coming back resumes: `server`, `start`,\n`libraries`, `plex` or `playback`."
           },
+          "changed": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these steps change their done or skipped state. Omit to replace all steps."
+          },
           "done": {
             "type": "array",
             "items": {
