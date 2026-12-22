@@ -797,10 +797,12 @@ impl Catalog {
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
         let rows = sqlx::query!(
             r#"WITH unavailable AS (
-                 SELECT x.id, c.id AS copy, MAX(f.missing_since IS NOT NULL) AS missing
+                 SELECT x.id, c.id AS copy, MAX(f.missing_since IS NOT NULL) AS missing, MIN(l.reachable) = 0 AS away,
+                        c.origin = 'scanned' AND COUNT(*) > 1 AND (MIN(p.position) <> 1 OR MAX(p.position) <> COUNT(*)) AS skips
                  FROM works x JOIN works w ON w.id = x.id OR (x.kind = 'show' AND w.root_id = x.id AND w.kind = 'episode')
-                 JOIN copies c ON c.work_id = w.id JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
-                 WHERE x.id IN (SELECT unhex(value) FROM json_each(?1)) AND c.id NOT IN (SELECT copy_id FROM hidden_copies)
+                 JOIN visible_copies c ON c.work_id = w.id JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
+                 JOIN locations l ON l.id = f.location_id
+                 WHERE x.id IN (SELECT unhex(value) FROM json_each(?1))
                    AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts q JOIN files g ON g.id = q.file_id
                                                   JOIN locations m ON m.id = g.location_id
                                                   WHERE q.copy_id = c.id
@@ -814,7 +816,7 @@ impl Catalog {
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
                  GROUP BY x.id, c.id)
-               SELECT id AS "work!: Uuid", SUM(missing) AS "missing!: i64", SUM(NOT missing) AS "offline!: i64"
+               SELECT id AS "work!: Uuid", SUM(missing) AS "missing!: i64", SUM(NOT missing AND away AND NOT skips) AS "offline!: i64"
                FROM unavailable GROUP BY id"#, ids, libraries, rules
         ).fetch_all(self.db.read()).await?;
         Ok(rows.into_iter().map(|r| (r.work, (r.missing, r.offline))).collect())

@@ -1652,11 +1652,13 @@ pub(crate) async fn cards_with(
                 copies: w.copies,
                 seasons,
                 available: w.reachable > 0,
-                unavailable: reasons.get(&w.id).map(|counts| match counts {
-                    (0, _) => CardUnavailable::Offline,
-                    (_, 0) => CardUnavailable::Missing,
-                    _ => CardUnavailable::Mixed,
-                }),
+                unavailable: match reasons.get(&w.id) {
+                    // Neither: its discs skip a number.
+                    None | Some((0, 0)) => None,
+                    Some((0, _)) => Some(CardUnavailable::Offline),
+                    Some((_, 0)) => Some(CardUnavailable::Missing),
+                    Some(_) => Some(CardUnavailable::Mixed),
+                },
                 origin: facts.origin,
                 original_title: facts.original_title,
                 summary: facts.summary,
