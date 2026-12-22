@@ -1812,9 +1812,8 @@ test("saving labels keeps another administrator's change, made since the page wa
   const edit = await screen.findByRole("button", { name: "Edit labels" });
   labels = ["Scary", "Winter"];
   await user.click(edit);
-  const winter = (await screen.findByRole("checkbox", { name: "Winter" })) as HTMLInputElement;
-  await waitFor(() => expect(winter.checked).toBe(true));
-  await user.click(screen.getByRole("checkbox", { name: "Family" }));
+  // Saved at once, whether or not the dialog has caught up.
+  await user.click(await screen.findByRole("checkbox", { name: "Family" }));
   await user.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(put).toHaveBeenCalled());
   expect((put.mock.calls[0]![0] as { labels: string[] }).labels.sort()).toEqual(["Family", "Scary", "Winter"]);

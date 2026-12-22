@@ -43,11 +43,22 @@ function LabelDialog({ work, labels, close }: Props & { close: () => void }) {
       ),
     [original, available.data, labels, ticks],
   );
+  const trimmed = name.trim();
+  /** What's ticked and typed here, over the labels the title has, `had`. */
+  const asked = (had: string[]) => {
+    const all = [...choices, ...had.filter((label) => !hasLabel(choices, label))];
+    const next = all.filter((label) => ticks.get(label) ?? hasLabel(had, label));
+    if (trimmed && !hasLabel(next, trimmed)) next.push(all.find((label) => sameLabel(label, trimmed)) ?? trimmed);
+    return next;
+  };
   const save = useMutation({
-    mutationFn: async (next: string[]) => {
+    mutationFn: async () => {
+      const [now, known] = await Promise.all([
+        client.fetchQuery({ ...workQuery(work.id), staleTime: 0 }),
+        client.ensureQueryData(labelsQuery).catch(() => ({ items: [] as string[] })),
+      ]);
       // A label typed before the server's list came takes its spelling there too.
-      const known = await client.ensureQueryData(labelsQuery).catch(() => ({ items: [] as string[] }));
-      const labels = next.map((label) =>
+      const labels = asked(now.labels ?? []).map((label) =>
         known.items.includes(label) ? label : (known.items.find((other) => sameLabel(other, label)) ?? label),
       );
       return call(api.PUT("/api/v1/works/{id}/labels", { params: { path: { id: work.id } }, body: { labels } }));
@@ -62,10 +73,7 @@ function LabelDialog({ work, labels, close }: Props & { close: () => void }) {
       announce(t("labels.saved", { title: work.title }));
     },
   });
-  const trimmed = name.trim();
-  const ticked = (label: string) => ticks.get(label) ?? hasLabel(labels, label);
-  const next = choices.filter(ticked);
-  if (trimmed && !hasLabel(next, trimmed)) next.push(choices.find((label) => sameLabel(label, trimmed)) ?? trimmed);
+  const next = asked(labels);
   const changed = next.length !== labels.length || next.some((label) => !hasLabel(labels, label));
   // A merge can leave more than 50. Removing labels must still be possible.
   const error = /\p{Cc}/u.test(trimmed)
@@ -97,7 +105,7 @@ function LabelDialog({ work, labels, close }: Props & { close: () => void }) {
           event.preventDefault();
           if (!canSave) return;
           from.current = document.activeElement;
-          save.mutate(next);
+          save.mutate();
         }}
       >
         {available.error && <Problem error={available.error} retry={() => void available.refetch()} />}
@@ -107,7 +115,7 @@ function LabelDialog({ work, labels, close }: Props & { close: () => void }) {
               <input
                 className="size-5 shrink-0 accent-primary"
                 type="checkbox"
-                checked={ticked(label)}
+                checked={ticks.get(label) ?? hasLabel(labels, label)}
                 onChange={(event) => setTicks(new Map(ticks).set(label, event.target.checked))}
               />
               {label}
