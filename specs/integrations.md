@@ -271,13 +271,14 @@ is. `BOSH_SMTP_ENCRYPTION` is
 `starttls` or `tls`, and `BOSH_SMTP_PORT` its port: STARTTLS on 587 by
 default, and either says the other where it's 465 or `tls`. Kubernetes
 sets `BOSH_SMTP_PORT` itself, to an address (`tcp://…`), beside a service
-called `bosh-smtp`: with nothing else set, that's ignored.
+called `bosh-smtp`: with nothing else set, that's ignored; otherwise the
+start stops and says to set the port.
 
 It's a connection like a saved one, with an id that's the same at every
 start, opened, checked and tested alike. `GET /connections` marks it
 `set_by: "environment"` and leaves out the one saved, and it can still be
-tested. Bosh writes its id, and nothing else of it, to the database at
-each start, so [email notifications](notifications.md#errors) go through
+tested. Bosh keeps its id, and nothing else of it, in the database, checked
+at each start, so [email notifications](notifications.md#errors) go through
 it. If the variables go and none is saved, emails still waiting are
 dropped, as when one is disconnected.
 

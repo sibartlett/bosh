@@ -1,6 +1,6 @@
 -- A mail server the server's environment sets has no row in `connections`:
--- its id is written here at each start, and cleared once it isn't set
--- there. Notifications then go through it rather than the one saved.
+-- a start that finds it set writes its id here, and one that doesn't
+-- clears it. Notifications then go through it rather than the one saved.
 ALTER TABLE notification_mail ADD COLUMN configured BLOB;
 DROP VIEW notification_services;
 CREATE VIEW notification_services AS

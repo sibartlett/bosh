@@ -132,17 +132,19 @@ fn mail_server(vars: &Vars) -> Result<Option<Configured>, EnvironmentError> {
     .into_iter()
     .filter_map(|(missing, name)| missing.then_some(name))
     .collect();
-    let port = "BOSH_SMTP_PORT";
-    if missing.len() == 4 && encryption.is_none() {
-        // Kubernetes sets the port to an address (`tcp://10.0.0.5:25`) for a
-        // service called `bosh-smtp`: that alone sets nothing.
-        match vars.given(port)? {
-            Some(value) if !value.trim().starts_with("tcp://") => {}
-            _ => return Ok(None),
-        }
+    // Kubernetes sets the port to an address (`tcp://10.0.0.5:25`) for a
+    // service called `bosh-smtp`: that alone sets nothing.
+    let given = vars.given("BOSH_SMTP_PORT")?;
+    let kubernetes = given.as_ref().is_some_and(|port| port.trim().starts_with("tcp://"));
+    if missing.len() == 4 && encryption.is_none() && (given.is_none() || kubernetes) {
+        return Ok(None);
     }
-    let port =
-        vars.checked(port, "not a port, from 1 to 65535", |port| port.parse::<u16>().ok().filter(|port| *port != 0))?;
+    let should_be = if kubernetes {
+        "an address, which Kubernetes sets for a service called bosh-smtp: set the port yourself"
+    } else {
+        "not a port, from 1 to 65535"
+    };
+    let port = vars.checked("BOSH_SMTP_PORT", should_be, |port| port.parse::<u16>().ok().filter(|port| *port != 0))?;
     if !missing.is_empty() {
         return Err(EnvironmentError::PartMail(missing.join(", ")));
     }
@@ -215,6 +217,8 @@ mod tests {
             err,
             "the mail server is only partly set: set BOSH_SMTP_HOST, BOSH_SMTP_PASSWORD (or BOSH_SMTP_PASSWORD_FILE) too"
         );
+        let kubernetes = refused(&[("BOSH_SMTP_PORT", "tcp://10.0.0.5:25")]);
+        assert!(kubernetes.contains("which Kubernetes sets"), "{kubernetes}");
         let port_alone = connections(&|name| (name == "BOSH_SMTP_PORT").then(|| "587".into())).unwrap_err();
         assert!(port_alone.to_string().contains("BOSH_SMTP_HOST"), "{port_alone}");
     }

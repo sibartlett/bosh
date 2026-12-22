@@ -244,8 +244,9 @@ keeps, with environment variables alone: no flag, nor a line in
   to change it with `409`. What Settings had saved stays in the database,
   unused, and is back at the first start without the variables.
 - **Secrets** can come from a file instead, as Docker's secrets do:
-  `<name>_FILE` names it. Bosh reads it at the start (4 KB at most),
-  without the line's end, and refuses both at once. What the environment
+  `<name>_FILE` names it. Bosh reads it at the start (4 KB at most)
+  and refuses both at once. The line's end isn't part of the secret, from
+  either. What the environment
   sets is kept in memory alone, never in the database or a backup, and
   never logged.
 - **A mistake stops the start**, naming the variable but never what's in
