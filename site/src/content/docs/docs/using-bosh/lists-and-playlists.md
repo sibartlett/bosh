@@ -72,3 +72,8 @@ Open a library, choose **Collections** and select a collection to browse
 its titles. Your profile’s viewing limits still apply.
 
 [Browse the Open Movies collection in the demo](/demo/libraries/movies/collections).
+
+To try making one as Alex, choose **New collection**, enter a name, select
+**Home** and choose **Make the collection**. Open a movie and choose
+**More → Add to a collection**, then select your collection. Go back to
+Home to see the new row. **Reset demo** removes the collection.

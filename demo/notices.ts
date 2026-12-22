@@ -17,14 +17,14 @@ export function history(data: ReturnType<typeof catalog>, state: State, start: n
     if (episode && !owner) continue;
     const title = data.detail(work)?.title;
     if (!title) continue;
-    const { season, number } = data.episodes.at(-1)!.episode!;
+    const latest = data.episodes.at(-1)?.episode;
     const id = index + 1;
     items.unshift({
       id,
       kind: episode ? "new_episodes" : "list_available",
       // The server's words (crates/i18n/locales/en.json, `notifications.story`).
       title: episode ? "New episodes are ready to watch" : "Something in My List is ready to watch",
-      body: episode ? `${title} · S${season} E${number}` : title,
+      body: episode && latest ? `${title} · S${latest.season} E${latest.number}` : title,
       subject: { type: "work", id: work },
       link: "/works/" + work,
       created_at: timeFrom((id - arrivals.length) * day - hour),

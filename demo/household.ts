@@ -1,15 +1,14 @@
 import type { components } from "../web/src/schema";
-import { allMovieIds, demoUrl, movies, seesShow, showId, shows, showTitle, showYear, visibleMovies } from "./catalog";
+import { allMovieIds, demoUrl, movies, reasonHidden, showId, shows } from "./catalog";
 import { day, hour, noItems, relativeTime, type DemoClock } from "./clock";
 import { createDownloads } from "./downloads";
-import films from "./media.json";
 import { invalid, json } from "./respond";
-import { showMetadata, titleMetadata, withinAge } from "./metadata";
+import { cleanLabels, orderedLibraries, type LibraryState, type Limits } from "./library";
+import { ratingSystems, titleMetadata, withinAge } from "./metadata";
 import { liveLineup } from "./schedule";
 
 type Schema = components["schemas"];
 export const libraries = [movies, shows];
-export const libraryList = { items: libraries };
 export const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 export const serverName = "Bosh Demo";
 
@@ -20,20 +19,6 @@ const guestId = "demo-guest";
 const profilePictures = demoUrl("avatars/");
 
 type AgeLimit = Schema["AgeLimit"];
-
-const ratingSystems: Schema["RatingSystems"] = {
-  items: [
-    {
-      country: "US",
-      ratings: [
-        { rating: "G", age: 0 },
-        { rating: "PG", age: 8 },
-        { rating: "PG-13", age: 13 },
-        { rating: "R", age: 17 },
-      ],
-    },
-  ],
-};
 
 const ratingAge = (country: string, rating: string) =>
   ratingSystems.items.find((system) => system.country === country)?.ratings.find((item) => item.rating === rating)?.age;
@@ -87,8 +72,10 @@ type Chosen = {
 
 export function createHousehold(
   clock: DemoClock,
+  lib: LibraryState,
   chosen: (id: string) => Chosen,
   ages: { load: (id: string) => unknown; keep: (id: string, limit: AgeLimit | null) => boolean },
+  titles: () => Schema["WorkInfo"][],
 ) {
   // Read each time, as another tab can have changed it; the one set here when it couldn't be kept.
   let setHere: { limit: AgeLimit | null } | undefined;
@@ -97,6 +84,9 @@ export function createHousehold(
     return kept !== undefined && validAge(kept, currentMonth()) ? kept : clock.birthday;
   };
   const ageOfProfile = (id: string, now = currentMonth()) => profileAge(id, childLimit(), now);
+  // Only Maya's viewing is limited.
+  const limitsOf = (id: string, now = currentMonth()): Limits | null =>
+    id === childId ? { ...lib.child, age: ageOfProfile(id, now) } : null;
   const timeFrom = relativeTime(clock.startedAt);
   const created = timeFrom(-48 * day);
 
@@ -158,6 +148,7 @@ export function createHousehold(
     clock.startedAt,
     household.map(({ id, name, picture }) => ({ id, name, picture: picture ?? null })),
     { owner: ownerId, riley: "demo-riley", child: childId },
+    (id, work) => !reasonHidden(lib, limitsOf(id), work),
   );
 
   function signedIn(id: string): Schema["MeInfo"] {
@@ -189,6 +180,69 @@ export function createHousehold(
     created: timeFrom(-hour),
     last_used: new Date().toISOString(),
   });
+
+  function limitsInfo(found: Schema["ProfileView"]): Schema["ProfileLimitsInfo"] {
+    const month = currentMonth();
+    return {
+      profile: found.id,
+      role: found.role,
+      main: found.main,
+      has_pin: found.has_pin,
+      devices: downloads.limitsDevices(),
+      rating_unknown: false,
+      limits: {
+        age: found.id === childId ? childLimit() : null,
+        away: true,
+        away_quality: "original",
+        conversion: true,
+        ...downloads.limitsOf(found.id),
+        offline_days: null,
+        live_groups: null,
+        live_tv: { watch: ageAllowsLive(ageOfProfile(found.id, month)), record: found.role === "owner" },
+        streams: 3,
+        subtitles: true,
+        wanting: found.role === "owner",
+        ...(found.id === childId
+          ? lib.child
+          : { libraries: null, hidden: [], shown: [], show: "as_well", unrated: true }),
+      },
+      month,
+    };
+  }
+
+  /** Maya's age limit in a line, as the server words it, without its own country's rating for that age or the next birthday. */
+  function ageWords(age: number) {
+    const limit = childLimit();
+    if (limit?.how !== "rating")
+      return age ? `Works rated for age ${age} and under.` : "Works rated for all ages only.";
+    const line = `Works rated up to ${limit.rating} in the US`;
+    if (!age) return `${line}, for all ages.`;
+    return limit.rating.includes(String(age)) ? `${line}.` : `${line}, about age ${age}.`;
+  }
+
+  /** The limits in the server's words (crates/i18n/locales/en.json, `limits.sees`), for what a profile sees. */
+  function limitLines(limits: Limits | null) {
+    const lines: Schema["Sees"]["lines"] = [];
+    const { age = null, unrated, hidden, shown, show } = limits ?? {};
+    const add = (kind: string, text: string) => lines.push({ kind, text });
+    const shared = orderedLibraries(lib, limits, libraries).map(({ name }) => name);
+    if (!limits?.libraries) add("libraries", "Every library, and new ones as they're added.");
+    else add("libraries", shared.length ? `Only ${shared.join(", ")}.` : "No library.");
+    const labelled = shown?.length ? shown.join(", ") : null;
+    if (age === null) add("age", "Every age rating.");
+    else {
+      add("age", ageWords(age));
+      if (unrated) add("unrated", "Unrated works too.");
+      else if (labelled && show === "as_well") add("unrated", "No unrated works, unless a label shows them.");
+      else add("unrated", "No unrated works.");
+    }
+    if (hidden?.length) add("hidden", `Never anything labeled ${hidden.join(", ")}.`);
+    if (labelled && show === "instead") add("shown", `Only works labeled ${labelled}.`);
+    else if (labelled && age !== null) add("shown", `Also works labeled ${labelled}, whatever their rating.`);
+    else if (labelled) add("shown", "Labels set to show works past an age limit change nothing until one is set.");
+    add("playing", "3 streams at once.");
+    return lines;
+  }
 
   function householdRead(path: string, current: string, query: URLSearchParams): unknown {
     switch (path) {
@@ -283,78 +337,33 @@ export function createHousehold(
     if (profilePath) {
       const found = [...household, guest].find(({ id }) => id === profilePath[1]);
       if (!found) return;
-      const month = currentMonth();
-      const age = ageOfProfile(found.id, month);
+      const limits = limitsOf(found.id);
       if (current !== ownerId && ["limits", "sees", "sees/check"].includes(profilePath[2] ?? "")) return;
       switch (profilePath[2]) {
         case "libraries":
-          return { ...libraryList, own_order: false } satisfies Schema["ProfileLibrariesView"];
-        case "limits": {
           return {
-            profile: found.id,
-            role: found.role,
-            main: found.main,
-            has_pin: found.has_pin,
-            devices: downloads.limitsDevices(),
-            rating_unknown: false,
-            limits: {
-              age: found.id === childId ? childLimit() : null,
-              away: true,
-              away_quality: "original",
-              conversion: true,
-              ...downloads.limitsOf(found.id),
-              hidden: [],
-              offline_days: null,
-              libraries: null,
-              live_groups: null,
-              live_tv: { watch: ageAllowsLive(age), record: found.role === "owner" },
-              show: "as_well",
-              shown: [],
-              streams: 3,
-              subtitles: true,
-              unrated: age === null,
-              wanting: found.role === "owner",
-            },
-            month,
-          } satisfies Schema["ProfileLimitsInfo"];
-        }
-        case "sees": {
-          const works = visibleMovies(age).length + Number(seesShow(age));
-          const lines =
-            age === null
-              ? []
-              : [
-                  { kind: "age", text: "Works rated for age " + age + " and under." },
-                  { kind: "unrated", text: "Unrated works are hidden." },
-                ];
+            items: orderedLibraries(lib, limitsOf(found.id), libraries),
+            own_order: false,
+          } satisfies Schema["ProfileLibrariesView"];
+        case "limits":
+          return limitsInfo(found);
+        case "sees":
           return {
             profile: found.id,
             name: found.name,
-            works,
+            works: [...allMovieIds, showId].filter((id) => !reasonHidden(lib, limits, id)).length,
             of: movies.works + shows.works,
-            lines,
+            lines: limitLines(limits),
           } satisfies Schema["Sees"];
-        }
         case "sees/check": {
           const q = query.get("q")?.trim().toLowerCase();
           if (!q) return noItems;
-          const titles = [
-            ...films.filter(({ id }) => allMovieIds.includes(id)),
-            { id: showId, title: showTitle, year: showYear },
-          ];
-          const items = titles
+          const items = titles()
             .filter(({ title }) => title.toLowerCase().includes(q))
             .map(({ id, title, year }) => {
-              const rating = (id === showId ? showMetadata : titleMetadata[id])?.contentRating;
-              const sees = withinAge(rating, age);
-              const reasons = sees
-                ? []
-                : [
-                    {
-                      against: true,
-                      text: "Rated " + rating + ", above " + found.name + "’s age limit of " + age + ".",
-                    },
-                  ];
+              const reason = reasonHidden(lib, limits, id);
+              const sees = !reason;
+              const reasons = reason ? [{ against: true, text: reason }] : [];
               return { id, title, year, sees, reasons } satisfies Schema["CheckedWork"];
             });
           return { items };
@@ -365,20 +374,36 @@ export function createHousehold(
     }
   }
 
-  function changeAge(path: string, viewer: string, body: Record<string, unknown>): Response | undefined {
+  function changeLimits(path: string, viewer: string, body: Record<string, unknown>): Response | undefined {
     if (path !== `/api/v1/profiles/${childId}/limits` || viewer !== ownerId) return;
-    const before = householdRead(path, viewer, new URLSearchParams()) as Schema["ProfileLimitsInfo"];
+    const maya = householdProfile(childId)!;
+    const before = limitsInfo(maya);
     const age = body.age;
     if (!validAge(age, before.month)) return invalid("age", "Choose a valid age limit.");
     const original: Record<string, unknown> = { ...before.limits };
     if (
       Object.entries(body).some(
-        ([key, value]) => key !== "age" && JSON.stringify(value) !== JSON.stringify(original[key]),
+        ([key, value]) =>
+          !["age", "hidden", "shown", "show", "libraries", "unrated"].includes(key) &&
+          JSON.stringify(value) !== JSON.stringify(original[key]),
       )
     )
-      return json({ code: "forbidden", message: "The demo supports changes to Maya’s age limit." }, { status: 403 });
+      return json(
+        { code: "forbidden", message: "The demo supports changes to Maya’s viewing limits." },
+        { status: 403 },
+      );
+    const { libraries: allowed, show, unrated, ...next } = { ...before.limits, ...body } as Schema["Limits"];
+    if (allowed !== null && (!Array.isArray(allowed) || !allowed.every((id) => lib.order.includes(id))))
+      return invalid("libraries", "Choose sample libraries.");
+    const hidden = cleanLabels(next.hidden, "hidden");
+    if (hidden instanceof Response) return hidden;
+    const shown = cleanLabels(next.shown, "shown");
+    if (shown instanceof Response) return shown;
+    if (show !== "instead" && show !== "as_well") return invalid("show", "Choose how the labels apply.");
+    if (typeof unrated !== "boolean") return invalid("unrated", "Choose whether unrated works show.");
+    lib.child = { libraries: allowed, hidden, shown, show, unrated };
     setHere = ages.keep(childId, age) ? undefined : { limit: age };
-    return json(householdRead(path, viewer, new URLSearchParams()));
+    return json(limitsInfo(maya));
   }
 
   /** A change of the profile's own look or autoplay: its view, changed. */
@@ -394,5 +419,15 @@ export function createHousehold(
     return view && { view, household: view.account === accountId };
   }
 
-  return { householdProfile, signedIn, householdRead, changeProfile, anyProfile, downloads, ageOfProfile, changeAge };
+  return {
+    householdProfile,
+    signedIn,
+    householdRead,
+    changeProfile,
+    anyProfile,
+    downloads,
+    ageOfProfile,
+    limitsOf,
+    changeLimits,
+  };
 }

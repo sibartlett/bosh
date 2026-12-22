@@ -228,7 +228,11 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   The [browser demo](../demo/README.md) gives each profile sample history
   with read and unread actions. It omits delivery settings and sends nothing
   outside the browser. Profiles can follow Caminandes and the owner can edit
-  labels. Reset demo restores all three to their starting state.
+  labels. The owner can also manage manual collections, arrange rows and
+  libraries, edit details, choose artwork and match against the local sample
+  catalog. Maya’s library and label limits apply alongside her age limit,
+  including to shared collections and playback. Reset demo restores the
+  sample household and library.
 - **Live updates**: the web client holds the event stream
   ([api.md](api.md#events)) and refreshes what changed (a new episode, a
   watched mark from the TV, a connection's health) without reloading.

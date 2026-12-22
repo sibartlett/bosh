@@ -1,13 +1,47 @@
 import type { components } from "../web/src/schema";
 
-type Credit = components["schemas"]["CreditInfo"];
+type Schema = components["schemas"];
+type Credit = Schema["CreditInfo"];
 type CrewRole = "creator" | "director" | "writer" | "producer" | "composer";
 type DemoRating = "All ages" | "7+" | "13+" | "16+";
 type TitleMetadata = { date?: string; audioLanguage?: string; contentRating: DemoRating; credits: Credit[] };
 
-export function withinAge(rating: DemoRating | undefined, limit: number | null) {
-  if (limit === null || rating === "All ages") return true;
-  return rating !== undefined && Number.parseInt(rating, 10) <= limit;
+// The server's rows for Canada, where the demo's is set (crates/catalog/src/ratings.rs), but for those named by an age.
+const movieRatings: Record<string, number> = { G: 0, PG: 10, R: 18, A: 18 };
+const showRatings: Record<string, number> = { G: 0, PG: 8, C: 0 };
+
+/** The ratings a limit can be picked from. */
+export const ratingSystems: Schema["RatingSystems"] = {
+  items: [
+    {
+      country: "US",
+      ratings: [
+        { rating: "G", age: 0 },
+        { rating: "PG", age: 10 },
+        { rating: "PG-13", age: 13 },
+        { rating: "R", age: 17 },
+      ],
+    },
+  ],
+};
+
+/** The age a title's rating is for, as the server reads one: by name, else by the number in it. Null for unrated. */
+export function ratedFor(rating: string | null | undefined, show = false): number | null {
+  if (!rating) return null;
+  if (rating === "All ages") return 0;
+  const name = rating
+    .trim()
+    .replace(/^rated /i, "")
+    .replace(/[ \-_/.]/g, "")
+    .toUpperCase();
+  const [first, other] = show ? [showRatings, movieRatings] : [movieRatings, showRatings];
+  const age = first[name] ?? other[name] ?? Number.parseInt(/\d{1,3}/.exec(rating)?.[0] ?? "", 10);
+  return age <= 21 ? age : null;
+}
+
+export function withinAge(rating: string | null | undefined, limit: number | null) {
+  const age = ratedFor(rating);
+  return limit === null || (age !== null && age <= limit);
 }
 type Biography = Pick<components["schemas"]["PersonDetail"], "biography" | "born" | "birthplace">;
 

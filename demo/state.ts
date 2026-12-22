@@ -2,8 +2,7 @@ import type { components } from "../web/src/schema";
 import type { DemoPlaylist } from "./playlists";
 import { ownerId } from "./household";
 import { clearDemoClock, demoStorageKey as key } from "./clock";
-
-let resetting = false;
+import { keep, stopKeeping } from "./storage";
 
 export interface WatchState {
   position: number;
@@ -21,8 +20,6 @@ export interface State {
   read?: Record<number, boolean>;
   /** Explicit choice for Caminandes, the only show. */
   following?: boolean | null;
-  /** Only Alex, the household's sole main profile, sees and edits labels. */
-  labels?: Record<string, string[]>;
   playlists?: DemoPlaylist[];
   /** The profile's own ratings, 1 to 10, by work. */
   ratings?: Record<string, number>;
@@ -83,18 +80,17 @@ export function load(id: string): State {
     state.list.push(...listed.filter((work) => !state.list.includes(work)));
     state.listed = true;
   }
-  if (id === ownerId)
-    state.labels ??= { spring: ["Family night"], caminandes: ["Family night", "Shorts"], "wing-it": ["Shorts"] };
   return state;
 }
 
+/** The labels to begin with: the sample ones, or those an earlier version of the demo kept in Alex's state. */
+export function startingLabels(): Record<string, string[]> {
+  const { labels } = stored(ownerId) as State & { labels?: Record<string, string[]> };
+  return labels ?? { spring: ["Family night"], caminandes: ["Family night", "Shorts"], "wing-it": ["Shorts"] };
+}
+
 export function save(state: State, id: string) {
-  if (resetting) return;
-  try {
-    localStorage.setItem(forProfile(id), JSON.stringify(state));
-  } catch {
-    // Keep using the current in-memory state.
-  }
+  keep(forProfile(id), JSON.stringify(state));
 }
 
 type AgeLimit = components["schemas"]["AgeLimit"];
@@ -124,17 +120,11 @@ export function moveAgeLimit(id: string) {
 
 /** Whether it was kept. */
 export function saveAgeLimit(id: string, limit: AgeLimit | null): boolean {
-  if (resetting) return false;
-  try {
-    localStorage.setItem(ageKey(id), JSON.stringify(limit));
-    return true;
-  } catch {
-    return false;
-  }
+  return keep(ageKey(id), JSON.stringify(limit));
 }
 
 export function reset() {
-  resetting = true;
+  stopKeeping();
   clearDemoClock();
   try {
     for (const name of Object.keys(localStorage)) {

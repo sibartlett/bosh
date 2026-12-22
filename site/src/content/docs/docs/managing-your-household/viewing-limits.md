@@ -59,6 +59,10 @@ its 16+ rating exceeds Maya’s age limit of eight.
 ![Check a title shows “Hidden from Maya” and explains which age limit applies.](../../../../assets/docs/check-title.webp)
 
 Try changing Maya’s age limit in the demo and check the movie again.
+You can also [open Maya’s viewing limits](/demo/settings/users/a/demo-account/demo-jamie/sees)
+as Alex. Choose **Add labels** and select **Family night** under **Hide works
+with these labels**. Switch to Maya and search for _Spring_. The movie
+disappears even though its rating is within her age limit.
 **Reset demo** restores the sample household.
 
 On a shared device, [set a PIN on profiles with wider access](/docs/managing-your-household/accounts-and-profiles/#protect-a-profile-with-a-pin).

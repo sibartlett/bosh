@@ -14,3 +14,6 @@ export const invalid = (field: string, message: string) =>
   json({ code: "invalid", message, details: { fields: { [field]: message } } }, { status: 422 });
 export const notFound = (message: string) => json({ code: "not_found", message }, { status: 404 });
 export const noContent = () => new Response(null, { status: 204 });
+
+export const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);

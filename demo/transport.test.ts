@@ -302,7 +302,7 @@ test("a saved demo clock keeps history fixed while birthday limits advance", asy
     const reopened = transport(clock);
     expect(await snapshot(reopened)).toEqual(before);
     const sees = await (await reopened(url("/profiles/demo-jamie/sees"))).json();
-    expect(sees.lines[0].text).toBe("Works rated for age 9 and under.");
+    expect(sees.lines[1].text).toBe("Works rated for age 9 and under.");
 
     const fresh = await snapshot(transport(createDemoClock()));
     expect(fresh.birthday).toEqual({ how: "birthday", month: 12, year: 2019 });
@@ -950,8 +950,7 @@ test("Alex can edit movie and show labels, which stay private to the main profil
   expect((await put("spring", [])).status).toBe(403);
 });
 
-test("a visit saved before the sample films has them put in My List once", () => {
-  const kept = new Map([[demoStorageKey, JSON.stringify({ watch: {}, list: ["sintel", "spring"] })]]);
+async function withStorage(kept: Map<string, string>, run: () => Promise<void>) {
   const before = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   Object.defineProperty(globalThis, "localStorage", {
     configurable: true,
@@ -961,13 +960,317 @@ test("a visit saved before the sample films has them put in My List once", () =>
     },
   });
   try {
+    await run();
+  } finally {
+    if (before) Object.defineProperty(globalThis, "localStorage", before);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+  }
+}
+
+test("an open visit picks up limit and label changes saved by another tab", async () => {
+  await withStorage(new Map(), async () => {
+    const alex = libraryVisit(),
+      maya = libraryVisit();
+    await maya.switchTo("demo-jamie");
+    const path = "/profiles/demo-jamie/limits";
+    await alex.change(path, "PUT", { ...(await alex.get(path)).limits, hidden: ["Family night"] });
+    expect((await maya.send("/works/spring")).status).toBe(404);
+    await alex.change("/works/spring/labels", "PUT", { labels: [] });
+    expect((await maya.send("/works/spring")).status).toBe(200);
+  });
+});
+
+test("a visit saved before the sample films has them put in My List once", async () => {
+  const kept = new Map([[demoStorageKey, JSON.stringify({ watch: {}, list: ["sintel", "spring"] })]]);
+  await withStorage(kept, async () => {
     const state = load(ownerId);
     expect(state.list).toEqual(["sintel", "spring", "wing-it", "charge"]);
     state.list = ["sintel"];
     save(state, ownerId);
     expect(load(ownerId).list).toEqual(["sintel"]);
-  } finally {
-    if (before) Object.defineProperty(globalThis, "localStorage", before);
-    else Reflect.deleteProperty(globalThis, "localStorage");
+  });
+});
+
+function libraryVisit() {
+  const fetch = transport();
+  const send = (path: string, method = "GET", body?: object) =>
+    fetch(url(path), { method, body: JSON.stringify(body) });
+  const get = async (path: string) => (await send(path)).json();
+  const change = async (path: string, method: string, body?: object) => {
+    const response = await send(path, method, body);
+    expect(response.ok).toBe(true);
+    return response.status === 204 ? null : response.json();
+  };
+  const switchTo = (profile: string) => change("/auth/switch", "POST", { profile });
+  return { send, get, change, switchTo };
+}
+
+test("manual collection order, membership and pinned rows stay together", async () => {
+  const { get, change, send, switchTo } = libraryVisit();
+  const base = "/libraries/movies/collections";
+  const { id } = await change(base, "POST", {
+    title: "Weekend",
+    works: ["spring", "charge"],
+    on_home: true,
+    on_library_home: true,
+  });
+  const path = "/collections/" + id;
+  expect((await change(path + "/works", "POST", { works: ["spring", "sintel"] })).added).toBe(1);
+  await change(path + "/works/sintel/position", "PUT", { index: 0 });
+  await change(path + "/works/spring/position", "PUT", { after: "charge" });
+  await change(path, "PATCH", { title: "Favorites" });
+  expect((await get(path + "/works")).items.map((w: { id: string }) => w.id)).toEqual(["sintel", "charge", "spring"]);
+  expect((await get("/works/spring/collections")).at(-1).title).toBe("Favorites");
+  for (const place of ["/home", "/libraries/movies/home"]) {
+    expect((await get(place)).rows).toContainEqual(expect.objectContaining({ title: "Favorites", collection: id }));
   }
+  await change("/rows/home", "PUT", { collections: ["demo-open-movies", id] });
+  expect((await get(path)).made.home_row).toBe(2);
+  await change("/libraries/movies/rows", "PUT", { collections: [] });
+  expect((await get(path)).made.library_row).toBeNull();
+  const ordered = await change("/libraries/order", "PUT", { libraries: ["shows", "movies"] });
+  expect(ordered).toEqual(await get("/libraries"));
+  await switchTo("demo-jamie");
+  expect((await get("/libraries")).items[0].id).toBe("shows");
+  expect((await get(path)).count).toBe(1);
+  expect((await get(path)).made).toBeUndefined();
+  expect((await send(path, "DELETE")).status).toBe(403);
+  await switchTo(ownerId);
+  await change(path + "/works/spring", "DELETE");
+  await switchTo("demo-jamie");
+  expect((await send(path)).status).toBe(404);
+  expect((await get(base)).items).toHaveLength(1);
+  await switchTo(ownerId);
+  await change(path, "DELETE");
+  expect((await get("/rows/home")).items).toHaveLength(1);
+  expect((await send(path)).status).toBe(404);
+});
+
+test("library access and hidden labels win over shown labels, across edits and profile switches", async () => {
+  const { get, change, send, switchTo } = libraryVisit();
+  const maya = "demo-jamie",
+    path = "/profiles/" + maya;
+  const limits = (await get(path + "/limits")).limits;
+  await change(path + "/limits", "PUT", {
+    ...limits,
+    libraries: ["movies"],
+    hidden: ["shorts"],
+    shown: ["Family night"],
+    show: "instead",
+  });
+  await change("/works/charge/labels", "PUT", { labels: ["Family night"] });
+  expect((await get(path + "/sees")).works).toBe(2);
+  await switchTo(maya);
+  expect((await get("/libraries")).items.map((l: { id: string }) => l.id)).toEqual(["movies"]);
+  expect((await get("/collections/demo-open-movies")).count).toBe(2);
+  expect((await get("/notifications")).items).toHaveLength(2);
+  expect((await get("/search?q=wing")).titles).toEqual([]);
+  expect((await send("/shows/caminandes")).status).toBe(404);
+  expect((await send("/play", "POST", { work: "llama-drama" })).status).toBe(404);
+  expect((await send("/play", "POST", { work: "charge" })).status).toBe(200);
+  await switchTo(ownerId);
+  await change("/works/charge/labels", "PUT", { labels: ["Family night", "Shorts"] });
+  expect((await get(path + "/sees/check?q=charge")).items[0].sees).toBe(false);
+  await switchTo(maya);
+  expect((await send("/works/charge")).status).toBe(404);
+  expect((await get("/collections/demo-open-movies")).count).toBe(1);
+  expect((await get("/conversions")).downloads).toEqual([]);
+});
+
+test("local matches replace metadata but keep the media, field overrides and artwork can be reverted", async () => {
+  const { get, change, send, switchTo } = libraryVisit();
+  const path = "/works/spring";
+  const candidate = (await get("/metadata/candidates?title=charge")).items[0];
+  await change(path + "/match", "POST", { provider: candidate.provider, id: candidate.id });
+  expect((await get(path)).title).toBe("Charge");
+  expect(
+    (await get("/profiles/demo-jamie/sees/check?q=charge")).items.find((w: { id: string }) => w.id === "spring").year,
+  ).toBe(candidate.year);
+  expect((await get(path)).copies[0].id).toBe("spring-copy");
+  await change(path + "/fields", "PATCH", { set: { title: "Evening", genres: ["Adventure"] } });
+  expect((await get("/search?q=evening")).titles[0].id).toBe("spring");
+  await change(path + "/fields", "PATCH", { revert: ["title"] });
+  expect((await get(path)).title).toBe("Charge");
+  await change(path + "/match", "POST", { provider: "local", id: "spring" });
+  const options = (await get(path + "/artwork")).kinds[0].options;
+  await change(path + "/artwork", "PATCH", { choose: { poster: options[1].id } });
+  expect((await get(path)).poster.address).toBe(options[1].address);
+  await change(path + "/artwork", "PATCH", { choose: { poster: null } });
+  expect((await get(path)).poster.address).toBe(options[0].address);
+  await switchTo("demo-riley");
+  expect((await send(path + "/fields", "PATCH", { set: { title: "Oops" } })).status).toBe(403);
+  expect((await get(path)).genres).toEqual(["Adventure"]);
+});
+
+test("hidden episode labels filter playback without renumbering the season", async () => {
+  const { get, change, send, switchTo } = libraryVisit();
+  const path = "/profiles/demo-jamie/limits";
+  await change(path, "PUT", { ...(await get(path)).limits, hidden: ["Skip"] });
+  await change("/works/llama-drama/labels", "PUT", { labels: ["Skip"] });
+  await switchTo("demo-jamie");
+  expect((await send("/play", "POST", { work: "llama-drama" })).status).toBe(404);
+  expect((await get("/shows/caminandes/seasons/1")).episodes.map((e: { number: number }) => e.number)).toEqual([
+    2, 3, 4,
+  ]);
+  await switchTo(ownerId);
+  await change("/works/llama-drama/labels", "PUT", { labels: [] });
+  await switchTo("demo-jamie");
+  expect((await send("/play", "POST", { work: "llama-drama" })).status).toBe(200);
+});
+
+type Listed = { id: string; title: string };
+const ids = (items: Listed[]) => items.map(({ id }) => id);
+const mayaLimits = "/profiles/demo-jamie/limits";
+
+test("an edited rating is read as the server reads it, by name or by the number in it", async () => {
+  const { get, change } = libraryVisit();
+  const check = async () => (await get("/profiles/demo-jamie/sees/check?q=spring")).items[0];
+  const rate = (rating: string | null) => change("/works/spring/fields", "PATCH", { set: { content_rating: rating } });
+  for (const [rating, sees] of [
+    ["G", true],
+    ["Rated G", true],
+    ["14A", false],
+    ["pg", false],
+    ["PG-13", false],
+    ["TV-14", false],
+    ["TV-7", true],
+    ["Not rated", false],
+    [null, false],
+  ] as const) {
+    await rate(rating);
+    expect([rating, (await check()).sees]).toEqual([rating, sees]);
+  }
+  expect((await check()).reasons[0].text).toContain("isn’t rated");
+  await change(mayaLimits, "PUT", {
+    ...(await get(mayaLimits)).limits,
+    age: { how: "rating", country: "US", rating: "PG-13" },
+  });
+  await rate("PG-13");
+  expect((await check()).sees).toBe(true);
+  // One known by name isn't unrated. One from another country with no number in it is.
+  await change(mayaLimits, "PUT", { ...(await get(mayaLimits)).limits, unrated: true });
+  await rate("R");
+  expect((await check()).sees).toBe(false);
+  await rate("TV-MA");
+  expect((await check()).sees).toBe(true);
+});
+
+test("a show's PG is for younger viewers than a movie's, as the server's table has it", async () => {
+  const { get, change } = libraryVisit();
+  const sees = async (id: string) => {
+    await change(`/works/${id}/fields`, "PATCH", { set: { content_rating: "PG" } });
+    return (await get(`/profiles/demo-jamie/sees/check?q=${id}`)).items[0].sees;
+  };
+  expect([await sees("caminandes"), await sees("spring")]).toEqual([true, false]);
+});
+
+test("collections of one name share a row on Home, each title once, and keep their own in the library", async () => {
+  const { get, change } = libraryVisit();
+  const make = (works: string[]) =>
+    change("/libraries/movies/collections", "POST", { title: "Weekend", works, on_home: true, on_library_home: true });
+  await make(["spring", "charge"]);
+  await make(["charge", "sintel"]);
+  const rows = async (path: string) =>
+    (await get(path)).rows
+      .filter((row: Listed) => row.title === "Weekend")
+      .map((row: { items: Listed[] }) => ids(row.items));
+  expect(await rows("/home")).toEqual([["spring", "charge", "sintel"]]);
+  expect(await rows("/libraries/movies/home")).toEqual([
+    ["spring", "charge"],
+    ["charge", "sintel"],
+  ]);
+  // Made by hand, they share no order, even sorted alike.
+  for (const { id } of (await get("/rows/home")).items) await change(`/collections/${id}`, "PATCH", { sort: "title" });
+  expect(await rows("/home")).toEqual([["charge", "spring", "sintel"]]);
+});
+
+test("collections sort by when they were made and last changed", async () => {
+  const { get, change } = libraryVisit();
+  const base = "/libraries/movies/collections";
+  const names = async (sort: string) => (await get(`${base}?sort=${sort}`)).items.map(({ title }: Listed) => title);
+  try {
+    setSystemTime(new Date(2027, 0, 1));
+    const { id } = await change(base, "POST", { title: "Weekend", works: [] });
+    setSystemTime(new Date(2027, 0, 2));
+    await change(base, "POST", { title: "Zebra", works: [] });
+    expect(await names("added")).toEqual(["Zebra", "Weekend", "Open Movies"]);
+    setSystemTime(new Date(2027, 0, 3));
+    await change(`/collections/${id}/works`, "POST", { works: ["spring"] });
+    expect(await names("updated")).toEqual(["Weekend", "Zebra", "Open Movies"]);
+    expect(await names("title")).toEqual(["Open Movies", "Weekend", "Zebra"]);
+    // What changes nothing doesn't count.
+    setSystemTime(new Date(2027, 0, 4));
+    const zebra = (await get(base + "?q=zebra")).items[0].id;
+    await change(`/collections/${zebra}`, "PATCH", { title: "Zebra" });
+    await change(`/collections/${zebra}/works`, "POST", { works: [] });
+    expect(await names("updated")).toEqual(["Weekend", "Zebra", "Open Movies"]);
+  } finally {
+    setSystemTime();
+  }
+});
+
+test("what Maya sees says each limit in the server's words and kinds", async () => {
+  const { get, change } = libraryVisit();
+  const lines = async (limits: object) => {
+    await change(mayaLimits, "PUT", { ...(await get(mayaLimits)).limits, ...limits });
+    return (await get("/profiles/demo-jamie/sees")).lines;
+  };
+  const streams = { kind: "playing", text: "3 streams at once." };
+  expect(await lines({ libraries: ["movies"], hidden: [" Skip ", "skip"], shown: ["Shorts"] })).toEqual([
+    { kind: "libraries", text: "Only Movies." },
+    { kind: "age", text: "Works rated for age 8 and under." },
+    { kind: "unrated", text: "No unrated works, unless a label shows them." },
+    { kind: "hidden", text: "Never anything labeled Skip." },
+    { kind: "shown", text: "Also works labeled Shorts, whatever their rating." },
+    streams,
+  ]);
+  const rated = async (rating: string) => (await lines({ age: { how: "rating", country: "US", rating } }))[1].text;
+  expect(await rated("G")).toBe("Works rated up to G in the US, for all ages.");
+  expect(await rated("PG-13")).toBe("Works rated up to PG-13 in the US.");
+  expect(await rated("R")).toBe("Works rated up to R in the US, about age 17.");
+  // Without an age limit there's nothing for a shown label to get past.
+  expect(await lines({ libraries: [], hidden: [], age: null })).toEqual([
+    { kind: "libraries", text: "No library." },
+    { kind: "age", text: "Every age rating." },
+    { kind: "shown", text: "Labels set to show works past an age limit change nothing until one is set." },
+    streams,
+  ]);
+  expect((await get("/profiles/demo-riley/sees")).lines).toEqual([
+    { kind: "libraries", text: "Every library, and new ones as they're added." },
+    { kind: "age", text: "Every age rating." },
+    streams,
+  ]);
+});
+
+test("a show's chosen artwork is the same for a profile that can't see its first episode", async () => {
+  const { get, change, switchTo } = libraryVisit();
+  const [poster] = (await get("/works/caminandes/artwork")).kinds;
+  const frame = poster.options.find((option: { source: string }) => option.source === "generated");
+  await change("/works/caminandes/artwork", "PATCH", { choose: { poster: frame.id } });
+  await change("/works/llama-drama/labels", "PUT", { labels: ["Skip"] });
+  await change(mayaLimits, "PUT", { ...(await get(mayaLimits)).limits, hidden: ["Skip"] });
+  await switchTo("demo-jamie");
+  expect((await get("/shows/caminandes")).poster.address).toBe(frame.address);
+});
+
+test("a renamed or rematched title is the same in Downloads, Activity, matching and recommendations", async () => {
+  const { get, change } = libraryVisit();
+  const set = (id: string, title: string) => change(`/works/${id}/fields`, "PATCH", { set: { title } });
+  await set("tears-of-steel", "Evening");
+  await set("caminandes", "Koro");
+  const named = (items: { work: string; title: string }[]) =>
+    items.find(({ work }) => work === "tears-of-steel")?.title;
+  expect(named((await get("/conversions")).downloads)).toBe("Evening");
+  expect(named((await get("/activity/downloads")).items)).toBe("Evening");
+  // No sample title holds the new name: they're all offered, for the original to be found again.
+  expect(ids((await get("/metadata/candidates?title=Evening")).items)).toContain("tears-of-steel");
+  expect(ids((await get("/metadata/candidates?title=spring")).items)).toEqual(["spring"]);
+  expect((await get("/metadata/candidates?title=zzzz")).items).toEqual([]);
+  await change("/works/spring/match", "POST", { provider: "local", id: "charge" });
+  const related = async (id: string) => ids((await get(`/works/${id}/related?limit=5`)).items);
+  expect(await related("spring")).toEqual(await related("charge"));
+  // Sintel recommends Spring, which no file is any more.
+  expect(await related("sintel")).not.toContain("spring");
+  await change("/works/spring/match", "POST", { provider: "local", id: "sintel" });
+  expect(await related("spring")).not.toContain("spring");
 });

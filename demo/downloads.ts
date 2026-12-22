@@ -44,12 +44,11 @@ const IPAD = "0193a000-0000-7000-8000-00000000d002";
 const OLD_IPHONE = "0193a000-0000-7000-8000-00000000d003";
 const SWIFTFIN = "0193a000-0000-7000-8000-00000000d004";
 
-const titleOf = (work: string) => films.find((film) => film.id === work)?.title ?? work;
-
 export function createDownloads(
   startedAt: number,
   profiles: { id: string; name: string; picture: string | null }[],
   ids: { owner: string; riley: string; child: string },
+  sees: (profile: string, work: string) => boolean,
 ) {
   const devices: Device[] = [
     {
@@ -95,7 +94,7 @@ export function createDownloads(
     download: {
       id: `0193a000-0000-7000-8000-${String(++n).padStart(12, "0")}`,
       work,
-      title: titleOf(work),
+      title: films.find((film) => film.id === work)?.title ?? work,
       copy: `${work}-copy`,
       device,
       size: "720p",
@@ -133,7 +132,9 @@ export function createDownloads(
   };
   const deviceName = (d: Device) => d.named ?? d.own;
   const deviceView = (d: Device, viewer: string): Schema["AccountDeviceView"] => {
-    const counted = held.filter((h) => h.download.device === d.id && (manages(viewer) || h.profile === viewer));
+    const counted = held.filter(
+      (h) => h.download.device === d.id && (manages(viewer) || (h.profile === viewer && sees(viewer, h.download.work))),
+    );
     const byProfile = [...new Set(counted.map((h) => h.profile))]
       .sort((a, b) => (a === viewer ? -1 : b === viewer ? 1 : nameOf(a).localeCompare(nameOf(b))))
       .map((profile) => {
@@ -181,17 +182,22 @@ export function createDownloads(
     request: Request,
     url: URL,
     viewer: string,
-    pictureOf: (work: string) => Schema["PictureInfo"] | null = () => null,
+    detailOf: (work: string) => Schema["WorkDetail"] | undefined,
   ): Promise<Response | undefined> {
     const path = url.pathname;
     const { method } = request;
+    // By the name its page has now: Alex can have edited it since.
+    const named = ({ download }: Held): Download => ({
+      ...download,
+      title: detailOf(download.work)?.title ?? download.title,
+    });
     if (method === "GET" && path === "/api/v1/conversions") {
       return json({
-        downloads: held.filter((h) => h.profile === viewer).map((h) => h.download),
+        downloads: held.filter((h) => h.profile === viewer && sees(viewer, h.download.work)).map(named),
         others: manages(viewer)
           ? held
               .filter((h) => h.profile !== viewer)
-              .map((h) => ({ profile: h.profile, profile_name: nameOf(h.profile), download: h.download }))
+              .map((h) => ({ profile: h.profile, profile_name: nameOf(h.profile), download: named(h) }))
           : [],
       } satisfies Schema["DownloadListView"]);
     }
@@ -199,10 +205,11 @@ export function createDownloads(
       const body = (await request.json()) as Schema["DownloadAskBody"];
       const r = rights[viewer];
       if (!r || !mayOn(viewer, body.device)) return refuse(403, "not_there", "Not one of your download devices.");
+      if (!body.works.every((work) => sees(viewer, work))) return refuse(404, "not_found", "Title not found.");
       const added = body.works.map((work) => made(viewer, work, body.device, "queued", { size: body.size }));
       for (const h of added) h.download.asked = Date.now();
       held.push(...added);
-      return json({ downloads: added.map((h) => h.download) } satisfies Schema["DownloadsView"], { status: 201 });
+      return json({ downloads: added.map(named) } satisfies Schema["DownloadsView"], { status: 201 });
     }
     const conversion = /^\/api\/v1\/conversions\/([^/]+)$/.exec(path);
     if (method === "DELETE" && conversion) {
@@ -274,13 +281,13 @@ export function createDownloads(
           .sort((a, b) => a.download.asked - b.download.asked)
           .map((h) => {
             const d = devices.find((x) => x.id === h.download.device);
-            const film = films.find((f) => f.id === h.download.work);
+            const work = detailOf(h.download.work);
             const profile = profiles.find((p) => p.id === h.profile);
             return {
               id: h.download.id,
               work: h.download.work,
-              title: h.download.title,
-              show: film?.episode ? "Caminandes" : null,
+              title: named(h).title,
+              show: work?.show?.title ?? null,
               size: h.download.size,
               state: h.download.state,
               asked: new Date(h.download.asked).toISOString(),
@@ -288,7 +295,7 @@ export function createDownloads(
               bytes: h.download.bytes ?? null,
               progress: h.download.progress ?? null,
               left_ms: null,
-              picture: pictureOf(h.download.work),
+              picture: work?.backdrop ?? work?.poster ?? null,
               fetched_bytes: h.download.fetched_bytes ?? null,
               profile: { id: h.profile, name: profile?.name ?? "", picture: profile?.picture ?? null },
               device: d ? { id: d.id, name: deviceName(d), seen: new Date(d.seen).toISOString() } : null,
