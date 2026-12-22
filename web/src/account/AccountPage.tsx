@@ -14,6 +14,7 @@ import type { Me } from "../api";
 import { Announcer } from "../settings/common";
 import { buttonClass, cx, EmptyState, Icon, PHONE, useMediaQuery, usePageTitle } from "../ui";
 import { EmailArea, VerifyEmail } from "./EmailArea";
+import { keepEmailLink } from "./emailLink";
 import { AppsArea } from "./AppsArea";
 import { areasOf, groups, opens, picksQuery, roleName, type AreaId } from "./data";
 import { ProfileArea } from "./ProfileArea";
@@ -41,16 +42,14 @@ export default function AccountPage({ me }: { me: Me }) {
             </Beside>
           }
         />
-        {me.profile.main && (
-          <Route
-            path="email/verify"
-            element={
-              <Beside me={me} area="email">
-                <VerifyEmail key={hash} me={me} />
-              </Beside>
-            }
-          />
-        )}
+        <Route
+          path="email/verify"
+          element={
+            <Beside me={me} area={me.profile.main ? "email" : null}>
+              {me.profile.main ? <VerifyEmail key={hash} me={me} /> : <VerifyElsewhere />}
+            </Beside>
+          }
+        />
         <Route path=":area" element={<AreaById me={me} />} />
         <Route
           path="*"
@@ -207,6 +206,28 @@ function OwnedBy() {
     <p className="max-w-[30ch] px-3 text-sm text-muted">
       {main ? t("ownedBy", { name: main.name }) : t("ownedByMain")}
     </p>
+  );
+}
+
+/** A verification link opened by a profile that isn't the main one: the link is kept while they switch. */
+function VerifyElsewhere() {
+  const { t } = useTranslation("account");
+  const { hash } = useLocation();
+  const picks = useQuery(picksQuery);
+  const main = picks.data?.find((p) => p.main);
+  return (
+    <EmptyState
+      level={1}
+      icon="lock"
+      title={t("email.verify")}
+      action={
+        <Link to="/profiles" onClick={() => keepEmailLink(hash)} className={buttonClass("primary")}>
+          {t("email.switch")}
+        </Link>
+      }
+    >
+      {main ? t("email.elsewhere", { name: main.name }) : t("email.elsewhereMain")}
+    </EmptyState>
   );
 }
 
