@@ -83,6 +83,17 @@ function Casting({ status }: { status: Status }) {
         onChange={(on) => save.mutate(on)}
       />
       {save.error != null && <Problem error={asError(save.error)} />}
+      <CastingNotices status={status} />
+      <p className="text-sm text-muted">{t("network.whoCasts")}</p>
+    </Section>
+  );
+}
+
+/** Why devices on the network can't reach the server, where it sees why: here, and in setup's Playback step. */
+export function CastingNotices({ status }: { status: Status }) {
+  const { t } = useTranslation("settings");
+  return (
+    <>
       {!status.reachable && (
         <Notice tone="problem" title={t("network.unreachable")}>
           <Trans
@@ -101,8 +112,7 @@ function Casting({ status }: { status: Status }) {
           />
         </Notice>
       )}
-      <p className="text-sm text-muted">{t("network.whoCasts")}</p>
-    </Section>
+    </>
   );
 }
 

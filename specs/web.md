@@ -840,7 +840,10 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
    ([playback.md](playback.md#the-transcoder)). Show failures immediately.
    Ask whether to look for TVs and speakers to cast to, saying what that means
    ([casting.md](casting.md#finding-devices)). Finish setup saves the choice
-   to Settings → Network, even without a hardware encoder.
+   to Settings → Network, even without a hardware encoder. Under the choice,
+   the step says what Settings → Network does when devices can't reach the
+   server: it listens only on its own computer, or runs in Docker without
+   the host's network.
 7. **Done**: a moment to arrive, saying the server is ready and what
    happens next, then Home when the owner chooses: with the first scan's
    progress (files ready so far, then out of the total, then the time

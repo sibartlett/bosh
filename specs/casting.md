@@ -352,8 +352,8 @@ Jellyfin's apps cast by themselves, without the server's devices:
   `cast_unreachable`; the cast menu says why.
 - Discovery doesn't cross a Docker bridge network, and a device can't
   reach the server's address on one: Docker's host network makes casting
-  work there. Settings → Network and the cast menu say so when the server
-  sees it runs in Docker without the host network
+  work there. Settings → Network, setup's Playback step and the cast menu
+  say so when the server sees it runs in Docker without the host network
   ([deploy/docker](../deploy/docker/README.md#casting)).
 - The addresses a device gets are keyed, expiring
   ([api.md](api.md#media-addresses)), on the server's local address, never

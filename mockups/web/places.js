@@ -115,7 +115,13 @@
     </section>`;
   }
 
-  // Casting is as the web client has it (specs/casting.md); only its switch is drawn here.
+  // Casting is as the web client has it (specs/casting.md); only its switch and its notices are drawn here
+  // (?casting=local, docker). Setup's Playback step has the same notices (signin.html).
+  const castingNotice = () =>
+    ({
+      local: `<div class="notice problem">${svg("alert")}<div><p><strong>Devices can't reach Bosh.</strong> Bosh listens only on this computer, behind a reverse proxy, so a TV can't fetch what it plays. Start it listening on the network (<span class="mono">--listen 0.0.0.0:2674</span>, or your port) to cast.</p></div></div>`,
+      docker: `<div class="notice trouble">${svg("clock")}<div><p><strong>Bosh runs in Docker without the host's network.</strong> Looking for devices doesn't reach past Docker's own network, and a TV can't fetch what it plays from Bosh's address there. Run the container with the host's network (<span class="mono">network_mode: host</span>) to cast.</p></div></div>`,
+    })[new URLSearchParams(location.search).get("casting")] ?? "";
   // Reverse proxies (proxies.js) lead: they decide every address the page's other sections see.
   function page() {
     return `${A.areaHead("network")}
@@ -123,6 +129,7 @@
       <section class="pb-section" aria-labelledby="cast-h">
         <div class="pb-head"><h2 id="cast-h">Casting</h2></div>
         ${A.sw("cast-on", "Cast to TVs on this network", true, "On: Bosh looks for Google Cast and AirPlay devices on your network, and lists them where people play.")}
+        ${castingNotice()}
       </section>
       ${placesSection()}`;
   }
@@ -204,6 +211,8 @@
       .map(([v, t]) => `<option value="${v}"${v === PL.state ? " selected" : ""}>${t}</option>`)
       .join("")}</select></label>
     <a href="#settings/network">Settings → Network</a>
+    <a href="?casting=local#settings/network">Casting, when Bosh listens only on its own computer</a>
+    <a href="?casting=docker#settings/network">Casting, in Docker without the host’s network</a>
     <a href="#account/sessions">Account → Sessions</a>
     <a href="#account/apps">Account → Apps and devices</a>
     <a href="#account/quick-connect/731052/check">Quick Connect, from Portugal</a>

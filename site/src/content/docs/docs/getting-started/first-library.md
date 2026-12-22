@@ -55,8 +55,10 @@ If you can’t find the folder, [check the path and permissions](/docs/managing-
 
 In setup, choose **Continue** to reach **Playback**. Keep the suggested
 limits for now. In development builds, turn on **Look for TVs and speakers**
-if you want to cast to devices on your network. You can change this later
-in **Settings → Network**.
+if you want to cast to devices on your network. If Bosh says devices can’t
+reach it, or that it runs in Docker without the host’s network, casting
+won’t work until you follow the note there. You can change this later in
+**Settings → Network**.
 
 Choose **Finish setup**. While the first scan runs, you’ll see how many
 files are ready and, once Bosh can estimate it, how much time remains.

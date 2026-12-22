@@ -478,7 +478,9 @@ and balance; numbers that change in place (times, counts) are tabular.
   **Playback limits** summarizes the detected limits and opens to show
   the hardware and steppers. Software-only conversion starts expanded.
   A failed check always shows its warning and retry action. **Look for TVs
-  and speakers** stays outside the limits, above Finish setup. An invitation
+  and speakers** stays outside the limits, above Finish setup, with
+  Settings → Network's notices under it when devices can't reach Bosh
+  (`#setup/playback/local`, `#setup/playback/docker`). An invitation
   from another version uses the expired invitation layout with its own
   heading and a request for a replacement.
 - **Fields side by side** share their rows, so the controls line up
