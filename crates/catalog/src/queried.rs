@@ -365,24 +365,24 @@ impl Catalog {
 watch_kept AS MATERIALIZED (
     SELECT k.show_id, k.episodes, k.episodes_watched, k.files, k.files_watched, k.seasons, k.times_watched,
            k.last_watched, k.last_played
-    FROM watch_shows x CROSS JOIN show_watch k ON k.profile_id = ?18 AND k.show_id = x.id
+    FROM watch_shows x CROSS JOIN show_watch k ON k.profile_id = +?18 AND k.show_id = x.id
     WHERE (k.libraries IS ?3 OR NOT EXISTS (
         SELECT 1 FROM libraries b
         WHERE (k.libraries IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(k.libraries)))
            != (?3 IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?3)))
           AND EXISTS (SELECT 1 FROM library_works v WHERE v.library_id = b.id
                       AND v.root_id = k.show_id AND v.kind = 'episode' AND v.copies > 0)))
-      AND k.rules IS ?4 AND k.worked_out_on <= ?24
+      AND k.rules IS +?4 AND k.worked_out_on <= ?24
       AND (k.fresh_until IS NULL OR k.fresh_until > ?24)),
 watch_episodes AS MATERIALIZED (
     SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= ?24) AS aired,
            IFNULL(s."index", 0) > 0 AS numbered,
            (SELECT MAX(c.part_of IS NULL) FROM copies c WHERE c.work_id = w.id) AS file,
            IFNULL(st.watched, 0) AS watched, IFNULL(st.times_watched, 0) AS times_watched, st.last_watched,
-           (SELECT MAX(p.updated) FROM progress p WHERE p.profile_id = ?18 AND p.work_id = w.id) AS played
+           (SELECT MAX(p.updated) FROM progress p WHERE p.profile_id = +?18 AND p.work_id = w.id) AS played
     FROM watch_shows x CROSS JOIN works w ON w.root_id = x.id AND w.kind = 'episode'
     CROSS JOIN works s ON s.id = w.parent_id
-    LEFT JOIN work_states st ON st.work_id = w.id AND st.profile_id = ?18
+    LEFT JOIN work_states st ON st.work_id = w.id AND st.profile_id = +?18
     WHERE x.id NOT IN (SELECT show_id FROM watch_kept)
       AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id AND v.copies > 0
                   AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3))))
@@ -442,26 +442,26 @@ watch AS MATERIALIZED (
                        WHEN 'times' THEN CASE WHEN w.kind = 'show'
                          THEN IFNULL((SELECT ws.times_watched FROM watch ws WHERE ws.show_id = w.id), 0)
                          ELSE (SELECT IFNULL(SUM(st.times_watched), 0) FROM work_states st
-                               WHERE st.profile_id = ?18 AND st.work_id = w.id) END
+                               WHERE st.profile_id = +?18 AND st.work_id = w.id) END
                        WHEN 'played_at' THEN CASE WHEN w.kind = 'show'
                          THEN (SELECT NULLIF(max(IFNULL(ws.last_watched, 0), IFNULL(ws.last_played, 0)), 0)
                                FROM watch ws WHERE ws.show_id = w.id)
                          ELSE NULLIF(max((SELECT IFNULL(MAX(st.last_watched), 0) FROM work_states st
-                                          WHERE st.profile_id = ?18 AND st.work_id = w.id),
+                                          WHERE st.profile_id = +?18 AND st.work_id = w.id),
                                          (SELECT IFNULL(MAX(pr.updated), 0) FROM progress pr
-                                          WHERE pr.profile_id = ?18 AND pr.work_id = w.id)), 0) END
+                                          WHERE pr.profile_id = +?18 AND pr.work_id = w.id)), 0) END
                        WHEN 'watched' THEN CASE WHEN w.kind = 'show'
                          THEN IFNULL((SELECT ws.files > 0 AND ws.files_watched >= ws.files FROM watch ws
                                       WHERE ws.show_id = w.id), 0)
                          ELSE (SELECT IFNULL(MAX(st.watched), 0) FROM work_states st
-                               WHERE st.profile_id = ?18 AND st.work_id = w.id) END
+                               WHERE st.profile_id = +?18 AND st.work_id = w.id) END
                        WHEN 'age' THEN COALESCE(w.min_age, -1)
                        WHEN 'rating_age' THEN COALESCE(w.min_age, CASE WHEN ?20 = 1 THEN -1 ELSE 1000 END)
                        WHEN 'studio' THEN (SELECT MIN(t.value) FROM work_tags t WHERE t.work_id IN (w.id, w.root_id)
                                            AND t.kind = 'studio')
                        WHEN 'folders' THEN w.kind = 'show'
                        WHEN 'listed' THEN IFNULL((SELECT st.listed IS NOT NULL FROM work_states st
-                                                  WHERE st.profile_id = ?18 AND st.work_id = w.id), 0)
+                                                  WHERE st.profile_id = +?18 AND st.work_id = w.id), 0)
                        WHEN 'place' THEN (SELECT s."index" FROM works s WHERE s.id = w.parent_id) * 1000000
                                          + IFNULL(w."index", 0)
                      END AS sort_key
@@ -616,7 +616,7 @@ watch AS MATERIALIZED (
                                  AND (sort_title, id) > (?31, ?32)) END
                       END)
                ORDER BY n
-               LIMIT ?21 OFFSET ?22"#,
+               LIMIT +?21 OFFSET ?22"#,
                 kinds,
                 scope,
                 libraries,

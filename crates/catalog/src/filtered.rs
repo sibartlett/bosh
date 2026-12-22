@@ -80,29 +80,29 @@ impl Catalog {
         let asked = i64::from(limit).saturating_add(1);
         let mut items: Vec<WorkSummary> = sqlx::query!(
             r#"WITH watch_shows AS MATERIALIZED (SELECT lw.work_id AS id FROM library_works lw
-                                    WHERE lw.library_id = ?1 AND lw.parent_id IS NULL AND lw.kind = 'show'
+                                    WHERE lw.library_id = +?1 AND lw.parent_id IS NULL AND lw.kind = 'show'
                                       AND ?9 IS NOT NULL),
 watch_kept AS MATERIALIZED (
     SELECT k.show_id, k.episodes, k.episodes_watched, k.files, k.files_watched, k.seasons, k.times_watched,
            k.last_watched, k.last_played
-    FROM watch_shows x CROSS JOIN show_watch k ON k.profile_id = ?10 AND k.show_id = x.id
+    FROM watch_shows x CROSS JOIN show_watch k ON k.profile_id = +?10 AND k.show_id = x.id
     WHERE (k.libraries IS ?5 OR NOT EXISTS (
         SELECT 1 FROM libraries b
         WHERE (k.libraries IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(k.libraries)))
            != (?5 IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?5)))
           AND EXISTS (SELECT 1 FROM library_works v WHERE v.library_id = b.id
                       AND v.root_id = k.show_id AND v.kind = 'episode' AND v.copies > 0)))
-      AND k.rules IS ?6 AND k.worked_out_on <= ?11
+      AND k.rules IS +?6 AND k.worked_out_on <= ?11
       AND (k.fresh_until IS NULL OR k.fresh_until > ?11)),
 watch_episodes AS MATERIALIZED (
     SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= ?11) AS aired,
            IFNULL(s."index", 0) > 0 AS numbered,
            (SELECT MAX(c.part_of IS NULL) FROM copies c WHERE c.work_id = w.id) AS file,
            IFNULL(st.watched, 0) AS watched, IFNULL(st.times_watched, 0) AS times_watched, st.last_watched,
-           (SELECT MAX(p.updated) FROM progress p WHERE p.profile_id = ?10 AND p.work_id = w.id) AS played
+           (SELECT MAX(p.updated) FROM progress p WHERE p.profile_id = +?10 AND p.work_id = w.id) AS played
     FROM watch_shows x CROSS JOIN works w ON w.root_id = x.id AND w.kind = 'episode'
     CROSS JOIN works s ON s.id = w.parent_id
-    LEFT JOIN work_states st ON st.work_id = w.id AND st.profile_id = ?10
+    LEFT JOIN work_states st ON st.work_id = w.id AND st.profile_id = +?10
     WHERE x.id NOT IN (SELECT show_id FROM watch_kept)
       AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id AND v.copies > 0
                   AND (?5 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?5))))
@@ -172,7 +172,7 @@ watch AS MATERIALIZED (
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))
                             END AS reachable
                      FROM library_works lw JOIN works w ON w.id = lw.work_id
-                     WHERE lw.library_id = ?1 AND lw.parent_id IS NULL
+                     WHERE lw.library_id = +?1 AND lw.parent_id IS NULL
                        AND (?2 IS NULL OR (w.sort_title, w.id) > (?2, ?3))
                        AND (?5 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?5)))
                        AND (?6 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?6) r WHERE NOT (
@@ -191,13 +191,13 @@ watch AS MATERIALIZED (
                         WHEN ws.files_watched > 0 OR ws.last_played IS NOT NULL THEN 'started'
                         ELSE 'not_started' END
             FROM watch ws WHERE ws.show_id = w.id), 'not_started')
-  ELSE CASE WHEN EXISTS (SELECT 1 FROM work_states st WHERE st.work_id = w.id AND st.profile_id = ?10
+  ELSE CASE WHEN EXISTS (SELECT 1 FROM work_states st WHERE st.work_id = w.id AND st.profile_id = +?10
                          AND st.watched = 1) THEN 'watched'
-            WHEN EXISTS (SELECT 1 FROM progress p WHERE p.work_id = w.id AND p.profile_id = ?10) THEN 'started'
+            WHEN EXISTS (SELECT 1 FROM progress p WHERE p.work_id = w.id AND p.profile_id = +?10) THEN 'started'
             ELSE 'not_started' END END))
                WHERE ?7 = 0 OR reachable > 0
                ORDER BY sort_title, id
-               LIMIT ?4"#,
+               LIMIT +?4"#,
             library,
             after_title,
             after_id,
@@ -225,29 +225,29 @@ watch AS MATERIALIZED (
         .collect();
         let total = sqlx::query_scalar!(
             r#"WITH watch_shows AS MATERIALIZED (SELECT lw.work_id AS id FROM library_works lw
-                                    WHERE lw.library_id = ?1 AND lw.parent_id IS NULL AND lw.kind = 'show'
+                                    WHERE lw.library_id = +?1 AND lw.parent_id IS NULL AND lw.kind = 'show'
                                       AND ?6 IS NOT NULL),
 watch_kept AS MATERIALIZED (
     SELECT k.show_id, k.episodes, k.episodes_watched, k.files, k.files_watched, k.seasons, k.times_watched,
            k.last_watched, k.last_played
-    FROM watch_shows x CROSS JOIN show_watch k ON k.profile_id = ?7 AND k.show_id = x.id
+    FROM watch_shows x CROSS JOIN show_watch k ON k.profile_id = +?7 AND k.show_id = x.id
     WHERE (k.libraries IS ?2 OR NOT EXISTS (
         SELECT 1 FROM libraries b
         WHERE (k.libraries IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(k.libraries)))
            != (?2 IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?2)))
           AND EXISTS (SELECT 1 FROM library_works v WHERE v.library_id = b.id
                       AND v.root_id = k.show_id AND v.kind = 'episode' AND v.copies > 0)))
-      AND k.rules IS ?3 AND k.worked_out_on <= ?8
+      AND k.rules IS +?3 AND k.worked_out_on <= ?8
       AND (k.fresh_until IS NULL OR k.fresh_until > ?8)),
 watch_episodes AS MATERIALIZED (
     SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= ?8) AS aired,
            IFNULL(s."index", 0) > 0 AS numbered,
            (SELECT MAX(c.part_of IS NULL) FROM copies c WHERE c.work_id = w.id) AS file,
            IFNULL(st.watched, 0) AS watched, IFNULL(st.times_watched, 0) AS times_watched, st.last_watched,
-           (SELECT MAX(p.updated) FROM progress p WHERE p.profile_id = ?7 AND p.work_id = w.id) AS played
+           (SELECT MAX(p.updated) FROM progress p WHERE p.profile_id = +?7 AND p.work_id = w.id) AS played
     FROM watch_shows x CROSS JOIN works w ON w.root_id = x.id AND w.kind = 'episode'
     CROSS JOIN works s ON s.id = w.parent_id
-    LEFT JOIN work_states st ON st.work_id = w.id AND st.profile_id = ?7
+    LEFT JOIN work_states st ON st.work_id = w.id AND st.profile_id = +?7
     WHERE x.id NOT IN (SELECT show_id FROM watch_kept)
       AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id AND v.copies > 0
                   AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
@@ -281,7 +281,7 @@ watch AS MATERIALIZED (
     SELECT show_id, episodes, episodes_watched, files, files_watched, seasons, times_watched, last_watched,
            last_played FROM watch_live WHERE episodes > 0)
                SELECT COUNT(*) AS "n!: i64" FROM library_works lw JOIN works w ON w.id = lw.work_id
-               WHERE lw.library_id = ?1 AND lw.parent_id IS NULL
+               WHERE lw.library_id = +?1 AND lw.parent_id IS NULL
                  AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))
                  AND (?4 = 0 OR CASE WHEN ?3 IS NULL OR w.kind <> 'show' THEN
                         EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id AND v.reachable > 0
@@ -315,9 +315,9 @@ watch AS MATERIALIZED (
                         WHEN ws.files_watched > 0 OR ws.last_played IS NOT NULL THEN 'started'
                         ELSE 'not_started' END
             FROM watch ws WHERE ws.show_id = w.id), 'not_started')
-  ELSE CASE WHEN EXISTS (SELECT 1 FROM work_states st WHERE st.work_id = w.id AND st.profile_id = ?7
+  ELSE CASE WHEN EXISTS (SELECT 1 FROM work_states st WHERE st.work_id = w.id AND st.profile_id = +?7
                          AND st.watched = 1) THEN 'watched'
-            WHEN EXISTS (SELECT 1 FROM progress p WHERE p.work_id = w.id AND p.profile_id = ?7) THEN 'started'
+            WHEN EXISTS (SELECT 1 FROM progress p WHERE p.work_id = w.id AND p.profile_id = +?7) THEN 'started'
             ELSE 'not_started' END END)"#,
             library,
             libraries,
