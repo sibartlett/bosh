@@ -626,7 +626,7 @@
     function announce(finished) {
       const said = finished.map((library) => `${finishedLine(library)}.`);
       const left = timeLeft(lead()?.id);
-      const quarter = Math.floor(fraction("identified", lead()?.id) * 4);
+      const quarter = Math.min(3, Math.floor(fraction("identified", lead()?.id) * 4));
       if (seconds >= end) {
         const ready = [
           allFilms.length && `${allFilms.length} movies`,
