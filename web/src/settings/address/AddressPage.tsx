@@ -15,6 +15,7 @@ import { api, call } from "../../api";
 import { andList, when } from "../../format";
 import { t as translate } from "../../i18n";
 import { AreaHead, asError, fieldError, LockedLine, SavedMark, Section, useSay } from "../common";
+import { SetByEnvironment } from "../setBy";
 import { areaName } from "../areas";
 import { proxiesChanged, proxiesQuery } from "../proxies";
 import {
@@ -58,9 +59,6 @@ const NO_SHOW_MS = 2 * 60_000;
 const STALLED_MS = 5 * 60_000;
 
 /** When a check ran, as Settings says it: "today at 9:14 AM". */
-/** What sets the address in the server's environment. */
-const VARIABLES = { address: "BOSH_ADDRESS", way: "BOSH_ADDRESS_WAY" };
-
 const at = (ms: number) => when(new Date(ms).toISOString());
 
 /** A name's host and its domain, for a DNS record: `bosh` and `example.com`. */
@@ -483,19 +481,7 @@ function Asking(props: { ask: Ask; busy: boolean; error: unknown; onCancel: () =
 /** The address is only read and checked here: the server's environment sets it, or the owner alone changes it. */
 function Locked({ view: { owner, set_by } }: { view: AddressView }) {
   const { t } = useTranslation("settings");
-  if (set_by)
-    return (
-      <LockedLine>
-        <Trans
-          t={t}
-          i18nKey="address.setByEnvironment"
-          components={{
-            address: <code className="font-mono">{VARIABLES.address}</code>,
-            way: <code className="font-mono">{VARIABLES.way}</code>,
-          }}
-        />
-      </LockedLine>
-    );
+  if (set_by) return <SetByEnvironment variables={["BOSH_ADDRESS", "BOSH_ADDRESS_WAY"]} />;
   return <LockedLine>{owner ? t("address.ownerOnly", { owner }) : t("address.ownerOnlyNoName")}</LockedLine>;
 }
 

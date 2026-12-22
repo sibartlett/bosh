@@ -1250,12 +1250,7 @@ impl Accounts {
                     return Err(AccountsError::PasswordOnly(password_only));
                 }
             }
-            // Within the write, so a sign-in finishing meanwhile finds
-            // them ended.
-            for account in stranded {
-                self.forget_waiting(account);
-                tracing::info!(%account, "two-step went off: its passkeys moved away, and it had no recovery codes");
-            }
+            self.passkeys_stranded(stranded);
         }
         if let Some(required) = change.two_step_required {
             let was = two_step_required(&mut *tx).await?;

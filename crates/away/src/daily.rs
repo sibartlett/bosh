@@ -87,14 +87,15 @@ impl Away {
     pub async fn checked(&self, before: &super::View, lookup: Lookup) -> Result<(), StoreError> {
         let now = self.now();
         self.change(|kept| {
-            if kept.address != before.address || kept.set_at != before.set_at {
+            let address = self.in_use(kept).clone();
+            if address != before.address || kept.set_at != before.set_at {
                 return;
             }
             let result = match lookup {
                 Lookup::Skipped => Resolution::Timeout,
                 Lookup::NotFound => Resolution::NotFound,
                 Lookup::Found(ips) if ips.is_empty() => Resolution::NotFound,
-                Lookup::Found(ips) if kept.address.elsewhere(&ips, &kept.home_public) => Resolution::Elsewhere,
+                Lookup::Found(ips) if address.elsewhere(&ips, &kept.home_public) => Resolution::Elsewhere,
                 Lookup::Found(_) => Resolution::Found,
             };
             let failed = matches!(result, Resolution::NotFound | Resolution::Timeout);

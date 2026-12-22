@@ -277,10 +277,6 @@ fn a_mail_server_only_partly_set_stops_the_start_and_only_that() {
 fn boshs_address_from_the_environment_is_used_until_its_taken_out() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
-    let output = bosh(&data, &["run"]).env("BOSH_ADDRESS", "bosh.example.com").output().unwrap();
-    assert_eq!(output.status.code(), Some(1));
-    assert!(stderr(&output).contains("only partly set: set BOSH_ADDRESS_WAY (to proxy"), "{}", stderr(&output));
-
     let mut command = server(&data);
     command.env("BOSH_ADDRESS", "bosh.example.com").env("BOSH_ADDRESS_WAY", "proxy");
     for (command, said) in [

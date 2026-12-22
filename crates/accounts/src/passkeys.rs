@@ -207,17 +207,13 @@ pub(crate) struct Used {
     credential: String,
 }
 
-/// What [`Accounts::passkeys_follow`] did.
+/// Passkeys that stay at an address Bosh's moved away from.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Followed {
-    Moved,
-    /// They belonged to neither address, or to the new one already.
-    Unchanged,
-    /// They stay at the address before, where `made` of them were made.
-    Stayed {
-        address: String,
-        made: i64,
-    },
+pub struct LeftBehind {
+    /// Where they still belong.
+    pub address: String,
+    /// How many would have stopped working.
+    pub made: i64,
 }
 
 impl Accounts {
@@ -777,35 +773,48 @@ impl Accounts {
         Ok(stranded)
     }
 
-    /// Bosh's address changed from `before` to `now` with no one there to
-    /// ask, as the server started: passkeys belong to the new one if they
-    /// belonged to none, or to the one before with none made at its name,
-    /// which would stop working. Whether they moved, or stay at another.
-    pub async fn passkeys_follow(&self, before: Option<&str>, now: &str) -> Result<Followed, AccountsError> {
+    /// Bosh's address changed from `before` to `now`: passkeys belong to it
+    /// when they belonged to none, or to the one before. When the owner
+    /// wasn't `asked`, as at a start, they stay if any would stop working.
+    pub async fn passkeys_follow(
+        &self,
+        before: Option<&str>,
+        now: &str,
+        asked: bool,
+    ) -> Result<Option<LeftBehind>, AccountsError> {
         let mut tx = self.inner.db.write().await?;
+        let name = Place::parse(now).map(|place| place.name);
         let row = sqlx::query!(
-            r#"SELECT passkeys_address, passkeys_rp_id,
-                      (SELECT COUNT(*) FROM passkeys WHERE rp_id = passkeys_rp_id) AS "made!: i64"
-               FROM sign_in_settings WHERE id = 1"#
+            r#"SELECT passkeys_address, (SELECT COUNT(*) FROM working_passkeys WHERE rp_id IS NOT ?1) AS "made!: i64"
+               FROM sign_in_settings WHERE id = 1"#,
+            name
         )
         .fetch_one(&mut *tx)
         .await?;
         if let Some(address) = row.passkeys_address {
             if address == now || before != Some(address.as_str()) {
-                return Ok(Followed::Unchanged);
+                return Ok(None);
             }
-            // The same name on another port keeps them.
-            let same_name = Place::parse(now).is_some_and(|place| Some(place.name) == row.passkeys_rp_id);
-            if row.made > 0 && !same_name {
-                return Ok(Followed::Stayed { address, made: row.made });
+            if row.made > 0 && !asked {
+                return Ok(Some(LeftBehind { address, made: row.made }));
             }
         }
-        for account in self.move_passkeys(&mut tx, now).await? {
-            self.forget_waiting(account);
-        }
+        let stranded = self.move_passkeys(&mut tx, now).await?;
+        self.passkeys_stranded(stranded);
         tx.commit().await?;
         self.passkeys_moved();
-        Ok(Followed::Moved)
+        tracing::info!("passkeys belong to Bosh's new address");
+        Ok(None)
+    }
+
+    /// Ends the sign-ins waiting on accounts whose two-step went off as
+    /// passkeys moved. Within the write, so a sign-in finishing meanwhile
+    /// finds them ended.
+    pub(crate) fn passkeys_stranded(&self, accounts: Vec<Uuid>) {
+        for account in accounts {
+            self.forget_waiting(account);
+            tracing::info!(%account, "two-step went off: its passkeys moved away, and it had no recovery codes");
+        }
     }
 
     /// After passkeys moved (written): challenges asked at the old address

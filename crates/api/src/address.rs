@@ -20,7 +20,7 @@ use utoipa::ToSchema;
 use crate::error::{ApiError, ErrorCode};
 use crate::libraries::{admin, admin_watching, invalid};
 use crate::places::PlaceView;
-use crate::trusted_proxies::SetBy;
+use crate::set_by::SetBy;
 use crate::{AppState, Viewer};
 
 /// How long looking a name up may take.
@@ -255,9 +255,6 @@ pub(crate) async fn set_address(
     body: Result<Json<AddressSet>, JsonRejection>,
 ) -> Response {
     let (viewer, away) = take!(changer(&state, &headers).await);
-    if away.configured() {
-        return away_error(AwayError::Configured);
-    }
     let Ok(Json(body)) = body else {
         return ApiError::new(ErrorCode::BadRequest, "address.notSent").into_response();
     };
@@ -277,41 +274,19 @@ pub(crate) async fn set_address(
                 target: "settings",
                 account = %viewer.account,
                 from = %from,
-                "Bosh's address changed: {} ({})",
-                address.name.as_deref().unwrap_or("none"),
-                address.way.as_str(),
+                "Bosh's address changed: {address}",
             );
-            passkeys_follow(&state, &headers, before.url(), address.url()).await;
+            // Passkeys belong to it by default (accounts.md#passkeys).
+            if let Some(now) = address.url()
+                && let Err(err) = state.accounts.passkeys_follow(before.url().as_deref(), &now, true).await
+            {
+                tracing::warn!("passkeys didn't move to Bosh's address: {err}");
+            }
         }
         Ok(false) => {}
         Err(err) => return away_error(err),
     }
     view(&state, &away, true, &client).await
-}
-
-/// Passkeys belong to Bosh's address by default (accounts.md#passkeys):
-/// to the new one, when they belonged to none or to the one `before`.
-async fn passkeys_follow(state: &AppState, headers: &HeaderMap, before: Option<String>, now: Option<String>) {
-    let Some(now) = now else { return };
-    let place = match state.accounts.passkeys_place().await {
-        Ok(place) => place,
-        Err(err) => {
-            tracing::warn!("passkeys' address couldn't be read, so it stays: {err}");
-            return;
-        }
-    };
-    let follows = match &place {
-        None => true,
-        Some(place) => before.as_deref() == Some(place.address.as_str()) && place.address != now,
-    };
-    if !follows {
-        return;
-    }
-    let Ok(viewer) = crate::auth::session(state, headers).await else { return };
-    let change = accounts::two_step::SignInSettingsChange { passkeys_address: Some(now), ..Default::default() };
-    if let Err(err) = state.accounts.change_sign_in_settings(&viewer, change).await {
-        tracing::warn!("passkeys didn't move to Bosh's address: {err}");
-    }
 }
 
 /// The owner, with administration confirmed, and the address.

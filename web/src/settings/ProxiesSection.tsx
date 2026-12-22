@@ -15,6 +15,7 @@ import { t as translate } from "../i18n";
 import type { components } from "../schema";
 import { AskFirst, Button, Field, Icon, Notice, Problem, Skeleton } from "../ui";
 import { aboutFields, asError, fieldError, LockedLine, Section, useSay } from "./common";
+import { mono, SetByEnvironment } from "./setBy";
 
 type Proxies = components["schemas"]["TrustedProxies"];
 type Proxy = components["schemas"]["TrustedProxy"];
@@ -26,8 +27,6 @@ const KEY = "trusted_proxies";
 const FILE = "bosh.toml";
 const VARIABLE = "BOSH_TRUSTED_PROXIES";
 const FLAG = "--trusted-proxies";
-
-const mono = (text: string) => <code className="font-mono">{text}</code>;
 
 /** What names each place the list can be set, for the lines that point there. */
 const SOURCE = {
@@ -382,8 +381,7 @@ function Locked({ proxies }: { proxies: Proxies }) {
   const { t } = useTranslation("settings");
   let line: ReactNode = null;
   if (proxies.set_by === "file") line = <Trans t={t} i18nKey="network.proxies.setByFile" components={SOURCE.file} />;
-  else if (proxies.set_by === "environment")
-    line = <Trans t={t} i18nKey="network.proxies.setByEnvironment" components={SOURCE.environment} />;
+  else if (proxies.set_by === "environment") return <SetByEnvironment variables={[VARIABLE]} />;
   else if (proxies.set_by === "flag")
     line = <Trans t={t} i18nKey="network.proxies.setByFlag" components={SOURCE.flag} />;
   else if (!proxies.changes)

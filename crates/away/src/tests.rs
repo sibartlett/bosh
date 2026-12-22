@@ -21,6 +21,14 @@ async fn away() -> (Away, Arc<ManualClock>, tempfile::TempDir) {
     (away, clock, dir)
 }
 
+/// The server started again on the same database, with the address its
+/// environment sets.
+async fn started(dir: &tempfile::TempDir, configured: Option<Address>) -> (Away, Option<Address>) {
+    let db = Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    let signer = Signer::from_seed(&[3; 32]).unwrap();
+    Away::with_configured(db, Context::system(), signer, configured).await.unwrap()
+}
+
 fn proxy(name: &str) -> Address {
     Address { way: Way::Proxy, name: Some(name.to_owned()) }
 }
@@ -31,8 +39,7 @@ async fn the_address_starts_home_only_and_is_kept() {
     assert_eq!(away.address(), Address::default());
     assert!(away.set(proxy("bosh.example.com"), OWNER).await.unwrap());
     assert!(!away.set(proxy("bosh.example.com"), OWNER).await.unwrap(), "the same changes nothing");
-    let db = Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    let again = Away::open(db, Context::system(), Signer::from_seed(&[3; 32]).unwrap()).await.unwrap();
+    let (again, _) = started(&dir, None).await;
     assert_eq!(again.address(), proxy("bosh.example.com"));
     assert_eq!(again.view().set_by, Some(OWNER));
     // Home only forgets the name.
@@ -49,25 +56,19 @@ async fn the_environments_address_is_used_over_the_saved_one_which_comes_back() 
         away.told(Told::Unreachable).await.unwrap();
     };
     failed(away).await;
-    let start = async |configured: Option<Address>| {
-        let db = Db::open(&dir.path().join("bosh.db")).await.unwrap();
-        let signer = Signer::from_seed(&[3; 32]).unwrap();
-        Away::with_configured(db, Context::system(), signer, configured).await.unwrap()
-    };
-
     let given = proxy("given.example.com");
-    let (away, before) = start(Some(given.clone())).await;
+    let (away, before) = started(&dir, Some(given.clone())).await;
     assert_eq!((away.address(), before), (given.clone(), Some(proxy("saved.example.com"))));
     let view = away.view();
-    assert!(away.configured() && view.away.is_none() && view.set_by.is_none(), "the check was of the other");
+    assert!(away.configured() && view.away.is_none(), "the check was of the other");
     let refused = away.set(proxy("typed.example.com"), OWNER).await;
     assert!(matches!(refused, Err(AwayError::Configured)), "{refused:?}");
     failed(away).await;
 
-    let (away, before) = start(Some(given.clone())).await;
+    let (away, before) = started(&dir, Some(given.clone())).await;
     assert!(before.is_none() && away.view().away.is_some(), "the same again keeps its checks");
 
-    let (away, before) = start(None).await;
+    let (away, before) = started(&dir, None).await;
     assert_eq!((away.address(), before), (proxy("saved.example.com"), Some(given)));
     let view = away.view();
     assert!(!away.configured() && view.away.is_none());
@@ -78,14 +79,10 @@ async fn the_environments_address_is_used_over_the_saved_one_which_comes_back() 
 async fn an_offer_goes_by_the_address_in_use() {
     let (away, _, dir) = away().await;
     drop(away);
-    let start = async |configured: Option<Address>| {
-        let db = Db::open(&dir.path().join("bosh.db")).await.unwrap();
-        let signer = Signer::from_seed(&[3; 32]).unwrap();
-        Away::with_configured(db, Context::system(), signer, configured).await.unwrap().0
-    };
-    let away = start(Some(proxy("given.example.com"))).await;
+    let (away, _) = started(&dir, Some(proxy("given.example.com"))).await;
     assert!(!away.offer(Occasion::Phone).await.unwrap(), "it plays away already");
-    assert!(start(None).await.offer(Occasion::Phone).await.unwrap(), "and that didn't use it up");
+    let (away, _) = started(&dir, None).await;
+    assert!(away.offer(Occasion::Phone).await.unwrap(), "and that didn't use it up");
 }
 
 #[tokio::test]

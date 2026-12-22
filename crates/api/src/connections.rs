@@ -22,7 +22,7 @@ use uuid::Uuid;
 
 use crate::error::{ApiError, ErrorCode};
 use crate::language::Lang;
-use crate::trusted_proxies::SetBy;
+use crate::set_by::SetBy;
 use crate::{AppState, Viewer};
 
 /// A connection, never with its secrets' values.

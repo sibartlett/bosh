@@ -198,20 +198,16 @@ fn health(flags: &Flags) -> Result<(), RunError> {
 /// would be left behind (remote.md#from-the-environment).
 async fn address_changed(accounts: &accounts::Accounts, before: &away::Address, away: &away::Away) {
     let now = away.address();
-    tracing::info!(
-        target: "settings",
-        "Bosh's address changed: {} ({}), as {} it",
-        now.name.as_deref().unwrap_or("none"),
-        now.way.as_str(),
-        if away.configured() { "the environment sets" } else { "Settings has" },
-    );
+    let set_by = if away.configured() { "the environment sets" } else { "Settings has" };
+    tracing::info!(target: "settings", "Bosh's address changed: {now}, as {set_by} it");
     let Some(url) = now.url() else { return };
-    match accounts.passkeys_follow(before.url().as_deref(), &url).await {
-        Ok(accounts::passkeys::Followed::Stayed { address, made }) => tracing::warn!(
-            made,
-            "passkeys still belong to {address}, where people made them: the owner can move them in Settings"
+    match accounts.passkeys_follow(before.url().as_deref(), &url, false).await {
+        Ok(None) => {}
+        Ok(Some(left)) => tracing::warn!(
+            made = left.made,
+            "passkeys still belong to {}, where people made them: the owner can move them in Settings",
+            left.address
         ),
-        Ok(accounts::passkeys::Followed::Moved | accounts::passkeys::Followed::Unchanged) => {}
         Err(err) => tracing::warn!("passkeys didn't move to Bosh's address: {err}"),
     }
 }
@@ -641,28 +637,22 @@ fn run_once(
         // Bosh's address and its checks (remote.md#one-address), the checks'
         // answers signed with the server's own key. Without it, Settings →
         // Network → Address answers `unavailable`.
-        let away = match away::Signer::from_seed(keys.identity.bytes()) {
-            Some(signer) => {
-                let opened =
-                    away::Away::with_configured(db.clone(), context.clone(), signer, configured.address.clone()).await;
-                match opened {
-                    Ok((away, before)) => {
-                        if let Some(before) = before {
-                            address_changed(&accounts, &before, &away).await;
-                        }
-                        Ok(away)
-                    }
-                    Err(err) => {
-                        tracing::error!("Bosh's address can't be read, so it's left out for now: {err}");
-                        Err(())
-                    }
-                }
-            }
+        let configured_address = configured.address.clone();
+        let opened = match away::Signer::from_seed(keys.identity.bytes()) {
+            Some(signer) => away::Away::with_configured(db.clone(), context.clone(), signer, configured_address)
+                .await
+                .map_err(|err| {
+                    tracing::error!("Bosh's address can't be read, so it's left out for now: {err}");
+                }),
             None => {
                 tracing::error!("identity.key isn't a key, so Bosh's address is left out for now");
                 Err(())
             }
         };
+        if let Ok((away, Some(before))) = &opened {
+            address_changed(&accounts, before, away).await;
+        }
+        let away = opened.map(|(away, _)| away);
         // Requests and wants, sent through Radarr and Sonarr and read back
         // (automation.md#wants); webhooks only hurry the reads.
         let hooks = automation::Hooks::new(context.clone(), db.clone());

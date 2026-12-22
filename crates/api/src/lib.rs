@@ -97,6 +97,7 @@ mod search;
 mod server_logs;
 mod server_numbers;
 pub mod serving;
+mod set_by;
 mod settings;
 mod setup;
 mod show_marks;

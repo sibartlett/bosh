@@ -120,6 +120,13 @@ pub struct Address {
     pub name: Option<String>,
 }
 
+impl std::fmt::Display for Address {
+    /// `bosh.example.com (proxy)`, for the log.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} ({})", self.name.as_deref().unwrap_or("none"), self.way.as_str())
+    }
+}
+
 impl Address {
     /// Whether the server looks the name up: not a Tailscale one, which
     /// only the tailnet finds, and the server's own DNS may not ask it.
@@ -183,6 +190,7 @@ pub struct OpenCheck {
 #[derive(Debug, Clone)]
 pub struct View {
     pub address: Address,
+    /// The profile that saved the one Settings has, and when.
     pub set_by: Option<Uuid>,
     pub set_at: Option<i64>,
     pub away: Option<AwayReport>,
@@ -346,6 +354,8 @@ struct Inner {
     db: Db,
     context: Context,
     signer: Signer,
+    /// The address the server's environment sets, over the one kept.
+    configured: Option<Address>,
     kept: RwLock<store::Kept>,
     /// Held across a change's write, so changes land one at a time.
     writing: tokio::sync::Mutex<()>,
@@ -380,11 +390,12 @@ impl Away {
         signer: Signer,
         configured: Option<Address>,
     ) -> Result<(Self, Option<Address>), StoreError> {
-        let (kept, before) = store::start(&db, configured).await?;
+        let (kept, before) = store::start(&db, configured.as_ref()).await?;
         let away = Self(Arc::new(Inner {
             db,
             context,
             signer,
+            configured,
             kept: RwLock::new(kept),
             writing: tokio::sync::Mutex::new(()),
             open: Mutex::new(None),
@@ -414,14 +425,19 @@ impl Away {
         self.0.context.now_ms()
     }
 
+    /// The address in use, with `kept` kept.
+    fn in_use<'a>(&'a self, kept: &'a store::Kept) -> &'a Address {
+        self.0.configured.as_ref().unwrap_or(&kept.address)
+    }
+
     /// Bosh's address now.
     pub fn address(&self) -> Address {
-        self.0.kept.read().unwrap_or_else(PoisonError::into_inner).address.clone()
+        self.in_use(&self.0.kept.read().unwrap_or_else(PoisonError::into_inner)).clone()
     }
 
     /// Whether the server's environment sets it, so it can't be set here.
     pub fn configured(&self) -> bool {
-        self.0.kept.read().unwrap_or_else(PoisonError::into_inner).configured
+        self.0.configured.is_some()
     }
 
     /// The key the signed answer is signed with.
@@ -434,7 +450,7 @@ impl Away {
         let kept = self.kept();
         let open = self.open_now();
         View {
-            address: kept.address,
+            address: self.in_use(&kept).clone(),
             set_by: kept.set_by,
             set_at: kept.set_at,
             away: kept.away,
@@ -474,9 +490,7 @@ impl Away {
             kept.address = address;
             kept.set_by = Some(by);
             kept.set_at = Some(now);
-            kept.away = None;
-            kept.home = None;
-            kept.daily = None;
+            kept.clear_checks();
         })
         .await?;
         *lock(&self.0.open) = None;
