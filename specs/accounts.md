@@ -1333,7 +1333,8 @@ The web client's sign-ins:
   It uses the session cookie’s protections and grants no access. Only
   [new sign-in notices](notifications.md#security-notifications) use it.
   The server keeps a hash per account and the last use. Clearing cookies
-  makes the next sign-in look new.
+  makes the next sign-in look new. The browser an account is made on is
+  known from the start.
 
 - A session token is 256 random bits, stored hashed, kept in an
   `HttpOnly`, `SameSite=Lax` cookie no script can read

@@ -67,11 +67,14 @@ impl NewSignIn {
         security(tx, account, &detail, self.at).await
     }
 
+    /// Remembers the device by its `marker`, telling of one not seen
+    /// lately, unless the account is only now being made on it.
     pub(crate) async fn remember(
         &self,
         tx: &mut sqlx::SqliteConnection,
         account: Uuid,
         marker: &str,
+        new_account: bool,
     ) -> Result<Option<Vec<u8>>, AccountsError> {
         if marker.is_empty() {
             self.notify(tx, account).await?;
@@ -94,9 +97,9 @@ impl NewSignIn {
         .await?
         .rows_affected()
             == 1;
-        if new {
+        if new && !new_account {
             self.notify(tx, account).await?;
-        } else {
+        } else if !new {
             sqlx::query!("UPDATE sign_in_devices SET seen=?3 WHERE account=?1 AND device=?2", account, device, self.at)
                 .execute(&mut *tx)
                 .await?;

@@ -61,7 +61,7 @@ shared destinations, summaries or retries to another destination.
 The following events trigger a notice.
 
 - signed in on a new device or browser (one not seen in 90 days), with
-  where and when;
+  where and when, except the one the account was made on;
 - password changed, a passkey added or removed, two-step sign-in turned on
   or off, recovery codes made again;
 - an app password or tool token made;
@@ -79,6 +79,11 @@ one that isn’t signed in any more after its session or app is ended from
 the account, its profile is deleted, everything is signed out or a
 password change signs out elsewhere: its next sign-in is new. Without an
 ID, each app sign-in counts as new.
+
+The browser that makes its own account, in setup, by accepting an
+invitation or at a first sign-in through a provider, is remembered
+without a notice. The first sign-in to an account an administrator made
+raises one.
 
 The account’s main profile gets a private `security` notice when wrong
 passwords reach either limit for the account (5 from one address or 50

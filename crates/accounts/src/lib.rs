@@ -940,7 +940,8 @@ impl Accounts {
         email::initial(&mut tx, account, email).await?;
         // Setup's later steps begin.
         Self::write_setup_progress(&mut tx, &SetupProgress::fresh()).await?;
-        let token = self.insert_session(&mut tx, account, profile, device).await?;
+        let start = sso::SessionStart::password(now).of_a_new_account();
+        let token = self.insert_session_as(&mut tx, account, profile, device, start).await?;
         tx.commit().await?;
         self.owner_changed();
         self.setup_state().code = None;
@@ -1223,7 +1224,7 @@ impl Accounts {
             path_home: device.path_home,
             at: now,
         }
-        .remember(tx, account, &marker)
+        .remember(tx, account, &marker, start.new_account)
         .await?;
         let hint = match (start.link, start.sign_out_hint.as_deref()) {
             (Some(link), Some(hint)) => self.seal_sign_out_hint(tx, link, id, hint).await?,

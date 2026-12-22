@@ -259,7 +259,7 @@ impl Accounts {
             path_home,
             at: now,
         }
-        .remember(tx, account, &marker)
+        .remember(tx, account, &marker, false)
         .await?;
         // Every account's ended tokens go, not only this one's.
         sqlx::query!("DELETE FROM jellyfin_tokens WHERE last_used < ?1", idle_since).execute(&mut **tx).await?;
