@@ -257,6 +257,9 @@ test.each(["/libraries/l1", "/settings/backups"])("switches in place except duri
   await later(10_000);
   down = true;
   await later(10_000);
+  // A laptop slept meanwhile: the first after it is a first again.
+  vi.setSystemTime(Date.now() + 3_600_000);
+  await later(10_000);
   expect(screen.getByRole("link", { name: "Skip to content" })).toBeTruthy();
   await later(10_000);
   expect(screen.getAllByText(/server can’t be reached/)).not.toHaveLength(0);
@@ -273,7 +276,7 @@ test.each(["/libraries/l1", "/settings/backups"])("switches in place except duri
   expect(asked()).toBeGreaterThan(before);
 });
 
-test("where the device keeps no downloads, the page stays and Bosh isn't checked for them", async () => {
+test("where the device keeps no downloads, the server bar says Bosh is gone and the page stays", async () => {
   signedIn({ "GET /api/v1/server": () => ({ status: 502 }) });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
@@ -286,9 +289,12 @@ test("where the device keeps no downloads, the page stays and Bosh isn't checked
     </QueryClientProvider>,
   );
   expect(await screen.findByRole("link", { name: "Skip to content" })).toBeTruthy();
-  fireEvent(window, new Event("offline"));
+  // With nothing on the page asking for anything.
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  await act(() => vi.advanceTimersByTimeAsync(11_000));
   expect(await screen.findByText(/Can't reach the server/)).toBeTruthy();
-  expect(client.getQueryState(["offline", "reachable"])).toBeUndefined();
+  await act(() => vi.advanceTimersByTimeAsync(25_000));
+  expect(client.getQueryData(["offline", "reachable"])).toBe(false);
   expect(screen.getByRole("link", { name: "Skip to content" })).toBeTruthy();
 });
 

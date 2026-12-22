@@ -80,24 +80,30 @@ export const GoOffline = createContext<((profile: string) => void) | null>(null)
  * checks fail before the new one works.
  */
 const secondAfter = 5_000;
+/** And how long after it another is a first again: nothing asked in between, as while a laptop slept. */
+const inARow = 3 * retryEvery;
 
 /**
- * Goes offline at the second failed check in a row; the first says so
- * (`lost`), over the page in use. Only mounted in the signed-in shell:
+ * Goes offline at the second failed check in a row, where the device keeps
+ * downloads; the first says so (`lost`), over the page in use. Only mounted in the signed-in shell:
  * players, setup and restore own their connection changes.
  */
-export function CheckConnection(props: { profile: string; goOffline: (profile: string) => void; lost: () => void }) {
+export function CheckConnection(props: { profile: string; goOffline?: (profile: string) => void; lost: () => void }) {
   const { profile, goOffline, lost } = props;
   const { answers, at } = useAnswersAt();
   // When the first of the failed checks in a row was.
   const failedAt = useRef<number | null>(null);
   useEffect(() => {
     if (answers === undefined) return;
-    if (answers) failedAt.current = null;
-    else if (failedAt.current === null) {
+    if (answers) {
+      failedAt.current = null;
+      return;
+    }
+    const since = failedAt.current === null ? Infinity : at - failedAt.current;
+    if (since > inARow) {
       failedAt.current = at;
       lost();
-    } else if (at - failedAt.current >= secondAfter) goOffline(profile);
+    } else if (since >= secondAfter) goOffline?.(profile);
   }, [answers, at, goOffline, lost, profile]);
   return null;
 }

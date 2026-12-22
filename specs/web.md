@@ -323,8 +323,9 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   doesn't answer within five seconds (a proxy error or portal page
   doesn't count), the server bar says so over the page. At the second
   failed check in a row, the app switches to Downloads alone (one within
-  five seconds of the first isn't a second: a change of network can set
-  off two at once). Setup and
+  five seconds of the first isn't a second, as a change of network can set
+  off two at once; one more than half a minute after it is a first again, as
+  when a laptop wakes). Setup and
   Settings → Backups handle restore restarts themselves. Once Bosh
   answers and says who's signed in, the full app opens on the page the
   person left, scrolled where it was, or on Downloads if the app opened
