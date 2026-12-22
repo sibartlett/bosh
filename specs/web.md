@@ -317,15 +317,15 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   kept yet, the network's answer is waited for, however long. For a minute
   after opening offline, the build's other files come from what's kept
   first, so the page isn't held up asking the server again.
-- **Switching in place**: while browsing on a device that keeps downloads
-  (elsewhere, as on a TV or over plain HTTP, the server bar says Bosh can't be
-  reached and the page stays), the client checks Bosh every 10 seconds and on a change of connection. If its own `/api/v1/server`
+- **Switching in place**: while browsing, the client checks Bosh every 10
+  seconds and on a change of connection. If its own `/api/v1/server`
   doesn't answer within five seconds (a proxy error or portal page
   doesn't count), the server bar says so over the page. At the second
-  failed check in a row, the app switches to Downloads alone (one within
-  five seconds of the first isn't a second, as a change of network can set
-  off two at once; one more than half a minute after it is a first again, as
-  when a laptop wakes). Setup and
+  failed check in a row, a device that keeps downloads switches to
+  Downloads alone; elsewhere, as on a TV or over plain HTTP, the page and
+  the bar stay. A failure within five seconds of the first isn't a second,
+  as a change of network can set off two checks at once; one more than half
+  a minute after it is a first again, as when a laptop wakes. Setup and
   Settings → Backups handle restore restarts themselves. Once Bosh
   answers and says who's signed in, the full app opens on the page the
   person left, scrolled where it was, or on Downloads if the app opened

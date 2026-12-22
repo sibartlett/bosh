@@ -83,6 +83,8 @@ function Failure({ error, reason }: { error?: Error; reason?: string | null }) {
   );
 }
 
+type Back = { to: string; label: string; state?: unknown };
+
 export function MailPage({ edit = false }: { edit?: boolean }) {
   const { t } = useTranslation("settings");
   const connections = useQuery(connectionsQuery);
@@ -90,11 +92,12 @@ export function MailPage({ edit = false }: { edit?: boolean }) {
   const replacing = edit && !!saved;
   // Adding one stays at this address, so the shell doesn't move focus.
   const [added, setAdded] = useState(false);
-  const fromNotifications = useLocation().state?.notifications;
-  const back = fromNotifications
-    ? { to: "/settings/notifications#email", label: t("notifiers.name.email") }
-    : replacing
-      ? { to: path, label: t("mail.title") }
+  const { state } = useLocation();
+  // Replacing one goes back to its page, which still knows where the person came from.
+  const back: Back = replacing
+    ? { to: path, label: t("mail.title"), state }
+    : state?.notifications
+      ? { to: "/settings/notifications#email", label: t("notifiers.name.email") }
       : { to: hub, label: areaName("connections") };
   return (
     <div className="flex max-w-[36rem] flex-col gap-6">
@@ -105,9 +108,9 @@ export function MailPage({ edit = false }: { edit?: boolean }) {
       ) : !connections.data ? (
         <Skeleton className="h-56" />
       ) : saved && !edit ? (
-        <Saved key={saved.id} saved={saved} focused={added} />
+        <Saved key={saved.id} saved={saved} focused={added} state={state} />
       ) : (
-        <MailForm key={saved?.id ?? "new"} saved={saved} cancel={back.to} onAdded={() => setAdded(true)} />
+        <MailForm key={saved?.id ?? "new"} saved={saved} back={back} onAdded={() => setAdded(true)} />
       )}
     </div>
   );
@@ -128,7 +131,7 @@ function useMailChange() {
   };
 }
 
-function MailForm({ saved, cancel, onAdded }: { saved?: Connection; cancel: string; onAdded: () => void }) {
+function MailForm({ saved, back, onAdded }: { saved?: Connection; back: Back; onAdded: () => void }) {
   const { t } = useTranslation("settings");
   const navigate = useNavigate();
   // Says where Back goes.
@@ -230,7 +233,7 @@ function MailForm({ saved, cancel, onAdded }: { saved?: Connection; cancel: stri
           {t("mail.save")}
         </Button>
         {!save.isPending && (
-          <Link to={cancel} className={buttonClass("quiet")}>
+          <Link to={back.to} state={back.state} className={buttonClass("quiet")}>
             {t("mail.cancel")}
           </Link>
         )}
@@ -239,7 +242,8 @@ function MailForm({ saved, cancel, onAdded }: { saved?: Connection; cancel: stri
   );
 }
 
-function Saved({ saved, focused }: { saved: Connection; focused: boolean }) {
+/** `state` goes along to the form that replaces it, so Back still leads where the person came from. */
+function Saved({ saved, focused, state }: { saved: Connection; focused: boolean; state: unknown }) {
   const { t } = useTranslation("settings");
   const navigate = useNavigate();
   const say = useSay();
@@ -284,7 +288,7 @@ function Saved({ saved, focused }: { saved: Connection; focused: boolean }) {
         >
           {t("mail.test")}
         </Button>
-        <Link className={buttonClass("quiet")} to={path + "/edit"}>
+        <Link className={buttonClass("quiet")} to={path + "/edit"} state={state}>
           {t("mail.replace")}
         </Link>
         <Button

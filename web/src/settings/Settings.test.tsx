@@ -1261,10 +1261,50 @@ test("a mail server waiting for its next try isn't said to be set up wrong", asy
   expect(screen.queryByText(/Check the server address/)).toBeNull();
 });
 
+test("replacing the mail server, then going back twice, leads to the notifications it was opened from", async () => {
+  const user = userEvent.setup();
+  signedIn({
+    "GET /api/v1/connections": () => ({
+      status: 200,
+      body: {
+        items: [
+          {
+            id: "mail",
+            integration: "smtp",
+            config: { host: "mail.example.com", port: 587, encryption: "STARTTLS", from: "bosh@example.com" },
+          },
+        ],
+      },
+    }),
+    "GET /api/v1/server/notifications": () => ({
+      status: 200,
+      body: [
+        {
+          service: "email",
+          revision: "one",
+          audience: "admins",
+          configured: true,
+          paused: false,
+          connected: false,
+          failed: false,
+        },
+      ],
+    }),
+  });
+  start("/settings/notifications");
+  await user.click(await screen.findByRole("link", { name: "Manage mail server" }));
+  await user.click(await screen.findByRole("link", { name: "Replace…" }));
+  await user.click(await screen.findByRole("link", { name: "Cancel" }));
+  await screen.findByRole("link", { name: "Replace…" });
+  await user.click(screen.getByRole("link", { name: "Email notifications" }));
+  expect(await screen.findByLabelText("Available to")).toBeTruthy();
+});
+
 test("changing who may use ntfy leaves an address being typed unsaved, and saving it can't be sent twice", async () => {
   const user = userEvent.setup();
   let answer = () => {};
   let audience = "admins";
+  let origin = "https://old.example.com";
   const sent = signedIn({
     "GET /api/v1/server/notifications": () => ({
       status: 200,
@@ -1273,7 +1313,7 @@ test("changing who may use ntfy leaves an address being typed unsaved, and savin
           service: "ntfy",
           revision: "one",
           audience,
-          origin: "https://old.example.com",
+          origin,
           configured: true,
           paused: true,
           connected: false,
@@ -1284,13 +1324,15 @@ test("changing who may use ntfy leaves an address being typed unsaved, and savin
     "PUT /api/v1/server/notifications": async (body) => {
       if ((body as { confirm: boolean }).confirm) await new Promise<void>((done) => (answer = done));
       audience = (body as { audience: string }).audience;
+      // Saved as the server writes it.
+      origin = (body as { origin: string }).origin.replace(/\/$/, "");
       return { status: 204 };
     },
   });
   start("/settings/notifications");
   const address = await screen.findByLabelText("ntfy server address (HTTPS)");
   await user.clear(address);
-  await user.type(address, "https://new.example.com");
+  await user.type(address, "https://new.example.com/");
   await user.selectOptions(screen.getByLabelText("Available to"), "everyone");
   await waitFor(() => expect(sentTo(sent, "PUT /api/v1/server/notifications")).toHaveLength(1));
   expect(sentTo(sent, "PUT /api/v1/server/notifications")[0]?.body).toMatchObject({
@@ -1300,18 +1342,23 @@ test("changing who may use ntfy leaves an address being typed unsaved, and savin
   });
   // Still there once the change is read back.
   await waitFor(() => expect(screen.getByLabelText<HTMLSelectElement>("Available to").value).toBe("everyone"));
-  expect(screen.getByLabelText<HTMLInputElement>("ntfy server address (HTTPS)").value).toBe("https://new.example.com");
+  expect(screen.getByLabelText<HTMLInputElement>("ntfy server address (HTTPS)").value).toBe("https://new.example.com/");
   await user.click(screen.getByRole("button", { name: "Save address" }));
   const dialog = await screen.findByRole("dialog");
   await user.click(within(dialog).getByRole("button", { name: "Save address" }));
   await user.click(await within(dialog).findByText("Saving…"));
   expect(sentTo(sent, "PUT /api/v1/server/notifications")).toHaveLength(2);
   expect(sentTo(sent, "PUT /api/v1/server/notifications")[1]?.body).toMatchObject({
-    origin: "https://new.example.com",
+    origin: "https://new.example.com/",
     confirm: true,
   });
   answer();
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() =>
+    expect(screen.getByLabelText<HTMLInputElement>("ntfy server address (HTTPS)").value).toBe(
+      "https://new.example.com",
+    ),
+  );
 });
 
 test("first notifier setup stays off until saved and needs no shared credentials", async () => {

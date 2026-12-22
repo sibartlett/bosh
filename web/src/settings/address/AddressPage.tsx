@@ -84,13 +84,13 @@ export function AddressPage() {
   const { t } = useTranslation("settings");
   const address = useQuery({
     ...addressQuery,
-    // While a phone may be checking, what it found comes in, and so does a name found at last.
-    refetchInterval: ({ state: { data } }) =>
-      data?.open
-        ? 2000
-        : data && lookedUp(data) && !["found", "elsewhere"].includes(data.daily?.result ?? "")
-          ? 30_000
-          : false,
+    // While a phone may be checking, what it found comes in, and so does a name found at last. One leading
+    // elsewhere may be as it should be for good, so it's asked about less.
+    refetchInterval: ({ state: { data } }) => {
+      if (data?.open) return 2000;
+      if (!data || !lookedUp(data) || data.daily?.result === "found") return false;
+      return data.daily?.result === "elsewhere" ? 5 * 60_000 : 30_000;
+    },
   });
   return (
     <div className="flex flex-col gap-section" aria-busy={address.isPending || undefined}>

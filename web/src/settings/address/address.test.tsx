@@ -1,6 +1,6 @@
 // Settings → Network → Address, Network's summary of it, and the phone's
 // check page (specs/remote.md#one-address).
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../../shell/Shell";
@@ -308,6 +308,18 @@ test.each([
   signedIn(() => ({ status: 200, body: { ...proxy, daily: { result, at: NOW } } }));
   start("/settings/network/address");
   expect((await screen.findByText(words)).className).toBe(color);
+});
+
+test("a name that led elsewhere is asked about again, so a corrected one clears by itself", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let result = "elsewhere";
+  signedIn(() => ({ status: 200, body: { ...proxy, daily: { result, at: NOW } } }));
+  start("/settings/network/address");
+  await screen.findByText(/pointed somewhere else/);
+  result = "found";
+  await act(() => vi.advanceTimersByTimeAsync(5 * 60_000));
+  await waitFor(() => expect(screen.queryByText(/pointed somewhere else/)).toBeNull());
+  vi.useRealTimers();
 });
 
 test("a check this page blocked isn't kept as a failed one", async () => {

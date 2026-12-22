@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useLocation } from "react-router";
 import { api, call } from "../api";
@@ -69,7 +69,12 @@ export function NotifierArea() {
     </div>
   );
 }
-function Policy(props: { view: Service; back: string; typed?: string; setTyped: (address?: string) => void }) {
+function Policy(props: {
+  view: Service;
+  back: string;
+  typed?: string;
+  setTyped: Dispatch<SetStateAction<string | undefined>>;
+}) {
   const { view, back, typed, setTyped } = props;
   const { service, configured, revision } = view;
   const { t } = useTranslation("settings");
@@ -91,12 +96,14 @@ function Policy(props: { view: Service; back: string; typed?: string; setTyped: 
       ),
     onSuccess: async (_, change) => {
       setConfirm(false);
-      if (change.origin === typed) setTyped(undefined);
       await Promise.all(
         [policies.queryKey, connectionsQuery.queryKey, destinations.queryKey].map((queryKey) =>
           client.invalidateQueries({ queryKey }),
         ),
       );
+      // Until the saved address is read back, the one typed stays rather than the old one returning.
+      if (client.getQueryState(policies.queryKey)?.status === "success")
+        setTyped((now) => (now === change.origin ? undefined : now));
       if (adding) navigate(hub + "#" + service, { replace: true });
     },
   });
