@@ -10,20 +10,16 @@ The [web spec](specs/web.md) describes behavior and tracks what’s built.
 | Navigation and responsive layout | [Shell](#the-shell), [breakpoints](#breakpoints), [focus and keyboard](#focus-and-keyboard), [motion](#motion) |
 | Controls and forms | [Components](#components), [buttons](#buttons), [menus and dialogs](#menus-and-dialogs), [fields and errors](#form-fields-and-errors), [folder picker](#folder-picker) |
 | Feedback and recovery | [Patterns](#patterns), [empty and offline states](#empty-loading-error-and-offline), [confirmation](#confirming-before-what-cant-be-undone), [saving](#saving-in-a-dialog), [live regions](#notices-and-live-regions) |
-| Browsing and title pages | [Posters](#poster), [shelves and grids](#shelf-and-grid), [hero and banner](#hero-and-banner), [title logos](#title-logos), [below the hero](#below-the-hero), [people](#person-page), [episodes](#a-shows-seasons-and-episodes) |
+| Browsing and title pages | [Posters](#poster), [shelves and grids](#shelf-and-grid), [hero and banner](#hero-and-banner), [title logos](#title-logos), [below the hero](#below-the-hero), [people](#person-page), [episodes](#a-shows-seasons-and-episodes), [choosing a match](#the-candidate-list) |
 | Lists and discovery | [Collections and playlists](#collections-and-playlists), [box sets](#box-sets), [requests](#requests) |
 | Watching | [Player layout](#the-player), [controls](#the-players-controls), [queue](#the-queue), [downloads](#downloads), [Live TV](#live-tv) |
-| Accounts and access | [Account list](#the-account-list), [email](#account-email), [limits](#the-limits-editor), [limited profiles](#what-a-limited-profile-sees), [apps and devices](#apps-and-devices) |
+| Accounts and access | [Account list](#the-account-list), [email](#account-email), [limits](#the-limits-editor), [limited profiles](#what-a-limited-profile-sees), [apps and devices](#apps-and-devices), [links and codes shown once](#shown-once) |
 | Sign-in | [Quick Connect](#quick-connect), [single sign-on](#single-sign-on), [signing in safely](#signing-in-safely), [one-time codes](#a-one-time-code-field), [device approval](#approving-another-device) |
 | Preferences and messages | [Appearance](#appearance), [languages](#languages), [library language and country](#a-librarys-language-and-country), [notifications](#notifications), [mail server](#settings--connections--mail-server) |
-| Server administration | [Activity](#activity), [background work](#background-work), [moving in](#moving-in), [Live TV settings](#settings--live-tv), [logs](#settings--logs) |
+| Server administration | [Activity](#activity), [background work](#background-work), [moving in](#moving-in), [Live TV settings](#settings--live-tv), [logs](#settings--logs), [restoring](#restoring), [Needs attention](#needs-attention) |
 | Network and remote access | [Network](#the-network), [places](#places-for-addresses), [reverse proxies](#reverse-proxies), [Bosh’s address](#boshs-address) |
 | Implementation and decisions | [Mapping to the stack](#mapping-to-the-stack), [settled with the owner](#settled-with-the-owner), [open questions](#open-questions) |
 | Public website | [Homepage](site/DESIGN.md#homepage), [features](site/DESIGN.md#features), [checklist](site/DESIGN.md#feature-checklist), [guides](site/DESIGN.md#public-documentation) |
-
-## Public documentation
-
-The [website design guide](site/DESIGN.md#public-documentation) covers guide layout, navigation and search.
 
 ## Web client mockup
 

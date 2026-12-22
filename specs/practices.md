@@ -2,7 +2,7 @@
 
 Status: **draft**. Expect changes. In use: the repository, Rust, the
 database, testing, CI and review. Releases and security reports start
-with phase 1d's public release, and no spec has moved to `docs/` yet.
+with phase 1d's public release.
 
 How the server is built, tested, versioned and released. It takes Pley's
 practices ([AGENTS.md in
@@ -45,9 +45,8 @@ for what to capture and who approves it.
   person's devices or addresses) only in ignored files
   (`docs/QUESTIONS.md`, `docs/*.local.md`, `notes/`), never in tracked ones
   (hand checks' results aside: [Devices](#devices)).
-- **Pull request screenshots** go directly on visible pull requests after a privacy check.
-  The owner approves them before merge ([instructions](../AGENTS.md#screenshots)).
-  Show other screenshots and recordings to the owner before publishing them.
+- **Screenshots and recordings** other than a pull request's own are shown
+  to the owner before they're published.
 - **Licensing checks**: `cargo deny` and Pley's license script for Rust, and
   the same for the web app's packages ([the overview's
   rule](overview.md#rules-for-every-part)).
@@ -175,7 +174,7 @@ as `cargo fmt` (`bun run format` at the root; CI runs
 | Conformance | Each role's suite (`sources_api`, `live_api`…) against every integration, and the recorded answers of the client API ([the overview's clients](overview.md#clients)) | Every change |
 | Server | A running server with a fixture library of short test files: scanning, playing direct and converted, Live TV against fakes, pairing two servers over iroh on one machine | Every change |
 | Web | Vitest; Playwright against a running server, not built yet ([web.md](web.md#testing)) | Every change to the web app or the API |
-| Other tools | Not built yet: Jellyfin's SDKs, Home Assistant ([jellyfin.md](jellyfin.md#apps-tested)); Plex's OpenAPI document and Kometa ([plex.md](plex.md#testing)); Authelia, Authentik and tsidp ([accounts.md](accounts.md#single-sign-on)). Apps' calls replayed in the crates' tests stand in for some ([jellyfin.md](jellyfin.md#apps-tested)) | Every change to those crates, and nightly |
+| Other tools | Authelia and Authentik in Docker, on every change to single sign-on; tsidp needs a tailnet, so it's tried by hand ([accounts.md](accounts.md#openid-connect)). Not built yet: Jellyfin's SDKs, Home Assistant ([jellyfin.md](jellyfin.md#apps-tested)); Plex's OpenAPI document and Kometa ([plex.md](plex.md#testing)). Apps' calls replayed in the crates' tests stand in for some ([jellyfin.md](jellyfin.md#apps-tested)) | Every change to those crates, and nightly |
 | Migrations | Upgrading from the previous release's database | Every change to the schema |
 | Benchmarks | The quality targets: memory, listings, first scan, start, against a generated library at the target size; not built yet (`tools/first-impression` times a real server by hand) | Nightly, and before a release; a slip of more than 10% fails |
 | Devices | The two tiers in [Devices](#devices), and the apps in [jellyfin.md](jellyfin.md#apps-tested), by the checks in [hand-checks.md](hand-checks.md) | By hand: critical ones for every phase and release, secondary ones before a release, and those a pull request names ([Review](#review)) |
@@ -251,10 +250,11 @@ Checked by hand, in two tiers:
     The build job tests the demo, checks navigation against both builds and assembles the site with the demo.
 - **Repository rules** run on every pull request, including description and label changes. For `visible`
   pull requests they require a matching before and after pair on desktop, phone and TV (desktop and
-  phone for the public website). Reviewers check the content and coverage. The rules check migration numbers
+  phone for the public website). Reviewers check the content and coverage. They also run on `main`, where two
+  pull requests that passed alone can break a link between them. The rules check migration numbers
   against the base, commit and pull request attribution lines, and emoji in client and website sources.
-  They also check local Markdown and MDX links and images against repository paths, including heading links
-  in Markdown files. The site build checks published routes. Each `AGENTS.md` needs a neighboring `CLAUDE.md`
+  They also check local links and images in Markdown and MDX, written as Markdown or HTML, against repository
+  paths, and links to headings in Markdown files. The guide checks (`bun run check:docs`) cover published routes. Each `AGENTS.md` needs a neighboring `CLAUDE.md`
   containing only `@AGENTS.md`, including at the root.
   The local command checks commits too. Only CI has the pull request description. The English catalog check
   flags known product examples and placeholders. Reviewers still check whether a name is needed, including
@@ -388,8 +388,8 @@ transcoder and the web app it embeds:
   first use. Cut stock introductions and claims such as “handles errors gracefully.”
 - **Specs** describe what someone can observe. Name the actor, trigger, result and important failure cases.
   For example, “If the token expires, the server returns 401 and the client asks the user to sign in again.”
-  Separate current behavior from plans and open decisions. When a part is built, move its spec to `docs/`,
-  describe the shipped behavior and keep remaining questions in ignored notes.
+  Separate current behavior from plans and open decisions. When a part is built, describe the shipped behavior
+  in its spec, update the build notes at the top and keep remaining questions in ignored notes.
 - **Comments** explain a constraint, tradeoff or surprising choice. If a reader can see what a loop does,
   explain why its order matters or leave the comment out.
 - **Developer docs** give prerequisites, commands from a named directory and a way to tell whether they worked.
@@ -399,13 +399,13 @@ transcoder and the web app it embeds:
   updated in the same change as what they describe. Use Markdown by
   default and MDX for components. Follow the [writing and verification
   rules](user-documentation.md#writing-and-checking).
+
 ## Review
 
 - Every change goes through a pull request, with CI passing.
-- **Reviewed before it's opened**: each change gets a code review for
-  correctness and a security review (`/code-review` and `/security-review`
-  in Claude Code, or a person), and what they find is fixed, or answered
-  in the pull request, before it's opened.
+- **Reviewed before it's opened**, in the order below, with the commands
+  named (in Claude Code) or by a person. Fix each finding, or answer it in
+  the pull request.
 - **Simplified first**: a change that adds code has one pass for reuse
   and simplicity (`/simplify`) before the first review: delegates write
   helpers the code already has. It changes the code, so it comes before
@@ -419,9 +419,9 @@ transcoder and the web app it embeds:
   fixes are made, each with a test where it can have one, and the pull
   request says they weren't reviewed again; findings that point at the
   design (the same part breaking case after case) stop the change until
-  it's decided. Record each round's findings and fixes in the pull request, including why anything was left.
+  it's decided. The pull request records each round's findings and fixes.
 - **Security review** runs once after the code review rounds. Run `/security-review` in a subagent so its
-  final report returns control to the batch agent. Address the findings, then push and open the pull request.
+  final report returns control to the batch agent. Then push and open the pull request.
 - **Hand checks**: a pull request that changes what CI can't exercise on
   real hardware (watching, file systems and shares, a platform's paths,
   services, real clients) lists the checks it needs by their names in
