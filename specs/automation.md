@@ -7,8 +7,8 @@ request works in the library and [titles that aren't here](#titles-that-arent-he
 The client shows request rows and progress. Administrators configure connections and
 import targets. Webhooks prompt the server to check progress with the service.
 
-[Approvals](#phase-8-approvals), [following](#following) and [the calendar](#the-calendar)
-are planned.
+The server supports [following shows](#following). The web controls,
+[approvals](#phase-8-approvals) and [the calendar](#the-calendar) are planned.
 
 Version 1 includes recording rules, following shows, the episode and
 recording calendar, and native requests and approvals. Phase 7 builds
@@ -84,11 +84,14 @@ shows it cares about, not the whole library:
 
 - **Automatically** when the profile watched an episode in the last 60
   days, or has the show in My List.
-- **By hand**: Follow and Stop following in a show's More menu, and the
-  show's page says when it's followed ([web.md](web.md#requests-and-the-calendar));
-  stopping wins over the automatic rule until the profile follows again.
-  A follow that came only from My List ends when the show leaves it.
-- **Recording rules** follow their show for the profile that made them.
+- **By hand** through the API. Follow lasts until Stop following, even
+  when the show leaves My List. Stop following overrides all automatic
+  reasons until the profile follows again. The [web controls](web.md#requests-and-the-calendar)
+  are planned.
+- **Recording rules** follow their show for the profile that made them
+  while a recording under the rule identifies an episode in the catalog.
+  A guide title alone can't identify a show.
+- Removing a show from My List ends a follow that came only from the list.
 - Kept with the profile's other data ([catalog.md](catalog.md#peoples-data)).
   [notifications.md](notifications.md#for-everyone)'s `new_episodes` goes
   by the shows a profile follows.
@@ -140,7 +143,11 @@ AUTO-7. Nothing in the server depends on automation:
 ## The API
 
 The server handles wants, requests, search, import targets and webhooks.
-The calendar, its feed and the routes for following shows are planned.
+The calendar and its feed are planned. Show cards, show details and
+work details for shows include `following`, the signed-in profile's
+current choice including automatic follows. Both follow routes return
+204, including for a repeated choice. A new manual choice sends that
+profile a `work_changed` event with `following` among its fields.
 
 | Method | Path | What |
 |---|---|---|

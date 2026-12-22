@@ -648,6 +648,9 @@ pub(crate) struct WorkDetail {
     /// Whether it's in the profile's My List. Only a work at the top of
     /// its tree (a movie, a show) can be.
     in_my_list: bool,
+    /// On shows, whether the signed-in profile follows this show.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    following: Option<bool>,
     /// Whether My List can hold it: a work at the top of its tree, not an
     /// extra (catalog.md#peoples-data).
     listable: bool,
@@ -1086,6 +1089,7 @@ async fn detail(
     };
     let (logo, logo_tone) = logo_of(catalog, id).await?;
     Ok(Some(WorkDetail {
+        following: if work.kind == "show" { Some(catalog.follows_show(profile, id).await?) } else { None },
         id: work.id,
         kind: work.kind,
         title: work.title,

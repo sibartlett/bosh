@@ -14,7 +14,7 @@ use crate::{Access, BoxSetFilms, Catalog, CatalogError, WatchStatus};
 pub(crate) const HOME_ROW_AT_MOST: usize = 20;
 /// How lately a title was finished to be Because you watched's, and an
 /// episode watched to follow its show (automation.md#following): 60 days.
-const LATELY_MS: i64 = 60 * 24 * 60 * 60 * 1000;
+pub(crate) const LATELY_MS: i64 = 60 * 24 * 60 * 60 * 1000;
 /// How far ahead Coming soon looks, in days.
 const COMING_DAYS: i64 = 90;
 /// The most titles finished lately (a show once, however many of its
@@ -134,13 +134,8 @@ impl Catalog {
         let since = now - LATELY_MS;
         let rows = sqlx::query!(
             r#"WITH followed AS (
-                 SELECT s.work_id AS show FROM work_states s JOIN works w ON w.id = s.work_id AND w.kind = 'show'
-                 WHERE s.profile_id = ?1 AND (s.following = 1 OR (s.following IS NULL AND s.listed IS NOT NULL))
-                 UNION
-                 SELECT e.root_id FROM work_states s JOIN works e ON e.id = s.work_id AND e.kind = 'episode'
-                 WHERE s.profile_id = ?1 AND s.last_watched >= ?2
-                   AND NOT EXISTS (SELECT 1 FROM work_states f WHERE f.profile_id = ?1 AND f.work_id = e.root_id
-                                   AND f.following = 0)
+                 SELECT DISTINCT show FROM show_follows
+                 WHERE profile = ?1 AND (watched_at IS NULL OR watched_at >= ?2)
                ),
                coming AS (
                  SELECT f.show, e.id AS episode, e.title, e.date,

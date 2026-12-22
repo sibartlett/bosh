@@ -733,7 +733,7 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   unwatched, taken off Continue Watching, or its place moved by a play,
   from any client or a Jellyfin app), that profile alone gets
   `work_changed`, with the `work`, which `fields` changed (`watched`,
-  `progress`, `hidden`) and `profile_seq`, the profile's number for the
+  `progress`, `hidden`, `my_list`, `following`, `rating`) and `profile_seq`, the profile's number for the
   change ([catalog.md](catalog.md#changes)). A play moving on sends one
   with `progress` alone each time its place moves; a client asks again
   for that at most every half minute, the last one after the wait.
@@ -1222,7 +1222,7 @@ not served yet.
 | Live TV | `/live/…` | [live.md](live.md) |
 | Requests and wants | `/wanted`, `/requests`, `/requests/…`, `/search/everywhere`, `/not-here/…`, `/libraries/{id}/import-target` | [automation.md](automation.md#the-api) |
 | Radarr and Sonarr | `/automation/hooks/{connection}/{key}` (webhooks by key), `/connections/{id}/webhook` and `/connections/{id}/fulfiller` (administrators) | [automation.md](automation.md#the-api) |
-| Calendar and following | `/calendar`, `/calendar/feed`, `/calendar/feed/{key}.ics`, `/works/{id}/follow`, *not built* | [automation.md](automation.md#the-api) |
+| Following and calendar | `/works/{id}/follow`; planned: `/calendar`, `/calendar/feed`, `/calendar/feed/{key}.ics` | [automation.md](automation.md#the-api) |
 | Integrations and connections | `/integrations` (the kinds), `/connections/…` | [integrations.md](integrations.md) |
 | Moving in | `/moving-in/plex/…` | [moving-in.md](moving-in.md) |
 | Sources and pairings | `/locations/…`, `/pairings/…`, *not built* (a library's folders are `/libraries/{id}/locations/…`) | [sources.md](sources.md), [federation.md](federation.md) |

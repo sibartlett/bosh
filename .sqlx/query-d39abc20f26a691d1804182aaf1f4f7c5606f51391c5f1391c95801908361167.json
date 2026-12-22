@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO work_states (profile_id, work_id, following, seq) VALUES (?1, ?2, ?3, ?4)\n                 ON CONFLICT (profile_id, work_id) DO UPDATE SET following = excluded.following, seq = excluded.seq",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "d39abc20f26a691d1804182aaf1f4f7c5606f51391c5f1391c95801908361167"
+}

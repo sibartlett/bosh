@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT max(seq) AS \"seq!\",profile AS \"profile!: Uuid\",category AS \"kind!: String\",\n        subject AS \"subject?: Uuid\",detail AS \"detail!\",\n        CASE WHEN category='new_episodes' THEN max(since) ELSE min(since) END AS \"since!: i64\",count(*) AS \"amount!: i64\"\n        FROM notification_inbox WHERE since IS NOT NULL GROUP BY profile,category,subject,detail,\n        CASE WHEN kind='security' THEN seq ELSE 0 END ORDER BY seq",
+  "query": "SELECT max(seq) AS \"seq!\",profile AS \"profile!: Uuid\",category AS \"kind!: String\",\n        subject AS \"subject?: Uuid\",\n        CASE WHEN category='new_episodes' THEN json_group_array(json(detail)) FILTER (WHERE category='new_episodes')\n             ELSE detail END AS \"detail!: String\",\n        CASE WHEN category='new_episodes' THEN max(since) ELSE min(since) END AS \"since!: i64\",count(*) AS \"amount!: i64\"\n        FROM notification_inbox WHERE since IS NOT NULL GROUP BY profile,category,subject,\n        CASE WHEN category<>'new_episodes' THEN detail END,\n        CASE WHEN kind='security' THEN seq ELSE 0 END ORDER BY seq",
   "describe": {
     "columns": [
       {
@@ -38,15 +38,10 @@
         }
       },
       {
-        "name": "detail!",
+        "name": "detail!: String",
         "ordinal": 4,
         "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "notification_events",
-            "name": "detail"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "name": "since!: i64",
@@ -67,12 +62,12 @@
     "nullable": [
       false,
       true,
-      true,
+      false,
       true,
       true,
       true,
       false
     ]
   },
-  "hash": "bf745e17021080209fd17534326286d8d21560cb035df5652d22118528d30a80"
+  "hash": "48cb089e316f9658ddf8d0adc1dd571ce87dbcbca9324b3490c2c0a26b93ad5c"
 }

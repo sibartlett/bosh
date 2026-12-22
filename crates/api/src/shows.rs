@@ -27,6 +27,9 @@ use crate::works::{FormatsInfo, PageFactsInfo, WorkLibrary, internal};
 /// A show, as its page shows it.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct ShowDetail {
+    /// Whether the signed-in profile follows this show.
+    #[schema(required = false, nullable)]
+    following: bool,
     id: Uuid,
     title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -349,6 +352,7 @@ async fn show(
     let (logo, logo_tone) = logo_of(catalog, id).await?;
     let formats = FormatsInfo::of_show(catalog.show_formats(access, id).await?, page.original_language.as_deref());
     Ok(Some(ShowDetail {
+        following: catalog.follows_show(profile, id).await?,
         formats,
         episodes,
         watched_episodes,

@@ -57,6 +57,7 @@ mod downloads;
 mod email;
 mod error;
 pub mod events;
+mod follows;
 pub mod gate;
 mod history;
 mod household;
@@ -1158,6 +1159,7 @@ fn libraries_and_works() -> OpenApiRouter<AppState> {
         .routes(routes!(works::get))
         .routes(routes!(watched::mark))
         .routes(routes!(watched::hide))
+        .routes(routes!(follows::follow, follows::unfollow))
         .routes(routes!(my_list::set_listed))
         .routes(routes!(my_list::rate))
         .routes(routes!(my_list::list))

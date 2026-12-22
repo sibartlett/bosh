@@ -1256,13 +1256,18 @@ async fn availability_of(
                  AND c.id NOT IN (SELECT copy_id FROM hidden_copies)
                GROUP BY c.id, l.library_id)
            SELECT library_id AS "library!: Uuid", COUNT(*) AS "copies!: i64", SUM(ok) AS "reachable!: i64",
-                  MIN(added) AS "added!: i64", SUM(gone = 0) AS "present!: i64"
+                  MIN(added) AS "added!: i64", SUM(gone = 0) AS "present!: i64",
+                  NOT EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = ?1
+                              AND lw.library_id = per_copy.library_id AND lw.copies > 0) AS "first!: bool"
            FROM per_copy GROUP BY library_id"#,
         work
     )
     .fetch_all(&mut **tx)
     .await?;
     for row in &rows {
+        if tree.kind == "episode" && row.first && row.reachable > 0 {
+            crate::follows::episode_arrived(tx, tree.root, work, row.library, now).await?;
+        }
         sqlx::query!(
             "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies, reachable, added)
              SELECT ?1, id, parent_id, root_id, kind, ?3, ?4, ?5 FROM works WHERE id = ?2

@@ -23,6 +23,8 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+mod following;
+
 const KEY: &str = "0123456789abcdef0123456789abcdef";
 const OWNER: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: true };
 
@@ -37,6 +39,7 @@ impl Auth for Signed {
 struct Server {
     _dir: tempfile::TempDir,
     db: db::Db,
+    clock: Arc<ManualClock>,
     catalog: Catalog,
     api: Api,
     library: Uuid,
@@ -73,10 +76,15 @@ fn severance() -> FakeShow {
 /// The Office with its first episode and a file of its second and third,
 /// matched too.
 async fn server() -> Server {
+    server_as(OWNER).await
+}
+
+async fn server_as(viewer: Viewer) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
     db.migrate().await.unwrap();
-    let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
+    let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(3)));
     let fake = FakeTmdb::start(KEY, Vec::new()).await;
     fake.add_show(severance());
     fake.add_show(FakeShow::new(2316, "The Office", "2005-03-24").with_season(1, 6));
@@ -117,9 +125,9 @@ async fn server() -> Server {
         catalog.clone(),
         connections.clone(),
         jobs,
-        Arc::new(Signed(OWNER)),
+        Arc::new(Signed(viewer)),
     );
-    let s = Server { _dir: dir, db, catalog, api, library: added.library.id, location };
+    let s = Server { _dir: dir, clock, db, catalog, api, library: added.library.id, location };
     s.add("Severance", 1, &[1], 1).await;
     s.add("Severance", 1, &[2], 2).await;
     s.add("The Office", 1, &[1], 3).await;
@@ -132,6 +140,11 @@ async fn server() -> Server {
 
 impl Server {
     async fn add(&self, show: &str, season: i64, numbers: &[i64], n: u8) {
+        let (part, guess) = Self::episode_file(show, season, numbers, n);
+        self.catalog.add_copy(self.location, vec![part], &guess).await.unwrap();
+    }
+
+    fn episode_file(show: &str, season: i64, numbers: &[i64], n: u8) -> (NewPart, Guess) {
         let number = numbers[0];
         let part = NewPart {
             file: FileFacts {
@@ -157,7 +170,7 @@ impl Server {
                 ..EpisodeGuess::default()
             }),
         };
-        self.catalog.add_copy(self.location, vec![part], &guess).await.unwrap();
+        (part, guess)
     }
 
     async fn send(&self, method: Method, uri: &str, body: Option<Value>) -> Response {
