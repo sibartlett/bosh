@@ -247,6 +247,9 @@
   line-height: 1.45;
   color: var(--color-ink);
 }
+.adm [aria-labelledby="sv-zone-h"] > .notice {
+  margin-bottom: 16px;
+}
 .adm .notice:empty {
   display: none;
 }
