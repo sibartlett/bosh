@@ -18690,7 +18690,7 @@
         "tags": [
           "cast"
         ],
-        "summary": "Sets Bosh's address, for the owner alone. The same address the same\nway changes nothing and keeps the checks; another clears them. Passkeys\nbelong to it when they belonged to none, or to the address before.",
+        "summary": "Sets Bosh's address, for the owner alone. The same address the same\nway changes nothing and keeps the checks; another clears them. Passkeys\nbelong to it, unless the owner chose another address for them; those\nthat would stop working move only from the address before.",
         "operationId": "set_address",
         "requestBody": {
           "content": {

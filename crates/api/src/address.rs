@@ -232,7 +232,8 @@ pub(crate) struct AddressSet {
 
 /// Sets Bosh's address, for the owner alone. The same address the same
 /// way changes nothing and keeps the checks; another clears them. Passkeys
-/// belong to it when they belonged to none, or to the address before.
+/// belong to it, unless the owner chose another address for them; those
+/// that would stop working move only from the address before.
 #[utoipa::path(
     put,
     path = "/network/address",

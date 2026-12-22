@@ -743,7 +743,7 @@ impl Accounts {
     }
 
     /// Where passkeys belong now, from `address`, the owner's own choice
-    /// when it isn't `boshs`: those made at another name stop working. In `tx`, from the sign-in
+    /// when Bosh has another, `boshs`: those made at another name stop working. In `tx`, from the sign-in
     /// settings' change, which forgets the sign-ins waiting on the
     /// accounts whose two-step went off with it (returned), and calls
     /// [`Self::passkeys_moved`] once it's written.
@@ -755,7 +755,7 @@ impl Accounts {
     ) -> Result<Vec<Uuid>, AccountsError> {
         let place = Place::parse(address)
             .ok_or(AccountsError::Invalid { field: "passkeys_address", why: crate::Refused::PasskeysAddress })?;
-        let own = boshs != Some(place.address.as_str());
+        let own = boshs.is_some_and(|boshs| boshs != place.address);
         sqlx::query!(
             "UPDATE sign_in_settings SET passkeys_address = ?1, passkeys_rp_id = ?2, passkeys_own_address = ?3 WHERE id = 1",
             place.address,
@@ -786,11 +786,14 @@ impl Accounts {
     /// another for them. Those that would stop working keep them where they
     /// are, unless the owner was asked.
     pub async fn passkeys_follow(&self, now: &str, why: Follow<'_>) -> Result<(), AccountsError> {
+        let Some(Place { name, .. }) = Place::parse(now) else {
+            tracing::warn!("passkeys can't be used at Bosh's address, {now}, so they stay where they were");
+            return Ok(());
+        };
         let mut tx = self.inner.db.write().await?;
-        let name = Place::parse(now).map(|place| place.name);
         let row = sqlx::query!(
             r#"SELECT passkeys_address, passkeys_own_address AS "own: bool",
-                      (SELECT COUNT(*) FROM working_passkeys WHERE rp_id IS NOT ?1) AS "made!: i64"
+                      (SELECT COUNT(*) FROM working_passkeys WHERE rp_id <> ?1) AS "made!: i64"
                FROM sign_in_settings WHERE id = 1"#,
             name
         )

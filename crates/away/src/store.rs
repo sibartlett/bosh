@@ -82,12 +82,31 @@ pub(crate) async fn start(db: &Db, configured: Option<&Address>) -> Result<(Kept
     }
     // Not written, it's found again at the next start: Bosh has its address
     // all the same.
-    if text(configured) != row.configured
-        && let Err(err) = write(db, &kept, configured).await
+    let configured = text(configured);
+    if configured != row.configured
+        && let Err(err) = note(db, configured, &kept).await
     {
         tracing::warn!("the address the environment sets couldn't be noted: {err}");
     }
     Ok((kept, changed))
+}
+
+/// Notes the address the environment sets, and the checks as a start with it
+/// keeps them. The one saved isn't touched, even when it doesn't read.
+async fn note(db: &Db, configured: Option<String>, kept: &Kept) -> Result<(), StoreError> {
+    let (away, home, daily) = (text(kept.away.as_ref()), text(kept.home.as_ref()), text(kept.daily.as_ref()));
+    let mut tx = db.write().await?;
+    sqlx::query!(
+        "UPDATE away_address SET configured = ?1, away_check = ?2, home_check = ?3, daily = ?4 WHERE id = 1",
+        configured,
+        away,
+        home,
+        daily
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 /// Writes what's kept, and the address the environment sets, which the

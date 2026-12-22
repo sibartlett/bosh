@@ -391,10 +391,10 @@ async fn they_follow_boshs_address_unless_the_owner_chose_another_or_wasnt_asked
         s.accounts.passkeys_follow(now, why).await.unwrap();
         s.accounts.passkeys_place().await.unwrap().unwrap().address
     };
-    let choose = async |address: &str, boshs: &str| {
+    let choose = async |address: &str, boshs: Option<&str>| {
         let change = SignInSettingsChange {
             passkeys_address: Some(address.into()),
-            boshs_address: Some(boshs.into()),
+            boshs_address: boshs.map(Into::into),
             ..Default::default()
         };
         s.accounts.change_sign_in_settings(&s.owner, change).await.unwrap();
@@ -404,8 +404,13 @@ async fn they_follow_boshs_address_unless_the_owner_chose_another_or_wasnt_asked
     // As after a mistyped name was taken out again.
     assert_eq!(follow(HERE, saved(None)).await, HERE);
 
+    // The only one there was to choose, before Bosh had an address.
+    choose(there, None).await;
+    assert_eq!(follow(HERE, Follow::Started).await, HERE);
+    assert_eq!(follow("https://xn--a.example.com", Follow::Started).await, HERE, "no passkey works there");
+
     // The owner's choice stands, until Bosh's address is the same.
-    choose(there, HERE).await;
+    choose(there, Some(HERE)).await;
     assert_eq!(follow(HERE, Follow::Started).await, there);
     assert_eq!(follow(HERE, saved(Some(HERE))).await, there);
     assert_eq!(follow(there, Follow::Started).await, there);
@@ -422,7 +427,7 @@ async fn they_follow_boshs_address_unless_the_owner_chose_another_or_wasnt_asked
     assert_eq!(follow(there, saved(Some(other_port))).await, there, "the owner was asked");
     assert!(!works().await);
     // Put back at Bosh's address by hand, they follow it again.
-    choose(HERE, HERE).await;
+    choose(HERE, Some(HERE)).await;
     assert_eq!(follow(there, saved(Some(HERE))).await, there);
 }
 

@@ -4,9 +4,11 @@
 ALTER TABLE away_address ADD COLUMN configured TEXT;
 
 -- 1 when the owner chose another address for passkeys than Bosh's: they
--- stay at it when Bosh's changes (accounts.md#passkeys). Until now, only
--- such a choice left them at another.
+-- stay at it when Bosh's changes (accounts.md#passkeys). Until now nothing
+-- told that from passkeys left behind: it's taken for a choice where some
+-- were made there, as those stay either way.
 ALTER TABLE sign_in_settings ADD COLUMN passkeys_own_address INTEGER NOT NULL DEFAULT 0;
 UPDATE sign_in_settings SET passkeys_own_address = 1
-WHERE passkeys_address IS NOT NULL
-  AND passkeys_address IS NOT (SELECT 'https://' || name FROM away_address WHERE id = 1 AND way <> 'home');
+WHERE EXISTS (SELECT 1 FROM working_passkeys)
+  AND EXISTS (SELECT 1 FROM away_address a
+              WHERE a.id = 1 AND a.way <> 'home' AND 'https://' || a.name <> passkeys_address);
