@@ -8,7 +8,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate } from "react-router";
 import { api, call, Failure } from "../api";
-import { callWithCode, codeOf, madeAt, noteRestored, type BackupFacts } from "../settings/backups";
+import { codeOf, madeAt, noteRestored, type BackupFacts } from "../settings/backups";
 import { asError } from "../settings/common";
 import { Facts } from "../settings/restoring";
 import { Door, Lede, Panel, Title } from "../signin/Door";
@@ -38,7 +38,7 @@ export function UnlockKeys() {
   useUntil(until, () => setRefused(null));
   const unlock = useMutation({
     mutationFn: (answer: { passphrase?: string; without_keys?: boolean }) =>
-      callWithCode(api.POST("/api/v1/auth/setup/keys", { body: { code, ...answer } })),
+      call(api.POST("/api/v1/auth/setup/keys", { body: { code, ...answer } })),
     onMutate: () => setStage("going"),
     onSuccess: () => {
       if (state.data?.backup) noteRestored(state.data.backup.made);

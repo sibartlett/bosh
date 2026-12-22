@@ -434,10 +434,23 @@ export function Events({ profile, children }: { profile: string | undefined; chi
           void client.invalidateQueries({ queryKey: optionsQuery.queryKey });
           void client.invalidateQueries({ queryKey: ["settings", "connections"] });
           return;
-        case "backups_changed":
+        case "backups_changed": {
+          // The restart can come before the next read, even on the ready event.
+          const { restore, keys } = data;
+          const backups = { queryKey: ["settings", "backups"], exact: true };
+          if (typeof restore === "string" && typeof keys === "boolean" && client.getQueryData(backups.queryKey)) {
+            const active = { ...backups, type: "active" } as const;
+            void client.cancelQueries(active);
+            client.setQueriesData<components["schemas"]["BackupsPage"]>(
+              active,
+              (page) => page && { ...page, restoring: restore, restoring_keys: keys },
+            );
+            return;
+          }
           // A backup's stage, the file it made or why it failed, or the settings: Settings → Backups asks again.
-          void client.invalidateQueries({ queryKey: ["settings", "backups"], exact: true });
+          void client.invalidateQueries(backups);
           return;
+        }
         default:
           return;
       }

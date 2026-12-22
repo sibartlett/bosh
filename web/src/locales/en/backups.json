@@ -29,6 +29,13 @@
       "busy": "Another backup or restore was running."
     }
   },
+  "problem": {
+    "unreadable": "Bosh couldn't read this backup. The system reported “{{said}}”.",
+    "inconsistent": "The backup failed its integrity check. The database reported “{{said}}”.",
+    "notBosh": "This file isn't a Bosh backup.",
+    "undescribed": "The backup is missing its description.",
+    "newer": "This backup was made with a newer version of Bosh ({{version}})."
+  },
   "list": {
     "title": "Backups to restore",
     "fromFile": "Restore from a file…",

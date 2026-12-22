@@ -23,7 +23,7 @@ import {
   type Uploaded,
 } from "./backups";
 import { AreaHead, asError, Choose, fieldError, Section, useEdited, useSaving, useSay } from "./common";
-import { FileDialog, RestoreFlow, RestoreScreen, type Target } from "./RestoreFlow";
+import { backupProblem, FileDialog, RestoreFlow, RestoreScreen, type Target } from "./RestoreFlow";
 import { useHeldOpen } from "./restoring";
 
 /** How often the page asks again while a backup is being made, besides the events. */
@@ -450,10 +450,10 @@ function Row({ entry, fresh, onRestore }: { entry: BackupEntry; fresh: boolean; 
           </Button>
         )}
       </span>
-      {damaged && entry.problem && (
+      {damaged && (entry.problem_reason || entry.problem) && (
         <p className="col-span-full m-0 mb-1 flex gap-2 rounded-sm bg-danger-soft px-3 py-2.5 text-sm">
           <Icon name="alert" className="mt-px size-4 shrink-0 text-danger" />
-          {entry.problem}
+          {backupProblem(entry.problem_reason, entry.problem_values, entry.problem ?? t("check.damaged"))}
         </p>
       )}
       {entry.uploads_left_out > 0 && (
@@ -727,9 +727,13 @@ export function failedBecause(failure: BackupFailure): string {
       return translate("backups:failed.reasons.uploadUnreadable", { path: values.path ?? "", said });
     case "check_failed":
       // Nothing said where the check found it isn't a backup at all.
-      return said
-        ? translate("backups:failed.reasons.checkFailed", { said })
-        : translate("backups:failed.reasons.checkFailedPlain");
+      return backupProblem(
+        values.problem,
+        values,
+        said
+          ? translate("backups:failed.reasons.checkFailed", { said })
+          : translate("backups:failed.reasons.checkFailedPlain"),
+      );
     case "database":
       return translate("backups:failed.reasons.database", { said });
     case "uploads":

@@ -8,14 +8,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
-import { api, Failure } from "../api";
+import { api, call, Failure } from "../api";
+import { t as translate } from "../i18n";
 import { size } from "../format";
 import { serverQuery } from "../signin/session";
 import { Button, cx, Dialog, Field, Icon, Notice, Problem, showModal, Spinner } from "../ui";
 import {
   askEvery,
   backupsQuery,
-  callWithCode,
   codeOf,
   longerAfter,
   madeAt,
@@ -53,7 +53,7 @@ export function RestoreFlow({
   const client = useQueryClient();
   const restore = useMutation({
     mutationFn: ({ answer }: { facts: BackupFacts; answer: Answer }) =>
-      callWithCode(
+      call(
         api.POST("/api/v1/server/backups/restore", {
           body: {
             ...("backup" in target ? { backup: target.backup.id } : { upload: target.upload.upload }),
@@ -65,7 +65,9 @@ export function RestoreFlow({
     onMutate: (sent) => {
       // A stage left from an earlier attempt isn't this one's: it starts at the first step.
       void client.cancelQueries({ queryKey: backupsQuery.queryKey });
-      client.setQueryData<BackupsPage>(backupsQuery.queryKey, (page) => (page ? { ...page, restoring: null } : page));
+      client.setQueryData<BackupsPage>(backupsQuery.queryKey, (page) =>
+        page ? { ...page, restoring: null, restoring_keys: null } : page,
+      );
       setGoing(sent);
     },
     onSuccess: (_answer, sent) => noteRestored(sent.facts.made),
@@ -130,7 +132,7 @@ function Ask(props: {
     // Apart from the page's own key: the check reads the whole file, so
     // it's asked for once, not again with the page.
     queryKey: ["backup-check", id],
-    queryFn: () => callWithCode(api.GET("/api/v1/server/backups/{id}/check", { params: { path: { id: id! } } })),
+    queryFn: () => call(api.GET("/api/v1/server/backups/{id}/check", { params: { path: { id: id! } } })),
     // Checked once: back from a refused restore, what it found stands.
     enabled: id !== null && !props.known,
     gcTime: 0,
@@ -191,6 +193,27 @@ function Ask(props: {
   );
 }
 
+/** Why a listed or uploaded backup can't be read. Keep the system's own words intact. */
+export function backupProblem(reason: string | null | undefined, values: unknown, fallback: string): string {
+  const said = values && typeof values === "object" && "said" in values ? values.said : undefined;
+  switch (reason) {
+    case "unreadable":
+      return typeof said === "string" ? translate("backups:problem.unreadable", { said }) : fallback;
+    case "inconsistent":
+      return typeof said === "string" ? translate("backups:problem.inconsistent", { said }) : fallback;
+    case "not_bosh":
+      return translate("backups:problem.notBosh");
+    case "undescribed":
+      return translate("backups:problem.undescribed");
+    case "newer":
+      return values && typeof values === "object" && "version" in values && typeof values.version === "string"
+        ? translate("backups:problem.newer", { version: values.version })
+        : translate("backups:check.newer");
+    default:
+      return fallback;
+  }
+}
+
 /** Why a backup can't be restored: damaged, or from a newer Bosh; nothing was changed. */
 export function CheckFailed({ error, live }: { error: unknown; live?: boolean }) {
   const { t } = useTranslation("backups");
@@ -205,7 +228,10 @@ export function CheckFailed({ error, live }: { error: unknown; live?: boolean })
     <Notice tone="problem" alert live={live} title={title}>
       {code === "backup_newer" || code === "backup_damaged" ? (
         <>
-          {asError(error).message} {code === "backup_newer" ? t("check.newerMore") : t("check.damagedMore")}
+          {error instanceof Failure && code === "backup_damaged"
+            ? backupProblem(error.reason, error.details.reason_values, error.message)
+            : asError(error).message}{" "}
+          {code === "backup_newer" ? t("check.newerMore") : t("check.damagedMore")}
         </>
       ) : null}
     </Notice>
@@ -349,21 +375,24 @@ export function RestoreScreen(props: {
   const navigate = useNavigate();
   const server = useQuery({ ...serverQuery, enabled: false });
   const [longer, setLonger] = useState(false);
-  // The stage the server says it's at: from the events, which read the
-  // page again, and asked for meanwhile in case they don't come.
-  const [reached, setReached] = useState({ at: 0, unlocked: false });
+  // Events update the stage directly. Poll too in case one is missed.
+  const [reached, setReached] = useState({ at: 0, keys: null as boolean | null });
   const ready = stages.indexOf("ready");
   const restored = props.restored || reached.at === ready;
   // Not once it's ready: the restored server has no session to answer it.
   const page = useQuery({ ...backupsQuery, refetchInterval: restored ? false : askEvery, retry: false });
   const stage = page.data?.restoring ?? null;
+  const restoringKeys = page.data?.restoring_keys;
   // The server can't restart itself: someone restarts it to finish.
   const byHand = props.byHand ?? page.data?.restart_by_hand ?? false;
   useEffect(() => {
     const at = stage ? stages.indexOf(stage) : -1;
     if (at < 0) return;
-    setReached((was) => ({ at: Math.max(was.at, at), unlocked: was.unlocked || stage === "unlocking" }));
-  }, [stage]);
+    setReached((was) => ({
+      at: Math.max(was.at, at),
+      keys: restoringKeys ?? (stage === "unlocking" ? true : was.keys),
+    }));
+  }, [stage, restoringKeys]);
   // Gone unanswered once it was backing up: it was ready, and restarts.
   // (`ready` stands only a moment before the restart, which a read can miss.)
   const gone = page.error instanceof Failure && (page.error.status === 0 || page.error.status >= 502);
@@ -394,9 +423,7 @@ export function RestoreScreen(props: {
       clearTimeout(slow);
     };
   }, [restored, client, navigate]);
-  // Following one already under way, whether it unlocks keys is known
-  // only where this page saw it do so.
-  const keys = props.keys ?? (reached.unlocked ? true : null);
+  const keys = props.keys ?? restoringKeys ?? reached.keys;
   const steps: Step[] = [
     { title: t("steps.checking") },
     { title: keys === null ? t("steps.unlockingIfAny") : keys ? t("steps.unlocking") : t("steps.keeping") },

@@ -36,6 +36,11 @@ If the backup fails, check that the destination is mounted, has space
 and is writable by Bosh. Changing the destination leaves earlier backups
 in the old folder.
 
+If a backup is marked **Damaged**, read the reason below it and try
+another copy. If backups run at the wrong time, check **Settings → Server**.
+When Bosh no longer recognizes a saved time zone, it shows the old name
+and uses the computer’s time zone until you choose another.
+
 ## Restore on the same server
 
 :::caution[Before you replace the current data]
