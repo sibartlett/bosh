@@ -145,7 +145,7 @@ impl Api {
             let language =
                 if shared { crate::language::server_language(state).await } else { self.language_of(profile).await };
             let (title, body, link) = if ready.len() == 1 {
-                let notice = render(state, story, language, None);
+                let notice = render(state, story, language, &who.preferences.zone(state.context.zone()), None);
                 (notice.title, notice.body, notice.link)
             } else {
                 (
