@@ -4,7 +4,10 @@ import { posix as path } from "node:path";
 const entities = { amp: "&", lt: "<", gt: ">", quot: '"' };
 const decode = (html) =>
   html
-    .replace(/&#(x[\da-f]+|\d+);/gi, (_, n) => String.fromCodePoint(n.replace(/^x/i, "0x")))
+    .replace(/&#(x[\da-f]+|\d+);/gi, (entity, n) => {
+      const code = Number(n.replace(/^x/i, "0x"));
+      return code > 0x10ffff ? entity : String.fromCodePoint(code);
+    })
     .replace(/&(amp|lt|gt|quot);/g, (_, name) => entities[name]);
 
 export function checkDocuments(files, read = (file) => readFileSync(file, "utf8")) {
@@ -22,11 +25,13 @@ export function checkDocuments(files, read = (file) => readFileSync(file, "utf8"
 
     // Parse Markdown so examples in code blocks stay examples and reference links count.
     const ids = new Set();
-    headings.set(file, ids);
+    // Kept apart, so they don't change how repeated headings are numbered.
+    const anchors = new Set();
     // The pull request template keeps its instructions in HTML comments.
     const source = read(file);
     const markdown = file === ".github/pull_request_template.md" ? source.replace(/<!--|-->/g, "") : source;
     // The rendered HTML resolves escapes and references, and includes links and anchors written as HTML.
+    const found = [];
     let text = "";
     let link;
     new HTMLRewriter()
@@ -49,13 +54,13 @@ export function checkDocuments(files, read = (file) => readFileSync(file, "utf8"
       })
       .on("[id], a[name]", {
         element(target) {
-          ids.add(decode(target.getAttribute("id") ?? target.getAttribute("name")));
+          anchors.add(decode(target.getAttribute("id") ?? target.getAttribute("name")));
         },
       })
       .on("a[href], img[src]", {
         element(source) {
-          link = { file, href: decode(source.getAttribute("href") ?? source.getAttribute("src")), text: "" };
-          links.push(link);
+          link = { href: decode(source.getAttribute("href") ?? source.getAttribute("src")), text: "" };
+          found.push(link);
         },
       })
       .on("a[href]", {
@@ -63,7 +68,13 @@ export function checkDocuments(files, read = (file) => readFileSync(file, "utf8"
           link.text += chunk.text;
         },
       })
-      .transform(Bun.markdown.html(markdown));
+      // Without the filter, a stray <title> or <style> would hide the rest of the page.
+      .transform(Bun.markdown.html(markdown, { tagFilter: true }));
+    headings.set(file, ids.union(anchors));
+    // Bun reads a footnote with a one-word body as a link to that word.
+    for (const { href, text } of found) {
+      if (!(text.startsWith("^") && markdown.includes("[" + text + "]: " + href))) links.push({ file, href });
+    }
   }
 
   for (const dir of instructions) {
@@ -74,9 +85,7 @@ export function checkDocuments(files, read = (file) => readFileSync(file, "utf8"
       errors.push(claude + " must contain only @AGENTS.md");
   }
 
-  for (const { file, href, text } of links) {
-    // Bun reads a footnote with a one-word body as a link to that word.
-    if (text.startsWith("^")) continue;
+  for (const { file, href } of links) {
     if (/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(href)) continue;
     const [url, fragment] = href.split(/#(.*)/s);
     const [encoded, query] = url.split("?");

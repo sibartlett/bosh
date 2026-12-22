@@ -227,6 +227,29 @@ test("escapes, HTML, footnotes, email addresses and source lines resolve as they
   ]);
 });
 
+test("stray tags, footnote marks and odd entities don't hide broken links", () => {
+  expect(
+    documentErrors({
+      ...guidance,
+      "README.md": [
+        "A <title> element and a <style> one[^1]",
+        "",
+        "## Later",
+        "",
+        '<a id="later"></a> [^1](gone.md) [^ Top](#missing) [ok](#later) [no](#later-1)',
+        '<a href="&#99999999;">odd</a>',
+        "",
+        "[^1]: Unverified",
+      ].join("\n"),
+    }),
+  ).toEqual([
+    "README.md links to missing path gone.md",
+    "README.md links to missing heading #missing",
+    "README.md links to missing heading #later-1",
+    "README.md links to missing path &#99999999;",
+  ]);
+});
+
 test("instruction files come in pairs and import only their own guidance", () => {
   expect(documentErrors({})).toEqual(["Missing AGENTS.md", "CLAUDE.md must contain only @AGENTS.md"]);
   expect(
