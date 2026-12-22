@@ -749,7 +749,8 @@ async fn a_move_waits_for_plex_and_for_a_sign_in() {
     let resume = s.moving_in.for_tab(s.account, Uuid::from_u128(2));
     resume.start_sign_in().await.unwrap();
     assert!(resume.sign_in_state().await.unwrap().signed_in);
-    assert!(!resume.sign_in_state().await.unwrap().signed_in);
+    // Asked again, as when the first answer was lost: the move has it.
+    assert!(resume.sign_in_state().await.unwrap().signed_in);
     assert!(planning.sign_in_state().await.unwrap().signed_in);
     s.until(MoveStateName::Finished).await;
     assert_eq!(s.watched(s.profile, s.arrival).await, Some((true, 1)));
@@ -2799,4 +2800,74 @@ async fn a_retry_counts_the_dates_and_markers_already_written() {
     assert_eq!(report["care"]["markers"]["copies"], 1);
     let films = report["libraries"].as_array().unwrap().iter().find(|l| l["section"] == "1").unwrap();
     assert_eq!(films["markers"], 1);
+}
+
+/// Stop forgets the sign-in a tab gave the move even when the stop can't
+/// be saved.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stop_that_cant_be_saved_forgets_the_tabs_sign_in() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let mut s = server(&fake).await;
+    s.moving_in = s.moving_in.for_tab(s.account, Uuid::from_u128(1));
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    fake.set_down(true);
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    let running = s.until(MoveStateName::WaitingForPlex).await;
+    assert!(running.signed_in);
+    s.execute(
+        "CREATE TRIGGER refuse_stop BEFORE UPDATE ON moving_in_runs WHEN NEW.state = 'stopped'
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    )
+    .await;
+    assert!(s.moving_in.stop().await.is_err());
+    assert!(!s.moving_in.state().await.unwrap().signed_in);
+}
+
+/// A sign-in made since a move's job ran goes back to its tab when that
+/// job gives up, to start again with.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_give_up_gives_a_newer_sign_in_back_to_its_tab() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    fake.set_down(true);
+    let id = s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    s.until(MoveStateName::WaitingForPlex).await;
+    s.moving_in.forget();
+    s.until(MoveStateName::NeedsSignIn).await;
+    s.jobs.pause(moving_in::MOVE, None).await.unwrap();
+
+    let tab = s.moving_in.for_tab(s.account, Uuid::from_u128(1));
+    s.clock.advance(Duration::from_secs(1));
+    tab.start_sign_in().await.unwrap();
+    // Plex goes away while its window is open: the move needs it still.
+    s.execute("UPDATE moving_in_runs SET progress = json_set(progress, '$.waiting', 'plex')").await;
+    fake.allow();
+    assert!(tab.sign_in_state().await.unwrap().signed_in);
+    assert!(s.moving_in.state().await.unwrap().signed_in, "the move has it");
+
+    s.moving_in.handler().gave_up(&id.to_string(), "failed for good").await.unwrap();
+    let state = tab.state().await.unwrap();
+    assert_eq!(state.state, MoveStateName::Stopped);
+    assert!(state.signed_in, "the tab has it again");
+    assert!(!s.moving_in.state().await.unwrap().signed_in);
+}
+
+/// Pages that only ask about the move never push out a tab signed in.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tabs_that_never_signed_in_are_forgotten_first() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let mut s = server(&fake).await;
+    s.moving_in = s.moving_in.for_tab(s.account, Uuid::from_u128(1));
+    s.signed_in(&fake).await;
+    for tab in 2..100 {
+        let _ = s.moving_in.for_tab(s.account, Uuid::from_u128(tab));
+    }
+    let again = s.moving_in.for_tab(s.account, Uuid::from_u128(1));
+    assert!(again.sign_in_state().await.unwrap().signed_in);
 }
