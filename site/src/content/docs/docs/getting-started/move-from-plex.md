@@ -15,6 +15,10 @@ libraries and settings such as remote access stay in Plex. If you share
 your server with friends outside your Plex Home, you’ll need to invite
 them to Bosh separately. Their watch history won’t transfer.
 
+If you hide titles with a Plex label longer than 50 characters, shorten
+it on the titles and in each person’s restrictions before you connect.
+Bosh can’t use a longer label to hide titles.
+
 ## Connect to Plex
 
 - **During setup**, choose **Bring over my Plex server** after
@@ -53,6 +57,9 @@ Go to **Settings → Moving in → See the report**. Check each person’s
 totals and look for missing titles. Resume a movie you started in
 Plex and check that a favorite playlist has the titles you expect. If you created separate accounts,
 set their passwords in **Users**.
+
+If a smart collection lists unwatched shows, you’ll still see a show
+you’ve started until you’ve watched every episode in your library.
 
 If you keep watching in Plex, choose **Move in again** to update your
 watch history. You can also use this option after fixing a missing folder

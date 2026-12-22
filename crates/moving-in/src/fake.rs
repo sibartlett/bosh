@@ -169,6 +169,7 @@ struct Store {
     refused_collections: Vec<String>,
     /// Items Plex fails to give whole, by key ([`FakePlex::break_item`]).
     broken_items: Vec<String>,
+    metadata_busy: bool,
     plays: Vec<FakePlay>,
     /// Home users' filters for movies and TV, by id, as Plex writes them.
     filters: BTreeMap<String, (String, String)>,
@@ -312,6 +313,11 @@ impl FakePlex {
     /// or with others: as a damaged item might.
     pub fn break_item(&self, key: &str) {
         self.inner.store.lock().unwrap().broken_items.push(key.to_owned());
+    }
+
+    /// Only metadata is busy. The server still answers its identity.
+    pub fn set_metadata_busy(&self, busy: bool) {
+        self.inner.store.lock().unwrap().metadata_busy = busy;
     }
 
     /// Takes the server down, or brings it back.
@@ -702,6 +708,9 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
         (Method::GET, ["library", "metadata", keys]) => {
             let Some((person, true)) = who else { return status(StatusCode::UNAUTHORIZED) };
             let store = fake.inner.store.lock().unwrap();
+            if store.metadata_busy {
+                return status(StatusCode::SERVICE_UNAVAILABLE);
+            }
             let keys: Vec<String> = keys.split(',').map(str::to_owned).collect();
             if keys.iter().any(|k| store.broken_items.contains(k)) {
                 return status(StatusCode::INTERNAL_SERVER_ERROR);

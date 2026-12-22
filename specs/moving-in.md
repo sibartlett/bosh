@@ -283,8 +283,9 @@ each Plex title among the server's works:
   the age in every library, so a filter limiting ratings without the same
   labels beside them is said. A plan saved before it read the difference
   shows its labels alone, as it did then. Labels match without ASCII case,
-  so one written two ways keeps its first spelling. More than 50 labels
-  never shown keep the first 50, said. A part
+  so one written two ways keeps its first spelling. A label never shown that exceeds
+  the catalog's 50 characters stays behind. Of the rest, the first 50
+  are kept. Either loss is reported as `other_filter`. A part
   naming a field there's no match for (`genre!=Horror`) is said; alone,
   every title had to pass it, so it's age 0.
 
@@ -407,7 +408,10 @@ finds Plex's shows and seasons through their episodes found.
   locked without its date, have no field here, and the report counts
   them. Plex's listings never say which fields are locked, however asked,
   so the movies, shows, seasons and episodes found here are read whole,
-  50 to a call (`/library/metadata/1,2,3`).
+  50 to a call (`/library/metadata/1,2,3`). The same read supplies
+  the artwork locks. The move keeps the chosen picture paths in memory
+  until every library's ratings and labels are in place. If interrupted,
+  it reads the locks again for artwork still to bring.
 - **Labels** (always): go on works (a show's on the show), only ever
   added, so label rules carry on. A tool's `Overlay` label stays behind.
 - **Artwork** (matches and edits on): posters, backgrounds and logos
@@ -459,7 +463,7 @@ The move turns it into a [smart rule](catalog.md#smart-rules):
 | `unwatched`, `inProgress`, `viewCount` | The viewer's own data, evaluated for each profile |
 | Operators (`=`, `!=`, `==`, `>>=`, `<<=`, contains, doesn't contain) | is, is not, contains, before or after, at least or at most |
 | Advanced filters (`push`, `pop`, `or`, `and`) | Nested *all* and *any* groups; a group joining some conditions with `and` and others with `or` is ambiguous and isn't kept |
-| `show.` on a show filter (`episode.` on an episode filter, `movie.` on a movie filter) | The field of what it lists itself, as without the prefix; on a show, the viewer's watching of it (`show.unwatched`, `show.inProgress`, `show.viewCount`, `show.lastViewedAt`) isn't kept, as whether Plex means some episode or every one isn't known; their rating of it (`show.userRating`) is |
+| `show.` on a show filter (`episode.` on an episode filter, `movie.` on a movie filter) | The field of what it lists itself, as without the prefix; a show counts as watched only when the viewer has watched every episode here. Both `unwatched=1` and `show.unwatched=1` include partially watched shows. The viewer's rating (`show.userRating`) is kept. The scope of `show.inProgress`, `show.viewCount` and `show.lastViewedAt` is unclear, so those stay behind |
 | `episode.originallyAvailableAt` on a show filter | Shows with an episode here released then ("an episode's release date is in the last 7 days"); "before" a date, but not "more than 7 days ago", which no one episode says |
 | Other `season.` and `episode.` conditions on a show filter | Not kept |
 | `sort`, `limit` | The rule's sort and limit: `contentRating` is the content rating, youngest first (`:desc`, oldest first), and a show filter's `episode.addedAt` is when its newest episode came. A sort rules don't have (`userRating`) is kept only without a limit: the rule lists the same titles by title, and the report says so, naming Plex's sort in words ("Sorted by title. Bosh can't sort by your rating, as Plex did."); with a limit it would choose others, so it isn't kept |
@@ -657,8 +661,11 @@ so) or, a smart one, its rule; a later move adds the titles it lacks.
   20 MiB (a profile's picture as any profile picture: JPEG, PNG or WebP
   up to 1 MiB), text fields trimmed to the catalog's lengths.
 - Items read whole (for the fields Plex locks) at most 50 to a call; a
-  call Plex fails is read an item at a time, so one damaged item stays
-  behind alone (counted in `edits_unread` or `artwork_unread`).
+  batch Plex can't read is tried an item at a time. Even consecutive
+  damaged titles (500 while Plex still answers its identity) stay behind
+  without holding up the rest. The report lists `edits_unread` and, for
+  titles whose pictures would come over, `artwork_unread`. A rate limit,
+  other server error or lost connection pauses the move.
 - Requests to Plex at most 20 a second, two at once, so Plex keeps serving
   its people while the move runs.
 

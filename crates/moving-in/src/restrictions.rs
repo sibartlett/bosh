@@ -172,7 +172,10 @@ pub(crate) fn read(filters: &UserFilters, region: &str) -> Read {
     }
     // A label never shown, left out, would show its titles; one shown
     // alone, left out, only shows less.
-    if out.hidden.len() > catalog::LABELS_AT_MOST {
+    let requested = out.hidden.len();
+    out.hidden.retain(|label| catalog::clean_labels(std::slice::from_ref(label)).is_ok());
+    out.hidden.truncate(catalog::LABELS_AT_MOST);
+    if out.hidden.len() != requested {
         note(&mut out.not_kept, "other_filter");
     }
     // Movies' and TV's filters make one rule here. Where they disagree,
@@ -199,7 +202,6 @@ pub(crate) fn read(filters: &UserFilters, region: &str) -> Read {
         note(&mut out.not_kept, "content_rating_filter");
     }
     out.shown.truncate(catalog::LABELS_AT_MOST);
-    out.hidden.truncate(catalog::LABELS_AT_MOST);
     out
 }
 
@@ -768,6 +770,14 @@ mod tests {
         assert_eq!(read_as("contentRating=gb%2F15,gb%2FU&contentRating=au%2F15,gb%2FU", "", "", "US").age, Some(0));
         let r = read_as("contentRating=G,gb%2FPG,PG-13", "", "", "US");
         assert_eq!((r.age, r.not_kept.as_slice()), (Some(8), ["rating_gap"].as_slice()), "the US's PG skipped");
+    }
+
+    #[test]
+    fn a_hidden_label_must_fit_on_a_work() {
+        let fits = "é".repeat(catalog::LABEL_AT_MOST);
+        let r = read_as(&format!("label!={fits}x,Scary,{fits}"), "", "", "US");
+        assert_eq!(r.hidden, ["Scary".to_owned(), fits]);
+        assert_eq!(r.not_kept, ["other_filter"]);
     }
 
     #[test]

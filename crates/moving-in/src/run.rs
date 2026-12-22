@@ -151,6 +151,7 @@ impl MovingIn {
         let picked_up = self.inner.picked_up.load(Ordering::SeqCst);
         // Where this run began, to say what it did should it end waiting.
         let mut began: Option<Mark> = None;
+        let mut artwork = HashMap::new();
         loop {
             let Some(mut run) = self.inner.store.run(id).await.map_err(failed)? else { return Ok(Done::Finished) };
             run.picked_up = picked_up;
@@ -174,8 +175,7 @@ impl MovingIn {
                 "plays" => self.plays(&mut run, job).await?,
                 "collections" => self.collections(&mut run, job).await?,
                 "playlists" => self.playlists(&mut run, job).await?,
-                "edits" => self.edits(&mut run, job).await?,
-                "artwork" => self.artwork(&mut run, job).await?,
+                "edits" | "artwork" => self.edits_and_artwork(&mut run, job, &mut artwork).await?,
                 "markers" => self.markers(&mut run, job).await?,
                 "recordings" => self.recordings(&mut run).await?,
                 "report" => {

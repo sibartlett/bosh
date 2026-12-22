@@ -399,10 +399,8 @@ fn condition(
     let bad = |v: &str| not_kept(part, "value", format!("Plex's value for {part} ({v}) can't be kept"));
     // A field of what the filter lists itself (`show.label` on a show
     // filter), or of a show's episodes, or of its seasons.
-    // The viewer's watching of a show, prefixed, is left as Plex lists it:
-    // whether Plex means "some episode" or "every episode" isn't known.
-    // Their rating of a show is the show's own.
-    const VIEWER: &[&str] = &["unwatched", "inProgress", "viewCount", "lastViewedAt"];
+    // These prefixed fields still have no agreed episode scope.
+    const VIEWER: &[&str] = &["inProgress", "viewCount", "lastViewedAt"];
     let (field, of_episodes) = match field.split_once('.') {
         None => (field, false),
         Some((prefix, rest)) if prefix == kind && !(kind == "show" && VIEWER.contains(&rest)) => (rest, false),
@@ -581,6 +579,8 @@ fn condition(
             }
             let yes = yes == (op == Op::Is);
             Ok(vec![match (field, yes) {
+                // A partially watched show still has unwatched episodes.
+                ("unwatched", true) if kind == "show" => c("watch_state", "is_not", vec!["watched".into()]),
                 ("unwatched", true) => c("watch_state", "is", vec!["unwatched".into()]),
                 ("unwatched", false) => c("watch_state", "is", vec!["watched".into()]),
                 (_, true) => c("watch_state", "is", vec!["in_progress".into()]),
@@ -740,10 +740,10 @@ mod tests {
 
     #[test]
     fn a_part_without_an_equivalent_is_never_loosened() {
-        let filter = read("/library/sections/2/all?type=2&show.unwatched=1&genre=12&title%3C=The");
+        let filter = read("/library/sections/2/all?type=2&show.viewCount=1&genre=12&title%3C=The");
         let problems = translate(&filter, &tags(), &Collections::new(), Some("shows")).unwrap_err();
         let parts: Vec<&str> = problems.iter().map(|p| p.part.as_str()).collect();
-        assert_eq!(parts, ["show.unwatched", "title"], "{problems:?}");
+        assert_eq!(parts, ["show.viewCount", "title"], "{problems:?}");
         assert_eq!(problems[0].why, "no_such_field");
         assert_eq!(problems[1].why, "no_such_comparison");
         assert!(!problems[0].words.is_empty());
@@ -1048,7 +1048,7 @@ mod tests {
     }
 
     #[test]
-    fn a_shows_own_rating_is_kept_but_not_its_watching() {
+    fn a_shows_own_rating_is_kept_but_not_its_prefixed_progress() {
         let rated = read("/library/sections/2/all?type=2&show.userRating%3E%3E=5");
         let rule = translate(&rated, &Tags::new(), &Collections::new(), Some("shows")).unwrap().rule;
         assert_eq!(rule["match"]["all"][0], json!({ "field": "my_rating", "op": "at_least", "values": [6] }));
