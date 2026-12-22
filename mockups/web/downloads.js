@@ -22,7 +22,7 @@
 //                   prompt), android (Chrome on Android, the same), mac-safari
 //                   (Safari on a Mac: File → Add to Dock)
 //   ?offline=1      opened with no server: Downloads is the whole app
-//   ?offline=back   the server answered again while Downloads was open
+//   ?offline=back   the server answered again: the whole app, on the page left
 //   ?http=1         a plain http:// address: no Download control, no page
 //   ?whose=everyone a profile that manages the account's downloads, showing
 //                   every profile's (Mine, unless chosen)
@@ -1839,7 +1839,7 @@
       link("?dl=nokeep#downloads", "Can’t keep: a browser without the storage"),
       link("?tv&dl=empty#downloads", "Can’t keep, and nothing for other devices"),
       link("?offline=1#downloads", "Opened offline"),
-      link("?offline=back#downloads", "Offline, then connected again"),
+      link("?offline=back#home", "Offline, then connected again"),
       link("?offline=1&dl=limit#downloads", "Offline, with an offline limit (as Robin)", "robin"),
       link("?offline=1&dl=locked#downloads", "Offline, past the offline limit (as Robin)", "robin"),
       link("?watched=remove#downloads", "Downloads: removing them once watched"),

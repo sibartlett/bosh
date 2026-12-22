@@ -146,5 +146,7 @@ export function useServerReach() {
     retrying: lostAt !== null && server.isFetching,
     retry: () => void server.refetch(),
     later: () => setLater(true),
+    /** Says it's lost, found out some other way (offline/reach.ts's checks). */
+    lose,
   };
 }

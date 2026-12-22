@@ -321,10 +321,16 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   (elsewhere, as on a TV or over plain HTTP, the server bar says Bosh can't be
   reached and the page stays), the client checks Bosh every 10 seconds and on a change of connection. If its own `/api/v1/server`
   doesn't answer within five seconds (a proxy error or portal page
-  doesn't count), the app switches to Downloads alone. Setup and
+  doesn't count), the server bar says so over the page. At the second
+  failed check in a row, the app switches to Downloads alone (one within
+  five seconds of the first isn't a second: a change of network can set
+  off two at once). Setup and
   Settings → Backups handle restore restarts themselves. Once Bosh
-  answers and says who's signed in, the full app opens on Downloads. The
-  same person keeps the screens they had, asked for again. If Bosh is gone
+  answers and says who's signed in, the full app opens on the page the
+  person left, scrolled where it was, or on Downloads if the app opened
+  offline. The
+  same person keeps the screens they had, asked for again; another sees
+  none of them, and starts on Downloads. If Bosh is gone
   again before it says, the app stays on Downloads until the next answer.
   A playing download carries on either way, even across repeated changes.
   The switch waits until the person leaves the player.

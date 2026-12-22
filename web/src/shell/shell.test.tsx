@@ -49,6 +49,7 @@ afterEach(() => {
   forgetShellShown();
   keeping.on = false;
   delete document.documentElement.dataset.theme;
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -227,6 +228,8 @@ test.each(["/libraries/l1", "/settings/backups"])("switches in place except duri
   const asked = () => sent.filter((s) => s.route === "GET /api/v1/me").length;
   const before = asked();
   down = true;
+  // The checks are 10 seconds apart.
+  const later = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
   if (path === "/settings/backups") {
     fireEvent(window, new Event("offline"));
     expect(await screen.findByText(/Can't reach the server/)).toBeTruthy();
@@ -234,12 +237,39 @@ test.each(["/libraries/l1", "/settings/backups"])("switches in place except duri
     return;
   }
   await waitFor(() => expect(client.getQueryData(["offline", "reachable"])).toBe(true));
-  fireEvent(window, new Event("offline"));
-  expect(await screen.findByText(/server can’t be reached/)).toBeTruthy();
+  // Some way down the page.
+  let y = 900;
+  vi.spyOn(window, "scrollY", "get").mockImplementation(() => y);
+  vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(5_000);
+  vi.stubGlobal("scrollTo", (_: number, to: number) => void (y = to));
+  fireEvent.scroll(window);
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  // One failed check says so over the page, and so does another in the same moment.
+  for (const change of ["offline", "online"]) {
+    fireEvent(window, new Event(change));
+    await later(100);
+  }
+  expect(client.getQueryData(["offline", "reachable"])).toBe(false);
+  expect(screen.getByText(/Can't reach the server/)).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Skip to content" })).toBeTruthy();
+  // An answer in between, and it takes two more.
+  down = false;
+  await later(10_000);
+  down = true;
+  await later(10_000);
+  expect(screen.getByRole("link", { name: "Skip to content" })).toBeTruthy();
+  await later(10_000);
+  expect(screen.getAllByText(/server can’t be reached/)).not.toHaveLength(0);
   expect(screen.queryByRole("link", { name: "Skip to content" })).toBeNull();
+  y = 0;
   down = false;
   fireEvent(window, new Event("online"));
+  await later(100);
   expect(await screen.findByRole("link", { name: "Skip to content" })).toBeTruthy();
+  // On the page left, not Downloads, and where it was.
+  expect(await screen.findByRole("heading", { level: 1, name: "Movies" })).toBeTruthy();
+  await later(500);
+  expect(y).toBe(900);
   expect(asked()).toBeGreaterThan(before);
 });
 

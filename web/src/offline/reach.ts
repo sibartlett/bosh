@@ -1,7 +1,7 @@
 // The shell, offline Downloads and the downloaded player check Bosh itself.
 // A change in the browser's connection is a reason to ask again.
 import { useQuery } from "@tanstack/react-query";
-import { createContext, useEffect } from "react";
+import { createContext, useEffect, useRef } from "react";
 import { api, call, Failure, type Me } from "../api";
 import { retryEvery } from "../shell/serverReach";
 import { answerWithin, within } from "./keep";
@@ -74,11 +74,30 @@ export const useAnswers = () => useAnswersAt().answers;
 
 export const GoOffline = createContext<((profile: string) => void) | null>(null);
 
-/** Only mounted in the signed-in shell. Players, setup and restore own their connection changes. */
-export function CheckConnection({ profile, goOffline }: { profile: string; goOffline: (profile: string) => void }) {
-  const answers = useAnswers();
+/**
+ * How long after a failed check another counts as the second, in ms: a
+ * change of network makes the browser say so twice in a moment, and both
+ * checks fail before the new one works.
+ */
+const secondAfter = 5_000;
+
+/**
+ * Goes offline at the second failed check in a row; the first says so
+ * (`lost`), over the page in use. Only mounted in the signed-in shell:
+ * players, setup and restore own their connection changes.
+ */
+export function CheckConnection(props: { profile: string; goOffline: (profile: string) => void; lost: () => void }) {
+  const { profile, goOffline, lost } = props;
+  const { answers, at } = useAnswersAt();
+  // When the first of the failed checks in a row was.
+  const failedAt = useRef<number | null>(null);
   useEffect(() => {
-    if (answers === false) goOffline(profile);
-  }, [answers, goOffline, profile]);
+    if (answers === undefined) return;
+    if (answers) failedAt.current = null;
+    else if (failedAt.current === null) {
+      failedAt.current = at;
+      lost();
+    } else if (at - failedAt.current >= secondAfter) goOffline(profile);
+  }, [answers, at, goOffline, lost, profile]);
   return null;
 }
