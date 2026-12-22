@@ -14,9 +14,10 @@ import type { components } from "../schema";
 import { aboutFields, asError, fieldError } from "../settings/common";
 import { LimitStepper, limitShown } from "../settings/limits";
 import { ChipUnknown } from "../settings/PlaybackArea";
+import { networkQuery } from "../settings/NetworkArea";
 import { playbackQuery } from "../settings/playback";
 import { Lede, Panel, Title } from "../signin/Door";
-import { Button, cx, Icon, Notice, Problem, Skeleton, type IconName } from "../ui";
+import { Button, cx, Icon, Notice, Problem, Skeleton, Switch, type IconName } from "../ui";
 import { LookingMeanwhile } from "./PlexStep";
 import { pathOf, stepInSentence } from "./progress";
 import { StepActions, type StepProps } from "./SetupPage";
@@ -51,6 +52,8 @@ export function encoderNames(hardware: string[]): string[] {
 export function PlaybackStep(props: StepProps) {
   const { t } = useTranslation("setup");
   const settings = useQuery(playbackQuery);
+  // Retrying the hardware check restarts the limits form, but keeps this choice.
+  const [casting, setCasting] = useState<boolean>();
   const path = pathOf(props.progress);
   const skipped = props.progress.skipped
     .filter((s) => s !== "playback" && s !== "start" && path.includes(s))
@@ -85,6 +88,8 @@ export function PlaybackStep(props: StepProps) {
           // What Try again finds starts the form over: its limits and whether they show.
           key={String(!!settings.data.transcoder)}
           {...props}
+          casting={casting}
+          setCasting={setCasting}
           view={settings.data}
           retrying={settings.isFetching}
           retry={() => void settings.refetch()}
@@ -95,32 +100,47 @@ export function PlaybackStep(props: StepProps) {
   );
 }
 
-function PlaybackForm(props: StepProps & { view: View; retrying: boolean; retry: () => void; skippedLine?: string }) {
+function PlaybackForm(
+  props: StepProps & {
+    casting: boolean | undefined;
+    setCasting: (value: boolean) => void;
+    view: View;
+    retrying: boolean;
+    retry: () => void;
+    skippedLine?: string;
+  },
+) {
   const client = useQueryClient();
   const { t } = useTranslation("setup");
   const { view } = props;
+  const network = useQuery(networkQuery);
+  const { casting, setCasting } = props;
   const transcoder = view.transcoder ?? null;
   const [conversions, setConversions] = useState(() => limitShown(view.video_conversions));
   const [streams, setStreams] = useState(() => limitShown(view.streams));
   const [fewer, setFewer] = useState(false);
   const save = useMutation({
-    mutationFn: (change: components["schemas"]["PlaybackSettingsChange"]) =>
-      call(api.PATCH("/api/v1/playback/settings", { body: change })),
-    onSuccess: (answer) => {
-      client.setQueryData(playbackQuery.queryKey, answer);
-      props.next();
+    mutationFn: async (change: components["schemas"]["PlaybackSettingsChange"]) => {
+      if (Object.keys(change).length) {
+        const answer = await call(api.PATCH("/api/v1/playback/settings", { body: change }));
+        client.setQueryData(playbackQuery.queryKey, answer);
+      }
+      if (casting !== undefined && casting !== network.data?.casting) {
+        const answer = await call(api.PATCH("/api/v1/network/settings", { body: { casting } }));
+        client.setQueryData(networkQuery.queryKey, answer);
+      }
     },
+    onSuccess: props.next,
   });
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (save.isPending) return;
-    if (!transcoder) return props.next();
-    if (streams < conversions) return setFewer(true);
+    if (transcoder && streams < conversions) return setFewer(true);
     // Only what was changed is set; what's left follows the hardware.
     const change: components["schemas"]["PlaybackSettingsChange"] = {};
     if (conversions !== limitShown(view.video_conversions)) change.video_conversions = conversions;
     if (streams !== limitShown(view.streams)) change.streams = streams;
-    if (Object.keys(change).length === 0) return props.next();
+    if (!Object.keys(change).length && casting === undefined) return props.next();
     save.mutate(change);
   };
   const hardware = transcoder ? encoderNames(transcoder.hardware) : [];
@@ -199,6 +219,19 @@ function PlaybackForm(props: StepProps & { view: View; retrying: boolean; retry:
             </fieldset>
           </details>
         )}
+        {network.isPending && <Skeleton className="mt-6 h-12 w-full" />}
+        {network.data && (
+          <div className="mt-6">
+            <Switch
+              label={t("playback.cast")}
+              hint={t("playback.castHint")}
+              checked={casting ?? network.data.casting}
+              onChange={setCasting}
+              disabled={save.isPending}
+            />
+          </div>
+        )}
+        {network.error && <Problem className="mt-6" error={network.error} retry={() => void network.refetch()} />}
         {save.error && !aboutFields(save.error) && <Problem className="mt-6" error={asError(save.error)} />}
         {props.skippedLine && <p className="mt-6 text-sm text-muted">{props.skippedLine}</p>}
         <StepActions main={t("playback.finish")} busy={save.isPending && t("playback.finishing")} />

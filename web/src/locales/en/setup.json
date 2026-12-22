@@ -12,6 +12,8 @@
     "lede": "Bosh converts videos your devices can't play.",
     "finish": "Finish setup",
     "finishing": "Finishing setup…",
+    "cast": "Look for TVs and speakers",
+    "castHint": "When someone opens the cast menu, Bosh looks for devices on your network to play on. You can change this in Settings → Network.",
     "noTranscoder": "The transcoder isn't answering.",
     "tryingAgain": "Trying again…",
     "tryAgain": "Try again",

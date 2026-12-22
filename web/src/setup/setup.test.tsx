@@ -162,6 +162,8 @@ function newServer(routes: Record<string, Handler> = {}) {
       status: 200,
       body: { path: "/media/Movies", parent: "/media", items: [], more: false },
     }),
+    "GET /api/v1/network/settings": () => ({ status: 200, body: { casting: false } }),
+    "PATCH /api/v1/network/settings": (body) => ({ status: 200, body }),
     "GET /api/v1/playback/settings": () => ({ status: 200, body: hardware }),
     "PATCH /api/v1/playback/settings": () => ({ status: 200, body: hardware }),
     "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
@@ -547,6 +549,48 @@ test("outside Docker, Libraries says nothing of it, whatever way of running was 
   expect(screen.queryByText(/Bosh runs in Docker/)).toBeNull();
 });
 
+test("a step change names only that step, even with another step already done", async () => {
+  const { sent } = midway({ at: "libraries", done: ["server"] });
+  start("/setup/libraries");
+  await userEvent.click(await screen.findByRole("button", { name: "Skip for now" }));
+  await waitFor(() =>
+    expect(sentTo(sent, "PUT /api/v1/server/setup")[0]?.body).toMatchObject({ changed: ["libraries"] }),
+  );
+});
+
+test("Playback saves discovery in Network only when changed", async () => {
+  const { sent } = midway({ at: "playback" });
+  const user = userEvent.setup();
+  start("/setup/playback");
+  await user.click(await screen.findByRole("switch", { name: "Look for TVs and speakers" }));
+  await user.click(screen.getByRole("button", { name: "Finish setup" }));
+  expect(await screen.findByText(/is ready/)).toBeTruthy();
+  expect(sentTo(sent, "PATCH /api/v1/network/settings")[0]?.body).toEqual({ casting: true });
+  expect(sentTo(sent, "PATCH /api/v1/playback/settings")).toHaveLength(0);
+});
+
+test("a failed discovery change leaves Playback open for another try", async () => {
+  let failed = true;
+  const { sent } = midway(
+    { at: "playback" },
+    {
+      "PATCH /api/v1/network/settings": (body) =>
+        failed ? { status: 500, body: { code: "internal", message: "Discovery failed." } } : { status: 200, body },
+    },
+  );
+  const user = userEvent.setup();
+  start("/setup/playback");
+  const choice = await screen.findByRole("switch", { name: "Look for TVs and speakers" });
+  await user.click(choice);
+  await user.click(screen.getByRole("button", { name: "Finish setup" }));
+  expect(await screen.findByText("Discovery failed.")).toBeTruthy();
+  expect(choice.getAttribute("aria-checked")).toBe("true");
+  failed = false;
+  await user.click(screen.getByRole("button", { name: "Finish setup" }));
+  expect(await screen.findByText(/is ready/)).toBeTruthy();
+  expect(sentTo(sent, "PATCH /api/v1/network/settings")).toHaveLength(2);
+});
+
 test("Playback: what was found, limits changed, and Finish setup arrives", async () => {
   const { sent } = midway({ at: "playback", done: ["server"], skipped: ["libraries"] });
   const user = userEvent.setup();
@@ -565,15 +609,6 @@ test("Playback: what was found, limits changed, and Finish setup arrives", async
   expect(await screen.findByText(/is ready/)).toBeTruthy();
   expect(sentTo(sent, "PATCH /api/v1/playback/settings")[0]?.body).toEqual({ video_conversions: 5 });
   expect(readProgress(me.account.id)?.finished).toBe(true);
-});
-
-test("a step change names only that step, even with another step already done", async () => {
-  const { sent } = midway({ at: "libraries", done: ["server"] });
-  start("/setup/libraries");
-  await userEvent.click(await screen.findByRole("button", { name: "Skip for now" }));
-  await waitFor(() =>
-    expect(sentTo(sent, "PUT /api/v1/server/setup")[0]?.body).toMatchObject({ changed: ["libraries"] }),
-  );
 });
 
 test("Playback's limits left as they are aren't sent, so they follow the hardware", async () => {
@@ -651,10 +686,14 @@ test("a transcoder that isn't answering is said, with Try again, and setup can s
   start("/setup/playback");
   expect(await screen.findByText("The transcoder isn't answering.")).toBeTruthy();
   expect(screen.queryByLabelText("Video conversions")).toBeNull();
+  await user.click(await screen.findByRole("switch", { name: "Look for TVs and speakers" }));
   running = true;
   await user.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByRole("region", { name: "What Bosh found" })).toBeTruthy();
   expect(screen.queryByText("The transcoder isn't answering.")).toBeNull();
+  expect((await screen.findByRole("switch", { name: "Look for TVs and speakers" })).getAttribute("aria-checked")).toBe(
+    "true",
+  );
 });
 
 test("the end of setup with a library goes Home when the owner chooses", async () => {
