@@ -25,7 +25,11 @@
   const backIcon = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg>';
   // The account's main profile is never asked: it sets and removes the others' PINs.
   const asksPin = (id) => hasPin[id] && mock.profile.id !== "simon" && reach[id] > reach[mock.profile.id];
-  const others = () => Object.values(sampleProfiles).filter((p) => p.id !== mock.profile.id);
+  // The account's other profiles. Who joined by invitation (sample.js) is alone on an account.
+  const others = () =>
+    mock.profile.id === "joined"
+      ? []
+      : Object.values(sampleProfiles).filter((p) => p.id !== mock.profile.id && p.id !== "joined");
 
   const live = document.createElement("p");
   live.className = "sw-live";

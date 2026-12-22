@@ -7,7 +7,7 @@
 (() => {
   const A = window.boshAdmin,
     H = window.boshHousehold;
-  const { svg } = A,
+  const { svg, fieldError } = A,
     esc = escapeText;
   const { accounts, mainOf, accountOf } = H;
   const view = document.querySelector("main");
@@ -42,6 +42,7 @@
     // Others' second steps, for Settings → Users: an app, and how many passkeys.
     others: { jordan: { app: "on", passkeys: 1 }, grandad: { app: "off", passkeys: 0 } },
   };
+  if (sampleProfiles.joined) K.passkeys = []; // an account made a moment ago has none
   const names = () =>
     K.away
       ? [
@@ -93,13 +94,6 @@
     b.setAttribute("aria-disabled", "true");
     b.innerHTML = `${svg("busy", "spin")}${text}`;
     A.say(text);
-  };
-  const fieldError = (input, text) => {
-    input.setAttribute("aria-invalid", "true");
-    const f = input.closest(".field");
-    f.querySelector(".field-error")?.remove();
-    f.insertAdjacentHTML("beforeend", `<p class="field-error" role="alert">${svg("alert")}${text}</p>`);
-    input.focus();
   };
   const QR = `<span class="ts-qr" role="img" aria-label="A code to scan, for the key beside it">${Array.from({ length: 81 }, (_, i) => `<i${(i * 7 + (i >> 2)) % 3 === 0 || [0, 1, 2, 9, 10, 11, 18, 19, 20, 6, 7, 8, 15, 16, 17, 24, 25, 26, 54, 55, 56, 63, 64, 65, 72, 73, 74].includes(i) ? ' class="on"' : ""}></i>`).join("")}</span>`;
   // A one-time code field (DESIGN.md#a-one-time-code-field).
@@ -384,7 +378,7 @@
   // The name a new passkey starts with: this browser and system, as Sessions name them.
   const guessName = () => "Chrome on a Mac";
   function addPasskey() {
-    confirmAsk("Add a passkey?", "Next, your browser asks to make one.", "Continue", () => {
+    SO().confirmAccount(myAccount(), "Add a passkey?", "Next, your browser asks to make one.", "Continue", () => {
       A.openDialog(
         `<h2 id="adm-dialog-title">Add a passkey</h2><div class="dialog-lede" id="pk-wait"><p>${svg("busy", "spin")} Waiting for your browser…</p></div>
         <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button></div>`,

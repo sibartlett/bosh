@@ -36,9 +36,15 @@ let chosenProfile = "simon";
 try {
   chosenProfile = sessionStorage.getItem("bosh-profile") || "simon";
 } catch {}
-// The invitation example opens a new member's main profile.
-if (chosenProfile === "joined")
-  sampleProfiles.joined = { id: "joined", name: "Sam", role: "Member", admin: false, tone: 2 };
+// The invitation example opens a new member's main profile, an account of its own with what
+// signin.html kept for this tab. A profile is named by its sign-in name until they change it.
+const joinedAs = { sign: "sam", method: "", email: "", mailed: false };
+if (chosenProfile === "joined") {
+  try {
+    Object.assign(joinedAs, JSON.parse(sessionStorage.getItem("bosh-joined")));
+  } catch {}
+  sampleProfiles.joined = { id: "joined", name: joinedAs.sign, role: "Member", admin: false, tone: 2 };
+}
 const mock = {
   state: new URLSearchParams(location.search).get("state") || "normal",
   // The profile chosen on the sign-in page (Simon's unless another was).

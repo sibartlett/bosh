@@ -57,6 +57,13 @@
     form: "", // the provider's form after Check and save: "" | mismatch | unreachable
     flash: "",
   };
+  if (sampleProfiles.joined)
+    SO.links.joined = {
+      sso: joinedAs.method === "sso" ? joinedAs.sign : "",
+      ssoSince: "2026-11-24T10:00",
+      ts: joinedAs.method === "ts" ? "sam@example.com" : "",
+      password: joinedAs.method !== "sso",
+    };
   const linksOf = (id) => (SO.links[id] ||= { sso: "", ts: "", password: true });
   const isOwner = () => window.boshUsers.U.owner && mock.profile.id === "simon";
   const ownerName = () => mainOf(accounts[0]).name;
@@ -338,10 +345,10 @@
   }
 
   // Asking the person to sign in again through the provider, before a change to sign-in.
-  function providerAsk(title, line, action, done, extra = "") {
+  function providerAsk(title, line, action, done, { danger = false, extra = "" } = {}) {
     A.openDialog(
       `<h2 id="adm-dialog-title">${title}</h2><div class="dialog-lede"><p>${line}</p></div>${extra}
-      <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button type="button" class="btn primary" data-so-go>${svg("enter")}${action}</button></div>`,
+      <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button type="button" class="btn ${danger ? "danger-fill" : "primary"}" data-so-go>${svg("enter")}${action}</button></div>`,
       false,
     );
     const D = A.dialogEl();
@@ -353,6 +360,22 @@
       go.innerHTML = `${svg("busy", "spin")}Opening ${esc(SO.name)}…`;
       setTimeout(() => D.open && done(), 900);
     };
+  }
+
+  // Confirming it's this account, before a change to it: its password (and second step), or the
+  // provider where it has none.
+  function confirmAccount(a, title, line, action, done, { danger = false, extra = "" } = {}) {
+    if (hasPassword(a)) return window.boshSafety.confirmAsk(title, line, action, done, danger, extra);
+    providerAsk(
+      title,
+      `${line} ${esc(SO.name)} asks you to sign in again first.`,
+      `Continue with ${esc(SO.name)}`,
+      () => {
+        A.closeDialog();
+        done();
+      },
+      { danger, extra },
+    );
   }
 
   /* ---------- Confirming for administration ---------- */
@@ -399,7 +422,7 @@
     accountFacts,
     accountSections,
     noPassword,
-    providerAsk,
+    confirmAccount,
     confirmExtra,
     confirmPanel,
   };
@@ -616,19 +639,7 @@
     const me = accountOf(H.profiles[mock.profile.id]?.account || "simon");
     if (!me) return;
     const l = linksOf(me.id);
-    const ask = (title, line, action, done, extra = "") =>
-      l.password
-        ? window.boshAccount.passwordAsk(title, line, action, done, false, extra)
-        : providerAsk(
-            title,
-            `${line} ${esc(SO.name)} asks you to sign in again first.`,
-            `Continue with ${esc(SO.name)}`,
-            () => {
-              A.closeDialog();
-              done();
-            },
-            extra,
-          );
+    const ask = (title, line, action, done, extra) => confirmAccount(me, title, line, action, done, { extra });
     // Whether the dialog's "also sign out" was ticked, read when it's confirmed (a closed dialog keeps its form).
     const outTicked = () => !!A.dialogEl().querySelector("#unlink-out")?.checked;
     if (t.closest("[data-sso-link]")) {
