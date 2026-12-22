@@ -114,7 +114,7 @@
       "invitation_used": "Invitations were used",
       "scan_problems": "Some files need attention",
       "both": "Invitations were used and some files need attention",
-      "away_unreachable": "Bosh’s address failed two DNS checks in a row",
+      "away_unreachable": "Bosh’s address has failed its DNS checks for a day",
       "backup_failed": "Check your backups",
       "disk_low": "Disk space is low",
       "connection_unhealthy": "A connection is offline",

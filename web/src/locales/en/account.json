@@ -37,6 +37,7 @@
       "scan_problems": "Scan problems",
       "move_finished": "Moves from Plex",
       "connection_unhealthy": "Connection problems",
+      "away_unreachable": "Problems with Bosh’s address",
       "transcoder_down": "Playback failures",
       "new_administrator": "New administrators",
       "invitation_used": "Invitations used",
