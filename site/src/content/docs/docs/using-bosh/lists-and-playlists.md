@@ -17,10 +17,9 @@ to **My List**. The demo keeps your list in this browser.
 ## Hear about new episodes
 
 In a development build, open a show and choose **More → Follow**.
-Look for **Following** beside
-the show’s details. Bosh also follows shows on My List and shows you’ve
-watched in the last 60 days. **Stop following** lasts until you choose
-**Follow** again, even if you keep watching.
+Look for **Following** beside the show’s details. Bosh also follows shows
+on My List and shows you’ve watched in the last 60 days.
+**Stop following** lasts until you choose **Follow** again, even if you keep watching.
 
 Open the bell to see what’s new. On a computer, choose **View all
 notifications** for the full list. Opening a story marks it as read.
@@ -46,6 +45,11 @@ still disconnect it.
 
 During **Quiet hours**, the bell keeps filling and other alerts wait.
 Security alerts still arrive right away.
+
+[Try following _Caminandes_ in the demo](/demo/works/caminandes).
+Alex follows the show by default. Choose **More → Stop following**,
+then **Undo** to follow it again. Open the bell to read sample notifications.
+The demo doesn’t send alerts outside your browser.
 
 ## Make a playlist
 

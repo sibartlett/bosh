@@ -54,7 +54,19 @@ export const topics: readonly Topic[] = [
         "Find movies and shows similar to a favorite or get suggestions based on what you’ve watched.",
       ],
       ["Continue Watching and Next up", "implemented", "Resume where you left off or go straight to the next episode."],
+      [
+        "Library sorting",
+        "implemented",
+        "Browse alphabetically or see recent additions first. Reverse the order or jump to a letter or year.",
+        "/docs/using-bosh/find-something-to-watch/#browse-a-library",
+      ],
       ["Upcoming episodes", "implemented", "See when the next episode of each show you follow will air."],
+      [
+        "New episode alerts",
+        "implemented",
+        "Follow a show and check the bell when a new episode arrives in your library.",
+        "/docs/using-bosh/lists-and-playlists/#hear-about-new-episodes",
+      ],
       ["My List and ratings", "implemented", "Keep a watchlist and give titles a personal rating."],
       [
         "Collections and smart collections",
@@ -126,6 +138,12 @@ export const topics: readonly Topic[] = [
         "Track downloads across your devices and get notified when a download is ready or stalls.",
       ],
       [
+        "Automatic offline mode",
+        "implemented",
+        "Bosh opens Downloads when the server is unreachable. Reconnect while watching and Bosh returns to your page when you close the player.",
+        "/docs/using-bosh/watch-offline/",
+      ],
+      [
         "Offline watch progress",
         "implemented",
         "Bosh syncs your watch progress when you reconnect so you can resume on another device.",
@@ -180,7 +198,11 @@ export const topics: readonly Topic[] = [
     id: "accounts",
     title: "Accounts and sign-in",
     features: [
-      ["Accounts and invitations", "implemented", "Invite people to create their own accounts on your server."],
+      [
+        "Accounts and invitations",
+        "implemented",
+        "Invite people by email or send a private link to create an account.",
+      ],
       ["OpenID Connect (OIDC)", "implemented", "Use single sign-on with a provider such as Authentik or Keycloak."],
       ["Tailscale sign-in", "implemented", "Sign in from a browser connected directly to Bosh over your tailnet."],
       [
@@ -192,6 +214,12 @@ export const topics: readonly Topic[] = [
         "Quick Connect and app passwords",
         "implemented",
         "Authorize a compatible app from Bosh or give an app its own password.",
+      ],
+      [
+        "Notification settings",
+        "implemented",
+        "Choose which alerts appear in Bosh or on your device. Servers can also offer email, ntfy, and Discord.",
+        "/docs/using-bosh/lists-and-playlists/#hear-about-new-episodes",
       ],
       ["Signed-in devices", "implemented", "Review active sessions and sign out a device remotely."],
       ["Two-step sign-in", "implemented", "After your password, use an authenticator code or a passkey."],
@@ -223,7 +251,7 @@ export const topics: readonly Topic[] = [
       [
         "Unrated titles and label rules",
         "implemented",
-        "Decide whether unrated titles appear and allow or hide particular titles with labels.",
+        "Choose whether to show unrated titles. Edit labels on movies and shows to allow or hide them by profile.",
       ],
       ["Viewing limit checks", "implemented", "Check whether a child’s profile can watch a specific movie or show."],
     ],
@@ -301,9 +329,9 @@ export const topics: readonly Topic[] = [
       ["Intro and credits markers", "implemented", "Bring over Plex markers for copies that have none of their own."],
       ["DVR recording rules", "implemented", "Bring recording rules after setting up the tuners and guides in Bosh."],
       [
-        "Preview and repeat an import",
+        "Preview, review, and repeat an import",
         "implemented",
-        "Preview what will move and repeat the import later to catch up on changes.",
+        "Preview the move, check the report for missing titles or changed limits, and import again to catch up.",
       ],
       ["Plex matches", "planned", "Keep the Plex match when Bosh identifies a movie or show differently.", "next"],
     ],
@@ -382,7 +410,6 @@ export const topics: readonly Topic[] = [
         "Connect tools for collection management and activity monitoring through a Plex-compatible API.",
         "next",
       ],
-      ["New episode alerts", "planned", "Get notified when a new episode of a show you follow is available.", "next"],
       ["Episode calendar", "planned", "See upcoming episodes across your shows in one calendar.", "next"],
       ["Movie release calendar", "planned", "See upcoming movie releases alongside episodes.", "later"],
       [
