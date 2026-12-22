@@ -3,14 +3,14 @@
 // summaries and ratings are fetched in, and its time zone. Changing the
 // language or country says what's looked up again in the background.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call } from "../api";
 import { andList, count as shownCount } from "../format";
 import { t } from "../i18n";
 import type { components } from "../schema";
 import { librariesQuery } from "../shell";
-import { Field, Notice, Problem, Skeleton, Switch } from "../ui";
+import { Button, Field, Notice, Problem, Skeleton, Switch } from "../ui";
 import { aboutFields, AreaHead, asError, Choose, fieldError, Section, useEdited, useSay } from "./common";
 import { QuietHoursSection } from "./BackgroundWork";
 import { HistoryKept } from "./HistoryKept";
@@ -99,6 +99,7 @@ function ServerForm(props: {
     },
   });
 
+  const zoneField = useRef<HTMLDivElement>(null);
   const saveZone = useMutation({
     ...write,
     onMutate: () => setSaved((s) => ({ ...s, zone: false })),
@@ -183,9 +184,21 @@ function ServerForm(props: {
           <Notice
             tone="trouble"
             title={t("server.unknownZone", { zone: props.unknown_time_zone, host: props.host_time_zone })}
+            action={
+              <Button
+                disabled={saveZone.isPending}
+                onClick={() => {
+                  // To what it sets, before the notice goes and takes focus with it.
+                  zoneField.current?.querySelector("select")?.focus();
+                  saveZone.mutate({ time_zone: null });
+                }}
+              >
+                {t("server.useHostZone")}
+              </Button>
+            }
           />
         )}
-        <div>
+        <div ref={zoneField}>
           <Choose
             label={t("server.zone")}
             value={props.time_zone_set ? props.time_zone : followsHost}

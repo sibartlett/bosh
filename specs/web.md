@@ -2083,7 +2083,8 @@ See [notifier settings](notifications.md#the-notifier-role).
 - As built, Settings lists the twelve areas of the four groups above.
   Of Server it has the name, language and
   country, the time zone (any IANA zone, or the computer's, named, to
-  follow it), how long History is kept and background work's quiet hours;
+  follow it; a saved one Bosh doesn't know is said, with **Use the
+  server's own** to clear it), how long History is kept and background work's quiet hours;
   Connections shows the TMDB key (built in, yours with its last four
   characters, or missing) and offers to add the first Radarr or Sonarr
   connection. Once one exists, it links to Automation to manage them.

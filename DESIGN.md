@@ -6140,6 +6140,11 @@ and isn't saved; a change that needs a restart says so and offers it
 (`index.html#settings/playback`, `#settings/server`). Only pages save on
 their own; a dialog never does.
 
+A saved value Bosh can no longer use is a `trouble` notice above its field,
+naming it, what Bosh uses instead and the one button that settles it: an
+unknown time zone (`?zone=unknown#settings/server`) offers **Use the
+server's own**. Focus goes to the field as the notice goes.
+
 ### Saving in a dialog
 
 A dialog is somewhere to decide, and people expect to be able to back out

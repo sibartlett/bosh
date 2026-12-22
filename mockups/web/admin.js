@@ -139,7 +139,7 @@
     meta: {},
     art: {},
     // Settings → Server: what setup's Your server step asks, and can skip.
-    server: { language: "English", country: "United States", history: "1 year", refetch: [], saved: {} },
+    server: { language: "English", country: "United States", history: "1 year", refetch: [], saved: {}, zone: "host" },
     // Settings → Connections: TMDB's key is built into this copy, the owner's own, or missing.
     tmdb: {
       key: new URLSearchParams(location.search).get("tmdb") === "off" ? "none" : "built-in",
@@ -1267,6 +1267,22 @@
     `<div class="field"><label for="${id}">${label}</label><div class="control"><select id="${id}"><option value=""${value ? "" : " selected"}>${esc(servers)}</option><hr>${options.map((o) => `<option${o === value ? " selected" : ""}>${esc(o)}</option>`).join("")}</select>${svg("down", "chev")}</div></div>`;
   const serverSaved = (key) =>
     `<span class="saved-note" id="saved-${key}"${S.server.saved[key] ? "" : " hidden"}>${svg("check")}Saved</span>`;
+  // A saved zone Bosh's time zone database no longer has: ?zone=unknown#settings/server.
+  let zoneUnknown = new URLSearchParams(location.search).get("zone") === "unknown";
+  const zones = [
+    "The computer Bosh runs on: America/New York (GMT-5)",
+    "America/Chicago (GMT-6)",
+    "America/Los Angeles (GMT-8)",
+    "Europe/London (GMT)",
+  ];
+  function setZone(zone) {
+    S.server.zone = zone;
+    S.server.saved.zone = true;
+    zoneUnknown = false;
+    route();
+    view.querySelector("#sv-zone").focus();
+    say("Saved.");
+  }
   function serverPage() {
     const sv = S.server;
     return `${areaHead("server")}
@@ -1283,6 +1299,12 @@
         <p class="area-sub">The language Bosh uses for titles and summaries, and the country for age ratings and streaming services. Bosh's own screens stay in English.</p>
         <div class="row sv-place">${choose("sv-language", "Language for titles and summaries", languages, sv.language)}${choose("sv-country", "Country", countries, sv.country)}</div>
         ${sv.refetch.length ? `<div class="notice trouble" role="status">${svg("busy")}<p>${sv.refetch.join(" ")} This runs in the background, and each work keeps what it has until then.</p></div>` : ""}
+      </section>
+      <section class="pb-section" aria-labelledby="sv-zone-h">
+        <div class="pb-head"><h2 id="sv-zone-h">Time zone</h2>${serverSaved("zone")}</div>
+        <p class="area-sub">The daily backup runs by this clock, and a profile's age limit goes up on their birthday by it.</p>
+        ${zoneUnknown ? `<div class="notice trouble" role="status">${svg("clock")}<div><p><strong>Bosh doesn't recognize the saved time zone US/Pacific-New. It uses America/New York until you choose another.</strong></p><button type="button" class="btn secondary" data-sv-host-zone>Use the server's own</button></div></div>` : ""}
+        <div class="row">${choose("sv-zone", "Server time zone", zones, sv.zone)}</div>
       </section>
       <section class="pb-section" aria-labelledby="sv-history-h">
         <div class="pb-head"><h2 id="sv-history-h">History</h2>${serverSaved("history")}</div>
@@ -2231,6 +2253,7 @@
       });
       return;
     }
+    if (t.closest("[data-sv-host-zone]")) return setZone(zones[0]);
     if (t.closest("[data-restart]")) {
       askFirst({
         title: "Restart Bosh now?",
@@ -2496,6 +2519,7 @@
       say("Saved.");
       return;
     }
+    if (t.id === "sv-zone") return setZone(t.value);
     if (t.id === "sv-language" || t.id === "sv-country") {
       const sv = S.server,
         lang = t.id === "sv-language";
@@ -2921,6 +2945,7 @@
     <a href="#settings/libraries/problems">Files with problems</a>
     <a href="#settings/playback">Playback</a>
     <a href="#settings/server">Server: name, language, history and quiet hours</a>
+    <a href="?zone=unknown#settings/server">Server, its saved time zone no longer known</a>
     <a href="#settings/connections">Connections</a>
     <label>TMDB key <select id="mock-tmdb-key"><option value="built-in">Built into this copy</option><option value="yours">The owner's own</option><option value="none">None</option></select></label>
     <a href="#settings/network">Network: reverse proxies, casting and places for addresses</a>

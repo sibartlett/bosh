@@ -259,6 +259,23 @@ test("changing the country asks who's signed in again, which carries where ratin
   await waitFor(() => expect(sentTo(sent, "GET /api/v1/me").length).toBeGreaterThan(asked));
 });
 
+test("an unknown time zone is cleared from its notice, back to the server's own", async () => {
+  const settings = { name: "Home", language: "en", country: "US", time_zone: "Europe/London" };
+  const zone = { time_zone_set: false, host_time_zone: "Europe/London" };
+  const sent = signedIn({
+    "GET /api/v1/server/settings": () => ({
+      status: 200,
+      body: { ...settings, ...zone, unknown_time_zone: "Mars/Olympus" },
+    }),
+    "PATCH /api/v1/server/settings": () => ({ status: 200, body: { settings: { ...settings, ...zone }, refetch: [] } }),
+  });
+  start("/settings/server");
+  await userEvent.click(await screen.findByRole("button", { name: "Use the server's own" }));
+  await waitFor(() => expect(screen.queryByText(/Mars\/Olympus/)).toBeNull());
+  expect(sentTo(sent, "PATCH /api/v1/server/settings").map((s) => s.body)).toEqual([{ time_zone: null }]);
+  expect(document.activeElement).toBe(screen.getByLabelText("Server time zone"));
+});
+
 test("the time zone saves when it's chosen, and can follow the computer's again", async () => {
   let zone = {
     unknown_time_zone: "Mars/Olympus",
