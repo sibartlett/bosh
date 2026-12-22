@@ -114,7 +114,8 @@ impl Delivery {
         let id = self.story.id;
         let device = self.device;
         let push = self.service == "push";
-        let tries = self.tries + i64::from(outcome == Outcome::Failed);
+        let spent = i64::from(outcome == Outcome::Failed);
+        let tries = self.tries + spent;
         let failed = outcome == Outcome::GivenUp || tries >= i64::from(TRIES);
         let mut tx = db.write().await?;
         if failed || matches!(outcome, Outcome::Delivered | Outcome::Dropped) {
@@ -177,8 +178,8 @@ impl Delivery {
                 // Held, those a limit keeps back go as one.
                 let held = self.held || matches!(outcome, Outcome::Later(_));
                 sqlx::query!(
-                    "UPDATE notification_outbox SET tries=?1,due=?2,held=?6 WHERE story=?3 AND service=?4 AND shared=?5",
-                    tries,
+                    "UPDATE notification_outbox SET tries=tries+?1,due=?2,held=?6 WHERE story=?3 AND service=?4 AND shared=?5",
+                    spent,
                     due,
                     id,
                     self.service,

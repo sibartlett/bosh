@@ -8,7 +8,7 @@ use notifications::{
     routes::{self, ServiceView},
 };
 use serde_json::json;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[utoipa::path(get,path="/notifications/destinations",operation_id="notification_destinations",tag="notifications",
  responses((status=200,description="Available and paused channels",body=Vec<ServiceView>),(status=401,description="Session required",body=ApiError)),extensions(("x-access"=json!("session"))))]
@@ -180,7 +180,7 @@ async fn change(
         };
         match outcome {
             Outcome::Delivered => {}
-            Outcome::Later(_) => return too_many(),
+            Outcome::Later(wait) => return too_many(wait),
             _ => return ApiError::new(ErrorCode::Invalid, "notifications.deliveryFailed").into_response(),
         }
         if p.target.is_none() && service != "email" {
@@ -267,19 +267,38 @@ pub(super) async fn deliver(
                 == Some(&route)
     };
     if let (Some(profile), Some(address)) = (owner, route.address.as_deref()) {
-        if !routes::reserve_email(&state.db, address, state.context.now_ms(), test).await? {
-            return Ok(Outcome::Later(EMAILS_FULL));
-        }
+        // Counted only once the mail server's own limits have let it through.
+        let full = AtomicBool::new(false);
+        let allowed = async {
+            if !allowed.await {
+                return false;
+            }
+            let room = routes::reserve_email(&state.db, address, state.context.now_ms(), test);
+            let room = room.await.unwrap_or_else(|err| {
+                tracing::error!("an address's emails can't be counted: {err}");
+                false
+            });
+            full.store(!room, Ordering::Relaxed);
+            room
+        };
         let notice = smtp::Template::Notice { title, body };
         return Ok(match state.mail.send_if(profile, address, language, notice, allowed).await {
             Ok(()) => Outcome::Delivered,
+            Err(_) if full.load(Ordering::Relaxed) => Outcome::Later(EMAILS_FULL),
             Err(smtp::Failure::Limited) => Outcome::Later(smtp::LIMITED_FOR),
             Err(smtp::Failure::Unconfirmed) => Outcome::GivenUp,
             Err(_) => Outcome::Failed,
         });
     }
     let Some(target) = &route.target else { return Ok(Outcome::Failed) };
-    Ok(target
-        .send(&state.connections, route.id, service, route.origin.as_deref(), &format!("{title}\n{body}"), allowed)
-        .await)
+    let text = format!("{title}\n{body}");
+    let outcome = target.send(&state.connections, route.id, service, route.origin.as_deref(), &text, allowed).await;
+    // Replaced while it was sent: the old one's failure isn't the new one's.
+    if story.is_some()
+        && outcome == Outcome::Failed
+        && routes::resolve(&state.db, &state.connections, owner, service, story).await?.is_some_and(|now| now != route)
+    {
+        return Ok(Outcome::Later(Duration::ZERO));
+    }
+    Ok(outcome)
 }

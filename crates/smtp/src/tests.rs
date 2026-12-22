@@ -28,6 +28,8 @@ enum Reply {
     Drop,
     BadLogin,
     NoPassword,
+    NoRecipient,
+    Leave,
 }
 
 fn acceptor(cert: &rcgen::CertifiedKey<rcgen::KeyPair>) -> TlsAcceptor {
@@ -120,6 +122,11 @@ async fn listener(starttls: bool, replies: Vec<Reply>) -> (Value, tokio::task::J
                 } else if line == "NOOP\r\n" {
                     assert!(reply == Reply::Test);
                     "250 ok\r\n"
+                } else if line.starts_with("RCPT TO:") && matches!(reply, Reply::NoRecipient | Reply::Leave) {
+                    if reply == Reply::Leave {
+                        break;
+                    }
+                    "550 private provider details\r\n"
                 } else if line.starts_with("MAIL FROM:") || line.starts_with("RCPT TO:") {
                     assert!(reply != Reply::Test);
                     "250 ok\r\n"
@@ -236,6 +243,17 @@ async fn an_untrusted_certificate_and_a_sign_in_without_passwords_say_so() {
     server.await.unwrap();
     let (settings, task) = listener(true, vec![Reply::NoPassword]).await;
     assert_eq!(mail.configure(Uuid::nil(), None, Some(settings)).await.unwrap_err(), Failure::SignIn);
+    task.await.unwrap();
+}
+
+#[tokio::test]
+async fn before_the_message_itself_nothing_is_uncertain() {
+    let (mail, _dir) = mail().await;
+    let (settings, task) = listener(true, vec![Reply::Test, Reply::NoRecipient, Reply::Leave]).await;
+    mail.configure(Uuid::nil(), None, Some(settings)).await.unwrap();
+    let send = || mail.send(Uuid::nil(), "watcher@example.com", "en", Template::Diagnostic);
+    assert_eq!(send().await, Err(Failure::Rejected));
+    assert_eq!(send().await, Err(Failure::Connect));
     task.await.unwrap();
 }
 

@@ -7,7 +7,7 @@ use notifications::{
     delivery::{self, Outcome},
     inbox::{self, Channels, WINDOW},
 };
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use uuid::Uuid;
 
 pub(super) type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -56,6 +56,8 @@ impl Api {
         let state = &self.state;
 
         let mut reserved = HashMap::new();
+        // The reserved stories that went to at least one channel.
+        let mut went = HashSet::new();
         let mut groups = BTreeMap::new();
         for send in delivery::due(&state.db, now).await? {
             if send.service == "push" && state.push.get().is_none() {
@@ -107,10 +109,10 @@ impl Api {
                     notifications::routes::reserve(&state.db, &service, now, false).await?
                 } else {
                     match reserved.get(&story.id) {
-                        Some(&allowed) => allowed,
+                        Some(&(_, allowed)) => allowed,
                         None => {
                             let allowed = inbox::reserve(&state.db, profile, now, false).await?;
-                            reserved.insert(story.id, allowed);
+                            reserved.insert(story.id, (profile, allowed));
                             allowed
                         }
                     }
@@ -153,10 +155,20 @@ impl Api {
                 )
                 .await?
             };
+            if !matches!(outcome, Outcome::Later(_)) {
+                went.insert(story.id);
+            } else if shared && story.kind != "test" {
+                notifications::routes::give_back(&state.db, &service, now).await?;
+            }
             for send in ready {
                 if send.finish(&state.db, now, outcome).await? {
                     changed(state, profile);
                 }
+            }
+        }
+        for (story, (profile, allowed)) in reserved {
+            if allowed && !went.contains(&story) {
+                inbox::give_back(&state.db, profile, now).await?;
             }
         }
         Ok(())

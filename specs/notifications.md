@@ -521,7 +521,8 @@ server even if a client omits the corresponding controls.
   to slow down) waits without spending a try or holding up other channels,
   and is grouped with others waiting.
 - An email the mail server may have accepted isn't sent again. It's marked
-  as failed.
+  as failed. An ntfy or Discord message whose answer is lost is tried
+  again, so it can arrive twice.
 - A notification never fails the thing it's about: a recording finishes
   whether or not its notification goes out.
 

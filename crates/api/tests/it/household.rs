@@ -26,6 +26,7 @@ struct Server {
     db: db::Db,
     api: Api,
     accounts: Accounts,
+    connections: integrations::Connections,
     clock: Arc<ManualClock>,
 }
 
@@ -37,6 +38,7 @@ async fn server() -> Server {
     let accounts = Accounts::new(context.clone(), db.clone());
     let mut registry = integrations::Registry::new();
     registry.register(Arc::new(sources_local::Local)).unwrap();
+    registry.register(Arc::new(smtp::Smtp)).unwrap();
     let connections = integrations::Connections::new(
         context.clone(),
         db.clone(),
@@ -50,11 +52,11 @@ async fn server() -> Server {
         db.clone(),
         accounts.clone(),
         catalog::Catalog::new(context, db.clone()),
-        connections,
+        connections.clone(),
         jobs,
         Arc::new(SessionAuth::new(accounts.clone())),
     );
-    Server { _dir: dir, db, api, accounts, clock }
+    Server { _dir: dir, db, api, accounts, connections, clock }
 }
 
 /// A request as the web client sends it: JSON, with `X-Requested-With`.
@@ -2026,6 +2028,60 @@ async fn a_delivery_kept_back_by_a_limit_or_a_new_destination_still_goes() {
     assert!(delivery::due(&s.db, i64::MAX).await.unwrap().is_empty());
     let history = notifications::inbox::history(&s.db, profile, now).await.unwrap();
     assert_eq!((history.len(), history[0].failed), (1, 8), "marked on the summary people see");
+}
+
+#[tokio::test]
+async fn an_email_past_the_days_limit_waits_without_using_up_other_sends() {
+    use integrations::Integration as _;
+    use notifications::{
+        delivery,
+        inbox::{Channels, Incoming},
+        routes,
+    };
+    let s = server().await;
+    let (sam, id) = owner(&s).await;
+    let profile = Uuid::parse_str(&id).unwrap();
+    // Nothing listens there: a send that got that far would fail.
+    let settings = json!({"host":"127.0.0.1","port":1,"encryption":"TLS","from":"library@example.com","username":"user","password":"pass"});
+    let mail = s.connections.store().create(&smtp::Smtp, "smtp", smtp::Smtp.roles(), settings).await.unwrap();
+    s.connections.open(mail.id).await.unwrap();
+    let everyone = json!({"service":"email","audience":"everyone"});
+    let policy = "/api/v1/server/notifications";
+    assert_eq!(send(&s, Method::PUT, policy, Some(&sam), Some(everyone)).await.status(), StatusCode::NO_CONTENT);
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO account_email(account_id,verified) SELECT account_id,'sam@example.org' FROM profiles WHERE id=?1",
+    )
+    .bind(profile)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let now = 1_795_000_000_000;
+    for _ in 0..50 {
+        assert!(routes::reserve_email(&s.db, "sam@example.org", now, false).await.unwrap());
+    }
+    let event = Incoming {
+        profile,
+        kind: "security".into(),
+        subject: None,
+        detail: "password_changed".into(),
+        seq: 0,
+        since: now,
+        amount: 1,
+    };
+    event.record(&s.db, now, Channels::defaults("security")).await.unwrap();
+    let sends = || sqlx::query_scalar::<_, i64>("SELECT count(*) FROM notification_sends").fetch_one(s.db.read());
+    s.api.notify().await.unwrap();
+    let waiting = delivery::due(&s.db, i64::MAX).await.unwrap();
+    assert!(!waiting.is_empty() && waiting.iter().all(|d| d.tries == 0 && d.held));
+    assert!(delivery::due(&s.db, now + 60_000).await.unwrap().is_empty());
+    assert_eq!(sends().await.unwrap(), 0, "it never went, so other channels keep their sends");
+    s.clock.advance(Duration::from_secs(86_400));
+    s.api.notify().await.unwrap();
+    let waiting = delivery::due(&s.db, i64::MAX).await.unwrap();
+    assert!(waiting.iter().all(|d| d.tries == 1), "tried once there's room");
+    assert_eq!(sends().await.unwrap(), i64::try_from(waiting.len()).unwrap());
 }
 
 #[tokio::test]

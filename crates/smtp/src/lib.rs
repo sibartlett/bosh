@@ -5,15 +5,17 @@
 use context::Context;
 use integrations::{
     BoxFuture, Budget, Config, Connection, ConnectionContext, ConnectionInfo, Connections, Health, Integration, Limits,
-    OpenError, Opened, OutsideError, Priority, Reason, Role, RoleHandle, Secret, Secrets, Summary,
+    OpenError, Opened, OutsideError, Permit, Priority, Reason, Role, RoleHandle, Secret, Secrets, Summary,
 };
 use lettre::{
     Address, Message,
+    address::Envelope,
     message::header::ContentType,
     transport::smtp::{
         Error,
         authentication::{Credentials, DEFAULT_MECHANISMS},
         client::{AsyncSmtpConnection, TlsParameters},
+        commands,
         extension::ClientId,
     },
 };
@@ -28,7 +30,10 @@ use std::{
 use tokio::time::timeout;
 use uuid::Uuid;
 
+/// How long to connect, sign in and address a message, and again to send it.
 const WAIT: Duration = Duration::from_secs(12);
+/// How long to wait for one of the connections allowed at once.
+const SLOT_WAIT: Duration = Duration::from_secs(5);
 /// How long each of the server's addresses may take to connect, so one that
 /// never answers leaves time for the next.
 const CONNECT_WAIT: Duration = Duration::from_secs(4);
@@ -186,7 +191,8 @@ impl Connection for Live {
     }
     fn health(&self) -> BoxFuture<'_, Health> {
         Box::pin(async move {
-            let result = self.0.test().await;
+            let _permit = self.0.budget.acquire(Priority::Interactive).await;
+            let result = self.0.check().await;
             health(result).unwrap_or_else(|| Health::offline(Failure::Connect.reason()))
         })
     }
@@ -298,10 +304,18 @@ impl Server {
         Ok(connection)
     }
     async fn test(&self) -> Result<(), Failure> {
-        let (_permit, connection) = timeout(WAIT, async {
-            let permit = self.budget.acquire(Priority::Interactive).await;
+        let _permit = self.slot(Priority::Interactive).await?;
+        self.check().await
+    }
+    /// One of the server's connections. Waiting for one says nothing about
+    /// the server.
+    async fn slot(&self, priority: Priority) -> Result<Permit, Failure> {
+        self.budget.acquire_within(priority, SLOT_WAIT).await.ok_or(Failure::Limited)
+    }
+    async fn check(&self) -> Result<(), Failure> {
+        let connection = timeout(WAIT, async {
             let mut connection = self.connect().await?;
-            if connection.test_connected().await { Ok((permit, connection)) } else { Err(Failure::Connect) }
+            if connection.test_connected().await { Ok(connection) } else { Err(Failure::Connect) }
         })
         .await
         .map_err(|_| Failure::Timeout)??;
@@ -309,9 +323,8 @@ impl Server {
         Ok(())
     }
     async fn deliver(&self, message: Message, allowed: impl Future<Output = bool>) -> Result<(), Failure> {
-        let sending = AtomicBool::new(false);
-        let sent = timeout(WAIT, async {
-            let permit = self.budget.acquire(Priority::Background).await;
+        let _permit = self.slot(Priority::Background).await?;
+        let mut connection = timeout(WAIT, async {
             if !allowed.await {
                 return Err(Failure::Unavailable);
             }
@@ -319,24 +332,38 @@ impl Server {
             if self.closed.load(Ordering::Acquire) {
                 return Err(Failure::Unavailable);
             }
-            sending.store(true, Ordering::Relaxed);
-            match connection.send(message.envelope(), &message.formatted()).await {
-                Ok(_) => Ok((permit, connection)),
-                Err(e) if e.status().is_some() => Err(Failure::Rejected),
-                Err(_) => Err(Failure::Unconfirmed),
+            match address(&mut connection, message.envelope()).await {
+                Ok(()) => Ok(connection),
+                Err(e) if e.status().is_some() => {
+                    goodbye(connection).await;
+                    Err(Failure::Rejected)
+                }
+                Err(e) => Err(classify(e)),
             }
         })
-        .await;
-        match sent {
-            Ok(sent) => {
-                let (_permit, connection) = sent?;
+        .await
+        .map_err(|_| Failure::Timeout)??;
+        // From here the server may accept it, whatever we hear.
+        match timeout(WAIT, connection.message(&message.formatted())).await {
+            Ok(Ok(_)) => {
                 goodbye(connection).await;
                 Ok(())
             }
-            Err(_) if sending.load(Ordering::Relaxed) => Err(Failure::Unconfirmed),
-            Err(_) => Err(Failure::Timeout),
+            Ok(Err(e)) if e.status().is_some() => Err(Failure::Rejected),
+            Ok(Err(_)) | Err(_) => Err(Failure::Unconfirmed),
         }
     }
+}
+
+/// Everything before the message itself: nothing is accepted yet. Messages
+/// and addresses are always ASCII, so no extension is needed.
+async fn address(connection: &mut AsyncSmtpConnection, envelope: &Envelope) -> Result<(), Error> {
+    connection.command(commands::Mail::new(envelope.from().cloned(), vec![])).await?;
+    for to in envelope.to() {
+        connection.command(commands::Rcpt::new(to.clone(), vec![])).await?;
+    }
+    connection.command(commands::Data).await?;
+    Ok(())
 }
 
 /// A server slow to say goodbye doesn't change what happened before.

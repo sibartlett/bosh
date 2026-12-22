@@ -105,7 +105,8 @@ pub async fn save(
         };
         let secret = Secret::new(serde_json::to_string(target).map_err(|e| sqlx::Error::Encode(Box::new(e)))?);
         let value = connections.store().seal_target(r.id, &binding(owner, r.origin.as_deref()), &secret);
-        // Replaced in place: removing it would cancel what's waiting to go.
+        // Replaced in place: removing it would cancel what's waiting to go,
+        // which starts afresh with the new one.
         sqlx::query!(
             "INSERT INTO notification_targets(service,profile,nonce,sealed) VALUES(?1,?2,?3,?4)
              ON CONFLICT(service,ifnull(profile,x'')) DO UPDATE SET nonce=excluded.nonce,sealed=excluded.sealed,failed=0",
@@ -113,6 +114,15 @@ pub async fn save(
             owner,
             value.nonce,
             value.sealed
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query!(
+            "UPDATE notification_outbox SET tries=0,due=0 WHERE service=?1 AND shared=?2
+             AND (shared OR story IN (SELECT id FROM notifications WHERE profile=?3))",
+            service,
+            shared,
+            profile
         )
         .execute(&mut *tx)
         .await?;
@@ -193,6 +203,21 @@ pub async fn reserve(db: &Db, key: &str, now: i64, email: bool) -> Result<bool, 
     sqlx::query!("INSERT INTO notification_attempts VALUES(?1,?2)", key, now).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(true)
+}
+
+/// Gives back what [`reserve`] took at `now` for a send that never went.
+pub async fn give_back(db: &Db, key: &str, now: i64) -> Result<(), DbError> {
+    let mut tx = db.write().await?;
+    sqlx::query!(
+        "DELETE FROM notification_attempts WHERE rowid=
+         (SELECT rowid FROM notification_attempts WHERE service=?1 AND sent=?2 LIMIT 1)",
+        key,
+        now
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 /// Tests have as many of their own, so they can't use up real alerts.

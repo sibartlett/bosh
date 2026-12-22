@@ -3,7 +3,8 @@
 use crate::delivery::Outcome;
 use integrations::{
     Answer, BoxFuture, Call, Config, Connection, ConnectionContext, Connections, Health, Integration, Method,
-    OpenError, Opened, OutsideClient, OutsideError, Reason, Redactor, Role, RoleHandle, Secret, Secrets, Summary,
+    OpenError, Opened, OutsideClient, OutsideError, Reason, Redactor, Role, RoleHandle, Secret, Secrets, StatusCode,
+    Summary,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -21,7 +22,12 @@ use uuid::Uuid;
 /// one at a time, so a service that says to slow down never holds up the
 /// others.
 const WAIT: Duration = Duration::from_secs(5);
+/// How long a message may take to go, for the same reason.
+const SEND_WAIT: Duration = Duration::from_secs(10);
 const ANSWER_AT_MOST: usize = 64 * 1024;
+
+/// The least a message waits after the service answered `429`.
+const SLOWED_FOR: Duration = Duration::from_millis(crate::push::RETRY_AFTER.unsigned_abs());
 
 pub struct Service(pub &'static str);
 impl Service {
@@ -129,8 +135,9 @@ impl Connection for Live {
                 .waiting_at_most(WAIT)
                 .at_most(ANSWER_AT_MOST);
             call.follow_redirects = false;
-            // Still told to slow down, it shows as degraded.
-            sender.found(&sender.http.send(call).await).unwrap_or(Health::Online)
+            // Not asked while told to wait: nothing says it's back.
+            let found = sender.found(&sender.http.send(call).await);
+            found.unwrap_or_else(|| Health::offline(Reason::new("cant_connect")))
         })
     }
 }
@@ -217,12 +224,16 @@ impl Target {
         };
         call.follow_redirects = false;
         let http = sender.http.redacting(&Redactor::new([&Secret::new(call.url.path().to_owned())]));
-        let answer = http.send_if(call.at_most(ANSWER_AT_MOST).waiting_at_most(WAIT), allowed).await;
+        let call = call.at_most(ANSWER_AT_MOST).waiting_at_most(WAIT).timeout(SEND_WAIT);
+        let answer = http.send_if(call, allowed).await;
         if let Some(health) = sender.found(&answer) {
             connections.report_health(id, &connection, health);
         }
         match answer {
             Ok(a) if a.status.is_success() => Outcome::Delivered,
+            Ok(a) if a.status == StatusCode::TOO_MANY_REQUESTS => {
+                Outcome::Later(http.budget().paused().unwrap_or_default().max(SLOWED_FOR))
+            }
             Err(OutsideError::Busy) => Outcome::Later(http.budget().paused().unwrap_or(WAIT)),
             _ => Outcome::Failed,
         }
@@ -333,13 +344,23 @@ mod tests {
         let (origin, task) = service(&["429 Too Many Requests\r\nRetry-After: 600"]).await;
         let (connections, id, _dir) = connected(&origin).await;
         let degraded = || matches!(connections.health().get(id), Some(Health::Degraded { .. }));
-        assert_eq!(sent(&connections, id, &origin).await, Outcome::Failed);
+        assert_eq!(sent(&connections, id, &origin).await, Outcome::Later(SLOWED_FOR));
         assert!(degraded());
         task.await.unwrap();
         let next = tokio::time::timeout(Duration::from_secs(4), sent(&connections, id, &origin)).await.unwrap();
         assert!(matches!(next, Outcome::Later(wait) if wait > Duration::from_secs(500)), "{next:?}");
         connections.check_health().await;
         assert!(degraded());
+    }
+
+    #[tokio::test]
+    async fn a_service_thats_down_and_says_when_to_come_back_stays_offline() {
+        let (origin, task) = service(&["503 Service Unavailable\r\nRetry-After: 600"]).await;
+        let (connections, id, _dir) = connected(&origin).await;
+        assert_eq!(sent(&connections, id, &origin).await, Outcome::Failed);
+        task.await.unwrap();
+        connections.check_health().await;
+        assert!(matches!(connections.health().get(id), Some(Health::Offline { .. })));
     }
 
     #[test]

@@ -255,6 +255,22 @@ pub async fn reserve(db: &Db, profile: Uuid, now: i64, test: bool) -> Result<boo
     Ok(true)
 }
 
+/// Gives back what [`reserve`] took at `now` for a real story that a limit
+/// kept back on every channel.
+pub async fn give_back(db: &Db, profile: Uuid, now: i64) -> Result<(), DbError> {
+    let mut tx = db.write().await?;
+    sqlx::query!(
+        "DELETE FROM notification_sends WHERE rowid=
+         (SELECT rowid FROM notification_sends WHERE profile=?1 AND sent=?2 AND test=0 LIMIT 1)",
+        profile,
+        now
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 pub struct Incoming {
     pub seq: i64,
     pub profile: Uuid,

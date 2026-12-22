@@ -14,6 +14,7 @@ use axum::{
 use notifications::inbox::{self, Channels, Incoming, Preferences, Recipient, Story};
 use notifications::updates::{self, Updates};
 use serde::{Deserialize, Serialize};
+use std::time::Duration;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -470,12 +471,15 @@ pub(crate) async fn set_updates(
 async fn reserve_test(state: &AppState, profile: Uuid) -> Result<i64, Box<Response>> {
     let now = state.context.now_ms();
     if !inbox::reserve(&state.db, profile, now, true).await.map_err(failed)? {
-        return Err(Box::new(too_many()));
+        return Err(Box::new(too_many(Duration::from_secs(600))));
     }
     Ok(now)
 }
 
-fn too_many() -> Response {
-    ([(axum::http::header::RETRY_AFTER, "600")], ApiError::new(ErrorCode::TooManyRequests, "notifications.tooMany"))
+fn too_many(wait: Duration) -> Response {
+    (
+        [(axum::http::header::RETRY_AFTER, wait.as_secs().max(1).to_string())],
+        ApiError::new(ErrorCode::TooManyRequests, "notifications.tooMany"),
+    )
         .into_response()
 }

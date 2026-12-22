@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE notification_outbox SET tries=tries+?1,due=?2,held=?6 WHERE story=?3 AND service=?4 AND shared=?5",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "b053af64d5161723fd68c517a6bd1451e50ad83262a7a34ecc26b61c7441959d"
+}

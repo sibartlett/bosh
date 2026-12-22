@@ -243,9 +243,10 @@ meanwhile, answers `409`. Past a test limit the answer is `429` with
 `Retry-After`. Other failures are `422`, with why in `details.reason`.
 
 A test signs in and checks for a reply to NOOP. Each test or delivery
-has 12 seconds, including time waiting for one of two connection slots.
-Connecting to each of the host's addresses gets four seconds of it, so an
-address that never answers leaves time for the next.
+waits up to five seconds for one of two connection slots. It then has 12
+seconds to connect, sign in and name the recipient, and a delivery has 12
+more to send the message. Connecting to each of the host's addresses gets
+four seconds, so an address that never answers leaves time for the next.
 In a rolling minute Bosh allows five administrator tests per account
 and 12 in total, 20 send attempts per account and 60 in total, and
 three attempts per recipient across accounts. The counters live in
