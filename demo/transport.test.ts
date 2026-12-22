@@ -207,13 +207,13 @@ test("Maya's birthday limits browsing and playback without exposing the birthday
       "big-buck-bunny",
     ]);
     expect((await get("/libraries/movies/works")).items.map(({ id }) => id)).toEqual([
-      "coffee-run",
-      "wing-it",
-      "spring",
       "big-buck-bunny",
-      "glass-half",
+      "coffee-run",
       "the-daily-dweebs",
+      "glass-half",
       "singularity",
+      "spring",
+      "wing-it",
     ]);
     expect((await get("/home")).featured.map(({ work }) => work.id)).toEqual([
       "wing-it",
@@ -328,21 +328,21 @@ test("the expanded catalog supports browsing, genres and 720p playback", async (
   expect(continuing[2].episode).toMatchObject({ show: "caminandes", season: 1, number: 2 });
   const { items, total } = await get("/libraries/movies/works");
   expect(items.map((work) => work.id)).toEqual([
-    "coffee-run",
-    "wing-it",
-    "charge",
-    "spring",
+    "agent-327",
     "big-buck-bunny",
-    "sprite-fright",
-    "tears-of-steel",
-    "glass-half",
-    "elephants-dream",
-    "sintel",
+    "charge",
+    "coffee-run",
     "cosmos-laundromat",
     "the-daily-dweebs",
+    "elephants-dream",
+    "glass-half",
     "hero",
-    "agent-327",
     "singularity",
+    "sintel",
+    "spring",
+    "sprite-fright",
+    "tears-of-steel",
+    "wing-it",
   ]);
   expect(items.every((work) => work.listable && work.poster.address.includes(`/${work.id}-poster.`))).toBe(true);
   const agent = await get("/works/agent-327");
@@ -353,9 +353,9 @@ test("the expanded catalog supports browsing, genres and 720p playback", async (
   expect((await get("/libraries/movies/genres")).items).toContainEqual({ name: "Science Fiction", works: 4 });
   expect((await get("/libraries/movies/works?genre=Science+Fiction")).items.map((work) => work.id)).toEqual([
     "charge",
-    "tears-of-steel",
     "elephants-dream",
     "singularity",
+    "tears-of-steel",
   ]);
   const season = await get("/shows/caminandes/seasons/1");
   expect(season.episodes.map((episode) => [episode.number, episode.id])).toEqual([
@@ -841,4 +841,18 @@ test("Home's Coming soon has the show's next episode while the profile follows i
   // Its season lists it, yet to air.
   const season = await get("/shows/caminandes/seasons/1");
   expect(season.episodes.at(-1)).toMatchObject({ id: "caminandes-episode-4", date: "2026-12-24", state: "to_air" });
+});
+
+test("a demo letter jump and its earlier page cover the same filtered library", async () => {
+  const fetch = transport();
+  const get = async (path: string) => (await fetch(url("/libraries/movies/" + path))).json();
+  expect(await get("letters?sort=duration")).toEqual([]);
+  const stops = await get("letters?genre=Science+Fiction");
+  expect(stops).toContainEqual({ value: "E", count: 1 });
+  expect(stops).toContainEqual({ value: "A", count: 0 });
+  const page = await get("works?genre=Science+Fiction&from=E");
+  expect(page.items[0].id).toBe("elephants-dream");
+  const earlier = await get("works?genre=Science+Fiction&before=" + page.previous);
+  expect(earlier.items[0].id).toBe("charge");
+  expect(earlier.items.length + page.items.length).toBe(page.total);
 });

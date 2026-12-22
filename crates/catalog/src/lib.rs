@@ -20,6 +20,8 @@ mod covers;
 mod editions;
 mod edits;
 mod filtered;
+mod library_order;
+pub use library_order::{LibraryOrder, LibraryPlace, LibraryWindow};
 mod follows;
 mod home_rows;
 mod labels;

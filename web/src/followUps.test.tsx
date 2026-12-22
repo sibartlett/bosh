@@ -189,6 +189,7 @@ test("a page that couldn't be brought up to date says so quietly, with Retry", a
 test("the first page put in place keeps what it pushed out, and where it ended, when more pages follow", () => {
   const page = (ids: string[], next: string | null) => ({
     total: 9,
+    start: 0,
     next,
     items: ids.map((id) => ({
       id,

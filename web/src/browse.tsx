@@ -295,12 +295,13 @@ export function Shelf(props: {
 }
 
 /** A grid of posters, as a library browses (DESIGN.md#shelf-and-grid): drawn only near the window. */
-export function PosterGrid({ works, place }: { works: WorkSummary[]; place: string }) {
+export function PosterGrid({ works, place, keep }: { works: WorkSummary[]; place: string; keep?: string }) {
   return (
     <VirtualList
       className="poster-grid"
       role="list"
       items={works}
+      keep={keep}
       itemKey={(work) => work.id}
       estimate={POSTER_ROW}
       place={place}

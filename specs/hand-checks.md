@@ -862,9 +862,13 @@ Against the Synology unless the results say otherwise.
   off; a server with Live TV and a library with long shelves.
 - Do, with each: open a later program in the guide, go Back, then press
   Right. Hold Right across a long shelf, let go, then go the other way.
+  In a library with several pages, move along the alphabet, choose a
+  late letter and move up through earlier rows. Try a year in Release date.
   Open the player's queue, move inside it and go Back once.
 - Pass: Right lands on the next program on the same channel. The
-  focused title and its whole ring stay in view. Playback stays open
+  focused title and its whole ring stay in view. The bars skip empty
+  stops and focus the first matching title. Loading earlier rows keeps
+  focus on the same title. Playback stays open
   after Back, and the next arrow moves from a player control in sight.
   Note the TV, its browser and the controller.
 - Covers: [DESIGN.md: focus and keyboard](../DESIGN.md#focus-and-keyboard),

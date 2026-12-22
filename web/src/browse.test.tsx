@@ -98,6 +98,7 @@ function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
     "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
     "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }),
     "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/libraries/l1/letters": () => ({ status: 200, body: [] }),
     "GET /api/v1/libraries/l1/scan": () => scanStatus(),
     ...routes,
   });
@@ -2183,4 +2184,110 @@ test("a search that finds nothing offers Edit search, back in the field with its
   expect(document.activeElement).toBe(field);
   expect(field.value.slice(field.selectionStart ?? 0, field.selectionEnd ?? 0)).toBe(field.value);
   expect(screen.getByRole("link", { name: "Go to Home" }).getAttribute("href")).toBe("/");
+});
+
+test("a library jump skips empty letters, focuses the match and keeps earlier titles reachable", async () => {
+  const user = userEvent.setup();
+  const requests: string[] = [];
+  signedIn({
+    "GET /api/v1/libraries/l1/letters": (_, url) => ({
+      status: 200,
+      body: url.searchParams.has("sort")
+        ? [
+            { value: "2020", count: 1 },
+            { value: "1995", count: 1 },
+          ]
+        : [
+            { value: "H", count: 1 },
+            { value: "I", count: 0 },
+            { value: "T", count: 1 },
+          ],
+    }),
+    "GET /api/v1/libraries/l1/works": (_, url) => {
+      requests.push(url.search);
+      return {
+        status: 200,
+        body: url.searchParams.has("from")
+          ? { start: 1, total: 2, previous: "earlier", items: [work("w2", "Tenet", 2020)] }
+          : { start: 0, total: 2, next: "more", items: [heat] },
+      };
+    },
+  });
+  start("/libraries/l1?watch=started");
+  const bar = await screen.findByRole("group", { name: "Jump to a title" });
+  const letter = (name: string) => within(bar).getByRole("button", { name });
+  expect(letter("I").hasAttribute("disabled")).toBe(true);
+  letter("H").focus();
+  await user.keyboard("{ArrowRight}");
+  expect(document.activeElement).toBe(letter("T"));
+  await user.keyboard("{Home}");
+  expect(document.activeElement).toBe(letter("H"));
+  await user.keyboard("{End}{Enter}");
+  const target = await screen.findByRole("link", { name: "Tenet, 2020" });
+  await waitFor(() => expect(document.activeElement).toBe(target));
+  expect(requests.at(-1)).toContain("from=T");
+  await user.click(screen.getByRole("button", { name: "Show earlier titles" }));
+  await screen.findByRole("link", { name: /Heat, 1995/ });
+  expect(requests.at(-1)).toContain("before=earlier");
+  expect(document.activeElement).toBe(screen.getByRole("link", { name: /Heat, 1995/ }));
+  expect(target.isConnected).toBe(true);
+  await user.selectOptions(screen.getByLabelText("Sort"), "released");
+  await screen.findByRole("group", { name: "Jump to a year" });
+  expect(requests.at(-1)).toContain("descending=true");
+  expect(requests.at(-1)).not.toContain("from=");
+  await user.click(screen.getByRole("button", { name: "Reverse sort order" }));
+  await waitFor(() => expect(requests.at(-1)).not.toContain("descending=true"));
+  expect(requests.every((r) => r.includes("watch=started"))).toBe(true);
+  await user.selectOptions(screen.getByLabelText("Sort"), "duration");
+  expect(screen.queryByRole("group", { name: "Jump to a year" })).toBeNull();
+});
+
+test("the TV remote reaches Sort and the letter bar from Library", async () => {
+  await withTv(async () => {
+    signedIn({
+      "GET /api/v1/libraries/l1/works": () => ({
+        status: 200,
+        body: { items: [heat, work("w2", "Tenet", 2020)], total: 2, start: 0 },
+      }),
+      "GET /api/v1/libraries/l1/letters": () => ({
+        status: 200,
+        body: [
+          { value: "H", count: 1 },
+          { value: "I", count: 0 },
+          { value: "T", count: 1 },
+        ],
+      }),
+    });
+    start("/libraries/l1");
+    const bar = await screen.findByRole("group", { name: "Jump to a title" });
+    const tab = screen.getByRole("link", { name: "Library" });
+    tab.focus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(document.activeElement === screen.getByLabelText("Sort")).toBe(true);
+    await userEvent.keyboard("{ArrowDown}");
+    expect(document.activeElement === within(bar).getByRole("button", { name: "H" })).toBe(true);
+    await userEvent.keyboard("{ArrowRight}");
+    expect(document.activeElement === within(bar).getByRole("button", { name: "T" })).toBe(true);
+  });
+});
+
+test("a jump whose last title disappeared returns to the remaining library", async () => {
+  let removed = false;
+  signedIn({
+    "GET /api/v1/libraries/l1/letters": () => ({
+      status: 200,
+      body: [
+        { value: "H", count: 1 },
+        { value: "T", count: removed ? 0 : 1 },
+      ],
+    }),
+    "GET /api/v1/libraries/l1/works": (_, url) => {
+      removed ||= url.searchParams.has("from");
+      return { status: 200, body: { start: 0, total: 1, items: url.searchParams.has("from") ? [] : [heat] } };
+    },
+  });
+  start("/libraries/l1");
+  await userEvent.click(await screen.findByRole("button", { name: "T" }));
+  await waitFor(() => expect(screen.queryByRole("group", { name: "Jump to a title" })).toBeNull());
+  await screen.findByRole("link", { name: /Heat, 1995/ });
 });

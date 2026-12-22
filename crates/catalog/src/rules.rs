@@ -1036,7 +1036,7 @@ impl Catalog {
 }
 
 /// A shuffle's seed: the same for the same rule, profile and day.
-fn seed(rule: &str, profile: Uuid, day: i64) -> u64 {
+pub(crate) fn seed(rule: &str, profile: Uuid, day: i64) -> u64 {
     // FNV-1a.
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in rule.bytes().chain(profile.as_bytes().iter().copied()).chain(day.to_le_bytes()) {

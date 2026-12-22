@@ -1014,3 +1014,66 @@ async fn a_place_never_shows_what_the_profile_may_not_see() {
         page["items"].as_array().unwrap().iter().map(|e| e["id"].as_str().unwrap().to_owned()).collect();
     assert!(listed.iter().all(|e| sams_entries.contains(e)), "{page}");
 }
+
+#[tokio::test]
+async fn library_bars_follow_access_filters_and_both_paging_directions() {
+    let s = server().await;
+    let works = format!("/api/v1/libraries/{MOVIES}/works");
+    let letters = format!("/api/v1/libraries/{MOVIES}/letters");
+    let get = async |path: String| s.ok("sam", Method::GET, &path, None).await;
+    for descending in [false, true] {
+        for sort in catalog::RULE_SORTS {
+            let path = format!("{works}?sort={sort}&descending={descending}");
+            let all = s.all("sam", &path, 200, titles).await;
+            assert_eq!(all.len(), FILMS.len());
+            assert_eq!(s.all("sam", &path, 3, titles).await, all, "{sort}");
+            if *sort == "year" {
+                assert_eq!(all, by(year, descending));
+            }
+            if *sort == "audience_rating" {
+                assert_eq!(all, by(rating, descending));
+            }
+        }
+    }
+    let years = get(format!("{letters}?sort=released&descending=true")).await;
+    assert_eq!(years[0], json!({"value":"2022","count":1}));
+    assert!(years.as_array().unwrap().contains(&json!({"value":"1995","count":3})));
+    let page = get(format!("{works}?sort=released&descending=true&from=1995-06-01&limit=2")).await;
+    assert_eq!(titles(&page), ["Heat", "Ronin"]);
+    assert_eq!(page["total"], 14);
+    let previous = page["previous"].as_str().unwrap();
+    let earlier = get(format!("{works}?sort=released&descending=true&before={previous}&limit=2")).await;
+    assert_eq!(titles(&earlier), ["Arrival", "Inception"]);
+    assert_eq!(earlier["start"], 2);
+    let next = earlier["next"].as_str().unwrap();
+    assert_eq!(
+        titles(&get(format!("{works}?sort=released&descending=true&after={next}&limit=2")).await),
+        titles(&page)
+    );
+    for (n, title) in [(60, "The Écho"), (61, "9 Lives"), (62, "東京")] {
+        s.film((n, title, Some(2024), None, 1), MOVIES).await;
+    }
+    let bar = get(letters.clone()).await;
+    assert_eq!(bar[0], json!({"value":"#","count":2}));
+    assert_eq!(bar[5], json!({"value":"E","count":1}));
+    assert_eq!(bar[6], json!({"value":"F","count":0}));
+    assert_eq!(titles(&get(format!("{works}?from=E&limit=2")).await), ["The Écho", "Heat"]);
+    assert_eq!(titles(&get(format!("{works}?from=E&descending=true&limit=2")).await), ["The Écho", "Dune"]);
+    assert_eq!(titles(&get(format!("{works}?from=%23&limit=2")).await), ["9 Lives", "東京"]);
+    s.limit_the_kid().await;
+    let kid = s.ok("kid", Method::GET, &letters, None).await;
+    assert_eq!(kid[1]["count"], 1);
+    assert_eq!(kid[10]["count"], 0);
+    let filtered = get(format!("{letters}?genre=Absent")).await;
+    assert!(filtered.as_array().unwrap().iter().all(|s| s["count"] == 0));
+    for query in [
+        "sort=unknown",
+        "from=AA",
+        "sort=duration&from=1995",
+        "sort=added&from=2001-02-29",
+        "from=A&after=x",
+        "before=bad",
+    ] {
+        assert_eq!(s.status("sam", Method::GET, &format!("{works}?{query}"), None).await, StatusCode::BAD_REQUEST);
+    }
+}

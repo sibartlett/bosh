@@ -111,6 +111,15 @@ locations, its settings, and who may see it.
 | `podcasts` | Podcasts, podcast episodes |
 | `videos` | Home videos and other video, in groups |
 
+- **Library order**: the library offers the [smart rule sorts](#smart-rules).
+  Title uses the stored sort title, which drops a leading A, An or The
+  unless the owner sets it. Fold accents and file numbers, punctuation
+  and other scripts together under # before A. Reverse the groups with
+  the titles. Other sorts break ties by title, then id. Release date
+  falls back to year. Date added uses this library's arrival, a show's
+  newest episode. Added and last watched use the server's time zone for
+  jumps. Missing dates have no year stop. Random gives each profile a
+  stable order for the day.
 - **Locations**: one or more, each a connection's `Source` and a root in it
   ([sources.md](sources.md)). Locations on any backends mix (SRC-8). Each
   keeps when its last full walk began apart from when it was last

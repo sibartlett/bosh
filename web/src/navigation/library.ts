@@ -2,8 +2,25 @@ import { shown } from "../ui/focusable";
 import { across, edge, type Handler } from "./direction";
 import { cards, remembered } from "./shelf";
 
+export function verticalJumpBar(el: Element) {
+  return getComputedStyle(el).flexDirection === "column";
+}
+
 export const library: Handler = ({ from, key, nearest, rail }) => {
+  const jumps = from.closest(".jump-bar");
+  if (jumps && across(key) !== verticalJumpBar(jumps)) return "native";
   const strip = from.closest(".library-sections");
+  const page = from.closest(".library");
+  if (page && key === "ArrowDown") {
+    if (strip) {
+      const sort = page.querySelector<HTMLElement>(".library-sort select");
+      if (sort && shown(sort)) return sort;
+    }
+    if (from.closest(".filter-tools") && !page.querySelector(".filter-panel:not([hidden]), .filter-chips")) {
+      const bar = page.querySelector<HTMLElement>(".jump-bar");
+      if (bar && !verticalJumpBar(bar)) return bar.querySelector<HTMLElement>("button[tabindex='0']") ?? undefined;
+    }
+  }
   const row = from.closest(".poster-row");
   if (strip && across(key)) {
     const links = [...strip.querySelectorAll<HTMLAnchorElement>("a[href]")].filter((el) => el !== from && shown(el));

@@ -1,16 +1,14 @@
 // A library (specs/web.md#libraries): its works as a grid of posters, by
-// title, a page at a time as the person scrolls; administrators can scan
-// it. Sorts, filters, the alphabet bar, Recommended and Collections come
-// with the server's browse description.
+// the selected sort, a page at a time in either direction.
 //
 // While the library is scanned, what it finds arrives as it goes: its
 // first page is asked again every few seconds, and only that, however far
 // the grid has gone. The scan's end refreshes every page loaded, once
 // (shell/events.tsx).
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { useParams } from "react-router";
+import { useLocation, useNavigate, useParams } from "react-router";
 import { BoxSetsTab } from "./boxSets/BoxSets";
 import { CollectionsTab, LibrarySections, RecommendedTab } from "./collections/LibraryTabs";
 import { api, call, Failure, isAdmin, type Me } from "./api";
@@ -20,9 +18,9 @@ import { fillEvery, GridSkeleton, PosterGrid } from "./browse";
 import { scanKinds } from "./scanKinds";
 import { scanQuery } from "./scanStatus";
 import { NothingHere } from "./nothingHere";
-import { filtering, LibraryFilters, useFilters, type Filters } from "./libraryFilters";
+import { filtering, LibraryFilters, useFilters, useOrder, type Filters } from "./libraryFilters";
 import { Button, EmptyState, Icon, kindIcon, LoadMore, Problem, Stale, usePageTitle } from "./ui";
-import { pagedQuery } from "./queries";
+import { Earlier, JumpBar } from "./libraryJump";
 
 /** How many works a page asks for. */
 const PAGE = 100;
@@ -52,10 +50,11 @@ export function withFirst(first: Page, pages: Page[]): Page {
   };
 }
 
-function worksPage(id: string, after: string, filters: Filters = {}) {
+type Cursor = { after?: string; before?: string; from?: string };
+function worksPage(id: string, cursor: Cursor, filters: Filters & { sort?: string; descending?: boolean } = {}) {
   return call(
     api.GET("/api/v1/libraries/{id}/works", {
-      params: { path: { id }, query: { limit: PAGE, ...(after ? { after } : {}), ...filters } },
+      params: { path: { id }, query: { limit: PAGE, ...cursor, ...filters } },
     }),
   );
 }
@@ -159,24 +158,109 @@ function Library({ id, me }: { id: string; me: Me }) {
   // which a scan fills as it goes.
   const [filters, setFilters] = useFilters();
   const filtered = filtering(filters);
-  const works = useInfiniteQuery(
-    pagedQuery(filtered ? ["works", id, "filtered", filters] : ["works", id], (after) => worksPage(id, after, filters)),
-  );
+  const { sort, descending } = useOrder();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const from: string | undefined = location.state?.libraryFrom;
+  const options = { ...filters, ...(sort === "title" ? {} : { sort }), ...(descending ? { descending } : {}) };
+  const plain = !filtered && !from && sort === "title" && !descending;
+  const listed = JSON.stringify([options, from && location.key]);
+  const works = useInfiniteQuery({
+    queryKey: plain ? ["works", id] : ["works", id, "filtered", listed],
+    initialPageParam: (from ? { from } : {}) as Cursor,
+    queryFn: ({ pageParam }) => worksPage(id, pageParam, options),
+    getNextPageParam: (page): Cursor | undefined => (page.next ? { after: page.next } : undefined),
+    getPreviousPageParam: (page): Cursor | undefined => (page.previous ? { before: page.previous } : undefined),
+  });
+  const stops = useQuery({
+    queryKey: ["works", id, "filtered", "letters", options],
+    queryFn: () => call(api.GET("/api/v1/libraries/{id}/letters", { params: { path: { id }, query: options } })),
+    enabled: !!library && ["title", "year", "released", "added", "last_watched"].includes(sort),
+  });
+  // A jump replaces the starting place for this history entry. Back
+  // restores its loaded pages without jumping or stealing focus again.
+  const jumping = useRef<string | null>(null);
+  function jump(value: string) {
+    jumping.current = value;
+    // Even a jump from deep in the desktop grid starts at its first row.
+    if (window.scrollY) window.scrollTo(0, 0);
+    void navigate({ search: location.search }, { replace: true, state: { libraryFrom: value } });
+  }
+  const grid = useRef<HTMLDivElement>(null);
+  const first = works.data?.pages[0];
+  // The last matching title can go away between the counts and the jump.
+  const { refetch: refreshStops } = stops;
+  useEffect(() => {
+    if (from && first && !first.items.length && first.total > 0) {
+      jumping.current = null;
+      void refreshStops();
+      void navigate({ search: location.search }, { replace: true });
+    }
+  }, [from, first, refreshStops, navigate, location.search]);
+  useLayoutEffect(() => {
+    if (!first || !from || jumping.current !== from) return;
+    // Wait through the virtual grid's first measurement. Its initial
+    // cells can be replaced when the column count becomes known.
+    const frame = requestAnimationFrame(() => {
+      const target = grid.current?.querySelector<HTMLElement>(".entry");
+      if (!target) return;
+      jumping.current = null;
+      target.classList.add("jump-target");
+      target.addEventListener("blur", () => target.classList.remove("jump-target"), { once: true });
+      target.focus({ preventScroll: true });
+      target.scrollIntoView?.({ block: "nearest" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [first, from]);
+  // Keep the old first row mounted through a prepend, even when a phone
+  // has only two columns. Move the window by the row's measured change.
+  const anchor = useRef<{ cell: Element; top: number; id: string; button: Element | null } | null>(null);
+  const { fetchPreviousPage, isFetchingPreviousPage, isFetchPreviousPageError } = works;
+  const firstId = first?.items[0]?.id;
+  const earlier = useCallback(() => {
+    const cell = grid.current?.querySelector(".poster-grid li");
+    if (cell && firstId)
+      anchor.current = {
+        cell,
+        top: cell.getBoundingClientRect().top,
+        id: firstId,
+        button: grid.current?.querySelector(".library-earlier button:focus") ?? null,
+      };
+    void fetchPreviousPage({ cancelRefetch: false });
+  }, [fetchPreviousPage, firstId]);
+  useLayoutEffect(() => {
+    const saved = anchor.current;
+    if (!saved || isFetchingPreviousPage) return;
+    anchor.current = null;
+    if (!saved.cell.isConnected || saved.id === firstId) return;
+    const delta = saved.cell.getBoundingClientRect().top - saved.top;
+    if (delta) window.scrollBy(0, delta);
+    // Hand focus off the button only if the viewer stayed on it.
+    if (
+      saved.button &&
+      (document.activeElement === saved.button ||
+        (!saved.button.isConnected && document.activeElement === document.body))
+    ) {
+      const previous = saved.cell.previousElementSibling?.querySelector<HTMLElement>(".entry");
+      previous?.focus({ preventScroll: true });
+      previous?.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [firstId, isFetchingPreviousPage]);
   // While it's scanned, its first page alone, put in place of the one
   // shown; the pages after it wait for the scan's end. Only while it's
   // scanned, and only one newer than what's shown: an answer that comes
   // after the end's refresh is older than it.
   const head = useQuery({
     queryKey: ["works", id, "head", round.n],
-    queryFn: () => worksPage(id, ""),
-    enabled: scanning && !filtered && works.data !== undefined,
+    queryFn: () => worksPage(id, {}),
+    enabled: scanning && plain && works.data !== undefined,
     refetchInterval: scanning ? fillEvery : false,
   });
-  const headNewer = scanning && !filtered && head.data !== undefined && head.dataUpdatedAt > works.dataUpdatedAt;
+  const headNewer = scanning && plain && head.data !== undefined && head.dataUpdatedAt > works.dataUpdatedAt;
   useEffect(() => {
     if (!headNewer || !head.data) return;
     const first = head.data;
-    client.setQueryData<InfiniteData<Page, string>>(["works", id], (was) =>
+    client.setQueryData<InfiniteData<Page, Cursor>>(["works", id], (was) =>
       was && was.pages[0] !== first ? { ...was, pages: [withFirst(first, was.pages), ...was.pages.slice(1)] } : was,
     );
   }, [client, id, head.data, headNewer]);
@@ -186,7 +270,7 @@ function Library({ id, me }: { id: string; me: Me }) {
   const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = works;
   const [nextFailed, setNextFailed] = useState<Error | null>(null);
   // Another filter is another list: what failed under the last one is gone.
-  const listed = JSON.stringify(filters);
+
   const [failedFor, setFailedFor] = useState(listed);
   if (failedFor !== listed) {
     setFailedFor(listed);
@@ -197,7 +281,7 @@ function Library({ id, me }: { id: string; me: Me }) {
   }, [isFetchNextPageError, works.error]);
   const showMore = useCallback(() => {
     setNextFailed(null);
-    return fetchNextPage();
+    return fetchNextPage({ cancelRefetch: false });
   }, [fetchNextPage]);
   // Keep the failure beside Show more even if a scan refreshes the first page.
   const paged = {
@@ -254,6 +338,17 @@ function Library({ id, me }: { id: string; me: Me }) {
           {scanNow && <span className="tools-end">{scanNow}</span>}
         </div>
       )}
+      {filterable && stops.error && <Stale error={stops.error} retry={() => void refreshStops()} className="mb-4" />}
+      {filterable && stops.data && (
+        <JumpBar
+          key={JSON.stringify(options)}
+          stops={stops.data}
+          alphabet={sort === "title"}
+          start={first?.start ?? 0}
+          chosen={from}
+          jump={jump}
+        />
+      )}
       {scan.error && <Problem error={scan.error} />}
       {/* A failure after they're shown leaves them shown, and says so above. */}
       {works.error && !works.isFetchNextPageError && !works.data && (
@@ -278,7 +373,16 @@ function Library({ id, me }: { id: string; me: Me }) {
             {canScan === false ? t("empty.unsupported") : isAdmin(me) ? t("empty.admin") : t("empty.member")}
           </EmptyState>
         ) : (
-          <PosterGrid works={items} place={`library:${id}:${listed}`} />
+          <div ref={grid}>
+            {works.hasPreviousPage && (
+              <Earlier
+                load={earlier}
+                loading={works.isFetching}
+                error={isFetchPreviousPageError ? works.error : null}
+              />
+            )}
+            <PosterGrid works={items} place={`library:${id}:${listed}`} keep={anchor.current?.id} />
+          </div>
         ))}
       <LoadMore list={paged} />
     </div>

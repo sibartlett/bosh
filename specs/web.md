@@ -15,7 +15,7 @@ and each library's Recently Added), unknown row kinds skipped, and filling while
 a library is scanned, with a library's first scan above the rows (the
 files ready, the time left once known, See the scan in Settings for
 administrators, and Dismiss once it's finished) and the works it finds
-arriving with Bosh's ticket mark; a library as a grid of posters by title, a page at a
+arriving with Bosh's ticket mark; a library as a sortable grid of posters, a page at a
 time, with placeholders, the watched and unavailable badges and the
 place, and Scan now for administrators of film libraries; a work's page
 led by its backdrop with no poster ([Title logos](#title-logos)), its
@@ -127,9 +127,8 @@ in its error; collections and
 playlists changed elsewhere (they show on the next refresh, but Home's
 rows, which follow `home_changed`); "Starring"
 and the best match's works under People in search; uploading artwork;
-splitting copies, merging works and editions; a library's works in
-another order than by title, the other filters (year, resolution, dynamic range, from the browse
-description), saved views and the alphabet bar;
+splitting copies, merging works and editions; the other library filters (year, resolution, dynamic range, from the browse
+description), saved views;
 choosing a player moving what plays here there; Now playing for players
 other than the one chosen, and its seek, tracks and volume; the bar
 under a work's Play saying where it plays now; the player's Play on… and the
@@ -1026,10 +1025,10 @@ and its `logo_tone`.
   one it now follows, and what isn't loaded keeps its place.
 - **Filters**: watch status, genre and availability. The chosen ones are
   in the address, so a filtered view can be bookmarked.
-- **Sorts and more filters (planned)**, drawn from the server's browse
+- **Server-provided choices and more filters (planned)**, drawn from the server's browse
   description ([api.md](api.md#listings)): choices, ranges, toggles, text;
   and saved views per profile.
-- **Alphabet bar (planned)** for title sorts, from the letters' counts; a date bar
+- **Alphabet bar** for title sorts, from the letters' counts; a date bar
   of years for date sorts. Follow the filtered listing and its direction.
   On desktop the alphabet stays fixed on the right and marks the current
   letter as the grid scrolls. On smaller screens and TV it sits above the
@@ -1038,7 +1037,12 @@ and its `logo_tone`.
   grouping numbers and other scripts under #. Choose a stop to focus the
   first matching poster. Load earlier pages going up without losing the
   focused title. See [Shelf and grid](../DESIGN.md#shelf-and-grid).
-- Keep sorting visible once it's built. An expandable filter panel groups the filters,
+- **Sort** offers the [library orders](api.md#listings). Title and content
+  rating start in ascending order, other values highest or newest first.
+  Reverse sort order switches direction. Random has no direction button.
+  Keep sort and direction in the address with the filters. A jump replaces
+  the starting place without changing the address.
+- Keep sorting visible. An expandable filter panel groups the filters,
   with year, resolution and dynamic range to come. Active filters remain
   visible and individually removable with the panel closed.
 - Movie and collection posters use a 2:3 width-to-height ratio wherever they appear.

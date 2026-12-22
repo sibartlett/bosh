@@ -66,7 +66,7 @@ pub enum WorksSort {
 }
 
 impl WorksSort {
-    fn code(self) -> &'static str {
+    pub(crate) fn code(self) -> &'static str {
         match self {
             Self::Name => "name",
             Self::Year => "year",

@@ -496,7 +496,9 @@ export function createTransport(
         const person = data.person(personPath[1]!);
         return person ? json(person) : missing();
       }
-      const library = /^\/api\/v1\/libraries\/(movies|shows)\/(works|genres|collections|box-sets|home)$/.exec(path);
+      const library = /^\/api\/v1\/libraries\/(movies|shows)\/(works|letters|genres|collections|box-sets|home)$/.exec(
+        path,
+      );
       if (library) {
         const id = library[1]!;
         if (library[2] === "home") return json(data.home(id));
@@ -533,7 +535,7 @@ export function createTransport(
               return true;
           }
         });
-        return json({ items, total: items.length });
+        return json(data.libraryPage(items, url.searchParams, library[2] === "letters"));
       }
       const work =
         /^\/api\/v1\/works\/([^/]+)(?:\/(collections|playlists|fields|artwork|previews|box-set|related))?$/.exec(path);

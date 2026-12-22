@@ -168,6 +168,7 @@
 .entry:focus-visible {
   outline: 0;
 }
+.entry.jump-target:focus .cover,
 .entry:focus-visible .cover {
   outline: 3px solid var(--color-focus);
   outline-offset: 3px;
@@ -1808,5 +1809,97 @@ progress.home-strip-bar {
   .getting-ready:has(.ready-progress strong) .home-strip-left,
   .getting-ready:has(.ready-progress strong) .ready-other {
     grid-row: 4;
+  }
+}
+
+.library-sort,
+.library-sort-field {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+.library-sort select {
+  min-height: 40px;
+  padding: 0 8px;
+  border: 1px solid var(--color-line-control);
+  border-radius: var(--radius-md);
+  background: var(--color-raised);
+  color: var(--color-ink);
+}
+.library-earlier {
+  text-align: center;
+  margin-bottom: 16px;
+}
+.jump-bar {
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  padding: 6px;
+  margin: 0 -6px 16px;
+  scrollbar-width: thin;
+  font-variant-numeric: tabular-nums;
+}
+.jump-bar button {
+  flex: 1 0 auto;
+  min-width: 32px;
+  height: 38px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-md);
+  color: var(--color-accent);
+  background: transparent;
+  font-weight: 650;
+  scroll-margin-inline: 8px;
+}
+.jump-bar button:disabled {
+  color: var(--color-muted);
+  opacity: 0.45;
+  cursor: default;
+}
+.jump-bar button:enabled:is(:hover, :focus-visible) {
+  background: var(--color-tint-soft);
+}
+@media (min-width: 1024px) {
+  html:not(.tv) .library:has(.jump-alphabet) {
+    padding-right: max(0px, calc(65px - var(--space-gutter)));
+  }
+  html:not(.tv) .jump-alphabet {
+    position: fixed;
+    inset: 70px 9px 10px auto;
+    z-index: 3;
+    flex-direction: column;
+    gap: 0;
+    margin: 0;
+    padding: 4px;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: 4px;
+  }
+  html:not(.tv) .jump-alphabet button {
+    flex: 0 0 clamp(24px, calc((100dvh - 92px) / 27), 30px);
+    padding: 0;
+    font-size: var(--text-sm);
+  }
+  html:not(.tv) .jump-alphabet button:first-child {
+    margin-top: auto;
+  }
+  html:not(.tv) .jump-alphabet button:last-child {
+    margin-bottom: auto;
+  }
+  html:not(.tv) .jump-alphabet button[aria-current] {
+    color: var(--color-raised);
+    background: var(--color-accent);
+  }
+}
+.tv .jump-bar button {
+  min-width: 48px;
+  height: 52px;
+  font-size: var(--text-lg);
+}
+@media (max-width: 680px) {
+  .jump-bar button {
+    min-width: max(44px, calc(100% / 7.5 - 1px));
+    height: 44px;
   }
 }
