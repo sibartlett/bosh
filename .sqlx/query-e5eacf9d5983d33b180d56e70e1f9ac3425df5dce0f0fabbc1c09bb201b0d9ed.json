@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE sign_in_devices SET seen=?3 WHERE account=?1 AND device=?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "e5eacf9d5983d33b180d56e70e1f9ac3425df5dce0f0fabbc1c09bb201b0d9ed"
+}

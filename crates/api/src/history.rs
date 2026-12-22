@@ -464,6 +464,14 @@ pub(crate) async fn worded_browser(
     browser: Option<targets::Browser>,
     system: Option<targets::System>,
 ) -> String {
+    browser_words(browser, system, crate::language::server_language(state).await)
+}
+
+pub(crate) fn browser_words(
+    browser: Option<targets::Browser>,
+    system: Option<targets::System>,
+    language: &'static str,
+) -> String {
     let described = targets::Description {
         name: String::new(),
         kind: targets::TargetKind::Player,
@@ -474,13 +482,12 @@ pub(crate) async fn worded_browser(
         system,
         app: None,
     };
-    let language = crate::language::server_language(state).await;
     described.worded(language)
 }
 
 /// The browser and system a `User-Agent` names, where they're ones the
 /// server words.
-fn browser_and_system(agent: &str) -> (Option<targets::Browser>, Option<targets::System>) {
+pub(crate) fn browser_and_system(agent: &str) -> (Option<targets::Browser>, Option<targets::System>) {
     use targets::{Browser, System};
     let has = |part: &str| agent.contains(part);
     let browser = if has("Edg/") {

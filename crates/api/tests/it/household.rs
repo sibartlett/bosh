@@ -1693,3 +1693,32 @@ async fn verification_is_single_use_and_only_the_newest_link_replaces_email() {
         assert!(s.accounts.verify_email(&viewer, &link, true).await.unwrap().is_none());
     }
 }
+
+#[tokio::test]
+async fn a_browser_is_recognized_after_sign_out_but_not_after_ninety_days() {
+    let s = server().await;
+    owner(&s).await;
+    let body = json!({"name":"Sam","password":PASSWORD});
+    let login = "/api/v1/auth/sign-in";
+    let first = send(&s, Method::POST, login, None, Some(body.clone())).await;
+    let marker = first
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .find(|v| v.starts_with("bosh_browser="))
+        .unwrap();
+    assert!(marker.contains("HttpOnly") && marker.contains("SameSite=Lax"));
+    let marker = marker.split(';').next().unwrap();
+    let token = cookie(&first);
+    assert_ne!(marker, token);
+    s.accounts.sign_out(token.split_once('=').unwrap().1).await.unwrap();
+    assert_eq!(send(&s, Method::GET, "/api/v1/me", Some(marker), None).await.status(), StatusCode::UNAUTHORIZED);
+    for (days, expected) in [(89, 0), (89, 0), (90, 1)] {
+        s.clock.advance(Duration::from_secs(days * 86400));
+        let next = send(&s, Method::POST, login, Some(marker), Some(body.clone())).await;
+        assert_eq!(next.status(), StatusCode::OK);
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM notification_events WHERE kind='security' AND since>(SELECT min(created) FROM accounts)").fetch_one(s.db.read()).await.unwrap();
+        assert_eq!(count, expected);
+    }
+}

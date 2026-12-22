@@ -118,6 +118,8 @@ async fn failures_are_limited_from_each_address_and_from_all() {
     for n in 0..45 {
         let _ = s.accounts.sign_in("Sam", "wrong password", &device(&format!("10.1.{}.{}", n / 4, n % 4 + 1))).await;
     }
+    let notices = attack_notices(&s, "security", "account_attacked").await;
+    assert_eq!(notices, 2, "the one address and then all addresses");
     let everywhere = s.accounts.sign_in("Sam", PASSWORD, &device("10.0.0.8")).await;
     assert!(matches!(everywhere, Err(AccountsError::TooManyAttempts { .. })), "{everywhere:?}");
     s.clock.advance(Duration::from_secs(15 * 60));
@@ -152,6 +154,8 @@ async fn failures_across_every_name_are_limited_from_an_address_thats_surely_the
         assert!(s.accounts.sign_in(&format!("guess{n}"), "spring2026!", &behind).await.is_err());
     }
     s.accounts.sign_in("Sam", PASSWORD, &behind).await.expect("not held across names");
+    let notices = attack_notices(&s, "account_attacked", "").await;
+    assert_eq!(notices, 2, "only the public IPv4 and IPv6 networks");
 
     s.clock.advance(Duration::from_secs(15 * 60));
     s.accounts.sign_in("Sam", PASSWORD, &device("203.0.113.9")).await.expect("after the window");
@@ -396,4 +400,25 @@ async fn a_token_of_an_account_holding_for_its_password_opens_nothing() {
     tx.commit().await.unwrap();
     assert!(s.accounts.jellyfin_token(&token).await.unwrap().is_none());
     assert!(s.accounts.jellyfin_token_by_id(signed_in.id).await.unwrap().is_none());
+}
+
+async fn attack_notices(s: &Setup, kind: &str, detail: &str) -> i64 {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let count: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM notification_events WHERE kind=?1 AND subject IS NULL AND detail=?2",
+            )
+            .bind(kind)
+            .bind(detail)
+            .fetch_one(s.db.read())
+            .await
+            .unwrap();
+            if count >= 2 {
+                return count;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap()
 }

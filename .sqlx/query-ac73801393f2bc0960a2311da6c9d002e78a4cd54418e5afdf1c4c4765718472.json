@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO notification_events(profile,kind,since)\n                SELECT id,'account_attacked',?1 FROM notification_admins",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "ac73801393f2bc0960a2311da6c9d002e78a4cd54418e5afdf1c4c4765718472"
+}

@@ -92,3 +92,17 @@ a PIN, anyone using the TV can switch to it.
 
 The main profile can switch to any other profile without entering a PIN.
 Alex switches to Maya’s profile before handing her the remote.
+
+## Check a sign-in alert
+
+If you’ve allowed notifications on your main profile, Bosh can tell you
+when a new browser or app signs in. A browser can look new after you
+clear its cookies or go 90 days without using it. A warning about too
+many attempts means someone tried the wrong password or code repeatedly.
+It doesn’t mean they got in.
+
+From your main profile, open **Account → Sessions** to check browsers
+and **Account → Apps and devices** to check apps. If you don’t recognize
+a browser, choose **Sign out** beside it and check that it disappears.
+If someone else may know your password, change it in **Account → Sign-in**
+and [set up two-step sign-in](/docs/managing-your-household/two-step-sign-in/).

@@ -75,7 +75,12 @@
     "group_one": "1 notification",
     "group_other": "{{count}} notifications",
     "details": "Open Bosh for details.",
+    "home": "At home",
+    "away": "Away from home",
+    "unknownPlace": "Unknown location",
+    "signIn": "{{device}} · {{place}} · {{time}}",
     "story": {
+      "new_sign_in": "New sign-in to your account",
       "test": "Notifications are working",
       "password_changed": "Your password changed",
       "signed_out": "An administrator signed you out everywhere",

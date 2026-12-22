@@ -114,7 +114,7 @@ impl Api {
             }
             let language = self.language_of(profile).await;
             let (title, body, link) = if ready.len() == 1 {
-                let notice = render(story, language, None);
+                let notice = render(state, story, language, None);
                 (notice.title, notice.body, notice.link)
             } else {
                 (

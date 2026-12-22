@@ -684,10 +684,16 @@ impl Accounts {
         Ok(taken)
     }
 
+    fn forget_wrong_codes(&self, account: Uuid) {
+        let mut attempts = self.attempts();
+        attempts.two_step_codes.forget(&account);
+        attempts.failures.codes.forget(&account);
+    }
+
     /// A code was used, and its write committed: the wrong ones before it
     /// are forgotten.
     fn code_used(&self, account: Uuid, taken: CodeTaken) {
-        self.attempts().two_step_codes.forget(&account);
+        self.forget_wrong_codes(account);
         if let Some(left) = taken.recovery_codes_left {
             tracing::info!(account = %account, left, "a recovery code was used");
         }
@@ -798,6 +804,7 @@ impl Accounts {
         )
         .fetch_optional(&mut **tx)
         .await?;
+        self.wrong_second_step(tx, account).await?;
         if wrong == Some(WRONG_IN_A_ROW) {
             tracing::warn!(account = %account, "{WRONG_IN_A_ROW} wrong two-step codes in a row: the app's codes stopped");
         }
@@ -995,7 +1002,7 @@ impl Accounts {
             Some(self.store_recovery_codes(&mut tx, viewer.account).await?)
         };
         tx.commit().await?;
-        self.attempts().two_step_codes.forget(&viewer.account);
+        self.forget_wrong_codes(viewer.account);
         if on {
             tracing::info!(account = %viewer.account, "two-step sign-in moved to another app");
         } else {

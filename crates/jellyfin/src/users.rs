@@ -387,10 +387,9 @@ impl<S: Send + Sync> FromRequestParts<S> for SignInFrom {
 
     async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
         let client = proxies::Client::of_request(&parts.extensions);
-        let user_agent =
-            parts.headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
+        let user_agent = parts.headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or_default();
         Ok(Self(Device {
-            user_agent,
+            user_agent: user_agent.into(),
             address: client.address,
             address_outside: client.address_outside,
             path_home: client.path_home,

@@ -250,6 +250,15 @@ impl Accounts {
             MadeBy::QuickConnect { approved_by } => ("quick_connect", Some(approved_by), None),
             MadeBy::AppPassword { id } => ("app_password", None, Some(id)),
         };
+        let marker = device_id.to_ascii_lowercase();
+        let sign_in_device = crate::NewSignIn {
+            device: crate::SignInDevice::App(format!("{app_name} · {device_name}")),
+            address: address.clone(),
+            path_home,
+            at: now,
+        }
+        .remember(tx, account, &marker)
+        .await?;
         // Every account's ended tokens go, not only this one's.
         sqlx::query!("DELETE FROM jellyfin_tokens WHERE last_used < ?1", idle_since).execute(&mut **tx).await?;
         // The profile's least recently used, past the most it may hold.
@@ -265,8 +274,8 @@ impl Accounts {
         .rows_affected();
         sqlx::query!(
             "INSERT INTO jellyfin_tokens (id, token_hash, account_id, profile_id, app, device, device_id, version,
-                 created, last_used, address, made_by, approved_by, app_password_id, path_home)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?11, ?12, ?13, ?14)",
+                 created, last_used, address, made_by, approved_by, app_password_id, path_home, sign_in_device)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
             id,
             hash,
             account,
@@ -280,7 +289,8 @@ impl Accounts {
             made_by,
             approved_by,
             app_password,
-            path_home
+            path_home,
+            sign_in_device
         )
         .execute(&mut **tx)
         .await?;

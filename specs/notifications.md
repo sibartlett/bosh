@@ -1,9 +1,9 @@
 # Notifications
 
 Status: **draft**. The server keeps profile history and choices and sends
-web push, including new episodes of followed shows. The client still needs
-the bell, Follow and settings. New sign-in and attack detection, and email and notifier delivery are
-separate batches.
+web push for new episodes of followed shows, new sign-ins and repeated
+sign-in failures. The client still needs the bell, Follow and settings.
+Email and notifier delivery are separate batches.
 Meets NOTE-1 to NOTE-4 in the [overview](overview.md#notifications-note).
 
 What the server tells people, and how: new episodes and recordings for
@@ -68,8 +68,20 @@ The following events trigger a notice.
 - signed out everywhere, or disabled, by an administrator;
 - too many wrong passwords or codes on the account.
 
-They name the device and place as the sign-in saw them
-([accounts.md](accounts.md#sessions)), and link to Sessions to sign it out.
+A new sign-in notice gives the browser and system or app and device,
+whether the sign-in came from home or away when known, and the time.
+It links to Sessions. Bosh remembers a [browser](accounts.md#sessions)
+or an app’s device ID per account for 90 days after last use, even after
+sign-out. Without an ID, each app sign-in counts as new.
+
+The account’s main profile gets a private `security` notice when wrong
+passwords reach either limit for the account (5 from one address or 50
+in all in 15 minutes), or after 5 wrong second-step codes in 15 minutes.
+The password limits also trigger `account_attacked` for administrators,
+as do 20 failures across names from one outside address in 15 minutes.
+The latter follows the [same network rules](accounts.md#passwords) as
+sign-in and counts unknown names too. The administrator notice gives
+no names, addresses or device details. A refused retry adds no notice.
 
 ## For administrators
 
