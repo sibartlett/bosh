@@ -18893,6 +18893,78 @@
         "x-access": "admin_session"
       }
     },
+    "/api/v1/network/address/offer": {
+      "post": {
+        "tags": [
+          "cast"
+        ],
+        "summary": "The owner's first invitation outside, app or phone. This claims a hint\nonly. Opening Settings still requires confirmation.",
+        "operationId": "offer_address",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Occasion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Show the suggestion",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown occasion",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the owner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Address unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/network/airplay-pairings": {
       "get": {
         "tags": [
@@ -30084,6 +30156,16 @@
             "type": "boolean",
             "description": "Whether the one asking may change it: the owner."
           },
+          "daily": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Daily"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "home": {
             "oneOf": [
               {
@@ -34919,6 +35001,33 @@
           "role": {
             "type": "string",
             "description": "`cast`, `director`, `writer`, `producer` or `composer`; a list that\ngrows."
+          }
+        }
+      },
+      "Daily": {
+        "type": "object",
+        "required": [
+          "at",
+          "result",
+          "repeated"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "failed_since": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "repeated": {
+            "type": "boolean"
+          },
+          "result": {
+            "$ref": "#/components/schemas/Resolution"
           }
         }
       },
@@ -41069,6 +41178,14 @@
             "type": "string"
           }
         }
+      },
+      "Occasion": {
+        "type": "string",
+        "enum": [
+          "invite",
+          "quick",
+          "phone"
+        ]
       },
       "OfferedQuality": {
         "type": "object",
@@ -47552,6 +47669,15 @@
             "description": "In order; none for a profile that may not request titles that\naren't here, while TMDB isn't connected (`RequestOptions`'\n`not_here` says so), and while there's nothing to show."
           }
         }
+      },
+      "Resolution": {
+        "type": "string",
+        "enum": [
+          "found",
+          "not_found",
+          "elsewhere",
+          "timeout"
+        ]
       },
       "RestoreRequest": {
         "type": "object",

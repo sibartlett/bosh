@@ -19,6 +19,7 @@ pub fn work_kind(kind: &str) -> bool {
 
 const PERSONAL: &[&str] = &["new_episodes", "list_available", "requests", "download_ready"];
 const ADMIN: &[&str] = &[
+    "away_unreachable",
     "backup_failed",
     "disk_low",
     "location_offline",

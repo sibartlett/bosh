@@ -402,3 +402,19 @@ async fn a_tailnet_peer_at_home_may_move_or_fall_back_to_a_relay() {
     let view = check_from_home(&server, ip, ip, &[("x-forwarded-for", "192.168.1.22")]).await;
     assert_eq!(view["home"]["outcome"], "proxy");
 }
+
+#[tokio::test]
+async fn only_the_owner_claims_each_address_offer_once() {
+    let server = server().await;
+    let path = "/api/v1/network/address/offer";
+    for (who, occasion, expected, show) in [
+        ("admin", "invite", 403, None),
+        ("owner", "invite", 200, Some(true)),
+        ("owner", "invite", 200, Some(false)),
+        ("owner", "quick", 200, Some(true)),
+    ] {
+        let (status, reply) = server.send(who, "192.168.1.20", Method::POST, path, Some(json!(occasion))).await;
+        assert_eq!(status.as_u16(), expected, "{reply}");
+        assert_eq!(reply.as_bool(), show);
+    }
+}

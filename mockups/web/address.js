@@ -545,7 +545,10 @@
   function checksSections() {
     if (AD.way === "home") return "";
     const busy = ["waiting", "running", "noshow"].includes(AD.away);
-    return `${
+    return `<section class="pb-section ad-check">
+      <div class="pb-head"><h2>Address health</h2></div>
+      <p>DNS found the address an hour ago. Run a check below to test the connection.</p>
+    </section>${
       awayApplies()
         ? `<section class="pb-section ad-check" aria-labelledby="ad-away-h">
         <div class="pb-head"><h2 id="ad-away-h" tabindex="-1">Check from away</h2>${awayPill()}</div>
@@ -840,16 +843,15 @@
   // Asked of the owner at the moments it matters (specs/remote.md#setting-it-up), while nothing plays away.
   function prompt(moment) {
     const why = {
-      invite: "Priya doesn’t live here, so she can watch only once Bosh has an address that works away from home.",
-      quick:
-        "Jellyfin apps on phones and tablets lose Bosh when they leave the house, unless it has an address that works away.",
-      phone:
-        "This phone can install Bosh and keep downloads. Give Bosh one address first, and it works the same at home and away.",
+      invite:
+        "Someone who lives elsewhere needs an address that works away from home. Setup opens in a new tab so you can keep the invitation link.",
+      quick: "Jellyfin apps lose touch with Bosh when they leave the house unless it has an address that works away.",
+      phone: "Give Bosh one address so you can use this phone at home and away and keep your downloads in one place.",
     }[moment];
     A.openDialog(
       `<span class="confirm-chip">${svg("globe")}</span><h2 id="adm-dialog-title">Watch away from home too?</h2>
       <div class="dialog-lede"><p>${why}</p></div>
-      <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Not now</button><a class="btn primary" href="#settings/network/address" data-close>Set up an address</a></div>`,
+      <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Not now</button><a class="btn primary" href="#settings/network/address" ${moment === "invite" ? 'target="_blank" rel="noopener"' : ""} data-close>Set up an address</a></div>`,
       false,
     );
     A.dialogEl().querySelector(".btn.primary").focus();

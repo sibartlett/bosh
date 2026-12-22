@@ -1,3 +1,4 @@
+import { AddressOffer } from "./address/Offer";
 import { keepEmailLink, verifyPath } from "./account/emailLink";
 // The web client (specs/web.md): first-start setup and signing in, then
 // the shell (DESIGN.md#the-shell) around Home, the libraries, a work's
@@ -363,6 +364,7 @@ function SignedIn({ children, beforeProfile = false }: { children: (me: Me) => R
   return (
     <ResumeSetup me={me.data} starting={<Starting />}>
       {children(me.data)}
+      <AddressOffer me={me.data} />
     </ResumeSetup>
   );
 }

@@ -5,6 +5,7 @@
 // would ask. Every profile has it. The danger is being talked into
 // approving someone else's code, so the warning comes first, and a request
 // from away says so before Approve.
+import { AddressOffer } from "../address/Offer";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -142,6 +143,7 @@ export function QuickConnectArea({ me }: { me: Me }) {
     return (
       <div className="flex flex-col gap-6">
         {head}
+        <AddressOffer me={me} occasion="quick" />
         <Done
           me={me}
           request={stage.request}

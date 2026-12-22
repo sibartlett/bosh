@@ -4,9 +4,9 @@ Status: **draft**. Expect changes. Built so far: named proxies'
 forwarded headers ([below](#named-proxies), RP1), and the list in
 Settings → Network (RP3); Settings → Network → Address with its ways and
 both checks, the phone's check page, and both addresses where Bosh hands
-its address out (SEC5, [DESIGN.md](../DESIGN.md#boshs-address)). Not yet:
-"Watch away from home too?", the daily check and its Health line and
-notification, the away relay, and the home's public addresses from iroh.
+its address out (SEC5, [DESIGN.md](../DESIGN.md#boshs-address)). SEC5b adds the owner prompts,
+daily DNS check, Address health and administrator alerts. Still planned:
+the away relay and the home's public addresses from iroh.
 Meets REACH-1 to REACH-5 in the [overview](overview.md#reaching-the-server-reach).
 
 How players reach the home server when they aren't on its network: the web
@@ -121,6 +121,8 @@ from away, everyone uses that one HTTPS address, at home as well as away.
   first Jellyfin app added with Quick Connect, and the first sign-in from
   a phone at home ("Watch away from home too?"), of the owner alone and
   while nothing plays away (Home only, or HTTPS at home only). The
+  server remembers each occasion once across devices. Address setup
+  from an invitation opens in a new tab to keep the link available. The
   first-run setup doesn't ask ([web.md](web.md#first-run-setup)).
 - **Each way has a guide** on the website
   ([Watch away from home](https://bosh.media/docs/managing-your-server/away-from-home/),
@@ -362,7 +364,10 @@ nonces of 32 bytes or fewer, and is rate limited per address.
 - **Again daily** while Bosh's address is set, by a paired server or the
   relay where there is one, and when the server's
   network changes. With only a phone, the server looks the name up daily
-  and says when it stops leading home. Health shows the last result
+  and when its networks change. A missing name or a timeout fails the
+  check. For a reverse proxy, so does a name that leads only to public
+  addresses outside the home's known set. A local answer can be split
+  DNS. Finding the name alone never proves the connection works. Health shows the last result
   ([ops.md](ops.md#health)); `away_unreachable` tells administrators after
   two failures in a row ([notifications.md](notifications.md#for-administrators)).
 - **The relay's check can't be turned on anyone else.** Anyone can make an

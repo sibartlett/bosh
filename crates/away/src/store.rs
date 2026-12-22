@@ -25,6 +25,7 @@ pub(crate) struct Kept {
     pub set_at: Option<i64>,
     pub away: Option<AwayReport>,
     pub home: Option<HomeReport>,
+    pub daily: Option<crate::Daily>,
     pub home_public: Vec<IpAddr>,
 }
 
@@ -40,7 +41,7 @@ fn text<T: serde::Serialize>(value: Option<&T>) -> Option<String> {
 
 pub(crate) async fn read(db: &Db) -> Result<Kept, StoreError> {
     let row = sqlx::query!(
-        r#"SELECT way, name, set_by AS "set_by: Uuid", set_at, away_check, home_check, home_public
+        r#"SELECT way, name, set_by AS "set_by: Uuid", set_at, away_check, home_check, home_public, daily
            FROM away_address WHERE id = 1"#
     )
     .fetch_optional(db.read())
@@ -57,6 +58,7 @@ pub(crate) async fn read(db: &Db) -> Result<Kept, StoreError> {
         set_at: row.set_at,
         away: json(row.away_check),
         home: json(row.home_check),
+        daily: json(row.daily),
         home_public: json(Some(row.home_public)).unwrap_or_default(),
     })
 }
@@ -65,12 +67,13 @@ pub(crate) async fn write(db: &Db, kept: &Kept) -> Result<(), StoreError> {
     let mut tx = db.write().await?;
     let way = kept.address.way.as_str();
     let (away, home) = (text(kept.away.as_ref()), text(kept.home.as_ref()));
+    let daily = text(kept.daily.as_ref());
     let home_public = serde_json::to_string(&kept.home_public).unwrap_or_else(|_| "[]".to_owned());
     sqlx::query!(
-        "INSERT INTO away_address (id, way, name, set_by, set_at, away_check, home_check, home_public)
-         VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7)
+        "INSERT INTO away_address (id, way, name, set_by, set_at, away_check, home_check, home_public, daily)
+         VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
          ON CONFLICT (id) DO UPDATE SET way = ?1, name = ?2, set_by = ?3, set_at = ?4,
-             away_check = ?5, home_check = ?6, home_public = ?7",
+             away_check = ?5, home_check = ?6, home_public = ?7, daily = ?8",
         way,
         kept.address.name,
         kept.set_by,
@@ -78,6 +81,7 @@ pub(crate) async fn write(db: &Db, kept: &Kept) -> Result<(), StoreError> {
         away,
         home,
         home_public,
+        daily,
     )
     .execute(&mut *tx)
     .await?;

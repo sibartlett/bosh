@@ -3,6 +3,7 @@
 // starts with. Its link is shown once (DESIGN.md#shown-once); the list
 // keeps each as waiting, used, expired or withdrawn, and a waiting one
 // can be withdrawn.
+import { AddressOffer } from "../address/Offer";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -333,7 +334,13 @@ export function NewInvitation({ me }: { me: Me }) {
   const labels = useQuery(labelsQuery);
   const libraries = useQuery(librariesQuery);
   const [made, setMade] = useState<ResultLink | null>(null);
-  if (made) return <Made made={made} libraries={libraries.data?.items ?? []} />;
+  if (made)
+    return (
+      <>
+        <Made made={made} libraries={libraries.data?.items ?? []} />
+        {!made.invitation.home && <AddressOffer me={me} occasion="invite" />}
+      </>
+    );
   const failed = ratings.error ?? labels.error ?? libraries.error;
   const ready = ratings.data && labels.data && libraries.data;
   return (

@@ -666,7 +666,9 @@ Then:
 | `GET /health/ready` | Anyone | 200 when the database is open and migrated and the server takes requests, else 503; no detail |
 | `GET /api/v1/server/health` (planned) | Administrators, and tool tokens with `activity` | Each check with its state and a translated reason |
 
-The planned route reports these checks.
+Settings → Network → Address already shows the last daily DNS check
+under Address health ([remote.md](remote.md#the-check)). It has no
+bearing on readiness. The planned route reports these checks.
 
 - the database (open, last integrity check), and the last good backup's
   age;
