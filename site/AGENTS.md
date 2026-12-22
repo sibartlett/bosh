@@ -1,7 +1,7 @@
 # Public website and guides
 
-Follow the [repository instructions](../AGENTS.md), then read the [copy and icon rules](DESIGN.md#copy-and-icons)
-and the section for your page in the [website design guide](DESIGN.md).
+Follow the [repository instructions](../AGENTS.md), then read the [copy and icon rules](DESIGN.md#copy-and-icons),
+the [rules for every page](DESIGN.md#every-page) and the section for your page in the [website design guide](DESIGN.md).
 [Deployment](DEPLOYMENT.md) covers local builds, checking guides and refreshing images.
 
 - **Marketing pages** live in [src/pages](src/pages/). The shared [layout](src/layouts/Site.astro)

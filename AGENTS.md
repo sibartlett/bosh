@@ -14,8 +14,8 @@ are in [specs/practices.md](specs/practices.md); this page covers how work moves
    [accessibility](PRODUCT.md#accessibility--inclusion), then follow the guide for the surface.
    - Web client and mockup: read the [client principles](DESIGN.md#principles), use the
      [navigation table](DESIGN.md) to find the relevant sections and check the [mockup](mockups/web/).
-   - Public website and guides: read [copy and icons](site/DESIGN.md#copy-and-icons) and the
-     [section for the page](site/DESIGN.md).
+   - Public website and guides: read [copy and icons](site/DESIGN.md#copy-and-icons),
+     [the rules for every page](site/DESIGN.md#every-page) and the [section for the page](site/DESIGN.md).
 3. **The issues a batch covers:** each is a checklist (below). Do the lines tagged with your batch.
 
 For specs, comments and developer docs, follow the [writing guidance](specs/practices.md#docs).
