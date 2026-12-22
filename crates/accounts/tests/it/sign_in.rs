@@ -118,7 +118,7 @@ async fn failures_are_limited_from_each_address_and_from_all() {
     for n in 0..45 {
         let _ = s.accounts.sign_in("Sam", "wrong password", &device(&format!("10.1.{}.{}", n / 4, n % 4 + 1))).await;
     }
-    let notices = attack_notices(&s, "security", "account_attacked").await;
+    let notices = attack_notices(&s, "security", "account_attacked", 2).await;
     assert_eq!(notices, 2, "the one address and then all addresses");
     let everywhere = s.accounts.sign_in("Sam", PASSWORD, &device("10.0.0.8")).await;
     assert!(matches!(everywhere, Err(AccountsError::TooManyAttempts { .. })), "{everywhere:?}");
@@ -154,7 +154,7 @@ async fn failures_across_every_name_are_limited_from_an_address_thats_surely_the
         assert!(s.accounts.sign_in(&format!("guess{n}"), "spring2026!", &behind).await.is_err());
     }
     s.accounts.sign_in("Sam", PASSWORD, &behind).await.expect("not held across names");
-    let notices = attack_notices(&s, "account_attacked", "").await;
+    let notices = attack_notices(&s, "account_attacked", "", 2).await;
     assert_eq!(notices, 2, "only the public IPv4 and IPv6 networks");
 
     s.clock.advance(Duration::from_secs(15 * 60));
@@ -402,23 +402,106 @@ async fn a_token_of_an_account_holding_for_its_password_opens_nothing() {
     assert!(s.accounts.jellyfin_token_by_id(signed_in.id).await.unwrap().is_none());
 }
 
-async fn attack_notices(s: &Setup, kind: &str, detail: &str) -> i64 {
+/// How many of these notices were written, waiting for `least`. Failures
+/// are told in the background, so give one too many time to show.
+async fn attack_notices(s: &Setup, kind: &str, detail: &str, least: i64) -> i64 {
+    let count = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM notification_events WHERE kind=?1 AND subject IS NULL AND detail=?2",
+        )
+        .bind(kind)
+        .bind(detail)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap()
+    };
     tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            let count: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM notification_events WHERE kind=?1 AND subject IS NULL AND detail=?2",
-            )
-            .bind(kind)
-            .bind(detail)
-            .fetch_one(s.db.read())
-            .await
-            .unwrap();
-            if count >= 2 {
-                return count;
-            }
+        while count().await < least {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
     .await
-    .unwrap()
+    .unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    count().await
+}
+
+#[tokio::test]
+async fn steady_guessing_is_told_once_for_each_address_up_to_five_a_day() {
+    let s = setup().await;
+    with_owner(&s).await;
+    let guess = |from: &'static str| {
+        let s = &s;
+        async move {
+            for _ in 0..5 {
+                let wrong = s.accounts.sign_in("Sam", "wrong password", &device(from)).await;
+                assert!(matches!(wrong, Err(AccountsError::WrongNameOrPassword)), "{wrong:?}");
+            }
+        }
+    };
+    let told = |least| attack_notices(&s, "security", "account_attacked", least);
+    for _ in 0..4 {
+        guess("10.0.0.6").await;
+        s.clock.advance(Duration::from_secs(15 * 60));
+    }
+    assert_eq!(told(1).await, 1);
+    // The right password in between doesn't start it over.
+    s.accounts.sign_in("Sam", PASSWORD, &device("10.0.0.6")).await.unwrap();
+    guess("10.0.0.6").await;
+    assert_eq!(told(1).await, 1);
+    guess("10.0.0.7").await;
+    assert_eq!(told(2).await, 2, "someone else isn't hidden behind it");
+    s.clock.advance(Duration::from_secs(60 * 60));
+    guess("10.0.0.6").await;
+    assert_eq!(told(3).await, 3, "after an hour without");
+    guess("2001:db8:5:6::1").await;
+    guess("2001:db8:5:6::2").await;
+    assert_eq!(told(4).await, 4, "one home's");
+    for from in ["10.0.0.8", "10.0.0.9", "10.0.0.10"] {
+        guess(from).await;
+    }
+    assert_eq!(told(6).await, 6, "no more than five addresses");
+    assert_eq!(attack_notices(&s, "account_attacked", "", 6).await, 6, "administrators too");
+    s.clock.advance(Duration::from_secs(24 * 60 * 60));
+    guess("10.0.0.12").await;
+    assert_eq!(told(7).await, 7, "the next day");
+}
+
+#[tokio::test]
+async fn a_browser_signed_out_from_elsewhere_is_new_again() {
+    let s = setup().await;
+    with_owner(&s).await;
+    let browser = |digit: &str| Device {
+        user_agent: accounts::UserAgent::new("Firefox", Some(&digit.repeat(32))),
+        ..device("10.0.0.5")
+    };
+    let sign_in = |digit: &'static str| {
+        let (s, browser) = (&s, browser(digit));
+        async move {
+            let signed = s.accounts.sign_in("Sam", PASSWORD, &browser).await.unwrap();
+            s.accounts.session(signed.token.expose()).await.unwrap().map(|v| (v, signed.token)).unwrap()
+        }
+    };
+    let told = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM notification_events WHERE detail LIKE '%Browser%'")
+            .fetch_one(s.db.read())
+            .await
+            .unwrap()
+    };
+    let (mine, _) = sign_in("a").await;
+    let (_, token) = sign_in("b").await;
+    let before = told().await;
+    s.accounts.sign_out(token.expose()).await.unwrap();
+    let (other, _) = sign_in("b").await;
+    assert_eq!(told().await, before, "signing out keeps it known");
+
+    s.accounts.end_session(&mine, mine.account, other.session).await.unwrap();
+    sign_in("b").await;
+    assert_eq!(told().await, before + 1, "ending its session doesn't");
+
+    s.accounts.sign_out_everywhere(&mine, mine.account).await.unwrap();
+    sign_in("a").await;
+    assert_eq!(told().await, before + 1, "the browser that asked stays signed in, and known");
+    sign_in("b").await;
+    assert_eq!(told().await, before + 2);
 }

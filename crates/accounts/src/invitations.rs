@@ -511,23 +511,23 @@ impl Accounts {
         if waiting.role == Role::Member {
             self.limits().apply_invitation(&mut tx, profile, &waiting.limits).await?;
         }
-        let token = match link {
+        let password = crate::sso::SessionStart::password(now);
+        let start = match link {
             // A password chosen as well (a direct kind's link): the session
             // is confirmed as any new account's is, and records the link, so
             // unlinking it (a lost phone's) can sign it out.
             Some(link) if hash.is_some() => {
                 let made = self.insert_link(&mut tx, link.provider, account, link.identity).await?;
-                let start = crate::sso::SessionStart { link: Some(made.id), ..crate::sso::SessionStart::password(now) };
-                self.insert_session_as(&mut tx, account, profile, device, start).await?
+                crate::sso::SessionStart { link: Some(made.id), ..password }
             }
             Some(link) => {
                 let made = self.insert_link(&mut tx, link.provider, account, link.identity).await?;
                 let role = crate::sso::effective_role(waiting.role, true, made.admin_until);
-                let start = crate::sso::session_start_through(&made, role, link.identity, now);
-                self.insert_session_as(&mut tx, account, profile, device, start).await?
+                crate::sso::session_start_through(&made, role, link.identity, now)
             }
-            None => self.insert_session(&mut tx, account, profile, device).await?,
+            None => password,
         };
+        let token = self.insert_session_as(&mut tx, account, profile, device, start.of_a_new_account()).await?;
         tx.commit().await?;
         tracing::info!(account = %account, invitation = %waiting.id, "an invitation made an account");
         // Read back: an account with a password sets two-step sign-in up

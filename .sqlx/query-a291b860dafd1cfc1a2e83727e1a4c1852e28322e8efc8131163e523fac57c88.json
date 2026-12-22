@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM jellyfin_tokens WHERE id = ?1 RETURNING sign_in_device",
+  "describe": {
+    "columns": [
+      {
+        "name": "sign_in_device",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "jellyfin_tokens",
+            "name": "sign_in_device"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "a291b860dafd1cfc1a2e83727e1a4c1852e28322e8efc8131163e523fac57c88"
+}

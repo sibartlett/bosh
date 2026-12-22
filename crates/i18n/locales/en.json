@@ -86,6 +86,7 @@
     "home": "At home",
     "away": "Away from home",
     "unknownPlace": "Unknown location",
+    "unknownApp": "An app",
     "signIn": "{{device}} · {{place}} · {{time}}",
     "story": {
       "new_sign_in": "New sign-in to your account",

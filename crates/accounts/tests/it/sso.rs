@@ -811,3 +811,75 @@ async fn only_a_fresh_email_trip_grants_one_change() {
     change().await.unwrap();
     assert!(change().await.is_err());
 }
+
+#[tokio::test]
+async fn a_new_password_or_unlinking_takes_back_an_email_trip() {
+    use accounts::email::{Change, Proof};
+    let s = setup().await;
+    s.new_accounts(NewAccounts::Anyone, None, true).await.unwrap();
+    let mut who = identity("sub-7", "bo", &[]);
+    who.auth_time = Some(1_795_000_000_000);
+    let signed = s.sign_in(who.clone()).await;
+    let (bo, session) = (s.viewer(&signed).await, token(&signed));
+    let elsewhere = s.sign_in(who.clone()).await;
+    let other = s.viewer(&elsewhere).await;
+    let change = || s.accounts.change_email(&bo, Change::Set("bo@example.com"), Proof::Provider, None);
+
+    s.through(Start::Email { viewer: &bo }, Ok(who.clone()), Some(&session)).await;
+    s.accounts.change_password(&other, "", None, PASSWORD, false, &device()).await.unwrap();
+    assert!(matches!(change().await, Err(AccountsError::Forbidden(_))));
+
+    s.through(Start::Email { viewer: &bo }, Ok(who), Some(&session)).await;
+    s.accounts.unlink(&other, other.account, s.provider, false).await.unwrap();
+    assert!(matches!(change().await, Err(AccountsError::Forbidden(_))));
+    assert!(other.confirmed && !s.viewer(&elsewhere).await.confirmed, "administration too");
+}
+
+#[tokio::test]
+async fn making_an_account_remembers_its_device_without_an_alert() {
+    use accounts::invitations::JoinProfile;
+    let s = setup().await;
+    s.new_accounts(NewAccounts::Anyone, None, true).await.unwrap();
+    // How many sign-ins the account was told of, and devices it knows.
+    let known = |profile: Uuid| {
+        let db = s.db.clone();
+        async move {
+            sqlx::query_as::<_, (i64, i64)>(
+                "SELECT (SELECT count(*) FROM notification_events WHERE kind = 'security' AND profile = ?1),
+                        (SELECT count(*) FROM sign_in_devices WHERE account = p.account_id)
+                 FROM profiles p WHERE p.id = ?1",
+            )
+            .bind(profile)
+            .fetch_one(db.read())
+            .await
+            .unwrap()
+        }
+    };
+    assert_eq!(known(s.owner.profile).await, (0, 1), "setup");
+
+    let code = s.invite().await;
+    let signed = s.accounts.accept_invitation(&code, "ana", PASSWORD, JoinProfile::default(), &device(), None).await;
+    let ana = signed.unwrap();
+    assert_eq!(known(ana.me.profile).await, (0, 1), "an invitation");
+    let same = Device { user_agent: accounts::UserAgent::new("Firefox", Some(ana.token.browser_marker())), ..device() };
+    s.accounts.sign_in("ana", PASSWORD, &same).await.unwrap();
+    assert_eq!(known(ana.me.profile).await, (0, 1), "the same browser");
+    s.accounts.sign_in("ana", PASSWORD, &device()).await.unwrap();
+    assert_eq!(known(ana.me.profile).await, (1, 2), "another");
+
+    let code = s.invite().await;
+    let start = Start::Invitation { code: &code, device: &device() };
+    let (_, binding) = s.through(start, Ok(identity("sub-2", "priya", &[])), None).await;
+    let priya = s.accounts.sso_join(secure(&binding), "priya", JoinProfile::default(), &device()).await.unwrap();
+    assert_eq!(known(priya.me.profile).await, (0, 1), "an invitation through the provider");
+
+    let made = s.viewer(&s.sign_in(identity("sub-9", "kim", &[])).await).await;
+    assert_eq!(known(made.profile).await, (0, 1), "a first sign-in through the provider");
+    s.sign_in(identity("sub-9", "kim", &[])).await;
+    assert_eq!(known(made.profile).await, (1, 2), "the next, in another browser");
+
+    // Made by an administrator: whoever signs in first is news.
+    s.accounts.make_account(&s.owner, "lou", PASSWORD, None).await.unwrap();
+    let lou = s.accounts.sign_in("lou", PASSWORD, &device()).await.unwrap();
+    assert_eq!(known(lou.me.profile).await, (1, 1), "made by an administrator");
+}

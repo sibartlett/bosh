@@ -12,6 +12,9 @@ use uuid::Uuid;
 /// The reason a connection is degraded while its budget waits after a
 /// "slow down".
 pub const RATE_LIMITED: &str = "rate_limited";
+/// The reason while the server's DNS isn't answering: not the
+/// connection's own.
+pub const DNS_DOWN: &str = "dns_down";
 
 /// Why a connection isn't online: a stable key, and values to fill it in,
 /// that the client words in its language (specs/integrations.md#health).
@@ -85,12 +88,15 @@ impl HealthBoard {
     }
 
     /// Records `health` for `connection` at `now_ms`, and sends it on if it
-    /// changed. An offline connection keeps the time it went offline.
+    /// changed. An offline connection keeps the time it went offline, unless
+    /// that was the server's DNS and this is the connection's own.
     pub fn set(&self, connection: Uuid, health: Health, now_ms: i64) {
         let mut map = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         let previous = map.get(&connection);
         let health = match (health, previous) {
-            (Health::Offline { reason, .. }, Some(Health::Offline { since, .. })) => {
+            (Health::Offline { reason, .. }, Some(Health::Offline { since, reason: before }))
+                if before.key != DNS_DOWN || reason.key == DNS_DOWN =>
+            {
                 Health::Offline { reason, since: *since }
             }
             (Health::Offline { reason, .. }, _) => Health::Offline { reason, since: now_ms },
@@ -167,6 +173,18 @@ mod tests {
         assert_eq!(changes.try_recv().unwrap().health, None, "gone");
         board.remove(id);
         assert!(changes.try_recv().is_err(), "once");
+    }
+
+    #[test]
+    fn a_connection_down_after_the_servers_dns_starts_its_own_outage() {
+        let board = HealthBoard::new();
+        let id = Uuid::from_u128(1);
+        for (reason, at, since) in
+            [("cant_connect", 1, 1), (DNS_DOWN, 2, 1), (DNS_DOWN, 3, 1), ("cant_connect", 4, 4), ("cant_connect", 5, 4)]
+        {
+            board.set(id, Health::offline(Reason::new(reason)), at);
+            assert_eq!(board.get(id), Some(Health::Offline { reason: Reason::new(reason), since }), "{at}");
+        }
     }
 
     #[test]

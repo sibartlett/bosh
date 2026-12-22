@@ -147,6 +147,8 @@ pub(crate) struct SessionStart {
     pub(crate) confirmed_until: i64,
     pub(crate) confirmed_by_link: bool,
     pub(crate) sign_out_hint: Option<String>,
+    /// It's made with its account, so its device is no news to anyone.
+    pub(crate) new_account: bool,
 }
 
 impl SessionStart {
@@ -154,7 +156,18 @@ impl SessionStart {
     /// an administrator by a provider's group, whose sessions confirm only
     /// through the provider).
     pub(crate) fn password(now: i64) -> Self {
-        Self { link: None, confirmed_until: now + ms(CONFIRMED_FOR), confirmed_by_link: false, sign_out_hint: None }
+        Self {
+            link: None,
+            confirmed_until: now + ms(CONFIRMED_FOR),
+            confirmed_by_link: false,
+            sign_out_hint: None,
+            new_account: false,
+        }
+    }
+
+    /// The session signing in whoever just made the account.
+    pub(crate) fn of_a_new_account(self) -> Self {
+        Self { new_account: true, ..self }
     }
 }
 
@@ -195,6 +208,7 @@ pub(crate) fn session_start_through(
         confirmed_until,
         confirmed_by_link: fresh,
         sign_out_hint: identity.sign_out_hint.clone(),
+        new_account: false,
     }
 }
 
@@ -480,6 +494,7 @@ impl Accounts {
         )
         .fetch_optional(&mut *tx)
         .await?;
+        let first = found.is_none();
         let (account, made) = match found {
             Some(found) if found.disabled => {
                 audit(provider.id, Some(found.account), "refused a sign-in: the account is disabled");
@@ -514,7 +529,10 @@ impl Accounts {
                 .await?
                 .ok_or(AccountsError::NotFound)?;
         let role = effective_role(Role::from_number(profile.role), true, made.admin_until);
-        let start = session_start_through(&made, role, &identity, now);
+        let mut start = session_start_through(&made, role, &identity, now);
+        if first {
+            start = start.of_a_new_account();
+        }
         // A provider's sign-in that took a second step of its own (its
         // `amr`) counts as two-step; one that didn't waits for Bosh's, where
         // the account's is on. (The two-step row is read outside the

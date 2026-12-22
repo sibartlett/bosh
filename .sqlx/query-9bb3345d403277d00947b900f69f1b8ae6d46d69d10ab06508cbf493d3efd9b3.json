@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE sessions SET email_until = 0, email_second = 0,\n                    confirmed_until = IIF(confirmed_by_link, 0, confirmed_until)\n             WHERE account_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "9bb3345d403277d00947b900f69f1b8ae6d46d69d10ab06508cbf493d3efd9b3"
+}

@@ -61,7 +61,7 @@ shared destinations, summaries or retries to another destination.
 The following events trigger a notice.
 
 - signed in on a new device or browser (one not seen in 90 days), with
-  where and when;
+  where and when, except the one the account was made on;
 - password changed, a passkey added or removed, two-step sign-in turned on
   or off, recovery codes made again;
 - an app password or tool token made;
@@ -70,9 +70,20 @@ The following events trigger a notice.
 
 A new sign-in notice gives the browser and system or app and device,
 whether the sign-in came from home or away when known, and the time.
-It links to Sessions. Bosh remembers a [browser](accounts.md#sessions)
-or an app’s device ID per account for 90 days after last use, even after
-sign-out. Without an ID, each app sign-in counts as new.
+It links to Sessions for a browser and to Apps and devices for an app,
+as a new app password’s notice does.
+
+Bosh remembers a [browser](accounts.md#sessions) or an app’s device ID
+per account for 90 days after last use, even after sign-out. It forgets
+one that isn’t signed in any more after its session or app is ended from
+the account, its profile is deleted, everything is signed out or a
+password change signs out elsewhere: its next sign-in is new. Without an
+ID, each app sign-in counts as new.
+
+The browser that makes its own account, in setup, by accepting an
+invitation or at a first sign-in through a provider, is remembered
+without a notice. The first sign-in to an account an administrator made
+raises one.
 
 The account’s main profile gets a private `security` notice when wrong
 passwords reach either limit for the account (5 from one address or 50
@@ -82,6 +93,12 @@ as do 20 failures across names from one outside address in 15 minutes.
 The latter follows the [same network rules](accounts.md#passwords) as
 sign-in and counts unknown names too. The administrator notice gives
 no names, addresses or device details. A refused retry adds no notice.
+While failures go on, the same limit for the same account and address is
+told once a day, or again after an hour without reaching it. At most five
+addresses a day are told for an account, and five across names, a public
+IPv6 /64 counting as one. Steady
+guessing then can’t use up the pushes and emails other security notices
+need.
 
 ## For administrators
 

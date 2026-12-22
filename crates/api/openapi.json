@@ -9550,7 +9550,7 @@
           "200": {
             "description": "Delivery status",
             "content": {
-              "text/plain": {
+              "application/json": {
                 "schema": {
                   "type": "string"
                 }

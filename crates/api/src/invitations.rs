@@ -259,8 +259,12 @@ pub(crate) async fn make(
     match state.accounts.make_invitation_to(&viewer, new, email).await {
         Ok((mut invitation, code)) => {
             if email.is_some() {
-                invitation.delivery =
-                    Some(deliver(&state, viewer, invitation.id, code.expose()).await.unwrap_or("unknown").to_owned());
+                // Refused before it's claimed: nothing was sent, and it can be retried.
+                let status = deliver(&state, viewer, invitation.id, code.expose()).await.unwrap_or_else(|err| {
+                    tracing::warn!(invitation = %invitation.id, "couldn't start sending an invitation: {err}");
+                    "failed"
+                });
+                invitation.delivery = Some(status.to_owned());
             }
             let made = MadeInvitation {
                 invitation: invitation.into(),
@@ -445,7 +449,7 @@ pub(crate) async fn accept(
         .await;
     match result {
         Ok(done) => {
-            crate::email::send(&state, done.me.account, done.me.account, email).await;
+            crate::email::start_sending(&state, done.me.account, done.me.account, email);
             signed_in(&state, &headers, address, done).await
         }
         Err(err) => invitation_error(err),
@@ -467,7 +471,7 @@ pub(crate) struct RetryRequest {
     params(("id" = Uuid, Path, description = "The invitation")),
     request_body = RetryRequest,
     responses(
-        (status = 200, description = "Delivery status", body = String),
+        (status = 200, description = "Delivery status", body = String, content_type = "application/json"),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Administration required", body = ApiError),
         (status = 404, description = "No matching retryable invitation", body = ApiError),
@@ -526,10 +530,17 @@ async fn deliver(
                 Err(_) => "failed",
             }
         } else {
+            tracing::warn!(invitation = %id, "an invitation wasn't sent: Bosh has no address to put in its link");
             "failed"
         };
-        let _ = state.accounts.finish_delivery(id, status).await;
-        status
+        match state.accounts.finish_delivery(id, status).await {
+            Ok(()) => status,
+            // It stays uncertain, so can't be retried: say so.
+            Err(err) => {
+                tracing::warn!(invitation = %id, "couldn't record sending an invitation: {err}");
+                "unknown"
+            }
+        }
     })
     .await
     .unwrap_or("unknown"))

@@ -542,7 +542,7 @@ impl Connections {
                 let (config, secrets) = opened_with;
                 Ok((Live { connection: opened.connection, budget, config, secrets, reach }, opened.summary))
             }
-            Err(err) => Err(open_failure(lookup.map_or(err.reason, Reason::new))),
+            Err(err) => Err(open_failure(with_lookup(err.reason, lookup))),
         }
     }
 
@@ -683,6 +683,7 @@ impl Connections {
     /// Tries again the connections that couldn't open, then checks every
     /// open one's health, and records it.
     pub async fn check_health(&self) {
+        crate::outside::recheck_dns().await;
         let failed: Vec<Uuid> = self.state().failed.iter().copied().collect();
         for id in failed {
             if let Err(err) = self.open_as(id, self.begin(), None, OnFailure::Retry).await {
@@ -694,7 +695,7 @@ impl Connections {
             self.state().open.iter().map(|(id, live)| (*id, live.connection.clone())).collect();
         let checks = open.into_iter().map(|(id, connection)| async move {
             let health = match tokio::time::timeout(HEALTH_CHECK_WAIT, with_lookup_reason(connection.health())).await {
-                Ok((Health::Offline { .. }, Some(key))) => Health::offline(Reason::new(key)),
+                Ok((Health::Offline { reason, .. }, lookup)) => Health::offline(with_lookup(reason, lookup)),
                 Ok((health, _)) => health,
                 Err(_) => Health::offline(Reason::new("not_answering")),
             };
@@ -732,6 +733,15 @@ impl Connections {
     }
 }
 
+/// `reason`, or why a name wasn't found when it only says the service
+/// can't be reached. One that says more (a refused key) stays.
+fn with_lookup(reason: Reason, lookup: Option<&'static str>) -> Reason {
+    match lookup {
+        Some(key) if reason.key == "cant_connect" => Reason::new(key),
+        _ => reason,
+    }
+}
+
 /// Checks every open connection's health.
 pub struct HealthCheck(Connections);
 
@@ -751,6 +761,14 @@ impl Handler for HealthCheck {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lookup_explains_only_a_service_that_cant_be_reached() {
+        let says = |key: &str| with_lookup(Reason::new(key), Some("dns_down")).key;
+        assert_eq!(says("cant_connect"), "dns_down");
+        assert_eq!(says("fulfiller.key_refused"), "fulfiller.key_refused");
+        assert_eq!(with_lookup(Reason::new("cant_connect"), None).key, "cant_connect");
+    }
 
     #[test]
     fn what_decided_is_let_go_once_no_open_started_before_it() {

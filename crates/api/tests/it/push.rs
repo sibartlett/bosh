@@ -752,4 +752,17 @@ async fn sign_in_alerts_reach_only_the_account_and_admins_get_no_sign_in_details
         assert_eq!(p.message["title"], "Too many sign-in attempts");
         assert_eq!(p.message["body"], "Open Bosh for details.");
     }
+
+    // An app that says nothing of itself, through a named proxy that gave
+    // no address for it.
+    let unnamed = accounts::Device { address: Some(proxies::UNKNOWN_CLIENT), ..Default::default() };
+    let at = context::time::rfc3339(s.context.now_ms());
+    accounts.jellyfin_sign_in("sam", password, &Default::default(), &unnamed).await.unwrap();
+    s.api.notify().await.unwrap();
+    let sent = fake.take();
+    assert_eq!(sent.len(), 2);
+    for p in sent {
+        assert_eq!(p.message["link"], "/account/apps");
+        assert_eq!(p.message["body"], format!("An app · Unknown location · {at}"));
+    }
 }

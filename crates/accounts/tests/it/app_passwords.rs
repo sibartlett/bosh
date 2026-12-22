@@ -417,3 +417,49 @@ async fn using_an_app_after_ninety_days_makes_it_familiar_again() {
     .unwrap();
     assert_eq!(notices, [sam.profile]);
 }
+
+#[tokio::test]
+async fn an_app_ended_in_apps_and_devices_is_new_again() {
+    let s = setup().await;
+    let sam = owner(&s).await;
+    let app = home_assistant();
+    let told = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM notification_events WHERE detail LIKE '%Home Assistant%'")
+            .fetch_one(s.db.read())
+            .await
+            .unwrap()
+    };
+    let sign_in = |password: &str| {
+        let (s, app, password) = (&s, &app, password.to_owned());
+        async move { s.accounts.jellyfin_sign_in("sam", &password, app, &device()).await.unwrap() }
+    };
+    let signed = sign_in(PASSWORD).await;
+    s.accounts.sign_out_jellyfin_token(signed.token.expose()).await.unwrap();
+    let signed = sign_in(PASSWORD).await;
+    assert_eq!(told().await, 1, "signing out keeps it known");
+    s.accounts.end_jellyfin_app(&sam, signed.id).await.unwrap();
+    s.accounts.sign_out_jellyfin_token(sign_in(PASSWORD).await.token.expose()).await.unwrap();
+    assert_eq!(told().await, 2);
+    let made = s.accounts.make_app_password(&sam, "Kitchen").await.unwrap();
+    sign_in(made.password.expose()).await;
+    assert_eq!(told().await, 2);
+    s.accounts.end_app_password(&sam, made.app_password.id).await.unwrap();
+    s.accounts.sign_out_jellyfin_token(sign_in(PASSWORD).await.token.expose()).await.unwrap();
+    assert_eq!(told().await, 3);
+
+    let kid = with_kid(&s, &sam).await;
+    let theirs = s.accounts.make_app_password(&kid, "Tablet").await.unwrap();
+    sign_in(theirs.password.expose()).await;
+    assert_eq!(told().await, 3, "known to the account");
+    s.accounts.delete_profile(&sam, kid.profile).await.unwrap();
+    let signed = sign_in(PASSWORD).await;
+    assert_eq!(told().await, 4, "deleting its profile ended it");
+
+    // The app that changed the password stays signed in, and known.
+    let new = "a whole new password";
+    let viewer = s.accounts.jellyfin_token(signed.token.expose()).await.unwrap().unwrap();
+    s.accounts.jellyfin_change_password(&viewer, PASSWORD, new, &device()).await.unwrap();
+    s.accounts.sign_out_jellyfin_token(signed.token.expose()).await.unwrap();
+    sign_in(new).await;
+    assert_eq!(told().await, 4);
+}

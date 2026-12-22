@@ -662,14 +662,29 @@ impl Accounts {
         .await?
         .ok_or(AccountsError::NotFound)?;
         let ended = if sign_out {
-            sqlx::query!("DELETE FROM sessions WHERE link_id = ?1 AND id != ?2", id, viewer.session)
-                .execute(&mut *tx)
-                .await?
-                .rows_affected()
+            let devices = sqlx::query_scalar!(
+                "DELETE FROM sessions WHERE link_id = ?1 AND id != ?2 RETURNING sign_in_device",
+                id,
+                viewer.session
+            )
+            .fetch_all(&mut *tx)
+            .await?;
+            let ended = devices.len() as u64;
+            crate::alerts::forget_devices(&mut tx, account, devices).await?;
+            ended
         } else {
             0
         };
         sqlx::query!("DELETE FROM sign_in_links WHERE id = ?1", id).execute(&mut *tx).await?;
+        // What was confirmed through a provider ends: which one isn't kept.
+        sqlx::query!(
+            "UPDATE sessions SET email_until = 0, email_second = 0,
+                    confirmed_until = IIF(confirmed_by_link, 0, confirmed_until)
+             WHERE account_id = ?1",
+            account
+        )
+        .execute(&mut *tx)
+        .await?;
         // While password sign-in is off, every account but the owner's
         // keeps a way in other than its password.
         let password_only = sqlx::query_scalar!(

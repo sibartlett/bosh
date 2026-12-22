@@ -1137,7 +1137,16 @@ impl Accounts {
         // Its sessions end with it: moved to another profile, a child's
         // device would be its parent's without the PIN.
         let mut tx = self.inner.db.write().await?;
-        sqlx::query!("DELETE FROM sessions WHERE profile_id = ?1", id).execute(&mut *tx).await?;
+        let mut devices =
+            sqlx::query_scalar!("DELETE FROM sessions WHERE profile_id = ?1 RETURNING sign_in_device", id)
+                .fetch_all(&mut *tx)
+                .await?;
+        devices.extend(
+            sqlx::query_scalar!("DELETE FROM jellyfin_tokens WHERE profile_id = ?1 RETURNING sign_in_device", id)
+                .fetch_all(&mut *tx)
+                .await?,
+        );
+        crate::alerts::forget_devices(&mut tx, profile.account, devices).await?;
         sqlx::query!("DELETE FROM profiles WHERE id = ?1", id).execute(&mut *tx).await?;
         tx.commit().await?;
         self.sign_ins_may_have_ended();
@@ -1253,13 +1262,16 @@ impl Accounts {
     pub async fn end_session(&self, viewer: &SessionViewer, account: Uuid, session: Uuid) -> Result<(), AccountsError> {
         self.may_sign_out(viewer, account).await?;
         let mut tx = self.inner.db.write().await?;
-        let ended = sqlx::query!("DELETE FROM sessions WHERE id = ?1 AND account_id = ?2", session, account)
-            .execute(&mut *tx)
-            .await?;
+        let device = sqlx::query_scalar!(
+            "DELETE FROM sessions WHERE id = ?1 AND account_id = ?2 RETURNING sign_in_device",
+            session,
+            account
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(AccountsError::NotFound)?;
+        crate::alerts::forget_devices(&mut tx, account, [device]).await?;
         tx.commit().await?;
-        if ended.rows_affected() == 0 {
-            return Err(AccountsError::NotFound);
-        }
         Ok(())
     }
 
@@ -1307,7 +1319,7 @@ impl Accounts {
     /// again (accounts.md#accounts-without-a-password); `current` is then
     /// ignored. With `sign_out_elsewhere`, its
     /// other sessions, its Jellyfin tokens and its app passwords end; this session stays
-    /// either way, and administration confirmed elsewhere ends.
+    /// either way, and what was confirmed elsewhere ends.
     pub async fn change_password(
         &self,
         viewer: &SessionViewer,
@@ -1347,7 +1359,8 @@ impl Accounts {
             self.forget_waiting(viewer.account);
         } else {
             sqlx::query!(
-                "UPDATE sessions SET confirmed_until = 0 WHERE account_id = ?1 AND id != ?2",
+                "UPDATE sessions SET confirmed_until = 0, email_until = 0, email_second = 0
+                 WHERE account_id = ?1 AND id != ?2",
                 viewer.account,
                 viewer.session
             )
@@ -1393,8 +1406,9 @@ pub(crate) enum Reach {
 }
 
 /// Ends `account`'s sessions (but `keep`), its Jellyfin tokens (but
-/// `keep_token`) and its app passwords (accounts.md#apps-and-tools). Tool
-/// tokens, when they come, are never ended here.
+/// `keep_token`) and its app passwords (accounts.md#apps-and-tools), and
+/// forgets the devices they were on. Tool tokens, when they come, are
+/// never ended here.
 pub(crate) async fn end_everything(
     tx: &mut Tx,
     account: Uuid,
@@ -1410,7 +1424,7 @@ pub(crate) async fn end_everything(
     sqlx::query!("DELETE FROM app_passwords WHERE account_id = ?1", account).execute(&mut **tx).await?;
     // An app approved but not signed in yet would sign in after it.
     sqlx::query!("DELETE FROM quick_connect_requests WHERE account_id = ?1", account).execute(&mut **tx).await?;
-    Ok(())
+    crate::alerts::forget_ended_devices(tx, account).await
 }
 
 #[cfg(test)]

@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT digest,expires FROM account_email WHERE account_id=?1 AND pending=?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "digest",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "account_email",
+            "name": "digest"
+          }
+        }
+      },
+      {
+        "name": "expires",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "account_email",
+            "name": "expires"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "4dc5283c86ae239ab032242add7949fb28416a112cb7ed7085ac17974ed0d6ce"
+}

@@ -1712,8 +1712,13 @@ async fn verification_is_single_use_and_only_the_newest_link_replaces_email() {
     assert_eq!(status, StatusCode::OK);
     let old = s.accounts.verification(viewer.account, first).await.unwrap().unwrap();
     let token = s.accounts.verification(viewer.account, first).await.unwrap().unwrap();
-    s.accounts.delivery_failed(viewer.account, &old).await.unwrap();
-    for (cookie, key) in [(&sam, &old), (&other, &token)] {
+    let (token, old_token) = (token.token, old.token.clone());
+    s.accounts.delivery_failed(viewer.account, old, false).await.unwrap();
+    // The one in the inbox outlives a resend that didn't go out.
+    let limited = s.accounts.verification(viewer.account, first).await.unwrap().unwrap();
+    s.accounts.delivery_failed(viewer.account, limited, false).await.unwrap();
+    assert!(s.accounts.email(&viewer).await.unwrap().failed);
+    for (cookie, key) in [(&sam, &old_token), (&other, &token)] {
         assert_eq!(call(&s, Method::POST, verify, Some(cookie), check(key, true)).await.1, json!({"address":null}));
     }
     assert_eq!(send(&s, Method::POST, verify, None, check(&token, true)).await.status(), StatusCode::UNAUTHORIZED);
@@ -1727,17 +1732,26 @@ async fn verification_is_single_use_and_only_the_newest_link_replaces_email() {
         assert_eq!(changing["pending"], next);
         let expired = s.accounts.verification(viewer.account, next).await.unwrap().unwrap();
         s.clock.advance(Duration::from_secs(86400));
-        assert!(s.accounts.verify_email(&viewer, &expired, true).await.unwrap().is_none());
+        assert!(s.accounts.verify_email(&viewer, &expired.token, true).await.unwrap().is_none());
         assert!(s.accounts.email(&viewer).await.unwrap().expired);
         let failed = s.accounts.verification(viewer.account, next).await.unwrap().unwrap();
-        s.accounts.delivery_failed(viewer.account, &failed).await.unwrap();
+        let token = failed.token.clone();
+        s.accounts.delivery_failed(viewer.account, failed, false).await.unwrap();
         assert!(s.accounts.email(&viewer).await.unwrap().failed);
-        assert!(s.accounts.verify_email(&viewer, &failed, true).await.unwrap().is_none());
+        // Nothing before it still worked, so it does, should it have gone out.
+        assert_eq!(s.accounts.verify_email(&viewer, &token, false).await.unwrap().as_deref(), Some(next));
+        assert!(s.accounts.verify_email(&viewer, &expired.token, false).await.unwrap().is_none());
+        // One that may have gone out after all works if it did.
+        let unsure = s.accounts.verification(viewer.account, next).await.unwrap().unwrap();
+        let token = unsure.token.clone();
+        s.accounts.delivery_failed(viewer.account, unsure, true).await.unwrap();
+        assert!(s.accounts.email(&viewer).await.unwrap().failed);
+        assert_eq!(s.accounts.verify_email(&viewer, &token, false).await.unwrap().as_deref(), Some(next));
         let link = s.accounts.verification(viewer.account, next).await.unwrap().unwrap();
         let (_, result) = call(&s, Method::POST, path, Some(&sam), change(action, "")).await;
         assert_eq!(result["verified"].as_str(), (action == "discard").then_some(first));
         assert!(result["pending"].is_null());
-        assert!(s.accounts.verify_email(&viewer, &link, true).await.unwrap().is_none());
+        assert!(s.accounts.verify_email(&viewer, &link.token, true).await.unwrap().is_none());
     }
 }
 

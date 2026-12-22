@@ -86,8 +86,8 @@ from the identity provider. A shared mailbox does not join accounts.
   canceling a change or removing, including its second step or provider
   where applicable. A household PIN or administrator confirmation is
   insufficient. A provider confirmation for Email is good for one
-  change within two minutes in the same session. Switching profiles
-  clears it. If the provider didn’t check a second factor, Bosh still
+  change within two minutes in the same session. Switching profiles,
+  a new password or unlinking the provider clears it. If the provider didn’t check a second factor, Bosh still
   asks for the account’s second step where enabled.
 - Keep one pending address alongside the verified one. Continue to use
   only the verified address until its replacement is confirmed. Canceling
@@ -98,13 +98,17 @@ from the identity provider. A shared mailbox does not join accounts.
   [HTTPS address](remote.md#one-address), keep a new address
   pending. Once connected, offer **Send verification link**. With mail
   configured, request verification on creation or change. Failed delivery
-  leaves the account usable and the address unverified. Retrying and
+  leaves the account usable and the address unverified. Making an account
+  doesn't wait for the mail server. Retrying and
   resending are subject to sender, recipient and server limits.
   Verification is independent of notification audiences and quiet hours.
 - Issue a single-use verification link bound to the account and pending
-  address, expiring after 24 hours. Resending, editing, canceling,
-  removal or account deletion invalidates earlier links. Store only
-  a digest of the token. Keep tokens and addresses out of logs and audit
+  address, expiring after 24 hours. Sending another, editing, canceling,
+  removal or account deletion invalidates earlier links. If the new
+  message is refused, held by a limit or can't reach the mail server, a
+  link before it that hadn't expired works again. If the connection was
+  lost once sending began, the message may have arrived, so the new one
+  stays. Store only a digest of the token. Keep tokens and addresses out of logs and audit
   details. Use Bosh's configured address for both HTML and plain text.
 - Opening the link does not change the account or create a session.
   Require the matching signed-in account's main profile and an explicit
@@ -877,8 +881,9 @@ Every way in besides a password feeds one layer, written once:
   until it has one; a Tailscale link always can, as Tailscale is never an
   account's only way in. Each session records the link it signed in
   through; Unlink offers, when there are any, to sign those out too
-  (the person's own browser stays: the API's `sign_out`); left unticked, they stay until they sign
-  out or are ended from the account's Sessions.
+  (the person's own browser stays: the API's `sign_out`); left unticked,
+  they stay until they sign out or are ended from the account's Sessions.
+  Administration confirmed through any provider ends either way.
 - **Refused**: an identity that isn't linked is told why on the sign-in
   page, with how to join, and nothing is made: with automatic accounts
   for nobody, that it isn't linked (open an invitation, or link it from
@@ -1323,11 +1328,13 @@ How it's built:
 The web client's sign-ins:
 
 - A separate random 128-bit cookie (`__Host-bosh_browser` on HTTPS,
-  `bosh_browser` on HTTP) lasts a year from sign-in and survives sign-out.
+  `bosh_browser` on HTTP) lasts 400 days from sign-in, longer than any
+  session, and survives sign-out.
   It uses the session cookie’s protections and grants no access. Only
   [new sign-in notices](notifications.md#security-notifications) use it.
   The server keeps a hash per account and the last use. Clearing cookies
-  makes the next sign-in look new.
+  makes the next sign-in look new. The browser an account is made on is
+  known from the start.
 
 - A session token is 256 random bits, stored hashed, kept in an
   `HttpOnly`, `SameSite=Lax` cookie no script can read
