@@ -159,7 +159,7 @@ async fn administration_asks_for_the_password_again_after_four_hours() {
     assert_eq!(call(&s, Method::GET, "/api/v1/accounts", Some(&sam), None).await.0, StatusCode::OK);
     // Each use keeps it 4 hours more.
     s.clock.advance(Duration::from_secs(3 * 3600));
-    assert_eq!(call(&s, Method::GET, "/api/v1/accounts", Some(&sam), None).await.0, StatusCode::OK);
+    assert_eq!(call(&s, Method::GET, "/api/v1/server/settings", Some(&sam), None).await.0, StatusCode::OK);
     s.clock.advance(Duration::from_secs(3 * 3600));
     assert_eq!(call(&s, Method::GET, "/api/v1/server/settings", Some(&sam), None).await.0, StatusCode::OK);
 
@@ -200,6 +200,11 @@ async fn what_a_page_reads_again_by_itself_doesnt_keep_administration_confirmed(
         "/api/v1/live/guides",
         "/api/v1/jobs",
         "/api/v1/activity/sessions",
+        "/api/v1/activity/server",
+        "/api/v1/activity/dashboard",
+        "/api/v1/accounts",
+        "/api/v1/server/notifications",
+        "/api/v1/server/logs/follow",
     ];
     // A page left open, asking every hour, answered while it's confirmed
     // (503 for what this server doesn't have).

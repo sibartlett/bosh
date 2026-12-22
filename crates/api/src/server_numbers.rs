@@ -19,7 +19,7 @@ use utoipa::{IntoParams, ToSchema};
 
 use crate::AppState;
 use crate::error::{ApiError, ErrorCode};
-use crate::libraries::admin;
+use crate::libraries::admin_watching;
 
 /// The numbers at one moment.
 #[derive(Serialize, ToSchema)]
@@ -127,7 +127,7 @@ pub(crate) struct ServerNumbers {
     extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn server(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    if let Err(response) = admin(&state, &headers).await {
+    if let Err(response) = admin_watching(&state, &headers).await {
         return *response;
     }
     let (Some(machine), Some(playback)) = (state.machine.get(), state.playback.get()) else {
@@ -321,7 +321,7 @@ pub(crate) async fn dashboard(
     headers: HeaderMap,
     query: Result<Query<DashboardQuery>, QueryRejection>,
 ) -> Response {
-    if let Err(response) = admin(&state, &headers).await {
+    if let Err(response) = admin_watching(&state, &headers).await {
         return *response;
     }
     let code = query.ok().and_then(|Query(q)| q.range).unwrap_or_else(|| "24h".into());

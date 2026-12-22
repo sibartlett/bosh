@@ -572,9 +572,10 @@ impl Accounts {
 
     // Accounts --------------------------------------------------------------
 
-    /// Every account, for administrators.
+    /// Every account, for administrators. Asking doesn't count as using
+    /// administration: Users asks again each time something plays.
     pub async fn accounts(&self, viewer: &SessionViewer) -> Result<Vec<Account>, AccountsError> {
-        self.administration(viewer).await?;
+        self.administration_held(viewer)?;
         let mut accounts = self.accounts_where(None).await?;
         for account in &mut accounts {
             hide_sessions_use(viewer, account);
