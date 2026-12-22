@@ -85,7 +85,7 @@ impl Api {
                     ids.pop();
                     if !super::library_visible(&access, &story.kind, &story.detail)
                         || !episodes::playable(&works, &id)
-                        || !episodes::recount(story, &ids, &works)
+                        || !episodes::recount(story, &mut ids, &works)
                         || (story.kind == "new_episodes" && !state.catalog.follows_show(profile, id).await?)
                     {
                         send.finish(&state.db, now, &Err(PushError::NotFound)).await?;

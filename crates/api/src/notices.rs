@@ -156,7 +156,7 @@ fn render(state: &AppState, story: &Story, language: &'static str, work: Option<
         "backup_failed" => ("backup", "/settings/backups"),
         "location_offline" | "scan_problems" => ("location", "/settings/libraries"),
         "account_attacked" => ("profile", "/settings/users"),
-        "new_administrator" | "invitation_used" => ("profile", "/settings/accounts"),
+        "new_administrator" | "invitation_used" => ("profile", "/settings/users"),
         "transcoder_down" => ("playback", "/settings/playback"),
         "summary" | "test" => ("notifications", "/notifications"),
         _ if story.work().is_some() => ("work", "/works"),
@@ -186,6 +186,11 @@ fn render(state: &AppState, story: &Story, language: &'static str, work: Option<
     } else {
         i18n::t(language, "notifications.details")
     };
+    let link = match (story.work(), story.subject) {
+        (Some(id), _) => format!("{path}/{id}"),
+        (_, Some(run)) if kind == "move_finished" && story.detail == "finished" => format!("{path}?run={run}"),
+        _ => path.to_owned(),
+    };
     Notice {
         id: story.id,
         kind: story.kind.clone(),
@@ -193,7 +198,7 @@ fn render(state: &AppState, story: &Story, language: &'static str, work: Option<
         title,
         body,
         subject: story.subject.filter(|id| !id.is_nil()).map(|id| Subject { category, id }),
-        link: story.work().map_or_else(|| path.to_owned(), |id| format!("{path}/{id}")),
+        link,
         read: story.seen,
         count: story.amount,
         push_failed: story.failed,
@@ -207,7 +212,8 @@ fn library_visible(access: &catalog::Access, kind: &str, detail: &str) -> bool {
 }
 
 struct Visible {
-    items: Vec<Story>,
+    access: catalog::Access,
+    items: Vec<(Story, Vec<Uuid>)>,
     works: std::collections::HashMap<Uuid, catalog::WorkSummary>,
 }
 
@@ -227,15 +233,15 @@ async fn visible(state: &AppState, profile: Uuid) -> Result<Visible, Box<Respons
     let items = stories
         .into_iter()
         .zip(episode_ids)
-        .filter_map(|(mut story, episodes)| {
+        .filter_map(|(mut story, mut episodes)| {
             (who.allows(&story.kind)
                 && library_visible(&access, &story.kind, &story.detail)
                 && story.work().is_none_or(|id| episodes::playable(&works, &id))
-                && episodes::recount(&mut story, &episodes, &works))
-            .then_some(story)
+                && episodes::recount(&mut story, &mut episodes, &works))
+            .then_some((story, episodes))
         })
         .collect();
-    Ok(Visible { items, works })
+    Ok(Visible { items, works, access })
 }
 
 #[utoipa::path(
@@ -271,20 +277,33 @@ pub(crate) async fn list(
         Ok(value) => value,
         Err(_) => return paging::bad_after(),
     };
-    let Visible { mut items, works } = take!(visible(&state, viewer.profile).await);
-    let unread = items.iter().filter(|s| !s.seen).count();
-    let cutoff = items.iter().map(|s| s.id).max().unwrap_or_default();
-    items.retain(|s| (!query.unread.unwrap_or(false) || !s.seen) && after.is_none_or(|key| (s.created, s.id) < key));
+    let Visible { mut items, works, access } = take!(visible(&state, viewer.profile).await);
+    let unread = items.iter().filter(|(s, _)| !s.seen).count();
+    let cutoff = items.iter().map(|(s, _)| s.id).max().unwrap_or_default();
+    items.retain(|(s, _)| {
+        (!query.unread.unwrap_or(false) || !s.seen) && after.is_none_or(|key| (s.created, s.id) < key)
+    });
     let more = items.len() > limit;
     items.truncate(limit);
-    let next = items.last().filter(|_| more).map(|s| format!("{}.{}", s.created, s.id));
+    let episodes: Vec<_> = items.iter().flat_map(|(_, ids)| ids.iter().copied()).collect();
+    let places = if episodes.is_empty() {
+        Default::default()
+    } else {
+        take!(state.catalog.episode_places(&access, &episodes).await.map_err(failed))
+    };
+    let next = items.last().filter(|_| more).map(|(s, _)| format!("{}.{}", s.created, s.id));
     let languages = take!(state.accounts.languages(viewer.profile).await.map_err(failed));
     let language = crate::language::for_profile(&state, languages.as_ref(), None).await;
     let items = items
         .iter()
-        .map(|story| {
+        .map(|(story, ids)| {
             let name = story.work().and_then(|id| works.get(&id)).map(|work| work.title.as_str());
-            render(&state, story, language, name)
+            let mut notice = render(&state, story, language, name);
+            if let Some(range) = episodes::range(story, ids, &places) {
+                notice.body.push_str(" · ");
+                notice.body.push_str(&range);
+            }
+            notice
         })
         .collect();
     Json(Page { items, next, unread, cutoff }).into_response()
@@ -321,9 +340,9 @@ pub(crate) async fn mark(
     let items = take!(visible(&state, viewer.profile).await).items;
     let ids: Vec<_> = match (change.ids, change.through) {
         (Some(ids), None) if !ids.is_empty() && ids.len() <= 500 => {
-            items.iter().filter(|s| ids.contains(&s.id)).map(|s| s.id).collect()
+            items.iter().filter(|(s, _)| ids.contains(&s.id)).map(|(s, _)| s.id).collect()
         }
-        (None, Some(end)) if change.read => items.iter().filter(|s| s.id <= end).map(|s| s.id).collect(),
+        (None, Some(end)) if change.read => items.iter().filter(|(s, _)| s.id <= end).map(|(s, _)| s.id).collect(),
         _ => return invalid(),
     };
     take!(inbox::mark(&state.db, viewer.profile, &ids, change.read).await.map_err(failed));
