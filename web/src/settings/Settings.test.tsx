@@ -6,6 +6,7 @@ import { forgetShellShown } from "../shell/Shell";
 import { at, lineBefore, me, serve, start, type Handler } from "../testing";
 import { useFlash } from "./common";
 import { ownLanguageName } from "./places";
+import { connectionsPolledQuery, connectionsQuery } from "./tasks";
 
 const movies = { id: "l1", name: "Movies", kind: "movies" };
 const shows = { id: "l2", name: "Shows", kind: "shows" };
@@ -352,6 +353,26 @@ test("one DNS warning for the server clears after a successful lookup", async ()
   expect(await screen.findByText(/This server can't look up addresses/)).toBeTruthy();
   client.setQueryData(["settings", "connections"], { items: [] });
   await waitFor(() => expect(screen.queryByText(/This server can't look up addresses/)).toBeNull());
+});
+
+test("the DNS warning's own check never asks for the password", async () => {
+  let refused = false;
+  const sent = signedIn({
+    "GET /api/v1/connections": () =>
+      refused
+        ? { status: 403, body: { code: "confirmation_required", message: "Confirm it's you." } }
+        : { status: 200, body: { dns_down: true, items: [] } },
+  });
+  const { client } = start("/settings/connections");
+  expect(await screen.findByText(/This server can't look up addresses/)).toBeTruthy();
+  expect(sent.filter((s) => s.route === "GET /api/v1/connections")).toHaveLength(1);
+  refused = true;
+  await client.refetchQueries({ queryKey: connectionsPolledQuery.queryKey });
+  expect(client.getQueryState(connectionsPolledQuery.queryKey)?.status).toBe("error");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  // The page's own read does.
+  void client.refetchQueries({ queryKey: connectionsQuery.queryKey, exact: true });
+  expect(await screen.findByRole("dialog")).toBeTruthy();
 });
 
 test("a key TMDB refuses says why, and removing yours asks first", async () => {

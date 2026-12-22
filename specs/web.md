@@ -2011,7 +2011,9 @@ Activity, setting up); elsewhere its refusal is the answer, unless the
 person asked for it (a collection's See as, choosing a folder). Once the
 prompt is canceled, what the page asks again by itself doesn't open it
 for 4 hours, or until the person opens another page. What they do there
-(Try again, a filter, a change) still does. The top bar's check for a proxy to trust, every minute, never opens it. The
+(Try again, a filter, a change) still does. The top bar's check for a
+proxy to trust, every minute, and the DNS notice's, every 30 seconds,
+never open it. The
 profile's own settings and the account's pages never ask this. Each
 area says what it does in a line, and
 its forms are drawn from the server's schemas where it has them (a
