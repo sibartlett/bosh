@@ -319,9 +319,15 @@ impl FakePlex {
         self.inner.store.lock().unwrap().broken_items.push(key.to_owned());
     }
 
-    /// The item `key` is answered as busy (503), until its key changes.
+    /// The item `key` is answered as busy (503), until
+    /// [`Self::free_items`].
     pub fn busy_item(&self, key: &str) {
         self.inner.store.lock().unwrap().busy_items.push(key.to_owned());
+    }
+
+    /// No item is answered as busy any more.
+    pub fn free_items(&self) {
+        self.inner.store.lock().unwrap().busy_items.clear();
     }
 
     /// Items asked for several at once answer 502, as a proxy that gives up

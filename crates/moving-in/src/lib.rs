@@ -213,6 +213,9 @@ struct Session {
     signed_in_at: u64,
     /// In the job's session, the tab whose sign-in it was given.
     from_tab: Option<Arc<Mutex<Session>>>,
+    /// In the job's session, the sign-in ([`Session::signed_in_at`]) the
+    /// move last couldn't use: 0 when it had none.
+    refused: u64,
     /// In the job's session, whether that tab signed in to resume the
     /// move, rather than started it.
     resumed: bool,
@@ -461,15 +464,16 @@ impl MovingIn {
         let now = self.now();
         let from_tab = self.job_session().from_tab.clone();
         let mut wizards = self.inner.wizards.lock().unwrap_or_else(PoisonError::into_inner);
-        wizards.retain(|w| now - w.touched < 60 * 60 * 1000);
+        let given_back = |w: &Wizard| from_tab.as_ref().is_some_and(|tab| Arc::ptr_eq(tab, &w.session));
+        wizards.retain(|w| now - w.touched < 60 * 60 * 1000 || given_back(w));
         let session = if let Some(i) = wizards.iter().position(|w| w.account == account && w.tab == tab) {
             wizards.remove(i).session
         } else {
             if wizards.len() >= 32 {
-                let unused = wizards.iter().position(|w| {
-                    lock(&w.session).is_empty() && !from_tab.as_ref().is_some_and(|tab| Arc::ptr_eq(tab, &w.session))
-                });
-                wizards.remove(unused.unwrap_or(0));
+                let unused = wizards.iter().position(|w| lock(&w.session).is_empty() && !given_back(w));
+                let oldest = || wizards.iter().position(|w| !given_back(w));
+                let gone = unused.or_else(oldest).unwrap_or(0);
+                wizards.remove(gone);
             }
             Arc::default()
         };
@@ -651,15 +655,16 @@ impl MovingIn {
             }
             if self.wizard.is_some() {
                 let Some(waiting) = waiting.filter(|w| w.run == run.id) else { return Ok(()) };
-                let waits = match run.progress.waiting.as_deref() {
-                    Some("sign_in") => true,
-                    // Plex went away since the window opened: the move
-                    // still needs this sign-in once it's back, unless
-                    // another tab gave it one.
-                    Some("plex") => self.job_session().signed_in_at == waiting.signed_in_at,
-                    _ => false,
+                // Never over a sign-in another tab gave the move since the
+                // window opened, unless the move couldn't use it. Plex may
+                // have gone away meanwhile: this one is needed once it's back.
+                let state = run.progress.waiting.as_deref();
+                let needed = {
+                    let job = self.job_session();
+                    job.signed_in_at == waiting.signed_in_at
+                        || (state == Some("sign_in") && job.signed_in_at == job.refused)
                 };
-                if !waits {
+                if !needed || !matches!(state, Some("sign_in" | "plex")) {
                     return Ok(());
                 }
                 self.hand_over(true);
@@ -1320,6 +1325,14 @@ impl MovingIn {
     pub(crate) async fn end_failed(&self, id: Uuid, forget: bool) -> Result<(), MoveError> {
         let stopped = self.stop_as(id, FAILED, forget).await;
         self.ended_failed(id, stopped, false)
+    }
+
+    /// Run `id`'s job couldn't use the sign-in it began with.
+    pub(crate) fn couldnt_sign_in(&self, id: Uuid) {
+        let ran_with = *self.inner.ran_with.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, signed_in_at)) = ran_with.filter(|(run, _)| *run == id) {
+            self.job_session().refused = signed_in_at;
+        }
     }
 
     /// Run `id`'s job begins to run, with the sign-in as it is now.

@@ -424,7 +424,7 @@ finds Plex's shows and seasons through their episodes found.
 - **Labels** (always): go on works (a show's on the show), only ever
   added, so label rules carry on. A tool's `Overlay` label stays behind.
   A work holds at most 50 and keeps those it has: where more would come,
-  those that hide titles from a profile brought come first, and the report
+  those that hide titles from a profile brought, now or before, come first, and the report
   counts the work.
 - **Artwork** (matches and edits on): posters, backgrounds and logos
   someone chose or uploaded in Plex (Plex locks them, read as edits'

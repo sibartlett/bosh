@@ -36,7 +36,7 @@ use crate::filters::{self, Collections, Tags};
 use crate::plex::{self, Item, PlexError, PlexServer};
 use crate::run::{ASK_AGAIN, Reached, Step, all_items, brought, failed};
 use crate::store::{self, Run};
-use crate::types::{Becomes, BroughtAs, CollectionBrought, Differs, MoveStateName, NotKept, PlaylistBrought};
+use crate::types::{BroughtAs, CollectionBrought, Differs, MoveStateName, NotKept, PlaylistBrought};
 
 /// The labels a tool puts on the collections it keeps on Plex, by the
 /// tool's own names for itself: kept as collections like any, marked so.
@@ -546,7 +546,7 @@ impl MovingIn {
             if run.progress.care.done.contains(&done) {
                 continue;
             }
-            let before = run.progress.clone();
+            let mut before = run.progress.clone();
             // Collections here hold movies and shows.
             if here.kind == "movies" || here.kind == "shows" {
                 let listed = halted!(run, before, plex_ok(server.collections(&token, &here.section).await, true));
@@ -558,11 +558,15 @@ impl MovingIn {
                 listed.sort_by_key(|c| c.smart);
                 let mut tags = HashMap::new();
                 for plex_collection in listed {
+                    let unreadable = run.progress.care.artwork.unreadable;
                     let outcome = halted!(
                         run,
                         before,
                         self.bring_collection(run, &server, &token, &found, &here, plex_collection, &mut tags).await
                     );
+                    // Kept should a later one halt the library: this one is
+                    // done, so its pictures aren't asked for again.
+                    before.care.artwork.unreadable += run.progress.care.artwork.unreadable - unreadable;
                     if outcome.collection.is_some()
                         && let Some(l) = run.progress.libraries.iter_mut().find(|l| l.section == here.section)
                     {
@@ -1722,11 +1726,15 @@ impl MovingIn {
             }
         }
         let this_run = run.id.to_string();
-        // Of profiles alone: nobody else takes Plex's limits.
-        let hiding: HashSet<String> = (run.choices.people.iter())
-            .filter(|p| p.becomes == Becomes::Profile && !p.owner)
-            .flat_map(|p| p.limits.hidden.iter().map(|l| l.to_ascii_lowercase()))
-            .collect();
+        // By the limits their profiles have here, an earlier move's too.
+        let mut hiding: HashSet<String> = HashSet::new();
+        for person in &run.choices.people {
+            if let Some((_, profile)) = self.inner.store.person(&run.server_id, &person.plex_user).await?
+                && let Some(limits) = self.inner.limits.get(profile).await.map_err(failed)?
+            {
+                hiding.extend(limits.hidden.iter().map(|l| l.to_ascii_lowercase()));
+            }
+        }
         let mut labeled = Vec::new();
         for (work, new) in labels {
             let mut all = catalog.work_labels(work).await?;
