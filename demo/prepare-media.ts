@@ -13,6 +13,7 @@ import {
   previewRows,
   previewSet,
   previewWidth,
+  sampleEpisode,
   sizedFile,
   stillFile,
   videoFile,
@@ -310,6 +311,7 @@ for (const film of media) {
   const video = join(output, videoFile(film.id));
   const still = join(output, stillFile(film.id));
   await prepareFilm(film, video, still);
+  if (film.id === sampleEpisode) await preparePlayback(video);
   const probe = JSON.parse(
     await run([
       "ffprobe",
@@ -349,3 +351,58 @@ const pictures = new Set([
 ]);
 for (const file of pictures) await prepareSizes(file);
 await Bun.write(join(output, mediaIndex), JSON.stringify(assets));
+
+// Encode each new stream once. The third file pairs the two without re-encoding.
+async function preparePlayback(video: string) {
+  async function variant(file: string, args: string[]) {
+    const dest = join(output, file);
+    if (!(await Bun.file(dest).exists())) {
+      await withStaging(".encode-", async (staging) => {
+        const staged = join(staging, file);
+        await run(["ffmpeg", "-v", "error", ...args, "-movflags", "+faststart", staged]);
+        await rename(staged, dest);
+      });
+    }
+    return dest;
+  }
+  const small = await variant(videoFile(sampleEpisode, 480), [
+    "-i",
+    video,
+    "-vf",
+    "scale=854:480,setsar=1",
+    "-c:v",
+    "libx264",
+    "-crf",
+    "23",
+    "-maxrate",
+    "2M",
+    "-bufsize",
+    "4M",
+    "-c:a",
+    "copy",
+  ]);
+  const mono = await variant(videoFile(sampleEpisode, videoHeight, true), [
+    "-i",
+    video,
+    "-c:v",
+    "copy",
+    "-ac",
+    "1",
+    "-c:a",
+    "aac",
+    "-b:a",
+    "96k",
+  ]);
+  await variant(videoFile(sampleEpisode, 480, true), [
+    "-i",
+    small,
+    "-i",
+    mono,
+    "-map",
+    "0:v:0",
+    "-map",
+    "1:a:0",
+    "-c",
+    "copy",
+  ]);
+}

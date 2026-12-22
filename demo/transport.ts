@@ -9,7 +9,8 @@ import { loadDemoClock, type DemoClock } from "./clock";
 import { collections, collectionPath } from "./collections";
 import { loadLibrary } from "./library";
 import { candidates, manage } from "./manage";
-import { previewColumns, previewRows, previewSet, videoFile } from "./media-format";
+import { previewColumns, previewRows, previewSet, sampleEpisode } from "./media-format";
+import { playback, subtitles, subtitlesPath } from "./playback";
 import { demoLogs } from "./logs";
 import { liveApi } from "./live";
 import { demoRecordings } from "./recordings";
@@ -150,7 +151,7 @@ export function createTransport(
   const live = liveApi(assets, liveReady, state, () => save(state, profile));
   const recording = demoRecordings(clock.startedAt, live.programs, assets["llama-drama"]?.duration ?? 0);
   const logs = demoLogs(clock.startedAt);
-  const sessions = new Map<string, DemoQueue>();
+  const sessions = new Map<string, { queue: DemoQueue; quality: Schema["QualityName"] }>();
   // Each device's latest session: a Play on it keeps that queue's Up next, as the server does.
   const deviceSessions = new Map<string, string>();
   const entry = (id: string, key = id): Schema["EntryAnswer"] => {
@@ -200,7 +201,7 @@ export function createTransport(
 
   /** A session's queue, trimmed to what the profile can see now: its limit can have changed since. */
   function sessionQueue(id: string | undefined): DemoQueue | undefined {
-    const queue = sessions.get(id ?? "");
+    const queue = sessions.get(id ?? "")?.queue;
     if (!queue) return;
     const visible = ({ work }: { work: string }) => !!data.filmById(work);
     queue.next = queue.next.filter(visible);
@@ -473,7 +474,7 @@ export function createTransport(
       const body = (await request.json()) as { profile: string; playback?: { id: string; position_ms: number } | null };
       const next = householdProfile(body.profile);
       if (!next) return missing();
-      const played = body.playback && sessions.get(body.playback.id)?.now?.work;
+      const played = body.playback && sessions.get(body.playback.id)?.queue.now?.work;
       if (played && body.playback) {
         state.watch[played] = { watched: false, ...state.watch[played], position: body.playback.position_ms };
         save(state, profile);
@@ -621,6 +622,10 @@ export function createTransport(
         }
       }
     }
+    if (method === "GET" && path === subtitlesPath)
+      return !data.filmById(sampleEpisode)
+        ? missing()
+        : new Response(subtitles, { headers: { "Content-Type": "text/vtt; charset=utf-8" } });
     if (method === "POST" && path === "/api/v1/play") {
       const body = (await request.json()) as Schema["PlayBody"];
       const film = data.filmById(body.work);
@@ -630,7 +635,12 @@ export function createTransport(
       // Up next picked up from the device's queue, for the player to say so once.
       const kept =
         !body.replaces && !body.queue_from && !body.entry && queue.next.length ? queue.next.length : undefined;
-      sessions.set(session, queue);
+      const previous = body.replaces ? sessions.get(body.replaces) : undefined;
+      const { file, ...options } = playback(
+        body,
+        previous?.queue.now?.work === body.work ? previous.quality : undefined,
+      );
+      sessions.set(session, { queue, quality: options.quality.chosen });
       deviceSessions.set(body.device, session);
       const shown = assets[film.id]?.previews;
       run.count = body.autoplayed ? run.count + 1 : film.id === run.work ? run.count : 0;
@@ -639,21 +649,16 @@ export function createTransport(
         session,
         copy: film.copy.id,
         method: "direct",
-        url: mediaUrl(videoFile(film.id)),
+        url: mediaUrl(file),
+        ...options,
         seekable: true,
         start_ms: Math.min(film.duration, Math.max(0, body.start_ms ?? data.resume(film.id)?.position_ms ?? 0)),
         duration_ms: film.duration,
-        audio: 1,
-        quality: { chosen: "original", playing: "original", offered: [], server_choice: "original" },
         adaptive: false,
-        original_only: true,
         reasons: [],
         queue_kept: kept,
-        subtitles: null,
-        subtitle_tracks: [],
+        subtitle_tracks: film.copy.subtitle_tracks,
         parts: [],
-        chapters: [],
-        markers: [],
         previews: shown
           ? {
               interval_ms: shown.interval,

@@ -19,6 +19,15 @@ catch a line you missed. On a keyboard, press `?` to see the
 [Try starting _Sintel_ over in the demo](/demo/works/sintel). The movie
 plays in your browser, which also keeps your place.
 
+## Try the player in the demo
+
+[Play _Llama Drama_](/demo/play/llama-drama). Choose **Skip intro** during
+the opening, or open **Settings → Chapters** and choose **The white line**.
+
+In **Audio and subtitles**, try the mono soundtrack and turn on **English ·
+Scene descriptions**. The episode has no dialogue. Switch to **480p** under
+**Settings → Quality**. The episode keeps playing from the same place.
+
 ## Change the audio or subtitles
 
 1. In the player, open **Audio and subtitles**.

@@ -18,6 +18,19 @@ Create a playlist with chosen titles, add or reorder entries, and play it in
 order or shuffled. Playlists are kept for each profile in this browser. The
 player's Up next queue also supports manual changes during playback.
 
+## Try the player
+
+Play *Llama Drama*, the first episode of *Caminandes*. Skip intro jumps
+to the roadside at 0:09. In Settings, open Chapters and choose The white
+line. In Audio and subtitles, try the mono mix and the English scene
+descriptions. The short has no dialogue.
+
+Settings → Quality switches between the original 720p and 480p at the
+current position. Automatic uses the original. The media script prepares
+three extra MP4s for the two sizes and two mixes. Upload them with the
+[other demo media](../site/DEPLOYMENT.md#cloudflare) before deploying.
+The demo never transcodes during playback.
+
 ## Run locally
 
 Install Bun, curl, FFmpeg (including ffprobe) and WebP's `cwebp`. From the repository root:
