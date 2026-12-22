@@ -49,9 +49,17 @@ function refreshPlace(client: QueryClient, work: string): Promise<unknown> {
       ? listed.flatMap(([key]) => [
           client.invalidateQueries({ queryKey: key, exact: true }),
           client.invalidateQueries({ queryKey: ["show", key[1]] }),
+          // Playing an episode follows its show.
+          client.invalidateQueries({ queryKey: ["work", key[1]] }),
         ])
       : kind === undefined || kind === "episode"
-        ? [client.invalidateQueries({ queryKey: ["show"] }), client.invalidateQueries({ queryKey: ["season"] })]
+        ? [
+            client.invalidateQueries({ queryKey: ["show"] }),
+            client.invalidateQueries({ queryKey: ["season"] }),
+            ...client
+              .getQueriesData({ queryKey: ["show"] })
+              .map(([key]) => client.invalidateQueries({ queryKey: ["work", key[1]] })),
+          ]
         : kind === "show"
           ? // A show's own page (its artwork, chosen anew).
             [client.invalidateQueries({ queryKey: ["show", work] })]
