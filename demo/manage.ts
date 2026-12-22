@@ -6,7 +6,8 @@ import { badRequest, isObject, invalid, json, noContent, notFound } from "./resp
 type Schema = components["schemas"];
 type Catalog = ReturnType<typeof catalog>;
 const fields = ["title", "date", "content_rating", "genres", "summary"] as const;
-export function candidates(original: Catalog, query: URLSearchParams) {
+/** The sample titles a search matches, as `original` names them; `data` has the names Alex gave them. */
+export function candidates(original: Catalog, data: Catalog, query: URLSearchParams) {
   const title = query.get("title")?.trim().toLowerCase() ?? "";
   const kind = query.get("kind") ?? "movie";
   const items = original.top
@@ -15,6 +16,7 @@ export function candidates(original: Catalog, query: URLSearchParams) {
     .map((w) => {
       const name = w.title.toLowerCase();
       const same = name === title;
+      const partly = !same && name.includes(title);
       return {
         provider: "local",
         id: w.id,
@@ -22,14 +24,15 @@ export function candidates(original: Catalog, query: URLSearchParams) {
         kind,
         year: w.year,
         poster: w.poster?.address,
-        score: same ? 100 : name.includes(title) ? 75 : 25,
+        score: same ? 100 : partly ? 75 : 25,
         same_title: same,
-        reasons: [{ kind: same ? "title_same" : "title_partly", good: name.includes(title) }],
+        reasons: [{ kind: same ? "title_same" : partly ? "title_partly" : "title_different", good: same }],
       } satisfies Schema["CandidateInfo"];
     });
-  // An edited title can match none by name: then offer them all.
+  // The dialog opens on the title's name. One Alex gave it can match none: then offer them all.
+  const given = data.top.some((id) => data.detail(id)!.title.toLowerCase() === title);
   const close = items.filter(({ score }) => score > 25).sort((a, b) => b.score - a.score);
-  return json({ items: close.length ? close : items });
+  return json({ items: close.length || !given ? close : items });
 }
 
 /** Alex's changes to a title: its labels, details, artwork and match. */

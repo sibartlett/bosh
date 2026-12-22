@@ -39,25 +39,24 @@ export function collections(lib: LibraryState, data: ReturnType<typeof catalog>,
         : undefined,
     };
   }
+  // What counts as a change to it, for "last changed": saving it as it was doesn't.
+  const said = ({ title, summary, sort, works }: Collection) => JSON.stringify([title, summary ?? "", sort, works]);
   const rows = (place: string) => order(place).flatMap((id) => find(id) ?? []);
   function shelves(place = "home"): Schema["HomeRow"][] {
-    const shelves = new Map<string, Schema["HomeRow"]>();
+    const shelves = new Map<string, Collection[]>();
+    // Collections of one name are one row on Home; a library keeps a row for each.
     for (const c of rows(place)) {
-      // Collections of one name are one row on Home, each work once; a library keeps a row for each.
-      const key = place === "home" ? c.title : c.id;
-      const shown = shelves.get(key);
-      const ids = members(c).filter((id) => !shown?.items.some((item) => item.id === id));
-      if (!ids.length) continue;
-      const row = shown ?? {
-        kind: "collection",
-        collection: c.id,
-        title: c.title,
-        items: [] as Schema["WorkInfo"][],
-      };
-      row.items.push(...ids.map(data.card));
-      shelves.set(key, row);
+      if (!members(c).length) continue;
+      const name = place === "home" ? c.title : c.id;
+      shelves.set(name, [...(shelves.get(name) ?? []), c]);
     }
-    return [...shelves.values()];
+    return [...shelves.values()].map((together) => {
+      const { id, title, sort } = together[0]!;
+      // Each work once, in the order they share, else one collection after the other.
+      const ids = [...new Set(together.flatMap((c) => members(c)))];
+      const shared = together.every((c) => c.sort === sort) ? sort : "custom";
+      return { kind: "collection", collection: id, title, items: data.inOrder(ids, shared).map(data.card) };
+    });
   }
   function pin(place: string, id: string, on: unknown) {
     const ids = order(place);
@@ -125,13 +124,14 @@ export function collections(lib: LibraryState, data: ReturnType<typeof catalog>,
         sort: "custom",
         works: [...new Set(works)],
         created: Date.now(),
-        updated: 0,
+        updated: Date.now(),
       };
-      target.updated = Date.now();
+      const before = said(target);
       target.title = title;
       if (typeof body.summary === "string" || body.summary === null) target.summary = body.summary;
       if (typeof body.sort === "string" && ["title", "release", "custom", "added"].includes(body.sort))
         target.sort = body.sort;
+      if (said(target) !== before) target.updated = Date.now();
       if (!c) lib.collections.push(target);
       pin("home", target.id, body.on_home);
       pin(target.library, target.id, body.on_library_home);
@@ -145,8 +145,9 @@ export function collections(lib: LibraryState, data: ReturnType<typeof catalog>,
       return noContent();
     }
     if (part !== "works") return;
+    const before = said(c);
     const changed = (answer: Response) => {
-      c.updated = Date.now();
+      if (said(c) !== before) c.updated = Date.now();
       return answer;
     };
     if (method === "POST" && !work) {

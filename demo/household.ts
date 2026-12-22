@@ -210,19 +210,28 @@ export function createHousehold(
     };
   }
 
+  /** Maya's age limit in a line, as the server words it but for when a birthday next raises it. */
+  function ageWords(age: number) {
+    const limit = childLimit();
+    if (limit?.how !== "rating")
+      return age ? `Works rated for age ${age} and under.` : "Works rated for all ages only.";
+    const line = `Works rated up to ${limit.rating} in the US`;
+    if (!age) return `${line}, for all ages.`;
+    return limit.rating.includes(String(age)) ? `${line}.` : `${line}, about age ${age}.`;
+  }
+
   /** The limits in the server's words (crates/i18n/locales/en.json, `limits.sees`), for what a profile sees. */
   function limitLines(limits: Limits | null) {
     const lines: Schema["Sees"]["lines"] = [];
-    if (!limits) return lines;
-    const { age, unrated, hidden, shown, show } = limits;
+    const { age = null, unrated, hidden, shown, show } = limits ?? {};
     const add = (kind: string, text: string) => lines.push({ kind, text });
     const shared = orderedLibraries(lib, limits, libraries).map(({ name }) => name);
-    if (!limits.libraries) add("libraries", "Every library, and new ones as they're added.");
+    if (!limits?.libraries) add("libraries", "Every library, and new ones as they're added.");
     else add("libraries", shared.length ? `Only ${shared.join(", ")}.` : "No library.");
     const labelled = shown?.length ? shown.join(", ") : null;
     if (age === null) add("age", "Every age rating.");
     else {
-      add("age", `Works rated for age ${age} and under.`);
+      add("age", ageWords(age));
       if (unrated) add("unrated", "Unrated works too.");
       else if (labelled && show === "as_well") add("unrated", "No unrated works, unless a label shows them.");
       else add("unrated", "No unrated works.");
@@ -231,6 +240,7 @@ export function createHousehold(
     if (labelled && show === "instead") add("shown", `Only works labeled ${labelled}.`);
     else if (labelled && age !== null) add("shown", `Also works labeled ${labelled}, whatever their rating.`);
     else if (labelled) add("shown", "Labels set to show works past an age limit change nothing until one is set.");
+    add("playing", "3 streams at once.");
     return lines;
   }
 

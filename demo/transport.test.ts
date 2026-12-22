@@ -1128,7 +1128,10 @@ test("an edited rating is read as the server reads it, by name or by the number 
   const rate = (rating: string | null) => change("/works/spring/fields", "PATCH", { set: { content_rating: rating } });
   for (const [rating, sees] of [
     ["G", true],
-    ["pg", true],
+    ["Rated G", true],
+    ["TV-Y", true],
+    ["pg", false],
+    ["TV-MA", false],
     ["PG-13", false],
     ["TV-14", false],
     ["TV-7", true],
@@ -1145,6 +1148,10 @@ test("an edited rating is read as the server reads it, by name or by the number 
   });
   await rate("PG-13");
   expect((await check()).sees).toBe(true);
+  // One the server knows by name isn't unrated.
+  await change(mayaLimits, "PUT", { ...(await get(mayaLimits)).limits, unrated: true });
+  await rate("TV-MA");
+  expect((await check()).sees).toBe(false);
 });
 
 test("collections of one name share a row on Home, each title once, and keep their own in the library", async () => {
@@ -1162,6 +1169,9 @@ test("collections of one name share a row on Home, each title once, and keep the
     ["spring", "charge"],
     ["charge", "sintel"],
   ]);
+  // Sorted alike, they share that order.
+  for (const { id } of (await get("/rows/home")).items) await change(`/collections/${id}`, "PATCH", { sort: "title" });
+  expect(await rows("/home")).toEqual([["charge", "sintel", "spring"]]);
 });
 
 test("collections sort by when they were made and last changed", async () => {
@@ -1178,6 +1188,12 @@ test("collections sort by when they were made and last changed", async () => {
     await change(`/collections/${id}/works`, "POST", { works: ["spring"] });
     expect(await names("updated")).toEqual(["Weekend", "Zebra", "Open Movies"]);
     expect(await names("title")).toEqual(["Open Movies", "Weekend", "Zebra"]);
+    // What changes nothing doesn't count.
+    setSystemTime(new Date(2027, 0, 4));
+    const zebra = (await get(base + "?q=zebra")).items[0].id;
+    await change(`/collections/${zebra}`, "PATCH", { title: "Zebra" });
+    await change(`/collections/${zebra}/works`, "POST", { works: [] });
+    expect(await names("updated")).toEqual(["Weekend", "Zebra", "Open Movies"]);
   } finally {
     setSystemTime();
   }
@@ -1189,18 +1205,30 @@ test("what Maya sees says each limit in the server's words and kinds", async () 
     await change(mayaLimits, "PUT", { ...(await get(mayaLimits)).limits, ...limits });
     return (await get("/profiles/demo-jamie/sees")).lines;
   };
+  const streams = { kind: "playing", text: "3 streams at once." };
   expect(await lines({ libraries: ["movies"], hidden: [" Skip ", "skip"], shown: ["Shorts"] })).toEqual([
     { kind: "libraries", text: "Only Movies." },
     { kind: "age", text: "Works rated for age 8 and under." },
     { kind: "unrated", text: "No unrated works, unless a label shows them." },
     { kind: "hidden", text: "Never anything labeled Skip." },
     { kind: "shown", text: "Also works labeled Shorts, whatever their rating." },
+    streams,
   ]);
+  const rated = async (rating: string) => (await lines({ age: { how: "rating", country: "US", rating } }))[1].text;
+  expect(await rated("G")).toBe("Works rated up to G in the US, for all ages.");
+  expect(await rated("PG-13")).toBe("Works rated up to PG-13 in the US.");
+  expect(await rated("R")).toBe("Works rated up to R in the US, about age 17.");
   // Without an age limit there's nothing for a shown label to get past.
   expect(await lines({ libraries: [], hidden: [], age: null })).toEqual([
     { kind: "libraries", text: "No library." },
     { kind: "age", text: "Every age rating." },
     { kind: "shown", text: "Labels set to show works past an age limit change nothing until one is set." },
+    streams,
+  ]);
+  expect((await get("/profiles/demo-riley/sees")).lines).toEqual([
+    { kind: "libraries", text: "Every library, and new ones as they're added." },
+    { kind: "age", text: "Every age rating." },
+    streams,
   ]);
 });
 
@@ -1227,9 +1255,12 @@ test("a renamed or rematched title is the same in Downloads, Activity, matching 
   // No sample title holds the new name: they're all offered, for the original to be found again.
   expect(ids((await get("/metadata/candidates?title=Evening")).items)).toContain("tears-of-steel");
   expect(ids((await get("/metadata/candidates?title=spring")).items)).toEqual(["spring"]);
+  expect((await get("/metadata/candidates?title=zzzz")).items).toEqual([]);
   await change("/works/spring/match", "POST", { provider: "local", id: "charge" });
   const related = async (id: string) => ids((await get(`/works/${id}/related?limit=5`)).items);
   expect(await related("spring")).toEqual(await related("charge"));
+  // Sintel recommends Spring, which no file is any more.
+  expect(await related("sintel")).not.toContain("spring");
   await change("/works/spring/match", "POST", { provider: "local", id: "sintel" });
   expect(await related("spring")).not.toContain("spring");
 });

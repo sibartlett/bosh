@@ -325,7 +325,7 @@ export function createTransport(
     if (method === "GET" && path === "/api/v1/metadata/candidates") {
       if (!owner) return unavailable();
       const original = catalog(assets, state, clock.startedAt, { ...lib, edits: {} }, { owner, limits: null });
-      return candidates(original, url.searchParams);
+      return candidates(original, data, url.searchParams);
     }
     if (path.startsWith("/api/v1/notifications")) {
       const body = method === "POST" ? await readObject(request) : {};

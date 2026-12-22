@@ -327,9 +327,13 @@ export function catalog(
     return work;
   }
 
-  /** More like this, for the title it's matched to. */
-  const related = (id: string) =>
-    (relatedMovies[lib.edits[id]?.match ?? id] ?? []).filter((other) => other !== id && movieIds.includes(other));
+  /** More like this: the related titles' own files, whichever those are matched to now. */
+  const related = (id: string) => {
+    const matched = (file: string) => lib.edits[file]?.match ?? file;
+    return (relatedMovies[matched(id)] ?? []).flatMap((title) =>
+      movieIds.filter((file) => file !== id && matched(file) === title),
+    );
+  };
 
   function card(id: string): Schema["WorkInfo"] {
     const work = detail(id)!;
