@@ -278,22 +278,18 @@ Checked by hand, in two tiers:
   for every build there) and Linux link with rust-lld: on Linux, the
   toolchain's default on x86-64, and on ARM64 in CI's test jobs only.
   Nextest runs the binaries listed by the build step without rebuilding
-  them. Windows keeps the mbx store, builds and temporary files on a Dev
+  them. Windows keeps builds and temporary files on a Dev
   Drive, which the virus scanner doesn't hold up; on Linux the tests'
   temporary files are kept in memory.
 - CI and `bun scripts/check.mjs` give the API tests a new temporary
   folder for each run (`BOSH_TEST_DB_DIR`, a full path). Each test can
   copy an empty migrated database from there. Without the folder each makes its own from scratch.
   Migration and restore tests still start from their own databases.
-- Clippy, the server tests on every platform and the sign-in provider
-  tests use mr boxington (`mbx`). Only pushes to `main` save these
-  caches. Pull requests and manual runs can restore them. Each job has
-  its own cache. Linux and macOS cache Cargo's `target/` and registry.
-- Windows keeps compiler outputs and incremental state on the Dev Drive.
-  It saves a new snapshot per architecture when the Rust toolchain, Cargo
-  manifests, lockfile, Cargo configuration, `crates/db` or Server workflow
-  changes. Other edits reuse the snapshot and mbx checks the inputs of
-  each compilation.
+- Clippy, the sign-in provider tests and the Linux and macOS server
+  tests use mr boxington (`mbx`) to cache Cargo's `target/` and registry.
+  Windows server tests use Cargo and `rust-cache` to reuse dependencies
+  separately for each architecture. Only pushes to `main` save these
+  caches. Pull requests and manual runs can restore them.
 - SQLx checks the saved queries in parallel with Clippy. Its own
   `rust-cache` keeps the SQLx CLI with SQLite support and compiled
   dependencies. The job always migrates a new database and checks the

@@ -133,6 +133,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ matrix.timeout || 45 }}
     env:
+      BOSH_CARGO: ${{ startsWith(matrix.os, 'windows-') && 'cargo' || 'mbx' }}
       # Backtraces keep file and line, without the rest of the debug info:
       # less to build, link and cache. Build scripts and proc macros take
       # the same, so a crate both use is still built once (Cargo.toml's
@@ -152,17 +153,14 @@ jobs:
         with:
           toolchain: stable
       - run: rustup toolchain install
-      # The mbx store, its import and export bundles and Cargo's build
-      # share a trusted Dev Drive so restores need no cross-volume copy.
-      # Leave room for the bundle and the unpacked build together.
+      # Keep Windows builds and temporary files on the trusted Dev Drive.
       - uses: samypr100/setup-dev-drive@562171fe8df7401fdf582d766cd3b6ab80d5b1a0 # v4.1.0
         if: runner.os == 'Windows'
         with:
-          drive-size: 60GB
+          drive-size: 40GB
           mount-path: ../dev-drive
           trusted-dev-drive: true
           env-mapping: |
-            MBX_CACHE_DIR,{{ DEV_DRIVE }}/mbx
             CARGO_TARGET_DIR,{{ DEV_DRIVE }}/target
             TMP,{{ DEV_DRIVE }}/tmp
             TEMP,{{ DEV_DRIVE }}/tmp
@@ -191,34 +189,17 @@ jobs:
           flags="-Clink-arg=-B$gcc_ld -Clink-arg=-fuse-ld=lld"
           echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS=$flags" >> "$GITHUB_ENV"
           echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTDOCFLAGS=$flags" >> "$GITHUB_ENV"
-      # A Windows exact hit skips exporting the whole object store. Reuse
-      # the last snapshot until dependencies or the widely shared db change.
-      # mbx still checks each compiler input.
-      - name: Windows cache key
+      # On Windows, restoring dependencies costs less than unpacking a
+      # compiler snapshot when changes to shared crates force a rebuild.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: runner.os == 'Windows'
-        id: windows
-        shell: bash
-        env:
-          INPUTS_HASH: ${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'crates/db/**', '.github/workflows/server.yml') }}
-          TOOLCHAIN: ${{ hashFiles('rust-toolchain.toml') }}
-        run: |
-          # Start x64 clean. Restoring the old prefix would keep duplicate
-          # outputs from before mbx 2.5 changed MSVC discovery.
-          generation=normal
-          if [[ "$RUNNER_ARCH" == "X64" ]]; then
-            generation=msvc-v2
-          fi
-          prefix="server-windows-${RUNNER_ARCH}-$TOOLCHAIN-$generation-"
-          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
-          echo "key=$prefix$INPUTS_HASH" >> "$GITHUB_OUTPUT"
-      # Windows keeps compiler outputs on the Dev Drive. Other runners use
-      # the action's default target cache and generated keys.
+        with:
+          workspaces: . -> ../dev-drive/target
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
+        if: runner.os != 'Windows'
         with:
           version: 2.5.1
-          github-cache-mode: ${{ runner.os == 'Windows' && 'objects' || 'target' }}
-          cache-key: ${{ steps.windows.outputs.key }}
-          restore-keys: ${{ steps.windows.outputs.prefix }}
           incremental: true
       # nextest (.config/nextest.toml): a pinned release, checked against the
       # SHA-256 sums the pinned action lists for it. With no fallback, a
@@ -237,7 +218,7 @@ jobs:
       # without asking Cargo to rebuild them.
       - name: Build test binaries
         id: build
-        run: mbx nextest list --profile ci --locked --list-type binaries-only --message-format json > "${{ runner.temp }}/binaries.json"
+        run: ${{ env.BOSH_CARGO }} nextest list --profile ci --locked --list-type binaries-only --message-format json > "${{ runner.temp }}/binaries.json"
       # The test programs on ARM64 Linux were linked with rust-lld, not GNU
       # ld (the doc tests aren't checked).
       - name: Linked with rust-lld
@@ -258,10 +239,10 @@ jobs:
         env:
           # Beside the tests' own temporary files, where the steps above put them.
           BOSH_TEST_DB_DIR: ${{ env.TMPDIR || env.TEMP || runner.temp }}
-        run: mbx nextest run --profile ci --binaries-metadata "${{ runner.temp }}/binaries.json"
+        run: ${{ env.BOSH_CARGO }} nextest run --profile ci --binaries-metadata "${{ runner.temp }}/binaries.json"
       # nextest doesn't run doc tests. They run when tests failed too, so
       # one run lists every failure, but not when the build did.
-      - run: mbx test --doc --locked --no-fail-fast
+      - run: ${{ env.BOSH_CARGO }} test --doc --locked --no-fail-fast
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 10
       # What the build leaves of the disk before the cache is saved. The
