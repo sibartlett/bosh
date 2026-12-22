@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO notification_events (profile, kind, subject, since, detail)\n         SELECT DISTINCT f.profile, 'new_episodes', ?1, ?4,\n             json_array(hex(?2), hex(?3), json((SELECT json_group_array(DISTINCT hex(a.library_id))\n                 FROM arrived_copies a WHERE a.work_id = ?2 AND a.library_id <> ?3\n                     AND (a.added < ?6 OR a.arrived_as = a.work_id AND NOT ?7))))\n         FROM show_follows f JOIN profiles p ON p.id = f.profile\n         WHERE f.show = ?1 AND (f.watched_at IS NULL OR f.watched_at >= ?5)\n             AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.profile = f.profile AND n.kind = 'new_episodes'\n                             AND n.changed >= ?6 AND (instr(n.detail, ?8)\n                                 OR EXISTS (SELECT 1 FROM arrived_copies a WHERE a.work_id = ?2\n                                            AND instr(upper(replace(n.detail, '-', '')), hex(a.arrived_as)))))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "fd7a432ea28a208b298a8243a932ff2492a0b82c779de624cf0aa6764e13e7e2"
+}

@@ -756,7 +756,7 @@ pub(crate) async fn merge_children(
         };
         match twin {
             Some(twin) => Box::pin(crate::matched::merge(tx, child.id, twin, seq, now)).await?,
-            None => reparent(tx, child.id, into, into_root, seq).await?,
+            None => reparent(tx, child.id, into, into_root, seq, now).await?,
         }
     }
     Ok(())
@@ -769,7 +769,9 @@ pub(crate) async fn reparent(
     parent: Uuid,
     root: Uuid,
     seq: i64,
+    now: i64,
 ) -> Result<(), CatalogError> {
+    crate::follows::moving(tx, work, root, now).await?;
     // A child takes its new show's age, as its age limits read it.
     sqlx::query!(
         "UPDATE works SET parent_id = ?2, root_id = ?3, seq = ?4, min_age = (SELECT min_age FROM works WHERE id = ?3)
@@ -1135,7 +1137,7 @@ impl Catalog {
             match work {
                 Some(into) => crate::matched::merge(tx, local, into, seq, now).await?,
                 None => {
-                    reparent(tx, local, season, show, seq).await?;
+                    reparent(tx, local, season, show, seq, now).await?;
                     sqlx::query!(r#"UPDATE works SET "index" = ?2 WHERE id = ?1"#, local, episode.number)
                         .execute(&mut **tx)
                         .await?;

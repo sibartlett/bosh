@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT kind,subject AS \"id!: Uuid\" FROM notification_failures\n           WHERE kind IN ('location_offline','connection_unhealthy')",
+  "query": "SELECT kind,subject AS \"id!: Uuid\",\n               kind='location_offline' AND subject NOT IN (SELECT id FROM locations) AS \"removed!: bool\"\n           FROM notification_failures\n           WHERE kind IN ('location_offline','connection_unhealthy')",
   "describe": {
     "columns": [
       {
@@ -24,6 +24,12 @@
             "name": "subject"
           }
         }
+      },
+      {
+        "name": "removed!: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -31,8 +37,9 @@
     },
     "nullable": [
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "7ce774a7f99e19215fbacf7b9fd42b0947f2601f1bfe416d3c7169303f999618"
+  "hash": "5cce60d24670c9a4680636ec3f2c779c8907f7d5f164f85402bf7f4dc36a0ab0"
 }

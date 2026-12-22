@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"episode!: Uuid\", lw.library_id AS \"library!: Uuid\"\n           FROM works w JOIN library_works lw ON lw.work_id = w.id AND lw.reachable > 0\n           WHERE (w.id = ?1 OR w.parent_id = ?1) AND w.kind = 'episode'\n             AND NOT EXISTS (SELECT 1 FROM arrived_copies a WHERE a.work_id = w.id\n                             AND a.library_id = lw.library_id AND a.added < ?2)",
+  "describe": {
+    "columns": [
+      {
+        "name": "episode!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "library!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "library_works",
+            "name": "library_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "a789134f61c651ad3d30c0962fca5eb0c21ecbd59bad9998c20b7048390058c7"
+}

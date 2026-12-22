@@ -67,8 +67,7 @@ async fn a_season_notifies_once_for_the_last_want_instead_of_the_list_entry() {
         "INSERT INTO wants(id,work_id,reason,library_id,state,since,seq) VALUES
          (x'09',x'05','request',x'03','wanted',1,1),(x'10',x'06','request',x'03','wanted',1,2)",
         "INSERT INTO want_requests VALUES(x'09',x'07'),(x'10',x'07')",
-        "INSERT INTO library_works(library_id,work_id,root_id,kind,copies,reachable)
-         VALUES(x'03',x'04',x'04','show',1,1)",
+        "INSERT INTO notification_events(profile,kind,subject,detail) VALUES(x'02','list_available',x'04','[]')",
         "UPDATE wants SET state='met' WHERE id=x'09'",
     ] {
         sqlx::query(query).execute(&mut *tx).await.unwrap();
@@ -80,4 +79,29 @@ async fn a_season_notifies_once_for_the_last_want_instead_of_the_list_entry() {
     let after: Vec<String> =
         sqlx::query_scalar("SELECT category FROM notification_inbox ORDER BY seq").fetch_all(&mut *tx).await.unwrap();
     assert_eq!(after, ["superseded", "requests"]);
+}
+
+#[tokio::test]
+async fn handing_the_server_over_appoints_no_new_administrator() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let mut tx = db.write().await.unwrap();
+    for query in [
+        "INSERT INTO accounts(id,name,created) VALUES (x'01','sam',0),(x'02','alex',0),(x'03','robin',0)",
+        "INSERT INTO profiles(id,account_id,name,role,main,created) VALUES
+            (x'04',x'01','sam',1,1,0),(x'05',x'02','alex',2,1,0),(x'06',x'03','robin',3,1,0)",
+        "DELETE FROM notification_events",
+        "UPDATE profiles SET role=2 WHERE id=x'04'",
+        "UPDATE profiles SET role=1 WHERE id=x'05'",
+        "UPDATE profiles SET role=2 WHERE id=x'06'",
+    ] {
+        sqlx::query(query).execute(&mut *tx).await.unwrap();
+    }
+    let appointed: Vec<String> =
+        sqlx::query_scalar("SELECT DISTINCT hex(subject) FROM notification_events WHERE kind='new_administrator'")
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(appointed, ["06"]);
 }

@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM files WHERE missing_since IS NULL AND (probe_error IS NOT NULL OR probe_tries > 0))\n               OR EXISTS (SELECT 1 FROM locations WHERE json_array_length(unreadable) > 0) AS \"any!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "any!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "776991c922e1156dd73d2319c60cc366a5341a6e51a6dd8650e9df814541149b"
+}

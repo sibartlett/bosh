@@ -1277,15 +1277,15 @@ async fn availability_of(
            SELECT library_id AS "library!: Uuid", COUNT(*) AS "copies!: i64", SUM(ok) AS "reachable!: i64",
                   MIN(added) AS "added!: i64", SUM(gone = 0) AS "present!: i64",
                   NOT EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = ?1
-                              AND lw.library_id = per_copy.library_id AND lw.copies > 0) AS "first!: bool"
+                              AND lw.library_id = per_copy.library_id AND lw.reachable > 0) AS "fresh!: bool"
            FROM per_copy GROUP BY library_id"#,
         work
     )
     .fetch_all(&mut **tx)
     .await?;
     for row in &rows {
-        if tree.kind == "episode" && row.first && row.reachable > 0 {
-            crate::follows::episode_arrived(tx, tree.root, work, row.library, now).await?;
+        if row.reachable > 0 {
+            crate::follows::playable(tx, work, &tree.kind, tree.root, row.library, row.fresh, now).await?;
         }
         sqlx::query!(
             "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies, reachable, added)

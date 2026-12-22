@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE notifications SET subject = ?2 WHERE subject = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "80ec68dd75ef79d2c1afdb261f53f014acf583ec531161ff3dc6963304d5cffb"
+}

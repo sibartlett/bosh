@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE copies SET arrived_as = work_id WHERE work_id = ?1 AND arrived_as IS NOT work_id\n             AND id IN (SELECT p.copy_id FROM copy_parts p JOIN files f ON f.id = p.file_id\n                        JOIN locations l ON l.id = f.location_id\n                        WHERE p.copy_id = copies.id AND l.library_id = ?2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "558694ea870ac9040b112f681e16ef7148df901664dcf2b99052090406133b01"
+}
