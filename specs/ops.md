@@ -196,7 +196,8 @@ Two places, each for its own kind of setting:
   over the file.
 - **The database**, for everything else, changed in Settings. A few
   settings are kept in the database and may also be set from outside
-  (`places_file`, `trusted_proxies`): then the outside one wins, and
+  (`places_file`, `trusted_proxies`, and
+  [the mail server](#settings-from-the-environment)): then the outside one wins, and
   Settings shows it read-only, naming where it's set ("Set in bosh.toml,
   as trusted_proxies.", "Set by BOSH_TRUSTED_PROXIES in the server's
   environment.", "Set by --trusted-proxies where Bosh is started."), as
@@ -212,7 +213,9 @@ Two places, each for its own kind of setting:
   change holds from the next request; `trusted_proxies` in the file
   (`["127.0.0.1", "::1"]`), `BOSH_TRUSTED_PROXIES` or
   `--trusted-proxies` (separated by commas there) set it instead, and
-  then Settings only shows it. An empty one sets nothing.
+  then Settings only shows it. An empty one sets nothing. One that holds
+  every address, or a public network wider than Settings allows
+  ([remote.md](remote.md#named-proxies)), stops the start.
 - **`tailscale_socket`**: where `tailscaled`'s LocalAPI is, for
   Tailscale sign-in ([accounts.md](accounts.md#tailscale)).
   Found by itself on each platform (`/var/run/tailscale/tailscaled.sock`
@@ -228,6 +231,34 @@ Two places, each for its own kind of setting:
   Support/bosh` on macOS, `%LOCALAPPDATA%\bosh` on Windows
   (`%ProgramData%\bosh` for the service), `/config` in Docker,
   `/var/packages/bosh/var` in the Synology package.
+
+### Settings from the environment
+
+A deployment (a Docker Compose file, say) can set some of what Settings
+keeps, with environment variables alone: no flag, nor a line in
+`bosh.toml`. So far that's
+[the mail server](integrations.md#the-mail-server-from-the-environment).
+
+- **The environment always wins**, not only at the first start. Settings
+  shows what it sets read-only, naming the variables, and the API refuses
+  to change it with `409`. What Settings had saved stays in the database,
+  unused, and is back at the first start without the variables.
+- **Secrets** can come from a file instead, as Docker's secrets do:
+  `<name>_FILE` names it. Bosh reads it at the start (4 KB at most)
+  and refuses both at once. The line's end isn't part of the secret, from
+  either. What the environment
+  sets is kept in memory alone, never in the database or a backup, and
+  never logged.
+- **A mistake stops the start**, naming the variable but never what's in
+  it: a value that can't be used, a file that can't be read, or only part
+  of what's needed. A service that can't be reached doesn't: its
+  connection is offline, as one from Settings would be. A blank variable
+  counts as not set. Only the server reads these; `bosh health` and the
+  other commands don't.
+- **The managed transcoder** is started without the server's own `BOSH_…`
+  variables, these among them. It gets only those it reads:
+  `BOSH_TRANSCODER_…` but its listen address and work folder,
+  `BOSH_FFMPEG`, `BOSH_FFPROBE`, `BOSH_VAAPI_DEVICE` and `BOSH_LOG`.
 
 ## The data folder
 

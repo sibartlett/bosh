@@ -1236,6 +1236,31 @@ test("Connections says when the mail server or a notification service isn't work
   expect(within(services).queryByText("Discord isn’t working.")).toBeNull();
 });
 
+test("a mail server the environment sets can be tested, not replaced or disconnected", async () => {
+  const connection = {
+    id: "mail",
+    integration: "smtp",
+    config: { host: "smtp.example.com", from: "library@example.com", port: 587, encryption: "STARTTLS" },
+    health: { state: "online" },
+    set_by: "environment",
+  };
+  signedIn({
+    "GET /api/v1/connections": () => ({ status: 200, body: { items: [connection] } }),
+    "PATCH /api/v1/connections/mail": () => ({ status: 200, body: { connection, facts: [] } }),
+  });
+  // An address kept from before it was set there.
+  start("/settings/connections/smtp/edit");
+  const test = await screen.findByRole("button", { name: "Test connection" });
+  expect(screen.getByRole("heading", { name: "Mail server" })).toBeTruthy();
+  const line = screen.getByText(/^Set by the/);
+  expect(line.textContent).toBe("Set by the BOSH_SMTP_… variables in the server’s environment.");
+  await userEvent.click(test);
+  await waitFor(() => expect(screen.getAllByText("Connection successful.")).toHaveLength(2));
+  expect(screen.queryByText("Replace…")).toBeNull();
+  expect(screen.queryByText("Disconnect…")).toBeNull();
+  expect(screen.queryByLabelText("Password")).toBeNull();
+});
+
 test("a mail server waiting for its next try isn't said to be set up wrong", async () => {
   signedIn({
     "GET /api/v1/integrations": () => ({ status: 200, body: { items: [{ id: "smtp" }] } }),

@@ -48,6 +48,11 @@ impl Drop for Server {
 }
 
 async fn server(viewer: Option<Viewer>) -> Server {
+    server_with(viewer, Vec::new()).await
+}
+
+/// With the connections its environment sets.
+async fn server_with(viewer: Option<Viewer>, configured: Vec<integrations::Configured>) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = crate::database(dir.path()).await;
     let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
@@ -66,12 +71,13 @@ async fn server(viewer: Option<Viewer>) -> Server {
     registry.register(Arc::new(metadata_tmdb::Tmdb::at(fake.api()))).unwrap();
     // The connections' budgets go by the system's clock: a manual one
     // would never let a window pass.
-    let connections = integrations::Connections::new(
+    let connections = integrations::Connections::with_configured(
         Context::system(),
         db.clone(),
         registry,
         integrations::SecretKey::derive(&[1; 32]),
         dir.path().join("cache/connections"),
+        configured,
     );
     let accounts = accounts::Accounts::new(context.clone(), db.clone());
     let catalog = catalog::Catalog::new(context.clone(), db.clone());
@@ -414,4 +420,52 @@ async fn smtp_hides_both_credentials_and_never_forwards_them_to_a_replacement_ho
     assert_eq!(s.send(Method::DELETE, &uri, None).await.status(), StatusCode::NO_CONTENT);
     assert_eq!(s.send(Method::DELETE, &uri, None).await.status(), StatusCode::NOT_FOUND);
     assert!(s.connections.store().get(saved.id).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn a_mail_server_the_environment_sets_is_shown_and_tested_but_not_changed() {
+    use integrations::{Configured, Integration};
+    let settings = |host: &str| json!({"host":host,"port":1,"encryption":"TLS","from":"library@example.com","username":"private-username","password":"private-password"});
+    let configured = Configured::new(&smtp::Smtp, smtp::CONFIGURED, settings("127.0.0.1")).unwrap();
+    let s = server_with(Some(OWNER), vec![configured]).await;
+    // One saved before the environment set another.
+    let roles = r#"["notifier"]"#;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("INSERT INTO connections(id,integration,name,roles,config,created,updated) VALUES(?1,'smtp','smtp',?2,'{}',1,1)")
+        .bind(Uuid::from_u128(9)).bind(roles).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    s.connections.open(smtp::CONFIGURED).await.unwrap();
+
+    let list = json(s.send(Method::GET, "/api/v1/connections", None).await).await;
+    assert!(!list.to_string().contains("private-"));
+    assert_eq!(list["items"].as_array().unwrap().len(), 1, "{list}");
+    let shown = &list["items"][0];
+    assert_eq!((&shown["set_by"], &shown["name"]), (&json!("environment"), &json!("Mail server")));
+    assert_eq!(shown["config"]["host"], "127.0.0.1");
+
+    let uri = format!("/api/v1/connections/{}", smtp::CONFIGURED);
+    let new = json!({"integration":smtp::Smtp.id(),"settings":settings("elsewhere.example.com")});
+    let change = json!({"settings":settings("elsewhere.example.com")});
+    for (method, uri, body) in [
+        (Method::POST, "/api/v1/connections", Some(new)),
+        (Method::PATCH, &uri, Some(change)),
+        (Method::DELETE, &uri, None),
+    ] {
+        let refused = s.send(method.clone(), uri, body).await;
+        assert_eq!(refused.status(), StatusCode::CONFLICT, "{method}");
+        assert_eq!(
+            json(refused).await["message"],
+            "The server's environment sets this connection, so it's changed there."
+        );
+    }
+    for method in [Method::PATCH, Method::DELETE] {
+        let body = (method == Method::PATCH).then(|| json!({}));
+        let hidden = s.send(method, &format!("/api/v1/connections/{}", Uuid::from_u128(9)), body).await;
+        assert_eq!(hidden.status(), StatusCode::NOT_FOUND);
+    }
+    let tested = s.send(Method::PATCH, &uri, Some(json!({}))).await;
+    assert_eq!(tested.status(), StatusCode::UNPROCESSABLE_ENTITY, "nothing listens there");
+    assert_eq!(json(tested).await["details"]["reason"], "cant_connect");
+    let list = json(s.send(Method::GET, "/api/v1/connections", None).await).await;
+    assert_eq!(list["items"][0]["health"]["state"], "offline");
 }

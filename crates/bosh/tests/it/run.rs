@@ -53,14 +53,20 @@ fn spawn(data: &Path, mut command: Command) -> Child {
 /// Waits (10 s at most) for a line of the log holding `words`.
 fn log_line(data: &Path, words: &str) -> String {
     let log = data.join("logs").join("bosh.log");
+    let read = || std::fs::read_to_string(&log).unwrap_or_default();
+    wait_for(|| read().lines().find(|line| line.contains(words)).map(str::to_owned))
+        .unwrap_or_else(|| panic!("the log never said {words:?}:\n{}", read()))
+}
+
+/// What `poll` gives once it does, tried for 10 s at most.
+fn wait_for<T>(mut poll: impl FnMut() -> Option<T>) -> Option<T> {
     for _ in 0..200 {
-        let text = std::fs::read_to_string(&log).unwrap_or_default();
-        if let Some(line) = text.lines().find(|line| line.contains(words)) {
-            return line.to_owned();
+        if let Some(found) = poll() {
+            return Some(found);
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-    panic!("the log never said {words:?}:\n{}", std::fs::read_to_string(&log).unwrap_or_default());
+    None
 }
 
 /// Waits (10 s at most) until the log says the server started, and gives
@@ -248,6 +254,65 @@ fn bad_configuration_is_explained() {
     std::fs::write(dir.path().join("bosh.toml"), "listen = \"somewhere\"\n").unwrap();
     let output = bosh(dir.path(), &[]).output().unwrap();
     assert!(stderr(&output).contains("`somewhere` isn't an address to listen on"), "{}", stderr(&output));
+}
+
+#[test]
+fn a_mail_server_only_partly_set_stops_the_start_and_only_that() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let partly = |args: &[&str]| {
+        bosh(&data, args).env("BOSH_SMTP_HOST", "smtp.example.com").env("BOSH_SMTP_PASSWORD", "hunter2").output()
+    };
+    let output = partly(&["run"]).unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let message = stderr(&output);
+    assert!(message.contains("set BOSH_SMTP_FROM, BOSH_SMTP_USERNAME (or BOSH_SMTP_USERNAME_FILE) too"), "{message}");
+    assert!(!message.contains("hunter2"), "{message}");
+    assert!(!data.exists(), "nothing was made");
+    // The other commands don't read it.
+    assert!(!stderr(&partly(&["health"]).unwrap()).contains("BOSH_SMTP"));
+}
+
+#[cfg(unix)]
+#[test]
+fn the_mail_servers_password_is_never_written_nor_handed_to_the_transcoder() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let transcoder = dir.path().join("transcoder");
+    std::fs::write(&transcoder, "#!/bin/sh\nenv > \"$0.tmp\" && mv \"$0.tmp\" \"$0.env\"\n").unwrap();
+    std::fs::set_permissions(&transcoder, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let password = dir.path().join("password");
+    std::fs::write(&password, "hunter2-from-a-file\n").unwrap();
+    let mut command = server(&data);
+    command
+        .env("BOSH_TRANSCODER", &transcoder)
+        .env("BOSH_VAAPI_DEVICE", "/dev/dri/renderD129")
+        .env("BOSH_SMTP_HOST", "127.0.0.1")
+        .env("BOSH_SMTP_PORT", "1")
+        .env("BOSH_SMTP_FROM", "bosh@example.com")
+        .env("BOSH_SMTP_USERNAME", "sam-the-user")
+        .env("BOSH_SMTP_PASSWORD_FILE", &password);
+    let mut child = spawn(&data, command);
+    started(&data, &mut child);
+    let given = wait_for(|| std::fs::read_to_string(dir.path().join("transcoder.env")).ok());
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let given = given.expect("the transcoder started");
+    assert!(!given.contains("BOSH_SMTP") && !given.contains("sam-the-user"), "{given}");
+    assert!(given.contains("BOSH_VAAPI_DEVICE=/dev/dri/renderD129"), "{given}");
+    let mut files = vec![data.clone()];
+    while let Some(path) = files.pop() {
+        if path.is_dir() {
+            files.extend(std::fs::read_dir(&path).unwrap().map(|entry| entry.unwrap().path()));
+            continue;
+        }
+        let held = std::fs::read(&path).unwrap_or_default();
+        for secret in ["hunter2-from-a-file", "sam-the-user"] {
+            let found = held.windows(secret.len()).any(|bytes| bytes == secret.as_bytes());
+            assert!(!found, "{secret} is in {}", path.display());
+        }
+    }
 }
 
 #[test]

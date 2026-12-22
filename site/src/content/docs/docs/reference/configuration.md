@@ -53,6 +53,36 @@ sign-in fields again. The old server stays connected until the new one
 passes the test. To stop future mail, choose **Disconnect** and confirm.
 This removes the saved credentials. It leaves notification preferences alone.
 
+### Set the mail server with Docker Compose
+
+You can keep the mail server with the rest of your deployment instead.
+Add these to [the `.env` file](#with-docker-compose), then run
+`docker compose up -d`.
+
+```sh wrap
+BOSH_SMTP_HOST=smtp.example.com
+BOSH_SMTP_FROM=bosh@example.com
+BOSH_SMTP_USERNAME=bosh@example.com
+BOSH_SMTP_PASSWORD='your app password'
+```
+
+Bosh uses STARTTLS on port 587. If your provider needs TLS from the
+start, add `BOSH_SMTP_ENCRYPTION=tls`, which uses port 465. For any
+other port, add `BOSH_SMTP_PORT`.
+
+**Settings → Connections → Manage mail server** now shows this server and
+says the environment sets it. Choose **Test connection** to check the
+sign-in. To change the server, edit `.env` and run `docker compose up -d`
+again. If you take the variables out, Bosh goes back to the mail server
+saved in Settings.
+
+If Bosh doesn’t open afterwards, a value is missing or can’t be used, and
+[the startup log](/docs/troubleshooting/logs/#when-bosh-wont-open) names it.
+
+`docker compose config` prints the password. To keep it in a file of its
+own, use `BOSH_SMTP_PASSWORD_FILE` with
+[a Docker secret](https://github.com/sibartlett/bosh/blob/main/deploy/docker/README.md#the-mail-server).
+
 ## Notifications
 
 To offer email alerts, [connect a mail server](#mail-server) and open
@@ -136,9 +166,9 @@ If Bosh doesn’t open, run `docker compose logs bosh` and
 
 Add reverse proxies in **Settings → Network**, where Bosh suggests the
 address it sees. If you set `BOSH_TRUSTED_PROXIES` instead, it replaces
-that list, so name every proxy. Bosh doesn’t check it for unsafe entries
-as Settings does. Use each proxy’s own address, never a whole network,
-and only [trust addresses you’ve verified](/docs/managing-your-server/away-from-home/#trust-the-proxy).
+that list, so name every proxy. Bosh won’t start with a list that trusts
+every address or a wide public network, but it can’t recognize your home
+network there. Use each proxy’s own address, never a whole network, and only [trust addresses you’ve verified](/docs/managing-your-server/away-from-home/#trust-the-proxy).
 
 The [Docker settings table](https://github.com/sibartlett/bosh/blob/main/deploy/docker/README.md#running-it)
 lists the variables you can use and explains how to add others.

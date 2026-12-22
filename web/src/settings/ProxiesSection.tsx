@@ -14,7 +14,7 @@ import { andList, count, date } from "../format";
 import { t as translate } from "../i18n";
 import type { components } from "../schema";
 import { AskFirst, Button, Field, Icon, Notice, Problem, Skeleton } from "../ui";
-import { aboutFields, asError, fieldError, Section, useSay } from "./common";
+import { aboutFields, asError, fieldError, LockedLine, Section, useSay } from "./common";
 
 type Proxies = components["schemas"]["TrustedProxies"];
 type Proxy = components["schemas"]["TrustedProxy"];
@@ -390,11 +390,5 @@ function Locked({ proxies }: { proxies: Proxies }) {
     line = proxies.owner
       ? t("network.proxies.ownerOnly", { owner: proxies.owner })
       : t("network.proxies.ownerOnlyNoName");
-  if (!line) return null;
-  return (
-    <p className="flex items-start gap-2 text-sm text-muted">
-      <Icon name="lock" className="mt-0.5 size-4 flex-none" />
-      <span>{line}</span>
-    </p>
-  );
+  return line && <LockedLine>{line}</LockedLine>;
 }

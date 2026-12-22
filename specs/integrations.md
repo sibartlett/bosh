@@ -261,6 +261,27 @@ A failed lookup, connection, certificate or sign-in takes the connection
 offline. A message or recipient the server refuses doesn't, as the server
 works. A submission whose end is unknown leaves the health as it was.
 
+#### The mail server from the environment
+
+`BOSH_SMTP_HOST`, `BOSH_SMTP_FROM`, `BOSH_SMTP_USERNAME` and
+`BOSH_SMTP_PASSWORD` (the last two, or their `_FILE`) set the mail server
+in place of the one saved, as
+[every setting from the environment](ops.md#settings-from-the-environment)
+is. `BOSH_SMTP_ENCRYPTION` is
+`starttls` or `tls`, and `BOSH_SMTP_PORT` its port: STARTTLS on 587 by
+default, and either says the other where it's 465 or `tls`. Kubernetes
+sets `BOSH_SMTP_PORT` itself, to an address (`tcp://…`), beside a service
+called `bosh-smtp`: with nothing else set, that's ignored; otherwise the
+start stops and says to set the port.
+
+It's a connection like a saved one, with an id that's the same at every
+start, opened, checked and tested alike. `GET /connections` marks it
+`set_by: "environment"` and leaves out the one saved, and it can still be
+tested. Bosh keeps its id, and nothing else of it, in the database, checked
+at each start, so [email notifications](notifications.md#errors) go through
+it. If the variables go and none is saved, emails still waiting are
+dropped, as when one is disconnected.
+
 ## Health
 
 ```rust

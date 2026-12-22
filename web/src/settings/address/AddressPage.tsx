@@ -13,7 +13,7 @@ import { Link } from "react-router";
 import { api, call } from "../../api";
 import { andList, when } from "../../format";
 import { t as translate } from "../../i18n";
-import { AreaHead, asError, fieldError, SavedMark, Section, useSay } from "../common";
+import { AreaHead, asError, fieldError, LockedLine, SavedMark, Section, useSay } from "../common";
 import { areaName } from "../areas";
 import { proxiesChanged, proxiesQuery } from "../proxies";
 import {
@@ -479,12 +479,7 @@ function Asking(props: { ask: Ask; busy: boolean; error: unknown; onCancel: () =
 /** Another administrator reads the address and runs the checks; the owner alone changes it. */
 function Locked({ owner }: { owner?: string | null }) {
   const { t } = useTranslation("settings");
-  return (
-    <p className="flex items-start gap-2 text-sm text-muted">
-      <Icon name="lock" className="mt-0.5 size-4 flex-none" />
-      <span>{owner ? t("address.ownerOnly", { owner }) : t("address.ownerOnlyNoName")}</span>
-    </p>
-  );
+  return <LockedLine>{owner ? t("address.ownerOnly", { owner }) : t("address.ownerOnlyNoName")}</LockedLine>;
 }
 
 // ---- What each check says ----

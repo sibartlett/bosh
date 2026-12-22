@@ -9,7 +9,7 @@
 //! token goes in its environment, never on its command line, where every
 //! account on the computer can read it.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -54,6 +54,20 @@ pub struct Managed {
     /// How long it gets to stop at the server's stop before it's killed.
     pub stop_wait: Duration,
     pub log: LogSink,
+}
+
+/// Whether a `BOSH_…` variable is the server's own: its settings, the mail
+/// server's password among them, never reach the transcoder. What the
+/// transcoder reads does, but for where it listens and works, which the
+/// server says itself.
+fn is_the_servers(name: &OsStr) -> bool {
+    // Windows' names ignore case.
+    let name = name.to_string_lossy().to_ascii_uppercase();
+    match name.as_str() {
+        "BOSH_TRANSCODER_LISTEN" | "BOSH_TRANSCODER_WORK_DIR" => true,
+        "BOSH_FFMPEG" | "BOSH_FFPROBE" | "BOSH_LOG" | "BOSH_VAAPI_DEVICE" => false,
+        other => other.starts_with("BOSH_") && !other.starts_with("BOSH_TRANSCODER_"),
+    }
 }
 
 impl Managed {
@@ -179,6 +193,9 @@ impl Managed {
 
     fn command(&self, token: &str) -> Command {
         let mut command = Command::new(&self.program);
+        for (name, _) in std::env::vars_os().filter(|(name, _)| is_the_servers(name)) {
+            command.env_remove(name);
+        }
         command
             .arg("--listen")
             .arg("127.0.0.1:0")
@@ -190,10 +207,6 @@ impl Managed {
             .arg("--log-format")
             .arg("json")
             .args(&self.args)
-            // The server's own settings for it never reach it by chance:
-            // only what's given here.
-            .env_remove("BOSH_TRANSCODER_LISTEN")
-            .env_remove("BOSH_TRANSCODER_WORK_DIR")
             .envs(self.env.iter().map(|(k, v)| (k, v)))
             .env(TOKEN_ENV, token)
             .stdin(Stdio::piped())
@@ -336,6 +349,18 @@ fn keep(line: &mut Vec<u8>, bytes: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_servers_own_variables_never_reach_it() {
+        for hidden in
+            ["BOSH_SMTP_PASSWORD", "BOSH_LISTEN", "bosh_smtp_password", "BOSH_TRANSCODER", "BOSH_TRANSCODER_LISTEN"]
+        {
+            assert!(is_the_servers(OsStr::new(hidden)), "{hidden}");
+        }
+        for given in ["PATH", "TZ", "BOSH_LOG", "BOSH_VAAPI_DEVICE", "BOSH_TRANSCODER_MAX_JOBS"] {
+            assert!(!is_the_servers(OsStr::new(given)), "{given}");
+        }
+    }
 
     #[test]
     fn it_must_listen_on_this_computer_alone() {

@@ -12,6 +12,16 @@ import { cx, Field, Icon } from "../ui";
 import guides from "./guides.json";
 import { areaLine, areaName, type AreaId } from "./areas";
 
+/** Why what's above it can't be changed here: who changes it, or what outside Settings sets it. */
+export function LockedLine({ children }: { children: ReactNode }) {
+  return (
+    <p className="flex items-start gap-2 text-sm text-muted">
+      <Icon name="lock" className="mt-0.5 size-4 flex-none" />
+      <span className="min-w-0">{children}</span>
+    </p>
+  );
+}
+
 /** The failure as an `Error`, for the shared `Problem` (the shared components' own). */
 export { asError } from "../ui";
 
