@@ -10,7 +10,7 @@ import { useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { t } from "../i18n";
 import { Section } from "../settings/common";
-import { cx, Icon } from "../ui";
+import { cx, Icon, NamesIn } from "../ui";
 import { hasLabel, LABELS_AT_MOST, sameLabel, shownApply, type ShowMode } from "./data";
 
 export type LabelChoice = { hidden: string[]; shown: string[]; show: ShowMode };
@@ -101,7 +101,9 @@ export function Labels(props: {
     <Section id={props.headingId ?? `${id}-h`} title={t("labels.title")} saved={props.saved}>
       <p className="text-base text-ink-soft">{intro}</p>
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-sunken py-2.5 pr-3 pl-3.5">
-        <span className="text-base text-ink">{line ?? t("labels.none")}</span>
+        <span className="min-w-0 text-base [overflow-wrap:anywhere] text-ink">
+          <NamesIn text={line ?? t("labels.none")} names={value.shown} />
+        </span>
         <button
           type="button"
           aria-expanded={open}
@@ -233,7 +235,7 @@ function Chips(props: {
           <li
             key={label}
             className={cx(
-              "inline-flex min-h-9 items-center gap-1.5 rounded-full pl-3 text-sm font-medium",
+              "inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-[22px] py-1 pl-3 text-sm font-medium",
               locked ? "pr-3" : "pr-1",
               props.idle
                 ? "bg-well text-ink-soft"
@@ -242,12 +244,13 @@ function Chips(props: {
                   : "bg-tint-soft text-primary-strong",
             )}
           >
-            <Icon name={props.kind === "hide" ? "hidden" : "check"} className="size-4" />
-            <span>{label}</span>
+            <Icon name={props.kind === "hide" ? "hidden" : "check"} className="size-4 shrink-0" />
+            {/* Two lines, then "…": labels that begin alike are told apart as far as that goes. */}
+            <bdi className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{label}</bdi>
             {locked ? (
               <>
                 <span className="sr-only">{t("labels.setByMain")}</span>
-                <Icon name="lock" className="size-3.5 opacity-80" />
+                <Icon name="lock" className="size-3.5 shrink-0 opacity-80" />
               </>
             ) : (
               <button
@@ -256,7 +259,7 @@ function Chips(props: {
                 aria-label={
                   props.kind === "hide" ? t("labels.stopHiding", { label }) : t("labels.stopShowing", { label })
                 }
-                className="grid size-7 cursor-pointer place-items-center rounded-full hover:bg-raised/60 pointer-coarse:size-11"
+                className="-my-1 grid size-7 shrink-0 cursor-pointer place-items-center rounded-full hover:bg-raised/60 pointer-coarse:size-11"
               >
                 <Icon name="close" className="size-4" />
               </button>

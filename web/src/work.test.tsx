@@ -1794,7 +1794,7 @@ test("labels stay in the dialog until Save and use the server's spelling", async
   await user.click(dialog.getByRole("checkbox", { name: "Family" }));
   await user.type(dialog.getByRole("textbox", { name: "New label" }), " Winter ");
   await user.click(dialog.getByRole("button", { name: "Save" }));
-  await screen.findByText("Family · Winter");
+  expect((await screen.findByText("Winter")).parentElement!.textContent).toBe("Family · Winter");
   expect(put).toHaveBeenCalledWith({ labels: ["Family", "Winter"] }, expect.anything());
   expect(document.activeElement).toBe(edit);
 });
@@ -1848,6 +1848,30 @@ test("a label typed before the server's list comes takes its spelling, and a ref
   refuse = false;
   await user.keyboard("{Enter}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+test("a label holds 255 characters, and shows whole on the page and in the dialog", async () => {
+  const most = "é".repeat(255);
+  const put = vi.fn(() => ({ status: 200, body: { items: [most] } }));
+  signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, labels: [most] } }),
+    "GET /api/v1/labels": () => ({ status: 200, body: { items: [most] } }),
+    "PUT /api/v1/works/w1/labels": put,
+  });
+  const user = userEvent.setup();
+  start("/works/w1");
+  expect((await screen.findByText(most)).textContent).toBe(most);
+  await user.click(screen.getByRole("button", { name: "Edit labels" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Labels for Tenet" }));
+  expect(await dialog.findByRole("checkbox", { name: most })).toBeTruthy();
+  const field = dialog.getByRole("textbox", { name: "New label" });
+  fireEvent.change(field, { target: { value: "x".repeat(256) } });
+  expect(dialog.getByText("Use 255 characters or fewer.")).toBeTruthy();
+  await user.click(dialog.getByRole("button", { name: "Save" }));
+  expect(put).not.toHaveBeenCalled();
+  fireEvent.change(field, { target: { value: "x".repeat(255) } });
+  await user.click(dialog.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(put).toHaveBeenCalledWith({ labels: [most, "x".repeat(255)] }, expect.anything()));
 });
 
 test.each([true, false])("only main member profiles see labels, read only (main %s)", async (main) => {

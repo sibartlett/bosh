@@ -10,7 +10,7 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { count } from "../format";
-import { cx, Icon, Problem, Skeleton, type IconName } from "../ui";
+import { cx, Icon, NamesIn, Problem, Skeleton, type IconName } from "../ui";
 import { useLiveSeesLine } from "../live/LiveLimits";
 import { useDownloadsSeesLine } from "./DownloadsPart";
 import { requestsOffered, useRequestOptions } from "../requests/data";
@@ -94,6 +94,13 @@ export function SeesPanel(props: { profile: string; name: string; base: string; 
   };
   const id = useId();
   const info = own.data?.role === "member" ? own.data : undefined;
+  // The labels the server's lines and reasons can name: this profile's and its main profile's, and
+  // those since taken off, which a line still names until it's asked for again.
+  const [labels, setLabels] = useState<string[]>([]);
+  const added = [info?.limits, info?.within?.limits]
+    .flatMap((l) => [...(l?.hidden ?? []), ...(l?.shown ?? [])])
+    .filter((label) => !labels.includes(label));
+  if (added.length) setLabels([...labels, ...added]);
   const downloads = useDownloadsSeesLine(info);
   const live = useLiveSeesLine(info?.limits, info?.within?.limits);
   const requests = useRequestsSeesLine(props.admin ? info?.limits : undefined);
@@ -160,20 +167,22 @@ export function SeesPanel(props: { profile: string; name: string; base: string; 
       <div id={`${id}-more`} hidden={shut} className="flex flex-col gap-4">
         {sees.data && (
           <>
-            <Lines lines={ours} where={where} onGo={going} />
-            {within && <Within main={within.name} lines={within.lines.filter((line) => !canDo(line))} />}
+            <Lines lines={ours} labels={labels} where={where} onGo={going} />
+            {within && (
+              <Within main={within.name} lines={within.lines.filter((line) => !canDo(line))} labels={labels} />
+            )}
             {(does.length > 0 || within?.lines.some(canDo)) && (
               <div role="group" aria-labelledby={`${id}-can`} className="flex flex-col gap-2 border-t border-line pt-4">
                 <h3 id={`${id}-can`} className="text-sm font-semibold text-ink">
                   {t("sees.canDo", { name })}
                 </h3>
-                {does.length > 0 && <Lines lines={does} where={where} onGo={going} />}
-                {within && <Within main={within.name} lines={within.lines.filter(canDo)} />}
+                {does.length > 0 && <Lines lines={does} labels={labels} where={where} onGo={going} />}
+                {within && <Within main={within.name} lines={within.lines.filter(canDo)} labels={labels} />}
               </div>
             )}
           </>
         )}
-        <Check profile={profile} name={name} />
+        <Check profile={profile} name={name} labels={labels} />
       </div>
     </aside>
   );
@@ -191,13 +200,13 @@ function useRequestsSeesLine(limits: Limits | undefined): string | null {
 }
 
 /** The main profile's lines in one of the groups, which come first; not changed here. */
-function Within({ main, lines }: { main: string; lines: PanelLine[] }) {
+function Within({ main, lines, labels }: { main: string; lines: PanelLine[]; labels: readonly string[] }) {
   const { t } = useTranslation("limits");
   if (lines.length === 0) return null;
   return (
     <div className="flex flex-col gap-2 border-t border-line pt-3">
       <p className="text-sm font-semibold text-ink-soft">{t("sees.within", { main })}</p>
-      <Lines lines={lines} />
+      <Lines lines={lines} labels={labels} />
     </div>
   );
 }
@@ -208,10 +217,13 @@ type Where = { to: string; section: string; here: boolean };
 /** Lines, each leading to where it's changed: its tab, then its section. */
 function Lines({
   lines,
+  labels,
   where,
   onGo,
 }: {
   lines: PanelLine[];
+  /** The labels the lines can name. */
+  labels: readonly string[];
   /** Where each line leads; without it, lines are plain (the main profile's, not changed here). */
   where?: (part: Part) => Where;
   onGo?: () => void;
@@ -226,7 +238,9 @@ function Lines({
           return (
             <li key={`${line.kind}-${n}`} className="flex items-start gap-2.5 px-2 py-1 text-sm text-ink">
               {icon}
-              <span>{line.text}</span>
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                <NamesIn text={line.text} names={labels} />
+              </span>
             </li>
           );
         }
@@ -247,8 +261,8 @@ function Lines({
               className="group -mx-2 flex items-start gap-2.5 rounded-sm px-2 py-1 text-sm text-ink no-underline hover:bg-well"
             >
               {icon}
-              <span className="flex-1">
-                {line.text}
+              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                <NamesIn text={line.text} names={labels} />
                 <span className="sr-only">{t("sees.changeIn", { section: t(`sees.sections.${part}`) })}</span>
               </span>
               <Icon
@@ -264,7 +278,7 @@ function Lines({
 }
 
 /** Check a title: the works a title finds, and whether the profile sees each, with why. */
-function Check({ profile, name }: { profile: string; name: string }) {
+function Check({ profile, name, labels }: { profile: string; name: string; labels: readonly string[] }) {
   const { t } = useTranslation("limits");
   const id = useId();
   const [typed, setTyped] = useState("");
@@ -352,12 +366,12 @@ function Check({ profile, name }: { profile: string; name: string }) {
         ))}
       </ul>
       {found.error && asked && <Problem error={found.error} />}
-      <div aria-live="polite">{chosen && <Verdict work={chosen} name={name} />}</div>
+      <div aria-live="polite">{chosen && <Verdict work={chosen} name={name} labels={labels} />}</div>
     </form>
   );
 }
 
-function Verdict({ work, name }: { work: CheckedWork; name: string }) {
+function Verdict({ work, name, labels }: { work: CheckedWork; name: string; labels: readonly string[] }) {
   const { t } = useTranslation("limits");
   return (
     <div className="flex flex-col gap-2 rounded-md bg-raised p-3">
@@ -371,7 +385,9 @@ function Verdict({ work, name }: { work: CheckedWork; name: string }) {
         {work.reasons.map((reason, n) => (
           <li key={n} className="flex items-start gap-2 text-sm text-ink-soft">
             <Icon name={reason.against ? "minus" : "check"} className="mt-0.5 size-4" />
-            <span>{reason.text}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              <NamesIn text={reason.text} names={labels} />
+            </span>
           </li>
         ))}
       </ul>

@@ -42,6 +42,26 @@
   const svg = (name, cls = "") =>
     `<svg class="adm-icon ${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${P[name]}"/></svg>`;
   const esc = escapeText;
+  // Long names in a sentence, already escaped: each past 40 characters is cut, never the
+  // sentence, and a screen reader hears it whole. One written right to left keeps its place.
+  const segments = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+  const shortName = (name) => {
+    const all = Array.from(segments.segment(name), (s) => s.segment);
+    return all.length > 40 ? `${all.slice(0, 39).join("").trimEnd()}…` : name;
+  };
+  function namesIn(html, names) {
+    for (const name of [...new Set(names)].sort((a, b) => b.length - a.length)) {
+      const short = shortName(name);
+      if (short !== name)
+        html = html.replaceAll(
+          esc(name),
+          () => `<bdi><span aria-hidden="true">${esc(short)}</span><span class="adm-sr">${esc(name)}</span></bdi>`,
+        );
+      else if (/[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/.test(name))
+        html = html.replaceAll(esc(name), () => `<bdi>${esc(name)}</bdi>`);
+    }
+    return html;
+  }
   const num = (n) => n.toLocaleString("en-US");
   const timeFmt = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" });
   const dayFmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
@@ -377,6 +397,7 @@
     candidateList,
     otherWays,
     svg,
+    namesIn,
     P,
     areaHead,
     when,

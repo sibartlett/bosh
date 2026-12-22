@@ -151,6 +151,7 @@
       plex: "managed",
       preset: "Teen",
       age: 14,
+      never: "Not for anyone under sixteen, whatever the rating on the box says",
       libs: "every library but Documentaries",
       watched: 288,
       resume: 14,
@@ -198,7 +199,7 @@
 
   // state: never · planning (signed in, choosing) · running · done
   // signin: how Plex answers the next sign-in (works, refused, unreachable, none)
-  // scene (running): going · waiting (Plex not answering) · signin (Bosh restarted)
+  // scene (running): going · waiting (Plex not answering) · signin (the Plex sign-in ended)
   //   · stopped; at: the step it's on. done: clean · problems; again: a later move.
   const params = new URLSearchParams(location.search);
   const M = {
@@ -306,10 +307,10 @@
   }
   const flash = () =>
     M.flash ? `<p class="notice done flash" role="status">${svg("check")}<span>${M.flash}</span></p>` : "";
-  // Plex's sign-in is kept in memory only: a restart forgets it.
+  // Plex's sign-in is kept in memory only: a restart, or an hour away, forgets it.
   const forgotNotice = () =>
     M.forgot
-      ? `<div class="notice trouble mv-forgot" role="status">${svg("mvKey")}<div><p><strong>Bosh restarted, and forgot the Plex sign-in, as it always does.</strong> Your choices are kept. Sign in with Plex again to go on.</p><button type="button" class="btn secondary" data-mv-signin>Sign in with Plex</button></div></div>`
+      ? `<div class="notice trouble mv-forgot" role="status">${svg("mvKey")}<div><p><strong>Your Plex sign-in ended.</strong> Sign in with Plex again to carry on. Your choices are as you left them.</p><button type="button" class="btn secondary" data-mv-signin>Sign in with Plex</button></div></div>`
       : "";
 
   /* ---------- Before anything: what moving in is ---------- */
@@ -515,10 +516,10 @@
       ].filter(Boolean);
       const val = b === "profile" ? "new" : b;
       becomes = `<div class="field mv-becomes-field"><label for="mv-becomes-${p.id}">Becomes</label><div class="control"><select id="mv-becomes-${p.id}" data-mv-becomes="${p.id}">${opts.map(([v, t]) => `<option value="${v}"${v === val ? " selected" : ""}>${t}</option>`).join("")}</select>${svg("down", "chev")}</div>
-        ${val === "account" ? `<p class="hint">Bosh makes ${esc(p.name)} an account with what they watched, and a link to choose a password. They sign in as themselves; nobody switches to them.</p>` : val === "here" ? `<p class="hint">${esc(p.here)} keeps its own limits and gains Plex's history. Plex's limits are shown below for comparing.</p>` : ""}</div>`;
+        ${val === "account" ? `<p class="hint">Bosh makes ${esc(p.name)} an account with what they watched, and a link to choose a password. They sign in as themselves; nobody switches to them.</p>` : val === "here" ? `<p class="hint">${esc(p.here)} keeps its own limits and gains Plex's history.</p>` : ""}</div>`;
     }
     const limits = p.age
-      ? `<ul class="mv-limits" aria-label="${esc(p.name)}'s limits"><li>${svg("lock")}Up to age ${p.age}, from Plex's ${p.preset}</li><li>${svg("folder")}Opens ${esc(p.libs)}, as Plex shared</li>${p.never ? `<li>${svg("mvTag")}Never shows what's labeled ${esc(p.never)}</li>` : ""}</ul>`
+      ? `<ul class="mv-limits" aria-label="${esc(p.name)}'s limits"><li>${svg("lock")}Up to age ${p.age}, from Plex's ${p.preset}</li><li>${svg("folder")}Opens ${esc(p.libs)}, as Plex shared</li>${p.never ? `<li>${svg("mvTag")}<span>Never shows what's labeled ${A.namesIn(esc(p.never), [p.never])}</span></li>` : ""}</ul>`
       : p.plex === "owner"
         ? ""
         : `<ul class="mv-limits" aria-label="${esc(p.name)}'s limits"><li>${svg("check")}No limits on Plex, so none here</li></ul>`;
@@ -528,7 +529,7 @@
         : "";
     return `<li class="mv-person${out ? " is-off" : ""}${pinMissing && !out ? " is-look" : ""}">
       <div class="mv-person-head">${avatar(p)}<div class="mv-person-title"><h3>${esc(p.name)}</h3><p>${kind}</p></div>${pinMissing && !out ? '<span class="pill mv-look">Needs a PIN</span>' : ""}</div>
-      <div class="mv-person-body">${becomes}${out || b === "account" ? "" : limits}${pin}</div></li>`;
+      <div class="mv-person-body">${becomes}${out || b === "account" || b === "here" ? "" : limits}${pin}</div></li>`;
   }
   function peoplePage() {
     return `${A.areaHead("moving-in", { title: `Who's on ${PLEX.name}`, back: [at, "Moving in"] })}${stepper("people")}${flash()}${forgotNotice()}
@@ -760,7 +761,7 @@
       : waiting
         ? `<div class="notice trouble" role="status">${svg("offline")}<div><p><strong>Waiting for Plex.</strong> It stopped answering at ${PLEX.address} at 3:31 PM. Bosh asks again every minute and goes on from where it was; nothing is lost meanwhile. If Plex is restarting or updating, this carries on by itself.</p><div class="row-actions"><button type="button" class="btn secondary" data-mv-trynow>Try now</button></div></div></div>`
         : signin
-          ? `<div class="notice trouble" role="status">${svg("mvKey")}<div><p><strong>Bosh restarted at 3:40 PM, and forgot the Plex sign-in, as it always does.</strong> The move is kept: sign in with Plex again and it goes on from where it was, bringing nothing twice. Reading Kids TV's files goes on meanwhile.</p><div class="row-actions"><button type="button" class="btn primary" data-mv-signin data-mv-resume>Sign in with Plex</button></div></div></div>`
+          ? `<div class="notice trouble" role="status">${svg("mvKey")}<div><p><strong>Your Plex sign-in ended at 3:40 PM.</strong> The move is kept: sign in with Plex again and it goes on from where it was, bringing nothing twice. Reading Kids TV's files goes on meanwhile.</p><div class="row-actions"><button type="button" class="btn primary" data-mv-signin data-mv-resume>Sign in with Plex</button></div></div></div>`
           : "";
     const state = (n) =>
       n < done ? "done" : n === done ? (stopped ? "stopped" : waiting || signin ? "held" : "now") : "";
@@ -800,7 +801,7 @@
     return `${A.areaHead("moving-in")}${flash()}
       <div class="mv-done${problems ? " has-problems" : ""}"><span class="mv-done-chip">${svg(problems ? "alert" : "check")}</span><div>
         <h2>${again ? "Caught up with Plex" : problems ? "Moved in, but for a few things" : "Moved in from Plex"}</h2>
-        <p>${again ? "Today at 9:04 AM: 38 plays, 6 newly watched and 1 new playlist came over. Nothing twice, and nothing here was taken away." : `From ${esc(PLEX.name)}, November 23, 3:12 to 3:58 PM. ${problems ? "Most of it came over. What didn't is below, each with what to do; moving in again brings it without bringing anything twice." : "Everything you chose came over."}`}</p>
+        <p>${again ? "Today at 9:04 AM: 38 plays, 6 newly watched and 1 new playlist came over. Nothing twice, and nothing here was taken away." : `From ${esc(PLEX.name)}, November 23, 3:12 to 3:58 PM. ${problems ? "Most of it came over. What didn't is below, each with what to do; moving in again brings what still can come, and nothing twice." : "Everything you chose came over."}`}</p>
         <a class="btn secondary" href="${at}/report">See everything that came over</a></div></div>
       <section class="pb-section" aria-labelledby="mv-ppl-h"><div class="pb-head"><h2 id="mv-ppl-h">Each person</h2></div>
         <ul class="mv-who-cards">${people.map((p) => personSum(p, { short: true })).join("")}</ul></section>
@@ -810,6 +811,8 @@
         <ul class="mv-sum-list mv-todo">
           <li>${svg("film")}<span><strong>178 titles weren't found here</strong>, in 4 libraries: their files aren't in the folders Bosh reads, and Plex had no id for them. <a href="${at}/report" data-mv-jump-to="mv-r-libs">See which</a></span></li>
           <li>${svg("mvStack")}<span><strong>Recently rated by me</strong> came as an ordinary collection: its rule asks when you rated a title, which Bosh doesn't keep. <a href="${at}/report" data-mv-jump-to="mv-r-cols">See it</a></span></li>
+          <li>${svg("mvTag")}<span><strong>2 titles had more labels than fit.</strong> Check them if a label hides them from someone. <a href="${at}/report" data-mv-jump-to="mv-r-edits">See them</a></span></li>
+          <li>${svg("mvPhoto")}<span><strong>Plex wouldn't give 3 pictures.</strong> <a href="${at}/report" data-mv-jump-to="mv-r-edits">See them</a></span></li>
           <li>${svg("mvRec")}<span><strong>2 recording rules wait</strong> for BBC One HD, which isn't in Live TV here. <a href="${at}/report" data-mv-jump-to="mv-r-rules">See them</a></span></li>
         </ul></section>`
           : ""
@@ -920,7 +923,12 @@
         <ul class="mv-sum-list"><li>${svg("match")}<span>23 titles matched to Plex's choice, as overrides you can clear on each title</span></li>
         <li>${svg("mvPen")}<span>418 edited details: titles, sort titles, summaries, years and content ratings</span></li>
         <li>${svg("image")}<span>49 chosen posters and backgrounds. 12 posters a tool drew on stayed behind: each title shows its own poster until the tool draws on it here.</span></li>
-        <li>${svg("clock")}<span>9,410 titles keep the date they were added on Plex.</span></li></ul></section>
+        <li>${svg("clock")}<span>9,410 titles keep the date they were added on Plex.</span></li>${
+          problems
+            ? `<li class="is-look">${svg("alert", "mv-caution")}<span>2 titles had more labels than fit. Check them if a label hides them from someone.</span></li>
+        <li class="is-look">${svg("alert", "mv-caution")}<span>3 pictures Plex wouldn't give.</span></li>`
+            : ""
+        }</ul></section>
       <section class="pb-section mv-r" id="mv-r-rules" aria-labelledby="mv-r-rules-h"><h2 id="mv-r-rules-h">Recording rules</h2>
         <ul class="mv-sum-list"><li>${svg("mvRec")}<span>10 rules, in <a href="#live/recordings">Live TV's recordings</a></span></li>
         ${problems ? `<li class="is-look">${svg("alert", "mv-caution")}<span><strong>The Late Show</strong> and <strong>Newsnight</strong> wait: no channel here has BBC One HD's guide id, its number 101 or its call sign. Add the channel in <a href="#settings/live-tv">Live TV</a>, then move in again.</span></li>` : ""}</ul></section>
@@ -1375,7 +1383,7 @@
             kind: "trouble",
             icon: "mvKey",
             text: "Moving in needs the Plex sign-in",
-            sub: "Bosh restarted and forgot it, as it always does",
+            sub: "It ended, and the move waits for it",
             href: at,
           },
         ];
@@ -1423,7 +1431,7 @@
         parts: waiting
           ? ['<span class="home-strip-meta">Waiting for Plex to answer. Bosh asks again every minute.</span>']
           : signin
-            ? ['<span class="home-strip-meta">Bosh restarted: sign in with Plex again to carry on.</span>']
+            ? ['<span class="home-strip-meta">Your Plex sign-in ended. Sign in again to carry on.</span>']
             : [
                 `<span class="home-strip-step"><span class="home-strip-step-name">${step.charAt(0).toLowerCase() + step.slice(1)} </span><span class="home-strip-paren">(</span>step ${M.at + 1} of ${RUN.length}<span class="home-strip-paren">)</span></span>`,
                 scanStrip?.querySelector("[data-strip-scan]") && window.boshScanStrip ? window.boshScanStrip(true) : "",
@@ -1465,8 +1473,8 @@
     <a href="${at}/plan/people" data-mv-mock="planning">People</a>
     <a href="${at}/plan/bring" data-mv-mock="planning">What to bring</a>
     <a href="${at}/plan/check" data-mv-mock="planning">Check, then move in</a>
-    <a href="${at}/plan/check" data-mv-mock="forgot">… Bosh restarted while choosing</a>
-    <label>The move <select id="mv-mock-run"><option value="going">Running</option><option value="waiting">Waiting for Plex</option><option value="signin">Restarted: needs the sign-in</option><option value="stopped">Stopped</option></select></label>
+    <a href="${at}/plan/check" data-mv-mock="forgot">… the Plex sign-in ended while choosing</a>
+    <label>The move <select id="mv-mock-run"><option value="going">Running</option><option value="waiting">Waiting for Plex</option><option value="signin">Needs the sign-in</option><option value="stopped">Stopped</option></select></label>
     <label>On step <select id="mv-mock-at">${RUN.map((s, i) => `<option value="${i}"${i === 4 ? " selected" : ""}>${i + 1}. ${s.name}</option>`).join("")}</select></label>
     <a href="${at}" data-mv-mock="running">The move under way</a>
     <a href="#home" data-mv-mock="running">Home while it runs</a>

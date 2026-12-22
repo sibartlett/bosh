@@ -44,6 +44,7 @@ import {
   Skeleton,
   Switch,
   Segmented,
+  NamesIn,
 } from "../ui";
 import {
   accountsQuery,
@@ -93,6 +94,9 @@ function ageText(limits: InvitationLimits): string {
   }
   return tText("users:invitations.upToRating", { rating: age.rating, country: countryName(age.country) });
 }
+
+/** The labels `labelsText` names. */
+const namedLabels = (limits: InvitationLimits) => [...(limits.labels_hidden ?? []), ...(limits.labels_shown ?? [])];
 
 /** The labels by name, as an administrator scanning the list needs them: Hides “Scary” · Shows “Bluey” past the age limit. */
 function labelsText(limits: InvitationLimits): string {
@@ -228,7 +232,9 @@ function Row({
         <strong className="font-semibold">{invitationLabel(i)}</strong>
         {i.recipient && <span className="text-sm [overflow-wrap:anywhere]">{i.recipient}</span>}
         {i.delivery && <span className="text-sm text-ink-soft">{t(`invitations.${deliveryStatus(i.delivery)}`)}</span>}
-        <small className="text-sm text-muted">{facts.join(" · ")}</small>
+        <small className="text-sm [overflow-wrap:anywhere] text-muted">
+          <NamesIn text={facts.join(" · ")} names={namedLabels(i.limits)} />
+        </small>
         <small className="text-xs text-muted">
           {i.made_by
             ? t("invitations.madeBy", { name: i.made_by, when: when(i.created) })
@@ -882,7 +888,9 @@ function Made({ made, libraries }: { made: ResultLink; libraries: Library[] }) {
               <dt className="text-ink-soft">{t("new.age")}</dt>
               <dd>{ageText(i.limits)}</dd>
               <dt className="text-ink-soft">{t("made.labels")}</dt>
-              <dd>{labelsText(i.limits) || t("limits:labels.none")}</dd>
+              <dd className="min-w-0 [overflow-wrap:anywhere]">
+                <NamesIn text={labelsText(i.limits) || t("limits:labels.none")} names={namedLabels(i.limits)} />
+              </dd>
             </>
           )}
           <dt className="text-ink-soft">{t("homeNetwork")}</dt>

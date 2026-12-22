@@ -22,7 +22,7 @@
     "warning": "Changing labels can change who can watch this title.",
     "new": "New label",
     "control": "Remove control characters from the label.",
-    "long": "Use 50 characters or fewer.",
+    "long": "Use {{most}} characters or fewer.",
     "limit": "Keep at most 50 labels to add another."
   },
   "about": {

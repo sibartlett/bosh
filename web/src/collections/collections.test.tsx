@@ -115,6 +115,8 @@ test("a rule reads as a lead and a line for each condition, the viewer's as the 
     "genre is “Thriller” or “Horror” or content rating is “R”",
     "the person looking hasn’t watched it",
   ]);
+  // The names the lines quote, for a page to cut where they're long.
+  expect(words.named).toEqual(["Thriller", "Horror", "R", "unwatched"]);
   expect(ruleWords(newRule("show")).lead).toBe("All shows, newest added first.");
   const byRating = newRule("show");
   byRating.sort = "content_rating";

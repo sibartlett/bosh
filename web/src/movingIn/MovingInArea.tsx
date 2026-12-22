@@ -397,7 +397,7 @@ export function PlanFoot(props: {
   );
 }
 
-/** Bosh restarted while choosing, and forgot the Plex sign-in: the choices are kept. */
+/** The Plex sign-in ended while choosing (a restart, an hour away): the choices are kept. */
 export function ForgotNotice() {
   const { t } = useTranslation("movingIn");
   return (

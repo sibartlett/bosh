@@ -28,6 +28,7 @@ import {
   careProblem,
   libraryProblem as libraryProblemLine,
   personNotKept,
+  needsALook,
   notKeptLines,
   personWhy,
   pinOutcome,
@@ -423,7 +424,9 @@ export function CareProblems({ care }: { care: Pick<RunProgress["care"], "proble
 function problemsOf(progress: RunProgress) {
   const care = progress.care;
   const people = progress.people.some(
-    (p) => p.state === "incomplete" || p.why || (p.not_kept ?? []).length > 0 || p.pin === "not_typed",
+    (p) =>
+      p.state !== "left_out" &&
+      (p.state === "incomplete" || p.why || (p.not_kept ?? []).some(needsALook) || p.pin === "not_typed"),
   );
   const libraries = progress.libraries.filter((l) => l.problem);
   const asListed = care.collections.filter(
@@ -432,6 +435,9 @@ function problemsOf(progress: RunProgress) {
   const playlistsAsListed = care.playlists.filter((c) => c.how === "as_listed" || c.how === "not_made");
   const asListedCount = asListed.length + playlistsAsListed.length;
   const rules = care.recording_rules.filter((r) => !r.made && r.why !== "removed_here");
+  // Said by the report whatever was chosen, so Done doesn't say everything came.
+  const labelsLost = care.edits.not_kept?.labels ?? 0;
+  const picturesUnread = care.artwork.unreadable;
   const waitingLive = rules.filter((r) => r.why === "live_tv_not_set_up");
   return {
     people,
@@ -440,8 +446,12 @@ function problemsOf(progress: RunProgress) {
     asListedCount,
     rules,
     waitingLive,
+    labelsLost,
+    picturesUnread,
     care: care.collections.some((c) => c.problem === "plex_unreadable") || Boolean(care.problems?.length),
-    other: libraries.length + asListedCount + rules.length > 0 || progress.titles.not_found > 0,
+    other:
+      libraries.length + asListedCount + rules.length + labelsLost + picturesUnread > 0 ||
+      progress.titles.not_found > 0,
   };
 }
 
@@ -553,6 +563,22 @@ export function Done({ move, flash }: { move: MoveState; flash: ReactNode }) {
                 </Link>
               </SumItem>
             )}
+            {problems.labelsLost > 0 && (
+              <SumItem icon="tag" caution>
+                {t("done.labelsLost", { count: problems.labelsLost, n: count(problems.labelsLost) })}{" "}
+                <Link to={`${area}/report#mv-r-edits`} className="font-semibold">
+                  {t("done.seeThem")}
+                </Link>
+              </SumItem>
+            )}
+            {problems.picturesUnread > 0 && (
+              <SumItem icon="image" caution>
+                {t("done.picturesUnread", { count: problems.picturesUnread, n: count(problems.picturesUnread) })}{" "}
+                <Link to={`${area}/report#mv-r-edits`} className="font-semibold">
+                  {t("done.seeThem")}
+                </Link>
+              </SumItem>
+            )}
             {problems.rules.length > 0 && (
               <SumItem icon="record" caution>
                 {problems.waitingLive.length === problems.rules.length
@@ -635,7 +661,10 @@ function PersonSum({ person }: { person: PersonProgress }) {
         )}
         {notKeptLines(person.not_kept).map((code) => (
           <p key={code} className="flex items-start gap-1.5 text-sm">
-            <Icon name="alert" className="mt-px size-4 shrink-0 text-caution" />
+            <Icon
+              name={code.includes("librar") ? "folder" : "alert"}
+              className={cx("mt-px size-4 shrink-0", needsALook(code) ? "text-caution" : "text-muted")}
+            />
             <span>{personNotKept(code, person.name)}</span>
           </p>
         ))}

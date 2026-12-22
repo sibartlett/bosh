@@ -96,7 +96,9 @@ was found.
    with Plex's name). Any library can be left out. Finding a folder
    returns focus to its library card.
 4. **People.** Each Home user, with the profile and limits they'll get.
-   People left out or given separate accounts show no profile limits.
+   People left out or given separate accounts show no profile limits, nor
+   does anyone joining a profile already here or one an earlier move made,
+   which keeps its own: the card says so.
    When labels replace the age limit, omit the age. Any
    can be left out. A profile of the administrator's account already
    named as the Home user is offered to join (it keeps its own limits and

@@ -306,7 +306,7 @@
     const value = fact.querySelector("span");
     const edit = editable ? document.createElement("button") : null;
     const draw = () => {
-      value.textContent = current.join(" · ");
+      value.innerHTML = current.map((label) => `<bdi>${esc(label)}</bdi>`).join(" · ");
       if (edit) edit.textContent = current.length ? "Edit labels" : "Add labels";
     };
     draw();
@@ -320,7 +320,7 @@
         `<h2 id="adm-dialog-title">Labels for ${esc(title)}</h2>
         <p class="dialog-lede">Changing labels can change who can watch this title.</p>
         <form class="dialog-form">
-          <div class="lo-options">${choices.map((name, i) => `<label><input type="checkbox" value="${i}" ${current.includes(name) ? "checked" : ""}>${esc(name)}</label>`).join("")}</div>
+          <div class="lo-options">${choices.map((name, i) => `<label><input type="checkbox" value="${i}" ${current.includes(name) ? "checked" : ""}><bdi>${esc(name)}</bdi></label>`).join("")}</div>
           <div class="field"><label for="lo-new">New label</label><div class="control"><input id="lo-new" autocomplete="off"></div></div>
           <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn primary">Save</button></div>
         </form>`,
@@ -338,8 +338,8 @@
         if (name && !selected.includes(existing)) selected.push(existing ?? name);
         const error = /\p{Cc}/u.test(name)
           ? "Remove control characters from the label."
-          : [...name].length > 50
-            ? "Use 50 characters or fewer."
+          : [...name].length > 255
+            ? "Use 255 characters or fewer."
             : selected.length > 50 && selected.some((label) => !current.includes(label))
               ? "Keep at most 50 labels to add another."
               : "";

@@ -1417,7 +1417,7 @@ has the room it needs and a phone gets the whole screen. Its title at
     grouped The title, People, Dates, Ratings, The copy, **For whoever is
     looking**), how it compares (is, is not, contains, is at least, is in
     the last…), the value (chips for genres, people, labels: "Thriller ×",
-    with "or…" to add another; a number and a unit for "in the last 30
+    a long one [cut to its line](#long-names), with "or…" to add another; a number and a unit for "in the last 30
     days"; a date; a select), and × to remove it, named for what it
     removes ("Remove: genre is “Thriller”"). Below 681px a condition
     takes two lines, the field and how it compares side by side, then
@@ -3187,6 +3187,27 @@ Small `full`-cornered labels: counts (`spring-soft` with `on-spring`, or
 `primary` for unread notifications), states (Online, Offline, Running), "Best
 match", "Administrators".
 
+### Long names
+
+A label, or a value in a smart collection's rule, holds up to 255
+characters. The name gives way, never the sentence or the control around it,
+and nothing scrolls sideways:
+
+- **A label's chip** (a profile's limits, an invitation) wraps to two lines,
+  then "…", as wide as its row allows, so labels that begin alike are told
+  apart as far as that goes. Its icon, lock and remove button keep their size,
+  and its corners are a one-line pill's (22px), so a second line doesn't round
+  them further.
+- **A chip in a rule** (labels, people, genres, collections) keeps to one
+  line, then "…".
+- **In a sentence** (the plan of a move from Plex, an invitation's summary,
+  What Kids sees, a rule in words), each name past 40 characters is cut to
+  39 and "…", and the rest of the sentence stays whole. `NamesIn` does it,
+  for sentences the server words too. A name written right to left is set
+  apart, so names beside it keep their order.
+- **In full**: on the title page, in Edit labels, and to a screen reader
+  wherever a name is cut, in the remove button's name too.
+
 ### Notices
 
 A box with an icon, a bold first sentence and what to do: **good**
@@ -3421,7 +3442,8 @@ in both. Every change saves on its own and says "Saved".
 focus stays on it). The lists are
   **collapsed while nothing is set** and open once labels are set, so
   what applies is in view; toggling is remembered for the visit. Open:
-  "Hide works with these labels" (`danger-soft` chips) and "Also show
+  "Hide works with these labels" (`danger-soft` chips, a long label's on
+  [two lines](#long-names)) and "Also show
   works with these labels", each with a line on what it does and an Add
   select; shown labels take **As well as the rest** or **Instead of the
   rest**; and a closing line: "If a work has labels in both lists, it
@@ -4700,7 +4722,9 @@ every state below.
   same name, an account of their own (members with a Plex account), or
   Leave out; a hint only for the choices that need one. Their limits as
   one quiet row of icons and words (up to age 11 from Plex's Older kid,
-  the libraries Plex shared, a label never shown). A PIN-protected user
+  the libraries Plex shared, a label never shown), for a new profile only.
+  Joining a profile already here, or one an earlier move made, says "Kids
+  keeps its own limits here." instead. A PIN-protected user
   asks for **their Plex PIN** with **Check with Plex** (a `caution` "Needs
   a PIN" pill until it's checked); checked, "…checked with Plex. It
   becomes the profile's PIN." with Change. Your own row offers **Type your
@@ -4727,9 +4751,9 @@ every state below.
   items have no action. The lists are followed by a
   `sunken` block of what happens: the backup first, so it can be undone;
   Plex not changed; that it can take a while, and the page can be left.
-  **Move in now**. If Bosh restarted
-  while choosing, a `trouble` notice with a key asks to sign in with Plex
-  again, choices kept, and Move in now is disabled with why under it.
+  **Move in now**. If the
+  Plex sign-in ended while choosing, a `trouble` notice with a key says so and
+  asks to sign in with Plex again, choices kept, and Move in now is disabled with why under it.
 - **Under way** (`#settings/moving-in` while it runs): **Stop** in the
   area's head (it asks, not danger-colored: what came stays); a summary
   ("DS920 → Simon's server", started, time left, that Plex keeps
@@ -4738,8 +4762,8 @@ every state below.
   current one (`primary`, a spinner) with its detail in a `sunken` box
   (a library's files read with time left; titles found; for watch history
   a row per person, ticked, reading with a bar, or next), the rest with a
-  clock in `muted`. **Waiting for Plex** and **restarted, needs the
-  sign-in** are `trouble` notices at the top (offline icon; key icon with
+  clock in `muted`. **Waiting for Plex** and **the Plex sign-in
+  ended** are `trouble` notices at the top (offline icon; key icon with
   **Sign in with Plex**), the current mark outlined; **Stopped** says what
   stayed and offers **Move in again** and the report.
 - **Elsewhere while it runs**: Home's status strip (see

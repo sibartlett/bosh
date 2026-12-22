@@ -25,7 +25,14 @@
   // The libraries limits choose from, with how many works each holds.
   const libraryWorks = { library: 1342, "kids-movies": 96, shows: 132 };
   // The owner's labels (catalog.md: labels are the owner's, for rules and collections).
-  const labels = ["Christmas", "Family Night", "Not for kids", "Scary", "Too sad"];
+  const labels = [
+    "Christmas",
+    "Family Night",
+    "Not for kids",
+    "Scary",
+    "Too sad",
+    "Not for anyone under sixteen, whatever the rating on the box says",
+  ];
 
   // Age ratings, as Pley's table has them: each rating is an age underneath.
   const systems = {
@@ -250,7 +257,7 @@
       account: "simon",
       limits: limits({
         age: { how: "rating", country: "United Kingdom", rating: "15" },
-        hide: ["Too sad"],
+        hide: ["Too sad", "Not for anyone under sixteen, whatever the rating on the box says"],
         record: true,
         // Robin downloads on the family's MacBook and Robin's own iPad only,
         // and in Swiftfin on the iPad.
@@ -877,7 +884,7 @@
     lines
       .map(([k, t]) => {
         const [to, h, section] = lineHome[k];
-        return `<li><a class="seen-line" href="${tabHref(to)}" data-jump="${h}">${svg(summaryIcons[k])}<span>${esc(t)}<span class="adm-sr">. Change it in ${section}</span></span>${svg("right", "seen-go")}</a></li>`;
+        return `<li><a class="seen-line" href="${tabHref(to)}" data-jump="${h}">${svg(summaryIcons[k])}<span>${A.namesIn(esc(t), labels)}<span class="adm-sr">. Change it in ${section}</span></span>${svg("right", "seen-go")}</a></li>`;
       })
       .join("");
   const sees = (lines) => lines.filter(([k]) => lineHome[k][0] === "");
@@ -911,7 +918,7 @@
   /* ---------- The limits editor ---------- */
 
   const chip = (label, kind, locked) =>
-    `<li class="lbl-chip ${kind}${locked ? " locked" : ""}">${svg(kind === "hide" ? "hidden" : "check")}<span>${esc(label)}</span>${locked ? `<span class="adm-sr">, set by the main profile</span>${svg("lock", "lbl-lock")}` : `<button type="button" class="lbl-x" data-lbl-remove="${kind}" data-lbl="${esc(label)}" aria-label="Stop ${kind === "hide" ? "hiding" : "showing"} ${esc(label)}">${svg("close")}</button>`}</li>`;
+    `<li class="lbl-chip ${kind}${locked ? " locked" : ""}">${svg(kind === "hide" ? "hidden" : "check")}<bdi>${esc(label)}</bdi>${locked ? `<span class="adm-sr">, set by the main profile</span>${svg("lock", "lbl-lock")}` : `<button type="button" class="lbl-x" data-lbl-remove="${kind}" data-lbl="${esc(label)}" aria-label="Stop ${kind === "hide" ? "hiding" : "showing"} ${esc(label)}">${svg("close")}</button>`}</li>`;
   const savedNote = (key) => `<span class="saved-note" id="saved-lim-${key}" hidden>${svg("check")}Saved</span>`;
 
   function editor(id) {
@@ -939,7 +946,7 @@
         : `<p class="age-held" id="age-held"><span class="age-num">${age}</span><span><strong>${name} is held to age ${age}</strong>${how === "birthday" ? `. ${birthdayNext(l)}` : how === "age" ? `: about ${ratingFor(age)}.` : `: works rated ${l.age.rating} and under.`}</span></p>`;
     if (tab === "profile") return "";
     const ceiling = T
-      ? `<div class="notice ceiling" role="note">${svg("lock")}<p><strong>${esc(possessive(owner.name))} own limits are as far as ${name} can go.</strong> ${esc(summaryOfTop(T, owner.name))} Choices past them are grayed out.</p></div>`
+      ? `<div class="notice ceiling" role="note">${svg("lock")}<p><strong>${esc(possessive(owner.name))} own limits are as far as ${name} can go.</strong> ${A.namesIn(esc(summaryOfTop(T, owner.name)), T.hide)} Choices past them are grayed out.</p></div>`
       : "";
     if (tab === "can-do") return `${ceiling}${canDo()}`;
     return `${ceiling}
@@ -1212,7 +1219,7 @@
     return `<section class="pb-section lim lbl-sec" aria-labelledby="${scope}-lbl-h" data-lbl-scope="${scope}" data-lbl-age="${hasAge ? "set" : "none"}">
       <div class="pb-head"><h2 id="${scope}-lbl-h">Labels</h2>${saved}</div>
       <p class="area-sub lbl-intro">${mock.admin ? "Your own tags on works, added on a work's page." : "Tags your server's administrators put on works."}</p>
-      <div class="lbl-summary"><span class="lbl-line" id="${scope}-lbl-line">${esc(labelsLine(l, T, hasAge))}</span><button type="button" class="btn secondary small" data-lbl-toggle="${k}" aria-expanded="${open}" aria-controls="${scope}-lbl-body">${open ? "Done" : any ? "Change" : "Add labels"}</button></div>
+      <div class="lbl-summary"><span class="lbl-line" id="${scope}-lbl-line">${A.namesIn(esc(labelsLine(l, T, hasAge)), l.show)}</span><button type="button" class="btn secondary small" data-lbl-toggle="${k}" aria-expanded="${open}" aria-controls="${scope}-lbl-body">${open ? "Done" : any ? "Change" : "Add labels"}</button></div>
       <div class="lbl-body" id="${scope}-lbl-body"${open ? "" : " hidden"}>
       <div class="lbl-group"><h3 id="${scope}-lbl-hide-h">${svg("hidden")}Hide works with these labels</h3>
         <ul class="lbl-chips" aria-labelledby="${scope}-lbl-hide-h">${[...(T ? T.hide : []), ...l.hide.filter((x) => !T || !T.hide.includes(x))].map((x) => chip(x, "hide", T && T.hide.includes(x))).join("") || '<li class="lbl-none">None</li>'}</ul>
@@ -1717,7 +1724,7 @@
       v.sees && offline
         ? `<p class="seen-avail">${svg("offline")}It's unavailable right now: the only copy ${esc(p.name)} can reach, in ${esc(andList(reach))}, is in a folder that's offline. ${esc(p.name)} sees it, marked Unavailable, and can't play it until the folder is back. Nothing tells ${esc(p.name)} other copies exist.</p>`
         : "";
-    box.innerHTML = `<p class="seen-answer ${v.sees ? "yes" : "no"}">${svg(v.sees ? "check" : "close")}<strong>${v.sees ? `${esc(p.name)} sees ${esc(w.title)}` : `Hidden from ${esc(p.name)}`}</strong></p><ul class="why">${v.why.map(([k, t]) => `<li class="${k}">${svg(k === "for" ? "check" : "minus")}${esc(t)}</li>`).join("")}</ul>${avail}`;
+    box.innerHTML = `<p class="seen-answer ${v.sees ? "yes" : "no"}">${svg(v.sees ? "check" : "close")}<strong>${v.sees ? `${esc(p.name)} sees ${esc(w.title)}` : `Hidden from ${esc(p.name)}`}</strong></p><ul class="why">${v.why.map(([k, t]) => `<li class="${k}">${svg(k === "for" ? "check" : "minus")}<span>${A.namesIn(esc(t), labels)}</span></li>`).join("")}</ul>${avail}`;
     if (!quiet) box.closest(".seen-check").querySelector("#seen-q").focus();
   }
   document.addEventListener("input", (e) => {

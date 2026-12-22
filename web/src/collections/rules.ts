@@ -504,7 +504,7 @@ export function ruleWords(
   rule: Rule,
   names: (id: string) => string | undefined = () => undefined,
   counting = false,
-): { lead: string; lines: string[] } {
+): { lead: string; lines: string[]; named: string[] } {
   const pruned = counting ? prune(rule.match) : rule.match;
   const lines = pruned.items.map((clause) =>
     isGroup(clause) ? groupWords(clause, names, false) : conditionWords(clause, names),
@@ -519,7 +519,11 @@ export function ruleWords(
     lines.length === 0
       ? say("rules.lead.nothingElse", { which, sorted })
       : say(pruned.any && lines.length > 1 ? "rules.lead.whereAny" : "rules.lead.where", { which, sorted });
-  return { lead, lines };
+  // What the lines quote, which can be long: a label, a person, a collection's name.
+  const named = conditions(pruned).flatMap(({ condition }) =>
+    condition.values.flatMap((value) => (typeof value === "string" ? [names(value) ?? value] : [])),
+  );
+  return { lead, lines, named };
 }
 
 /** A group without its conditions that have nothing chosen, nor groups left empty. */

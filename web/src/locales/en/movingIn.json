@@ -90,7 +90,7 @@
     "stepOf": "Step {{at}} of {{all}}: <name>{{name}}</name>"
   },
   "forgot": {
-    "title": "Bosh restarted while you were choosing",
+    "title": "Your Plex sign-in ended",
     "line": "Sign in with Plex again to carry on. Your choices are as you left them."
   },
   "looking": {
@@ -212,7 +212,7 @@
     "notKept": {
       "plex_limits_unread": "Plex wouldn't say what their limits are; set them after moving in.",
       "only_libraries_brought": "Only libraries you bring open to them.",
-      "libraries_closed": "Some libraries stay closed to them, as on Plex.",
+      "libraries_closed": "Some libraries Plex shares with them stay closed here.",
       "history_unread": "Plex wouldn't give their history.",
       "plays_unread": "Plex wouldn't give their plays.",
       "playlists_unread": "Plex wouldn't give their playlists.",
@@ -303,7 +303,7 @@
     "heldSignIn": "Waiting for you to sign in with Plex.",
     "stoppedHere": "Stopped here.",
     "signInTitle": "Sign in with Plex to carry on",
-    "signInLine": "Bosh restarted, and it never keeps your Plex token. Sign in again and the move picks up where it was.",
+    "signInLine": "Your Plex sign-in ended. Sign in again and the move picks up where it was.",
     "waitingTitle": "Waiting for Plex",
     "waitingLine": "Plex isn't answering. Bosh asks again every minute; check that the Plex server is on.",
     "stoppedTitle": "Moving in stopped",
@@ -362,7 +362,7 @@
     "caughtUp": "Caught up",
     "when": "From {{name}}, {{span}}.",
     "allCame": "Everything you chose came over.",
-    "mostCame": "Most of it came over. What didn't is below, each with what to do; moving in again brings it without bringing anything twice.",
+    "mostCame": "Most of it came over. What didn't is below, each with what to do; moving in again brings what still can come, and nothing twice.",
     "eachPerson": "Each person",
     "anAccount": "An account",
     "facts_one": "{{watched}} watched, {{resume}} in progress, {{ratings}} ratings, {{playlists}} playlist.",
@@ -372,6 +372,10 @@
     "notFound_one": "<strong>{{n}} title</strong> wasn't found here.",
     "notFound_other": "<strong>{{n}} titles</strong> weren't found here.",
     "seeWhich": "See which",
+    "labelsLost_one": "{{n}} title had more labels than fit. Check it if a label hides it from someone.",
+    "labelsLost_other": "{{n}} titles had more labels than fit. Check them if a label hides them from someone.",
+    "picturesUnread_one": "Plex wouldn't give {{n}} picture.",
+    "picturesUnread_other": "Plex wouldn't give {{n}} pictures.",
     "asListed_one": "{{n}} collection or playlist is listed as it was, since Bosh can't make it the same way.",
     "asListed_other": "{{n}} collections and playlists are listed as they were, since Bosh can't make them the same way.",
     "rulesWait_one": "{{n}} recording rule couldn't be made.",
@@ -510,6 +514,8 @@
       "keptHere_other": "{{n}} edits made here were kept over Plex's.",
       "labels_one": "{{n}} title labeled.",
       "labels_other": "{{n}} titles labeled.",
+      "labelsLost_one": "{{n}} title had more labels than fit. Check it if a label hides it from someone.",
+      "labelsLost_other": "{{n}} titles had more labels than fit. Check them if a label hides them from someone.",
       "studio_one": "{{n}} studio edit isn't kept: studios here come from the metadata.",
       "studio_other": "{{n}} studio edits aren't kept: studios here come from the metadata.",
       "year_one": "{{n}} year edit isn't kept: years here come from the metadata.",
@@ -536,6 +542,7 @@
     },
     "rules": {
       "none": "No recording rules came over.",
+      "unread": "Plex wouldn't give its recording rules.",
       "made_one": "{{n}} rule made.",
       "made_other": "{{n}} rules made.",
       "notKept": "{{title}}: {{what}} isn't kept.",
@@ -605,7 +612,7 @@
   "personNotKept": {
     "plex_limits_unread": "Plex wouldn't say what {{name}}'s limits are: set them in Users.",
     "only_libraries_brought": "{{name}} only opens the libraries you brought; open others in Users.",
-    "libraries_closed": "Some libraries stay closed to {{name}}, as on Plex.",
+    "libraries_closed": "Some libraries Plex shares with {{name}} aren't open to them here: they were left out, or hold more here than on Plex. Check {{name}}'s limits.",
     "history_unread": "Plex wouldn't give {{name}}'s history. Move in again to try once more.",
     "plays_unread": "Plex wouldn't give {{name}}'s plays. Move in again to try once more.",
     "playlists_unread": "Plex wouldn't give {{name}}'s playlists. Move in again to try once more.",

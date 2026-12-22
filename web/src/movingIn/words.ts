@@ -74,6 +74,9 @@ export function notKeptLines(codes: readonly string[] | null | undefined): strin
   return lines;
 }
 
+/** Whether a line of {@link notKeptLines} asks for a look, or only says how it is. */
+export const needsALook = (code: string) => code !== "only_libraries_brought";
+
 /** Reasons only the report says: a picture is brought as the move runs. */
 const REPORT_ONLY_NOT_KEPT = new Set(["picture_unread", "picture_unsupported", "limits"]);
 

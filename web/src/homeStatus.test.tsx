@@ -128,7 +128,7 @@ test("a move needing the sign-in says why, with the one thing to do", async () =
   );
   start("/");
   const strip = await screen.findByRole("region", { name: "Moving in from Plex" });
-  expect(within(strip).getByText("Bosh restarted: sign in with Plex again to carry on.")).toBeTruthy();
+  expect(within(strip).getByText("Your Plex sign-in ended. Sign in again to carry on.")).toBeTruthy();
   stream.send("scan_started", { library: "l2", location: "o2", scan: 2 });
   await waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/libraries/l2/scan")).toBe(true));
   await new Promise((resolve) => setTimeout(resolve, 50));
