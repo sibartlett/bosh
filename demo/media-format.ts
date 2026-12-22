@@ -2,6 +2,8 @@ import { cardWidths, resumeWidths, wideWidths } from "../web/src/pictures";
 
 export const videoWidth = 1280;
 export const videoHeight = 720;
+/** The smaller encode the sample episode offers as a quality. */
+export const smallHeight = 480;
 export const liveFolder = "linear-720p";
 export const mediaIndex = "index-720p.json";
 export const previewsFolder = "previews-720p";

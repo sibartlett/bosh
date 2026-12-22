@@ -14,6 +14,7 @@ import {
   previewSet,
   previewWidth,
   sampleEpisode,
+  smallHeight,
   sizedFile,
   stillFile,
   videoFile,
@@ -365,11 +366,11 @@ async function preparePlayback(video: string) {
     }
     return dest;
   }
-  const small = await variant(videoFile(sampleEpisode, 480), [
+  const small = await variant(videoFile(sampleEpisode, smallHeight), [
     "-i",
     video,
     "-vf",
-    "scale=854:480,setsar=1",
+    `scale=854:${smallHeight},setsar=1`,
     "-c:v",
     "libx264",
     "-crf",
@@ -393,7 +394,7 @@ async function preparePlayback(video: string) {
     "-b:a",
     "96k",
   ]);
-  await variant(videoFile(sampleEpisode, 480, true), [
+  await variant(videoFile(sampleEpisode, smallHeight, true), [
     "-i",
     small,
     "-i",

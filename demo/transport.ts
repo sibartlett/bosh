@@ -10,7 +10,7 @@ import { collections, collectionPath } from "./collections";
 import { loadLibrary } from "./library";
 import { candidates, manage } from "./manage";
 import { previewColumns, previewRows, previewSet, sampleEpisode } from "./media-format";
-import { playback, subtitles, subtitlesPath } from "./playback";
+import { descriptions, playback, subtitlesPath } from "./playback";
 import { demoLogs } from "./logs";
 import { liveApi } from "./live";
 import { demoRecordings } from "./recordings";
@@ -622,10 +622,10 @@ export function createTransport(
         }
       }
     }
-    if (method === "GET" && path === subtitlesPath)
-      return !data.filmById(sampleEpisode)
-        ? missing()
-        : new Response(subtitles, { headers: { "Content-Type": "text/vtt; charset=utf-8" } });
+    if (method === "GET" && path === subtitlesPath) {
+      if (!data.filmById(sampleEpisode)) return missing();
+      return new Response(descriptions, { headers: { "Content-Type": "text/vtt; charset=utf-8" } });
+    }
     if (method === "POST" && path === "/api/v1/play") {
       const body = (await request.json()) as Schema["PlayBody"];
       const film = data.filmById(body.work);
@@ -635,11 +635,7 @@ export function createTransport(
       // Up next picked up from the device's queue, for the player to say so once.
       const kept =
         !body.replaces && !body.queue_from && !body.entry && queue.next.length ? queue.next.length : undefined;
-      const previous = body.replaces ? sessions.get(body.replaces) : undefined;
-      const { file, ...options } = playback(
-        body,
-        previous?.queue.now?.work === body.work ? previous.quality : undefined,
-      );
+      const { file, ...options } = playback(body, sessions.get(body.replaces ?? "")?.quality);
       sessions.set(session, { queue, quality: options.quality.chosen });
       deviceSessions.set(body.device, session);
       const shown = assets[film.id]?.previews;

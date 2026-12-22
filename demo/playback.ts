@@ -1,14 +1,14 @@
 import type { components } from "../web/src/schema";
-import { sampleEpisode, videoHeight, videoFile } from "./media-format";
+import { sampleEpisode, smallHeight, videoHeight, videoFile } from "./media-format";
 
 type Schema = components["schemas"];
 export const subtitlesPath = `/api/v1/demo/${sampleEpisode}.vtt`;
-export const monoTrack = 2;
-export const descriptionTrack = 3;
+const monoTrack = 2;
+const descriptionTrack = 3;
 const introEndMs = 9000;
 
 // Llama Drama has no dialogue. Describe the action on the sample file's timeline.
-export const subtitles = `WEBVTT
+export const descriptions = `WEBVTT
 
 00:00:02.000 --> 00:00:06.000
 A road winds through the mountains.
@@ -47,39 +47,74 @@ The credits roll.
 The llama gets back on his feet.
 `;
 
-export function playback(body: Schema["PlayBody"], previous?: Schema["QualityName"]) {
-  const sample = body.work === sampleEpisode;
+/** Llama Drama's second soundtrack and its descriptions, beside the soundtrack every title has. */
+export function addSampleTracks(copy: Pick<Schema["CopyInfo"], "audio_tracks" | "subtitle_tracks">) {
+  const stereo = copy.audio_tracks[0]!;
+  stereo.title = "Soundtrack";
+  copy.audio_tracks.push({
+    ...stereo,
+    id: monoTrack,
+    channels: 1,
+    default: false,
+    original: false,
+    label_marks: [],
+  });
+  copy.subtitle_tracks.push({
+    id: descriptionTrack,
+    language: "eng",
+    title: "Scene descriptions",
+    codec: "webvtt",
+    external: true,
+    picture: false,
+    default: false,
+    forced: false,
+    commentary: false,
+    hearing_impaired: false,
+    label_marks: [],
+  });
+}
+
+type Playback = { file: string } & Pick<
+  Schema["Decision"],
+  "audio" | "quality" | "original_only" | "subtitles" | "markers" | "chapters"
+>;
+
+/** What plays for a request. `previous` is the quality of the session it replaces. */
+export function playback(body: Schema["PlayBody"], previous?: Schema["QualityName"]): Playback {
+  if (body.work !== sampleEpisode)
+    return {
+      file: videoFile(body.work),
+      audio: 1,
+      quality: { chosen: "original", playing: "original", offered: [], server_choice: "original" },
+      original_only: true,
+      subtitles: null,
+      markers: [],
+      chapters: [],
+    };
   // The player sends a quality on a quality change, but leaves it out on a track change.
   const wanted = body.quality ?? previous;
-  const chosen = sample && (wanted === "2m" || wanted === "auto") ? wanted : "original";
+  const chosen = wanted === "2m" || wanted === "auto" ? wanted : "original";
   const small = chosen === "2m";
-  const mono = sample && body.audio === monoTrack;
-  const quality: Schema["QualityAnswer"] = {
-    chosen,
-    playing: small ? "2m" : "original",
-    offered: sample ? [{ id: "2m", kbps: 2000, lines: 480 }] : [],
-    server_choice: "original",
-  };
-  const subtitles: Schema["Decision"]["subtitles"] =
-    sample && body.subtitles === descriptionTrack
-      ? { track: descriptionTrack, delivery: "beside", url: subtitlesPath }
-      : null;
-  const markers: Schema["MarkerAnswer"][] = sample ? [{ kind: "intro", start_ms: 0, end_ms: introEndMs }] : [];
+  const mono = body.audio === monoTrack;
   return {
-    file: videoFile(body.work, small ? 480 : videoHeight, mono),
+    file: videoFile(body.work, small ? smallHeight : videoHeight, mono),
     audio: mono ? monoTrack : 1,
-    quality,
-    original_only: !sample,
-    subtitles,
-    markers,
-    chapters: sample
-      ? [
-          { start_ms: 0, name: "Opening" },
-          { start_ms: introEndMs, name: "At the roadside" },
-          { start_ms: 27000, name: "The white line" },
-          { start_ms: 48000, name: "On the road" },
-          { start_ms: 76000, name: "Credits" },
-        ]
-      : [],
+    quality: {
+      chosen,
+      playing: small ? "2m" : "original",
+      offered: [{ id: "2m", kbps: 2000, lines: smallHeight }],
+      server_choice: "original",
+    },
+    original_only: false,
+    subtitles:
+      body.subtitles === descriptionTrack ? { track: descriptionTrack, delivery: "beside", url: subtitlesPath } : null,
+    markers: [{ kind: "intro", start_ms: 0, end_ms: introEndMs }],
+    chapters: [
+      { start_ms: 0, name: "Opening" },
+      { start_ms: introEndMs, name: "At the roadside" },
+      { start_ms: 27000, name: "The white line" },
+      { start_ms: 48000, name: "On the road" },
+      { start_ms: 76000, name: "Credits" },
+    ],
   };
 }
