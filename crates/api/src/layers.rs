@@ -213,15 +213,21 @@ async fn only_from_this_site(request: Request, next: Next) -> Response {
 /// What a session whose account must change its password may still
 /// reach: who it is, the password's change, signing in and out, switching
 /// to the main profile, the account and its profiles to pick from with
-/// their pictures, and what's public. Streams opened by their key take no
-/// session, so they aren't looked at either.
+/// their pictures, and what's public, the doorway's backdrop too. Streams
+/// opened by their key take no session, so they aren't looked at either.
 fn open_before_the_password(method: &Method, route: &str) -> bool {
     let reading = matches!(*method, Method::GET | Method::HEAD);
     route.starts_with("/api/v1/auth/")
         || matches!(route, "/api/v1/me" | "/api/v1/server" | "/api/v1/openapi.json" | "/api/v1/account/password")
         || matches!(route, "/api/v1/streams/{key}/{file}" | "/api/v1/cast/streams/{key}/{file}")
         || (reading
-            && matches!(route, "/api/v1/account" | "/api/v1/account/profiles" | "/api/v1/profiles/{id}/picture"))
+            && matches!(
+                route,
+                "/api/v1/account"
+                    | "/api/v1/account/profiles"
+                    | "/api/v1/profiles/{id}/picture"
+                    | "/api/v1/server/sign-in-art"
+            ))
 }
 
 /// What a session whose account must set two-step sign-in up may still
