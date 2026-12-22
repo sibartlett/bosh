@@ -1236,9 +1236,35 @@ test("Connections says when the mail server or a notification service isn't work
   expect(within(services).queryByText("Discord isn’t working.")).toBeNull();
 });
 
+test("a mail server waiting for its next try isn't said to be set up wrong", async () => {
+  signedIn({
+    "GET /api/v1/integrations": () => ({ status: 200, body: { items: [{ id: "smtp" }] } }),
+    "GET /api/v1/connections": () => ({
+      status: 200,
+      body: {
+        items: [
+          {
+            id: "smtp",
+            integration: "smtp",
+            config: { host: "smtp.example.com", from: "library@example.com", port: 587, encryption: "STARTTLS" },
+            // The server's DNS failed, and is back.
+            health: { state: "offline" },
+          },
+        ],
+      },
+    }),
+  });
+  start("/settings/connections/smtp");
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "The mail server isn’t working. Bosh tries again by itself.",
+  );
+  expect(screen.queryByText(/Check the server address/)).toBeNull();
+});
+
 test("changing who may use ntfy leaves an address being typed unsaved, and saving it can't be sent twice", async () => {
   const user = userEvent.setup();
   let answer = () => {};
+  let audience = "admins";
   const sent = signedIn({
     "GET /api/v1/server/notifications": () => ({
       status: 200,
@@ -1246,7 +1272,7 @@ test("changing who may use ntfy leaves an address being typed unsaved, and savin
         {
           service: "ntfy",
           revision: "one",
-          audience: "admins",
+          audience,
           origin: "https://old.example.com",
           configured: true,
           paused: true,
@@ -1257,6 +1283,7 @@ test("changing who may use ntfy leaves an address being typed unsaved, and savin
     }),
     "PUT /api/v1/server/notifications": async (body) => {
       if ((body as { confirm: boolean }).confirm) await new Promise<void>((done) => (answer = done));
+      audience = (body as { audience: string }).audience;
       return { status: 204 };
     },
   });
@@ -1271,6 +1298,9 @@ test("changing who may use ntfy leaves an address being typed unsaved, and savin
     origin: "https://old.example.com",
     confirm: false,
   });
+  // Still there once the change is read back.
+  await waitFor(() => expect(screen.getByLabelText<HTMLSelectElement>("Available to").value).toBe("everyone"));
+  expect(screen.getByLabelText<HTMLInputElement>("ntfy server address (HTTPS)").value).toBe("https://new.example.com");
   await user.click(screen.getByRole("button", { name: "Save address" }));
   const dialog = await screen.findByRole("dialog");
   await user.click(within(dialog).getByRole("button", { name: "Save address" }));

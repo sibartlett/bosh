@@ -38,6 +38,8 @@ export function NotifierArea() {
   const { state } = useLocation();
   const existing = query.data?.filter((v) => v.configured).map((v) => v.service) ?? [];
   const back = state?.back === hub ? hub : "/settings/connections";
+  // An address still being typed: above the form, which starts over as what's saved changes.
+  const [typed, setTyped] = useState<string>();
   return (
     <div className="flex max-w-[44rem] flex-col gap-section">
       <AreaHead
@@ -52,12 +54,14 @@ export function NotifierArea() {
       {query.data
         ?.filter((v) => (service ? v.service === service : v.configured || v.service === "email"))
         .map((v) => (
-          <Policy key={v.service + v.revision + v.audience} view={v} back={back} />
+          <Policy key={v.service + v.revision + v.audience} view={v} back={back} typed={typed} setTyped={setTyped} />
         ))}
       {service && !existing.includes(service) && ["ntfy", "discord"].includes(service) && query.data && (
         <Policy
           key={service}
           back={back}
+          typed={typed}
+          setTyped={setTyped}
           view={{ service, connected: false, configured: false, paused: true, failed: false, audience: "off" }}
         />
       )}
@@ -65,14 +69,15 @@ export function NotifierArea() {
     </div>
   );
 }
-function Policy({ view, back }: { view: Service; back: string }) {
+function Policy(props: { view: Service; back: string; typed?: string; setTyped: (address?: string) => void }) {
+  const { view, back, typed, setTyped } = props;
   const { service, configured, revision } = view;
   const { t } = useTranslation("settings");
   const client = useQueryClient();
   const navigate = useNavigate();
   const { hash } = useLocation();
   const [audience, setAudience] = useState(view.audience ?? "off");
-  const [origin, setOrigin] = useState(view.origin ?? "");
+  const origin = typed ?? view.origin ?? "";
   const [confirm, setConfirm] = useState(false);
   const email = service === "email";
   const adding = !configured && !email;
@@ -84,8 +89,9 @@ function Policy({ view, back }: { view: Service; back: string }) {
           body: { service, revision, confirm, ...change, origin: service === "ntfy" ? change.origin : null },
         }),
       ),
-    onSuccess: async () => {
+    onSuccess: async (_, change) => {
       setConfirm(false);
+      if (change.origin === typed) setTyped(undefined);
       await Promise.all(
         [policies.queryKey, connectionsQuery.queryKey, destinations.queryKey].map((queryKey) =>
           client.invalidateQueries({ queryKey }),
@@ -125,7 +131,7 @@ function Policy({ view, back }: { view: Service; back: string }) {
       {service === "ntfy" && (
         <Field label={t("notifiers.origin")}>
           {(control) => (
-            <input {...control} type="url" required value={origin} onChange={(e) => setOrigin(e.target.value)} />
+            <input {...control} type="url" required value={origin} onChange={(e) => setTyped(e.target.value)} />
           )}
         </Field>
       )}

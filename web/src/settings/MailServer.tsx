@@ -55,21 +55,30 @@ const messages = {
   secrets_unreadable: "mail.reload",
 } as const;
 
-/** Why the mail server isn't working, in words: a reason not known here is a failed connection. */
+/**
+ * Why the mail server isn't working, in words: a reason not known here is a
+ * failed connection. With none it was the server's DNS, back now, and Bosh
+ * waits for its own next try.
+ */
 function useWords() {
   const { t } = useTranslation("settings");
   return (reason?: string | null) =>
-    t(reason && Object.hasOwn(messages, reason) ? messages[reason as keyof typeof messages] : "mail.failed");
+    !reason
+      ? t("connections.triesAgain")
+      : t(Object.hasOwn(messages, reason) ? messages[reason as keyof typeof messages] : "mail.failed");
 }
 
 function Failure({ error, reason }: { error?: Error; reason?: string | null }) {
+  const { t } = useTranslation("settings");
   const words = useWords();
   const code = error ? reasonOf(error) : reason;
   if (error && !code) return <Problem error={error} />;
   return (
     <p role="alert" className="flex items-start gap-1.5 text-base text-danger">
       <Icon name="alert" className="mt-1 size-4" />
-      <span className="min-w-0">{words(code)}</span>
+      <span className="min-w-0">
+        {!code && t("mail.notWorking")} {words(code)}
+      </span>
     </p>
   );
 }
@@ -122,6 +131,8 @@ function useMailChange() {
 function MailForm({ saved, cancel, onAdded }: { saved?: Connection; cancel: string; onAdded: () => void }) {
   const { t } = useTranslation("settings");
   const navigate = useNavigate();
+  // Says where Back goes.
+  const { state } = useLocation();
   const say = useSay();
   const changed = useMailChange();
   const [encryption, setEncryption] = useState<keyof typeof ports>(
@@ -144,7 +155,7 @@ function MailForm({ saved, cancel, onAdded }: { saved?: Connection; cancel: stri
       say(t("mail.connected"));
       if (!saved) onAdded();
       await changed(answer.connection);
-      void navigate(path, { replace: true });
+      void navigate(path, { replace: true, state });
     },
   });
   return (
