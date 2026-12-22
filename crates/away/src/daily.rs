@@ -16,6 +16,8 @@ const RUN_GAP_MS: i64 = 60 * 60 * 1000;
 pub enum Resolution {
     Found,
     NotFound,
+    // Found, but outside the home: a caution only, as a service in front of
+    // the server may stand there.
     Elsewhere,
     Timeout,
 }
@@ -56,14 +58,14 @@ impl Away {
     }
 
     /// The address to look up now, if it's due: a day after it was found,
-    /// sooner after a failure, or when the server's networks `changed`.
+    /// sooner otherwise, or when the server's networks `changed`.
     pub fn due(&self, changed: bool) -> Option<super::View> {
         let view = self.view();
         if !view.address.looked_up() {
             return None;
         }
         let waits = view.daily.as_ref().is_some_and(|last| {
-            let wait = if last.failed_since.is_some() { RETRY_MS } else { DAY_MS };
+            let wait = if last.result == Resolution::Found { DAY_MS } else { RETRY_MS };
             // One in the future was before the clock was set back.
             (0..wait).contains(&(self.now() - last.at))
         });
@@ -95,7 +97,8 @@ impl Away {
                 Lookup::Found(ips) if kept.address.elsewhere(&ips, &kept.home_public) => Resolution::Elsewhere,
                 Lookup::Found(_) => Resolution::Found,
             };
-            let failed_since = (result != Resolution::Found).then(|| {
+            let failed = matches!(result, Resolution::NotFound | Resolution::Timeout);
+            let failed_since = failed.then(|| {
                 let Some((last, since)) = kept.daily.as_ref().and_then(|d| Some((d.at, d.failed_since?))) else {
                     return now;
                 };

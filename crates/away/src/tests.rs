@@ -334,6 +334,30 @@ async fn failures_alert_after_a_day_and_recovery_shows_sooner() {
 }
 
 #[tokio::test]
+async fn a_name_leading_elsewhere_is_a_caution_and_never_an_alert() {
+    let (away, clock, _dir) = away().await;
+    away.set(proxy("bosh.example.com"), OWNER).await.unwrap();
+    let nonce = away.start_home().unwrap();
+    let client = Some(ip("203.0.113.7"));
+    let network = ArrivalNetwork::Public;
+    away.arrived(&nonce, Arrival { client, via: None, untrusted: None, network, learnable: true });
+    away.finish_home(&nonce, true).await.unwrap();
+    let elsewhere = || Lookup::Found(vec![ip("198.51.100.24")]);
+    // A day of failures, then a name that's found: the alert is over.
+    for lookup in std::iter::repeat_n(Lookup::NotFound, 97) {
+        clock.advance(Duration::from_secs(15 * 60));
+        away.checked(&away.due(false).unwrap(), lookup).await.unwrap();
+    }
+    assert!(matches!(away.incident(), Some(Some(_))));
+    for _ in 0..200 {
+        clock.advance(Duration::from_secs(15 * 60));
+        away.checked(&away.due(false).expect("looked at again soon"), elsewhere()).await.unwrap();
+        assert_eq!(away.incident(), Some(None));
+    }
+    assert_eq!(away.view().daily.unwrap().result, Resolution::Elsewhere);
+}
+
+#[tokio::test]
 async fn a_look_from_before_the_clock_was_set_back_doesnt_hold_the_next() {
     let (away, clock, _dir) = away().await;
     away.set(proxy("bosh.example.com"), OWNER).await.unwrap();

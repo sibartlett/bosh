@@ -371,8 +371,8 @@ nonces of 32 bytes or fewer, and is rate limited per address.
 - **Again daily** while Bosh's address is set, by a paired server or the
   relay where there is one, and when the server's
   network changes. With only a phone, the server looks the name up daily
-  and when its networks change, and a name that failed again every 15
-  minutes until it's found. A Tailscale name isn't looked up: only the
+  and when its networks change, and a name that failed or leads elsewhere
+  again every 15 minutes until it's right. A Tailscale name isn't looked up: only the
   tailnet finds it, and the server's own DNS may not ask the tailnet. A
   missing name or a timeout fails the check. When the system says the
   name isn't found, the server looks up `example.com.` too, and if that
@@ -381,7 +381,8 @@ nonces of 32 bytes or fewer, and is rate limited per address.
   [DNS problem](ops.md#health), as the home's own DNS may answer for
   Bosh's name alone. For a reverse proxy, a
   name that leads only to public addresses outside the home's known set
-  fails too. A local answer can be split
+  is a caution in Settings, never a failure or an alert: a service in front
+  of the server may stand there. A local answer can be split
   DNS. Finding the name alone never proves the connection works. Health shows the last result
   ([ops.md](ops.md#health)); `away_unreachable` tells administrators once
   every check has failed for a day (not counting time the server
