@@ -5,7 +5,7 @@ sidebar:
   order: 5
 ---
 
-If you’ve lost your phone, try a [recovery code](/docs/managing-your-household/two-step-sign-in/#sign-in-with-a-code)
+If you’ve lost the device you sign in with, try a [recovery code](/docs/managing-your-household/two-step-sign-in/#sign-in-with-a-code)
 or a passkey on another device. If you’re still locked out, ask an
 administrator to reset your password or turn off two-step sign-in
 in **Settings → Users**.
@@ -22,7 +22,7 @@ Stop the server before running either command, then start it again.
   sign-in name. Bosh asks for the new password twice. If you use
   two-step sign-in, you’ll still need your second step or a recovery
   code when you sign in with the new password.
-- **You lost your phone and your recovery codes**: run
+- **You lost your second step and your recovery codes**: run
   `bosh reset-two-step` with your sign-in name. It turns off two-step
   sign-in and removes your passkeys and recovery codes. Your password
   stays the same. After signing in, [set up two-step sign-in again](/docs/managing-your-household/two-step-sign-in/).

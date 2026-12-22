@@ -1,6 +1,6 @@
 // Home shows the move from Plex or the first scans, never both.
 // See DESIGN.md#progress-and-status-bars.
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { isAdmin, type Me } from "./api";
@@ -36,13 +36,21 @@ export function HomeStatus({
   me,
   line,
   emptyState,
+  adding = false,
 }: {
+  /** What an empty Home says when nothing is on its way. */
   emptyState?: ReactNode;
+  /** Whether a library is being added in `emptyState`, which then stays while a scan leads. */
+  adding?: boolean;
   me: Me;
   line: Line | null | undefined;
 }) {
   const { t } = useTranslation(["home", "shell"]);
-  const { scans, settled, dismiss } = useFirstScans(me.profile.id);
+  // A scan that finishes while a move from Plex holds the strip isn't said
+  // later, out of date: the move's page has it.
+  // (A profile whose history is coming has no way there: it hears them.)
+  const moving = !!line?.step && !line.history_coming;
+  const { scans, settled, pending, dismiss } = useFirstScans(me.profile.id, moving);
   const running = scans.filter((scan) => scan.running);
   const finished = scans.filter((scan) => !scan.running);
   // The scan that leads keeps the lead while it runs: the strip doesn't
@@ -50,10 +58,23 @@ export function HomeStatus({
   const [leading, setLeading] = useState<string | null>(null);
   const lead = running.find((scan) => scan.library.id === leading) ?? running[0];
   if (settled && lead && lead.library.id !== leading) setLeading(lead.library.id);
-  // A scan that finishes while a move from Plex holds the strip isn't said
-  // later, out of date: the move's page has it.
-  // (A profile whose history is coming has no way there: it hears them.)
-  const moving = !!line?.step && !line.history_coming;
+  const drawn = useRef(false);
+  // How far the scan leading was last said to be, in quarters: it's said
+  // once its files are listed, and never goes back as it yields to other work.
+  const [said, setSaid] = useState<{ library: string; quarter: number } | null>(null);
+  if (lead?.status.listed) {
+    const quarter = lead.status.found ? Math.floor((4 * lead.status.grouped) / lead.status.found) : 0;
+    if (said?.library !== lead.library.id || quarter > said.quarter) setSaid({ library: lead.library.id, quarter });
+  }
+  // The last scan ending takes See the scan away. Focus on it goes to Dismiss, in its place.
+  const onDetails = useRef(false);
+  const dismissButton = useRef<HTMLButtonElement>(null);
+  const leads = !!lead;
+  useEffect(() => {
+    if (leads || !onDetails.current) return;
+    onDetails.current = false;
+    dismissButton.current?.focus({ preventScroll: true });
+  }, [leads]);
   const ended = finished.map((scan) => scan.library.id).join(" ");
   useEffect(() => {
     if (moving && ended) dismiss(ended.split(" "));
@@ -112,83 +133,99 @@ export function HomeStatus({
     );
   }
   const main = lead ?? finished[0];
-  if (!main) return emptyState;
-  if (!lead && !settled) return null;
+  // Opened, and not known yet whether a first scan runs: nothing, rather than
+  // an empty state the strip then replaces. A remote waits too (shell/tv.ts),
+  // as the strip changes where it starts.
+  if (!lead && pending && !drawn.current) return <span hidden data-start-wait />;
+  drawn.current = true;
+  const strip = main && (lead || settled);
   const waiting = !!emptyState;
   const other = running.find((scan) => scan !== lead);
   const ready = ({ library, status }: FirstScan) =>
     t("shell:scan.ready", { library: library.name, count: status.files, files: count(status.files) });
-  const quarter =
-    lead?.status.listed && lead.status.found ? Math.floor((4 * lead.status.grouped) / lead.status.found) : 0;
   return (
     <>
-      <section className="home-strip getting-ready" data-nav-vertical="" aria-labelledby="home-strip">
-        <h2 id="home-strip">
-          {!lead ? (
-            t("shell:scan.finished")
-          ) : waiting ? (
-            t("shell:scan.gettingReady")
-          ) : (
-            <>
-              <span className="max-[851px]:sr-only">{t("shell:scan.heading", { library: lead.library.name })}</span>
-              <span className="min-[851px]:hidden" aria-hidden="true">
-                {lead.library.name}
-              </span>
-            </>
-          )}
-        </h2>
-        {lead ? (
-          isAdmin(me) && (
-            <Link className={buttonClass("secondary", "home-strip-go")} to="/settings/libraries">
-              {t("shell:scan.details")}
-            </Link>
-          )
-        ) : (
-          <Button
-            kind="secondary"
-            className="home-strip-go"
-            onClick={() => {
-              dismiss(finished.map((f) => f.library.id));
-              const heading = document.querySelector<HTMLElement>(".home h1");
-              heading?.setAttribute("tabindex", "-1");
-              heading?.addEventListener("blur", () => heading.removeAttribute("tabindex"), { once: true });
-              heading?.focus();
-            }}
-          >
-            {t("shell:scan.dismiss")}
-          </Button>
-        )}
-        <div className="ready-progress">
+      {strip && (
+        <section className="home-strip getting-ready" data-nav-vertical="" aria-labelledby="home-strip">
+          <h2 id="home-strip">
+            {!lead ? (
+              t("shell:scan.finished")
+            ) : waiting ? (
+              t("shell:scan.gettingReady")
+            ) : (
+              <>
+                <span className="max-[851px]:sr-only">{t("shell:scan.heading", { library: lead.library.name })}</span>
+                <span className="min-[851px]:hidden" aria-hidden="true">
+                  {lead.library.name}
+                </span>
+              </>
+            )}
+          </h2>
           {lead ? (
-            <>
-              {waiting && <strong>{lead.library.name}</strong>}
-              <ScanProgress scan={lead} />
-            </>
+            isAdmin(me) && (
+              <Link
+                className={buttonClass("secondary", "home-strip-go")}
+                to="/settings/libraries"
+                onFocus={() => (onDetails.current = true)}
+                onBlur={() => (onDetails.current = false)}
+              >
+                {t("shell:scan.details")}
+              </Link>
+            )
           ) : (
-            ready(main)
+            <Button
+              ref={dismissButton}
+              kind="secondary"
+              className="home-strip-go"
+              onClick={() => {
+                dismiss(finished.map((f) => f.library.id));
+                const heading = document.querySelector<HTMLElement>(".home h1");
+                heading?.setAttribute("tabindex", "-1");
+                heading?.addEventListener("blur", () => heading.removeAttribute("tabindex"), { once: true });
+                heading?.focus({ preventScroll: true });
+              }}
+            >
+              {t("shell:scan.dismiss")}
+            </Button>
           )}
-        </div>
-        <div className="ready-other" aria-live="polite">
-          {other && (
-            <div>
-              {more === 1
-                ? t("shell:scan.alsoScanning", { library: other.library.name })
-                : t("shell:scan.more", { n: more })}
-            </div>
-          )}
-          {finished
-            .filter((scan) => scan !== main)
-            .map((scan) => (
-              <div key={scan.library.id}>{ready(scan)}</div>
-            ))}
-          <span className="sr-only">
+          <div className="ready-progress">
+            {lead ? (
+              <>
+                {waiting && <strong>{lead.library.name}</strong>}
+                <ScanProgress scan={lead} />
+              </>
+            ) : (
+              ready(main)
+            )}
+          </div>
+          <div className="ready-other" aria-live="polite">
+            {other && (
+              <div>
+                {more === 1
+                  ? t("shell:scan.alsoScanning", { library: other.library.name })
+                  : t("shell:scan.more", { n: more })}
+              </div>
+            )}
+            {finished
+              .filter((scan) => scan !== main)
+              .map((scan) => (
+                <div key={scan.library.id}>{ready(scan)}</div>
+              ))}
             {lead
-              ? t("shell:scan.milestone", { library: lead.library.name, percent: percent(quarter * 25) })
-              : t("shell:scan.finishedOf", { library: main.library.name })}
-          </span>
-        </div>
-      </section>
-      {lead ? waiting && <p className="text-ink-soft">{t("shell:scan.waiting")}</p> : emptyState}
+              ? said?.library === lead.library.id && (
+                  <span className="sr-only">
+                    {t("shell:scan.milestone", { library: lead.library.name, percent: percent(said.quarter * 25) })}
+                  </span>
+                )
+              : finished.map((scan) => (
+                  <span key={scan.library.id} className="sr-only">
+                    {t("shell:scan.finishedOf", { library: scan.library.name })}
+                  </span>
+                ))}
+          </div>
+        </section>
+      )}
+      {lead && waiting && !adding ? <p className="text-ink-soft">{t("shell:scan.waiting")}</p> : emptyState}
     </>
   );
 }

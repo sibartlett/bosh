@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetReads } from "./player/ahead";
-import { at, me, serve, start, type Handler } from "./testing";
+import { at, me, serve, start, type Handler, type Route } from "./testing";
 
 // The player isn't tested here.
 vi.mock("hls.js", () => ({ default: class {} }));
@@ -81,7 +81,7 @@ const tenet = {
 };
 
 /** A signed-in server with Tenet, as `who`, and `routes`. */
-function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
+function signedIn(routes: Record<string, Route> = {}, who: unknown = me) {
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: who }),
@@ -1797,6 +1797,57 @@ test("labels stay in the dialog until Save and use the server's spelling", async
   await screen.findByText("Family · Winter");
   expect(put).toHaveBeenCalledWith({ labels: ["Family", "Winter"] }, expect.anything());
   expect(document.activeElement).toBe(edit);
+});
+
+test("saving labels keeps another administrator's change, made since the page was opened", async () => {
+  const put = vi.fn((body: unknown) => ({ status: 200, body: { items: (body as { labels: string[] }).labels } }));
+  let labels = ["Scary"];
+  signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, labels } }),
+    "GET /api/v1/labels": () => ({ status: 200, body: { items: ["Family", "Scary", "Winter"] } }),
+    "PUT /api/v1/works/w1/labels": put,
+  });
+  const user = userEvent.setup();
+  start("/works/w1");
+  const edit = await screen.findByRole("button", { name: "Edit labels" });
+  labels = ["Scary", "Winter"];
+  await user.click(edit);
+  // Saved at once, whether or not the dialog has caught up.
+  await user.click(await screen.findByRole("checkbox", { name: "Family" }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(put).toHaveBeenCalled());
+  expect((put.mock.calls[0]![0] as { labels: string[] }).labels.sort()).toEqual(["Family", "Scary", "Winter"]);
+});
+
+test("a label typed before the server's list comes takes its spelling, and a refusal gives focus back", async () => {
+  let refuse = true;
+  let listed: () => void = () => {};
+  const put = vi.fn((body: unknown) =>
+    refuse
+      ? { status: 500, body: { code: "internal", message: "Something went wrong." } }
+      : { status: 200, body: { items: (body as { labels: string[] }).labels } },
+  );
+  signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, labels: [] } }),
+    "GET /api/v1/labels": async () => {
+      await new Promise<void>((done) => (listed = done));
+      return { status: 200, body: { items: ["Family"] } };
+    },
+    "PUT /api/v1/works/w1/labels": put,
+  });
+  const user = userEvent.setup();
+  start("/works/w1");
+  await user.click(await screen.findByRole("button", { name: "Add labels" }));
+  const input = screen.getByRole("textbox", { name: "New label" });
+  await user.type(input, "family{Enter}");
+  expect(put).not.toHaveBeenCalled();
+  listed();
+  expect(await screen.findByText("Something went wrong.")).toBeTruthy();
+  expect(put).toHaveBeenCalledWith({ labels: ["Family"] }, expect.anything());
+  await waitFor(() => expect(document.activeElement).toBe(input));
+  refuse = false;
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
 test.each([true, false])("only main member profiles see labels, read only (main %s)", async (main) => {

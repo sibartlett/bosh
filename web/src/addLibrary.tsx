@@ -2,7 +2,7 @@
 // folder on the server's computer, chosen by browsing it. On Home for
 // administrators for now; Settings → Libraries is its lasting place.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call, Failure } from "./api";
 import { Button, Field, fieldsOf, FolderPicker, Problem } from "./ui";
@@ -10,12 +10,22 @@ import { Button, Field, fieldsOf, FolderPicker, Problem } from "./ui";
 /** The kinds of library, named by `common:libraryKinds`. */
 const kinds = ["movies", "shows", "music", "audiobooks", "podcasts", "videos"] as const;
 
-/** Add a library, opening to its form. */
-export function AddLibrary({ kind = "secondary" }: { kind?: "primary" | "secondary" }) {
+/** Add a library, opening to its form. `onForm` hears whether the form is open. */
+export function AddLibrary({
+  kind = "secondary",
+  onForm,
+}: {
+  kind?: "primary" | "secondary";
+  onForm?: (open: boolean) => void;
+}) {
   const client = useQueryClient();
   const { t } = useTranslation(["shell", "common"]);
   const [open, setOpen] = useState(false);
   const [folder, setFolder] = useState<string | null>(null);
+  useEffect(() => {
+    onForm?.(open);
+    return () => onForm?.(false);
+  }, [open, onForm]);
   const add = useMutation({
     mutationFn: (fields: Record<string, string>) =>
       call(

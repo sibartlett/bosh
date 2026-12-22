@@ -8,6 +8,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { api, call, Failure } from "../api";
+import { build } from "../screens";
 import type { ServerState } from "../ui";
 
 /** How often the server is asked while it's out of reach. */
@@ -19,6 +20,30 @@ const checkEvery = 5 * 60_000;
 
 /** The version the page was loaded with: kept for the page's life, not the shell's. */
 let pageVersion: string | null = null;
+
+/** The version this build of the client last found: a page kept for offline starts from it, as the server may be newer by the time it answers. */
+const versionKey = "bosh-server-version";
+
+/** The page was opened offline: it's the version it was kept with. */
+export function startAtKeptVersion() {
+  try {
+    const kept = JSON.parse(localStorage.getItem(versionKey) ?? "null") as {
+      build?: unknown;
+      version?: unknown;
+    } | null;
+    if (kept?.build === build() && typeof kept.version === "string") pageVersion = kept.version;
+  } catch {
+    // Not known: the version it first finds.
+  }
+}
+
+function keepVersion(version: string) {
+  try {
+    localStorage.setItem(versionKey, JSON.stringify({ build: build(), version }));
+  } catch {
+    // Not kept: an update while it's offline isn't said.
+  }
+}
 
 /** Forgets the page's version, and the server lost, as a new page would: for tests. */
 export function forgetPageVersion() {
@@ -109,7 +134,10 @@ export function useServerReach() {
     return () => clearTimeout(wait);
   }, [back]);
 
-  if (pageVersion === null && server.data) pageVersion = server.data.version;
+  if (pageVersion === null && server.data) {
+    pageVersion = server.data.version;
+    keepVersion(pageVersion);
+  }
   const newer = !!server.data && server.data.version !== pageVersion;
 
   const state: ServerState | null = lostAt !== null ? "offline" : back ? "back" : newer && !later ? "newer" : null;

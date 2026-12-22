@@ -5,7 +5,7 @@
 // whole window is the restore, which waits for the server to come back on
 // the backup and goes on to sign-in.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { api, call, Failure } from "../api";
@@ -17,6 +17,7 @@ import {
   askEvery,
   backupsQuery,
   codeOf,
+  forgetRestored,
   longerAfter,
   madeAt,
   madeOn,
@@ -41,16 +42,21 @@ type Answer = { passphrase?: string; withoutKeys?: boolean };
 export function RestoreFlow({
   target,
   onCancel,
+  onStopped,
   onUploadGone,
 }: {
   target: Target;
   onCancel: () => void;
+  /** Its answer never came, and the server has since said it isn't restoring. */
+  onStopped: () => void;
   onUploadGone: () => void;
 }) {
   const [going, setGoing] = useState<{ facts: BackupFacts; answer: Answer } | null>(null);
   // Kept through a refused restore; a wrong one goes.
   const [passphrase, setPassphrase] = useState("");
   const client = useQueryClient();
+  // When its answer was lost: what the server says since tells how far it is.
+  const [lost, setLost] = useState<number | null>(null);
   const restore = useMutation({
     mutationFn: ({ answer }: { facts: BackupFacts; answer: Answer }) =>
       call(
@@ -68,6 +74,7 @@ export function RestoreFlow({
       client.setQueryData<BackupsPage>(backupsQuery.queryKey, (page) =>
         page ? { ...page, restoring: null, restoring_keys: null } : page,
       );
+      setLost(null);
       setGoing(sent);
     },
     onSuccess: (_answer, sent) => noteRestored(sent.facts.made),
@@ -80,9 +87,10 @@ export function RestoreFlow({
         .cancelQueries({ queryKey: backupsQuery.queryKey })
         .then(() => client.invalidateQueries({ queryKey: backupsQuery.queryKey }));
       // No answer (a proxy's time ran out, say): it may be restoring all
-      // the same, so the screen stays and waits for the server.
+      // the same, so the screen stays and follows what the server says.
       if (error instanceof Failure && error.status === 0) {
         noteRestored(sent.facts.made);
+        setLost(Date.now());
         return;
       }
       if (codeOf(error) === "wrong_passphrase") setPassphrase("");
@@ -90,14 +98,23 @@ export function RestoreFlow({
       if ("upload" in target && error instanceof Failure && error.status === 404) onUploadGone();
     },
   });
+  const page = useQuery({ ...backupsQuery, enabled: false });
+  const stopped = lost !== null && page.isSuccess && page.dataUpdatedAt > lost && !page.data.restoring;
+  const onStop = useEffectEvent(() => {
+    forgetRestored();
+    onStopped();
+  });
+  useEffect(() => {
+    if (stopped) onStop();
+  }, [stopped]);
   if (going)
     return (
       <RestoreScreen
         facts={going.facts}
         keys={going.facts.keys && !going.answer.withoutKeys}
-        restored={restore.isSuccess || (restore.error instanceof Failure && restore.error.status === 0)}
+        restored={restore.isSuccess}
         backedUpFirst={restore.data?.backed_up_first ?? null}
-        byHand={restore.data?.restarts === false}
+        byHand={restore.data && restore.data.restarts === false}
       />
     );
   return (
@@ -379,8 +396,12 @@ export function RestoreScreen(props: {
   const [reached, setReached] = useState({ at: 0, keys: null as boolean | null });
   const ready = stages.indexOf("ready");
   const restored = props.restored || reached.at === ready;
-  // Not once it's ready: the restored server has no session to answer it.
-  const page = useQuery({ ...backupsQuery, refetchInterval: restored ? false : askEvery, retry: false });
+  // Not once it says it's ready: the restored server has no session to answer it.
+  const page = useQuery({
+    ...backupsQuery,
+    refetchInterval: (query) => (props.restored || query.state.data?.restoring === "ready" ? false : askEvery),
+    retry: false,
+  });
   const stage = page.data?.restoring ?? null;
   const restoringKeys = page.data?.restoring_keys;
   // The server can't restart itself: someone restarts it to finish.
@@ -396,21 +417,32 @@ export function RestoreScreen(props: {
   // Gone unanswered once it was backing up: it was ready, and restarts.
   // (`ready` stands only a moment before the restart, which a read can miss.)
   const gone = page.error instanceof Failure && (page.error.status === 0 || page.error.status >= 502);
+  // This browser signed out: it's back on the backup already.
+  const back = page.error instanceof Failure && page.error.status === 401;
   useEffect(() => {
-    if (gone && reached.at >= stages.indexOf("backing_up"))
+    if (back || (gone && reached.at >= stages.indexOf("backing_up")))
       setReached((was) => ({ ...was, at: stages.indexOf("ready") }));
-  }, [gone, reached.at]);
+  }, [back, gone, reached.at]);
   useEffect(() => {
     const element = dialog.current;
     if (!element) return;
     if (!element.open) showModal(element);
     element.querySelector("h1")?.focus();
   }, []);
+  // Restarting, or nothing heard of how far it is: said once it takes a while.
+  const waiting = restored ? "restart" : gone || page.isPaused ? "word" : null;
+  useEffect(() => {
+    if (!waiting) return;
+    const slow = setTimeout(() => setLonger(true), longerAfter);
+    return () => {
+      clearTimeout(slow);
+      setLonger(false);
+    };
+  }, [waiting]);
   // Once it's ready, the server restarts: wait for it to come back with no sessions.
   useEffect(() => {
     if (!restored) return;
     const stop = new AbortController();
-    const slow = setTimeout(() => setLonger(true), longerAfter);
     void waitForRestart(sessionGone, stop.signal).then(() => {
       if (stop.signal.aborted) return;
       // What was shown came from the server as it was.
@@ -420,7 +452,6 @@ export function RestoreScreen(props: {
     });
     return () => {
       stop.abort();
-      clearTimeout(slow);
     };
   }, [restored, client, navigate]);
   const keys = props.keys ?? restoringKeys ?? reached.keys;

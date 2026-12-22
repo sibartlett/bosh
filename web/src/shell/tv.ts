@@ -330,8 +330,8 @@ function cancelPending() {
 
 // Only observe loading while a directional start is outstanding. A lazy route
 // can mount its main after the shell, and a retry can replace the whole list.
-function waitForContent(root: Element) {
-  pending = new MutationObserver(() => focusFirst());
+function waitForContent(root: Element, key?: string) {
+  pending = new MutationObserver(() => focusFirst(key));
   pending.observe(root, { childList: true, subtree: true, attributeFilter: ["aria-busy"] });
 }
 
@@ -414,7 +414,7 @@ function focusFirst(key?: string) {
   }
   const main = document.querySelector("main");
   if (!main) {
-    if (!openPlayer()) waitForContent(document.body);
+    if (!openPlayer()) waitForContent(document.body, key);
     return;
   }
   // An area chosen from the list beside it: focus stays on the list.
@@ -462,6 +462,10 @@ function focusFirst(key?: string) {
     followScroll(kept, sight, inSight);
     return;
   }
+  // Something still loading may change where the page starts (a first scan's
+  // strip on Home, another way to sign in): wait to hear of it, but not once
+  // a key asks to move.
+  if (!key && main.querySelector("[data-start-wait]")) return waitForContent(main);
   // A title's sheet starts on Play (or Resume), not the link back above it.
   const first = preferredStart(main);
   // Wait for earlier content (profiles above Sign out). A later busy
@@ -471,7 +475,7 @@ function focusFirst(key?: string) {
   if (!first && busy && (!to || busy.compareDocumentPosition(to) & Node.DOCUMENT_POSITION_FOLLOWING)) {
     const exit = key === "ArrowLeft" && shellStart();
     if (exit) move(exit, "ArrowLeft");
-    else waitForContent(main);
+    else waitForContent(main, key);
     return;
   }
   // A shelf can still be settling when Enter opens a title. A few pixels

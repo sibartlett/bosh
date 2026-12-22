@@ -2,7 +2,7 @@
 // A change in the browser's connection is a reason to ask again.
 import { useQuery } from "@tanstack/react-query";
 import { createContext, useEffect } from "react";
-import { api, call } from "../api";
+import { api, call, Failure, type Me } from "../api";
 import { retryEvery } from "../shell/serverReach";
 import { answerWithin, within } from "./keep";
 
@@ -21,6 +21,29 @@ export async function reachable(): Promise<boolean> {
   return answer ?? false;
 }
 
+/** Refused, rather than out of reach, failing or asked too often: asking again won't change it. */
+const refused = (error: unknown) =>
+  error instanceof Failure && error.status >= 400 && error.status < 500 && error.status !== 429;
+
+/** Whether Bosh waits for a restored backup's keys, which only the whole app can give it: until then it says who no one is. */
+const waitsForKeys = (signal: AbortSignal) =>
+  call(api.GET("/api/v1/auth/setup", { signal })).then(
+    (setup) => setup.keys_needed,
+    () => false,
+  );
+
+/** Who's signed in: none when Bosh refuses to say (signed out, say), and null when it couldn't answer after all. */
+export async function whoIsIn(): Promise<{ me?: Me } | null> {
+  const stop = new AbortController();
+  const asked = call(api.GET("/api/v1/me", { signal: stop.signal })).then(
+    (me) => ({ me }),
+    async (error: unknown) => (refused(error) || (await waitsForKeys(stop.signal)) ? {} : null),
+  );
+  const answer = await within(asked, answerWithin);
+  if (answer === null) stop.abort();
+  return answer;
+}
+
 export const hearOnline = (changed: () => void) => {
   window.addEventListener("online", changed);
   window.addEventListener("offline", changed);
@@ -30,8 +53,8 @@ export const hearOnline = (changed: () => void) => {
   };
 };
 
-/** Whether Bosh answers now, asked again every so often and when the browser says it's online. */
-export function useAnswers(ask: () => Promise<boolean> = reachable): boolean | undefined {
+/** Whether Bosh answers now, asked again every so often and when the browser says it's online; and when it last said. */
+export function useAnswersAt(ask: () => Promise<boolean> = reachable): { answers: boolean | undefined; at: number } {
   const server = useQuery({
     queryKey: ["offline", "reachable"],
     queryFn: ask,
@@ -44,8 +67,10 @@ export function useAnswers(ask: () => Promise<boolean> = reachable): boolean | u
   });
   const { refetch } = server;
   useEffect(() => hearOnline(() => void refetch()), [refetch]);
-  return server.isFetchedAfterMount ? server.data : undefined;
+  return { answers: server.isFetchedAfterMount ? server.data : undefined, at: server.dataUpdatedAt };
 }
+
+export const useAnswers = () => useAnswersAt().answers;
 
 export const GoOffline = createContext<((profile: string) => void) | null>(null);
 

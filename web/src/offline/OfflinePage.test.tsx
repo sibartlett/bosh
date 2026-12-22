@@ -1,12 +1,15 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { useContext, type ReactNode } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { lastHere, noteLastHere } from "../downloads/device";
-import { serve } from "../testing";
-import { OfflinePage } from "./OfflinePage";
+import { build } from "../screens";
+import { forgetPageVersion, startAtKeptVersion, useServerReach } from "../shell/serverReach";
+import { me, serve } from "../testing";
+import { OfflinePage, OfflineSwitch } from "./OfflinePage";
 import { answerWithin } from "./keep";
-import { reachable } from "./reach";
+import { GoOffline, reachable } from "./reach";
 
 afterEach(() => {
   cleanup();
@@ -82,5 +85,113 @@ describe("opened offline", () => {
     open(async () => false);
     expect(await screen.findByText("Nothing downloaded yet.")).toBeTruthy();
     expect(screen.getByRole("status").textContent).toContain("The server can’t be reached.");
+  });
+});
+
+describe("switching in place", () => {
+  function Whole() {
+    const goOffline = useContext(GoOffline);
+    return (
+      <main id="content" tabIndex={-1}>
+        <button onClick={() => goOffline?.("p")}>Bosh is gone</button>
+      </main>
+    );
+  }
+
+  /** The whole app, gone offline from a button, with Home kept in its cache. */
+  type Answer = () => { status: number; body?: unknown; raw?: string };
+  async function switched(
+    answer: Answer,
+    setup: Answer = () => ({ status: 200, body: { needed: false, keys_needed: false } }),
+  ) {
+    noteLastHere({ account: "a", profile: "p", owner: "Sam" });
+    serve({
+      "GET /api/v1/server": () => ({ status: 200, body: { version: "1", name: null } }),
+      "GET /api/v1/me": answer,
+      "GET /api/v1/auth/setup": setup,
+    });
+    const client = new QueryClient();
+    client.setQueryData(["me"], me);
+    client.setQueryData(["home"], { rows: [] });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/"]}>
+          <OfflineSwitch initial={false}>
+            <Whole />
+          </OfflineSwitch>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const button = screen.getByRole("button", { name: "Bosh is gone" });
+    button.focus();
+    act(() => button.click());
+    await screen.findByRole("heading", { level: 1, name: "Downloads" });
+    return client;
+  }
+  const whole = () => screen.findByRole("button", { name: "Bosh is gone" });
+  const heard = () => document.getElementById("announce")?.textContent;
+
+  it("says so and moves focus to Downloads", async () => {
+    await switched(() => ({ status: 502, raw: "" }));
+    expect(document.activeElement).toBe(document.getElementById("content"));
+    await waitFor(() => expect(heard()).toBe("Sam’s server can’t be reached."));
+  });
+
+  it("stays offline until who's signed in can be read, then keeps what the same person had", async () => {
+    let gone = true;
+    let asked = 0;
+    const client = await switched(() => {
+      asked += 1;
+      return gone
+        ? { status: 503, body: { code: "starting", message: "Bosh is starting." } }
+        : { status: 200, body: { ...me, profile: { ...me.profile, limits: "new" } } };
+    });
+    await waitFor(() => expect(asked).toBe(1));
+    expect(screen.getByRole("heading", { level: 1, name: "Downloads" })).toBeTruthy();
+    gone = false;
+    act(() => void window.dispatchEvent(new Event("online")));
+    await whole();
+    expect(client.getQueryData(["home"])).toEqual({ rows: [] });
+    // With who they are now, so what their limits hide since can be dropped.
+    expect(client.getQueryData(["me"])).toMatchObject({ profile: { limits: "new" } });
+    expect(client.getQueryState(["home"])?.isInvalidated).toBe(true);
+    expect(document.activeElement).toBe(document.getElementById("content"));
+  });
+
+  it("hands over to the whole app when Bosh waits for a backup's keys", async () => {
+    await switched(
+      () => ({ status: 503, body: { code: "unavailable", message: "Bosh waits for its keys." } }),
+      () => ({ status: 200, body: { needed: false, keys_needed: true } }),
+    );
+    expect(await whole()).toBeTruthy();
+  });
+
+  it("keeps nothing for another profile", async () => {
+    const client = await switched(() => ({ status: 200, body: { ...me, profile: { ...me.profile, id: "other" } } }));
+    await whole();
+    expect(client.getQueryData(["home"])).toBeUndefined();
+    expect(client.getQueryData(["me"])).toBeUndefined();
+  });
+});
+
+describe("a page kept for offline, once Bosh answers", () => {
+  it.each([
+    ["updated meanwhile", "1", "newer"],
+    ["the same", "2", null],
+  ])("says the server was updated only when it was (%s)", async (_, was, state) => {
+    forgetPageVersion();
+    localStorage.setItem("bosh-server-version", JSON.stringify({ build: build(), version: was }));
+    serve({ "GET /api/v1/server": () => ({ status: 200, body: { version: "2", name: null } }) });
+    startAtKeptVersion();
+    const client = new QueryClient();
+    const { result } = renderHook(() => useServerReach(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    await waitFor(() => expect(client.getQueryData(["server"])).toBeTruthy());
+    await waitFor(() => expect(result.current.state).toBe(state));
+    localStorage.clear();
+    forgetPageVersion();
   });
 });

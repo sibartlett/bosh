@@ -39,7 +39,9 @@ export function TwoStepSettings({ me }: { me: Me }) {
   const { t } = useTranslation(["users", "signin"]);
   const settings = useQuery(signInSettingsQuery);
   const accounts = useQuery(accountsQuery);
-  const [asking, setAsking] = useState(false);
+  // Asked once it can say whose passkeys become their second step, or that can't be read.
+  const [asking, setAsking] = useState<"waiting" | "open" | null>(null);
+  if (asking === "waiting" && (accounts.data || !accounts.isFetching)) setAsking("open");
   // Requiring it turned on this administrator's own, with their passkeys: their codes, shown once.
   const [codes, setCodes] = useState<string[] | null>(null);
   const change = useChange((answer) => {
@@ -63,7 +65,7 @@ export function TwoStepSettings({ me }: { me: Me }) {
   const mine = me.account.second_step;
   const required = change.isPending ? Boolean(change.variables?.two_step_required) : now.two_step_required;
   const require = () => {
-    setAsking(false);
+    setAsking(null);
     change.mutate({ two_step_required: true });
   };
   return (
@@ -101,15 +103,19 @@ export function TwoStepSettings({ me }: { me: Me }) {
             />
           )
         }
-        onChange={(on) => (on ? setAsking(true) : change.mutate({ two_step_required: false }))}
+        onChange={(on) => {
+          if (!on) return change.mutate({ two_step_required: false });
+          if (accounts.isError) void accounts.refetch();
+          setAsking("waiting");
+        }}
       />
-      {asking && (
+      {asking === "open" && (
         <AskFirst
           title={t("safety.requireTitle")}
           confirm={t("safety.requireIt")}
           kind="primary"
           onConfirm={require}
-          onCancel={() => setAsking(false)}
+          onCancel={() => setAsking(null)}
         >
           <p>
             {missing.length

@@ -52,7 +52,7 @@ const known = new Set<string>([
 ]);
 
 export function HomePage({ me }: { me: Me }) {
-  const { t } = useTranslation(["home", "collections"]);
+  const { t } = useTranslation(["home", "collections", "shell"]);
   usePageTitle(t("title"));
   const libraries = useQuery(librariesQuery);
   const scanning = useScanning();
@@ -63,6 +63,8 @@ export function HomePage({ me }: { me: Me }) {
   });
   // Continue Watching's Undo line, kept here: Home isn't empty while it shows.
   const [removed, setRemoved] = useState<Removed | null>(null);
+  // A library being added on an empty Home: its form stays as a first scan starts.
+  const [adding, setAdding] = useState(false);
   const arrived = useArrivals(
     home.data?.rows.flatMap((row) => row.items.map((work) => work.id)),
     scanning.size > 0,
@@ -138,11 +140,18 @@ export function HomePage({ me }: { me: Me }) {
   const features = home.data.featured ?? [];
   const continuing = rows.find((row) => row.kind === "continue_watching");
   const empty = rows.length === 0 && features.length === 0 && !noting(removed);
-  const emptyState = empty && (
-    <EmptyState icon="movie" title={t("empty.title")} action={isAdmin(me) && <AddLibrary />}>
-      {libraries.data.items.some((library) => scanKinds(libraries.data).includes(library.kind))
-        ? t("empty.body")
-        : t("empty.unsupported")}
+  // A library being added keeps its form as the first titles come.
+  const emptyState = (empty || adding) && (
+    <EmptyState
+      icon="movie"
+      title={empty ? t("empty.title") : t("shell:addLibrary.title")}
+      action={isAdmin(me) && <AddLibrary onForm={setAdding} />}
+    >
+      {!empty
+        ? null
+        : libraries.data.items.some((library) => scanKinds(libraries.data).includes(library.kind))
+          ? t("empty.body")
+          : t("empty.unsupported")}
     </EmptyState>
   );
   return (
@@ -161,7 +170,7 @@ export function HomePage({ me }: { me: Me }) {
       {home.data.moving_in ? (
         emptyState
       ) : (
-        <HomeStatus key={me.profile.id} me={me} line={null} emptyState={emptyState} />
+        <HomeStatus key={me.profile.id} me={me} line={null} emptyState={emptyState} adding={adding} />
       )}
       {rows
         .filter((row) => row.kind !== "continue_watching")

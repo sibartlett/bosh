@@ -1106,6 +1106,55 @@ test.each([true, false])(
   },
 );
 
+test("Home's start waits to hear of a first scan, but not once a key asks to move", async () => {
+  const home = (scan: React.ReactNode) => (
+    <main>
+      <div className="home-continue">
+        <button className="resume-card" data-n="0">
+          Resume
+        </button>
+      </div>
+      <section className="home-feature">
+        <div className="hero-copy">
+          <a className="detail-link" href="/works/w1" data-n="3">
+            Details
+          </a>
+        </div>
+      </section>
+      {scan}
+    </main>
+  );
+  const { rerender } = render(home(<span hidden data-start-wait />));
+  const pad = makePad();
+  beginNavigation(pad);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(document.activeElement).toBe(document.body);
+  rerender(home(<section className="getting-ready" />));
+  await vi.waitFor(() => expect(focused()).toBe("3"));
+  (document.activeElement as HTMLElement).blur();
+  rerender(home(<span hidden data-start-wait />));
+  press(pad, "down");
+  await vi.waitFor(() => expect(focused()).toBe("0"));
+});
+
+test("an arrow pressed before a page has anything still moves once it does", async () => {
+  const signIn = (form: boolean) => (
+    <main>
+      {form ? <span key="start" hidden data-start-wait /> : <span key="nav" hidden data-nav-wait />}
+      {form && <input data-n="0" />}
+      <a href="/invite" data-n="1">
+        Use an invitation
+      </a>
+    </main>
+  );
+  const { rerender } = render(signIn(false));
+  const pad = makePad();
+  beginNavigation(pad);
+  press(pad, "down");
+  rerender(signIn(true));
+  await vi.waitFor(() => expect(focused()).toBe("0"));
+});
+
 test("TV focus waits for the playable card instead of trying to focus its skeleton", async () => {
   const { rerender } = render(
     <main>

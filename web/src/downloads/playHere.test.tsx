@@ -357,6 +357,13 @@ describe("what plays after an episode played from its download", () => {
     );
   });
 
+  it("with nothing more kept, leaves for Downloads where the app was opened offline and Bosh answers", async () => {
+    const { video, leave } = await player([one], { online: true });
+    fireEvent(video, new Event("ended"));
+    await waitFor(() => expect(leave).toHaveBeenCalled());
+    expect(screen.getByRole("status").textContent).toBe("");
+  });
+
   it("with Bosh answering, streams the next episode", async () => {
     const whatNext = vi.fn(async () => ({ stream: "e2" }));
     const { video, onStreamNext } = await player([one], { online: true, whatNext });

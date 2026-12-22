@@ -286,7 +286,9 @@ export function OfflinePlayer(props: {
   const afterEnd = () => {
     if (!kept?.show) return back();
     const offline = () => (next ? goNext() : setStopped(true));
-    if (!props.online || !props.whatNext) return offline();
+    if (!props.online) return offline();
+    // Bosh answers, and the app was opened offline: back in Downloads, it can be opened whole again.
+    if (!props.whatNext) return next ? goNext() : back();
     const asked = ++ending.current;
     void props.whatNext(kept, next).then((plays) => {
       // Left, or on to something else, meanwhile.

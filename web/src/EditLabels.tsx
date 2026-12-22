@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call, type WorkDetail, workQuery } from "./api";
 import { hasLabel, LABELS_AT_MOST, labelsQuery, sameLabel } from "./limits/labelData";
@@ -24,17 +24,48 @@ function LabelDialog({ work, labels, close }: Props & { close: () => void }) {
   const { t } = useTranslation("work");
   const client = useQueryClient();
   const available = useQuery(labelsQuery);
-  const [original] = useState(labels);
-  const [selected, setSelected] = useState(original);
-  const [name, setName] = useState("");
-  const choices = useMemo(
-    () => [...original, ...(available.data?.items ?? []).filter((label) => !hasLabel(original, label))],
-    [original, available.data],
+  // The page may have been open a while: its labels are read again. Only
+  // what's ticked and unticked here is kept, over the labels the title has
+  // now, so saving doesn't undo another administrator's change.
+  useEffect(
+    () => void client.invalidateQueries({ queryKey: workQuery(work.id).queryKey, exact: true }),
+    [client, work.id],
   );
+  const [ticks, setTicks] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const [name, setName] = useState("");
+  // Those on the title as it opened stay first, and one ticked stays though the server's list drops it.
+  const [original] = useState(labels);
+  const choices = useMemo(
+    () =>
+      [...(available.data?.items ?? []), ...labels, ...ticks.keys()].reduce(
+        (all, label) => (hasLabel(all, label) ? all : [...all, label]),
+        original,
+      ),
+    [original, available.data, labels, ticks],
+  );
+  const trimmed = name.trim();
+  /** What's ticked and typed here, over the labels the title has, `had`. */
+  const asked = (had: string[]) => {
+    const all = [...choices, ...had.filter((label) => !hasLabel(choices, label))];
+    const next = all.filter((label) => ticks.get(label) ?? hasLabel(had, label));
+    if (trimmed && !hasLabel(next, trimmed)) next.push(all.find((label) => sameLabel(label, trimmed)) ?? trimmed);
+    return next;
+  };
   const save = useMutation({
-    mutationFn: (labels: string[]) =>
-      call(api.PUT("/api/v1/works/{id}/labels", { params: { path: { id: work.id } }, body: { labels } })),
-    onSuccess: ({ items }) => {
+    mutationFn: async () => {
+      const [now, known] = await Promise.all([
+        client.fetchQuery({ ...workQuery(work.id), staleTime: 0 }),
+        client.ensureQueryData(labelsQuery).catch(() => ({ items: [] as string[] })),
+      ]);
+      // A label typed before the server's list came takes its spelling there too.
+      const labels = asked(now.labels ?? []).map((label) =>
+        known.items.includes(label) ? label : (known.items.find((other) => sameLabel(other, label)) ?? label),
+      );
+      return call(api.PUT("/api/v1/works/{id}/labels", { params: { path: { id: work.id } }, body: { labels } }));
+    },
+    onSuccess: async ({ items }) => {
+      // A read already on its way may have the labels as they were.
+      await client.cancelQueries({ queryKey: workQuery(work.id).queryKey, exact: true });
       client.setQueryData<WorkDetail>(workQuery(work.id).queryKey, (old) => old && { ...old, labels: items });
       void client.invalidateQueries({ queryKey: labelsQuery.queryKey, refetchType: "none" });
       void client.invalidateQueries({ queryKey: ["limits"] });
@@ -42,19 +73,23 @@ function LabelDialog({ work, labels, close }: Props & { close: () => void }) {
       announce(t("labels.saved", { title: work.title }));
     },
   });
-  const trimmed = name.trim();
-  const next = choices.filter((label) => selected.includes(label));
-  if (trimmed && !hasLabel(next, trimmed)) next.push(choices.find((label) => sameLabel(label, trimmed)) ?? trimmed);
-  const changed = next.length !== original.length || next.some((label, i) => label !== original[i]);
+  const next = asked(labels);
+  const changed = next.length !== labels.length || next.some((label) => !hasLabel(labels, label));
   // A merge can leave more than 50. Removing labels must still be possible.
   const error = /\p{Cc}/u.test(trimmed)
     ? t("labels.control")
     : [...trimmed].length > 50
       ? t("labels.long")
-      : next.length > LABELS_AT_MOST && next.some((label) => !original.includes(label))
+      : next.length > LABELS_AT_MOST && next.some((label) => !hasLabel(labels, label))
         ? t("labels.limit")
         : undefined;
   const canSave = changed && !error && !save.isPending;
+  // The fields can't have focus while it saves: refused, it goes back to the one it was sent from.
+  const from = useRef<Element | null>(null);
+  useEffect(() => {
+    if (save.isError && from.current instanceof HTMLElement && document.activeElement !== from.current)
+      from.current.focus();
+  }, [save.isError]);
   return (
     <Dialog
       open
@@ -68,7 +103,9 @@ function LabelDialog({ work, labels, close }: Props & { close: () => void }) {
         className="flex flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault();
-          if (canSave) save.mutate(next);
+          if (!canSave) return;
+          from.current = document.activeElement;
+          save.mutate();
         }}
       >
         {available.error && <Problem error={available.error} retry={() => void available.refetch()} />}
@@ -78,10 +115,8 @@ function LabelDialog({ work, labels, close }: Props & { close: () => void }) {
               <input
                 className="size-5 shrink-0 accent-primary"
                 type="checkbox"
-                checked={selected.includes(label)}
-                onChange={(event) =>
-                  setSelected(event.target.checked ? [...selected, label] : selected.filter((item) => item !== label))
-                }
+                checked={ticks.get(label) ?? hasLabel(labels, label)}
+                onChange={(event) => setTicks(new Map(ticks).set(label, event.target.checked))}
               />
               {label}
             </label>

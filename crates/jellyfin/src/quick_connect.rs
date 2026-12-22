@@ -71,7 +71,9 @@ async fn initiate(State(jellyfin): State<Jellyfin>, peer: proxies::Client, heade
         Ok(started) => started,
         Err(AccountsError::Forbidden(Forbid::QuickConnectOff)) => return Err(off()),
         Err(AccountsError::Invalid { .. }) => return Err(JfError::BadRequest("jellyfin.noDeviceId")),
-        Err(AccountsError::TooManyAttempts { retry_after }) => return Err(JfError::TooMany(retry_after.as_secs())),
+        Err(AccountsError::TooManyAttempts { retry_after }) => {
+            return Err(JfError::TooMany(accounts::whole_seconds(retry_after)));
+        }
         Err(err) => return Err(err.into()),
     };
     Ok(Json(QuickConnectResult {

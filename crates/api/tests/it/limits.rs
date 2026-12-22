@@ -472,6 +472,17 @@ async fn a_profiles_open_clients_are_told_when_its_limits_change() {
 }
 
 #[tokio::test]
+async fn open_pages_are_told_when_a_titles_labels_change() {
+    let s = server().await;
+    let mut sams = s.send("sam", Method::GET, "/api/v1/events", None).await.into_body();
+    let labels = format!("/api/v1/works/{}/labels", s.heat);
+    let set = s.send("owner", Method::PUT, &labels, Some(json!({ "labels": ["Scary"] }))).await;
+    assert_eq!(set.status(), StatusCode::OK);
+    let told = told_until(&mut sams, "event: works_changed\n").await;
+    assert!(told.contains(&s.movies.to_string()), "names the title's library: {told}");
+}
+
+#[tokio::test]
 async fn who_is_signed_in_says_when_what_their_limits_let_them_see_changes() {
     let s = server().await;
     let limits = |who: &'static str| {

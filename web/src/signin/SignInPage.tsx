@@ -400,8 +400,14 @@ export function SignInPage() {
             {passkey.said && <Notice tone={passkey.said.tone} icon="passkey" title={passkey.said.title} live={false} />}
           </div>
         )}
-        {/* The invitation link arrives before the ways in. Let the remote start on the first way in. */}
-        {(options.isPending || ways.isPending || deviceQuery.isPending) && <span hidden data-nav-wait />}
+        {/* The invitation link arrives before the ways in. Let the remote start on the first way in: an
+            arrow waits only until there is one. */}
+        {(options.isPending || ways.isPending || deviceQuery.isPending) &&
+          (form || oidc || offered || passkeys?.usable ? (
+            <span hidden data-start-wait />
+          ) : (
+            <span hidden data-nav-wait />
+          ))}
         {waysIn}
         <div role="alert" id={noticeId} className={below ? "mt-6" : undefined}>
           {below && (

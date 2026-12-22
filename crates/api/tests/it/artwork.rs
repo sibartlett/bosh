@@ -185,6 +185,27 @@ async fn sign_in_art_requires_opt_in_and_access_for_every_profile() {
 }
 
 #[tokio::test]
+async fn sign_in_art_never_gives_a_picture_that_cant_be_made_small() {
+    let s = server(None).await;
+    let code = s.accounts.setup_code().await.unwrap().unwrap();
+    s.accounts.setup(&code, "Sam", "correct horse battery", None, &accounts::Device::default()).await.unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    accounts::Accounts::set_sign_in_art_in(&mut tx, true).await.unwrap();
+    tx.commit().await.unwrap();
+    let path = "/api/v1/server/sign-in-art";
+    // Another title's is given in place of the newer ones: past what's resized, and cut short.
+    s.with_art("Heat", Some(jpeg(1000, 500)), "backdrop").await;
+    let mut cut = jpeg(1200, 600);
+    cut.truncate(700);
+    s.with_art("Dune", Some(cut), "backdrop").await;
+    s.with_art("Orbit", Some(png(7680, 4320)), "backdrop").await;
+    let response = s.get(path, None).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let (_, width, _) = metadata::resize::seen(&bytes(response).await).unwrap();
+    assert_eq!(width, 320);
+}
+
+#[tokio::test]
 async fn a_listing_gives_the_poster_and_it_is_served_with_its_hash() {
     let s = server(Some(MEMBER)).await;
     let work = s.movie("Heat", Some(png(780, 1170))).await;

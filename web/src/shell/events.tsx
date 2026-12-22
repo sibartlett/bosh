@@ -445,6 +445,8 @@ export function Events({ profile, children }: { profile: string | undefined; chi
               active,
               (page) => page && { ...page, restoring: restore, restoring_keys: keys },
             );
+            // Only a read says whether someone must restart the server to finish.
+            if (restore === "ready") void client.invalidateQueries(active);
             return;
           }
           // A backup's stage, the file it made or why it failed, or the settings: Settings → Backups asks again.

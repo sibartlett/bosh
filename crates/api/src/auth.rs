@@ -611,7 +611,7 @@ pub(crate) async fn me_info(state: &AppState, me: Me, address: PeerAddress) -> M
 pub(crate) fn error(err: AccountsError) -> Response {
     let retry = |error: ApiError, after: Duration| {
         let mut response = error.into_response();
-        let secs = after.as_secs().max(1).to_string();
+        let secs = accounts::whole_seconds(after).to_string();
         if let Ok(value) = HeaderValue::from_str(&secs) {
             response.headers_mut().insert(header::RETRY_AFTER, value);
         }
@@ -706,7 +706,7 @@ pub(crate) fn error(err: AccountsError) -> Response {
         AccountsError::CodesLocked { retry_after } => retry(
             ApiError::new(ErrorCode::TooManyRequests, "twoStep.locked").with_details(serde_json::json!({
                 "reason": "two_step_locked",
-                "retry_after": retry_after.as_secs().max(1),
+                "retry_after": accounts::whole_seconds(retry_after),
             })),
             retry_after,
         ),
