@@ -5,17 +5,19 @@
 // Downloads, any other address comes back to it, and a download plays in
 // the player.
 import { onlineManager, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, NavLink, Route, Routes, useParams, useMatch } from "react-router";
 import { Downloads } from "../downloads/DownloadsPage";
 import { lastHere } from "../downloads/device";
+import type { Me } from "../api";
 import { withWords } from "../i18n";
 import { newQueryClient } from "../queries";
-import { noteLost } from "../shell/serverReach";
+import { noteLost, startAtKeptVersion } from "../shell/serverReach";
 import { navItem } from "../shell/Shell";
-import { Icon, Logo, usePageTitle } from "../ui";
-import { GoOffline, useAnswers } from "./reach";
+import { meQuery } from "../signin/session";
+import { announce, Icon, Logo, usePageTitle } from "../ui";
+import { GoOffline, useAnswersAt, whoIsIn } from "./reach";
 
 // The player's words come with it, from the build the worker keeps.
 const OfflinePlayer = lazy(() =>
@@ -41,33 +43,67 @@ export function OfflineSwitch({ initial, children }: { initial: boolean; childre
   );
   const client = useQueryClient();
   const [offline] = useState(newQueryClient);
-  if (profile === undefined) return <GoOffline.Provider value={setProfile}>{children}</GoOffline.Provider>;
+  // The page kept for offline may be older than the server it comes back to.
+  useState(() => initial && startAtKeptVersion());
+  const downloads = !!useMatch("/downloads");
+  const inDownloads = useRef(downloads);
+  inDownloads.current = downloads;
+  const [switched, setSwitched] = useState(false);
+  const { t } = useTranslation("downloads");
+  const goOffline = useCallback(
+    (whose: string) => {
+      setSwitched(true);
+      setProfile(whose);
+      const owner = lastHere()?.owner;
+      announce(owner ? t("offline.unreachedOwner", { owner }) : t("offline.unreached"));
+    },
+    [t],
+  );
+  const asking = useRef(false);
+  const reconnect = useCallback(async () => {
+    if (asking.current) return;
+    asking.current = true;
+    // Bosh may have gone again since it last answered: then it stays offline
+    // until the next answer. A download may have been started meanwhile.
+    const who = await whoIsIn();
+    asking.current = false;
+    if (!who || !inDownloads.current) return;
+    const was = client.getQueryData<Me>(meQuery.queryKey);
+    const same = !who.me || (who.me.account.id === was?.account.id && who.me.profile.id === was.profile.id);
+    // The same person still sees what they had while it's asked for again
+    // (and is told why, if their session ended meanwhile). Another sees none of it.
+    if (was && same) void client.invalidateQueries();
+    else client.clear();
+    // Bosh can answer locally while the browser still says offline.
+    onlineManager.setOnline(true);
+    noteLost(false);
+    setSwitched(true);
+    setProfile(undefined);
+  }, [client]);
+  // Either way the page in use is replaced: focus goes to the new one's content, unless it has a place of its own.
+  useEffect(() => {
+    if (switched && (!document.activeElement || document.activeElement === document.body))
+      document.getElementById("content")?.focus({ preventScroll: true });
+  }, [switched, profile, downloads]);
+  if (profile === undefined) return <GoOffline.Provider value={goOffline}>{children}</GoOffline.Provider>;
   return (
     <QueryClientProvider client={offline}>
-      <OfflinePage
-        profile={profile ?? undefined}
-        reconnect={() => {
-          // The session or profile may have changed while we were away.
-          client.clear();
-          // Bosh can answer locally while the browser still says offline.
-          onlineManager.setOnline(true);
-          noteLost(false);
-          setProfile(undefined);
-        }}
-      />
+      <OfflinePage profile={profile ?? undefined} reconnect={() => void reconnect()} />
     </QueryClientProvider>
   );
 }
 
 export function OfflinePage(props: { profile?: string; reconnect: () => void; ask?: () => Promise<boolean> }) {
   const { t } = useTranslation(["downloads", "shell"]);
-  const back = useAnswers(props.ask);
+  const { answers: back, at } = useAnswersAt(props.ask);
   // Every other address returns here. Never replace a playing download.
   const downloads = useMatch("/downloads");
-  const { profile, reconnect } = props;
+  const { profile } = props;
+  const reconnect = useEffectEvent(props.reconnect);
+  // On each answer: one before may have found Bosh gone again.
   useEffect(() => {
     if (back && downloads) reconnect();
-  }, [back, downloads, reconnect]);
+  }, [back, at, downloads]);
   usePageTitle(t("downloads:title"));
   const page = (
     <div className="dl-offline-app">
@@ -88,7 +124,7 @@ export function OfflinePage(props: { profile?: string; reconnect: () => void; as
           </NavLink>
         </nav>
       </aside>
-      <main id="content">
+      <main id="content" tabIndex={-1} className="focus:outline-none">
         <Downloads online={false} profile={profile} />
       </main>
     </div>

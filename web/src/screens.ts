@@ -27,7 +27,7 @@ const FORMAT = 1;
  * and everything it loads (Vite), so a new build never reads what an
  * older one kept.
  */
-function build(): string {
+export function build(): string {
   const entry = globalThis.document?.querySelector<HTMLScriptElement>("script[type=module][src]")?.src ?? "";
   return `${FORMAT}:${entry}`;
 }

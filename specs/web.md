@@ -322,7 +322,9 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   doesn't answer within five seconds (a proxy error or portal page
   doesn't count), the app switches to Downloads alone. Setup and
   Settings → Backups handle restore restarts themselves. Once Bosh
-  answers, the full app opens on Downloads after checking the session.
+  answers and says who's signed in, the full app opens on Downloads. The
+  same person keeps the screens they had, asked for again. If Bosh is gone
+  again before it says, the app stays on Downloads until the next answer.
   A playing download carries on either way, even across repeated changes.
   The switch waits until the person leaves the player.
 - **Updates**: the browser asks for the worker's script on each opening,
