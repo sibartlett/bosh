@@ -29,7 +29,7 @@ He waits by the road.
 A small animal scurries past.
 
 00:00:47.000 --> 00:00:49.000
-Two cars rush by.
+Traffic roars past and sends him flying.
 
 00:00:49.000 --> 00:00:54.000
 The llama lies flat on his back.
@@ -47,8 +47,27 @@ The credits roll.
 The llama gets back on his feet.
 `;
 
-/** Llama Drama's second soundtrack and its descriptions, beside the soundtrack every title has. */
-export function addSampleTracks(copy: Pick<Schema["CopyInfo"], "audio_tracks" | "subtitle_tracks">) {
+/** What a profile chose for Llama Drama: a part left out was never chosen, and null subtitles are Off. */
+export interface Choices {
+  audio?: number;
+  subtitles?: number | null;
+  quality?: Schema["QualityName"];
+}
+
+/** The choices once a request is made: it changes what it names, and what it leaves out stays as chosen before. */
+export const chosenBy = (body: Schema["PlayBody"], before: Choices = {}): Choices => ({
+  audio: body.audio ?? before.audio,
+  subtitles: body.subtitles === undefined ? before.subtitles : body.subtitles,
+  quality: body.quality ?? before.quality,
+});
+
+const audioOf = ({ audio }: Choices) => (audio === monoTrack ? monoTrack : 1);
+const subtitlesOf = ({ subtitles }: Choices) => (subtitles === descriptionTrack ? descriptionTrack : null);
+
+/** Adds Llama Drama's second soundtrack and its descriptions to its copy, with the tracks `choices` play. */
+export function addSampleTracks(copy: Schema["CopyInfo"], choices: Choices = {}) {
+  copy.audio = audioOf(choices);
+  copy.subtitles = subtitlesOf(choices);
   const stereo = copy.audio_tracks[0]!;
   stereo.title = "Soundtrack";
   copy.audio_tracks.push({
@@ -76,29 +95,31 @@ export function addSampleTracks(copy: Pick<Schema["CopyInfo"], "audio_tracks" | 
 
 type Playback = { file: string } & Pick<
   Schema["Decision"],
-  "audio" | "quality" | "original_only" | "subtitles" | "markers" | "chapters"
+  "audio" | "reasons" | "quality" | "original_only" | "subtitles" | "markers" | "chapters"
 >;
 
-/** What plays for a request. `previous` is the quality of the session it replaces. */
-export function playback(body: Schema["PlayBody"], previous?: Schema["QualityName"]): Playback {
-  if (body.work !== sampleEpisode)
+/** What plays for a title. The choices are Llama Drama's: the others have one file each. */
+export function playback(work: string, choices: Choices = {}): Playback {
+  if (work !== sampleEpisode)
     return {
-      file: videoFile(body.work),
+      file: videoFile(work),
       audio: 1,
+      reasons: [],
       quality: { chosen: "original", playing: "original", offered: [], server_choice: "original" },
       original_only: true,
       subtitles: null,
       markers: [],
       chapters: [],
     };
-  // The player sends a quality on a quality change, but leaves it out on a track change.
-  const wanted = body.quality ?? previous;
-  const chosen = wanted === "2m" || wanted === "auto" ? wanted : "original";
+  const { quality } = choices;
+  const chosen = quality === "2m" || quality === "auto" ? quality : "original";
   const small = chosen === "2m";
-  const mono = body.audio === monoTrack;
+  const audio = audioOf(choices);
+  const track = subtitlesOf(choices);
   return {
-    file: videoFile(body.work, small ? smallHeight : videoHeight, mono),
-    audio: mono ? monoTrack : 1,
+    file: videoFile(work, small ? smallHeight : videoHeight, audio === monoTrack),
+    audio,
+    reasons: small ? ["quality"] : [],
     quality: {
       chosen,
       playing: small ? "2m" : "original",
@@ -106,14 +127,13 @@ export function playback(body: Schema["PlayBody"], previous?: Schema["QualityNam
       server_choice: "original",
     },
     original_only: false,
-    subtitles:
-      body.subtitles === descriptionTrack ? { track: descriptionTrack, delivery: "beside", url: subtitlesPath } : null,
+    subtitles: track && { track, delivery: "beside", url: subtitlesPath },
     markers: [{ kind: "intro", start_ms: 0, end_ms: introEndMs }],
     chapters: [
       { start_ms: 0, name: "Opening" },
       { start_ms: introEndMs, name: "At the roadside" },
       { start_ms: 27000, name: "The white line" },
-      { start_ms: 48000, name: "On the road" },
+      { start_ms: 47000, name: "On the road" },
       { start_ms: 76000, name: "Credits" },
     ],
   };

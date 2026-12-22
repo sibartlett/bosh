@@ -25,8 +25,9 @@ plays in your browser, which also keeps your place.
 the opening, or open **Settings → Chapters** and choose **The white line**.
 
 In **Audio and subtitles**, try the mono soundtrack and turn on **English ·
-Scene descriptions**. The episode has no dialogue. Switch to **480p** under
-**Settings → Quality**. The episode keeps playing from the same place.
+Scene descriptions · File**. The episode has no dialogue. Switch to
+**2 Mbps 480p** under **Settings → Quality**. The episode keeps playing from
+the same place, and the demo remembers what you chose.
 
 ## Change the audio or subtitles
 

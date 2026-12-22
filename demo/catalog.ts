@@ -188,7 +188,7 @@ export function catalog(
         ],
         subtitle_tracks: [],
       };
-      if (film.id === sampleEpisode) addSampleTracks(copy);
+      if (film.id === sampleEpisode) addSampleTracks(copy, state.sampleChoices);
       // As the server sums the copy up.
       const formats: Schema["FormatsInfo"] = {
         pictures: [{ width, height, dynamic_range: "sdr" }],

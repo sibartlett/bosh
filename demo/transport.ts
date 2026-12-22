@@ -10,7 +10,7 @@ import { collections, collectionPath } from "./collections";
 import { loadLibrary } from "./library";
 import { candidates, manage } from "./manage";
 import { previewColumns, previewRows, previewSet, sampleEpisode } from "./media-format";
-import { descriptions, playback, subtitlesPath } from "./playback";
+import { chosenBy, descriptions, playback, subtitlesPath } from "./playback";
 import { demoLogs } from "./logs";
 import { liveApi } from "./live";
 import { demoRecordings } from "./recordings";
@@ -151,7 +151,7 @@ export function createTransport(
   const live = liveApi(assets, liveReady, state, () => save(state, profile));
   const recording = demoRecordings(clock.startedAt, live.programs, assets["llama-drama"]?.duration ?? 0);
   const logs = demoLogs(clock.startedAt);
-  const sessions = new Map<string, { queue: DemoQueue; quality: Schema["QualityName"] }>();
+  const sessions = new Map<string, DemoQueue>();
   // Each device's latest session: a Play on it keeps that queue's Up next, as the server does.
   const deviceSessions = new Map<string, string>();
   const entry = (id: string, key = id): Schema["EntryAnswer"] => {
@@ -201,7 +201,7 @@ export function createTransport(
 
   /** A session's queue, trimmed to what the profile can see now: its limit can have changed since. */
   function sessionQueue(id: string | undefined): DemoQueue | undefined {
-    const queue = sessions.get(id ?? "")?.queue;
+    const queue = sessions.get(id ?? "");
     if (!queue) return;
     const visible = ({ work }: { work: string }) => !!data.filmById(work);
     queue.next = queue.next.filter(visible);
@@ -474,7 +474,7 @@ export function createTransport(
       const body = (await request.json()) as { profile: string; playback?: { id: string; position_ms: number } | null };
       const next = householdProfile(body.profile);
       if (!next) return missing();
-      const played = body.playback && sessions.get(body.playback.id)?.queue.now?.work;
+      const played = body.playback && sessions.get(body.playback.id)?.now?.work;
       if (played && body.playback) {
         state.watch[played] = { watched: false, ...state.watch[played], position: body.playback.position_ms };
         save(state, profile);
@@ -635,9 +635,14 @@ export function createTransport(
       // Up next picked up from the device's queue, for the player to say so once.
       const kept =
         !body.replaces && !body.queue_from && !body.entry && queue.next.length ? queue.next.length : undefined;
-      const { file, ...options } = playback(body, sessions.get(body.replaces ?? "")?.quality);
-      sessions.set(session, { queue, quality: options.quality.chosen });
+      sessions.set(session, queue);
       deviceSessions.set(body.device, session);
+      if (film.id === sampleEpisode) {
+        state.sampleChoices = chosenBy(body, state.sampleChoices);
+        save(state, profile);
+        refresh();
+      }
+      const { file, ...options } = playback(film.id, state.sampleChoices);
       const shown = assets[film.id]?.previews;
       run.count = body.autoplayed ? run.count + 1 : film.id === run.work ? run.count : 0;
       run.work = film.id;
@@ -651,7 +656,6 @@ export function createTransport(
         start_ms: Math.min(film.duration, Math.max(0, body.start_ms ?? data.resume(film.id)?.position_ms ?? 0)),
         duration_ms: film.duration,
         adaptive: false,
-        reasons: [],
         queue_kept: kept,
         subtitle_tracks: film.copy.subtitle_tracks,
         parts: [],

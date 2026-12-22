@@ -1323,3 +1323,35 @@ test("the sample episode switches mixes and sizes at the playhead with timed des
   await switchTo("demo-jamie");
   expect((await send("/demo/llama-drama.vtt")).status).toBe(404);
 });
+
+test("a profile's tracks and quality for the sample episode stay chosen until it names others", async () => {
+  await withStorage(new Map(), async () => {
+    const { get, change, switchTo } = libraryVisit();
+    const work = "llama-drama";
+    const play = (options: object = {}) => change("/play", "POST", { work, device: "player", ...options });
+    const page = async () => {
+      const { audio, subtitles } = (await get("/works/" + work)).copies[0];
+      return { audio, subtitles };
+    };
+    expect(await page()).toEqual({ audio: 1, subtitles: null });
+    expect((await play()).reasons).toEqual([]);
+    await play({ audio: 2, subtitles: 3, quality: "2m" });
+    expect(await page()).toEqual({ audio: 2, subtitles: 3 });
+    await play({ work: "gran-dillama" });
+    // Played again after its end, or opened anew: the player names none of them.
+    const again = await play({ audio: null, quality: null });
+    expect(again).toMatchObject({
+      audio: 2,
+      subtitles: { track: 3 },
+      quality: { chosen: "2m", playing: "2m" },
+      reasons: ["quality"],
+    });
+    expect(again.url).toEndWith("llama-drama-480p-mono.mp4");
+    await play({ subtitles: null });
+    expect(await play()).toMatchObject({ audio: 2, subtitles: null });
+    await switchTo("demo-jamie");
+    expect(await play()).toMatchObject({ audio: 1, subtitles: null, quality: { chosen: "original" } });
+    await switchTo("demo-profile");
+    expect(await play()).toMatchObject({ audio: 2, subtitles: null, quality: { chosen: "2m" } });
+  });
+});
