@@ -51,6 +51,7 @@
     "zoneTitle": "Time zone",
     "zoneLine": "The daily backup runs by this clock, and a profile's age limit goes up on their birthday by it.",
     "zone": "Server time zone",
+    "unknownZone": "Bosh doesn't recognize the saved time zone {{zone}}. It uses {{host}} until you choose another.",
     "zoneHost": "The computer Bosh runs on: {{zone}}",
     "lookingUp": "Looking up again in the background",
     "libraries_one": "{{shown}} library",

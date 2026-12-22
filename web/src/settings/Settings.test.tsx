@@ -259,7 +259,12 @@ test("changing the country asks who's signed in again, which carries where ratin
 });
 
 test("the time zone saves when it's chosen, and can follow the computer's again", async () => {
-  let zone = { time_zone: "Europe/London", time_zone_set: false, host_time_zone: "Europe/London" };
+  let zone = {
+    unknown_time_zone: "Mars/Olympus",
+    time_zone: "Europe/London",
+    time_zone_set: false,
+    host_time_zone: "Europe/London",
+  };
   const sent = signedIn({
     "GET /api/v1/server/settings": () => ({
       status: 200,
@@ -267,12 +272,18 @@ test("the time zone saves when it's chosen, and can follow the computer's again"
     }),
     "PATCH /api/v1/server/settings": (body) => {
       const sentZone = (body as { time_zone: string | null }).time_zone;
-      zone = { ...zone, time_zone: sentZone ?? zone.host_time_zone, time_zone_set: sentZone !== null };
+      zone = {
+        ...zone,
+        unknown_time_zone: "",
+        time_zone: sentZone ?? zone.host_time_zone,
+        time_zone_set: sentZone !== null,
+      };
       return { status: 200, body: { settings: { name: "Home", language: "en", country: "US", ...zone }, refetch: [] } };
     },
   });
   start("/settings/server");
   const field = (await screen.findByLabelText("Server time zone")) as HTMLSelectElement;
+  expect(screen.getByText(/Mars\/Olympus.*Europe\/London/)).toBeTruthy();
   // Following the computer's, named.
   expect(field.value).toBe("");
   expect(within(field).getByRole("option", { name: /^The computer Bosh runs on: Europe\/London/ })).toBeTruthy();
@@ -280,6 +291,7 @@ test("the time zone saves when it's chosen, and can follow the computer's again"
   await waitFor(() => expect(sentTo(sent, "PATCH /api/v1/server/settings")).toHaveLength(1));
   expect(sentTo(sent, "PATCH /api/v1/server/settings")[0]?.body).toEqual({ time_zone: "Asia/Tokyo" });
   await waitFor(() => expect(field.value).toBe("Asia/Tokyo"));
+  expect(screen.queryByText(/Mars\/Olympus/)).toBeNull();
   await userEvent.selectOptions(field, "");
   await waitFor(() => expect(sentTo(sent, "PATCH /api/v1/server/settings")).toHaveLength(2));
   expect(sentTo(sent, "PATCH /api/v1/server/settings")[1]?.body).toEqual({ time_zone: null });

@@ -46,6 +46,7 @@ function ServerForm(props: {
   time_zone: string;
   time_zone_set: boolean;
   host_time_zone: string;
+  unknown_time_zone?: string | null;
   sign_in_art: boolean;
 }) {
   const client = useQueryClient();
@@ -178,6 +179,12 @@ function ServerForm(props: {
       </Section>
       <Section id="server-zone" title={t("server.zoneTitle")} saved={Boolean(saved.zone)}>
         <p className="text-base text-ink-soft">{t("server.zoneLine")}</p>
+        {props.unknown_time_zone && (
+          <Notice
+            tone="trouble"
+            title={t("server.unknownZone", { zone: props.unknown_time_zone, host: props.host_time_zone })}
+          />
+        )}
         <div>
           <Choose
             label={t("server.zone")}

@@ -55,7 +55,9 @@ function page(more: object = {}) {
       entry("bosh-2026-11-01-0300.backup", day(1), {
         kept_as: "weekly",
         health: "damaged",
-        problem: "It doesn't open: the file is cut short.",
+        problem: "English fallback",
+        problem_reason: "unreadable",
+        problem_values: { said: "the file is cut short" },
         keys: false,
       }),
     ],
@@ -101,7 +103,7 @@ test("the list groups backups as rotation keeps them, with each one's size and h
   expect(screen.getAllByText("418 MB").length).toBeGreaterThan(0);
   // A damaged one says why, and can't be restored.
   expect(screen.getByText("Damaged")).toBeTruthy();
-  expect(screen.getByText("It doesn't open: the file is cut short.")).toBeTruthy();
+  expect(screen.getByText("Bosh couldn't read this backup. The system reported “the file is cut short”.")).toBeTruthy();
   const restores = screen.getAllByRole("button", { name: /^Restore the backup from/ });
   expect(restores).toHaveLength(4);
   expect(screen.getByText(/never takes the place of the day's backup/)).toBeTruthy();
@@ -200,10 +202,7 @@ test("a failure's reason is worded here, with the folder and what the system sai
   expect(
     screen.getByText(/An upload couldn't be read at \/data\/blobs\/ab\/abc: Is a directory \(os error 21\)/),
   ).toBeTruthy();
-  expect(
-    screen.getByText(/The backup didn't open when it was checked\.$/),
-    "nothing said: no colon left hanging",
-  ).toBeTruthy();
+  expect(screen.getByText(/This file isn't a Bosh backup\./)).toBeTruthy();
 });
 
 test("the passphrase is set twice over, 12 characters at least; without one, backups say they leave the keys out", async () => {
@@ -326,7 +325,14 @@ test("restoring checks the backup, asks for its passphrase, says what's replaced
 });
 
 test("a file is uploaded and checked before it's restored; a damaged or newer one says so and changes nothing", async () => {
-  let answer: ReturnType<Handler> = { status: 422, body: { code: "backup_damaged", message: "It doesn't open." } };
+  let answer: ReturnType<Handler> = {
+    status: 422,
+    body: {
+      code: "backup_damaged",
+      message: "It doesn't open.",
+      details: { reason: "inconsistent", reason_values: { said: "missing row" } },
+    },
+  };
   const sent = signedIn({ "POST /api/v1/server/backups/uploads": () => answer });
   start("/settings/backups");
   await userEvent.click(await screen.findByRole("button", { name: "Restore from a file…" }));
@@ -337,6 +343,7 @@ test("a file is uploaded and checked before it's restored; a damaged or newer on
   await userEvent.upload(dialog.querySelector<HTMLInputElement>("input[type=file]")!, file);
   await userEvent.click(within(dialog).getByRole("button", { name: "Check it" }));
   expect(await within(dialog).findByText("This file isn't a Bosh backup, or it's damaged.")).toBeTruthy();
+  expect(within(dialog).getByText(/integrity check.*missing row/)).toBeTruthy();
   expect(sent.find((s) => s.route === "POST /api/v1/server/backups/uploads")?.headers.get("Content-Type")).toBe(
     "application/octet-stream",
   );
@@ -468,8 +475,23 @@ test("a restore under way when the page opens is followed on its screen, and one
   );
   // Whether it unlocked keys wasn't seen here: it doesn't say which.
   expect(within(restoreScreen).getByText(/^Unlocking the keys, if it holds them/, { selector: "strong" })).toBeTruthy();
+  stream.send("backups_changed", { restore: "backing_up", keys: false });
+  expect(await within(restoreScreen).findByText(/^Keeping this server's keys/, { selector: "strong" })).toBeTruthy();
   restoring = null;
   stream.send("backups_changed", { restore: "failed" });
   expect(await screen.findByText("The restore stopped part-way. Nothing was changed.")).toBeTruthy();
   expect(screen.queryByRole("dialog", { name: "Restoring Sam's server" })).toBeNull();
+});
+
+test.each([true, false])("following a restore after copying began knows whether it unlocks keys (%s)", async (keys) => {
+  signedIn({
+    "GET /api/v1/server/backups": () => ({ status: 200, body: page({ restoring: "copying", restoring_keys: keys }) }),
+  });
+  start("/settings/backups");
+  const dialog = await screen.findByRole("dialog", { name: "Restoring Sam's server" });
+  expect(
+    within(dialog).getByText(keys ? /^Unlocking the keys$/ : /^Keeping this server's keys$/, {
+      selector: "strong",
+    }),
+  ).toBeTruthy();
 });

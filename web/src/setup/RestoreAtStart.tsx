@@ -7,10 +7,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
-import { api, Failure } from "../api";
+import { api, call, Failure } from "../api";
 import { size } from "../format";
 import {
-  callWithCode,
   codeOf,
   longerAfter,
   madeAt,
@@ -45,7 +44,7 @@ export function RestoreAtStart() {
   useUntil(until, () => setRefused(null));
   const restore = useMutation({
     mutationFn: (answer: { passphrase?: string; without_keys?: boolean }) =>
-      callWithCode(api.POST("/api/v1/auth/setup/restore", { body: { code, upload: uploaded!.upload, ...answer } })),
+      call(api.POST("/api/v1/auth/setup/restore", { body: { code, upload: uploaded!.upload, ...answer } })),
     onMutate: () => setStage("going"),
     onSuccess: () => noteRestored(uploaded!.backup.made),
     onError: (error) => {

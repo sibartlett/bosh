@@ -14,40 +14,14 @@ export type BackupEntry = components["schemas"]["BackupEntry"];
 export type BackupFacts = components["schemas"]["BackupFacts"];
 export type Uploaded = components["schemas"]["Uploaded"];
 export type BackupFailure = components["schemas"]["BackupFailure"];
-type ErrorCode = components["schemas"]["ErrorCode"];
 
 export const backupsQuery = {
   queryKey: ["settings", "backups"],
-  queryFn: () => call(api.GET("/api/v1/server/backups")),
+  queryFn: ({ signal }: { signal: AbortSignal }) => call(api.GET("/api/v1/server/backups", { signal })),
 };
 
-/** A failure, with the server's code for it, where it gave one. */
-export class CodedFailure extends Failure {
-  constructor(
-    failure: Failure,
-    readonly code: ErrorCode | undefined,
-  ) {
-    super(failure.status, failure.message, failure.fields, failure.retryAfter, failure.reason);
-  }
-}
-
-/** The code a failure carries, if the server gave one. */
-export function codeOf(error: unknown): ErrorCode | undefined {
-  return error instanceof CodedFailure ? error.code : undefined;
-}
-
-/** `call`, keeping the server's error code (`backup_damaged`, `wrong_passphrase`…). */
-export async function callWithCode<T>(request: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
-  const answer = await request.catch(() => null);
-  if (answer === null) return call(request);
-  try {
-    return await call(Promise.resolve(answer));
-  } catch (error) {
-    const code = (answer.error as { code?: unknown } | undefined)?.code;
-    if (error instanceof Failure)
-      throw new CodedFailure(error, typeof code === "string" ? (code as ErrorCode) : undefined);
-    throw error;
-  }
+export function codeOf(error: unknown) {
+  return error instanceof Failure ? error.code : undefined;
 }
 
 /**
@@ -81,7 +55,7 @@ export async function uploadBackup(file: Blob, setupCode?: string): Promise<Uplo
     const body: unknown = await response.json().catch(() => undefined);
     return response.ok ? { data: body as Uploaded, response } : { error: body, response };
   };
-  return callWithCode(answered());
+  return call(answered());
 }
 
 /** How often the server is asked whether it's back, while it restarts. */
