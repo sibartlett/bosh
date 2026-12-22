@@ -2543,8 +2543,11 @@ impl Playback {
         match transcoder.create_job(&request).await {
             // Made again, it starts when asked.
             Ok(created) => {
-                if let Some(file) = part.file.filter(|_| !created.learned.is_empty()) {
-                    tokio::spawn(keep_learned(self.inner.catalog.clone(), file, None, created.learned.clone()));
+                if !created.learned.is_empty()
+                    && let Some(file) = part.file
+                    && let Some(was) = copy.parts.iter().find(|p| p.file == file).and_then(|p| p.probe.clone())
+                {
+                    tokio::spawn(keep_learned(self.inner.catalog.clone(), file, was, created.learned.clone()));
                 }
                 Ok((created, JobRequest { start_ms: None, deferred: true, ..request }))
             }
@@ -4241,23 +4244,16 @@ fn end(state: &mut State, id: Uuid, now: Duration) -> Option<Ended> {
 
 /// Keeps with `file`'s probe what a job read of its video that the probe
 /// didn't say ([`transcoder_api::JobCreated::learned`]: Rockchip's
-/// details), so no job reads it again, after a restart included.
-/// A download can wait in the conversion queue while a scan replaces
-/// its source. Compare against the probe it started with in that case.
+/// details), so no job reads it again, after a restart included. `was` is
+/// the probe the job was given: a scan's newer one, of a file replaced
+/// meanwhile, stands.
 pub(crate) async fn keep_learned(
     catalog: Catalog,
     file: Uuid,
-    probe: Option<String>,
+    was: String,
     learned: Vec<transcoder_api::LearnedVideo>,
 ) {
     let kept = async {
-        let was = match probe {
-            Some(was) => was,
-            None => match catalog.probe_of(file).await? {
-                Some(was) => was,
-                None => return Ok(false),
-            },
-        };
         let Ok(mut media) = serde_json::from_str::<MediaInfo>(&was) else { return Ok(false) };
         if !media.learn(&learned) {
             return Ok(false);

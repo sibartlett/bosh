@@ -293,15 +293,6 @@ impl Catalog {
         Ok(behind)
     }
 
-    /// `file`'s probe, whole, as JSON; none until probed, or for no such
-    /// file.
-    pub async fn probe_of(&self, file: Uuid) -> Result<Option<String>, CatalogError> {
-        Ok(sqlx::query_scalar!(r#"SELECT probe AS "probe?: String" FROM files WHERE id = ?1"#, file)
-            .fetch_optional(self.db.read())
-            .await?
-            .flatten())
-    }
-
     /// Puts `now` in place of `file`'s probe, which a transcoder's job read
     /// more of since (catalog.md#files), only where it's still
     /// `was`: a newer probe stands. Its summary and tracks don't change.

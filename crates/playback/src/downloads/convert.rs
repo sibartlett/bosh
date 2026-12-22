@@ -285,7 +285,7 @@ impl Downloads {
                 crate::sessions::keep_learned(
                     self.inner.playback.catalog().clone(),
                     source.file,
-                    Some(source.probe),
+                    source.probe,
                     status.learned,
                 )
                 .await;

@@ -418,7 +418,11 @@ async fn what_a_job_reads_of_the_file_is_kept_with_its_probe() {
     };
     let mut kept = None;
     for _ in 0..200 {
-        let probe = s.catalog.probe_of(file).await.unwrap().unwrap();
+        let probe: String = sqlx::query_scalar("SELECT probe FROM files WHERE id = ?1")
+            .bind(file)
+            .fetch_one(s.db.read())
+            .await
+            .unwrap();
         if video(&probe).rockchip_details {
             kept = Some(video(&probe));
             break;
