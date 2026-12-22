@@ -393,7 +393,7 @@ async fn they_follow_boshs_address_and_unasked_only_when_none_is_left_behind() {
     let at = |address: &str| (address.to_owned(), None);
     assert_eq!(follow(None, HERE, false).await, at(HERE), "they belonged nowhere");
     assert_eq!(follow(Some(HERE), there, false).await, at(there), "none was made");
-    assert_eq!(follow(Some(HERE), HERE, true).await, at(there), "they belong at another");
+    assert_eq!(follow(Some(HERE), HERE, true).await, (there.to_owned(), Some(0)), "they belong at another");
     assert_eq!(follow(Some(there), HERE, false).await, at(HERE));
 
     let mut owners = SoftPasskey::at(HERE);

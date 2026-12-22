@@ -105,6 +105,21 @@ test("an address the server's environment sets is checked but not changed, even 
   expect(screen.getByRole("button", { name: "Check from a phone" })).toBeTruthy();
 });
 
+test("who trusts the proxy isn't said until the server says it", async () => {
+  const view = {
+    ...proxy,
+    set_by: "environment",
+    changes: false,
+    home: { at: NOW, outcome: "proxy", name: proxy.name, proxy: "172.18.0.1", long_way: [] },
+  };
+  signedIn(() => ({ status: 200, body: view }), {
+    "GET /api/v1/network/proxies": () => ({ status: 500, body: {} }),
+  });
+  start("/settings/network/address");
+  expect(await screen.findByText(/your proxy\?/)).toBeTruthy();
+  expect(screen.queryByText(/the owner, trusts proxies/)).toBeNull();
+});
+
 test("the check from away shows a code, and after two minutes without a phone asks what it showed", async () => {
   const open = {
     id: "abc",

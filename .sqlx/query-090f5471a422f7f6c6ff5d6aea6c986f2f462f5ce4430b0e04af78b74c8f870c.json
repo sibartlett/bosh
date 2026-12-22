@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT configured FROM away_address WHERE id = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "configured",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "away_address",
+            "name": "configured"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "090f5471a422f7f6c6ff5d6aea6c986f2f462f5ce4430b0e04af78b74c8f870c"
+}

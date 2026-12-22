@@ -225,8 +225,9 @@ there. If you take the variables out, Bosh goes back to the address saved
 in Settings.
 
 If people already use passkeys at another address, those keep working
-there and not at the new one. The owner can move them in
-**Settings → Users**, which says what will stop working first.
+there and not at the new one. To move them, the owner opens Bosh at the
+new address and goes to **Settings → Users**, which says what will stop
+working first.
 
 ## Logs and video tools
 

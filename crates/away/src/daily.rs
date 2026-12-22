@@ -41,9 +41,10 @@ pub enum Occasion {
 
 impl Away {
     /// Once per occasion, including across browsers. No administration
-    /// privileges are granted by accepting the suggestion.
+    /// privileges are granted by accepting the suggestion. Not while the
+    /// environment sets the address: Settings, where it leads, can't.
     pub async fn offer(&self, occasion: Occasion) -> Result<bool, StoreError> {
-        if self.address().way.away() {
+        if self.configured() || self.address().way.away() {
             return Ok(false);
         }
         let bit = occasion as i64;

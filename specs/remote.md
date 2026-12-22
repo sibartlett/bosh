@@ -187,16 +187,18 @@ internet.
 - **When a start changes the address in use** (the variables set, changed
   or taken out), the last checks are cleared, as saving another does, and
   the log says so in its Settings area. The database notes the address
-  the environment set, to tell.
+  the environment set, to tell, once passkeys have followed: a start that
+  fails to move them leaves it to the next.
 - **Nothing is asked**, so what Settings asks before saving is in the
   guides instead: that a public way puts the sign-in on the internet, and
   that apps, downloads and push subscriptions stay at the old address.
+  Nor is the owner offered to set an address up.
 - **Passkeys** follow only when none would stop working: they belonged
   nowhere, or to the address before with none made at its name, or the
   name is the same on another port. Otherwise they stay at the address
   before, so a mistyped variable never costs anyone a passkey or their
-  two-step sign-in. The log says so, and the owner moves them in Settings
-  → Users, which asks first.
+  two-step sign-in. The log says so, and the owner moves them: open at the
+  new address, Settings → Users asks first.
 
 ### Named proxies
 

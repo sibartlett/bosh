@@ -1080,7 +1080,8 @@ function HomeSection({ view, changed }: { view: AddressView; changed: boolean })
             report.outcome === "proxy" && report.proxy
               ? {
                   proxy: report.proxy,
-                  may: proxies.data?.changes ?? view.changes,
+                  // Not known until the proxies are read, when the environment sets the address.
+                  may: proxies.data?.changes ?? (view.changes || undefined),
                   busy: trust.isPending,
                   run: () => trust.mutate(report.proxy!),
                 }
@@ -1107,7 +1108,7 @@ function HomeReport(props: {
   view: AddressView;
   report: HomeCheck;
   onRun: () => void;
-  trust: { proxy: string; may: boolean; busy: boolean; run: () => void } | null;
+  trust: { proxy: string; may: boolean | undefined; busy: boolean; run: () => void } | null;
 }) {
   const { t } = useTranslation("settings");
   const { view, report } = props;
@@ -1192,7 +1193,7 @@ function HomeReport(props: {
         }
       >
         <p>{t("address.home.fix.trustMore")}</p>
-        {!trust.may && view.owner && <p>{t("address.home.fix.ownerTrusts", { owner: view.owner })}</p>}
+        {trust.may === false && view.owner && <p>{t("address.home.fix.ownerTrusts", { owner: view.owner })}</p>}
       </Notice>
     );
   } else if (report.outcome === "other_network") {

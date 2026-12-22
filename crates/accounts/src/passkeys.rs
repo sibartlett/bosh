@@ -207,12 +207,12 @@ pub(crate) struct Used {
     credential: String,
 }
 
-/// Passkeys that stay at an address Bosh's moved away from.
+/// Passkeys that belong to another address than Bosh's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LeftBehind {
     /// Where they still belong.
     pub address: String,
-    /// How many would have stopped working.
+    /// How many would stop working if they moved to it.
     pub made: i64,
 }
 
@@ -792,10 +792,10 @@ impl Accounts {
         .fetch_one(&mut *tx)
         .await?;
         if let Some(address) = row.passkeys_address {
-            if address == now || before != Some(address.as_str()) {
+            if address == now {
                 return Ok(None);
             }
-            if row.made > 0 && !asked {
+            if before != Some(address.as_str()) || (row.made > 0 && !asked) {
                 return Ok(Some(LeftBehind { address, made: row.made }));
             }
         }

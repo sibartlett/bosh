@@ -76,3 +76,8 @@ bosh.example.com, so it no longer works** and offers only **Remove…**.
 Open Bosh at the new address and add a new passkey. If a passkey was
 your only second step, [use a recovery code](/docs/managing-your-household/two-step-sign-in/#sign-in-with-a-code)
 to sign in first.
+
+If [the server’s environment sets the address](/docs/reference/configuration/#set-boshs-address-with-docker-compose),
+passkeys people already made stay at the old address instead. To move
+them, the owner opens Bosh at the new address, goes to **Settings →
+Users** and changes **Passkeys belong to**.

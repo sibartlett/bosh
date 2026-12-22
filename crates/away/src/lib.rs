@@ -383,7 +383,8 @@ impl Away {
 
     /// As [`Self::open`], with the address the server's environment sets,
     /// if it does: it's used over the one saved, which stays as it is. Also
-    /// the address in use at the last start, when it was another.
+    /// the address in use before, when it was another, at each start until
+    /// [`Self::note_configured`] says what follows from that is done.
     pub async fn with_configured(
         db: Db,
         context: Context,
@@ -405,6 +406,13 @@ impl Away {
             counted: Mutex::new(HashMap::new()),
         }));
         Ok((away, before))
+    }
+
+    /// Notes the address the environment sets, or that it sets none, so the
+    /// next start can tell whether it changed.
+    pub async fn note_configured(&self) -> Result<(), StoreError> {
+        let _writing = self.0.writing.lock().await;
+        store::note(&self.0.db, self.0.configured.as_ref(), &self.kept()).await
     }
 
     fn kept(&self) -> store::Kept {

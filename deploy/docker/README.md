@@ -95,8 +95,8 @@ reach the sign-in page. Behind a proxy, set
 
 Installed apps, offline downloads and notifications stay at the address
 they were made at, so change it as rarely as you can. Passkeys already
-made keep the old address too, until the owner moves them in **Settings →
-Users**. To go back to the address Settings had, take both variables out
+made keep the old address too: to move them, the owner opens Bosh at the
+new one and goes to **Settings → Users**. To go back to the address Settings had, take both variables out
 and run `docker compose up -d`.
 
 ## The mail server

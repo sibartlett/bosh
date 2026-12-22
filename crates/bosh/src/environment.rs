@@ -1,7 +1,8 @@
 //! Settings from the environment ([ops.md](../../../specs/ops.md#settings-from-the-environment)):
 //! what's kept in the database and changed in Settings, set by whoever runs
-//! the server instead. They always win over what Settings saved, and are
-//! kept in memory alone. An error names the variable, never what's in it.
+//! the server instead. They always win over what Settings saved. Secrets are
+//! kept in memory alone; the database notes only Bosh's address, to tell when
+//! it changes. An error names the variable, never what's in it.
 
 use std::ffi::OsString;
 use std::io::{self, Read};

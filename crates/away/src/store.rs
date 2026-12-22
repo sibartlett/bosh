@@ -48,8 +48,8 @@ fn text<T: serde::Serialize>(value: Option<&T>) -> Option<String> {
 }
 
 /// What's kept, as the server starts with the address its environment sets,
-/// if it does. Also the address in use at the last start, when it was
-/// another: the checks were of that one, so they're cleared.
+/// if it does. Also the address in use at the last start [`note`]d, when it
+/// was another: the checks were of that one, so they're left out.
 pub(crate) async fn start(db: &Db, configured: Option<&Address>) -> Result<(Kept, Option<Address>), StoreError> {
     let row = sqlx::query!(
         r#"SELECT way, name, set_by AS "set_by: Uuid", set_at, away_check, home_check, home_public, daily, configured
@@ -64,7 +64,7 @@ pub(crate) async fn start(db: &Db, configured: Option<&Address>) -> Result<(Kept
         (Some(way), Some(name)) => Address { way, name: Some(name) },
     };
     let now = configured.unwrap_or(&address);
-    let before = json(row.configured.clone()).unwrap_or_else(|| address.clone());
+    let before = json(row.configured).unwrap_or_else(|| address.clone());
     let changed = (before != *now).then_some(before);
     // One kept for a name that's no longer looked up says nothing.
     let daily = json(row.daily).filter(|_| now.looked_up());
@@ -80,22 +80,31 @@ pub(crate) async fn start(db: &Db, configured: Option<&Address>) -> Result<(Kept
     if changed.is_some() {
         kept.clear_checks();
     }
-    let note = text(configured);
-    if note != row.configured {
-        let (away, home, daily) = (text(kept.away.as_ref()), text(kept.home.as_ref()), text(kept.daily.as_ref()));
-        let mut tx = db.write().await?;
-        sqlx::query!(
-            "UPDATE away_address SET configured = ?1, away_check = ?2, home_check = ?3, daily = ?4 WHERE id = 1",
-            note,
-            away,
-            home,
-            daily
-        )
-        .execute(&mut *tx)
-        .await?;
-        tx.commit().await?;
-    }
     Ok((kept, changed))
+}
+
+/// Notes the address the environment sets, for the next [`start`] to compare
+/// with, and writes the checks as that start kept them.
+pub(crate) async fn note(db: &Db, configured: Option<&Address>, kept: &Kept) -> Result<(), StoreError> {
+    let configured = text(configured);
+    let noted =
+        sqlx::query_scalar!("SELECT configured FROM away_address WHERE id = 1").fetch_optional(db.read()).await?;
+    if noted.is_none_or(|noted| noted == configured) {
+        return Ok(());
+    }
+    let (away, home, daily) = (text(kept.away.as_ref()), text(kept.home.as_ref()), text(kept.daily.as_ref()));
+    let mut tx = db.write().await?;
+    sqlx::query!(
+        "UPDATE away_address SET configured = ?1, away_check = ?2, home_check = ?3, daily = ?4 WHERE id = 1",
+        configured,
+        away,
+        home,
+        daily
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 pub(crate) async fn write(db: &Db, kept: &Kept) -> Result<(), StoreError> {
