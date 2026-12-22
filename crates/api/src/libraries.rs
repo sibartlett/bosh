@@ -262,10 +262,12 @@ pub(crate) async fn send_scans_queued(
     // change.
     let mut unread = read.is_none();
     let mut waiting = read.unwrap_or_default();
+    // Locations last told as queued, so a scan whose wait ran out and then
+    // starts isn't told of twice.
+    let mut announced = HashSet::new();
     // Scans whose wait ran out that the queue couldn't say were due then
     // (unread, or its clock behind this timer's), with the tries left:
     // asked again in a moment, and told once they're found due.
-    let mut announced = HashSet::new();
     let mut unsure: Vec<(Uuid, u32)> = Vec::new();
     loop {
         let left = waiting.first().map(|(_, at)| at.saturating_sub(state.context.clock().elapsed()));
@@ -437,18 +439,10 @@ async fn listed(state: &AppState, viewer: &Viewer, effective: &limits::Effective
                 .into_response();
             }
             let ids: Vec<Uuid> = seen.iter().map(|l| l.library.id).collect();
-            // One cached sample across all libraries.
             let (works, hints) = tokio::join!(
                 work_counts(state, &effective.access, &ids),
-                state.catalog.resume_libraries(viewer.profile, &effective.access, crate::works::CONTINUE_AT_MOST)
+                resume_hints(state, viewer.profile, &effective.access)
             );
-            let hints = match hints {
-                Ok(hints) => hints,
-                Err(err) => {
-                    tracing::warn!("the libraries' resume hints can't be read: {err}");
-                    HashMap::new()
-                }
-            };
             let mut resume_layout = Some(false);
             let items = seen
                 .into_iter()
@@ -467,6 +461,27 @@ async fn listed(state: &AppState, viewer: &Viewer, effective: &limits::Effective
             Json(LibraryList { scan_kinds: scan::scanned_kinds().collect(), items, resume_layout }).into_response()
         }
         Err(err) => internal(&err),
+    }
+}
+
+/// How long the libraries' answer waits for its resume hints.
+const HINTS_WAIT: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// Which libraries have one of `profile`'s resume cards: one cached sample
+/// across all of them. A slow one mustn't hold up navigation: it's left out,
+/// the client keeps the layout it last saw, and it's read to the end beside
+/// the answer, so the next one finds it kept.
+async fn resume_hints(state: &AppState, profile: Uuid, access: &catalog::Access) -> HashMap<Uuid, bool> {
+    let (catalog, access) = (state.catalog.clone(), access.clone());
+    let reading = tokio::spawn(async move {
+        catalog.resume_libraries(profile, &access, crate::works::CONTINUE_AT_MOST).await.unwrap_or_else(|err| {
+            tracing::warn!("the libraries' resume hints can't be read: {err}");
+            HashMap::new()
+        })
+    });
+    match tokio::time::timeout(HINTS_WAIT, reading).await {
+        Ok(Ok(hints)) => hints,
+        Ok(Err(_)) | Err(_) => HashMap::new(),
     }
 }
 

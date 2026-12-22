@@ -17,7 +17,7 @@ pub(crate) struct ResumeHints(std::sync::Mutex<HashMap<Uuid, Sample>>);
 struct Sample {
     access: Access,
     limit: u32,
-    versions: (i64, i64),
+    version: i64,
     until: i64,
     hints: HashMap<Uuid, bool>,
 }
@@ -36,23 +36,26 @@ pub struct ProfileLibrary {
 impl Catalog {
     /// Which visible libraries contain one of Home's resume cards. When the
     /// row is full, absence from this sample says nothing about a library.
+    /// A change to the catalog alone doesn't make a sample old: one comes
+    /// with every title a scan or a match writes, and each would read again.
     pub async fn resume_libraries(
         &self,
         profile: Uuid,
         access: &Access,
         limit: u32,
     ) -> Result<HashMap<Uuid, bool>, CatalogError> {
-        let version = sqlx::query!(
-            r#"SELECT value AS "catalog!: i64", COALESCE((SELECT value FROM profile_seq WHERE profile_id = ?1), 0) AS "profile!: i64"
-               FROM catalog_seq WHERE id = 1"#, profile
-        ).fetch_one(self.db.read()).await?;
-        let versions = (version.catalog, version.profile);
+        let version = sqlx::query_scalar!(
+            r#"SELECT COALESCE((SELECT value FROM profile_seq WHERE profile_id = ?1), 0) AS "version!: i64""#,
+            profile
+        )
+        .fetch_one(self.db.read())
+        .await?;
         let now = self.context.now_ms();
         let samples = || self.resume_hints.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(sample) = samples().get(&profile)
             && sample.access == *access
             && sample.limit == limit
-            && sample.versions == versions
+            && sample.version == version
             && now < sample.until
         {
             return Ok(sample.hints.clone());
@@ -79,7 +82,7 @@ impl Catalog {
         }
         cache.insert(
             profile,
-            Sample { access: access.clone(), limit, versions, until: now.saturating_add(30_000), hints: hints.clone() },
+            Sample { access: access.clone(), limit, version, until: now.saturating_add(30_000), hints: hints.clone() },
         );
         Ok(hints)
     }
