@@ -182,11 +182,20 @@ enum Looking {
     Failed(MoveError),
 }
 
+/// A move that was waiting for a sign-in when a tab began one, and the
+/// sign-in it had then ([`Session::signed_in_at`]): one Plex refused, or
+/// none.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Waiting {
+    run: Uuid,
+    signed_in_at: u64,
+}
+
 /// The sign-in, held in memory only.
 #[derive(Default)]
 struct Session {
     /// Plex's PIN and the move that was waiting when this tab asked for it.
-    pin: Option<(i64, Option<Uuid>)>,
+    pin: Option<(i64, Option<Waiting>)>,
     token: Option<Secret>,
     account: Option<plex::Account>,
     resources: Vec<Resource>,
@@ -204,6 +213,9 @@ struct Session {
     signed_in_at: u64,
     /// In the job's session, the tab whose sign-in it was given.
     from_tab: Option<Arc<Mutex<Session>>>,
+    /// In the job's session, whether that tab signed in to resume the
+    /// move, rather than started it.
+    resumed: bool,
 }
 
 impl Session {
@@ -443,16 +455,20 @@ impl MovingIn {
 
     /// A tab's sign-in and dry run. Bound the plans held for abandoned
     /// tabs. Any page of an administrator's asks about the move, so those
-    /// that never signed in go first.
+    /// that never signed in go first, but not the one the move may give its
+    /// sign-in back to.
     pub fn for_tab(&self, account: Uuid, tab: Uuid) -> Self {
         let now = self.now();
+        let from_tab = self.job_session().from_tab.clone();
         let mut wizards = self.inner.wizards.lock().unwrap_or_else(PoisonError::into_inner);
         wizards.retain(|w| now - w.touched < 60 * 60 * 1000);
         let session = if let Some(i) = wizards.iter().position(|w| w.account == account && w.tab == tab) {
             wizards.remove(i).session
         } else {
             if wizards.len() >= 32 {
-                let unused = wizards.iter().position(|w| lock(&w.session).is_empty());
+                let unused = wizards.iter().position(|w| {
+                    lock(&w.session).is_empty() && !from_tab.as_ref().is_some_and(|tab| Arc::ptr_eq(tab, &w.session))
+                });
                 wizards.remove(unused.unwrap_or(0));
             }
             Arc::default()
@@ -467,7 +483,7 @@ impl MovingIn {
 
     /// Only the winning start hands its credentials to the job, under
     /// the ending lock. Invalidate pending lookups on both sides.
-    fn hand_over(&self) {
+    fn hand_over(&self, resumed: bool) {
         let Some(wizard) = &self.wizard else { return };
         let mut tab = lock(wizard);
         let mut job = self.job_session();
@@ -477,6 +493,7 @@ impl MovingIn {
         job.signed_in_at = if job.token.is_some() { generation } else { 0 };
         job.pin = None;
         job.from_tab = Some(wizard.clone());
+        job.resumed = resumed;
     }
 
     /// Gives the job's sign-in back to the tab it came from, to start again
@@ -496,10 +513,11 @@ impl MovingIn {
         }
     }
 
-    /// Whether the running move has the sign-in this tab made.
+    /// Whether the running move has the sign-in this tab made to resume it.
     fn handed_over(&self) -> bool {
         let job = self.job_session();
-        job.token.is_some()
+        job.resumed
+            && job.token.is_some()
             && self.wizard.as_ref().zip(job.from_tab.as_ref()).is_some_and(|(tab, from)| Arc::ptr_eq(tab, from))
     }
 
@@ -605,21 +623,22 @@ impl MovingIn {
 
     /// An approval in a planning tab must not sign in a different move
     /// that started waiting while Plex's window was open.
-    async fn waiting_for_sign_in(&self) -> Result<Option<Uuid>, MoveError> {
+    async fn waiting_for_sign_in(&self) -> Result<Option<Waiting>, MoveError> {
         if self.wizard.is_none() {
             return Ok(None);
         }
+        let signed_in_at = self.job_session().signed_in_at;
         Ok(self
             .inner
             .store
             .latest()
             .await?
             .filter(|run| run.state == store::RUNNING && run.progress.waiting.as_deref() == Some("sign_in"))
-            .map(|run| run.id))
+            .map(|run| Waiting { run: run.id, signed_in_at }))
     }
 
     /// A run waiting for a sign-in goes on once there's one.
-    async fn resumed(&self, waiting: Option<Uuid>) -> Result<(), MoveError> {
+    async fn resumed(&self, waiting: Option<Waiting>) -> Result<(), MoveError> {
         if self.wizard.is_some() && waiting.is_none() {
             return Ok(());
         }
@@ -631,13 +650,19 @@ impl MovingIn {
                 return Ok(());
             }
             if self.wizard.is_some() {
-                // Plex may have gone away too since the window opened: the
-                // move still needs this sign-in once it's back.
-                let waits = matches!(run.progress.waiting.as_deref(), Some("sign_in" | "plex"));
-                if waiting != Some(run.id) || !waits {
+                let Some(waiting) = waiting.filter(|w| w.run == run.id) else { return Ok(()) };
+                let waits = match run.progress.waiting.as_deref() {
+                    Some("sign_in") => true,
+                    // Plex went away since the window opened: the move
+                    // still needs this sign-in once it's back, unless
+                    // another tab gave it one.
+                    Some("plex") => self.job_session().signed_in_at == waiting.signed_in_at,
+                    _ => false,
+                };
+                if !waits {
                     return Ok(());
                 }
-                self.hand_over();
+                self.hand_over(true);
                 self.job_session().looking = Looking::Not;
             }
             run.id
@@ -1406,7 +1431,7 @@ impl MovingIn {
     /// One that can't be queued stops, as failed, keeping the sign-in,
     /// rather than stay running with no job.
     async fn queue_held(&self, run: Uuid) -> Result<(), MoveError> {
-        self.hand_over();
+        self.hand_over(false);
         let queued = match self.inner.jobs.get() {
             Some(jobs) => {
                 jobs.queue(MOVE, &run.to_string(), Class::Upkeep, true).await.map(|_| ()).map_err(MoveError::from)

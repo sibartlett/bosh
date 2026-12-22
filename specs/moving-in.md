@@ -423,8 +423,9 @@ finds Plex's shows and seasons through their episodes found.
   it reads the locks again for artwork still to bring.
 - **Labels** (always): go on works (a show's on the show), only ever
   added, so label rules carry on. A tool's `Overlay` label stays behind.
-  A work holds at most 50: where more would come, those that hide titles
-  from someone brought come first, and the report counts the work.
+  A work holds at most 50 and keeps those it has: where more would come,
+  those that hide titles from a profile brought come first, and the report
+  counts the work.
 - **Artwork** (matches and edits on): posters, backgrounds and logos
   someone chose or uploaded in Plex (Plex locks them, read as edits'
   locks are), of movies, shows and seasons, become the work's own artwork, stored once by hash, as
@@ -453,8 +454,9 @@ finds Plex's shows and seasons through their episodes found.
   episodes goes by when their files came, not by these dates. The move
   counts the works moved. If a section has to start again, the report
   counts each date moved and each copy given markers once, including
-  those written before the interruption. A title in two Plex libraries
-  brought into one here is counted once. A stop ends the step between
+  those written before the interruption. The date and
+  markers of a title in two Plex libraries brought into one here are
+  counted once. A stop ends the step between
   batches of titles.
 - **Matches** aren't built yet: a movie or show Plex matched to another
   entry keeps this server's match.
@@ -614,8 +616,9 @@ and past 32, those of tabs that never signed in first.
 Only one move runs at a time. Starting it hands that tab's sign-in to the
 job. A move waiting for sign-in takes a fresh one only if it was already
 waiting when the administrator began signing in, even if Plex has gone
-away since. That tab still reads as signed in while the move has its
-sign-in.
+away since, unless another tab gave it one. The tab that resumed it reads
+as signed in while the move has its sign-in; the one that started it
+doesn't.
 
 Administrators only, in the web client's own session
 (`admin_session`; [api.md](api.md#scopes)), never apps:
@@ -696,7 +699,7 @@ so) or, a smart one, its rule; a later move adds the titles it lacks.
   consecutive damaged titles (500 while Plex still answers its identity)
   stay behind without holding up the rest. The report lists `edits_unread`
   and, for titles whose pictures would come over, `artwork_unread`. A
-  picture answered so is counted unreadable. A rate limit, another server
+  picture answered so, a collection's too, is counted unreadable. A rate limit, another server
   error, or a timeout or lost connection for one item pauses the move.
 - Requests to Plex at most 20 a second, two at once, so Plex keeps serving
   its people while the move runs.

@@ -36,7 +36,7 @@ use crate::filters::{self, Collections, Tags};
 use crate::plex::{self, Item, PlexError, PlexServer};
 use crate::run::{ASK_AGAIN, Reached, Step, all_items, brought, failed};
 use crate::store::{self, Run};
-use crate::types::{BroughtAs, CollectionBrought, Differs, MoveStateName, NotKept, PlaylistBrought};
+use crate::types::{Becomes, BroughtAs, CollectionBrought, Differs, MoveStateName, NotKept, PlaylistBrought};
 
 /// The labels a tool puts on the collections it keeps on Plex, by the
 /// tool's own names for itself: kept as collections like any, marked so.
@@ -439,9 +439,10 @@ impl MovingIn {
 
     /// The poster and background chosen or uploaded for a collection on
     /// Plex (locked there), brought to collection `id`: shown unless
-    /// another was chosen here since.
+    /// another was chosen here since. One Plex won't give is counted.
     async fn bring_collection_art(
         &self,
+        run: &mut Run,
         server: &PlexServer,
         token: &Secret,
         item: &Item,
@@ -450,14 +451,16 @@ impl MovingIn {
         let locked = locked(item);
         let poster = item.thumb.as_ref().filter(|_| locked.contains("thumb"));
         let backdrop = item.art.as_ref().filter(|_| locked.contains("art"));
-        let poster = match poster {
-            Some(path) => self.picture(server, token, path).await?,
-            None => None,
-        };
-        let backdrop = match backdrop {
-            Some(path) => self.picture(server, token, path).await?,
-            None => None,
-        };
+        let chosen = [poster, backdrop];
+        let mut pictures = [None, None];
+        for (picture, path) in pictures.iter_mut().zip(chosen) {
+            let Some(path) = path else { continue };
+            *picture = self.picture(server, token, path).await?;
+            if picture.is_none() {
+                run.progress.care.artwork.unreadable += 1;
+            }
+        }
+        let [poster, backdrop] = pictures;
         let as_picture = |kind: &str, (hash, width, height): Picture| catalog::Picture {
             kind: kind.to_owned(),
             hash,
@@ -638,7 +641,7 @@ impl MovingIn {
     #[expect(clippy::too_many_arguments, reason = "what bringing a collection reads")]
     async fn bring_collection(
         &self,
-        run: &Run,
+        run: &mut Run,
         server: &PlexServer,
         token: &Secret,
         found: &Found,
@@ -732,7 +735,7 @@ impl MovingIn {
                 // Plex won't give them: a later move adds those it lacks.
                 // Its poster and background, should it have halted while
                 // Plex was asked for them: keeps what's chosen here since.
-                self.bring_collection_art(server, token, item, collection.id).await?;
+                self.bring_collection_art(run, server, token, item, collection.id).await?;
                 let works = (!unread).then_some(works.as_slice());
                 return self.finish_collection(run, here, item, works, &collection, made).await;
             }
@@ -774,7 +777,7 @@ impl MovingIn {
                         let changed = if same { catalog.change_collection(earlier.id, change).await } else { Ok(None) };
                         match changed {
                             Ok(Some(made)) => {
-                                self.bring_collection_art(server, token, item, made.id).await?;
+                                self.bring_collection_art(run, server, token, item, made.id).await?;
                                 let works = (!unread).then_some(works.as_slice());
                                 return self.finish_collection(run, here, item, works, &made, smart).await;
                             }
@@ -791,7 +794,7 @@ impl MovingIn {
                 // since), and nothing else changes.
                 outcome.collection = Some(earlier.id);
                 outcome.how = BroughtAs::FoundAgain;
-                self.bring_collection_art(server, token, item, earlier.id).await?;
+                self.bring_collection_art(run, server, token, item, earlier.id).await?;
                 if unread {
                     outcome.problem = Some("plex_unreadable".to_owned());
                 } else if earlier.kind == CollectionKind::Manual {
@@ -878,7 +881,7 @@ impl MovingIn {
         };
         outcome.collection = Some(made.id);
         self.set_made(run, "collection", &item.rating_key, made.id, here.library, &outcome, false).await?;
-        self.bring_collection_art(server, token, item, made.id).await?;
+        self.bring_collection_art(run, server, token, item, made.id).await?;
         let works = (!unread).then_some(works.as_slice());
         self.finish_collection(run, here, item, works, &made, outcome).await
     }
@@ -1719,8 +1722,11 @@ impl MovingIn {
             }
         }
         let this_run = run.id.to_string();
-        let hiding: HashSet<String> =
-            (run.choices.people.iter()).flat_map(|p| p.limits.hidden.iter().map(|l| l.to_ascii_lowercase())).collect();
+        // Of profiles alone: nobody else takes Plex's limits.
+        let hiding: HashSet<String> = (run.choices.people.iter())
+            .filter(|p| p.becomes == Becomes::Profile && !p.owner)
+            .flat_map(|p| p.limits.hidden.iter().map(|l| l.to_ascii_lowercase()))
+            .collect();
         let mut labeled = Vec::new();
         for (work, new) in labels {
             let mut all = catalog.work_labels(work).await?;

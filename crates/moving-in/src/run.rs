@@ -141,6 +141,11 @@ impl Mark {
     }
 }
 
+/// What a person is made under ([`MovingIn::making`]).
+fn person_key(plex_user: &str) -> String {
+    format!("person:{plex_user}")
+}
+
 pub(crate) fn failed(err: impl std::fmt::Display) -> JobError {
     JobError::retry(format!("moving in from Plex: {err}"))
 }
@@ -519,7 +524,13 @@ impl MovingIn {
                 run.progress.people.push(progress);
                 continue;
             }
-            let earlier = self.inner.store.person(&run.server_id, &choice.plex_user).await.map_err(failed)?;
+            // One this move was making as it halted is made as it was, not
+            // found again.
+            let making = run.progress.making.as_ref().is_some_and(|m| m.key == person_key(&choice.plex_user));
+            let earlier = match making {
+                true => None,
+                false => self.inner.store.person(&run.server_id, &choice.plex_user).await.map_err(failed)?,
+            };
             let earlier = match earlier {
                 Some((account, profile)) => {
                     self.inner.accounts.profile_by_id(profile).await.map_err(failed)?.map(|_| (account, profile))
@@ -545,7 +556,7 @@ impl MovingIn {
                     },
                     Becomes::Account => {
                         let name = choice.username.clone().unwrap_or(choice.name.clone());
-                        let (id, main) = self.making(run, &format!("person:{}", choice.plex_user)).await?;
+                        let (id, main) = self.making(run, &person_key(&choice.plex_user)).await?;
                         match self.inner.accounts.make_moved_account(id, main, &name, &choice.name).await {
                             Ok(account) => match account.main() {
                                 Some(main) => {
@@ -564,7 +575,7 @@ impl MovingIn {
                         .inner
                         .accounts
                         .add_moved_profile(
-                            self.making(run, &format!("person:{}", choice.plex_user)).await?.1,
+                            self.making(run, &person_key(&choice.plex_user)).await?.1,
                             run.account,
                             &choice.name,
                         )
@@ -583,13 +594,8 @@ impl MovingIn {
             };
             match made {
                 Ok((account, profile, new)) => {
-                    if let Some(Thumbs { tv, token, thumbs, .. }) = &pictures
-                        && let Some(thumb) = thumbs.get(&choice.plex_user)
-                    {
-                        self.bring_profile_picture(run, (tv, token, thumb), &choice.plex_user, profile, &mut progress)
-                            .await?;
-                    }
-                    // Only a profile the move makes takes Plex's limits.
+                    // Only a profile the move makes takes Plex's limits, set
+                    // first: until then it opens everything.
                     if new {
                         progress.not_kept.extend(choice.limits.not_kept.iter().cloned());
                         let (limits, closed) = limits_for(&choice.limits, &libraries, &brought_sections);
@@ -609,6 +615,12 @@ impl MovingIn {
                             // everything.
                             Err(err) => return Err(failed(err)),
                         }
+                    }
+                    if let Some(Thumbs { tv, token, thumbs, .. }) = &pictures
+                        && let Some(thumb) = thumbs.get(&choice.plex_user)
+                    {
+                        self.bring_profile_picture(run, (tv, token, thumb), &choice.plex_user, profile, &mut progress)
+                            .await?;
                     }
                     if !choice.owner {
                         progress.pin = self.give_pin(profile, &choice).await;

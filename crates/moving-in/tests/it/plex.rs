@@ -2896,6 +2896,17 @@ async fn a_collection_plex_wont_give_whole_is_said() {
     plex(&fake);
     care(&fake);
     fake.break_item("501");
+    fake.break_item("poster");
+    fake.add_collection(FakeCollection {
+        section: "1".into(),
+        rating_key: "504".into(),
+        title: "Damaged poster".into(),
+        items: vec!["101".into()],
+        extra: serde_json::json!({
+            "thumb": "/library/metadata/poster", "Field": [{ "name": "thumb", "locked": true }],
+        }),
+        ..FakeCollection::default()
+    });
     let s = server(&fake).await;
     s.channel().await;
     s.signed_in(&fake).await;
@@ -2906,6 +2917,7 @@ async fn a_collection_plex_wont_give_whole_is_said() {
     assert!(collections.iter().any(|c| c.title == "Favorites"));
     let report = s.moving_in.report().await.unwrap().unwrap();
     assert_eq!(report["care"]["problems"], serde_json::json!(["collections_unread"]));
+    assert_eq!(report["care"]["artwork"]["unreadable"], 1, "the other's poster: {}", report["care"]["artwork"]);
 }
 
 /// A title with more labels on Plex than fit keeps the one that hides it
@@ -2915,9 +2927,15 @@ async fn a_label_that_hides_a_title_comes_before_the_rest() {
     let fake = FakePlex::start().await;
     plex(&fake);
     let mut labels: Vec<_> = (100..160).map(|id| serde_json::json!({ "id": id, "tag": format!("L{id}") })).collect();
+    // Hidden only from someone left out, and first on Plex's list.
+    labels.push(serde_json::json!({ "id": 0, "tag": "Gore" }));
     labels.push(serde_json::json!({ "id": 999, "tag": "Horror" }));
+    fake.set_filters("3", "label!=Gore", "");
     fake.set_extra("101", serde_json::json!({ "Label": labels }));
     let s = server(&fake).await;
+    // Room for one more.
+    let own: Vec<String> = (1..catalog::LABELS_AT_MOST).map(|n| format!("Own {n}")).collect();
+    s.catalog.set_work_labels(s.arrival, &own).await.unwrap();
     s.signed_in(&fake).await;
     let _ = s.plan().await;
     s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
@@ -3112,6 +3130,79 @@ async fn tabs_that_never_signed_in_are_forgotten_first() {
     }
     let again = s.moving_in.for_tab(s.account, Uuid::from_u128(1));
     assert!(again.sign_in_state().await.unwrap().signed_in);
+}
+
+/// A move halted before it saved that a person was done makes them as it
+/// was making them, limits said and all, not as someone found again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_profile_made_as_the_move_halted_still_says_its_limits() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.execute(
+        "CREATE TRIGGER refuse_person BEFORE UPDATE OF progress ON moving_in_runs
+         WHEN NEW.state = 'running' AND NEW.progress LIKE '%only_libraries_brought%'
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    )
+    .await;
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    s.refused().await;
+    assert_eq!(s.count("SELECT COUNT(*) FROM moving_in_people WHERE plex_user = '2'").await, 1);
+    s.execute("DROP TRIGGER refuse_person").await;
+    let run = s.until(MoveStateName::Finished).await.run.unwrap();
+    let robin = run.progress.people.into_iter().find(|p| p.name == "Robin").unwrap();
+    assert!(robin.not_kept.iter().any(|n| n == "only_libraries_brought"), "{:?}", robin.not_kept);
+    assert_eq!(s.count("SELECT COUNT(*) FROM profiles WHERE name = 'Robin'").await, 1);
+}
+
+/// Plex away, a move keeps the sign-in one tab gave it over an older
+/// window's from another.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_older_window_never_replaces_a_sign_in_the_move_has() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    fake.set_down(true);
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    s.until(MoveStateName::WaitingForPlex).await;
+    s.moving_in.forget();
+    s.until(MoveStateName::NeedsSignIn).await;
+
+    let (older, newer) =
+        (s.moving_in.for_tab(s.account, Uuid::from_u128(1)), s.moving_in.for_tab(s.account, Uuid::from_u128(2)));
+    s.clock.advance(Duration::from_secs(1));
+    older.start_sign_in().await.unwrap();
+    newer.start_sign_in().await.unwrap();
+    fake.allow();
+    s.clock.advance(Duration::from_secs(1));
+    assert!(newer.sign_in_state().await.unwrap().signed_in);
+    s.until(MoveStateName::WaitingForPlex).await;
+    s.clock.advance(Duration::from_secs(1));
+    assert!(older.sign_in_state().await.unwrap().signed_in);
+    // The older one stays in its tab as the move's is forgotten.
+    s.moving_in.stop().await.unwrap();
+    assert!(older.state().await.unwrap().signed_in, "never handed over");
+    assert!(!newer.state().await.unwrap().signed_in, "the move had it");
+}
+
+/// The tab that started a move has given its sign-in away: it isn't told
+/// it still has it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_tab_that_started_the_move_reads_as_signed_out() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let mut s = server(&fake).await;
+    s.moving_in = s.moving_in.for_tab(s.account, Uuid::from_u128(1));
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    fake.set_down(true);
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    assert!(s.moving_in.state().await.unwrap().signed_in, "the move is");
+    assert!(!s.moving_in.sign_in_state().await.unwrap().signed_in);
 }
 
 impl Server {
