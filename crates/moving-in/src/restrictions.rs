@@ -554,7 +554,7 @@ mod tests {
 
     #[test]
     fn a_label_too_long_to_keep_never_shows_more() {
-        let long = "x".repeat(200);
+        let long = "x".repeat(catalog::LABEL_AT_MOST + 1);
         let r = read_as(&format!("label={long}"), &format!("label={long}"), "", "US");
         assert!(r.shown.is_empty(), "limits with it would be refused");
         assert_eq!((r.age, r.unrated), (Some(0), false), "Plex showed only titles with it");

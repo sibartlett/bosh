@@ -291,7 +291,7 @@ each Plex title among the server's works:
   labels beside them is said. A plan saved before it read the difference
   shows its labels alone, as it did then. Labels match without ASCII case,
   so one written two ways keeps its first spelling. A label longer than
-  the catalog's 50 characters stays behind; where Plex showed only titles
+  the catalog's 255 characters stays behind; where Plex showed only titles
   with such labels, the age is 0 and unrated works stay hidden, since every
   title would show without them. Of the rest, the first 50
   are kept. A label lost is reported as `other_filter`. A part
