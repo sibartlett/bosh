@@ -21,6 +21,7 @@ import { NothingHere } from "./nothingHere";
 import { filtering, LibraryFilters, useFilters, useOrder, type Filters } from "./libraryFilters";
 import { Button, EmptyState, Icon, kindIcon, LoadMore, Problem, Stale, usePageTitle } from "./ui";
 import { Earlier, JumpBar } from "./libraryJump";
+import { besideGrid } from "./navigation/library";
 import { directional } from "./shell/tv";
 
 /** How many works a page asks for. */
@@ -244,19 +245,28 @@ function Library({ id, me }: { id: string; me: Me }) {
     if (!saved.cell.isConnected || saved.id === firstId) return;
     const active = document.activeElement;
     const remote = directional();
-    // A remote already past the posters, on the bar or Sort, stays there.
-    if (remote && active?.closest(".library") && !grid.current?.contains(active)) return;
+    // A remote already above the posters, on a bar over them or Sort, stays there.
+    if (
+      remote &&
+      active?.closest(".library") &&
+      !besideGrid()?.contains(active) &&
+      !grid.current?.contains(active) &&
+      saved.cell.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_PRECEDING
+    )
+      return;
     const delta = saved.cell.getBoundingClientRect().top + window.scrollY - saved.top;
     if (delta) window.scrollBy(0, delta);
-    // Hand focus off the button only if the viewer is still on it.
-    if (onEarlier.current && (active === document.body || active?.closest(".library-earlier"))) {
+    // Hand focus off the button only if the viewer is still on it, and by it.
+    const box = saved.cell.getBoundingClientRect();
+    const near = box.bottom >= 0 && box.top < window.innerHeight;
+    if (onEarlier.current && near && (active === document.body || active?.closest(".library-earlier"))) {
       onEarlier.current = false;
       const previous = saved.cell.previousElementSibling?.querySelector<HTMLElement>(".entry");
       previous?.focus({ preventScroll: true });
-      previous?.scrollIntoView?.({ block: "nearest" });
+      previous?.scrollIntoView?.({ block: "center" });
     } else if (remote && grid.current?.contains(active)) {
       // Moving the window stopped a smooth scroll to the title a remote just reached.
-      active?.scrollIntoView?.({ block: "nearest" });
+      active?.scrollIntoView?.({ block: "center" });
     }
   }, [firstId, isFetchingPreviousPage]);
   // While it's scanned, its first page alone, put in place of the one
@@ -291,10 +301,13 @@ function Library({ id, me }: { id: string; me: Me }) {
   useEffect(() => {
     if (isFetchNextPageError && works.error) setNextFailed(works.error);
   }, [isFetchNextPageError, works.error]);
+  // Not in place of a refresh or an earlier page: once that's done, this is
+  // another callback, so the end of the grid (LoadMore) asks again.
+  const busy = works.isFetching && !isFetchingNextPage;
   const showMore = useCallback(() => {
     setNextFailed(null);
-    return fetchNextPage();
-  }, [fetchNextPage]);
+    return fetchNextPage({ cancelRefetch: !busy });
+  }, [fetchNextPage, busy]);
   // Keep the failure beside Show more even if a scan refreshes the first page.
   const paged = {
     hasNextPage,

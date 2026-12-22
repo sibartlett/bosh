@@ -146,16 +146,47 @@ export function Earlier({
   const marker = useRef<HTMLDivElement>(null);
   // Only on the way up: a jump lands beside this, and loading then would
   // push the bar and Sort out of reach.
+  const up = useRef(false);
   useEffect(() => {
-    if (loading || error) return;
+    const ask = () => {
+      if (!up.current || loading || error || !marker.current) return;
+      if (marker.current.getBoundingClientRect().bottom < -500) return;
+      up.current = false;
+      load();
+    };
+    // Gone up while something else loaded.
+    ask();
     let last = window.scrollY;
     const scrolled = () => {
-      const up = window.scrollY < last;
+      up.current = window.scrollY < last;
       last = window.scrollY;
-      if (up && marker.current && marker.current.getBoundingClientRect().bottom > -500) load();
+      ask();
+    };
+    // At the page's top already, there's no scroll to hear of.
+    const pulled = (going: boolean) => {
+      if (!going || window.scrollY > 0) return;
+      up.current = true;
+      ask();
+    };
+    const wheeled = (event: WheelEvent) => pulled(event.deltaY < 0 && Math.abs(event.deltaY) > Math.abs(event.deltaX));
+    let touch: Touch | undefined;
+    const touched = (event: TouchEvent) => (touch = event.touches[0]);
+    const dragged = (event: TouchEvent) => {
+      const now = event.touches[0];
+      if (!touch || !now) return;
+      const down = now.clientY - touch.clientY;
+      pulled(down > 24 && down > 2 * Math.abs(now.clientX - touch.clientX));
     };
     window.addEventListener("scroll", scrolled, { passive: true });
-    return () => window.removeEventListener("scroll", scrolled);
+    window.addEventListener("wheel", wheeled, { passive: true });
+    window.addEventListener("touchstart", touched, { passive: true });
+    window.addEventListener("touchmove", dragged, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", scrolled);
+      window.removeEventListener("wheel", wheeled);
+      window.removeEventListener("touchstart", touched);
+      window.removeEventListener("touchmove", dragged);
+    };
   }, [load, loading, error]);
   return (
     <div ref={marker} className="library-earlier" data-nav-vertical="">

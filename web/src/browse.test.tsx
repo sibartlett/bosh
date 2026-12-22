@@ -2341,6 +2341,36 @@ test("after a jump, earlier titles wait for the way up and leave the page where 
   expect(by).toHaveBeenCalledWith(0, 300);
 });
 
+test("at the top of the page after a jump, going up still loads earlier titles", async () => {
+  const requests: string[] = [];
+  signedIn({
+    "GET /api/v1/libraries/l1/letters": () => ({
+      status: 200,
+      body: [
+        { value: "H", count: 1 },
+        { value: "T", count: 1 },
+      ],
+    }),
+    "GET /api/v1/libraries/l1/works": (_, url) => {
+      requests.push(url.search);
+      return {
+        status: 200,
+        body: url.searchParams.has("from")
+          ? { start: 1, total: 2, previous: "earlier", items: [work("w2", "Tenet", 2020)] }
+          : { start: 0, total: 2, items: [heat] },
+      };
+    },
+  });
+  start("/libraries/l1");
+  await userEvent.click(await screen.findByRole("button", { name: "T" }));
+  await screen.findByRole("button", { name: "Show earlier titles" });
+  act(() => void window.dispatchEvent(new WheelEvent("wheel", { deltaY: 40 })));
+  expect(requests.some((r) => r.includes("before="))).toBe(false);
+  act(() => void window.dispatchEvent(new WheelEvent("wheel", { deltaY: -40 })));
+  await screen.findByRole("link", { name: /Heat, 1995/ });
+  expect(requests.at(-1)).toContain("before=earlier");
+});
+
 test("a jump whose last title disappeared returns to the remaining library", async () => {
   let removed = false;
   signedIn({
