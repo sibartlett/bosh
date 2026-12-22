@@ -248,7 +248,7 @@ function Loaded({
         <ListButton
           work={work}
           onProblem={(title) => setFlash({ tone: "problem", title })}
-          onFollow={(text) => setNote({ text })}
+          onFollow={() => (text) => setNote((now) => (now === note ? { text } : now))}
         />
         <RatingButton work={work} onProblem={(title) => setFlash({ tone: "problem", title })} />
         <MoreMenu
