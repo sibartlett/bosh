@@ -30,7 +30,21 @@ In **Account → Notifications**, check **Bosh** for new episodes to see
 them in the bell. For an alert on this device, check **Push** too and
 turn on **Push notifications on this browser**. If the browser blocks
 alerts, allow them in its settings. Choose **Send a test** to check.
-During **Quiet hours**, the bell keeps filling and push alerts wait.
+
+If an administrator [offers other ways to receive alerts](/docs/reference/configuration/#notifications),
+you can set them up here too. For email, use the main profile and
+[verify your address](/docs/managing-your-household/accounts-and-profiles/#verify-your-email-address).
+For ntfy, check the server address before entering your topic and any
+access token. For Discord, enter a webhook URL for the channel.
+Anyone who can read the topic or channel can see the messages.
+
+Choose **Test** and check the destination. If nothing arrives, check
+the address or token and choose **Replace** to enter it again. Once
+connected, check the box for each alert you want there. **Paused**
+means the service is no longer available to your profile. You can
+still disconnect it.
+
+During **Quiet hours**, the bell keeps filling and other alerts wait.
 Security alerts still arrive right away.
 
 ## Make a playlist

@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: Uuid\",origin AS \"origin?: String\" FROM notification_services\n WHERE service=?1 AND revision=?2 AND audience!='off' AND (?3 IS NULL OR EXISTS\n (SELECT 1 FROM profiles WHERE id=?3 AND (role IN (1,2) OR audience='everyone')))",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "connections",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "origin?: String",
+        "ordinal": 1,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "7d900deecb7089e6699bfd9fe2e6c3481d62ae402ed47e6df4caef5dae09ed3b"
+}

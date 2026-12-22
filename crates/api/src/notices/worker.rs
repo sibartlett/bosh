@@ -25,7 +25,7 @@ impl Api {
             let prefs = &who.preferences;
             let mut channels = prefs.channels(kind);
             if !who.allows(kind) || (who.disabled && kind != "security") {
-                channels = Channels { bosh: false, push: false };
+                channels = Channels::default();
             } else if inbox::ROUTINE.contains(&kind) && !prefs.summary_due(event.since, now, state.context.zone()) {
                 continue;
             } else if inbox::work_kind(kind) {
@@ -42,7 +42,7 @@ impl Api {
                     || (kind == "new_episodes" && !episodes::prepare(state, &access, work, &mut event).await?)
                     || !episodes::playable(&state.catalog.work_summaries(&access, &[work]).await?, &work)
                 {
-                    channels = Channels { bosh: false, push: false };
+                    channels = Channels::default();
                 }
             }
             if event.record(&state.db, now, channels).await? {
@@ -54,26 +54,32 @@ impl Api {
 
     async fn deliver(&self, now: i64) -> Result<(), Error> {
         let state = &self.state;
-        let Some(push) = state.push.get() else { return Ok(()) };
+
         let mut reserved = HashMap::new();
         let mut groups = BTreeMap::new();
         for send in delivery::due(&state.db, now).await? {
+            if send.service == "push" && state.push.get().is_none() {
+                continue;
+            }
             // Coalesce held messages for the device. Tests and security
             // events never share a message with another story.
             let individual = if send.urgent || !send.held { send.story.id } else { 0 };
-            groups.entry((send.profile, !send.urgent, send.device, individual)).or_insert_with(Vec::new).push(send);
+            groups
+                .entry((send.profile, !send.urgent, send.device, send.service.clone(), send.shared, individual))
+                .or_insert_with(Vec::new)
+                .push(send);
         }
-        for ((profile, _, _, _), group) in groups {
+        for ((profile, _, _, service, shared, _), group) in groups {
             let Some(who) = inbox::recipient(&state.db, profile).await? else { continue };
             let quiet = who.preferences.quiet(now, state.context.zone());
             let mut ready = Vec::new();
             for mut send in group {
                 let story = &mut send.story;
-                if !who.may_push(story) {
+                if !shared && !who.may_send(story, &service) {
                     send.finish(&state.db, now, &Err(PushError::NotFound)).await?;
                     continue;
                 }
-                if quiet && !send.urgent {
+                if !shared && quiet && !send.urgent {
                     send.hold(&state.db).await?;
                     continue;
                 }
@@ -97,12 +103,16 @@ impl Api {
             let Some(first) = ready.first() else { continue };
             let story = &first.story;
             if story.kind != "test" {
-                let allowed = match reserved.get(&story.id) {
-                    Some(&allowed) => allowed,
-                    None => {
-                        let allowed = inbox::reserve(&state.db, profile, now, false).await?;
-                        reserved.insert(story.id, allowed);
-                        allowed
+                let allowed = if shared {
+                    notifications::routes::reserve(&state.db, &service, now, false).await?
+                } else {
+                    match reserved.get(&story.id) {
+                        Some(&allowed) => allowed,
+                        None => {
+                            let allowed = inbox::reserve(&state.db, profile, now, false).await?;
+                            reserved.insert(story.id, allowed);
+                            allowed
+                        }
                     }
                 };
                 if !allowed {
@@ -123,9 +133,29 @@ impl Api {
                     "/notifications".to_owned(),
                 )
             };
-            let message = serde_json::json!({"kind":story.kind,"title":title,"body":body,"link":link,"profile":profile,
+            let result = if service == "push" {
+                let Some(push) = state.push.get() else { continue };
+                let message = serde_json::json!({"kind":story.kind,"title":title,"body":body,"link":link,"profile":profile,
                 "tag":format!("notification-{}-{}",profile.simple(),story.id)});
-            let result = push.send_story(first, &message).await;
+                push.send_story(first, &message).await
+            } else {
+                let owner = (!shared).then_some(profile);
+                match super::services::deliver(
+                    state,
+                    owner,
+                    &service,
+                    super::services::Source::Queued(story),
+                    language,
+                    title,
+                    body,
+                )
+                .await?
+                {
+                    None => Err(PushError::NotFound),
+                    Some(true) => Ok(notifications::Sent::Delivered),
+                    Some(false) => Ok(notifications::Sent::Failed { why: String::new(), gave_up: false }),
+                }
+            };
             for send in ready {
                 if send.finish(&state.db, now, &result).await? {
                     changed(state, profile);

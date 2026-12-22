@@ -339,6 +339,7 @@ pub(crate) struct Inner {
     /// Search over the catalog, with its index of slips.
     pub(crate) search: catalog::Search,
     pub(crate) mail: smtp::Mail,
+    pub(crate) notifier_changes: tokio::sync::Mutex<()>,
     pub(crate) connections: Connections,
     /// Radarr's and Sonarr's webhooks: set by [`Api::with_hooks`].
     pub(crate) hooks: OnceLock<::automation::Hooks>,
@@ -471,6 +472,7 @@ impl Api {
         let seer =
             limits::Seer::new(limits::ProfileLimits::new(context.clone(), db.clone()), Arc::new(accounts.clone()));
         let state = AppState(Arc::new(Inner {
+            notifier_changes: Default::default(),
             mail: smtp::Mail::new(context.clone(), connections.clone()),
             context,
             db,
@@ -1135,6 +1137,8 @@ fn apps_and_devices() -> OpenApiRouter<AppState> {
         .routes(routes!(notices::mark))
         .routes(routes!(notices::settings, notices::save))
         .routes(routes!(notices::test))
+        .routes(routes!(notices::services::personal, notices::services::destination))
+        .routes(routes!(notices::services::admin, notices::services::configure, notices::services::shared))
         .routes(routes!(push::get, push::subscribe, push::unsubscribe))
 }
 

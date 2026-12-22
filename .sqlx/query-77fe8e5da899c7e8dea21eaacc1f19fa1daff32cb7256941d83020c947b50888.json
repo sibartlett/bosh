@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!\",kind,subject AS \"subject?: Uuid\",detail,created,amount,\n               seen AS \"seen!: bool\",failed AS \"failed!: bool\"\n        FROM notifications WHERE profile=?1 AND created>?2 AND bell ORDER BY created DESC,id DESC LIMIT 500",
+  "query": "SELECT id AS \"id!\",kind,subject AS \"subject?: Uuid\",detail,created,amount,\n               seen AS \"seen!: bool\",failed AS \"failed!: i64\"\n        FROM notifications WHERE profile=?1 AND created>?2 AND bell ORDER BY created DESC,id DESC LIMIT 500",
   "describe": {
     "columns": [
       {
@@ -81,7 +81,7 @@
         }
       },
       {
-        "name": "failed!: bool",
+        "name": "failed!: i64",
         "ordinal": 7,
         "type_info": "Integer",
         "origin": {
@@ -106,5 +106,5 @@
       false
     ]
   },
-  "hash": "5baf6b931297c97061a5f7186884934eab30421f8ca104ff067603de43bed65b"
+  "hash": "77fe8e5da899c7e8dea21eaacc1f19fa1daff32cb7256941d83020c947b50888"
 }

@@ -2018,7 +2018,7 @@ one outgoing server, check it again, replace it or confirm disconnection.
 A failed test leaves the form intact. The saved view shows the host,
 port, encryption and sender. Replacement starts with empty sign-in fields.
 
-For the planned notification services, open the first setup in **Notifications** and list
+For notification services, open the first setup in **Notifications** and list
 that area in Upkeep during setup. Cancel or Back discards the draft.
 Once one is added, Connections links to Notifications for changes and
 for adding the other. A configured mail server or an email audience

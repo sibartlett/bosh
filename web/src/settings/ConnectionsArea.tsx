@@ -9,6 +9,7 @@ import { api, call } from "../api";
 import { AskFirst, Badge, Button, buttonClass, Field, Icon, Notice, Problem, Skeleton } from "../ui";
 import { Link } from "react-router";
 import { andList } from "../format";
+import { AddServices } from "./NotifierArea";
 import { MailSection } from "./MailServer";
 import { fulfillers, SERVICE_NAME, SERVICES } from "./AutomationArea";
 import { refreshRequests } from "../requests/data";
@@ -26,10 +27,13 @@ import {
 } from "./tmdb";
 
 export function ConnectionsArea() {
+  const { t } = useTranslation("settings");
   const integrations = useQuery(integrationsQuery);
   const connections = useQuery(connectionsQuery);
   const error = integrations.error ?? connections.error;
   const { builtIn, connection: tmdb } = tmdbOf(integrations.data, connections.data);
+  const notifiers =
+    connections.data?.items.filter((c) => c.integration === "ntfy" || c.integration === "discord") ?? [];
   const loading = integrations.isPending || connections.isPending;
   return (
     <div className="flex flex-col gap-section" aria-busy={loading || undefined}>
@@ -47,6 +51,17 @@ export function ConnectionsArea() {
       {integrations.data && connections.data && <Tmdb builtIn={builtIn} connection={tmdb} />}
       {connections.data && integrations.data?.items.some((i) => i.id === "smtp") && (
         <MailSection items={connections.data.items} />
+      )}
+      {connections.data && (
+        <Section id="notifiers" title={t("areas.notifications.name")}>
+          {notifiers.length > 0 ? (
+            <Link to="/settings/notifications">
+              {notifiers.map((c) => t(`notifiers.name.${c.integration}`, { defaultValue: c.integration })).join(", ")}
+            </Link>
+          ) : (
+            <AddServices />
+          )}
+        </Section>
       )}
       {connections.data && <Fulfillers connections={fulfillers(connections.data.items)} />}
     </div>

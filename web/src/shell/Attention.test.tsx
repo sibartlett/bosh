@@ -21,6 +21,7 @@ function signedIn(routes: Record<string, Route> = {}) {
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: { ...me, profile: { ...me.profile, main: true } } }),
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/notifications/destinations": () => ({ status: 200, body: [] }),
     "GET /api/v1/notifications": (_, url) => ({
       status: 200,
       body: {
@@ -131,4 +132,38 @@ test("a late save cannot replace the next profile's notification choices", async
   finish();
   await waitFor(() => expect(client.isMutating()).toBe(0));
   expect(client.getQueryData(["notice-settings"])).toEqual(prefs);
+});
+
+test("a notifier draft is private to its service and Escape returns to setup", async () => {
+  const user = userEvent.setup();
+  const sent = signedIn({
+    "GET /api/v1/notifications/settings": () => ({
+      status: 200,
+      body: { kinds: { new_episodes: { bosh: true, push: true, ntfy: false } }, summary_at: 540 },
+    }),
+    "GET /api/v1/notifications/destinations": () => ({
+      status: 200,
+      body: [
+        { service: "ntfy", revision: "one", origin: "https://topic.example.org", connected: false, paused: false },
+      ],
+    }),
+    "POST /api/v1/notifications/destinations": () => ({ status: 204 }),
+  });
+  start("/account/notifications");
+  const setup = await screen.findByRole("button", { name: "Set up ntfy" });
+  await user.click(setup);
+  expect(screen.getByText(/topic.example.org/)).toBeTruthy();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(document.activeElement).toBe(setup));
+  await user.click(setup);
+  await user.type(screen.getByLabelText("Topic"), "films");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(sent.find((r) => r.route === "POST /api/v1/notifications/destinations")?.body).toEqual({
+      service: "ntfy",
+      revision: "one",
+      action: "save",
+      target: { destination: "films", token: null },
+    }),
+  );
 });

@@ -1,0 +1,64 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: Uuid\",origin AS \"origin?: String\",address AS \"address?: String\",nonce AS \"nonce?: Vec<u8>\",sealed AS \"sealed?: Vec<u8>\"\n FROM notification_routes WHERE profile IS ?1 AND service=?2 AND (?3 IS NULL OR EXISTS\n (SELECT 1 FROM notification_outbox WHERE story=?3 AND service=?2 AND shared=?4))",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "connections",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "origin?: String",
+        "ordinal": 1,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "address?: String",
+        "ordinal": 2,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "nonce?: Vec<u8>",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "notification_targets",
+            "name": "nonce"
+          }
+        }
+      },
+      {
+        "name": "sealed?: Vec<u8>",
+        "ordinal": 4,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "notification_targets",
+            "name": "sealed"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "c84bd60220f9a6bdf61d716447c0805c3d30b447fefeacfa326b45a911ff5662"
+}

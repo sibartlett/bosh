@@ -33,11 +33,42 @@ const ADMIN: &[&str] = &[
     "update_available",
 ];
 
-#[derive(Clone, Copy, Serialize, Deserialize, ToSchema)]
+#[derive(Clone, Copy, Default, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Channels {
     pub bosh: bool,
     pub push: bool,
+    #[serde(default)]
+    pub email: bool,
+    #[serde(default)]
+    pub ntfy: bool,
+    #[serde(default)]
+    pub discord: bool,
+}
+
+impl Channels {
+    pub fn enabled(self, name: &str) -> bool {
+        match name {
+            "bosh" => self.bosh,
+            "push" => self.push,
+            "ntfy" => self.ntfy,
+            "discord" => self.discord,
+            "email" => self.email,
+            _ => false,
+        }
+    }
+    pub fn defaults(kind: &str) -> Self {
+        Self {
+            bosh: true,
+            push: true,
+            email: matches!(
+                kind,
+                "security" | "test" | "backup_failed" | "disk_low" | "transcoder_down" | "connection_unhealthy"
+            ),
+            ntfy: kind == "test",
+            discord: kind == "test",
+        }
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize, ToSchema)]
@@ -67,17 +98,17 @@ pub struct Recipient {
 }
 
 impl Recipient {
-    pub fn may_push(&self, story: &Story) -> bool {
-        if self.disabled || !self.allows(&story.kind) {
+    pub fn may_send(&self, story: &Story, service: &str) -> bool {
+        if (self.disabled && !(service == "email" && story.kind == "security")) || !self.allows(&story.kind) {
             return false;
         }
         if story.kind == "summary" {
             return ROUTINE
                 .iter()
                 .filter(|k| **k == story.detail || story.detail == "both")
-                .all(|k| self.preferences.channels(k).push);
+                .all(|k| self.preferences.channels(k).enabled(service));
         }
-        self.preferences.channels(&story.kind).push
+        self.preferences.channels(&story.kind).enabled(service)
     }
 
     pub fn allows(&self, kind: &str) -> bool {
@@ -99,7 +130,7 @@ impl Preferences {
             && self.time_zone.as_ref().is_none_or(|z| Zone::named(z).is_some())
     }
     pub fn channels(&self, kind: &str) -> Channels {
-        self.kinds.get(kind).copied().unwrap_or(Channels { bosh: true, push: true })
+        self.kinds.get(kind).copied().unwrap_or(Channels::defaults(kind))
     }
     pub fn zone(&self, server: Zone) -> Zone {
         self.time_zone.as_deref().and_then(Zone::named).unwrap_or(server)
@@ -134,7 +165,7 @@ pub async fn recipient(db: &Db, profile: Uuid) -> Result<Option<Recipient>, DbEr
         .unwrap_or(Preferences { kinds: BTreeMap::new(), quiet: None, summary_at: 540, time_zone: None });
     preferences.kinds.retain(|k, _| PERSONAL.contains(&k.as_str()) || admin && ADMIN.contains(&k.as_str()));
     for &kind in PERSONAL.iter().chain(ADMIN.iter().filter(|_| admin)) {
-        preferences.kinds.entry(kind.to_owned()).or_insert(Channels { bosh: true, push: true });
+        preferences.kinds.entry(kind.to_owned()).or_insert(Channels::defaults(kind));
     }
     Ok(Some(Recipient { main: row.main, admin, disabled: row.disabled, preferences }))
 }
@@ -163,7 +194,8 @@ pub struct Story {
     pub created: i64,
     pub amount: i64,
     pub seen: bool,
-    pub failed: bool,
+    /// One bit for each failed channel, with the original push flag first.
+    pub failed: i64,
 }
 impl Story {
     pub fn work(&self) -> Option<Uuid> {
@@ -176,7 +208,7 @@ pub async fn history(db: &Db, profile: Uuid, now: i64) -> Result<Vec<Story>, DbE
     Ok(sqlx::query_as!(
         Story,
         r#"SELECT id AS "id!",kind,subject AS "subject?: Uuid",detail,created,amount,
-               seen AS "seen!: bool",failed AS "failed!: bool"
+               seen AS "seen!: bool",failed AS "failed!: i64"
         FROM notifications WHERE profile=?1 AND created>?2 AND bell ORDER BY created DESC,id DESC LIMIT 500"#,
         profile,
         earliest
@@ -280,22 +312,19 @@ impl Incoming {
                 return Ok(false);
             }
         }
-        if !channels.bosh && !channels.push {
-            tx.commit().await?;
-            return Ok(false);
-        }
-        let routine = ROUTINE.contains(&kind.as_str());
-        // Each channel gets one summary containing just the kinds chosen
-        // for that channel. Both commit with the event.
-        if routine {
-            if channels.bosh {
-                self.store(&mut tx, now, Channels { bosh: true, push: false }).await?;
+        let shared = ADMIN.contains(&kind.as_str())
+            && sqlx::query_scalar!(r#"SELECT id AS "id!: Uuid" FROM notification_admins ORDER BY id LIMIT 1"#)
+                .fetch_optional(&mut *tx)
+                .await?
+                == Some(*profile);
+        if ROUTINE.contains(&kind.as_str()) {
+            for channel in ["bosh", "push", "email", "ntfy", "discord", "shared"] {
+                if channels.enabled(channel) || (channel == "shared" && shared) {
+                    self.store(&mut tx, now, channels, Some(channel), channel == "shared").await?;
+                }
             }
-            if channels.push {
-                self.store(&mut tx, now, Channels { bosh: false, push: true }).await?;
-            }
-        } else {
-            self.store(&mut tx, now, channels).await?;
+        } else if shared || channels.bosh || channels.push || channels.email || channels.ntfy || channels.discord {
+            self.store(&mut tx, now, channels, None, shared).await?;
         }
         if channels.bosh {
             sqlx::query!(
@@ -310,7 +339,15 @@ impl Incoming {
         Ok(channels.bosh)
     }
 
-    async fn store(&self, tx: &mut sqlx::SqliteConnection, now: i64, channels: Channels) -> Result<(), DbError> {
+    async fn store(
+        &self,
+        tx: &mut sqlx::SqliteConnection,
+        now: i64,
+        channels: Channels,
+        channel: Option<&str>,
+        shared: bool,
+    ) -> Result<(), DbError> {
+        let bell = channels.bosh && channel.is_none_or(|c| c == "bosh");
         let Self { profile, kind, subject, detail, since, amount, .. } = self;
         // Previous library ids only matter when checking a new arrival.
         let detail = if kind == "list_available" { "" } else { detail.as_str() };
@@ -326,13 +363,13 @@ impl Incoming {
             sqlx::query!(
                 r#"SELECT id AS "id!",amount,detail FROM notifications WHERE profile=?1 AND kind=?2 AND subject IS ?3
                 AND (detail=?4 OR ?2='summary') AND changed>?5
-                AND (?2<>'summary' OR bell=?6) ORDER BY id DESC LIMIT 1"#,
+                AND channel IS ?6 ORDER BY id DESC LIMIT 1"#,
                 profile,
                 group,
                 subject,
                 detail,
                 boundary,
-                channels.bosh
+                channel
             )
             .fetch_optional(&mut *tx)
             .await?
@@ -351,7 +388,7 @@ impl Incoming {
                 now,
                 amount,
                 combined,
-                channels.bosh
+                bell
             )
             .execute(&mut *tx)
             .await?;
@@ -359,22 +396,47 @@ impl Incoming {
         } else {
             let detail = if routine { kind } else { detail };
             sqlx::query!(
-                "INSERT INTO notifications(profile,kind,subject,detail,created,changed,amount,bell,urgent)
-                VALUES(?1,?2,?3,?4,?5,?5,?6,?7,?8)",
+                "INSERT INTO notifications(profile,kind,subject,detail,created,changed,amount,bell,urgent,channel)
+                VALUES(?1,?2,?3,?4,?5,?5,?6,?7,?8,?9)",
                 profile,
                 group,
                 subject,
                 detail,
                 now,
                 amount,
-                channels.bosh,
-                urgent
+                bell,
+                urgent,
+                channel
             )
             .execute(&mut *tx)
             .await?
             .last_insert_rowid()
         };
-        if new_story && channels.push && kind != "download_ready" {
+        let external = match channel {
+            None => channels.email || channels.ntfy || channels.discord,
+            Some(name) => matches!(name, "email" | "ntfy" | "discord"),
+        };
+        if new_story && (shared || external) {
+            sqlx::query!(
+                "INSERT INTO notification_outbox(story,service,shared,due)
+        SELECT ?1,service,profile IS NULL,?3 FROM notification_routes
+        WHERE (profile IS NULL AND ?4 OR profile=?2 AND (?5 IS NULL OR ?5=service)
+        AND CASE service WHEN 'email' THEN ?6 WHEN 'ntfy' THEN ?7 WHEN 'discord' THEN ?8 END)
+        AND (?9!='security' OR service='email')",
+                id,
+                profile,
+                now,
+                shared,
+                channel,
+                channels.email,
+                channels.ntfy,
+                channels.discord,
+                kind
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        if new_story && channel.is_none_or(|c| c == "push") && channels.push && kind != "download_ready" {
             sqlx::query!(
                 "INSERT OR IGNORE INTO notification_push(story,profile,device,due)
                 SELECT ?1,profile_id,device_id,?3 FROM push_subscriptions WHERE profile_id=?2",

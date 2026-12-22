@@ -36,7 +36,7 @@ export function Follow({
       <Icon name="bell" />
       <span>
         {t(following ? "nt.stop" : "nt.follow")}
-        <small className="block">{t(episodes && !episodes.bosh && !episodes.push ? "nt.off" : "nt.alert")}</small>
+        <small className="block">{t(episodes && !Object.values(episodes).some(Boolean) ? "nt.off" : "nt.alert")}</small>
         {toggle.error && <small role="alert">{toggle.error.message}</small>}
       </span>
     </button>

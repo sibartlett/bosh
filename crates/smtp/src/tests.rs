@@ -21,6 +21,7 @@ pub(super) fn root() -> lettre::transport::smtp::client::Certificate {
 enum Reply {
     Test,
     Accept,
+    Notice,
     Verify,
     Invite,
     Refuse,
@@ -84,6 +85,9 @@ async fn listener(starttls: bool, replies: Vec<Reply>) -> (Value, tokio::task::J
                         assert!(!message.split("text/html").last().unwrap().contains("<test>"));
                         assert!(message.contains("&lt;test&gt;"));
                         assert!(message.matches("https://bosh.example.com/").count() >= 2);
+                    } else if reply == Reply::Notice {
+                        assert!(message.contains("Subject: Backup failed"));
+                        assert!(message.contains("Check the backup settings."));
                     } else {
                         assert!(message.contains("Subject: Bosh mail delivery"));
                     }
@@ -290,4 +294,22 @@ async fn verification_and_invitations_send_both_parts_and_escape_names() {
     .await
     .unwrap();
     task.await.unwrap();
+}
+
+#[tokio::test]
+async fn notifier_checks_the_connection_after_rechecking_the_recipient() {
+    let (mail, _dir) = mail().await;
+    let actor = Uuid::from_u128(1);
+    let (settings, task) = listener(false, vec![Reply::Test, Reply::Notice]).await;
+    let id = mail.configure(actor, None, Some(settings)).await.unwrap().id;
+    let notice = || Template::Notice { title: "Backup failed".into(), body: "Check the backup settings.".into() };
+    mail.send(actor, "watcher@example.com", "en", notice()).await.unwrap();
+    task.await.unwrap();
+    let result = mail
+        .send_if(actor, "watcher@example.com", "en", notice(), async {
+            mail.disconnect(id).await.unwrap();
+            true
+        })
+        .await;
+    assert_eq!(result, Err(Failure::Unavailable));
 }

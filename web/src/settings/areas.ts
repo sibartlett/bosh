@@ -7,6 +7,7 @@ export type AreaId =
   | "moving-in"
   | "playback"
   | "live-tv"
+  | "notifications"
   | "automation"
   | "users"
   | "server"
@@ -23,6 +24,7 @@ const areas = new Set<AreaId>([
   "playback",
   "live-tv",
   "automation",
+  "notifications",
   "users",
   "server",
   "network",
@@ -51,7 +53,7 @@ export const groups: { id: GroupId; areas: AreaId[] }[] = [
   { id: "media", areas: ["libraries", "moving-in", "playback", "live-tv", "automation"] },
   { id: "people", areas: ["users"] },
   { id: "server", areas: ["server", "network", "connections", "other-apps"] },
-  { id: "upkeep", areas: ["backups", "logs"] },
+  { id: "upkeep", areas: ["notifications", "backups", "logs"] },
 ];
 
 export function groupName(id: GroupId): string {

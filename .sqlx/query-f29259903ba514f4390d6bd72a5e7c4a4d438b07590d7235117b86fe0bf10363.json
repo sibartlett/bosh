@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO notification_outbox(story,service,shared,due)\n        SELECT ?1,service,profile IS NULL,?3 FROM notification_routes\n        WHERE (profile IS NULL AND ?4 OR profile=?2 AND (?5 IS NULL OR ?5=service)\n        AND CASE service WHEN 'email' THEN ?6 WHEN 'ntfy' THEN ?7 WHEN 'discord' THEN ?8 END)\n        AND (?9!='security' OR service='email')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": []
+  },
+  "hash": "f29259903ba514f4390d6bd72a5e7c4a4d438b07590d7235117b86fe0bf10363"
+}

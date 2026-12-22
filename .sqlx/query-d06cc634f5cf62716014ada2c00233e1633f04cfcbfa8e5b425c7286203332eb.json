@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE notification_mail SET audience=?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "d06cc634f5cf62716014ada2c00233e1633f04cfcbfa8e5b425c7286203332eb"
+}

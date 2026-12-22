@@ -20064,6 +20064,92 @@
         "x-access": "session"
       }
     },
+    "/api/v1/notifications/destinations": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "notification_destinations",
+        "responses": {
+          "200": {
+            "description": "Available and paused channels",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ServiceView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "post": {
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "change_destination",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DestinationChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "400": {
+            "description": "Invalid destination",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many tests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/notifications/push": {
       "get": {
         "tags": [
@@ -25799,6 +25885,134 @@
           },
           "503": {
             "description": "The server keeps no log files",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/server/notifications": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "notification_services",
+        "responses": {
+          "200": {
+            "description": "Notification services",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ServiceView"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administration required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      },
+      "put": {
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "configure_notifications",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationPolicy"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Saved"
+          },
+          "400": {
+            "description": "Invalid settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administration required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      },
+      "post": {
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "change_shared_destination",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DestinationChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "400": {
+            "description": "Invalid destination",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administration required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many tests",
             "content": {
               "application/json": {
                 "schema": {
@@ -33309,6 +33523,15 @@
           "bosh": {
             "type": "boolean"
           },
+          "discord": {
+            "type": "boolean"
+          },
+          "email": {
+            "type": "boolean"
+          },
+          "ntfy": {
+            "type": "boolean"
+          },
           "push": {
             "type": "boolean"
           }
@@ -35237,6 +35460,38 @@
           "ts",
           "hls"
         ]
+      },
+      "DestinationChange": {
+        "type": "object",
+        "required": [
+          "service",
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "revision": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "service": {
+            "type": "string"
+          },
+          "target": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Target"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "DeviceKind": {
         "type": "string",
@@ -41135,7 +41390,8 @@
           "link",
           "read",
           "count",
-          "push_failed"
+          "push_failed",
+          "delivery_failures"
         ],
         "properties": {
           "body": {
@@ -41147,6 +41403,12 @@
           },
           "created_at": {
             "type": "string"
+          },
+          "delivery_failures": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "id": {
             "type": "integer",
@@ -41178,6 +41440,37 @@
             "type": "string"
           }
         }
+      },
+      "NotificationPolicy": {
+        "type": "object",
+        "required": [
+          "service",
+          "audience"
+        ],
+        "properties": {
+          "audience": {
+            "type": "string"
+          },
+          "confirm": {
+            "type": "boolean"
+          },
+          "origin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revision": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "service": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "Occasion": {
         "type": "string",
@@ -49490,6 +49783,57 @@
           }
         }
       },
+      "ServiceView": {
+        "type": "object",
+        "required": [
+          "service",
+          "connected",
+          "paused",
+          "failed",
+          "configured"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "audience": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "configured": {
+            "type": "boolean"
+          },
+          "connected": {
+            "type": "boolean"
+          },
+          "failed": {
+            "type": "boolean"
+          },
+          "origin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "service": {
+            "type": "string"
+          }
+        }
+      },
       "SessionProfile": {
         "type": "object",
         "required": [
@@ -51394,6 +51738,24 @@
             "description": "Its tailnet's name, as Tailscale says it."
           }
         }
+      },
+      "Target": {
+        "type": "object",
+        "required": [
+          "destination"
+        ],
+        "properties": {
+          "destination": {
+            "type": "string"
+          },
+          "token": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "TargetChannel": {
         "type": "object",

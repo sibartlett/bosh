@@ -8,8 +8,10 @@
 pub mod alerts;
 pub mod delivery;
 pub mod inbox;
+pub mod notifier;
 pub mod nudges;
 pub mod push;
+pub mod routes;
 mod topic;
 pub mod updates;
 

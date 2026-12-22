@@ -1055,6 +1055,17 @@ whose low speed would confuse the result)
   passless server and answered by PLX-2's.
 - Covers: [considered/media-server-sources.md: Plex](considered/media-server-sources.md#plex).
 
+**SVC-7 · Notification delivery**
+- Set up a test household with a verified main profile, a second profile,
+  a mail server, an ntfy topic and a Discord webhook in a private test channel.
+- Enable all three services for everyone. Send a test from Account →
+  Notifications. Try shared administrator destinations separately. Change
+  the account password during quiet hours, then turn the services off.
+- Pass when the test reaches the selected destinations, the second profile
+  has no email option, only the verified mailbox and private Bosh and push
+  channels receive the password notice, and paused destinations stay silent.
+- Covers [notifications](notifications.md#the-notifier-role).
+
 ## Other systems
 
 **FRE-1 · FreeBSD isn't watched** (only when someone builds it there; it
@@ -1185,6 +1196,7 @@ diagnose problems before the reference run.
 - **Signing in with Tailscale**: SVC-3.
 - **Mail server sign-in**: SVC-5.
 - **Address checks and prompts**: SVC-6.
+- **Notification delivery**: SVC-7.
 - **Requests through Radarr and Sonarr**: SVC-4, [passed on a Mac with both
   services in Docker](../bench-results/2026-12-18-mac.md). Repeat on the reference
   machines before a release.

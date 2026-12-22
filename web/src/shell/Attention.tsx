@@ -132,6 +132,11 @@ function StoryLink({ item, open }: { item: Story; open: () => void }) {
             <> · {t(item.kind === "new_episodes" ? "nt.episodes" : "nt.group", { count: item.count })}</>
           )}
         </span>
+        {item.delivery_failures?.map((service) => (
+          <span key={service} className="block text-sm text-danger">
+            {t(`nt.failure.${service}`, { defaultValue: service })}
+          </span>
+        ))}
         {item.push_failed && <span className="block text-sm text-danger">{t("nt.failed")}</span>}
         <time className="block text-xs text-muted" dateTime={item.created_at}>
           {when(item.created_at)}

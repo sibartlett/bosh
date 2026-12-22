@@ -53,6 +53,28 @@ sign-in fields again. The old server stays connected until the new one
 passes the test. To stop future mail, choose **Disconnect** and confirm.
 This removes the saved credentials. It leaves notification preferences alone.
 
+## Notifications
+
+To offer email alerts, [connect a mail server](#mail-server) and open
+**Settings → Connections → Email notifications**. For other services,
+choose **Add ntfy** or **Add Discord** in **Connections**. For ntfy,
+enter the HTTPS address of the server without a topic. Choose who can
+use the service under **Available to**, then choose **Add**.
+
+Manage these services in **Settings → Notifications**. Each starts
+**Off**. Choose **Administrators only** or **Everyone**. Only main
+profiles with a verified address can receive email. People can now
+[choose their alerts](/docs/using-bosh/lists-and-playlists/#hear-about-new-episodes).
+
+For shared server alerts, set up a topic or webhook under **Server alerts
+for administrators**. Choose **Test and save** and look for the test in
+the topic or channel. Anyone who can read it can see the alerts.
+Account security alerts never go there.
+
+Turning a service off pauses delivery and keeps saved destinations.
+Changing the ntfy server removes all saved topics and access tokens.
+Everyone who used ntfy will need to set it up again.
+
 ## Data folder
 
 The data folder holds your database, keys, logs and backups. Keep it

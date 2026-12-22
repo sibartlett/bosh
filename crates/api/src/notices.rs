@@ -24,6 +24,7 @@ use crate::{
 };
 
 mod episodes;
+pub(crate) mod services;
 mod worker;
 
 fn failed(err: impl std::fmt::Display) -> Box<Response> {
@@ -73,6 +74,7 @@ struct Notice {
     read: bool,
     count: i64,
     push_failed: bool,
+    delivery_failures: Vec<String>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -201,7 +203,12 @@ fn render(state: &AppState, story: &Story, language: &'static str, work: Option<
         link,
         read: story.seen,
         count: story.amount,
-        push_failed: story.failed,
+        push_failed: story.failed & 1 != 0,
+        delivery_failures: notifications::delivery::EXTERNAL_FAILURES
+            .into_iter()
+            .filter(|(bit, _)| story.failed & bit != 0)
+            .map(|(_, name)| name.to_owned())
+            .collect(),
     }
 }
 
@@ -413,17 +420,10 @@ pub(crate) async fn test(State(state): State<AppState>, headers: HeaderMap, body
     {
         return invalid();
     }
-    let now = state.context.now_ms();
-    if !take!(inbox::reserve(&state.db, profile, now, true).await.map_err(failed)) {
-        return (
-            [(axum::http::header::RETRY_AFTER, "600")],
-            ApiError::new(ErrorCode::TooManyRequests, "notifications.tooMany"),
-        )
-            .into_response();
-    }
+    let now = take!(reserve_test(&state, profile).await);
     let event =
         Incoming { profile, seq: 0, kind: "test".into(), detail: String::new(), subject: None, since: now, amount: 1 };
-    take!(event.record(&state.db, now, Channels { bosh: true, push: true }).await.map_err(failed));
+    take!(event.record(&state.db, now, Channels::defaults("test")).await.map_err(failed));
     changed(&state, profile);
     StatusCode::NO_CONTENT.into_response()
 }
@@ -465,4 +465,18 @@ pub(crate) async fn set_updates(
     let Ok(Json(settings)) = body else { return invalid() };
     take!(updates::save(&state.db, settings).await.map_err(failed));
     StatusCode::NO_CONTENT.into_response()
+}
+
+async fn reserve_test(state: &AppState, profile: Uuid) -> Result<i64, Box<Response>> {
+    let now = state.context.now_ms();
+    if !inbox::reserve(&state.db, profile, now, true).await.map_err(failed)? {
+        return Err(Box::new(
+            (
+                [(axum::http::header::RETRY_AFTER, "600")],
+                ApiError::new(ErrorCode::TooManyRequests, "notifications.tooMany"),
+            )
+                .into_response(),
+        ));
+    }
+    Ok(now)
 }

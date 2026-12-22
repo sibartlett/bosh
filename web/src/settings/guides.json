@@ -13,6 +13,7 @@
   "sign-in": "managing-your-server/single-sign-on/",
   "server": "reference/configuration/",
   "network": "managing-your-server/https/#identify-reverse-proxies-in-bosh",
+  "notifications": "reference/configuration/#notifications",
   "smtp": "reference/configuration/#mail-server",
   "connections": "managing-your-server/libraries/#connect-to-tmdb",
   "other-apps": "reference/devices/#jellyfin-apps",

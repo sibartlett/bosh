@@ -21,6 +21,7 @@ integrations.workspace = true
 p256 = { version = "0.14.0", default-features = false, features = ["ecdsa", "std"] }
 seal.workspace = true
 semver = "1.0.28"
+schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

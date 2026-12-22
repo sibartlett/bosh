@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO notification_targets(service,profile,nonce,sealed) VALUES(?1,?2,?3,?4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "48c117c21bdbbf7cee1570f50416b650281c316840277c478414090f4535ce90"
+}

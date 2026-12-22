@@ -15,6 +15,7 @@ import { LogsArea } from "./logs/LogsArea";
 import { NeedsMatchPage, ProblemsPage } from "./attention";
 import { AutomationArea, fulfillers } from "./AutomationArea";
 import { BackupsArea } from "./BackupsArea";
+import { NotifierArea, policies } from "./NotifierArea";
 import { MailPage } from "./MailServer";
 import { ConnectionsArea } from "./ConnectionsArea";
 import { LibrariesArea, LibraryPage } from "./LibrariesArea";
@@ -96,6 +97,14 @@ export default function SettingsPage({ me }: { me: Me }) {
           element={
             <Beside area="live-tv">
               <LiveSettings />
+            </Beside>
+          }
+        />
+        <Route
+          path="notifications/new/:service"
+          element={
+            <Beside area="notifications">
+              <NotifierArea />
             </Beside>
           }
         />
@@ -186,6 +195,8 @@ function body(area: AreaId): ReactNode {
       return <PlaybackArea />;
     case "server":
       return <ServerArea />;
+    case "notifications":
+      return <NotifierArea />;
     case "connections":
       return <ConnectionsArea />;
     case "network":
@@ -220,8 +231,11 @@ function Nav({ current }: { current: AreaId | null }) {
   const { t } = useTranslation("settings");
   // Automation is listed once Radarr or Sonarr is connected (Connections offers the first), or while it's open.
   const connections = useQuery(connectionsQuery);
+  const services = useQuery(policies);
   const listed = (id: AreaId) =>
-    id !== "automation" || current === "automation" || fulfillers(connections.data?.items).length > 0;
+    id === "notifications"
+      ? current === id || services.data?.some((v) => v.configured || v.audience !== "off")
+      : id !== "automation" || current === "automation" || fulfillers(connections.data?.items).length > 0;
   return (
     <nav aria-label={t("title")} data-tv={current === null ? undefined : "list"} className="flex flex-col gap-5">
       {groups.map((group, n) => (

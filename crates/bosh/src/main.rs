@@ -1454,8 +1454,13 @@ fn built_integrations(context: &Context) -> Vec<Arc<dyn integrations::Integratio
         )),
         expect(unused_mut, reason = "nothing more to add in a build without Live TV's, Radarr or Sonarr")
     )]
-    let mut built: Vec<Arc<dyn integrations::Integration>> =
-        vec![Arc::new(smtp::Smtp), Arc::new(sources_local::Local), Arc::new(metadata_tmdb::Tmdb::default())];
+    let mut built: Vec<Arc<dyn integrations::Integration>> = vec![
+        Arc::new(notifications::notifier::Service("ntfy")),
+        Arc::new(notifications::notifier::Service("discord")),
+        Arc::new(smtp::Smtp),
+        Arc::new(sources_local::Local),
+        Arc::new(metadata_tmdb::Tmdb::default()),
+    ];
     #[cfg(feature = "m3u")]
     built.push(Arc::new(live_m3u::M3u));
     #[cfg(feature = "xtream")]

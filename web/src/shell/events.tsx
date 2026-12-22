@@ -428,6 +428,8 @@ export function Events({ profile, children }: { profile: string | undefined; chi
           }
           return;
         case "connection_health":
+          void client.invalidateQueries({ queryKey: ["notification-services"] });
+          void client.invalidateQueries({ queryKey: ["destinations"] });
           // Where requests can go, and the connections administrators see.
           void client.invalidateQueries({ queryKey: optionsQuery.queryKey });
           void client.invalidateQueries({ queryKey: ["settings", "connections"] });

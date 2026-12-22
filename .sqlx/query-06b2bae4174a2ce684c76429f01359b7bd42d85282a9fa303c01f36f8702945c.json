@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO notifications(profile,kind,subject,detail,created,changed,amount,bell,urgent,channel)\n                VALUES(?1,?2,?3,?4,?5,?5,?6,?7,?8,?9)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": []
+  },
+  "hash": "06b2bae4174a2ce684c76429f01359b7bd42d85282a9fa303c01f36f8702945c"
+}
