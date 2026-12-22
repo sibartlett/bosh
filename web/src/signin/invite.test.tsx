@@ -109,6 +109,17 @@ test("a password the server turns down is said beside its field, and crossed in 
   expect(at.current).toBe(`/invite/${CODE}`);
 });
 
+test("an incompatible invitation asks for a replacement without calling it expired", async () => {
+  invitations(() => ({
+    status: 409,
+    body: { code: "conflict", message: "Unreadable", details: { reason: "invitation_unreadable" } },
+  }));
+  start(`/invite/${CODE}`);
+  expect(await screen.findByRole("heading", { name: /different version of Bosh/ })).toBeTruthy();
+  expect(screen.getByText("Ask whoever sent it for a new one.")).toBeTruthy();
+  expect(screen.queryByText(/expired/)).toBeNull();
+});
+
 test("a used, expired or withdrawn invitation says so, and offers sign-in", async () => {
   // One that doesn't say which.
   invitations(() => ({

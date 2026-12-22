@@ -41,6 +41,7 @@
     "titleTo": "You've been invited to {{server}}",
     "ledeBy": "{{name}} invited you. Choose a sign-in name and password. This invitation works once, until {{date}}.",
     "lede": "Choose a sign-in name and password. This invitation works once, until {{date}}.",
+    "versionTitle": "This invitation was made with a different version of Bosh",
     "goneTitle": "This invitation can't be used anymore",
     "gone": "It has been used, withdrawn or it has expired. If you made an account with it, sign in with the name and password you chose.",
     "askNew": "Ask whoever sent it for a new one.",

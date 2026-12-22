@@ -49,7 +49,8 @@ link leaves it blank. They [verify their address separately](#verify-your-email-
 Each link works once. If [password sign-in is off](/docs/managing-your-server/single-sign-on/#turn-off-password-sign-in),
 the person you invite must join through your sign-in provider.
 
-If the link expires, make a new invitation.
+If the link expires or your friend sees a message that a different
+version of Bosh made the invitation, make a new one.
 If you lose the link, withdraw the old invitation first.
 
 ## Make an account with a password

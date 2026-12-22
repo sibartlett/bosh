@@ -155,6 +155,7 @@ function BackToSignIn() {
 function unusableWords(error: Failure): [string, string] {
   if (error.status === 404) return [t("signin:invite.wrongTitle"), t("signin:invite.wrong")];
   const askNew = t("signin:invite.askNew");
+  if (error.reason === "invitation_unreadable") return [t("signin:invite.versionTitle"), askNew];
   switch (error.details.gone) {
     case "used":
       return [t("signin:invite.usedTitle"), `${t("signin:invite.used")} ${askNew}`];
@@ -240,12 +241,13 @@ function Loading({ failed }: { failed?: { error: Error; retry: () => void } | nu
   );
 }
 
-/** Whether the server refused the invitation itself: a wrong code, or one used, withdrawn, expired or unreadable. */
+function invitationEnded(error: Failure) {
+  return error.reason === "invitation_gone" || error.reason === "invitation_unreadable";
+}
+
+/** A wrong code, or an invitation used, withdrawn, expired or unreadable. */
 function unusable(error: unknown): error is Failure {
-  return (
-    error instanceof Failure &&
-    (error.status === 404 || error.reason === "invitation_gone" || error.reason === "invitation_unreadable")
-  );
+  return error instanceof Failure && (error.status === 404 || invitationEnded(error));
 }
 
 function Invitation({ code, answer, token }: { token?: string; code: string; answer: string | null }) {
@@ -655,7 +657,7 @@ function ChooseName({
   useEffect(() => {
     if (failure?.reason === "linked_elsewhere") onTaken();
   }, [failure]);
-  if (failure?.reason === "invitation_gone") return <Unusable error={failure} />;
+  if (failure && invitationEnded(failure)) return <Unusable error={failure} />;
   const shown = name ?? joining.data?.suggested_name ?? "";
   const provider = joining.data?.provider_name ?? "";
   const submit = (event: FormEvent) => {
