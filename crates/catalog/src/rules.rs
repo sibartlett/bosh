@@ -1588,9 +1588,9 @@ watch AS MATERIALIZED (
                                                                      JOIN locations l ON l.id = f.location_id WHERE p.copy_id = c.id
                                                                      AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?4))))),
                                                       w.runtime) / 60000.0
-                        WHEN 'added' THEN COALESCE((SELECT MAX(v.added) FROM library_works v WHERE v.work_id = w.id
-                                                      AND (?4 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?4)))),
-                                                   w.added)
+                        WHEN 'added' THEN (SELECT MAX(v.added) FROM library_works v WHERE v.work_id = w.id
+                                             AND (?4 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?4)))
+                                             AND (?7 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?7))))
                         WHEN 'times_watched' THEN CASE WHEN w.kind = 'show'
                           THEN IFNULL((SELECT ws.times_watched FROM watch ws WHERE ws.show_id = w.id), 0)
                           ELSE (SELECT IFNULL(SUM(st.times_watched), 0) FROM work_states st
