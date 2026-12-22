@@ -41,7 +41,7 @@ Each profile turns these on or off for itself:
 | `list_available` | A movie or show in My List becomes available, from any location or paired server | On |
 | `recording_done` | A recording the profile scheduled finished, finished cut short, failed or was missed, with why ([live.md](live.md#recordings)) | On |
 | `recording_at_risk` | A recording the profile scheduled can't get a provider connection: a day ahead, and again an hour before | On |
-| `requests` | A request ready to watch, and from phase 8 approved or declined; once notifications are built, as requests ship first ([automation.md](automation.md#phase-7-requests-through-radarr-and-sonarr)); ready to watch takes the place of `list_available` for the same work | On |
+| `requests` | A request ready to watch, and from phase 8 approved or declined; once notifications are built, as requests ship first ([automation.md](automation.md#phase-7-requests-through-radarr-and-sonarr)); ready to watch takes the place of `list_available` for the same work, unless the profile has `requests` off on every channel | On |
 | `download_ready` | A converted download the profile asked for, in the web client or a native app, is ready, or failed, with why ([playback.md](playback.md#converted-downloads)); its device is told, and nudged when it's ready or stalled, by web push ([Downloads by web push](#downloads-by-web-push), built ahead) | On |
 
 - What the profile's limits hide never causes a notification: a new
@@ -54,6 +54,9 @@ Each profile turns these on or off for itself:
   found while its location is offline counts once the location is back. An
   episode less than a day old that joins another show when it's matched is
   news of that show, but not to anyone told of it already.
+- A show in My List that becomes available is one notification: the
+  episodes it came with aren't told apart from it, unless the profile has
+  `list_available` off on every channel.
 - When two works turn out to be the same and merge, their notifications
   stay, about the work that's left.
 

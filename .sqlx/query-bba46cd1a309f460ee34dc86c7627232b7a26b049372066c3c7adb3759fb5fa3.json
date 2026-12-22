@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM notifications WHERE profile=?1 AND kind='list_available'\n               AND subject=?2 AND changed>=?3) AS \"told!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "told!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "bba46cd1a309f460ee34dc86c7627232b7a26b049372066c3c7adb3759fb5fa3"
+}

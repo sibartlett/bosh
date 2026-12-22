@@ -630,6 +630,7 @@ async fn notification_grouping_retention_and_budgets_are_independent() {
         kind: "download_ready".into(),
         detail: "ready".into(),
         subject: Some(SAMS_PHONE),
+        first: now,
         since: now,
         amount: 1,
         restored: false,

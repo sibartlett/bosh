@@ -106,7 +106,7 @@ async fn a_recording_rule_follows_its_catalog_show_until_removed() {
     sqlx::query(
         "INSERT INTO live_recordings(id,rule_id,profile_id,library_id,work_id,program_key,channel_id,channel_name,
         program_start,program_stop,start,stop,title,state,created)
-        VALUES(?1,?1,?2,?3,?4,'one',?1,'One',0,1,0,1,'Pilot','recorded',0)",
+        VALUES(?1,?1,?2,?3,?4,'one',?1,'One',0,1,0,1,'Pilot','scheduled',0)",
     )
     .bind(OTHER)
     .bind(profile)
@@ -120,6 +120,14 @@ async fn a_recording_rule_follows_its_catalog_show_until_removed() {
     assert!(
         s.catalog.coming_soon(&catalog::Access::everything(), profile).await.unwrap().iter().any(|e| e.show == show)
     );
+    let state = async |query: &'static str| {
+        let mut tx = s.db.write().await.unwrap();
+        sqlx::query(query).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+        s.catalog.follows_show(profile, show).await.unwrap()
+    };
+    assert!(!state("UPDATE live_recordings SET state = 'canceled'").await, "none of its recordings are left");
+    assert!(state("UPDATE live_recordings SET state = 'recorded'").await);
     let mut tx = s.db.write().await.unwrap();
     sqlx::query("DELETE FROM live_rules").execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
@@ -238,7 +246,7 @@ async fn a_second_library_only_notifies_followers_without_the_first_copy() {
         kinds
     };
     assert!(told(MEMBER.profile).await.is_empty());
-    assert_eq!(told(OTHER).await, ["list_available", "new_episodes"]);
+    assert_eq!(told(OTHER).await, ["list_available"]);
 }
 
 #[tokio::test]
@@ -442,9 +450,50 @@ async fn a_new_season_that_joins_a_show_whole_is_news_of_it() {
     s.clock.advance(10 * MINUTE);
     s.api.notify().await.unwrap();
     let stories = notifications::inbox::history(&s.db, OTHER, context::unix_ms(s.clock.now())).await.unwrap();
-    let mut told: Vec<_> = stories.iter().map(|story| (story.kind.as_str(), story.subject)).collect();
-    told.sort();
-    assert_eq!(told, [("list_available", Some(severance)), ("new_episodes", Some(severance))]);
+    let told: Vec<_> = stories.iter().map(|story| (story.kind.as_str(), story.subject)).collect();
+    assert_eq!(told, [("list_available", Some(severance))]);
+}
+
+#[tokio::test]
+async fn a_listed_shows_first_episodes_come_with_the_news_that_its_here() {
+    let s = household_as(OWNER).await;
+    let show = s.work("show", "Severance").await;
+    let mut tx = s.db.write().await.unwrap();
+    for query in ["DELETE FROM files", "DELETE FROM library_works"] {
+        sqlx::query(query).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    for profile in [OWNER.profile, OTHER] {
+        s.catalog.set_listed(profile, show, true).await.unwrap();
+    }
+    let add = async |number: i64, n: u8| {
+        let (part, mut guess) = Server::episode_file("Severance", 2, &[number], n);
+        guess.ids.push(("tmdb", "95396".into()));
+        s.catalog.add_copy(s.location, vec![part], &guess).await.unwrap();
+    };
+    // Without the one, the other still tells.
+    let mut prefs = notifications::inbox::recipient(&s.db, OTHER).await.unwrap().unwrap().preferences;
+    prefs.kinds.insert("list_available".into(), Default::default());
+    notifications::inbox::save(&s.db, OTHER, &prefs).await.unwrap();
+    add(1, 6).await;
+    s.api.notify().await.unwrap();
+    s.clock.advance(5 * MINUTE);
+    add(2, 7).await;
+    s.clock.advance(10 * MINUTE);
+    s.api.notify().await.unwrap();
+    let told = async |profile| -> Vec<(String, i64)> {
+        let now = context::unix_ms(s.clock.now());
+        let stories = notifications::inbox::history(&s.db, profile, now).await.unwrap();
+        stories.into_iter().map(|story| (story.kind, story.amount)).collect()
+    };
+    let one = |kind: &str, amount| (kind.to_owned(), amount);
+    assert_eq!(told(OWNER.profile).await, [one("list_available", 1)]);
+    assert_eq!(told(OTHER).await, [one("new_episodes", 2)]);
+    // The next one is news of its own.
+    add(3, 5).await;
+    s.clock.advance(10 * MINUTE);
+    s.api.notify().await.unwrap();
+    assert_eq!(told(OWNER.profile).await, [one("new_episodes", 1), one("list_available", 1)]);
 }
 
 #[tokio::test]

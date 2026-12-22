@@ -89,7 +89,8 @@ shows it cares about, not the whole library:
   reasons until the profile follows again. Undo puts back what was there
   before, so a show followed from My List alone still ends with the list.
 - **Recording rules** follow their show for the profile that made them
-  while a recording under the rule identifies an episode in the catalog.
+  while a recording under the rule that isn't canceled identifies an
+  episode in the catalog.
   A guide title alone can't identify a show.
 - Removing a show from My List ends a follow that came only from the list.
 - Kept with the profile's other data ([catalog.md](catalog.md#peoples-data)).

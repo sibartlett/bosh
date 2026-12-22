@@ -440,6 +440,7 @@ pub(crate) async fn test(State(state): State<AppState>, headers: HeaderMap, body
         kind: "test".into(),
         detail: String::new(),
         subject: None,
+        first: now,
         since: now,
         amount: 1,
         restored: false,

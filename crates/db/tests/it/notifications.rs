@@ -79,6 +79,22 @@ async fn a_season_notifies_once_for_the_last_want_instead_of_the_list_entry() {
     let after: Vec<String> =
         sqlx::query_scalar("SELECT category FROM notification_inbox ORDER BY seq").fetch_all(&mut *tx).await.unwrap();
     assert_eq!(after, ["superseded", "requests"]);
+    // With Requests off on every channel, the list's notice is the one there is.
+    for (requests, expected) in [
+        (r#"{"bosh":false,"push":false,"email":false}"#, "list_available"),
+        (r#"{"bosh":false,"push":true}"#, "superseded"),
+    ] {
+        sqlx::query("INSERT OR REPLACE INTO notification_settings VALUES(x'02', ?1)")
+            .bind(format!(r#"{{"kinds":{{"requests":{requests}}}}}"#))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        let first: String = sqlx::query_scalar("SELECT category FROM notification_inbox ORDER BY seq LIMIT 1")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(first, expected, "{requests}");
+    }
 }
 
 #[tokio::test]

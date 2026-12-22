@@ -282,12 +282,28 @@ pub async fn scan_problems(db: &Db) -> Result<bool, DbError> {
     .await?)
 }
 
+/// Whether the profile was told since `from` that a show in its list is
+/// here to watch: that tells of the episodes it came with too.
+pub async fn told_available(db: &Db, profile: Uuid, show: Uuid, from: i64) -> Result<bool, DbError> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM notifications WHERE profile=?1 AND kind='list_available'
+               AND subject=?2 AND changed>=?3) AS "told!: bool""#,
+        profile,
+        show,
+        from
+    )
+    .fetch_one(db.read())
+    .await?)
+}
+
 pub struct Incoming {
     pub seq: i64,
     pub profile: Uuid,
     pub kind: String,
     pub subject: Option<Uuid>,
     pub detail: String,
+    /// When the first of its events came, and the last for new episodes.
+    pub first: i64,
     pub since: i64,
     pub amount: i64,
     /// Waiting for a daily summary when the backup this server was restored
@@ -295,6 +311,7 @@ pub struct Incoming {
     pub restored: bool,
 }
 
+/// New episodes last: whether their show was told of as here is known by then.
 pub async fn pending(db: &Db, now: i64) -> Result<Vec<Incoming>, DbError> {
     // Give events from parts without a timestamp the worker's clock once.
     let mut tx = db.write().await?;
@@ -309,13 +326,13 @@ pub async fn pending(db: &Db, now: i64) -> Result<Vec<Incoming>, DbError> {
         r#"SELECT max(seq) AS "seq!",profile AS "profile!: Uuid",category AS "kind!: String",
         subject AS "subject?: Uuid",
         CASE WHEN category='new_episodes' THEN json_group_array(json(detail)) FILTER (WHERE category='new_episodes')
-             ELSE detail END AS "detail!: String",
+             ELSE detail END AS "detail!: String",min(since) AS "first!: i64",
         CASE WHEN category='new_episodes' THEN max(since) ELSE min(since) END AS "since!: i64",count(*) AS "amount!: i64",
         category IN ('scan_problems','invitation_used')
             AND since<=coalesce((SELECT max(made) FROM restored_backups),-1) AS "restored!: bool"
         FROM notification_inbox WHERE since IS NOT NULL GROUP BY profile,category,subject,"restored!: bool",
         CASE WHEN category<>'new_episodes' THEN detail END,
-        CASE WHEN kind='security' THEN seq ELSE 0 END ORDER BY seq"#
+        CASE WHEN kind='security' THEN seq ELSE 0 END ORDER BY category='new_episodes',seq"#
     )
     .fetch_all(db.read())
     .await?)
@@ -326,6 +343,17 @@ impl Incoming {
     pub async fn discard(&self, db: &Db) -> Result<(), DbError> {
         let mut tx = db.write().await?;
         self.take(&mut tx).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Told by another story already: kept where no one sees it, so what
+    /// asks whether these were told finds that they were.
+    pub async fn told_already(&self, db: &Db, now: i64) -> Result<(), DbError> {
+        let mut tx = db.write().await?;
+        if self.take(&mut tx).await? {
+            self.store(&mut tx, now, Channels::default(), None, false).await?;
+        }
         tx.commit().await?;
         Ok(())
     }

@@ -53,6 +53,11 @@ impl Api {
                     || !episodes::playable(&state.catalog.work_summaries(&access, &[work]).await?, &work)
                 {
                     channels = Channels::default();
+                } else if event.kind == "new_episodes"
+                    && inbox::told_available(&state.db, profile, work, event.first).await?
+                {
+                    event.told_already(&state.db, now).await?;
+                    continue;
                 }
             }
             if event.record(&state.db, now, channels).await? {

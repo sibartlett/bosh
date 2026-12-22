@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT max(seq) AS \"seq!\",profile AS \"profile!: Uuid\",category AS \"kind!: String\",\n        subject AS \"subject?: Uuid\",\n        CASE WHEN category='new_episodes' THEN json_group_array(json(detail)) FILTER (WHERE category='new_episodes')\n             ELSE detail END AS \"detail!: String\",\n        CASE WHEN category='new_episodes' THEN max(since) ELSE min(since) END AS \"since!: i64\",count(*) AS \"amount!: i64\",\n        category IN ('scan_problems','invitation_used')\n            AND since<=coalesce((SELECT max(made) FROM restored_backups),-1) AS \"restored!: bool\"\n        FROM notification_inbox WHERE since IS NOT NULL GROUP BY profile,category,subject,\"restored!: bool\",\n        CASE WHEN category<>'new_episodes' THEN detail END,\n        CASE WHEN kind='security' THEN seq ELSE 0 END ORDER BY seq",
+  "query": "SELECT max(seq) AS \"seq!\",profile AS \"profile!: Uuid\",category AS \"kind!: String\",\n        subject AS \"subject?: Uuid\",\n        CASE WHEN category='new_episodes' THEN json_group_array(json(detail)) FILTER (WHERE category='new_episodes')\n             ELSE detail END AS \"detail!: String\",min(since) AS \"first!: i64\",\n        CASE WHEN category='new_episodes' THEN max(since) ELSE min(since) END AS \"since!: i64\",count(*) AS \"amount!: i64\",\n        category IN ('scan_problems','invitation_used')\n            AND since<=coalesce((SELECT max(made) FROM restored_backups),-1) AS \"restored!: bool\"\n        FROM notification_inbox WHERE since IS NOT NULL GROUP BY profile,category,subject,\"restored!: bool\",\n        CASE WHEN category<>'new_episodes' THEN detail END,\n        CASE WHEN kind='security' THEN seq ELSE 0 END ORDER BY category='new_episodes',seq",
   "describe": {
     "columns": [
       {
@@ -44,20 +44,26 @@
         "origin": "Expression"
       },
       {
-        "name": "since!: i64",
+        "name": "first!: i64",
         "ordinal": 5,
         "type_info": "Integer",
         "origin": "Expression"
       },
       {
-        "name": "amount!: i64",
+        "name": "since!: i64",
         "ordinal": 6,
         "type_info": "Integer",
         "origin": "Expression"
       },
       {
-        "name": "restored!: bool",
+        "name": "amount!: i64",
         "ordinal": 7,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "restored!: bool",
+        "ordinal": 8,
         "type_info": "Integer",
         "origin": "Expression"
       }
@@ -72,9 +78,10 @@
       true,
       true,
       true,
+      true,
       false,
       true
     ]
   },
-  "hash": "62742dd48d93669e60d7947e47d9aeecffb6febc6b93f7e199fd41bd0ea3192e"
+  "hash": "af51d34a42f4112619ddf632ed842b311df01f749a1bc9d8b9982b7b42e176ad"
 }
