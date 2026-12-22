@@ -427,28 +427,44 @@ async fn attack_notices(s: &Setup, kind: &str, detail: &str, least: i64) -> i64 
 }
 
 #[tokio::test]
-async fn steady_guessing_is_told_once_until_it_stops() {
+async fn steady_guessing_is_told_once_for_each_address_up_to_five_a_day() {
     let s = setup().await;
     with_owner(&s).await;
-    let guess = || async {
-        for _ in 0..5 {
-            let wrong = s.accounts.sign_in("Sam", "wrong password", &device("10.0.0.6")).await;
-            assert!(matches!(wrong, Err(AccountsError::WrongNameOrPassword)), "{wrong:?}");
+    let guess = |from: &'static str| {
+        let s = &s;
+        async move {
+            for _ in 0..5 {
+                let wrong = s.accounts.sign_in("Sam", "wrong password", &device(from)).await;
+                assert!(matches!(wrong, Err(AccountsError::WrongNameOrPassword)), "{wrong:?}");
+            }
         }
     };
+    let told = |least| attack_notices(&s, "security", "account_attacked", least);
     for _ in 0..4 {
-        guess().await;
+        guess("10.0.0.6").await;
         s.clock.advance(Duration::from_secs(15 * 60));
     }
-    assert_eq!(attack_notices(&s, "security", "account_attacked", 1).await, 1);
+    assert_eq!(told(1).await, 1);
     // The right password in between doesn't start it over.
     s.accounts.sign_in("Sam", PASSWORD, &device("10.0.0.6")).await.unwrap();
-    guess().await;
-    assert_eq!(attack_notices(&s, "security", "account_attacked", 1).await, 1);
+    guess("10.0.0.6").await;
+    assert_eq!(told(1).await, 1);
+    guess("10.0.0.7").await;
+    assert_eq!(told(2).await, 2, "someone else isn't hidden behind it");
     s.clock.advance(Duration::from_secs(60 * 60));
-    guess().await;
-    assert_eq!(attack_notices(&s, "security", "account_attacked", 2).await, 2, "after an hour without");
-    assert_eq!(attack_notices(&s, "account_attacked", "", 2).await, 2, "administrators too");
+    guess("10.0.0.6").await;
+    assert_eq!(told(3).await, 3, "after an hour without");
+    guess("2001:db8:5:6::1").await;
+    guess("2001:db8:5:6::2").await;
+    assert_eq!(told(4).await, 4, "one home's");
+    for from in ["10.0.0.8", "10.0.0.9", "10.0.0.10"] {
+        guess(from).await;
+    }
+    assert_eq!(told(6).await, 6, "no more than five addresses");
+    assert_eq!(attack_notices(&s, "account_attacked", "", 6).await, 6, "administrators too");
+    s.clock.advance(Duration::from_secs(24 * 60 * 60));
+    guess("10.0.0.12").await;
+    assert_eq!(told(7).await, 7, "the next day");
 }
 
 #[tokio::test]

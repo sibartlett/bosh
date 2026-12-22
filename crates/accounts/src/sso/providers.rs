@@ -676,10 +676,15 @@ impl Accounts {
             0
         };
         sqlx::query!("DELETE FROM sign_in_links WHERE id = ?1", id).execute(&mut *tx).await?;
-        // An email change confirmed through it goes with it.
-        sqlx::query!("UPDATE sessions SET email_until = 0, email_second = 0 WHERE account_id = ?1", account)
-            .execute(&mut *tx)
-            .await?;
+        // What was confirmed through it goes with it.
+        sqlx::query!(
+            "UPDATE sessions SET email_until = 0, email_second = 0,
+                    confirmed_until = IIF(confirmed_by_link, 0, confirmed_until)
+             WHERE account_id = ?1",
+            account
+        )
+        .execute(&mut *tx)
+        .await?;
         // While password sign-in is off, every account but the owner's
         // keeps a way in other than its password.
         let password_only = sqlx::query_scalar!(

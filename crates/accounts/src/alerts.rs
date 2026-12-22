@@ -1,14 +1,20 @@
 //! Account security events. The notification worker handles delivery.
 use super::{
     ATTEMPTS_WINDOW, Accounts, AccountsError, FAILURES_ACROSS_NAMES, FAILURES_FROM_ALL, FAILURES_FROM_AN_ADDRESS,
-    limits::Window, two_step,
+    limits::{Window, address_key},
+    two_step,
 };
 use sha2::{Digest, Sha256};
 use std::{net::IpAddr, time::Duration};
 use uuid::Uuid;
 
-/// How long failures stay quiet before the same ones are told again.
-const TOLD_FOR: Duration = Duration::from_secs(60 * 60);
+/// How long the same failures stay away before they're told again.
+const QUIET_FOR: Duration = Duration::from_secs(60 * 60);
+/// How long the same failures are told once at most, even if they go on.
+const TOLD_FOR: Duration = Duration::from_secs(24 * 60 * 60);
+/// How many addresses are told of in that time, for each account and
+/// across names.
+const ADDRESSES_TOLD: usize = 5;
 
 /// The browser's description and a separate, random cookie. Neither
 /// proves who is signing in. Never use the cookie to authorize a request.
@@ -125,8 +131,8 @@ pub(crate) async fn forget_devices(
 pub(crate) async fn forget_ended_devices(tx: &mut sqlx::SqliteConnection, account: Uuid) -> Result<(), AccountsError> {
     sqlx::query!(
         "DELETE FROM sign_in_devices WHERE account = ?1
-         AND NOT EXISTS (SELECT 1 FROM sessions WHERE account_id = ?1 AND sign_in_device = device)
-         AND NOT EXISTS (SELECT 1 FROM jellyfin_tokens WHERE account_id = ?1 AND sign_in_device = device)",
+         AND NOT EXISTS (SELECT 1 FROM sessions WHERE account_id = ?1 AND sign_in_device = sign_in_devices.device)
+         AND NOT EXISTS (SELECT 1 FROM jellyfin_tokens WHERE account_id = ?1 AND sign_in_device = sign_in_devices.device)",
         account
     )
     .execute(tx)
@@ -150,10 +156,76 @@ async fn security(tx: &mut sqlx::SqliteConnection, account: Uuid, detail: &str, 
 /// What a notice of repeated failures was about.
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum Alert {
-    FromAnAddress(Uuid),
+    FromAnAddress(Uuid, Option<IpAddr>),
     FromAll(Uuid),
     AcrossNames(IpAddr),
     Codes(Uuid),
+}
+
+impl Alert {
+    /// Whose addresses it counts among: an account's, or none for those
+    /// across names. None at all when it isn't about an address.
+    fn addresses_of(&self) -> Option<Option<Uuid>> {
+        match self {
+            Self::FromAnAddress(account, _) => Some(Some(*account)),
+            Self::AcrossNames(_) => Some(None),
+            Self::FromAll(_) | Self::Codes(_) => None,
+        }
+    }
+}
+
+/// Which notices were written, so someone who keeps guessing, or guesses
+/// from many addresses, doesn't fill the inbox and use up the pushes and
+/// emails a new sign-in needs.
+struct Told {
+    lately: Window<Alert>,
+    today: Window<Alert>,
+    /// By account, or none across names.
+    addresses: Window<Option<Uuid>>,
+}
+
+impl Told {
+    fn new() -> Self {
+        Self {
+            lately: Window::new(QUIET_FOR, 1),
+            today: Window::new(TOLD_FOR, 1),
+            addresses: Window::new(TOLD_FOR, ADDRESSES_TOLD),
+        }
+    }
+
+    /// Whether to tell of `alert` now, counting it as told.
+    fn tell(&mut self, alert: Alert, now: Duration) -> bool {
+        let lately = self.lately.wait(&alert, now).is_some();
+        self.lately.forget(&alert);
+        self.lately.count(alert.clone(), now);
+        if lately && self.today.wait(&alert, now).is_some() {
+            return false;
+        }
+        // One told today has its place among the addresses already.
+        if self.today.wait(&alert, now).is_none()
+            && let Some(of) = alert.addresses_of()
+        {
+            if self.addresses.wait(&of, now).is_some() {
+                return false;
+            }
+            self.addresses.count(of, now);
+        }
+        self.today.forget(&alert);
+        self.today.count(alert, now);
+        true
+    }
+
+    /// `alerts`, told `at`, weren't written after all: the next failures
+    /// tell again.
+    fn forget(&mut self, alerts: &[Alert], at: Duration) {
+        for alert in alerts {
+            if let Some(of) = alert.addresses_of() {
+                self.addresses.uncount(&of, at);
+            }
+            self.lately.forget(alert);
+            self.today.forget(alert);
+        }
+    }
 }
 
 // Reservations in the sign-in limits include checks still running.
@@ -163,7 +235,7 @@ pub(crate) struct Failures {
     all: Window<Uuid>,
     across: Window<IpAddr>,
     pub(crate) codes: Window<Uuid>,
-    told: Window<Alert>,
+    told: Told,
 }
 
 impl Default for Failures {
@@ -173,46 +245,40 @@ impl Default for Failures {
             all: Window::new(ATTEMPTS_WINDOW, FAILURES_FROM_ALL),
             across: Window::new(ATTEMPTS_WINDOW, FAILURES_ACROSS_NAMES),
             codes: Window::new(ATTEMPTS_WINDOW, two_step::WRONG_CODES),
-            told: Window::new(TOLD_FOR, 1),
+            told: Told::new(),
         }
-    }
-}
-
-impl Failures {
-    /// Whether to tell of `alert`: once, until it's been quiet for
-    /// [`TOLD_FOR`]. Someone who keeps guessing would otherwise fill the
-    /// inbox, and use up the pushes and emails a new sign-in needs.
-    fn tell(&mut self, alert: Alert, now: Duration) -> bool {
-        let told = self.told.wait(&alert, now).is_some();
-        self.told.forget(&alert);
-        self.told.count(alert, now);
-        !told
     }
 }
 
 impl Accounts {
     pub(crate) fn wrong_password(&self, account: Option<Uuid>, address: Option<IpAddr>, across: Option<IpAddr>) {
-        let (personal, spray) = {
-            let mut attempts = self.attempts();
-            let failures = &mut attempts.failures;
-            let at = self.elapsed();
-            let personal = account.filter(|&id| {
-                let local = failures.local.reached((id, address), at) && failures.tell(Alert::FromAnAddress(id), at);
-                let all = failures.all.reached(id, at) && failures.tell(Alert::FromAll(id), at);
-                local || all
-            });
-            let across =
-                across.is_some_and(|ip| failures.across.reached(ip, at) && failures.tell(Alert::AcrossNames(ip), at));
-            (personal, across)
-        };
-        if personal.is_some() || spray {
+        let mut alerts = Vec::new();
+        let at = self.elapsed();
+        {
+            let failures = &mut self.attempts().failures;
+            if let Some(id) = account {
+                if failures.local.reached((id, address), at) {
+                    alerts.push(Alert::FromAnAddress(id, address_key(address)));
+                }
+                if failures.all.reached(id, at) {
+                    alerts.push(Alert::FromAll(id));
+                }
+            }
+            if let Some(ip) = across.filter(|&ip| failures.across.reached(ip, at)) {
+                alerts.push(Alert::AcrossNames(ip));
+            }
+            alerts.retain(|alert| failures.told.tell(alert.clone(), at));
+        }
+        if !alerts.is_empty() {
+            let personal = account.filter(|_| alerts.iter().any(|a| !matches!(a, Alert::AcrossNames(_))));
             // Waiting for the writer only for a known name would give it
             // away. Finish the write even if the request goes away.
-            let db = self.inner.db.clone();
+            let accounts = self.clone();
             let now = self.now();
             tokio::spawn(async move {
-                if let Err(err) = Self::queue_attack(&db, personal, now).await {
+                if let Err(err) = Self::queue_attack(&accounts.inner.db, personal, now).await {
                     tracing::warn!("couldn't queue a sign-in alert: {err}");
+                    accounts.attempts().failures.told.forget(&alerts, at);
                 }
             });
         }
@@ -239,14 +305,52 @@ impl Accounts {
         tx: &mut sqlx::SqliteConnection,
         account: Uuid,
     ) -> Result<(), AccountsError> {
+        let at = self.elapsed();
         let tell = {
-            let mut attempts = self.attempts();
-            let (failures, at) = (&mut attempts.failures, self.elapsed());
-            failures.codes.reached(account, at) && failures.tell(Alert::Codes(account), at)
+            let failures = &mut self.attempts().failures;
+            failures.codes.reached(account, at) && failures.told.tell(Alert::Codes(account), at)
         };
-        if tell {
-            security(tx, account, "account_attacked", self.now()).await?;
+        if tell && let Err(err) = security(tx, account, "account_attacked", self.now()).await {
+            self.attempts().failures.told.forget(&[Alert::Codes(account)], at);
+            return Err(err);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failures_that_go_on_are_told_daily_and_a_failed_write_again() {
+        let mut told = Told::new();
+        let alert = || Alert::FromAll(Uuid::from_u128(1));
+        let minutes = |n: u64| Duration::from_secs(n * 60);
+        let times: Vec<_> = (0..=192).filter(|n| told.tell(alert(), minutes(n * 15))).collect();
+        assert_eq!(times, [0, 96, 192], "each day's first");
+        let at = minutes(193 * 15);
+        assert!(!told.tell(alert(), at));
+        assert!(told.tell(alert(), at + minutes(60)), "after an hour without");
+    }
+
+    #[test]
+    fn five_addresses_a_day_are_told_counting_each_once_and_none_unwritten() {
+        let mut told = Told::new();
+        let from = |n: u8| Alert::FromAnAddress(Uuid::from_u128(1), Some(IpAddr::from([10, 0, 0, n])));
+        let hours = |n: u64| Duration::from_secs(n * 60 * 60);
+        for n in 0..8 {
+            assert!(told.tell(from(1), hours(n)), "one takes one place, however often it's back");
+        }
+        for n in 0..8 {
+            assert!(told.tell(from(2), hours(8 + n)));
+            told.forget(&[from(2)], hours(8 + n));
+        }
+        for n in 2..=5 {
+            assert!(told.tell(from(n), hours(16)));
+        }
+        assert!(!told.tell(from(6), hours(16)));
+        assert!(told.tell(Alert::AcrossNames([10, 0, 0, 6].into()), hours(16)), "across names on their own");
+        assert!(told.tell(from(6), hours(40)), "the next day");
     }
 }

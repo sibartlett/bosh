@@ -821,7 +821,8 @@ async fn a_new_password_or_unlinking_takes_back_an_email_trip() {
     who.auth_time = Some(1_795_000_000_000);
     let signed = s.sign_in(who.clone()).await;
     let (bo, session) = (s.viewer(&signed).await, token(&signed));
-    let other = s.viewer(&s.sign_in(who.clone()).await).await;
+    let elsewhere = s.sign_in(who.clone()).await;
+    let other = s.viewer(&elsewhere).await;
     let change = || s.accounts.change_email(&bo, Change::Set("bo@example.com"), Proof::Provider, None);
 
     s.through(Start::Email { viewer: &bo }, Ok(who.clone()), Some(&session)).await;
@@ -831,4 +832,5 @@ async fn a_new_password_or_unlinking_takes_back_an_email_trip() {
     s.through(Start::Email { viewer: &bo }, Ok(who), Some(&session)).await;
     s.accounts.unlink(&other, other.account, s.provider, false).await.unwrap();
     assert!(matches!(change().await, Err(AccountsError::Forbidden(_))));
+    assert!(other.confirmed && !s.viewer(&elsewhere).await.confirmed, "administration too");
 }

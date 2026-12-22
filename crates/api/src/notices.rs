@@ -154,7 +154,8 @@ fn render(state: &AppState, story: &Story, language: &'static str, work: Option<
     let kind = story.kind.as_str();
     let sign_in =
         (kind == "security").then(|| serde_json::from_str::<accounts::NewSignIn>(&story.detail).ok()).flatten();
-    let app = sign_in.as_ref().is_some_and(|s| matches!(s.device, accounts::SignInDevice::App(_)));
+    let app = story.detail == "app_password"
+        || sign_in.as_ref().is_some_and(|s| matches!(s.device, accounts::SignInDevice::App(_)));
     let (category, path) = match kind {
         "security" if app => ("account", "/account/apps"),
         "security" => ("account", "/account/sessions"),

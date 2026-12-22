@@ -1137,7 +1137,16 @@ impl Accounts {
         // Its sessions end with it: moved to another profile, a child's
         // device would be its parent's without the PIN.
         let mut tx = self.inner.db.write().await?;
-        sqlx::query!("DELETE FROM sessions WHERE profile_id = ?1", id).execute(&mut *tx).await?;
+        let mut devices =
+            sqlx::query_scalar!("DELETE FROM sessions WHERE profile_id = ?1 RETURNING sign_in_device", id)
+                .fetch_all(&mut *tx)
+                .await?;
+        devices.extend(
+            sqlx::query_scalar!("DELETE FROM jellyfin_tokens WHERE profile_id = ?1 RETURNING sign_in_device", id)
+                .fetch_all(&mut *tx)
+                .await?,
+        );
+        crate::alerts::forget_devices(&mut tx, profile.account, devices).await?;
         sqlx::query!("DELETE FROM profiles WHERE id = ?1", id).execute(&mut *tx).await?;
         tx.commit().await?;
         self.sign_ins_may_have_ended();
