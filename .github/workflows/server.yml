@@ -285,7 +285,7 @@ jobs:
         with:
           persist-credentials: false
           ref: 31087572625f803e913bd7c59cfbf8e9888f564f
-      # Keep the original bundle and the three extractions on the Dev Drive.
+      # Keep the original bundle and both extractions on the Dev Drive.
       - uses: samypr100/setup-dev-drive@562171fe8df7401fdf582d766cd3b6ab80d5b1a0 # v4.1.0
         with:
           drive-size: 60GB
@@ -341,16 +341,13 @@ jobs:
           }
           Measure-Stage decode { zstd -tq cache.tzst }
           Measure-Stage list { & $gnu -tf cache.tzst --force-local --use-compress-program 'zstd -d' > $null }
-          $order = if ('${{ matrix.first }}' -eq 'git') { 'git', 'pipe', 'native' } else { 'native', 'pipe', 'git' }
+          $order = if ('${{ matrix.first }}' -eq 'git') { 'git', 'native' } else { 'native', 'git' }
           foreach ($tool in $order) {
             $dest = (New-Item -ItemType Directory -Path "$env:TMP/$tool-bundle").FullName.Replace('\', '/')
             if ($tool -eq 'git') {
               Measure-Stage git { & $gnu -xf cache.tzst -C $dest --force-local --use-compress-program 'zstd -d' }
-            } elseif ($tool -eq 'pipe') {
-              Measure-Stage pipe { zstd -dc cache.tzst | & $gnu -xf - -C $dest }
             } else {
-              # PowerShell 7.4+ preserves the native byte stream between executables.
-              Measure-Stage native { zstd -dc cache.tzst | & $native -xf - -C $dest }
+              Measure-Stage native { & $native -xf cache.tzst -C $dest }
             }
             $files = Get-ChildItem $dest -Recurse -File -Force | Measure-Object Length -Sum
             if ($files.Count -ne $expected.Count -or $files.Sum -ne $expected.Sum) { throw "Incomplete $tool extraction" }
