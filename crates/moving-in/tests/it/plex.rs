@@ -2802,6 +2802,28 @@ async fn a_retry_counts_the_dates_and_markers_already_written() {
     assert_eq!(films["markers"], 1);
 }
 
+/// What Plex's limits lose is said only of a profile the move makes: one
+/// left out or found again takes none of them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn limits_are_said_only_of_a_profile_the_move_makes() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let s = server(&fake).await;
+    let mut said = Vec::new();
+    for becomes in [Becomes::LeaveOut, Becomes::Profile, Becomes::Profile] {
+        s.signed_in(&fake).await;
+        let _ = s.plan().await;
+        let mut request = without_sam();
+        request.people.push(PersonRequest { plex_user: "2".into(), becomes, profile: None, pin: None });
+        s.moving_in.start(s.account, s.profile, request).await.unwrap();
+        let run = s.until(MoveStateName::Finished).await.run.unwrap();
+        said.push(run.progress.people.into_iter().find(|p| p.name == "Robin").unwrap().not_kept);
+    }
+    assert!(said[0].is_empty(), "left out: {said:?}");
+    assert!(said[1].iter().any(|n| n == "only_libraries_brought"), "made: {said:?}");
+    assert!(said[2].is_empty(), "found again: {said:?}");
+}
+
 /// Stop forgets the sign-in a tab gave the move even when the stop can't
 /// be saved.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

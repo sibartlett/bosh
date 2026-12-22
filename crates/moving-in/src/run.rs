@@ -512,7 +512,6 @@ impl MovingIn {
                 plex_user: choice.plex_user.clone(),
                 name: choice.name.clone(),
                 becomes: Some(choice.becomes),
-                not_kept: choice.limits.not_kept.clone(),
                 ..PersonProgress::default()
             };
             if choice.becomes == Becomes::LeaveOut {
@@ -590,7 +589,9 @@ impl MovingIn {
                         self.bring_profile_picture(run, (tv, token, thumb), &choice.plex_user, profile, &mut progress)
                             .await?;
                     }
+                    // Only a profile the move makes takes Plex's limits.
                     if new {
+                        progress.not_kept.extend(choice.limits.not_kept.iter().cloned());
                         let (limits, closed) = limits_for(&choice.limits, &libraries, &brought_sections);
                         if closed {
                             progress.not_kept.push("libraries_closed".to_owned());
@@ -598,9 +599,15 @@ impl MovingIn {
                         if choice.limits.sections.is_none() {
                             progress.not_kept.push("only_libraries_brought".to_owned());
                         }
-                        if let Err(err) = self.inner.limits.set(profile, limits).await {
-                            tracing::warn!("a profile moving in made couldn't have its limits set: {err}");
-                            progress.not_kept.push("limits".to_owned());
+                        match self.inner.limits.set(profile, limits).await {
+                            Ok(_) => {}
+                            Err(err @ limits::LimitsError::Invalid(_)) => {
+                                tracing::warn!("a profile moving in made couldn't have its limits set: {err}");
+                                progress.not_kept.push("limits".to_owned());
+                            }
+                            // Tried again, rather than leave it opening
+                            // everything.
+                            Err(err) => return Err(failed(err)),
                         }
                     }
                     if !choice.owner {

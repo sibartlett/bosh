@@ -170,12 +170,15 @@ pub(crate) fn read(filters: &UserFilters, region: &str) -> Read {
         list.sort_by_key(|l| l.to_ascii_lowercase());
         list.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
     }
-    // A label never shown, left out, would show its titles; one shown
-    // alone, left out, only shows less.
-    let requested = out.hidden.len();
-    out.hidden.retain(|label| catalog::clean_labels(std::slice::from_ref(label)).is_ok());
+    // Labels no work or limits here can have. A label never shown, left
+    // out, would show its titles; one shown alone, left out, only shows
+    // less.
+    let requested = (out.hidden.len(), out.shown.len());
+    for list in [&mut out.shown, &mut out.hidden] {
+        list.retain(|label| catalog::clean_labels(std::slice::from_ref(label)).is_ok());
+    }
     out.hidden.truncate(catalog::LABELS_AT_MOST);
-    if out.hidden.len() != requested {
+    if (out.hidden.len(), out.shown.len()) != requested {
         note(&mut out.not_kept, "other_filter");
     }
     // Movies' and TV's filters make one rule here. Where they disagree,
@@ -200,6 +203,12 @@ pub(crate) fn read(filters: &UserFilters, region: &str) -> Read {
         };
     if !shows.is_empty() && !exact {
         note(&mut out.not_kept, "content_rating_filter");
+    }
+    // Plex showed them only titles with labels, none of which can be kept:
+    // without any, every title would show.
+    if out.show == ShowMode::Instead && out.shown.is_empty() && !shows.is_empty() {
+        out.age = Some(0);
+        out.unrated = false;
     }
     out.shown.truncate(catalog::LABELS_AT_MOST);
     out
@@ -541,6 +550,17 @@ mod tests {
         // Two lists that must both hold: the ratings on both.
         let r = read_as("contentRating=G,PG,PG-13&contentRating=G,PG", "", "", "US");
         assert_eq!(r.age, Some(10));
+    }
+
+    #[test]
+    fn a_label_too_long_to_keep_never_shows_more() {
+        let long = "x".repeat(200);
+        let r = read_as(&format!("label={long}"), &format!("label={long}"), "", "US");
+        assert!(r.shown.is_empty(), "limits with it would be refused");
+        assert_eq!((r.age, r.unrated), (Some(0), false), "Plex showed only titles with it");
+        assert!(r.not_kept.contains(&"other_filter"), "{:?}", r.not_kept);
+        let r = read_as(&format!("label={long},Kids"), &format!("label={long},Kids"), "", "US");
+        assert_eq!((r.shown, r.age), (vec!["Kids".to_owned()], None));
     }
 
     #[test]
