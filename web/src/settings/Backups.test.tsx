@@ -1,10 +1,11 @@
+import { onlineManager } from "@tanstack/react-query";
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { forgetDoorShown } from "../signin/Door";
 import { at, events, me, serve, start, type Handler } from "../testing";
-import { askEvery } from "./backups";
+import { askEvery, longerAfter } from "./backups";
 
 const day = (d: number, h = 3) => new Date(2026, 10, d, h, 0).toISOString();
 const entry = (id: string, made: string, more: object = {}) => ({
@@ -497,17 +498,27 @@ test.each([true, false])("following a restore after copying began knows whether 
 });
 
 /** A restore of November 24's backup whose answer never comes: a proxy gave up waiting. */
-async function restoreUnanswered(state: { restoring: string | null; back?: boolean }) {
+async function restoreUnanswered(state: {
+  restoring: string | null;
+  back?: boolean;
+  byHand?: boolean;
+  sent?: () => void;
+}) {
   const signedOut = { status: 401, body: { code: "unauthorized", message: "Sign in first." } };
   signedIn({
     "GET /api/v1/me": () => (state.back ? signedOut : { status: 200, body: me }),
     "GET /api/v1/server/backups": () =>
-      state.back ? signedOut : { status: 200, body: page({ restoring: state.restoring }) },
+      state.back
+        ? signedOut
+        : { status: 200, body: page({ restoring: state.restoring, restart_by_hand: state.byHand ?? false }) },
     "GET /api/v1/server/backups/bosh-2026-11-24-0300.backup/check": () => ({
       status: 200,
       body: { ...facts, keys: false },
     }),
-    "POST /api/v1/server/backups/restore": () => ({ status: 504, raw: "" }),
+    "POST /api/v1/server/backups/restore": () => {
+      state.sent?.();
+      return { status: 504, raw: "" };
+    },
   });
   start("/settings/backups");
   const rows = await screen.findAllByRole("button", { name: /^Restore the backup from/ });
@@ -542,6 +553,32 @@ test("a restore whose answer is lost still ends at sign-in once the server is ba
   await act(() => vi.advanceTimersByTimeAsync(askEvery * 4));
   await waitFor(() => expect(at.current).toBe("/sign-in"));
   expect(await screen.findByText(/restored from its backup of November 24/)).toBeTruthy();
+});
+
+test("a restore whose answer is lost says to restart a server that can't restart itself", async () => {
+  const state = { restoring: "copying", byHand: false };
+  await restoreUnanswered(state);
+  await puttingInPlace();
+  Object.assign(state, { restoring: "ready", byHand: true });
+  await act(() => vi.advanceTimersByTimeAsync(askEvery * 2));
+  expect(await screen.findByText(/^Bosh can't restart itself here/)).toBeTruthy();
+});
+
+test("a restore whose answer is lost isn't said to have stopped until the server says so", async () => {
+  const state = { restoring: null, sent: () => onlineManager.setOnline(false) };
+  try {
+    await restoreUnanswered(state);
+    const restoring = await screen.findByRole("dialog", { name: "Restoring Sam's server" });
+    await act(() => vi.advanceTimersByTimeAsync(askEvery * 2));
+    expect(restoring.isConnected).toBe(true);
+    // Said to be taking a while, rather than nothing.
+    await act(() => vi.advanceTimersByTimeAsync(longerAfter));
+    expect(await screen.findByText("It's taking longer than usual.")).toBeTruthy();
+    act(() => onlineManager.setOnline(true));
+    expect(await screen.findByText("The restore stopped part-way. Nothing was changed.")).toBeTruthy();
+  } finally {
+    onlineManager.setOnline(true);
+  }
 });
 
 test("a restore ready on a server that can't restart itself says to restart it, from the events", async () => {

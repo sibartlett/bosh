@@ -55,8 +55,8 @@ export function RestoreFlow({
   // Kept through a refused restore; a wrong one goes.
   const [passphrase, setPassphrase] = useState("");
   const client = useQueryClient();
-  // Its answer was lost, and the server has been asked since how far it is.
-  const [lost, setLost] = useState(false);
+  // When its answer was lost: what the server says since tells how far it is.
+  const [lost, setLost] = useState<number | null>(null);
   const restore = useMutation({
     mutationFn: ({ answer }: { facts: BackupFacts; answer: Answer }) =>
       call(
@@ -74,7 +74,7 @@ export function RestoreFlow({
       client.setQueryData<BackupsPage>(backupsQuery.queryKey, (page) =>
         page ? { ...page, restoring: null, restoring_keys: null } : page,
       );
-      setLost(false);
+      setLost(null);
       setGoing(sent);
     },
     onSuccess: (_answer, sent) => noteRestored(sent.facts.made),
@@ -83,14 +83,14 @@ export function RestoreFlow({
     onError: (error, sent) => {
       // The stage the page last heard may be over: read again, past any
       // read still on its way, rather than following a stage that's gone.
-      const asked = client
+      void client
         .cancelQueries({ queryKey: backupsQuery.queryKey })
         .then(() => client.invalidateQueries({ queryKey: backupsQuery.queryKey }));
       // No answer (a proxy's time ran out, say): it may be restoring all
       // the same, so the screen stays and follows what the server says.
       if (error instanceof Failure && error.status === 0) {
         noteRestored(sent.facts.made);
-        void asked.then(() => setLost(true));
+        setLost(Date.now());
         return;
       }
       if (codeOf(error) === "wrong_passphrase") setPassphrase("");
@@ -99,7 +99,7 @@ export function RestoreFlow({
     },
   });
   const page = useQuery({ ...backupsQuery, enabled: false });
-  const stopped = lost && page.isSuccess && !page.isFetching && !page.data.restoring;
+  const stopped = lost !== null && page.isSuccess && page.dataUpdatedAt > lost && !page.data.restoring;
   const onStop = useEffectEvent(() => {
     forgetRestored();
     onStopped();
@@ -113,8 +113,9 @@ export function RestoreFlow({
         facts={going.facts}
         keys={going.facts.keys && !going.answer.withoutKeys}
         restored={restore.isSuccess}
+        lost={lost !== null}
         backedUpFirst={restore.data?.backed_up_first ?? null}
-        byHand={restore.data?.restarts === false}
+        byHand={restore.data && restore.data.restarts === false}
       />
     );
   return (
@@ -382,6 +383,8 @@ export function RestoreScreen(props: {
   facts: BackupFacts | null;
   keys: boolean | null;
   restored: boolean;
+  /** Its answer never came. */
+  lost?: boolean;
   backedUpFirst: string | null;
   byHand?: boolean;
 }) {
@@ -429,11 +432,20 @@ export function RestoreScreen(props: {
     if (!element.open) showModal(element);
     element.querySelector("h1")?.focus();
   }, []);
+  // Unanswered, or restarting: said once it takes a while.
+  const unheard = restored || gone || !!props.lost;
+  useEffect(() => {
+    if (!unheard) return;
+    const slow = setTimeout(() => setLonger(true), longerAfter);
+    return () => {
+      clearTimeout(slow);
+      setLonger(false);
+    };
+  }, [unheard]);
   // Once it's ready, the server restarts: wait for it to come back with no sessions.
   useEffect(() => {
     if (!restored) return;
     const stop = new AbortController();
-    const slow = setTimeout(() => setLonger(true), longerAfter);
     void waitForRestart(sessionGone, stop.signal).then(() => {
       if (stop.signal.aborted) return;
       // What was shown came from the server as it was.
@@ -443,7 +455,6 @@ export function RestoreScreen(props: {
     });
     return () => {
       stop.abort();
-      clearTimeout(slow);
     };
   }, [restored, client, navigate]);
   const keys = props.keys ?? restoringKeys ?? reached.keys;
