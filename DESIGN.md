@@ -2496,7 +2496,9 @@ adds a test there. The mockup simulates verification and delivery locally.
 On `index.html#settings/connections`, **Add ntfy** and **Add Discord**
 open the first setup in Notifications, as Radarr and Sonarr open in
 Automation. Once one is added, Connections names the configured services
-and links to Notifications. Add the other one there.
+and links to Notifications. Add the other one there. A service that
+can't be reached is named above the link, with the reason if it's this
+server's DNS or an address that can't be found (`?channels=down`).
 
 When the [shared mail server](specs/integrations.md#mail-server)
 is connected, **Email notifications** opens the audience setting.
@@ -5483,6 +5485,9 @@ its port, then show the sender and group the sign-in fields together.
 On success show the host, port, encryption and sender with **Test
 connection**, **Replace** and **Disconnect**. Replacement (`/smtp/edit`)
 keeps the old connection until the new one works. Disconnect asks first.
+While the server can't be reached or refuses Bosh, its section in Connections
+shows **Not working** and the reason (`?mail=down`), as TMDB's does.
+After the first save, focus moves to **Test connection**.
 See the [shared mail server](specs/integrations.md#mail-server).
 
 ### Settings → Logs

@@ -24,7 +24,9 @@
   // What the last test found: filled in by test(), which also announces it.
   const status = '<div id="mail-status"></div>';
   function section() {
-    return `<section class="pb-section" aria-labelledby="mail-h"><div class="pb-head"><h2 id="mail-h">Mail server</h2></div>
+    const offline = saved && failure && sample !== "test";
+    return `<section class="pb-section" aria-labelledby="mail-h"><div class="pb-head"><h2 id="mail-h">Mail server</h2>${offline ? '<span class="pill bad">Not working</span>' : ""}</div>
+      ${offline ? `<p class="field-error">${A.svg("alert")}${failure}</p>` : ""}
       <p class="area-sub mail-from">${saved ? esc(saved.from) : "Connect an SMTP server for outgoing email."}</p>
       <div class="row-actions"><a class="btn secondary" href="${smtp}">${saved ? "Manage mail server" : "Set up email"}</a></div></section>`;
   }
@@ -138,6 +140,7 @@
     <a href="?mail=test${smtp}">Connection fails once</a>
     <a href="?mail=on${smtp}">Connected mail server</a>
     <a href="?mail=down${smtp}">Connected, but can’t be reached</a>
+    <a href="?mail=down${hub}">Can’t be reached, in Connections</a>
     <a href="?mail=refused${smtp}/edit">A replacement’s sign-in is refused</a>`,
   );
 })();

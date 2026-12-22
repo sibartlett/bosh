@@ -9,7 +9,13 @@
     "origin": "ntfy server address (HTTPS)",
     "create": "Add",
     "save": "Save address",
+    "saving": "Saving…",
     "cancel": "Cancel",
+    "notWorking": "{{name}} isn’t working.",
+    "reasons": {
+      "dns_down": "This server’s DNS isn’t answering. Check its network settings.",
+      "name_not_found": "This server couldn’t find the address for {{name}}. Check whether your network blocks it."
+    },
     "change": "Change the ntfy server?",
     "reset": "This removes everyone’s saved topics and access tokens, including the shared topic. Everyone will need to set up ntfy again.",
     "manage": "Notification settings"
@@ -110,7 +116,12 @@
     "connected": "Mail server connected.",
     "disconnected": "Mail server disconnected.",
     "success": "Connection successful.",
+    "notWorking": "The mail server isn’t working.",
     "failed": "Couldn’t connect. Check the server address and port, then try again.",
+    "notAnswering": "The mail server didn’t answer in time. Check the server address and port, then try again.",
+    "dnsDown": "This server’s DNS isn’t answering. Check its network settings, then try again.",
+    "notFound": "Couldn’t find that mail server. Check the server address, then try again.",
+    "storage": "Bosh couldn’t save the connection. Try again.",
     "secure": "Couldn’t establish a secure connection. Check the encryption, port and server certificate.",
     "signIn": "The mail server refused the sign-in. Check the username and password.",
     "invalid": "Check the host name, port, sender address and sign-in details.",

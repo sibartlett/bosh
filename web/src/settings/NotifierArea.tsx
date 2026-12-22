@@ -77,10 +77,11 @@ function Policy({ view, back }: { view: Service; back: string }) {
   const email = service === "email";
   const adding = !configured && !email;
   const save = useMutation({
-    mutationFn: (value: string) =>
+    // Changing who may use it leaves an address still being typed unsaved.
+    mutationFn: (change: { audience: string; origin?: string | null }) =>
       call(
         api.PUT("/api/v1/server/notifications", {
-          body: { service, revision, audience: value, origin: service === "ntfy" ? origin : null, confirm },
+          body: { service, revision, confirm, ...change, origin: service === "ntfy" ? change.origin : null },
         }),
       ),
     onSuccess: async () => {
@@ -109,7 +110,9 @@ function Policy({ view, back }: { view: Service; back: string }) {
             autoFocus={hash === "#" + service}
             disabled={save.isPending}
             value={adding ? audience : (view.audience ?? "off")}
-            onChange={(e) => (adding ? setAudience(e.target.value) : save.mutate(e.target.value))}
+            onChange={(e) =>
+              adding ? setAudience(e.target.value) : save.mutate({ audience: e.target.value, origin: view.origin })
+            }
           >
             {["off", "admins", "everyone"].map((v) => (
               <option key={v} value={v}>
@@ -136,7 +139,7 @@ function Policy({ view, back }: { view: Service; back: string }) {
             <div className="flex flex-wrap gap-3">
               <Button
                 disabled={save.isPending || (service === "ntfy" && !origin)}
-                onClick={() => (adding ? save.mutate(audience) : setConfirm(true))}
+                onClick={() => (adding ? save.mutate({ audience, origin }) : setConfirm(true))}
               >
                 {t(adding ? "notifiers.create" : "notifiers.save")}
               </Button>
@@ -159,8 +162,9 @@ function Policy({ view, back }: { view: Service; back: string }) {
         <AskFirst
           title={t("notifiers.change")}
           confirm={t("notifiers.save")}
+          busy={save.isPending && t("notifiers.saving")}
           error={save.error}
-          onConfirm={() => save.mutate(audience)}
+          onConfirm={() => save.mutate({ audience, origin })}
           onCancel={() => setConfirm(false)}
         >
           {t("notifiers.reset")}
