@@ -358,35 +358,6 @@ impl Catalog {
     /// changed table (ratings/). Returns how many changed.
     pub async fn rate_all(&self) -> Result<u64, CatalogError> {
         let mut tx = self.db.write().await?;
-        // Matching already stored these ratings. Waiting for credits
-        // would leave a movie unrated when its provider is disconnected.
-        let rows = sqlx::query!(
-            r#"SELECT w.id AS "id!: Uuid", w.content_rating, l.country,
-                      CASE WHEN json_valid(w.details) THEN json_extract(w.details, '$.content_ratings') END AS "ratings: String"
-               FROM works w JOIN libraries l ON l.id = (SELECT library_id FROM library_works
-                   WHERE work_id = w.id ORDER BY library_id LIMIT 1)
-               WHERE w.origin = 'provider' AND w.kind = 'movie' AND w.credits_refreshed IS NULL
-                 AND w.refresh_locked = 0 AND COALESCE(json_extract(w.field_sources, '$.content_rating'), 'provider') = 'provider'"#
-        ).fetch_all(&mut *tx).await?;
-        for row in rows {
-            if row.content_rating.as_deref().is_some_and(|r| !crate::ratings::is_unrated(r)) {
-                continue;
-            }
-            let Some(json) = row.ratings else { continue };
-            let Ok(serde_json::Value::Object(ratings)) = serde_json::from_str(&json) else { continue };
-            let ratings: Vec<_> = ratings.iter().filter_map(|(c, r)| Some((c.as_str(), r.as_str()?))).collect();
-            let Some(&(country, rating)) =
-                crate::ratings::choose(&ratings, &row.country, "movie", |(c, _)| Some(*c), |(_, r)| r)
-            else {
-                continue;
-            };
-            if crate::ratings::is_unrated(rating) {
-                continue;
-            }
-            let seq = next_seq(&mut tx).await?;
-            sqlx::query!("UPDATE works SET content_rating = ?2, rating_country = ?3, revision = revision + 1, seq = ?4 WHERE id = ?1",
-                row.id, rating, country, seq).execute(&mut *tx).await?;
-        }
         let changed = rate_where(&mut tx, None).await?;
         tx.commit().await?;
         Ok(changed)
