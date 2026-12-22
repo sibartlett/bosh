@@ -207,24 +207,15 @@ pub(crate) struct Used {
     credential: String,
 }
 
-/// How Bosh's address came to change.
+/// Why passkeys are to follow Bosh's address.
 #[derive(Debug, Clone, Copy)]
-pub enum AddressChange<'a> {
-    /// The owner saved another in Settings, which asked first: passkeys that
-    /// belonged to the one `before` follow, whoever's stop working.
+pub enum Follow<'a> {
+    /// The owner saved another in Settings, in place of the one `before`:
+    /// it asked about the passkeys there, which may stop working.
     Saved { by: Uuid, before: Option<&'a str> },
-    /// A start found another, with nobody to ask: they follow from wherever
-    /// they belonged, but only when none stops working.
+    /// The server started, perhaps with another address in its environment,
+    /// and nobody to ask.
     Started,
-}
-
-/// Passkeys that belong to another address than Bosh's.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LeftBehind {
-    /// Where they still belong.
-    pub address: String,
-    /// How many would stop working if they moved to it.
-    pub made: i64,
 }
 
 impl Accounts {
@@ -751,18 +742,25 @@ impl Accounts {
         Ok(codes)
     }
 
-    /// Where passkeys belong now, from `address` (the owner's to choose):
-    /// those made at another name stop working. In `tx`, from the sign-in
+    /// Where passkeys belong now, from `address`, the owner's own choice
+    /// when it isn't `boshs`: those made at another name stop working. In `tx`, from the sign-in
     /// settings' change, which forgets the sign-ins waiting on the
     /// accounts whose two-step went off with it (returned), and calls
     /// [`Self::passkeys_moved`] once it's written.
-    pub(crate) async fn move_passkeys(&self, tx: &mut Tx, address: &str) -> Result<Vec<Uuid>, AccountsError> {
+    pub(crate) async fn move_passkeys(
+        &self,
+        tx: &mut Tx,
+        address: &str,
+        boshs: Option<&str>,
+    ) -> Result<Vec<Uuid>, AccountsError> {
         let place = Place::parse(address)
             .ok_or(AccountsError::Invalid { field: "passkeys_address", why: crate::Refused::PasskeysAddress })?;
+        let own = boshs != Some(place.address.as_str());
         sqlx::query!(
-            "UPDATE sign_in_settings SET passkeys_address = ?1, passkeys_rp_id = ?2 WHERE id = 1",
+            "UPDATE sign_in_settings SET passkeys_address = ?1, passkeys_rp_id = ?2, passkeys_own_address = ?3 WHERE id = 1",
             place.address,
-            place.name
+            place.name,
+            own
         )
         .execute(&mut **tx)
         .await?;
@@ -784,44 +782,45 @@ impl Accounts {
         Ok(stranded)
     }
 
-    /// Bosh's address is `now` another: passkeys belong to it when they
-    /// belonged to none, and otherwise as the `change` says.
-    pub async fn passkeys_follow(
-        &self,
-        change: AddressChange<'_>,
-        now: &str,
-    ) -> Result<Option<LeftBehind>, AccountsError> {
+    /// Passkeys belong to Bosh's address, `now`, unless the owner chose
+    /// another for them. Those that would stop working keep them where they
+    /// are, unless the owner was asked.
+    pub async fn passkeys_follow(&self, now: &str, why: Follow<'_>) -> Result<(), AccountsError> {
         let mut tx = self.inner.db.write().await?;
         let name = Place::parse(now).map(|place| place.name);
         let row = sqlx::query!(
-            r#"SELECT passkeys_address, (SELECT COUNT(*) FROM working_passkeys WHERE rp_id IS NOT ?1) AS "made!: i64"
+            r#"SELECT passkeys_address, passkeys_own_address AS "own: bool",
+                      (SELECT COUNT(*) FROM working_passkeys WHERE rp_id IS NOT ?1) AS "made!: i64"
                FROM sign_in_settings WHERE id = 1"#,
             name
         )
         .fetch_one(&mut *tx)
         .await?;
-        if let Some(address) = row.passkeys_address {
-            if address == now {
-                return Ok(None);
+        let (by, asked) = match why {
+            Follow::Saved { by, before } => (Some(tracing::field::display(by)), before),
+            Follow::Started => (None, None),
+        };
+        if let Some(address) = row.passkeys_address.as_deref() {
+            if address == now && !row.own {
+                return Ok(());
             }
-            let stay = match change {
-                AddressChange::Saved { before, .. } => before != Some(address.as_str()),
-                AddressChange::Started => row.made > 0,
-            };
-            if stay {
-                return Ok(Some(LeftBehind { address, made: row.made }));
+            if address != now && row.own {
+                return Ok(());
+            }
+            if row.made > 0 && asked != Some(address) {
+                tracing::warn!(
+                    made = row.made,
+                    "passkeys still belong to {address}: to move them, the owner opens Bosh at {now}, then Settings → Users"
+                );
+                return Ok(());
             }
         }
-        let stranded = self.move_passkeys(&mut tx, now).await?;
+        let stranded = self.move_passkeys(&mut tx, now, Some(now)).await?;
         self.passkeys_stranded(stranded);
         tx.commit().await?;
         self.passkeys_moved();
-        let by = match change {
-            AddressChange::Saved { by, .. } => Some(tracing::field::display(by)),
-            AddressChange::Started => None,
-        };
-        tracing::info!(by, "passkeys belong to Bosh's new address, {now}");
-        Ok(None)
+        tracing::info!(by, "passkeys belong to Bosh's address, {now}");
+        Ok(())
     }
 
     /// Ends the sign-ins waiting on accounts whose two-step went off as

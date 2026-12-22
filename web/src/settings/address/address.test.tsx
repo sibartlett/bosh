@@ -117,6 +117,7 @@ test("who trusts the proxy isn't said until the server says it", async () => {
   });
   start("/settings/network/address");
   expect(await screen.findByText(/your proxy\?/)).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Try again" }, { timeout: 5000 })).toBeTruthy();
   expect(screen.queryByText(/the owner, trusts proxies/)).toBeNull();
   // Set in the environment too: where to add it, as nobody trusts it here.
   cleanup();

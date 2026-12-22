@@ -48,8 +48,8 @@ fn text<T: serde::Serialize>(value: Option<&T>) -> Option<String> {
 }
 
 /// What's kept, as the server starts with the address its environment sets,
-/// if it does. Also the address in use at the last start [`note`]d, when it
-/// was another: the checks were of that one, so they're left out.
+/// if it does. Also the address in use at the last start, when it was
+/// another: the checks were of that one, so they're cleared.
 pub(crate) async fn start(db: &Db, configured: Option<&Address>) -> Result<(Kept, Option<Address>), StoreError> {
     let row = sqlx::query!(
         r#"SELECT way, name, set_by AS "set_by: Uuid", set_at, away_check, home_check, home_public, daily, configured
@@ -64,7 +64,7 @@ pub(crate) async fn start(db: &Db, configured: Option<&Address>) -> Result<(Kept
         (Some(way), Some(name)) => Address { way, name: Some(name) },
     };
     let now = configured.unwrap_or(&address);
-    let before = json(row.configured).unwrap_or_else(|| address.clone());
+    let before = json(row.configured.clone()).unwrap_or_else(|| address.clone());
     let changed = (before != *now).then_some(before);
     // One kept for a name that's no longer looked up says nothing.
     let daily = json(row.daily).filter(|_| now.looked_up());
@@ -80,44 +80,30 @@ pub(crate) async fn start(db: &Db, configured: Option<&Address>) -> Result<(Kept
     if changed.is_some() {
         kept.clear_checks();
     }
+    // Not written, it's found again at the next start: Bosh has its address
+    // all the same.
+    if text(configured) != row.configured
+        && let Err(err) = write(db, &kept, configured).await
+    {
+        tracing::warn!("the address the environment sets couldn't be noted: {err}");
+    }
     Ok((kept, changed))
 }
 
-/// Notes the address the environment sets, for the next [`start`] to compare
-/// with, and writes the checks as that start kept them.
-pub(crate) async fn note(db: &Db, configured: Option<&Address>, kept: &Kept) -> Result<(), StoreError> {
-    let configured = text(configured);
-    let noted =
-        sqlx::query_scalar!("SELECT configured FROM away_address WHERE id = 1").fetch_optional(db.read()).await?;
-    if noted.is_none_or(|noted| noted == configured) {
-        return Ok(());
-    }
-    let (away, home, daily) = (text(kept.away.as_ref()), text(kept.home.as_ref()), text(kept.daily.as_ref()));
-    let mut tx = db.write().await?;
-    sqlx::query!(
-        "UPDATE away_address SET configured = ?1, away_check = ?2, home_check = ?3, daily = ?4 WHERE id = 1",
-        configured,
-        away,
-        home,
-        daily
-    )
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
-    Ok(())
-}
-
-pub(crate) async fn write(db: &Db, kept: &Kept) -> Result<(), StoreError> {
+/// Writes what's kept, and the address the environment sets, which the
+/// checks are then of, for the next [`start`] to compare with.
+pub(crate) async fn write(db: &Db, kept: &Kept, configured: Option<&Address>) -> Result<(), StoreError> {
     let mut tx = db.write().await?;
     let way = kept.address.way.as_str();
     let (away, home) = (text(kept.away.as_ref()), text(kept.home.as_ref()));
-    let daily = text(kept.daily.as_ref());
+    let (daily, configured) = (text(kept.daily.as_ref()), text(configured));
     let home_public = serde_json::to_string(&kept.home_public).unwrap_or_else(|_| "[]".to_owned());
     sqlx::query!(
-        "INSERT INTO away_address (id, way, name, set_by, set_at, away_check, home_check, home_public, daily)
-         VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+        "INSERT INTO away_address (id, way, name, set_by, set_at, away_check, home_check, home_public, daily,
+             configured)
+         VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
          ON CONFLICT (id) DO UPDATE SET way = ?1, name = ?2, set_by = ?3, set_at = ?4,
-             away_check = ?5, home_check = ?6, home_public = ?7, daily = ?8",
+             away_check = ?5, home_check = ?6, home_public = ?7, daily = ?8, configured = ?9",
         way,
         kept.address.name,
         kept.set_by,
@@ -126,6 +112,7 @@ pub(crate) async fn write(db: &Db, kept: &Kept) -> Result<(), StoreError> {
         home,
         home_public,
         daily,
+        configured,
     )
     .execute(&mut *tx)
     .await?;

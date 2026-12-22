@@ -42,6 +42,7 @@
     ["lan", "HTTPS at home only"],
     ["admin", "Another administrator (read-only)"],
     ["environment", "Set by the server’s environment"],
+    ["environment-proxy", "Set by the server’s environment, as the trusted proxies are"],
   ];
   const asked = new URLSearchParams(location.search).get("address");
   const scene = SCENES.some((s) => s[0] === asked) ? asked : "pass";
@@ -99,6 +100,7 @@
             "funnel-long",
             "admin",
             "environment",
+            "environment-proxy",
           ].includes(scene)
         ? "pass"
         : "none",
@@ -109,16 +111,18 @@
         : scene.slice(5)
       : scene === "funnel-long"
         ? "long"
-        : ["pass", "away-slow", "lan", "admin", "environment"].includes(scene)
-          ? "pass"
-          : "none",
+        : scene === "environment-proxy"
+          ? "proxy"
+          : ["pass", "away-slow", "lan", "admin", "environment"].includes(scene)
+            ? "pass"
+            : "none",
     // Where this browser is, as the server sees it.
     at: scene === "home-away" ? "away" : "home",
     // The result before a new check from away, put back if it's canceled; "pass" shows above it.
     prev: ["away-waiting", "away-running", "away-noshow"].includes(scene) ? "pass" : "",
     // Only the owner sets or changes the address, unless the server's environment sets it; other administrators
     // read it and run the checks.
-    owner: scene !== "admin" && scene !== "environment",
+    owner: scene !== "admin" && !scene.startsWith("environment"),
   };
   // Whether the check from away applies: not for an address that's at home only.
   const awayApplies = () => AD.way !== "lan";
@@ -409,8 +413,13 @@
       return `<div class="ad-fix"><h4>What to do, either of</h4><ul>
         <li><strong>Point the name at the server in your home’s DNS.</strong> In your router’s local DNS, or your own DNS server, send ${n} to ${mono("192.168.1.10")}. Devices at home then go straight to your proxy. ${guide("at-home-with-your-domain", "How to do it")}</li>
         <li><strong>Turn on NAT loopback on your router</strong> (also called hairpin NAT or NAT reflection), if it has it. Devices at home then stay inside your router.</li></ul></div>`;
-    if (r === "proxy")
-      return `<div class="notice rp-suggest ad-trust">${svg("proxy")}<div><p><strong>Is ${mono("127.0.0.1")} your proxy?</strong> Until it’s trusted, everyone who comes through it counts as away, and shares one address for sign-in limits.</p><button type="button" class="btn secondary small" data-ad-trust>Trust 127.0.0.1</button></div></div>`;
+    if (r === "proxy") {
+      const act =
+        scene === "environment-proxy"
+          ? `<p>To trust it, add it to ${mono("BOSH_TRUSTED_PROXIES")}.</p>`
+          : `<button type="button" class="btn secondary small" data-ad-trust>Trust 127.0.0.1</button>`;
+      return `<div class="notice rp-suggest ad-trust">${svg("proxy")}<div><p><strong>Is ${mono("127.0.0.1")} your proxy?</strong> Until it’s trusted, everyone who comes through it counts as away, and shares one address for sign-in limits.</p>${act}</div></div>`;
+    }
     return "";
   }
 
@@ -544,7 +553,7 @@
 
   // It's read and checked here: the owner alone changes it, or the server's environment sets it.
   const lock = () =>
-    `<p class="rp-locked">${svg("lock")}<span>${scene === "environment" ? `Set by <span class="mono">BOSH_ADDRESS</span> and <span class="mono">BOSH_ADDRESS_WAY</span> in the server’s environment.` : "Only Simon, the owner, changes this."}</span></p>`;
+    `<p class="rp-locked">${svg("lock")}<span>${scene.startsWith("environment") ? `Set by <span class="mono">BOSH_ADDRESS</span> and <span class="mono">BOSH_ADDRESS_WAY</span> in the server’s environment.` : "Only Simon, the owner, changes this."}</span></p>`;
 
   function checksSections() {
     if (AD.way === "home") return "";

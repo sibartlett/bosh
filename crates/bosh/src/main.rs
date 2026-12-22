@@ -193,28 +193,6 @@ fn health(flags: &Flags) -> Result<(), RunError> {
     Ok(health::check(health::address(config.listen))?)
 }
 
-/// This start uses another address than the one `before`: the environment
-/// sets it now, or no longer does. Passkeys follow it where none would
-/// stop working (remote.md#from-the-environment).
-async fn address_changed(
-    accounts: &accounts::Accounts,
-    before: &away::Address,
-    away: &away::Away,
-) -> Result<(), accounts::AccountsError> {
-    let now = away.address();
-    let set_by = if away.configured() { "the environment sets" } else { "Settings has" };
-    tracing::info!(target: "settings", %before, "Bosh's address changed: {now}, as {set_by} it");
-    let Some(url) = now.url() else { return Ok(()) };
-    if let Some(left) = accounts.passkeys_follow(accounts::passkeys::AddressChange::Started, &url).await? {
-        tracing::warn!(
-            made = left.made,
-            "passkeys still belong to {}: to move them, the owner opens Bosh at {url}, then Settings → Users",
-            left.address
-        );
-    }
-    Ok(())
-}
-
 /// How a run of the server ended.
 enum Ended {
     Stopped,
@@ -653,27 +631,17 @@ fn run_once(
             }
         };
         if let Ok((away, before)) = &opened {
-            let followed = match before {
-                Some(before) => address_changed(&accounts, before, away).await,
-                None => Ok(()),
-            };
-            // A name passkeys can't belong to never will: not tried again.
-            let followed = followed.or_else(|err| match err {
-                accounts::AccountsError::Invalid { .. } => {
-                    tracing::warn!("passkeys can't belong to Bosh's address: {err}");
-                    Ok(())
-                }
-                err => Err(err),
-            });
-            // Noted once passkeys followed, so a start that fails to move
-            // them is made up for by the next.
-            match followed {
-                Ok(()) => {
-                    if let Err(err) = away.note_configured().await {
-                        tracing::warn!("Bosh's address couldn't be noted, so the next start does it: {err}");
-                    }
-                }
-                Err(err) => tracing::warn!("passkeys didn't move to Bosh's address, so the next start tries: {err}"),
+            let now = away.address();
+            if let Some(before) = before {
+                let set_by = if away.configured() { "the environment sets" } else { "Settings has" };
+                tracing::info!(target: "settings", %before, "Bosh's address changed: {now}, as {set_by} it");
+            }
+            // At every start, so one that fails is made up for by the next
+            // (remote.md#from-the-environment).
+            if let Some(url) = now.url()
+                && let Err(err) = accounts.passkeys_follow(&url, accounts::passkeys::Follow::Started).await
+            {
+                tracing::warn!("passkeys didn't move to Bosh's address: {err}");
             }
         }
         let away = opened.map(|(away, _)| away);

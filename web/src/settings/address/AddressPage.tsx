@@ -1102,6 +1102,9 @@ function HomeSection({ view, changed }: { view: AddressView; changed: boolean })
       )}
       {error != null && <Problem error={asError(error)} />}
       {trust.error != null && <Problem error={asError(trust.error)} />}
+      {report?.outcome === "proxy" && proxies.error != null && (
+        <Problem error={asError(proxies.error)} retry={() => void proxies.refetch()} />
+      )}
     </Section>
   );
 }

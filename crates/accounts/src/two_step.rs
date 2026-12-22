@@ -250,6 +250,8 @@ pub struct SignInSettingsChange {
     /// Where passkeys belong: an origin, HTTPS at a domain name (or
     /// localhost). The owner's to choose.
     pub passkeys_address: Option<String>,
+    /// Bosh's own address, when it has one: passkeys put there follow it.
+    pub boshs_address: Option<String>,
 }
 
 /// A sign-in waiting for its second step.
@@ -1238,7 +1240,7 @@ impl Accounts {
         let mut own_codes = None;
         let moved = change.passkeys_address.is_some();
         if let Some(address) = &change.passkeys_address {
-            let stranded = self.move_passkeys(&mut tx, address).await?;
+            let stranded = self.move_passkeys(&mut tx, address, change.boshs_address.as_deref()).await?;
             // Passkeys made elsewhere stop working: still one to require
             // it with, and nobody left with only a password to turn it off?
             if change.two_step_required == Some(true) && !has_second_step(&mut *tx, viewer.account).await? {

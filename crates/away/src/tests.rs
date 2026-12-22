@@ -57,11 +57,8 @@ async fn the_environments_address_is_used_over_the_saved_one_which_comes_back() 
     };
     failed(away).await;
     let given = proxy("given.example.com");
-    // Said again at the next start until it's noted.
-    started(&dir, Some(given.clone())).await;
     let (away, before) = started(&dir, Some(given.clone())).await;
     assert_eq!((away.address(), before), (given.clone(), Some(proxy("saved.example.com"))));
-    away.note_configured().await.unwrap();
     let view = away.view();
     assert!(away.configured() && view.away.is_none(), "the check was of the other");
     let refused = away.set(proxy("typed.example.com"), OWNER).await;
@@ -76,7 +73,6 @@ async fn the_environments_address_is_used_over_the_saved_one_which_comes_back() 
     let view = away.view();
     assert!(!away.configured() && view.away.is_none());
     assert_eq!(view.set_by, Some(OWNER), "as it was saved");
-    away.note_configured().await.unwrap();
     let (away, before) = started(&dir, None).await;
     assert!(before.is_none() && away.view().away.is_none());
 }

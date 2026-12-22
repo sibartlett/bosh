@@ -284,8 +284,6 @@ fn boshs_address_from_the_environment_is_used_until_its_taken_out() {
         (server(&data), "Bosh's address changed: none (home), as Settings has it"),
     ] {
         let mut child = spawn(&data, command);
-        // Noted by then, for the next start to tell.
-        started(&data, &mut child);
         log_line(&data, said);
         child.kill().unwrap();
         child.wait().unwrap();
