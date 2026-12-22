@@ -966,10 +966,27 @@ pub(crate) async fn set_work_labels(
     match state.catalog.set_work_labels(id, &body.labels).await {
         Ok(Some(items)) => {
             end_what_isnt_seen(&state, changing).await;
+            labels_changed(&state, id).await;
             Json(LabelList { items }).into_response()
         }
         Ok(None) => ApiError::not_found().into_response(),
         Err(err) => ApiError::refused_or(&err, || unreadable(&err)),
+    }
+}
+
+/// Has open pages read `work` again, and the lists its labels may have
+/// brought it into or taken it out of: a limited profile's, and those of
+/// collections with a label rule.
+async fn labels_changed(state: &AppState, work: Uuid) {
+    let libraries = match state.catalog.libraries_seen_by(work).await {
+        Ok(libraries) => libraries,
+        Err(err) => {
+            tracing::warn!(%work, "a work's libraries can't be read, so every page is told its labels changed: {err}");
+            Vec::new()
+        }
+    };
+    if let Some(event) = crate::events::Event::works_changed(&libraries, libraries.is_empty()) {
+        state.hub.publish(event);
     }
 }
 
