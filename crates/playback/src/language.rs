@@ -91,12 +91,8 @@ pub fn closeness(wanted: Option<&str>, code: Option<&str>) -> Option<usize> {
                 }
                 return Some(lookup(&wanted, &found).unwrap_or(1));
             }
-            let names_other = wanted.split('-').nth(1).is_some_and(|first| {
-                MEANT.iter().all(|(group, meant)| *group != language || *meant != first) && !names_no_language(first)
-            });
-            let Some(meant) =
-                MEANT.iter().find(|(group, _)| !names_other && wanted_language.as_deref() == Some(*group)).map(|m| m.1)
-            else {
+            let names_other = wanted.split('-').nth(1).is_some_and(|first| !names_no_language(first));
+            let Some(meant) = MEANT.iter().find(|(group, _)| !names_other && *group == language).map(|m| m.1) else {
                 return Some(lookup(&wanted, &found).unwrap_or(0));
             };
             // With a region, or anything but a script, after the group's
@@ -106,8 +102,7 @@ pub fn closeness(wanted: Option<&str>, code: Option<&str>) -> Option<usize> {
             let rest: Vec<&str> = wanted.split('-').skip(1).collect();
             let script = |s: &str| s.len() == 4 && names_no_language(s);
             if !(rest.is_empty() || matches!(rest[..], [only] if script(only))) {
-                let bare =
-                    normalized(&found).is_some_and(|code| code == found && code == format!("{language}-{meant}"));
+                let bare = found == format!("{language}-{meant}");
                 return Some(lookup(&wanted, &found).unwrap_or(usize::from(bare)));
             }
             // The track's subtag after the group's code: the meant language
@@ -199,23 +194,17 @@ fn tagged(code: &str) -> Option<(String, String)> {
     if let Some((_, group)) = GROUPED.iter().find(|(language, _)| *language == code) {
         return Some(((*group).to_owned(), if rest.is_empty() { code.to_owned() } else { format!("{code}-{rest}") }));
     }
-    // The older Chinese tags name the same languages in either direction.
-    let rest = match (code, rest) {
-        ("zho", "hakka") => "hak",
-        ("zho", "min-nan") => "nan",
-        _ => rest,
-    };
-    if !rest.is_empty() {
-        let (first, tail) = rest.split_once('-').unwrap_or((rest, ""));
-        let canonical = member(code, first);
-        if canonical != first {
-            return Some((
-                code.to_owned(),
-                if tail.is_empty() { canonical.to_owned() } else { format!("{canonical}-{tail}") },
-            ));
+    // The older Chinese tags name the same languages in either direction,
+    // whatever follows them (`zh-min-nan-TW`).
+    for (older, language) in [("hakka", "hak"), ("min-nan", "nan")] {
+        if code == "zho"
+            && let Some(tail) = rest.strip_prefix(older).filter(|tail| tail.is_empty() || tail.starts_with('-'))
+        {
+            return Some((code.to_owned(), format!("{language}{tail}")));
         }
     }
-    Some((code.to_owned(), rest.to_owned()))
+    let first = rest.split('-').next().unwrap_or_default();
+    Some((code.to_owned(), format!("{}{}", member(code, first), &rest[first.len()..])))
 }
 
 /// Languages by their two-letter code, ISO 639-2 bibliographic code where
@@ -687,6 +676,10 @@ mod tests {
             ("zh-min-nan", "nan", Some(2)),
             ("zh-hakka", "cmn", None),
             ("hak", "zh-hakka", Some(2)),
+            ("nan", "zh-min-nan-TW", Some(1)),
+            ("zh-min-nan-TW", "nan-TW", Some(3)),
+            ("hak-TW", "zh-hakka-TW", Some(3)),
+            ("zh-hakka-TW", "cmn-TW", None),
             ("nan", "zh-min-nan", Some(2)),
         ];
         for (wanted, track, close) in cases {
