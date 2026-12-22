@@ -39,7 +39,8 @@ two-step sign-in, replace `reset-password` with `reset-two-step`.
 
 From the folder with your `compose.yaml`, repeat the three `export`
 commands from [installation](/docs/getting-started/install-bosh/#docker)
-with your original values if you’re in a new terminal.
+with your original values if you’re in a new terminal and don’t
+[keep them in `.env`](/docs/reference/configuration/#with-docker-compose).
 
 ```sh
 docker compose stop bosh

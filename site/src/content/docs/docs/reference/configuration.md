@@ -128,7 +128,8 @@ don’t have to repeat the `export` commands in each new terminal.
 3. Run `docker compose up -d` to apply the change. Restarting the
    container isn’t enough.
 4. Open Bosh and check the setting. For `TZ`, look at the time zone in
-   **Settings → Server**. A time zone chosen there is used instead of `TZ`.
+   **Settings → Server**. A time zone chosen there or during setup is
+   used instead of `TZ`.
 
 If Bosh doesn’t open, run `docker compose logs bosh` and
 [look for the reason](/docs/troubleshooting/logs/#when-bosh-wont-open).
@@ -138,7 +139,7 @@ address it sees. If you set `BOSH_TRUSTED_PROXIES` instead, it replaces
 that list, so name every proxy.
 
 The [Docker settings table](https://github.com/sibartlett/bosh/blob/main/deploy/docker/README.md#running-it)
-lists every variable the Compose file accepts and explains how to add others.
+lists the variables you can use and explains how to add others.
 
 ## Network
 

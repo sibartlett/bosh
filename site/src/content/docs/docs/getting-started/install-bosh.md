@@ -55,7 +55,8 @@ docker compose logs bosh
 The first build can take a while. Bosh stores its data in `config` and
 has read-only access to your media under `/media`.
 In a new terminal session, return to `bosh/deploy/docker` and run the three
-`export` commands again before using Compose.
+`export` commands again before using Compose. To avoid repeating them,
+[keep the values in a file](/docs/reference/configuration/#with-docker-compose).
 
 By default, only the server itself can connect to Bosh. If you’re using
 a browser on the server, follow the setup link in the log to

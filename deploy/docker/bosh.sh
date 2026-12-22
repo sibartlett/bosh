@@ -24,7 +24,8 @@ say() { printf 'bosh: %s\n' "$*" >&2; }
 
 # A blank line in Compose's .env (`BOSH_LOG_FORMAT=`) arrives as an empty
 # value, which Bosh would refuse to start with: blank means not set.
-for name in BOSH_LISTEN BOSH_LOG BOSH_LOG_FORMAT BOSH_TAILSCALE_SOCKET; do
+for name in BOSH_LISTEN BOSH_DISCOVERY_PORT BOSH_LOG BOSH_LOG_FORMAT \
+    BOSH_TRANSCODER BOSH_FFMPEG BOSH_FFPROBE BOSH_TAILSCALE_SOCKET; do
     eval "[ -n \"\${$name-}\" ]" || unset "$name"
 done
 
