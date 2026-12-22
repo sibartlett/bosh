@@ -32,7 +32,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { api, call, isAdmin, type Me, workQuery, type WorkSummary } from "../api";
-import { refreshList, setListed, starShort, starWords } from "../myList/myList";
+import { followedByList, refreshList, setListed, starShort, starWords } from "../myList/myList";
 import { RatingStars, useRatingWriter } from "../myList/actions";
 import { usePlayWhere } from "../play";
 import { QueueMenuItems, useQueueTarget } from "../queue/QueueMenuItems";
@@ -492,13 +492,16 @@ export function WorkCardMenu({ work, more, onDone }: CardMenuProps & { work: Wor
     }
   };
   const toggleList = async () => {
+    const was = show ? detail.data?.following : undefined;
     try {
       const state = await setListed(work.id, !listed);
       void refreshList(client, work.id, state.listed);
+      const followed = was == null ? undefined : await followedByList(client, work.id, was);
       said(
-        state.listed
-          ? t("collections:card.listed", { title: work.title })
-          : t("collections:card.unlisted", { title: work.title }),
+        followed ??
+          (state.listed
+            ? t("collections:card.listed", { title: work.title })
+            : t("collections:card.unlisted", { title: work.title })),
       );
     } catch (error) {
       said((error as Error).message);

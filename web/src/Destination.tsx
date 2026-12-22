@@ -3,14 +3,11 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import { api, call } from "./api";
+import { destinations } from "./notices";
 import type { components } from "./schema";
 import { AskFirst, Button, Dialog, DialogCancel, Field } from "./ui";
 
 export type Service = components["schemas"]["ServiceView"];
-export const destinations = {
-  queryKey: ["destinations"],
-  queryFn: () => call(api.GET("/api/v1/notifications/destinations")),
-};
 export function Destination({ view, shared = false }: { view: Service; shared?: boolean }) {
   const { t } = useTranslation("common");
   const client = useQueryClient();

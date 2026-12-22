@@ -1,7 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api, call } from "./api";
-import { choices } from "./notices";
+import { useEpisodeAlerts } from "./notices";
 import { Icon, type Note } from "./ui";
 
 export function Follow({
@@ -17,7 +17,7 @@ export function Follow({
 }) {
   const { t } = useTranslation(["shell", "work"]);
   const client = useQueryClient();
-  const episodes = useQuery(choices).data?.kinds.new_episodes;
+  const alerts = useEpisodeAlerts();
   const toggle = useMutation({
     // Undo sends back the choice there was. None (null) leaves the show to
     // My List and what's watched again.
@@ -43,7 +43,7 @@ export function Follow({
       <span>
         {t(following ? "nt.stop" : "nt.follow")}
         <small className="block">
-          {t(episodes && !Object.values(episodes).some(Boolean) ? "nt.off" : "nt.alert")}
+          {t(alerts === "on" ? "nt.alert" : alerts === "push" ? "nt.pushOnly" : "nt.off")}
         </small>
         {toggle.error && <small role="alert">{toggle.error.message}</small>}
       </span>

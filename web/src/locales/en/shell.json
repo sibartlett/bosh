@@ -5,6 +5,13 @@
   },
   "nt": {
     "alert": "An alert when new episodes arrive",
+    "pushOnly": "Alerts go to devices where you allow push notifications.",
+    "listed": {
+      "on": "Added to My List. Bosh will tell you when new episodes arrive (stop in More).",
+      "push": "Added to My List. Following this show. Alerts go to devices where you allow push notifications.",
+      "off": "Added to My List. Following this show. New episode notifications are off."
+    },
+    "unlisted": "Removed from My List. Stopped following this show.",
     "followed": "Following this show.",
     "stopped": "Stopped following this show.",
     "following": "Following",

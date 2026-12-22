@@ -1,11 +1,11 @@
 import { Link } from "react-router";
 import { timeZoneChoices } from "../settings/places";
-import { Destination, destinations } from "../Destination";
+import { Destination } from "../Destination";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api, call } from "../api";
-import { allowPush, pushBlocked, pushPossible, refusePush, usePushAnswer, usePushRefusal } from "../downloads/push";
-import { usePreferences } from "../notices";
+import { allowPush, pushBlocked, pushPossible, refusePush, usePushHere, usePushRefusal } from "../downloads/push";
+import { destinations, usePreferences } from "../notices";
 import { Button, Field, Problem, Switch } from "../ui";
 import { AccountHead } from "./parts";
 
@@ -25,7 +25,7 @@ export function NotificationsArea({ main }: { main: boolean }) {
     mutationFn: () => call(api.POST("/api/v1/notifications/test")),
     onSuccess: () => client.invalidateQueries({ queryKey: ["notifications"] }),
   });
-  const on = usePushAnswer() === "on" && !pushBlocked();
+  const on = usePushHere();
   const refused = usePushRefusal();
   const data = prefs.data;
   if (!data)
