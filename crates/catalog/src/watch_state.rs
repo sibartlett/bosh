@@ -62,27 +62,33 @@ const EPISODES_PER_WRITE: i64 = 5_000;
 /// `watch_kept` those read). Its parameters, each its number in place of
 /// its letter: `?P` the profile, `?T` today (YYYY-MM-DD), `?L` and
 /// `?R` the access's libraries and rules.
+///
+/// SQLite can recompile these long queries each time SQLx clears and
+/// rebinds parameters that might affect the plan. Unary `+` on those
+/// parameters keeps their values but lets SQLite reuse the plan. Keep
+/// the `+` on the parameter, since putting it on a column can prevent
+/// SQLite from using its index.
 pub const WATCH_SQL: &str = r#"watch_kept AS MATERIALIZED (
     SELECT k.show_id, k.episodes, k.episodes_watched, k.files, k.files_watched, k.seasons, k.times_watched,
            k.last_watched, k.last_played
-    FROM watch_shows x CROSS JOIN show_watch k ON k.profile_id = ?P AND k.show_id = x.id
+    FROM watch_shows x CROSS JOIN show_watch k ON k.profile_id = +?P AND k.show_id = x.id
     WHERE (k.libraries IS ?L OR NOT EXISTS (
         SELECT 1 FROM libraries b
         WHERE (k.libraries IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(k.libraries)))
            != (?L IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?L)))
           AND EXISTS (SELECT 1 FROM library_works v WHERE v.library_id = b.id
                       AND v.root_id = k.show_id AND v.kind = 'episode' AND v.copies > 0)))
-      AND k.rules IS ?R AND k.worked_out_on <= ?T
+      AND k.rules IS +?R AND k.worked_out_on <= ?T
       AND (k.fresh_until IS NULL OR k.fresh_until > ?T)),
 watch_episodes AS MATERIALIZED (
     SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= ?T) AS aired,
            IFNULL(s."index", 0) > 0 AS numbered,
            (SELECT MAX(c.part_of IS NULL) FROM copies c WHERE c.work_id = w.id) AS file,
            IFNULL(st.watched, 0) AS watched, IFNULL(st.times_watched, 0) AS times_watched, st.last_watched,
-           (SELECT MAX(p.updated) FROM progress p WHERE p.profile_id = ?P AND p.work_id = w.id) AS played
+           (SELECT MAX(p.updated) FROM progress p WHERE p.profile_id = +?P AND p.work_id = w.id) AS played
     FROM watch_shows x CROSS JOIN works w ON w.root_id = x.id AND w.kind = 'episode'
     CROSS JOIN works s ON s.id = w.parent_id
-    LEFT JOIN work_states st ON st.work_id = w.id AND st.profile_id = ?P
+    LEFT JOIN work_states st ON st.work_id = w.id AND st.profile_id = +?P
     WHERE x.id NOT IN (SELECT show_id FROM watch_kept)
       AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id AND v.copies > 0
                   AND (?L IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?L))))
@@ -310,24 +316,24 @@ impl Catalog {
 watch_kept AS MATERIALIZED (
     SELECT k.show_id, k.episodes, k.episodes_watched, k.files, k.files_watched, k.seasons, k.times_watched,
            k.last_watched, k.last_played
-    FROM watch_shows x CROSS JOIN show_watch k ON k.profile_id = ?2 AND k.show_id = x.id
+    FROM watch_shows x CROSS JOIN show_watch k ON k.profile_id = +?2 AND k.show_id = x.id
     WHERE (k.libraries IS ?4 OR NOT EXISTS (
         SELECT 1 FROM libraries b
         WHERE (k.libraries IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(k.libraries)))
            != (?4 IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?4)))
           AND EXISTS (SELECT 1 FROM library_works v WHERE v.library_id = b.id
                       AND v.root_id = k.show_id AND v.kind = 'episode' AND v.copies > 0)))
-      AND k.rules IS ?5 AND k.worked_out_on <= ?3
+      AND k.rules IS +?5 AND k.worked_out_on <= ?3
       AND (k.fresh_until IS NULL OR k.fresh_until > ?3)),
 watch_episodes AS MATERIALIZED (
     SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= ?3) AS aired,
            IFNULL(s."index", 0) > 0 AS numbered,
            (SELECT MAX(c.part_of IS NULL) FROM copies c WHERE c.work_id = w.id) AS file,
            IFNULL(st.watched, 0) AS watched, IFNULL(st.times_watched, 0) AS times_watched, st.last_watched,
-           (SELECT MAX(p.updated) FROM progress p WHERE p.profile_id = ?2 AND p.work_id = w.id) AS played
+           (SELECT MAX(p.updated) FROM progress p WHERE p.profile_id = +?2 AND p.work_id = w.id) AS played
     FROM watch_shows x CROSS JOIN works w ON w.root_id = x.id AND w.kind = 'episode'
     CROSS JOIN works s ON s.id = w.parent_id
-    LEFT JOIN work_states st ON st.work_id = w.id AND st.profile_id = ?2
+    LEFT JOIN work_states st ON st.work_id = w.id AND st.profile_id = +?2
     WHERE x.id NOT IN (SELECT show_id FROM watch_kept)
       AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id AND v.copies > 0
                   AND (?4 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?4))))
@@ -367,7 +373,7 @@ watch AS MATERIALIZED (
                       IFNULL(l.files_watched, 0), IFNULL(l.seasons, 0), IFNULL(l.times_watched, 0), l.last_watched,
                       l.last_played, ?3, l.fresh_until
                FROM watch_shows x LEFT JOIN watch_live l ON l.show_id = x.id
-               WHERE EXISTS (SELECT 1 FROM profiles p WHERE p.id = ?2)
+               WHERE EXISTS (SELECT 1 FROM profiles p WHERE p.id = +?2)
                  -- A show gone since it was picked has nothing kept.
                  AND EXISTS (SELECT 1 FROM works s WHERE s.id = x.id AND s.kind = 'show')"#,
                 wanted,
@@ -534,24 +540,24 @@ async fn show_watch_in(
 watch_kept AS MATERIALIZED (
     SELECT k.show_id, k.episodes, k.episodes_watched, k.files, k.files_watched, k.seasons, k.times_watched,
            k.last_watched, k.last_played
-    FROM watch_shows x CROSS JOIN show_watch k ON k.profile_id = ?2 AND k.show_id = x.id
+    FROM watch_shows x CROSS JOIN show_watch k ON k.profile_id = +?2 AND k.show_id = x.id
     WHERE (k.libraries IS ?4 OR NOT EXISTS (
         SELECT 1 FROM libraries b
         WHERE (k.libraries IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(k.libraries)))
            != (?4 IS NULL OR b.id IN (SELECT unhex(value) FROM json_each(?4)))
           AND EXISTS (SELECT 1 FROM library_works v WHERE v.library_id = b.id
                       AND v.root_id = k.show_id AND v.kind = 'episode' AND v.copies > 0)))
-      AND k.rules IS ?5 AND k.worked_out_on <= ?3
+      AND k.rules IS +?5 AND k.worked_out_on <= ?3
       AND (k.fresh_until IS NULL OR k.fresh_until > ?3)),
 watch_episodes AS MATERIALIZED (
     SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= ?3) AS aired,
            IFNULL(s."index", 0) > 0 AS numbered,
            (SELECT MAX(c.part_of IS NULL) FROM copies c WHERE c.work_id = w.id) AS file,
            IFNULL(st.watched, 0) AS watched, IFNULL(st.times_watched, 0) AS times_watched, st.last_watched,
-           (SELECT MAX(p.updated) FROM progress p WHERE p.profile_id = ?2 AND p.work_id = w.id) AS played
+           (SELECT MAX(p.updated) FROM progress p WHERE p.profile_id = +?2 AND p.work_id = w.id) AS played
     FROM watch_shows x CROSS JOIN works w ON w.root_id = x.id AND w.kind = 'episode'
     CROSS JOIN works s ON s.id = w.parent_id
-    LEFT JOIN work_states st ON st.work_id = w.id AND st.profile_id = ?2
+    LEFT JOIN work_states st ON st.work_id = w.id AND st.profile_id = +?2
     WHERE x.id NOT IN (SELECT show_id FROM watch_kept)
       AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id AND v.copies > 0
                   AND (?4 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?4))))
