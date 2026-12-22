@@ -55,7 +55,7 @@ import {
 import { apple, deviceName, lastHere } from "./device";
 import { install, putTipAway, useInstallHow } from "./install";
 import { ART, limitOf, locked, readFile, SHOW_ART, type Kept } from "./kept";
-import { allowPush, pushBlocked, pushPossible, usePushAnswer, usePushRefusal } from "./push";
+import { allowPush, pushBlocked, pushPossible, pushRefusal, usePushAnswer, usePushRefusal } from "./push";
 import { downloadedPath, playsFrom, useAway, useReachable } from "./playHere";
 import { elsewhereWords, wordsOf } from "./words";
 import "./downloads.css";
@@ -841,7 +841,7 @@ function Storage(props: {
   const { here, online, server } = props;
   const client = useQueryClient();
   const answer = usePushAnswer();
-  const { prefs, save, change } = usePreferences(online && pushPossible());
+  const { prefs, error, change } = usePreferences(online && pushPossible());
   const downloads = prefs.data?.kinds.download_ready;
   const refused = usePushRefusal();
   const blocked = pushBlocked();
@@ -938,11 +938,9 @@ function Storage(props: {
           <Switch
             label={t("storage.notify")}
             checked={answer === "on" && !blocked && !!downloads?.push}
-            disabled={blocked || !downloads || save.isPending}
+            disabled={blocked || !downloads}
             hint={
-              blocked
-                ? t("storage.blocked")
-                : (save.error?.message ?? prefs.error?.message ?? refusedWords ?? undefined)
+              blocked ? t("storage.blocked") : (error?.message ?? prefs.error?.message ?? refusedWords ?? undefined)
             }
             labelClass="text-base"
             onChange={(on) => {
@@ -954,7 +952,9 @@ function Storage(props: {
               }
               void allowPush().then((now) => {
                 if (now === "on") apply();
-                else if (now === "refused") announce(refusedWords ?? t("storage.refusedUnknown"));
+                else if (now === "refused")
+                  announce(t(pushRefusal() === "full" ? "storage.refusedFull" : "storage.refusedUnknown"));
+                else announce(t("storage.notifyOff"));
               });
             }}
           />

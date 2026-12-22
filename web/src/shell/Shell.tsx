@@ -43,7 +43,9 @@ import { isSidebarKey, shortWindow, toggleSidebar, useSidebarCollapsed } from ".
 import { keepSidebarFocus, onTv } from "./tv";
 import { libraryHome } from "../libraryHome";
 import { useAccess, useCollects } from "../downloads/access";
+import { cantKeep } from "../downloads/device";
 import { startCollecting } from "../downloads/collector";
+import { keepSubscribed } from "../downloads/push";
 import { downloadsHome } from "../downloads/data";
 import { requestsListed, useRequestOptions } from "../requests/data";
 import "./sidebar.css";
@@ -123,6 +125,13 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const downloads = access.page;
   const collects = useCollects(access);
   useEffect(() => (collects ? startCollecting(me) : undefined), [collects, me.account.id, me.profile.id]);
+  // Collecting sends the push subscription again as it starts. Where
+  // nothing's collected, the profile has its other notifications by it.
+  // Where only the worker is missing, it may be here in a moment, and collecting with it.
+  const quietly = !collects && (access.keeps === true || (access.keeps === false && cantKeep() !== null));
+  useEffect(() => {
+    if (quietly) void keepSubscribed(false);
+  }, [quietly, me.account.id, me.profile.id]);
   const client = useQueryClient();
   // A session that ends meanwhile: asking who's signed in again leads to
   // the sign-in page.

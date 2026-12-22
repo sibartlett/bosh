@@ -41,14 +41,26 @@ Each profile turns these on or off for itself:
 | `list_available` | A movie or show in My List becomes available, from any location or paired server | On |
 | `recording_done` | A recording the profile scheduled finished, finished cut short, failed or was missed, with why ([live.md](live.md#recordings)) | On |
 | `recording_at_risk` | A recording the profile scheduled can't get a provider connection: a day ahead, and again an hour before | On |
-| `requests` | A request ready to watch, and from phase 8 approved or declined; once notifications are built, as requests ship first ([automation.md](automation.md#phase-7-requests-through-radarr-and-sonarr)); ready to watch takes the place of `list_available` for the same work | On |
+| `requests` | A request ready to watch, and from phase 8 approved or declined; once notifications are built, as requests ship first ([automation.md](automation.md#phase-7-requests-through-radarr-and-sonarr)); ready to watch takes the place of `list_available` for the same work, unless the profile has `requests` off on every channel | On |
 | `download_ready` | A converted download the profile asked for, in the web client or a native app, is ready, or failed, with why ([playback.md](playback.md#converted-downloads)); its device is told, and nudged when it's ready or stalled, by web push ([Downloads by web push](#downloads-by-web-push), built ahead) | On |
 
 - What the profile's limits hide never causes a notification: a new
   episode of a show above its age limit, or in a library it can't see,
   says nothing.
 - Copies of works it already has (a 4K copy of a movie it watched) don't
-  count as new.
+  count as new. Nor does a file that returns, one replaced by a better copy
+  while the server still has a record of the old one (a day after it goes),
+  a location back online, or an old copy whose match changes. A copy first
+  found while its location is offline counts once the location is back. An
+  episode less than a day old that joins another show when it's matched is
+  news of that show, but not to anyone told of it already.
+- A show in My List that becomes available is one notification. The
+  episodes it came with, up to 10 minutes after the profile is told, aren't
+  told apart from it, unless the profile has `list_available` off on every
+  channel. A request that takes its place does the same once it's ready;
+  until then its episodes are told as they arrive.
+- When two works turn out to be the same and merge, their notifications
+  stay, about the work that's left.
 
 ## Security notifications
 
@@ -123,13 +135,20 @@ themselves, except where marked:
 | Away | `away_unreachable` | Bosh's address failed every check for a day (its DNS lookup today, from away with pairing), or the away relay suspended it, with why ([remote.md](remote.md#the-check)) |
 | Away | `away_certificate_unexpected` (can't be turned off) | A certificate for the relay address that the server didn't ask for ([remote.md](remote.md#the-away-relay)) |
 | Servers | `relay_busy` | The server's own relay at its limits for an hour ([pairing.md](pairing.md#relays)) |
-| Accounts | `new_administrator` | Someone was made an administrator |
+| Accounts | `new_administrator` | Someone was made an administrator; not an owner who hands the server over, an administrator already |
 | Accounts | `invitation_used` | An invitation was used |
 | Accounts | `account_attacked` | Many wrong passwords on one account, or from one address across accounts ([accounts.md](accounts.md#passwords)) |
 | Server | `update_available` | A new version, when the update check is on ([ops.md](ops.md#upgrades)) |
 
 - A failure notifies once, then again only if it's still failing a day
-  later, and once when it recovers.
+  later, and once when it recovers. Recovery is told at least 10 minutes
+  after the last alert, so a failure that comes and goes is one incident,
+  and the last word is never that all is well while it isn't.
+- A location removed while offline ends its incident with nothing said.
+- A hardware encoder lost before a restart isn't told again daily: the
+  machine may have none for good. It's told when one is back.
+- A server that just started waits 2 minutes for its transcoder before
+  `transcoder_down`.
 - Administrators can see what still needs work in [the bell](#the-bell).
 
 ## The bell
@@ -218,10 +237,11 @@ Later arrivals stay unread. Leave the current surface open.
     `aes128gcm`), the server named by a VAPID signature (RFC 8292, ES256,
     for 12 hours) whose contact (`sub`) is the project's site,
     `https://bosh.media`, never a person's address; kept by the push
-    service 12 hours for a device that's off (`TTL`), on a topic of the
-    profile's (an HMAC of its id keyed from `secret.key`, so push
-    services aren't told it), so its newer message replaces its own still waiting, never
-    another profile's on the same browser. `404` or `410` drops the
+    service 12 hours for a device that's off (`TTL`), on a topic made from
+    the message's tag (an HMAC keyed from `secret.key`, so push services
+    aren't told it): a newer reminder of a device's downloads replaces the
+    one still waiting, never another notification or another profile's on
+    the same browser. `404` or `410` drops the
     subscription; another failure is tried again 20 minutes later, three
     times in all ([Errors](#errors)), and the same subscription sent again
     doesn't cut the wait short. A message too long to send is given up at
@@ -254,8 +274,9 @@ Later arrivals stay unread. Leave the current surface open.
   profile and hides the notification when none remain.
 - Routine kinds (`scan_problems`, `invitation_used`) come as one **daily
   summary**, at a time the person chooses (09:00 by default), only when
-  there is something in it. What waited for one when a backup was made
-  shows only in Bosh once that backup is restored.
+  there is something in it. Scan problems gone by then are left out. What
+  waited for one when a backup was made shows only in Bosh once that backup
+  is restored.
 - Failures and security notifications are sent at once.
 
 ## Quiet hours
@@ -470,7 +491,8 @@ The server checks backups, disk space, locations, connection health and
 playback on the same pass. Confirmed administrators turn the daily
 release check on or off with `PUT /api/v1/server/updates` and
 `{"enabled": true}` or `false`. GET returns the current setting, off
-initially. Each new stable version is announced once.
+initially. Each new stable version is announced once. A check that got
+no answer is made again an hour later.
 
 For new episodes, history includes the season and episode range in the
 story text when the playable episodes form one continuous run.
@@ -481,13 +503,15 @@ Send `{"read": false, "ids": [42]}` to change individual stories or
 `push_failed` marks a push that ran out of tries. `delivery_failures` lists other channels that exhausted their retries. The event stream
 says to refresh without carrying the story itself.
 
-PUT settings takes the full table GET returned. Each key in `kinds`
+PUT settings takes the full table GET returned: read it again just
+before a change, so another device's changes stay. Each key in `kinds`
 has `bosh`, `push`, `email`, `ntfy` and `discord` switches. `quiet` is null or holds `from` and
 `until`, minutes after midnight like `summary_at`. `time_zone` is an
 IANA name or null to follow the server. Account security has no switch.
 The test takes an empty body or an empty object. To subscribe a registered
 browser without download reminders, send `downloads: false` alongside
-`device` and `subscription`.
+`device` and `subscription`. The web client does so for a profile that
+may not download, which still gets its other notifications.
 
 Tests can also select one saved destination or validate a draft with
 the same field restrictions. Use a fixed, non-sensitive message. Never
@@ -550,7 +574,7 @@ server even if a client omits the corresponding controls.
 | What | Limit |
 |---|---|
 | Kept in the web client | 30 days, at most 500 per profile |
-| Sent outside per profile | 20 an hour; past that, held into one "and 14 more" |
+| Sent outside per profile | 20 an hour; past that, held into one "and 14 more". Security notifications count, but go at once |
 | Push subscriptions | 10 per profile, one a device |
 | Download nudges | One every 3 hours a device ([Downloads by web push](#downloads-by-web-push)) |
 | Test sends, including draft and shared tests | 5 per profile per 10 minutes, 30 per server per 10 minutes. A test of all channels counts once against both limits |

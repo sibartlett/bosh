@@ -45,7 +45,7 @@ type Browser = (p256::SecretKey, [u8; 16]);
 /// A push service that keeps each browser's keys, reads what's sent to
 /// it, and answers each endpoint as told (201 unless).
 #[derive(Clone, Default)]
-struct FakePushService {
+pub(crate) struct FakePushService {
     browsers: Arc<Mutex<HashMap<String, Browser>>>,
     pushed: Arc<Mutex<Vec<Pushed>>>,
     answers: Arc<Mutex<HashMap<String, u16>>>,
@@ -63,6 +63,21 @@ impl FakePushService {
             "expirationTime": null,
             "keys": { "p256dh": URL_SAFE_NO_PAD.encode(public), "auth": URL_SAFE_NO_PAD.encode(auth) },
         })
+    }
+
+    /// The same, as [`notifications::Push::subscribe`] takes it.
+    pub(crate) fn keys(&self, endpoint: &str, seed: u8) -> notifications::Subscription {
+        let json = self.subscription(endpoint, seed);
+        notifications::Subscription {
+            endpoint: endpoint.to_owned(),
+            p256dh: json["keys"]["p256dh"].as_str().unwrap().to_owned(),
+            auth: json["keys"]["auth"].as_str().unwrap().to_owned(),
+        }
+    }
+
+    /// The messages pushed since last asked.
+    pub(crate) fn messages(&self) -> Vec<Value> {
+        self.take().into_iter().map(|pushed| pushed.message).collect()
     }
 
     fn answer(&self, endpoint: &str, status: u16) {
@@ -94,6 +109,14 @@ impl notifications::Transport for FakePushService {
     }
 }
 
+/// Web push to a fake service.
+pub(crate) fn fake(db: &db::Db, context: context::Context) -> (FakePushService, notifications::Push) {
+    let fake = FakePushService::default();
+    let hosts = notifications::Hosts::only(["push.test"]);
+    let push = notifications::Push::new(context, db.clone(), &[9; 32], Arc::new(fake.clone()), hosts);
+    (fake, push)
+}
+
 const PHONE: &str = "https://push.test/sam-phone";
 const LAPTOP: &str = "https://push.test/sam-laptop";
 const TABLET: &str = "https://push.test/alex-tablet";
@@ -104,14 +127,7 @@ const ROBINS: &str = "https://push.test/robin";
 /// phone and laptop and Alex's tablet each subscribed.
 async fn pushing() -> (Server, FakePushService) {
     let s = server().await;
-    let fake = FakePushService::default();
-    let push = notifications::Push::new(
-        s.context.clone(),
-        s.db.clone(),
-        &[9; 32],
-        Arc::new(fake.clone()),
-        notifications::Hosts::only(["push.test"]),
-    );
+    let (fake, push) = fake(&s.db, s.context.clone());
     let _ = s.api.clone().with_push(push);
     s.device("sam", SAMS_PHONE, "iPhone").await;
     s.device("sam", SAMS_LAPTOP, "MacBook").await;
@@ -196,7 +212,7 @@ async fn a_device_is_told_once_its_downloads_are_ready_nudged_once_and_stopped_b
     let nudged = fake.take();
     assert_eq!(nudged[0].message["kind"], "download_nudge");
     assert_eq!(nudged[0].endpoint, PHONE);
-    assert_eq!(&nudged[0].headers["topic"], topic, "one topic for the profile");
+    assert_eq!(&nudged[0].headers["topic"], topic, "a nudge replaces what it repeats");
     // Then nothing for hours, about the same downloads.
     s.clock.advance(60 * MINUTE);
     assert_eq!(s.api.nudge().await, 0);
@@ -507,14 +523,7 @@ async fn a_subscription_whose_sign_in_ended_holds_no_place() {
     sams_session(&s, ended, s.context.now_ms() - idle - 60_000).await;
     let devices: Vec<Uuid> =
         (0..=notifications::push::PER_PROFILE).map(|n| Uuid::from_u128(0x900 + u128::try_from(n).unwrap())).collect();
-    let subscription = |n: usize| {
-        let json = fake.subscription(&format!("https://push.test/{n}"), u8::try_from(n + 10).unwrap());
-        notifications::Subscription {
-            endpoint: json["endpoint"].as_str().unwrap().to_owned(),
-            p256dh: json["keys"]["p256dh"].as_str().unwrap().to_owned(),
-            auth: json["keys"]["auth"].as_str().unwrap().to_owned(),
-        }
-    };
+    let subscription = |n: usize| fake.keys(&format!("https://push.test/{n}"), u8::try_from(n + 10).unwrap());
     let (last, rest) = devices.split_last().unwrap();
     for (n, device) in rest.iter().enumerate() {
         push.subscribe(crate::downloads::SAM.profile, *device, Some(ended), &devices, &subscription(n)).await.unwrap();
@@ -596,7 +605,7 @@ async fn notification_incidents_repeat_daily_and_recover_once() {
     for other in [26, 27] {
         board.set(Uuid::from_u128(other), integrations::Health::offline(integrations::Reason::new("dns_down")), start);
     }
-    for (minute, count) in [(9, 0), (10, 1), (11, 1), (1450, 2), (1451, 3), (1452, 3)] {
+    for (minute, count) in [(9, 0), (10, 1), (11, 1), (1450, 2), (1451, 2), (1459, 2), (1460, 3), (1461, 3)] {
         let now = start + minute * 60_000;
         if minute == 1451 {
             board.set(id, integrations::Health::Online, now);
@@ -621,6 +630,7 @@ async fn notification_grouping_retention_and_budgets_are_independent() {
         kind: "download_ready".into(),
         detail: "ready".into(),
         subject: Some(SAMS_PHONE),
+        first: now,
         since: now,
         amount: 1,
         restored: false,
@@ -765,4 +775,130 @@ async fn sign_in_alerts_reach_only_the_account_and_admins_get_no_sign_in_details
         assert_eq!(p.message["link"], "/account/apps");
         assert_eq!(p.message["body"], format!("An app · Unknown location · {at}"));
     }
+}
+
+/// Sam's profile an administrator's, and what `queries` do, in one write.
+async fn as_administrator(s: &Server, queries: &[&'static str]) {
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE profiles SET role=1 WHERE id=?1")
+        .bind(crate::downloads::SAM.profile)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    for query in queries {
+        sqlx::query(*query).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+}
+
+/// An event for Sam, since `since`.
+async fn event(s: &Server, kind: &str, subject: Option<Uuid>, detail: &str, since: i64) {
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("INSERT INTO notification_events(profile,kind,subject,detail,since) VALUES(?1,?2,?3,?4,?5)")
+        .bind(crate::downloads::SAM.profile)
+        .bind(kind)
+        .bind(subject)
+        .bind(detail)
+        .bind(since)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+async fn kinds_told(s: &Server) -> Vec<String> {
+    let now = s.context.now_ms();
+    let stories = notifications::inbox::history(&s.db, crate::downloads::SAM.profile, now).await.unwrap();
+    stories.into_iter().map(|story| story.kind).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_story_waiting_at_the_push_service_isnt_replaced_by_another() {
+    let (s, fake) = pushing().await;
+    as_administrator(&s, &[]).await;
+    let now = s.context.now_ms();
+    event(&s, "list_available", Some(s.work), "[]", now).await;
+    event(&s, "update_available", None, "9.0.0", now).await;
+    s.api.notify().await.unwrap();
+    let to_phone: Vec<Pushed> = fake.take().into_iter().filter(|p| p.endpoint == PHONE).collect();
+    assert_eq!(to_phone.len(), 2);
+    assert_ne!(to_phone[0].headers["topic"], to_phone[1].headers["topic"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn security_is_pushed_past_the_hours_limit() {
+    let (s, fake) = pushing().await;
+    let now = s.context.now_ms();
+    while notifications::inbox::reserve(&s.db, crate::downloads::SAM.profile, now, false).await.unwrap() {}
+    event(&s, "list_available", Some(s.work), "[]", now).await;
+    event(&s, "security", None, "password_changed", now).await;
+    s.api.notify().await.unwrap();
+    let sent = fake.take();
+    assert_eq!(sent.len(), 2, "the phone and the laptop");
+    assert!(sent.iter().all(|p| p.message["kind"] == "security"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failure_that_comes_and_goes_ends_with_the_right_word() {
+    let s = server().await;
+    as_administrator(&s, &["UPDATE locations SET offline_since=1"]).await;
+    let board = integrations::HealthBoard::new();
+    let start = s.context.now_ms();
+    let offline = |since: Option<i64>| {
+        let db = s.db.clone();
+        async move {
+            let mut tx = db.write().await.unwrap();
+            sqlx::query("UPDATE locations SET offline_since=?1").bind(since).execute(&mut *tx).await.unwrap();
+            tx.commit().await.unwrap();
+        }
+    };
+    let details = async || -> Vec<String> {
+        sqlx::query_scalar("SELECT detail FROM notification_events WHERE kind='location_offline' ORDER BY seq")
+            .fetch_all(s.db.read())
+            .await
+            .unwrap()
+    };
+    // Back a minute after the alert, then gone again: still one incident.
+    for (minute, since) in [(0, Some(1)), (1, None), (2, Some(1)), (9, None)] {
+        offline(since).await;
+        notifications::alerts::check(&s.db, start + minute * 60_000, &board).await.unwrap();
+        assert_eq!(details().await, [""], "minute {minute}");
+    }
+    // Gone again a moment before recovery would be told.
+    offline(Some(start + 9 * 60_000)).await;
+    notifications::alerts::check(&s.db, start + 10 * 60_000, &board).await.unwrap();
+    assert_eq!(details().await, [""]);
+    offline(None).await;
+    notifications::alerts::check(&s.db, start + 11 * 60_000, &board).await.unwrap();
+    assert_eq!(details().await, ["", "recovered"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_location_taken_away_while_offline_isnt_said_to_have_recovered() {
+    let s = server().await;
+    let gone = "INSERT INTO notification_failures(kind,subject,since,told) VALUES('location_offline',x'00000000000000000000000000000099',1,1)";
+    as_administrator(&s, &[gone]).await;
+    let board = integrations::HealthBoard::new();
+    notifications::alerts::check(&s.db, s.context.now_ms(), &board).await.unwrap();
+    assert!(notifications::alerts::told(&s.db, "location_offline", Uuid::from_u128(0x99)).await.unwrap().is_none());
+    let left = "SELECT (SELECT count(*) FROM notification_failures WHERE kind='location_offline')
+                     + (SELECT count(*) FROM notification_events WHERE kind='location_offline')";
+    assert_eq!(sqlx::query_scalar::<_, i64>(left).fetch_one(s.db.read()).await.unwrap(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_daily_summary_leaves_out_scan_problems_that_went_away() {
+    let s = server().await;
+    as_administrator(&s, &[]).await;
+    s.api.notify().await.unwrap();
+    let days_ago = |s: &Server| s.context.now_ms() - 2 * notifications::inbox::DAY;
+    event(&s, "scan_problems", None, "", days_ago(&s)).await;
+    s.api.notify().await.unwrap();
+    // Nor to the administrators' shared destination, which has a story of its own.
+    let stories = "SELECT count(*) FROM notifications WHERE kind='summary'";
+    assert_eq!(sqlx::query_scalar::<_, i64>(stories).fetch_one(s.db.read()).await.unwrap(), 0);
+    as_administrator(&s, &["UPDATE locations SET unreadable='[\"/films/locked\"]'"]).await;
+    event(&s, "scan_problems", None, "", days_ago(&s)).await;
+    s.api.notify().await.unwrap();
+    assert_eq!(kinds_told(&s).await, ["summary"]);
 }

@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM arrived_copies WHERE work_id = ?1 AND library_id = ?2\n                                  AND (arrived_as = work_id OR added < ?3)) AS \"had!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "had!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "97016900ac78e6d14f608ad977c38fef31f7e9cc1db7fce99a6db7b36620f61d"
+}

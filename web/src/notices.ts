@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { meQuery } from "./signin/session";
 import { api, call, type Me } from "./api";
 import { pushAnswer, pushBlocked, usePushHere } from "./downloads/push";
@@ -46,30 +47,70 @@ export async function episodeAlerts(client: QueryClient): Promise<Alerts> {
   return alertsFor(prefs.kinds.new_episodes, services, pushAnswer() === "on" && !pushBlocked());
 }
 
+/** What the server last said of a profile's choices, for a change it refuses to go back to. */
+const said = new WeakMap<QueryClient, { owner: string | undefined; prefs: Preferences | undefined }>();
+
 export function usePreferences(enabled = true) {
   const client = useQueryClient();
   const prefs = useQuery({ ...choices, enabled });
   const current = () => client.getQueryData<Me>(meQuery.queryKey)?.profile.id;
   const profile = current();
+  const [error, setError] = useState<Error | null>(null);
+  const mutationKey = ["save-notice-settings"];
+  const alone = () => client.isMutating({ mutationKey }) === 1;
   const save = useMutation({
-    mutationFn: (body: Preferences) => call(api.PUT("/api/v1/notifications/settings", { body })),
-    onMutate: () => profile,
-    onSuccess: (data, _, owner) => {
-      if (!owner || owner !== current()) return;
+    mutationKey,
+    // One change after another, each made to what the server has now, not to
+    // what this page read: another device may have changed the rest since.
+    scope: { id: "notice-settings" },
+    // Offline too it fails, and is put back: a change waiting for the network goes with the page.
+    networkMode: "always",
+    mutationFn: async (edit: (prefs: Preferences) => Preferences) => {
+      const before = await choices.queryFn();
+      // The next profile's, if it was switched meanwhile.
+      if (!profile || profile !== current()) return null;
+      said.set(client, { owner: profile, prefs: before });
+      return call(api.PUT("/api/v1/notifications/settings", { body: edit(before) }));
+    },
+    // Shown at once, and put back if it isn't saved. An error stays until the next change, whatever else is saved.
+    onMutate: (edit) => {
+      setError(null);
+      if (!profile || profile !== current()) return undefined;
       void client.cancelQueries({ queryKey: choices.queryKey });
-      client.setQueryData(choices.queryKey, data);
+      const shown = client.getQueryData<Preferences>(choices.queryKey);
+      if (alone() || said.get(client)?.owner !== profile) said.set(client, { owner: profile, prefs: shown });
+      if (shown) client.setQueryData(choices.queryKey, edit(shown));
+      return profile;
+    },
+    onSuccess: (data, _, owner) => {
+      if (data && owner && owner === current()) said.set(client, { owner, prefs: data });
+    },
+    onError: (failed, _, owner) => {
+      if (owner && owner === current()) setError(failed);
+    },
+    onSettled: (_, __, ___, owner) => {
+      // Those still waiting are shown already.
+      const last = said.get(client);
+      if (!alone() || !owner || owner !== current() || last?.owner !== owner || !last.prefs) return;
+      void client.cancelQueries({ queryKey: choices.queryKey });
+      client.setQueryData(choices.queryKey, last.prefs);
     },
   });
   function change(kind: string, channel: keyof components["schemas"]["Channels"], on: boolean, saved?: () => void) {
     // A browser permission prompt can outlast the page or the profile.
     if (!profile || profile !== current()) return;
-    const data = client.getQueryData<Preferences>(choices.queryKey);
-    const channels = data?.kinds[kind];
-    if (data && channels)
-      save.mutate(
-        { ...data, kinds: { ...data.kinds, [kind]: { ...channels, [channel]: on } } },
-        { onSuccess: () => saved?.() },
+    // A promise of its own: a callback given to `mutate` is dropped by the next change.
+    save
+      .mutateAsync((prefs) => {
+        const channels = prefs.kinds[kind];
+        return channels ? { ...prefs, kinds: { ...prefs.kinds, [kind]: { ...channels, [channel]: on } } } : prefs;
+      })
+      .then(
+        (data) => {
+          if (data) saved?.();
+        },
+        () => undefined,
       );
   }
-  return { prefs, save, change };
+  return { prefs, save, error, change };
 }

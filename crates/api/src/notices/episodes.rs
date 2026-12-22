@@ -7,8 +7,21 @@ use uuid::Uuid;
 
 use crate::AppState;
 
+/// Each once: two episodes told of can be one by now.
 pub(super) fn ids(kind: &str, detail: &str) -> Vec<Uuid> {
-    if kind == "new_episodes" { serde_json::from_str(detail).unwrap_or_default() } else { Vec::new() }
+    if kind != "new_episodes" {
+        return Vec::new();
+    }
+    let mut ids: Vec<Uuid> = serde_json::from_str(detail).unwrap_or_default();
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
+#[test]
+fn episodes_merged_since_count_once() {
+    let [a, b] = [1, 2].map(Uuid::from_u128);
+    assert_eq!(ids("new_episodes", &serde_json::to_string(&[b, a, b]).unwrap_or_default()), [a, b]);
 }
 
 pub(super) fn playable(works: &HashMap<Uuid, WorkSummary>, id: &Uuid) -> bool {

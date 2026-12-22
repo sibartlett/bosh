@@ -27,6 +27,7 @@ use crate::{
 mod episodes;
 pub(crate) mod services;
 mod worker;
+pub(crate) use worker::Watch;
 
 fn failed(err: impl std::fmt::Display) -> Box<Response> {
     Box::new(internal_error!("notifications.unreadable", "notifications can't be read or written: {err}"))
@@ -188,6 +189,8 @@ fn render(state: &AppState, story: &Story, language: &'static str, work: Option<
         name.to_owned()
     } else if kind == "update_available" {
         story.detail.clone()
+    } else if kind == "new_episodes" {
+        i18n::t_count(language, "notifications.episodes", story.amount.unsigned_abs(), &[])
     } else if story.amount > 1 {
         i18n::t_count(language, "notifications.group", story.amount.unsigned_abs(), &[])
     } else if key == "recovered" {
@@ -206,7 +209,10 @@ fn render(state: &AppState, story: &Story, language: &'static str, work: Option<
         created_at: context::time::rfc3339(story.created),
         title,
         body,
-        subject: story.subject.filter(|id| !id.is_nil()).map(|id| Subject { category, id }),
+        subject: story
+            .subject
+            .filter(|id| !id.is_nil() && kind != "transcoder_down")
+            .map(|id| Subject { category, id }),
         link,
         read: story.seen,
         count: story.amount,
@@ -434,6 +440,7 @@ pub(crate) async fn test(State(state): State<AppState>, headers: HeaderMap, body
         kind: "test".into(),
         detail: String::new(),
         subject: None,
+        first: now,
         since: now,
         amount: 1,
         restored: false,

@@ -4,10 +4,14 @@ use super::{changed, episodes, render};
 use crate::Api;
 use db::DbError;
 use notifications::{
+    alerts,
     delivery::{self, Outcome},
     inbox::{self, Channels, WINDOW},
 };
+use playback::machine::{Disk, Kept};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::PathBuf;
+use std::time::Duration;
 use uuid::Uuid;
 
 pub(super) type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -24,17 +28,23 @@ impl Api {
             let kind = event.kind.as_str();
             let prefs = &who.preferences;
             let mut channels = prefs.channels(kind);
-            if !who.allows(kind) || (who.disabled && kind != "security") {
+            if !(who.allows(kind) || kind == inbox::SUPERSEDED) || (who.disabled && kind != "security") {
                 channels = Channels::default();
-            } else if inbox::ROUTINE.contains(&kind) && !prefs.summary_due(event.since, now, state.context.zone()) {
-                continue;
+            } else if inbox::ROUTINE.contains(&kind) {
+                if !prefs.summary_due(event.since, now, state.context.zone()) {
+                    continue;
+                }
+                if kind == "scan_problems" && !inbox::scan_problems(&state.db).await? {
+                    event.discard(&state.db).await?;
+                    continue;
+                }
             } else if inbox::work_kind(kind) {
                 if kind == "new_episodes" && now - event.since < WINDOW {
                     continue;
                 }
                 let Some(work) = event.subject else { continue };
                 let access = state.seer.effective(profile, who.admin).await?.access;
-                let already_available = kind == "list_available"
+                let already_available = matches!(kind, "list_available" | inbox::SUPERSEDED)
                     && serde_json::from_str::<Vec<Uuid>>(&event.detail)
                         .is_ok_and(|ids| ids.iter().any(|&id| access.sees_library(id)));
                 if already_available
@@ -43,6 +53,12 @@ impl Api {
                     || !episodes::playable(&state.catalog.work_summaries(&access, &[work]).await?, &work)
                 {
                     channels = Channels::default();
+                } else if event.kind == inbox::SUPERSEDED
+                    || (event.kind == "new_episodes"
+                        && inbox::told_available(&state.db, profile, work, event.first).await?)
+                {
+                    event.told_already(&state.db, now).await?;
+                    continue;
                 }
             }
             if event.record(&state.db, now, channels).await? {
@@ -117,7 +133,8 @@ impl Api {
                         }
                     }
                 };
-                if !allowed {
+                // Security goes at once, whatever else was sent this hour.
+                if !allowed && story.kind != "security" {
                     for send in ready {
                         send.hold(&state.db).await?;
                     }
@@ -175,32 +192,131 @@ impl Api {
     }
 }
 
+/// A server still starting has no transcoder yet: not a failure for this long.
+const TRANSCODER_STARTS_WITHIN: i64 = 2 * 60 * 1000;
+/// How long a pass waits for the disks: a share that stopped answering can
+/// hold a look at them for hours, and everything else goes on.
+const DISKS_WITHIN: Duration = Duration::from_secs(5);
+/// What a look that took longer than this found is too old to tell.
+const DISKS_FRESH: i64 = 2 * 60 * 1000;
+/// What a transcoder that lost its hardware encoder is an incident of,
+/// apart from one that's down (nil): either can clear without the other.
+const ENCODER: Uuid = Uuid::from_u128(1);
+
+/// Each folder's look at its disk under way, and when it began.
+type Looks = HashMap<PathBuf, (i64, tokio::task::JoinHandle<Vec<Disk>>)>;
+
+/// Whether a disk `folders` are on is short of room: `None` while none is
+/// but one can't be read yet. Each folder is looked at apart, so a share
+/// that hangs keeps only its own disk's figures.
+async fn low_disk(looks: &mut Looks, folders: Vec<(Kept, Option<String>, PathBuf)>, now: i64) -> Option<bool> {
+    looks.retain(|path, _| folders.iter().any(|(_, _, folder)| folder == path));
+    for folder in folders {
+        looks.entry(folder.2.clone()).or_insert_with(|| {
+            (now, tokio::task::spawn_blocking(move || playback::machine::disks(std::slice::from_ref(&folder))))
+        });
+    }
+    let looked = looks.iter_mut().map(async |(path, (began, look))| {
+        let disks = tokio::time::timeout(DISKS_WITHIN, look).await.ok()?;
+        Some((path.clone(), *began, disks.unwrap_or_default()))
+    });
+    let (mut low, mut read, mut done) = (false, false, Vec::new());
+    for (path, began, disks) in futures_util::future::join_all(looked).await.into_iter().flatten() {
+        done.push(path);
+        if now - began <= DISKS_FRESH {
+            read = true;
+            low |= disks.iter().any(|disk| playback::machine::low(disk.free, disk.total));
+        }
+    }
+    let all = looks.len() == done.len();
+    for path in done {
+        looks.remove(&path);
+    }
+    if low { Some(true) } else { (all && read).then_some(false) }
+}
+
+/// What the alerts remember from one pass to the next.
+#[derive(Default)]
+pub(crate) struct Watch {
+    /// The first pass, until a transcoder has been seen.
+    starting: Option<i64>,
+    had_transcoder: bool,
+    had_hardware: bool,
+    disks: Looks,
+}
+
+impl Watch {
+    /// Whether having none is a failure, not a server still starting.
+    fn should_have_transcoder(&mut self, now: i64) -> bool {
+        let starting = *self.starting.get_or_insert(now);
+        self.had_transcoder || now - starting >= TRANSCODER_STARTS_WITHIN
+    }
+}
+
 impl Api {
-    pub(crate) async fn check_alerts(&self, had_hardware: &mut bool) -> Result<(), DbError> {
+    pub(crate) async fn check_alerts(&self, watch: &mut Watch) -> Result<(), DbError> {
         let state = &self.state;
         let now = state.context.now_ms();
-        notifications::alerts::check(&state.db, now, state.connections.health()).await?;
-        if let Some(machine) = state.machine.get() {
-            let folders = crate::server_numbers::folders(state, machine).await;
-            if let Ok(disks) = tokio::task::spawn_blocking(move || playback::machine::disks(&folders)).await
-                && !disks.is_empty()
-            {
-                let low = disks.iter().any(|disk| playback::machine::low(disk.free, disk.total));
-                notifications::alerts::incident(&state.db, now, "disk_low", Uuid::nil(), low.then_some(now)).await?;
-            }
-        }
-        if let Some(playback) = state.playback.get() {
-            let down = match playback.transcoder() {
-                Some(t) => {
-                    let hardware = t.info().capabilities.encoders.iter().any(|e| e.hardware);
-                    *had_hardware |= hardware;
-                    *had_hardware && !hardware
-                }
-                None => true,
-            };
-            notifications::alerts::incident(&state.db, now, "transcoder_down", Uuid::nil(), down.then_some(now))
-                .await?;
+        alerts::check(&state.db, now, state.connections.health()).await?;
+        self.check_transcoder(watch, now).await?;
+        let Some(machine) = state.machine.get() else { return Ok(()) };
+        let folders = crate::server_numbers::folders(state, machine).await;
+        if let Some(low) = low_disk(&mut watch.disks, folders, now).await {
+            alerts::watched(&state.db, now, "disk_low", Uuid::nil(), low.then_some(now)).await?;
         }
         Ok(())
+    }
+
+    async fn check_transcoder(&self, watch: &mut Watch, now: i64) -> Result<(), DbError> {
+        let state = &self.state;
+        let Some(playback) = state.playback.get() else { return Ok(()) };
+        let Some(transcoder) = playback.transcoder() else {
+            if watch.should_have_transcoder(now) {
+                alerts::watched(&state.db, now, "transcoder_down", Uuid::nil(), Some(now)).await?;
+            }
+            return Ok(());
+        };
+        watch.had_transcoder = true;
+        alerts::watched(&state.db, now, "transcoder_down", Uuid::nil(), None).await?;
+        let hardware = transcoder.info().capabilities.encoders.iter().any(|e| e.hardware);
+        watch.had_hardware |= hardware;
+        // One lost before a restart stays an incident, to say it's back, but
+        // isn't told daily: the machine may have none now for good.
+        if !watch.had_hardware {
+            return Ok(());
+        }
+        alerts::watched(&state.db, now, "transcoder_down", ENCODER, (!hardware).then_some(now)).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_server_still_starting_has_no_transcoder_yet() {
+        let mut watch = Watch::default();
+        assert!(!watch.should_have_transcoder(5));
+        assert!(!watch.should_have_transcoder(4 + TRANSCODER_STARTS_WITHIN));
+        assert!(watch.should_have_transcoder(5 + TRANSCODER_STARTS_WITHIN));
+        let mut watch = Watch { had_transcoder: true, ..Default::default() };
+        assert!(watch.should_have_transcoder(5), "one that was there is missed at once");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_share_that_hangs_hides_no_other_disks_room() {
+        let folder = |path: &str| (Kept::Library, None, PathBuf::from(path));
+        let disk = |free| tokio::spawn(std::future::ready(vec![Disk { free, total: 1 << 40, holds: Vec::new() }]));
+        let both = || vec![folder("/data"), folder("/share")];
+        let mut looks =
+            Looks::from([("/data".into(), (0, disk(1))), ("/share".into(), (0, tokio::spawn(std::future::pending())))]);
+        assert_eq!(low_disk(&mut looks, both(), 0).await, Some(true));
+        assert!(looks.contains_key(&PathBuf::from("/share")), "still looked at");
+        looks.insert("/data".into(), (0, disk(1 << 39)));
+        assert_eq!(low_disk(&mut looks, both(), 0).await, None, "the share may be the one that's low");
+        // What the share said hours ago is no news.
+        looks.insert("/data".into(), (DISKS_FRESH * 9, disk(1 << 39)));
+        looks.insert("/share".into(), (0, disk(1)));
+        assert_ne!(low_disk(&mut looks, both(), DISKS_FRESH * 9).await, Some(true));
     }
 }

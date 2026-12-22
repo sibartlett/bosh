@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!: Uuid\",offline_since AS \"since!\" FROM locations WHERE offline_since<=?1",
+  "query": "SELECT id AS \"id!: Uuid\",offline_since AS \"since!\" FROM locations WHERE offline_since IS NOT NULL",
   "describe": {
     "columns": [
       {
@@ -27,12 +27,12 @@
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 0
     },
     "nullable": [
       true,
       true
     ]
   },
-  "hash": "aa24eaba838ade64592fdac5892817df64dcf28cd8d2f2dae5077539577825f0"
+  "hash": "71b4606ba1dfd1e0f12b1198573acebba15e3b3027e0292a4ff4d07badd3d9a6"
 }

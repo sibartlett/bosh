@@ -77,6 +77,22 @@ describe("nudges, from the page", () => {
     expect(sent.map((s) => s.route)).toEqual([`GET ${route}`, `POST ${route}`]);
   });
 
+  it("where nothing is collected, asks for the other notifications and never claims to keep downloads", async () => {
+    browser();
+    localStorage.setItem("bosh.downloads.push", "on");
+    const device = `PUT /api/v1/devices/${deviceId()}`;
+    let known = false;
+    const sent = serve({
+      [`GET ${route}`]: () => ({ status: 200, body: { public_key: key, subscribed: false } }),
+      [`POST ${route}`]: () => (known ? { status: 204 } : { status: 404, body: { reason: "not_found", message: "" } }),
+      [device]: () => ((known = true), { status: 200, body: {} }),
+    });
+    await keepSubscribed(false);
+    const posts = sent.filter((s) => s.route === `POST ${route}`);
+    expect(posts.map((s) => (s.body as { downloads?: boolean }).downloads)).toEqual([false, false]);
+    expect(sent.find((s) => s.route === device)?.body).toMatchObject({ keeps_downloads: false });
+  });
+
   it("signing out drops the subscription and asks the next person afresh; a failed sign-out puts it back", async () => {
     const { subscription } = browser();
     const sent = server();
@@ -125,6 +141,21 @@ describe("nudges, from the page", () => {
       `POST ${route}`,
     ]);
     expect(refusedNow()).toBeNull();
+  });
+
+  it("subscribes a profile that may not download to its other notifications", async () => {
+    browser();
+    const sent = serve({
+      [`GET ${route}`]: () => ({ status: 200, body: { public_key: key, subscribed: false } }),
+      [`POST ${route}`]: (body) =>
+        (body as { downloads?: boolean }).downloads === false
+          ? { status: 204 }
+          : { status: 404, body: { reason: "not_found", message: "" } },
+      [`PUT /api/v1/devices/${deviceId()}`]: () => ({ status: 200, body: {} }),
+    });
+    expect(await allowPush()).toBe("on");
+    expect(refusedNow()).toBeNull();
+    expect(sent.filter((s) => s.route === `POST ${route}`)).toHaveLength(3);
   });
 
   it("turns back off where the server still doesn't know this device", async () => {

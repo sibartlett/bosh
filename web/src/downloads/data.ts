@@ -73,11 +73,9 @@ export const givenName = (d: AccountDevice | null | undefined): string | null =>
 export const keepers = (devices: AccountDevice[] | undefined): AccountDevice[] =>
   (devices ?? []).filter((d) => d.kind === "browser");
 
-/** Says to the server what this device is, and that it keeps downloads: as it opens, and again where the server forgot it. */
-export const sayWhatItIs = (id = deviceId()) =>
-  call(
-    api.PUT("/api/v1/devices/{id}", { params: { path: { id } }, body: { name: deviceName(), keeps_downloads: true } }),
-  );
+/** Says to the server what this device is, and whether it keeps downloads: as it opens, and again where the server forgot it. */
+export const sayWhatItIs = (id = deviceId(), keeps_downloads = true) =>
+  call(api.PUT("/api/v1/devices/{id}", { params: { path: { id } }, body: { name: deviceName(), keeps_downloads } }));
 
 /** The ladder, largest first. */
 export const LADDER: Rung[] = ["1080p", "720p", "540p", "360p"];

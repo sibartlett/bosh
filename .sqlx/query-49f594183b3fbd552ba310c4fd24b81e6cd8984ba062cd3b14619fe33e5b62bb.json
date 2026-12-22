@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH had AS (SELECT DISTINCT a.library_id FROM works w JOIN arrived_copies a ON a.work_id = w.id\n                      WHERE w.root_id = ?1 AND (a.arrived_as = a.work_id OR a.added < ?4))\n         INSERT INTO notification_events (profile, kind, subject, since, detail)\n         SELECT s.profile_id, 'list_available', ?1, ?3, (SELECT json_group_array(hex(library_id)) FROM had)\n         FROM work_states s\n         WHERE s.work_id = ?1 AND s.listed IS NOT NULL AND ?2 NOT IN (SELECT library_id FROM had)\n             AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.profile = s.profile_id\n                             AND n.kind = 'list_available' AND n.subject IN (?1, ?5) AND n.changed >= ?4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "49f594183b3fbd552ba310c4fd24b81e6cd8984ba062cd3b14619fe33e5b62bb"
+}

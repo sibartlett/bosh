@@ -82,6 +82,8 @@
     "tooMany": "Wait ten minutes before sending another test.",
     "group_one": "1 notification",
     "group_other": "{{count}} notifications",
+    "episodes_one": "1 new episode",
+    "episodes_other": "{{count}} new episodes",
     "details": "Open Bosh for details.",
     "home": "At home",
     "away": "Away from home",

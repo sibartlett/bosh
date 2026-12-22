@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { at, me, serve, start, type Route } from "../testing";
@@ -72,9 +72,10 @@ test("Unread keeps the next action focused and opening a story follows its link"
 test("locked Bosh alerts, quiet hours and personal channels share the saved preferences", async () => {
   const both = { bosh: true, push: true };
   const prefs = { kinds: { backup_failed: both, new_episodes: both }, summary_at: 540 };
+  let saved: unknown = prefs;
   const sent = signedIn({
-    "GET /api/v1/notifications/settings": () => ({ status: 200, body: prefs }),
-    "PUT /api/v1/notifications/settings": (body) => ({ status: 200, body }),
+    "GET /api/v1/notifications/settings": () => ({ status: 200, body: saved }),
+    "PUT /api/v1/notifications/settings": (body) => ({ status: 200, body: (saved = body) }),
   });
   start("/account/notifications");
   expect(((await screen.findByRole("checkbox", { name: "Failed backups, Bosh" })) as HTMLInputElement).disabled).toBe(
@@ -89,6 +90,92 @@ test("locked Bosh alerts, quiet hours and personal channels share the saved pref
     kinds: { backup_failed: both, new_episodes: { bosh: true, push: false } },
     quiet: { from: 1320, until: 420 },
   });
+});
+
+test("a change keeps what another device saved meanwhile, and one kind's box never waits on another's", async () => {
+  const both = { bosh: true, push: true };
+  let saved: Record<string, unknown> = { kinds: { new_episodes: both, requests: both }, quiet: null, summary_at: 540 };
+  signedIn({
+    "GET /api/v1/notifications/settings": () => ({ status: 200, body: saved }),
+    "PUT /api/v1/notifications/settings": (body) => ({ status: 200, body: (saved = body as typeof saved) }),
+  });
+  start("/account/notifications");
+  const episodes = await screen.findByRole("checkbox", { name: /New episodes.*Push/ });
+  saved = { ...saved, quiet: { from: 60, until: 120 } };
+  await userEvent.click(episodes);
+  await userEvent.click(screen.getByRole("checkbox", { name: "Requests, Push" }));
+  const off = { bosh: true, push: false };
+  await waitFor(() =>
+    expect(saved).toEqual({
+      kinds: { new_episodes: off, requests: off },
+      quiet: { from: 60, until: 120 },
+      summary_at: 540,
+    }),
+  );
+});
+
+test("a change that isn't saved is put back, and says so whatever is saved after it", async () => {
+  const both = { bosh: true, push: true };
+  let saved: Record<string, unknown> = { kinds: { new_episodes: both, requests: both }, quiet: null, summary_at: 540 };
+  let refuse!: () => void;
+  const refused = new Promise<void>((resolve) => (refuse = resolve));
+  let puts = 0;
+  signedIn({
+    "GET /api/v1/notifications/settings": () => ({ status: 200, body: saved }),
+    "PUT /api/v1/notifications/settings": async (body) => {
+      if (puts++) return { status: 200, body: (saved = body as typeof saved) };
+      await refused;
+      return { status: 400, body: { code: "invalid", message: "Not saved" } };
+    },
+  });
+  start("/account/notifications");
+  const episodes = (await screen.findByRole("checkbox", { name: /New episodes.*Push/ })) as HTMLInputElement;
+  const requests = screen.getByRole("checkbox", { name: "Requests, Push" }) as HTMLInputElement;
+  await userEvent.click(episodes);
+  await userEvent.click(requests);
+  expect([episodes.checked, requests.checked]).toEqual([false, false]);
+  refuse();
+  await waitFor(() => expect(puts).toBe(2));
+  await screen.findByText("Not saved");
+  await waitFor(() => expect([episodes.checked, requests.checked]).toEqual([true, false]));
+});
+
+test("leaving a time as quiet hours go doesn't bring them back", async () => {
+  let saved: Record<string, unknown> = { kinds: {}, quiet: { from: 1320, until: 420 }, summary_at: 540 };
+  const sent = signedIn({
+    "GET /api/v1/notifications/settings": () => ({ status: 200, body: saved }),
+    "PUT /api/v1/notifications/settings": (body) => ({ status: 200, body: (saved = body as typeof saved) }),
+  });
+  const { client } = start("/account/notifications");
+  const from = await screen.findByLabelText("From");
+  fireEvent.change(from, { target: { value: "01:00" } });
+  // Turned off on another device, as a refresh finds.
+  client.setQueryData(["notice-settings"], { ...saved, quiet: null });
+  await waitFor(() => expect(screen.queryByLabelText("From")).toBeNull());
+  expect(client.isMutating()).toBe(0);
+  expect(sent.some((r) => r.route.startsWith("PUT"))).toBe(false);
+});
+
+test("a time is saved once its field is left, not at each digit", async () => {
+  const prefs = { kinds: {}, quiet: { from: 1320, until: 420 }, summary_at: 540 };
+  const sent = signedIn({
+    "GET /api/v1/notifications/settings": () => ({ status: 200, body: prefs }),
+    "PUT /api/v1/notifications/settings": (body) => ({ status: 200, body }),
+  });
+  start("/account/notifications");
+  const from = (await screen.findByLabelText("From")) as HTMLInputElement;
+  from.focus();
+  fireEvent.change(from, { target: { value: "01:00" } });
+  fireEvent.change(from, { target: { value: "10:30" } });
+  expect(document.activeElement).toBe(from);
+  expect(from.disabled).toBe(false);
+  expect(sent.some((r) => r.route.startsWith("PUT"))).toBe(false);
+  await userEvent.tab();
+  await waitFor(() =>
+    expect(sent.filter((r) => r.route.startsWith("PUT")).map((r) => r.body)).toEqual([
+      { ...prefs, quiet: { from: 630, until: 420 } },
+    ]),
+  );
 });
 
 test("all tasks expands the list independently of read state and the filter", async () => {

@@ -176,10 +176,10 @@ export function Attention({ me }: { me: Me }) {
   const first = page?.items.filter((i) => !i.read) ?? [];
   const needsUnread = first.length < Math.min(5, unread);
   const more = useHistory(me, true, open && needsUnread);
-  const stories = [
-    ...(needsUnread ? (more.data?.pages[0]?.items ?? first) : first),
-    ...(page?.items.filter((i) => i.read) ?? []),
-  ].slice(0, 5);
+  const seen = page?.items.filter((i) => i.read) ?? [];
+  // The unread list isn't read again while the bell is closed: what was read since is among those seen.
+  const older = needsUnread ? more.data?.pages[0]?.items.filter((i) => !seen.some((s) => s.id === i.id)) : undefined;
+  const stories = [...(older ?? first), ...seen].slice(0, 5);
   const read = useRead();
   const label = [
     t("nt.title"),

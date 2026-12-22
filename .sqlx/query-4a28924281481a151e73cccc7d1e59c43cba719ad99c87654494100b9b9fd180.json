@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT coalesce(max(kind='list_available') OR max(kind='superseded') AND max(kind='requests'),0) AS \"told!: bool\"\n           FROM notifications WHERE profile=?1 AND subject=?2 AND changed>=?3",
+  "describe": {
+    "columns": [
+      {
+        "name": "told!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4a28924281481a151e73cccc7d1e59c43cba719ad99c87654494100b9b9fd180"
+}

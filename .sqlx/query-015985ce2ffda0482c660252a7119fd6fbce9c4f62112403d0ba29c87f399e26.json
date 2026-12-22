@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT told FROM notification_failures WHERE kind=?1 AND subject=?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "told",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "notification_failures",
+            "name": "told"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "015985ce2ffda0482c660252a7119fd6fbce9c4f62112403d0ba29c87f399e26"
+}

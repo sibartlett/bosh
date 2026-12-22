@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE notifications SET detail = replace(detail, ?1, ?2) WHERE kind = 'new_episodes' AND instr(detail, ?1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "6325b6a31026f2b5ff09b46ffe4c5b76dbe4b8eda0d51cc64a778c918dbd32b4"
+}

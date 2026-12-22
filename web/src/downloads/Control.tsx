@@ -11,6 +11,7 @@ import { api, call, Failure, workQuery, type WorkDetail } from "../api";
 import { size as bytesWords, resolution } from "../format";
 import { t } from "../i18n";
 import { languageName } from "../names";
+import { usePreferences } from "../notices";
 import { deviceId } from "../profile";
 import type { EpisodeInfo } from "../shows/episodes";
 import { announce, AskFirst, cx, Icon, Menu, Problem } from "../ui";
@@ -1023,6 +1024,7 @@ function PushAsk({ done, onAnswer }: { done: string; onAnswer: (said: string) =>
   const heading = useId();
   const question = useId();
   const allow = useRef<HTMLButtonElement>(null);
+  const { change } = usePreferences(false);
   useEffect(() => allow.current?.focus(), []);
   return (
     <div role="group" aria-labelledby={heading}>
@@ -1037,9 +1039,11 @@ function PushAsk({ done, onAnswer }: { done: string; onAnswer: (said: string) =>
           type="button"
           className="dl-go"
           onClick={() =>
-            void allowPush().then((on) =>
-              onAnswer(on === "on" ? t("ask.on") : on === "refused" ? t("ask.refused") : t("ask.off")),
-            )
+            void allowPush().then((on) => {
+              // The profile may have turned them off on another device.
+              if (on === "on") change("download_ready", "push", true);
+              onAnswer(on === "on" ? t("ask.on") : on === "refused" ? t("ask.refused") : t("ask.off"));
+            })
           }
         >
           {t("ask.allow")}
