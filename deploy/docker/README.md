@@ -59,7 +59,7 @@ Without `BOSH_IMAGE`, Compose builds the image from this checkout.
 | `BOSH_LISTEN` | Port 2674 | Where Bosh listens: a port, or an address and port (`192.168.1.10:2674`). Only for the host's network: with a published port, change `BOSH_PUBLISH` instead |
 | `BOSH_LOG_FORMAT` | `text` | How log lines are written: `text`, or `json` for a log collector |
 | `TZ` | UTC | The time zone, as `Europe/London`, until one is set in setup or Settings → Server |
-| `BOSH_TRUSTED_PROXIES` | Settings' list | The [reverse proxies](#behind-a-reverse-proxy) in front of Bosh, separated by commas; replaces the list in Settings, which then only shows it |
+| `BOSH_TRUSTED_PROXIES` | Settings' list | The [reverse proxies](#behind-a-reverse-proxy) in front of Bosh, separated by commas; replaces the list in Settings, which then only shows it. Bosh doesn't check it as Settings does: name each proxy's own address, never a whole network |
 | `BOSH_TAILSCALE_SOCKET` | Found by itself | Tailscale's socket in the container, when it's [mounted](#signing-in-with-tailscale) somewhere else |
 | `BOSH_VAAPI_DEVICE` | The first Intel or AMD GPU | The GPU to convert on, as `/dev/dri/renderD129`, once the container is given it |
 
