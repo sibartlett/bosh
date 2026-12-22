@@ -56,12 +56,14 @@ const SIGNED_IN: [&str; 4] = [
 /// (notifications.md#downloads-by-web-push). The server's VAPID key is
 /// kept, so the browsers' subscriptions still hold. The account's devices
 /// (`account_devices`) are kept, with the names people gave them
-/// (playback.md#an-accounts-devices).
-const DERIVED: [(&str, &str); 4] = [
+/// (playback.md#an-accounts-devices). Emails and messages waiting to go
+/// (`notification_outbox`) were sent, or given up, by the server backed up.
+const DERIVED: [(&str, &str); 5] = [
     ("composed_covers", "DELETE FROM composed_covers"),
     ("downloads", "DELETE FROM downloads"),
     ("download_files", "DELETE FROM download_files"),
     ("push_subscriptions", "DELETE FROM push_subscriptions"),
+    ("notification_outbox", "DELETE FROM notification_outbox"),
 ];
 /// How long opening a backup waits on a lock: no one else should hold one.
 const BUSY_WAIT: Duration = Duration::from_secs(5);

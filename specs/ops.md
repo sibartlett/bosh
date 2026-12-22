@@ -393,6 +393,8 @@ Two places, each for its own kind of setting:
   artwork, generated files, the cache, subtitles converted from the media,
   converted downloads, and browsers' push subscriptions (sent again by
   the web client; the server's push key is kept, so they still hold).
+  Emails, ntfy and Discord messages waiting to go are left out too, so a
+  restored server doesn't send old alerts.
   Uploaded subtitles are included, and so are the account's devices,
   with the names people gave them
   ([playback.md](playback.md#an-accounts-devices)): a restored server
