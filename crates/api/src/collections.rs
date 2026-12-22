@@ -1191,7 +1191,13 @@ pub(crate) async fn count(
     let answer = async {
         let found = state.catalog.evaluate_rule(&access, profile, &rule, scope, 0, PREVIEW_WORKS).await?;
         let ids: Vec<Uuid> = found.items.iter().map(|w| w.id).collect();
-        let items = in_order(&state, profile, &access, &ids).await?;
+        let mut items = in_order(&state, profile, &access, &ids).await?;
+        // Even an administrator previewing a rule can't see another profile's follows.
+        if profile != viewer.profile {
+            for item in &mut items {
+                item.following = None;
+            }
+        }
         Ok::<_, CatalogError>(CountAnswer { total: found.total, items, for_whoever_is_looking: rule.for_the_viewer() })
     };
     match answer.await {

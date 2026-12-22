@@ -1,8 +1,8 @@
 # Notifications
 
 Status: **draft**. The server keeps profile history and choices and sends
-web push. The client still needs the bell and settings. Following shows,
-new sign-in and attack detection, and email and notifier delivery are
+web push, including new episodes of followed shows. The client still needs
+the bell, Follow and settings. New sign-in and attack detection, and email and notifier delivery are
 separate batches.
 Meets NOTE-1 to NOTE-4 in the [overview](overview.md#notifications-note).
 
@@ -219,6 +219,10 @@ Later arrivals stay unread. Leave the current surface open.
   "4 new episodes of Severance", "3 recordings finished".
 - `new_episodes` waits until an arriving season settles (no new episode
   of the show for 10 minutes), so a whole season is one notification.
+  The profile must follow the show when the episode arrives and when
+  the server makes the notification or sends a delayed push. The link
+  opens the show. History counts only episodes still playable by the
+  profile and hides the notification when none remain.
 - Routine kinds (`scan_problems`, `invitation_used`) come as one **daily
   summary**, at a time the person chooses (09:00 by default), only when
   there is something in it.

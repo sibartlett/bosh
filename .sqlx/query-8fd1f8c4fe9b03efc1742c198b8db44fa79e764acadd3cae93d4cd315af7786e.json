@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO notification_events (profile, kind, subject, since, detail)\n         SELECT DISTINCT f.profile, 'new_episodes', ?1, ?4,\n             json_array(hex(?2), hex(?3), json((SELECT json_group_array(hex(library_id))\n                 FROM library_works WHERE work_id = ?2 AND copies > 0)))\n         FROM show_follows f JOIN profiles p ON p.id = f.profile\n         WHERE f.show = ?1 AND (f.watched_at IS NULL OR f.watched_at >= ?5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "8fd1f8c4fe9b03efc1742c198b8db44fa79e764acadd3cae93d4cd315af7786e"
+}

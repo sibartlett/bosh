@@ -23,6 +23,7 @@ use crate::{
     paging,
 };
 
+mod episodes;
 mod worker;
 
 fn failed(err: impl std::fmt::Display) -> Box<Response> {
@@ -182,7 +183,9 @@ struct Visible {
 async fn visible(state: &AppState, profile: Uuid) -> Result<Visible, Box<Response>> {
     let who = recipient(state, profile).await?;
     let stories = inbox::history(&state.db, profile, state.context.now_ms()).await.map_err(failed)?;
-    let ids: Vec<_> = stories.iter().filter_map(Story::work).collect();
+    let episode_ids: Vec<_> = stories.iter().map(|s| episodes::ids(&s.kind, &s.detail)).collect();
+    let mut ids: Vec<_> = stories.iter().filter_map(Story::work).collect();
+    ids.extend(episode_ids.iter().flatten().copied());
     let (access, works) = if ids.is_empty() {
         (catalog::Access::nothing(), Default::default())
     } else {
@@ -192,10 +195,13 @@ async fn visible(state: &AppState, profile: Uuid) -> Result<Visible, Box<Respons
     };
     let items = stories
         .into_iter()
-        .filter(|story| {
-            who.allows(&story.kind)
+        .zip(episode_ids)
+        .filter_map(|(mut story, episodes)| {
+            (who.allows(&story.kind)
                 && library_visible(&access, &story.kind, &story.detail)
-                && story.work().is_none_or(|id| works.get(&id).is_some_and(|w| w.reachable > 0))
+                && story.work().is_none_or(|id| episodes::playable(&works, &id))
+                && episodes::recount(&mut story, &episodes, &works))
+            .then_some(story)
         })
         .collect();
     Ok(Visible { items, works })

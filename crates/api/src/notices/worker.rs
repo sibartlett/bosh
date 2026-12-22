@@ -1,6 +1,6 @@
 //! Turn committed events into stories, then try the due deliveries.
 //! All database locks are released before contacting a push service.
-use super::{changed, render};
+use super::{changed, episodes, render};
 use crate::Api;
 use db::DbError;
 use notifications::{
@@ -10,7 +10,7 @@ use notifications::{
 use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
 
-type Error = Box<dyn std::error::Error + Send + Sync>;
+pub(super) type Error = Box<dyn std::error::Error + Send + Sync>;
 
 impl Api {
     /// One pass of the server's notification worker, also used with a
@@ -18,7 +18,7 @@ impl Api {
     pub async fn notify(&self) -> Result<(), Error> {
         let state = &self.state;
         let now = state.context.now_ms();
-        for event in inbox::pending(&state.db, now).await? {
+        for mut event in inbox::pending(&state.db, now).await? {
             let profile = event.profile;
             let Some(who) = inbox::recipient(&state.db, profile).await? else { continue };
             let kind = event.kind.as_str();
@@ -39,12 +39,8 @@ impl Api {
                         .is_ok_and(|ids| ids.iter().any(|&id| access.sees_library(id)));
                 if already_available
                     || !super::library_visible(&access, kind, &event.detail)
-                    || !state
-                        .catalog
-                        .work_summaries(&access, &[work])
-                        .await?
-                        .get(&work)
-                        .is_some_and(|w| w.reachable > 0)
+                    || (kind == "new_episodes" && !episodes::prepare(state, &access, work, &mut event).await?)
+                    || !episodes::playable(&state.catalog.work_summaries(&access, &[work]).await?, &work)
                 {
                     channels = Channels { bosh: false, push: false };
                 }
@@ -71,8 +67,8 @@ impl Api {
             let Some(who) = inbox::recipient(&state.db, profile).await? else { continue };
             let quiet = who.preferences.quiet(now, state.context.zone());
             let mut ready = Vec::new();
-            for send in group {
-                let story = &send.story;
+            for mut send in group {
+                let story = &mut send.story;
                 if !who.may_push(story) {
                     send.finish(&state.db, now, &Err(PushError::NotFound)).await?;
                     continue;
@@ -83,13 +79,14 @@ impl Api {
                 }
                 if let Some(id) = story.work() {
                     let access = state.seer.effective(profile, who.admin).await?.access;
+                    let mut ids = episodes::ids(&story.kind, &story.detail);
+                    ids.push(id);
+                    let works = state.catalog.work_summaries(&access, &ids).await?;
+                    ids.pop();
                     if !super::library_visible(&access, &story.kind, &story.detail)
-                        || !state
-                            .catalog
-                            .work_summaries(&access, &[id])
-                            .await?
-                            .get(&id)
-                            .is_some_and(|w| w.reachable > 0)
+                        || !episodes::playable(&works, &id)
+                        || !episodes::recount(story, &ids, &works)
+                        || (story.kind == "new_episodes" && !state.catalog.follows_show(profile, id).await?)
                     {
                         send.finish(&state.db, now, &Err(PushError::NotFound)).await?;
                         continue;

@@ -105,9 +105,8 @@ the sidebar collapsing to its icons; and My List (its page, Home's shelf,
 the sidebar's entry and a work's My List button) and the profile's
 rating (the star among a work's actions and its five stars); long lists
 drawn only near the window, and Back and Forward returning to where a
-page was. A show
-added to My List isn't followed yet: following comes with
-[automation.md](automation.md#following). Also built: a library's
+page was. The server [follows shows](automation.md#following) added to
+My List. The web client's Follow controls are planned. Also built: a library's
 Recommended, Collections (one grid, with sort and a search by name) and,
 for films, Box sets; a collection's, box set's and playlist's pages;
 Playlists; the rule builder; pinned rows on Home and a library's home;

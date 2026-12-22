@@ -20,6 +20,7 @@ mod covers;
 mod editions;
 mod edits;
 mod filtered;
+mod follows;
 mod home_rows;
 mod labels;
 mod libraries;

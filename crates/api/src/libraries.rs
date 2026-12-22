@@ -1471,6 +1471,9 @@ pub(crate) struct WorkInfo {
     /// Whether it's in the profile's My List.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     in_my_list: bool,
+    /// On shows, whether the signed-in profile follows this show.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) following: Option<bool>,
     /// Whether My List can hold it: a work at the top of its tree, not an
     /// extra (catalog.md#peoples-data).
     listable: bool,
@@ -1556,6 +1559,7 @@ pub(crate) async fn cards_with(
     let mut data = catalog.people_data(profile, &ids).await?;
     let listable = catalog.listable(&ids).await?;
     let shows: Vec<Uuid> = works.iter().filter(|w| w.kind == "show").map(|w| w.id).collect();
+    let followed = catalog.followed_shows(profile, &shows).await?;
     let (seasons, counts) = if shows.is_empty() {
         (HashMap::new(), HashMap::new())
     } else {
@@ -1625,6 +1629,7 @@ pub(crate) async fn cards_with(
                 }
             });
             Some(WorkInfo {
+                following: (w.kind == "show").then(|| followed.contains(&w.id)),
                 id: w.id,
                 kind: w.kind,
                 title: w.title,

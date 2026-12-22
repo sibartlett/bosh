@@ -309,6 +309,7 @@
       "label": "A label needs 1 to 50 characters, none of them unprintable.",
       "tooManyLabels": "A work can have at most 50 labels.",
       "wantState": "That isn't a want's state.",
+      "notShow": "Only shows can be followed.",
       "notListable": "My List holds movies and shows, not a season, an episode or an extra.",
       "myListFull": "My List holds at most 500 titles that aren't here. Take some out first.",
       "rating": "A rating is a whole number from 1 to 10."

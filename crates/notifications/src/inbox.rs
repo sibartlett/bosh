@@ -244,9 +244,12 @@ pub async fn pending(db: &Db, now: i64) -> Result<Vec<Incoming>, DbError> {
     Ok(sqlx::query_as!(
         Incoming,
         r#"SELECT max(seq) AS "seq!",profile AS "profile!: Uuid",category AS "kind!: String",
-        subject AS "subject?: Uuid",detail AS "detail!",
+        subject AS "subject?: Uuid",
+        CASE WHEN category='new_episodes' THEN json_group_array(json(detail)) FILTER (WHERE category='new_episodes')
+             ELSE detail END AS "detail!: String",
         CASE WHEN category='new_episodes' THEN max(since) ELSE min(since) END AS "since!: i64",count(*) AS "amount!: i64"
-        FROM notification_inbox WHERE since IS NOT NULL GROUP BY profile,category,subject,detail,
+        FROM notification_inbox WHERE since IS NOT NULL GROUP BY profile,category,subject,
+        CASE WHEN category<>'new_episodes' THEN detail END,
         CASE WHEN kind='security' THEN seq ELSE 0 END ORDER BY seq"#
     )
     .fetch_all(db.read())
@@ -263,7 +266,7 @@ impl Incoming {
             let removed = sqlx::query!(
                 "DELETE FROM notification_events WHERE seq IN (
                   SELECT seq FROM notification_inbox WHERE profile=?1 AND category=?2
-                  AND subject IS ?3 AND detail=?4 AND seq<=?5 AND (kind<>'security' OR seq=?5) AND since IS NOT NULL)",
+                  AND subject IS ?3 AND (category='new_episodes' OR detail=?4) AND seq<=?5 AND (kind<>'security' OR seq=?5) AND since IS NOT NULL)",
                 profile,
                 kind,
                 subject,

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT show AS \"show!: Uuid\" FROM show_follows\n               WHERE profile = ?1 AND (watched_at IS NULL OR watched_at >= ?2)\n                 AND show IN (SELECT unhex(value) FROM json_each(?3))",
+  "describe": {
+    "columns": [
+      {
+        "name": "show!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "root_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8a305d1b74aaa734cf5f6c1d7eee5493317e6cf5518ef2b58cf76597f10842d3"
+}

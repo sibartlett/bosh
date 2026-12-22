@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.kind, s.following AS \"following?: bool\" FROM works w\n               LEFT JOIN work_states s ON s.work_id = w.id AND s.profile_id = ?1 WHERE w.id = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "kind",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "following?: bool",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "following"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "7714e58f6742ff5bfc0e0b3ed43bd8dfe2f36ceb4a4c8803b5721dfa7ced0b1a"
+}
