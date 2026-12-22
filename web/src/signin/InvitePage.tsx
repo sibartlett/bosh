@@ -264,8 +264,10 @@ function Invitation({ code, answer, token }: { token?: string; code: string; ans
     refetchOnWindowFocus: false,
   });
   const joining = useJoining();
-  if (unusable(preview.error)) return <Unusable error={preview.error} />;
+  // The wait over, it's looked up again by itself.
   const wait = preview.error instanceof Failure && preview.error.status === 429 && preview.error.retryAfter;
+  useUntil(wait ? preview.errorUpdatedAt + wait * 1000 : null, () => void preview.refetch());
+  if (unusable(preview.error)) return <Unusable error={preview.error} />;
   if (preview.error) {
     return (
       <Loading

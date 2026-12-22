@@ -207,6 +207,25 @@ test("too many wrong codes says how long to wait", async () => {
   expect(screen.getByText("Try again in 10 minutes.")).toBeTruthy();
 });
 
+test("once the wait after too many wrong codes is over, the invitation is looked up again", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let tooMany = true;
+  invitations(() =>
+    tooMany
+      ? {
+          status: 429,
+          headers: { "Retry-After": "600" },
+          body: { code: "too_many_requests", message: "Too many tries." },
+        }
+      : waiting(),
+  );
+  start(`/invite/${CODE}`);
+  expect(await screen.findByText("Too many wrong codes.")).toBeTruthy();
+  tooMany = false;
+  await act(() => vi.advanceTimersByTimeAsync(600_000));
+  expect(await screen.findByRole("heading", { level: 1, name: "You've been invited to Simon's server" })).toBeTruthy();
+});
+
 test("the code can be typed from sign-in: formatted as the link carries it", async () => {
   invitations(waiting);
   const user = userEvent.setup();
