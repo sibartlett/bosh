@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM sign_in_devices WHERE account = ?1\n         AND NOT EXISTS (SELECT 1 FROM sessions WHERE account_id = ?1 AND sign_in_device = device)\n         AND NOT EXISTS (SELECT 1 FROM jellyfin_tokens WHERE account_id = ?1 AND sign_in_device = device)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "4e0c6df3a0d27e2668515e6f19503f353ac03e03e284726682ca9d160fc49f68"
+}

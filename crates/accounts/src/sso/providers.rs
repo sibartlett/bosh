@@ -662,10 +662,16 @@ impl Accounts {
         .await?
         .ok_or(AccountsError::NotFound)?;
         let ended = if sign_out {
-            sqlx::query!("DELETE FROM sessions WHERE link_id = ?1 AND id != ?2", id, viewer.session)
-                .execute(&mut *tx)
-                .await?
-                .rows_affected()
+            let devices = sqlx::query_scalar!(
+                "DELETE FROM sessions WHERE link_id = ?1 AND id != ?2 RETURNING sign_in_device",
+                id,
+                viewer.session
+            )
+            .fetch_all(&mut *tx)
+            .await?;
+            let ended = devices.len() as u64;
+            crate::alerts::forget_devices(&mut tx, account, devices).await?;
+            ended
         } else {
             0
         };

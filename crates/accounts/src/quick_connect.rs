@@ -497,24 +497,26 @@ impl Accounts {
         .await?
         .rows_affected();
         // Used: the token it made has its id.
-        let signed_in = sqlx::query!(
+        let signed_in = sqlx::query_scalar!(
             "DELETE FROM jellyfin_tokens
              WHERE id = ?1 AND account_id = ?2 AND made_by = 'quick_connect' AND (approved_by = ?3 OR ?4)
-                   AND created >= ?5",
+                   AND created >= ?5
+             RETURNING sign_in_device",
             request,
             viewer.account,
             viewer.profile,
             viewer.main,
             signed_in_since
         )
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
-        if waiting + signed_in == 0 {
+        .fetch_all(&mut *tx)
+        .await?;
+        let ended = !signed_in.is_empty();
+        if waiting == 0 && !ended {
             return Err(AccountsError::NotFound);
         }
+        crate::alerts::forget_devices(&mut tx, viewer.account, signed_in).await?;
         tx.commit().await?;
-        if signed_in > 0 {
+        if ended {
             self.sign_ins_may_have_ended();
         }
         tracing::info!(account = %viewer.account, %request, "a Quick Connect approval was undone");

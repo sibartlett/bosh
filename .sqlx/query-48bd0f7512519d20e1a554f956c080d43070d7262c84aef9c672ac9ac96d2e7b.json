@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM jellyfin_tokens WHERE account_id = ?1 AND device_id = ?2 COLLATE NOCASE\n             RETURNING sign_in_device",
+  "describe": {
+    "columns": [
+      {
+        "name": "sign_in_device",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "jellyfin_tokens",
+            "name": "sign_in_device"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "48bd0f7512519d20e1a554f956c080d43070d7262c84aef9c672ac9ac96d2e7b"
+}

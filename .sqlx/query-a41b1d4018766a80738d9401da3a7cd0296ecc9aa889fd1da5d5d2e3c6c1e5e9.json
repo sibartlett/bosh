@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM sessions WHERE link_id = ?1 AND id != ?2 RETURNING sign_in_device",
+  "describe": {
+    "columns": [
+      {
+        "name": "sign_in_device",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "sessions",
+            "name": "sign_in_device"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "a41b1d4018766a80738d9401da3a7cd0296ecc9aa889fd1da5d5d2e3c6c1e5e9"
+}

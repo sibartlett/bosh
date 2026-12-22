@@ -287,7 +287,10 @@ impl Accounts {
         .await?
         .ok_or(AccountsError::NotFound)?;
         mine_to_end(viewer, profile)?;
-        sqlx::query!("DELETE FROM jellyfin_tokens WHERE id = ?1", id).execute(&mut *tx).await?;
+        let device = sqlx::query_scalar!("DELETE FROM jellyfin_tokens WHERE id = ?1 RETURNING sign_in_device", id)
+            .fetch_all(&mut *tx)
+            .await?;
+        crate::alerts::forget_devices(&mut tx, viewer.account, device).await?;
         tx.commit().await?;
         self.sign_ins_may_have_ended();
         Ok(())
@@ -308,7 +311,11 @@ impl Accounts {
         .ok_or(AccountsError::NotFound)?;
         mine_to_end(viewer, profile)?;
         // Its tokens would go with it by the reference too; said here.
-        sqlx::query!("DELETE FROM jellyfin_tokens WHERE app_password_id = ?1", id).execute(&mut *tx).await?;
+        let devices =
+            sqlx::query_scalar!("DELETE FROM jellyfin_tokens WHERE app_password_id = ?1 RETURNING sign_in_device", id)
+                .fetch_all(&mut *tx)
+                .await?;
+        crate::alerts::forget_devices(&mut tx, viewer.account, devices).await?;
         sqlx::query!("DELETE FROM app_passwords WHERE id = ?1", id).execute(&mut *tx).await?;
         tx.commit().await?;
         self.sign_ins_may_have_ended();

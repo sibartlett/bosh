@@ -34,6 +34,9 @@ const BROWSER: CookieName = CookieName { plain: "bosh_browser", secure: "__Host-
 /// The cookie lasts as long as a session can; the server ends it sooner
 /// when it's idle.
 pub(crate) const COOKIE_MAX_AGE: Duration = accounts::SESSION_AT_MOST;
+/// The browser's marker outlasts the session, or the first sign-in after
+/// a year-long one would look new. Browsers keep no cookie past 400 days.
+const BROWSER_MAX_AGE: Duration = Duration::from_secs(400 * 24 * 60 * 60);
 
 tokio::task_local! {
     /// The session a request's cookie opened, found once as the request
@@ -329,7 +332,7 @@ pub(crate) fn page_is_https(headers: &HeaderMap) -> bool {
 /// back).
 pub(crate) fn sign_in_cookies(token: &accounts::SessionToken, https: bool) -> Vec<HeaderValue> {
     let mut cookies = SESSION.set(token.expose(), COOKIE_MAX_AGE.as_secs(), https);
-    cookies.extend(BROWSER.set(token.browser_marker(), COOKIE_MAX_AGE.as_secs(), https));
+    cookies.extend(BROWSER.set(token.browser_marker(), BROWSER_MAX_AGE.as_secs(), https));
     cookies
 }
 
@@ -940,7 +943,7 @@ pub(crate) async fn setup(
         .await;
     match result {
         Ok(done) => {
-            crate::email::send(&state, done.me.account, done.me.account, email).await;
+            crate::email::start_sending(&state, done.me.account, done.me.account, email);
             signed_in(&state, &headers, address, done).await
         }
         Err(err) => error(err),

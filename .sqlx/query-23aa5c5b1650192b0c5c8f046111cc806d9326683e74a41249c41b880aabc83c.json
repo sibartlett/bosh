@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM sessions WHERE id = ?1 AND account_id = ?2 RETURNING sign_in_device",
+  "describe": {
+    "columns": [
+      {
+        "name": "sign_in_device",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "sessions",
+            "name": "sign_in_device"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "23aa5c5b1650192b0c5c8f046111cc806d9326683e74a41249c41b880aabc83c"
+}

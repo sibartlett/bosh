@@ -1323,7 +1323,8 @@ How it's built:
 The web client's sign-ins:
 
 - A separate random 128-bit cookie (`__Host-bosh_browser` on HTTPS,
-  `bosh_browser` on HTTP) lasts a year from sign-in and survives sign-out.
+  `bosh_browser` on HTTP) lasts 400 days from sign-in, longer than any
+  session, and survives sign-out.
   It uses the session cookie’s protections and grants no access. Only
   [new sign-in notices](notifications.md#security-notifications) use it.
   The server keeps a hash per account and the last use. Clearing cookies

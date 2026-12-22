@@ -70,9 +70,12 @@ The following events trigger a notice.
 
 A new sign-in notice gives the browser and system or app and device,
 whether the sign-in came from home or away when known, and the time.
-It links to Sessions. Bosh remembers a [browser](accounts.md#sessions)
-or an app’s device ID per account for 90 days after last use, even after
-sign-out. Without an ID, each app sign-in counts as new.
+It links to Sessions for a browser and to Apps and devices for an app.
+Bosh remembers a [browser](accounts.md#sessions) or an app’s device ID
+per account for 90 days after last use, even after sign-out. Ending its
+session or app from an account, signing out everywhere or a password
+change that signs out elsewhere forgets it, unless it’s still signed in:
+its next sign-in is new. Without an ID, each app sign-in counts as new.
 
 The account’s main profile gets a private `security` notice when wrong
 passwords reach either limit for the account (5 from one address or 50
@@ -82,6 +85,9 @@ as do 20 failures across names from one outside address in 15 minutes.
 The latter follows the [same network rules](accounts.md#passwords) as
 sign-in and counts unknown names too. The administrator notice gives
 no names, addresses or device details. A refused retry adds no notice.
+While failures go on, each limit is told once for the account or address,
+then again only after an hour without reaching it, so steady guessing
+can’t use up the pushes and emails other security notices need.
 
 ## For administrators
 

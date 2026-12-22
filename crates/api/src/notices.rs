@@ -131,9 +131,12 @@ fn sign_in_body(state: &AppState, sign_in: &accounts::NewSignIn, language: &'sta
             let (browser, system) = crate::history::browser_and_system(agent);
             crate::history::browser_words(browser, system, language)
         }
+        accounts::SignInDevice::App(app) if app.is_empty() => i18n::t(language, "notifications.unknownApp"),
         accounts::SignInDevice::App(app) => app.clone(),
     };
-    let place = if sign_in.path_home.is_none() && sign_in.address.is_empty() {
+    // As a named proxy that gave no client address leaves it.
+    let unknown = sign_in.address.parse::<std::net::IpAddr>().map_or(true, |ip| ip == proxies::UNKNOWN_CLIENT);
+    let place = if sign_in.path_home.is_none() && unknown {
         "notifications.unknownPlace"
     } else if crate::household::on_home_network(&crate::places::home(state), &sign_in.address, sign_in.path_home) {
         "notifications.home"
@@ -149,7 +152,11 @@ fn sign_in_body(state: &AppState, sign_in: &accounts::NewSignIn, language: &'sta
 
 fn render(state: &AppState, story: &Story, language: &'static str, work: Option<&str>) -> Notice {
     let kind = story.kind.as_str();
+    let sign_in =
+        (kind == "security").then(|| serde_json::from_str::<accounts::NewSignIn>(&story.detail).ok()).flatten();
+    let app = sign_in.as_ref().is_some_and(|s| matches!(s.device, accounts::SignInDevice::App(_)));
     let (category, path) = match kind {
+        "security" if app => ("account", "/account/apps"),
         "security" => ("account", "/account/sessions"),
         "download_ready" => ("device", "/downloads"),
         "move_finished" if story.detail == "finished" => ("move", "/settings/moving-in/report"),
@@ -165,8 +172,6 @@ fn render(state: &AppState, story: &Story, language: &'static str, work: Option<
         _ if story.work().is_some() => ("work", "/works"),
         _ => ("server", "/settings/server"),
     };
-    let sign_in =
-        (kind == "security").then(|| serde_json::from_str::<accounts::NewSignIn>(&story.detail).ok()).flatten();
     let key = match (kind, story.detail.as_str()) {
         ("security", _) if sign_in.is_some() => "new_sign_in",
         ("security" | "summary", detail) => detail,

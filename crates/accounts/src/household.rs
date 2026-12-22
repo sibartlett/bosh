@@ -1253,13 +1253,16 @@ impl Accounts {
     pub async fn end_session(&self, viewer: &SessionViewer, account: Uuid, session: Uuid) -> Result<(), AccountsError> {
         self.may_sign_out(viewer, account).await?;
         let mut tx = self.inner.db.write().await?;
-        let ended = sqlx::query!("DELETE FROM sessions WHERE id = ?1 AND account_id = ?2", session, account)
-            .execute(&mut *tx)
-            .await?;
+        let device = sqlx::query_scalar!(
+            "DELETE FROM sessions WHERE id = ?1 AND account_id = ?2 RETURNING sign_in_device",
+            session,
+            account
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(AccountsError::NotFound)?;
+        crate::alerts::forget_devices(&mut tx, account, [device]).await?;
         tx.commit().await?;
-        if ended.rows_affected() == 0 {
-            return Err(AccountsError::NotFound);
-        }
         Ok(())
     }
 
@@ -1393,8 +1396,9 @@ pub(crate) enum Reach {
 }
 
 /// Ends `account`'s sessions (but `keep`), its Jellyfin tokens (but
-/// `keep_token`) and its app passwords (accounts.md#apps-and-tools). Tool
-/// tokens, when they come, are never ended here.
+/// `keep_token`) and its app passwords (accounts.md#apps-and-tools), and
+/// forgets the devices they were on. Tool tokens, when they come, are
+/// never ended here.
 pub(crate) async fn end_everything(
     tx: &mut Tx,
     account: Uuid,
@@ -1410,7 +1414,7 @@ pub(crate) async fn end_everything(
     sqlx::query!("DELETE FROM app_passwords WHERE account_id = ?1", account).execute(&mut **tx).await?;
     // An app approved but not signed in yet would sign in after it.
     sqlx::query!("DELETE FROM quick_connect_requests WHERE account_id = ?1", account).execute(&mut **tx).await?;
-    Ok(())
+    crate::alerts::forget_ended_devices(tx, account).await
 }
 
 #[cfg(test)]
