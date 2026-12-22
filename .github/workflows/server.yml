@@ -266,14 +266,19 @@ jobs:
         if: ${{ !cancelled() && runner.os != 'Windows' }}
         run: df -h . && du -sh target
 
-  validate-arm64:
+  cold:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/experiment/windows-link-timing'
+    strategy: &trials
+      fail-fast: false
+      matrix:
+        trial: [1, 2, 3]
+        compiler: [default, explicit]
     runs-on: windows-11-arm
-    defaults:
+    defaults: &windows
       run:
         shell: pwsh
     timeout-minutes: 45
-    env:
+    env: &profile
       # Backtraces keep file and line, without the rest of the debug info:
       # less to build, link and cache. Build scripts and proc macros take
       # the same, so a crate both use is still built once (Cargo.toml's
@@ -285,7 +290,7 @@ jobs:
       # (the transcoder's fuzzing), and their messages say where they arose.
       RUST_BACKTRACE: 1
       RUST_LIB_BACKTRACE: 0
-    steps:
+    steps: &benchmark
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -314,6 +319,15 @@ jobs:
           backend: local
           empty-volume-fallback: false
           incremental: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: github.job == 'warm'
+        with:
+          name: objects-${{ matrix.compiler }}
+          path: ${{ runner.temp }}/objects
+      - if: github.job == 'warm'
+        # Import objects without restoring Cargo fingerprints into the checkout.
+        working-directory: ${{ runner.temp }}
+        run: mbx cache import "${{ runner.temp }}/objects/cache.tar"
       - name: Add the CLI version test
         shell: bash
         run: |
@@ -326,6 +340,7 @@ jobs:
           }
           RS
       - name: Resolve ARM64 C++ compiler
+        if: matrix.compiler == 'explicit'
         run: |
           $locator = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $vs = & $locator -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.ARM64 -property installationPath
@@ -347,15 +362,9 @@ jobs:
         with:
           tool: cargo-nextest@0.9.152
           fallback: none
-      # The server's crates (the workspace's default members); the bench
-      # tool runs on Linux and macOS only, and is linted above. Each test
-      # runs in a process of its own, tests from every program side by side;
-      # one still running after 10 minutes is ended and named, rather than
-      # holding the job to its limit. Built in a step of its own, so the doc
-      # tests know the build passed. Nextest runs those exact binaries
-      # without asking Cargo to rebuild them.
       - name: Build test binaries
-        id: build
+        env:
+          MBX_CACHE_EXPORT_GROUP: benchmark
         run: mbx nextest list --profile ci --locked --list-type binaries-only --message-format json > "${{ runner.temp }}/binaries.json"
 
       - name: Check native build outputs
@@ -366,14 +375,45 @@ jobs:
           if (!$assembly) { throw 'Missing ring ARM64 assembly objects' }
           $output = Get-Content "$build/vswhom-sys-*/output" | Select-String 'rustc-link-search'
           $output
-          if (!$output -or $output -match 'atlmfc') { throw 'Unexpected vswhom-sys search paths' }
-      - name: Run test binaries
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        env:
-          BOSH_TEST_DB_DIR: ${{ runner.temp }}
-        run: mbx nextest run --profile ci --binaries-metadata "${{ runner.temp }}/binaries.json"
-      # nextest doesn't run doc tests. They run when tests failed too, so
-      # one run lists every failure, but not when the build did.
-      - run: mbx test --doc --locked --no-fail-fast
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        timeout-minutes: 10
+          $expectAtl = '${{ matrix.compiler }}' -eq 'default'
+          if (!$output -or [bool]($output -match 'atlmfc') -ne $expectAtl) { throw 'Unexpected vswhom-sys search paths' }
+
+      - name: Check the revision and record cache timings
+        run: |
+          $session = Get-ChildItem "$(mbx cache dir)/sessions/v1/*.jsonl" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          Get-Content $session | ConvertFrom-Json -AsHashtable | ForEach-Object {
+            if ($_.type -eq 'action' -and $_.crate_name -match 'vswhom|bosh_transcoder|^ring$') {
+              "ACTION $($_.crate_name) $($_.outcome.kind) $($_.duration_ns)"
+            }
+            if ($_.type -eq 'wrapper_timing' -and $_.timing.unit -eq 'vswhom_sys') {
+              "KEY $($_.timing.phases_ns.key)"
+            }
+          }
+          $metadata = Get-Content -Raw "${{ runner.temp }}/binaries.json" | ConvertFrom-Json -AsHashtable
+          $test = $metadata['rust-binaries'].Values | Where-Object { $_.'binary-name' -eq 'bosh-transcoder' }
+          if (@($test).Count -ne 1) { throw 'Missing transcoder test executable' }
+          $exe = Get-Item -LiteralPath $test.'binary-path'
+          $revision = (git rev-parse HEAD).Substring(0, 9)
+          if (!$exe.VersionInfo.ProductVersion.EndsWith("($revision)")) { throw 'Incorrect embedded revision' }
+          $result = & $exe.FullName --exact cli_version_reports_the_build_revision
+          $result
+          if ($LASTEXITCODE -or !($result -match '1 passed')) { throw 'CLI test failed' }
+      - if: github.job == 'cold' && matrix.trial == 1
+        run: mbx cache export --group benchmark "${{ runner.temp }}/cache.tar"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.job == 'cold' && matrix.trial == 1
+        with:
+          name: objects-${{ matrix.compiler }}
+          path: ${{ runner.temp }}/cache.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  warm:
+    needs: cold
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/experiment/windows-link-timing'
+    strategy: *trials
+    runs-on: windows-11-arm
+    defaults: *windows
+    timeout-minutes: 45
+    env: *profile
+    steps: *benchmark
