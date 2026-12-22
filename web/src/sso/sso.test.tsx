@@ -122,8 +122,8 @@ const sentTo = (sent: { route: string; body: unknown; url: URL }[], route: strin
   sent.filter((s) => s.route === route);
 
 /** The trip remembered as the page left for the provider, as it is when the browser comes back. */
-function away(purpose: string) {
-  sessionStorage.setItem("bosh.sso", JSON.stringify({ purpose, at: Date.now() }));
+function away(purpose: string, prefill?: string) {
+  sessionStorage.setItem("bosh.sso", JSON.stringify({ purpose, prefill, at: Date.now() }));
 }
 
 let went: string[] = [];
@@ -260,6 +260,7 @@ test("back with the invitation accepted, the person chooses a sign-in name and i
   let joined = false;
   const sent = server(
     {
+      "POST /api/v1/auth/invitations/prefill": () => ({ status: 200, body: "river@example.com" }),
       "GET /api/v1/auth/sso/join": () => ({
         status: 200,
         body: { provider: PROVIDER, provider_name: "Authentik", suggested_name: "robin" },
@@ -272,17 +273,21 @@ test("back with the invitation accepted, the person chooses a sign-in name and i
     },
     null,
   );
-  away("invitation");
+  away("invitation", "reference");
   start(`/invite/${CODE}?sso=join`);
   expect(await screen.findByText(/Authentik signed you in as/)).toBeTruthy();
   const name = screen.getByLabelText("Sign-in name") as HTMLInputElement;
   expect(name.value).toBe("robin");
+  expect(await screen.findByDisplayValue("river@example.com")).toBeTruthy();
   expect(screen.getByText("You sign in with Authentik. This name is for apps, with an app password.")).toBeTruthy();
   await userEvent.clear(name);
   await userEvent.type(name, "priya");
   await userEvent.click(screen.getByRole("button", { name: "Create account" }));
   await waitFor(() => expect(joined).toBe(true));
-  expect(sentTo(sent, "POST /api/v1/auth/sso/join")[0]?.body).toMatchObject({ name: "priya" });
+  expect(sentTo(sent, "POST /api/v1/auth/sso/join")[0]?.body).toMatchObject({
+    name: "priya",
+    email: "river@example.com",
+  });
 });
 
 test("with password sign-in off, choosing the sign-in name stays on sign-in's card, going back to the invitation", async () => {

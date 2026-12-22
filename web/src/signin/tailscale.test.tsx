@@ -125,6 +125,7 @@ const invitation = (more: Record<string, unknown> = {}): Record<string, Handler>
     status: 200,
     body: { made_by: "Simon", expires: "2026-12-01T00:00:00Z", server: "Sam's server", ...more },
   }),
+  "POST /api/v1/auth/invitations/prefill": () => ({ status: 200, body: "river@example.com" }),
   "POST /api/v1/auth/invitations/accept": () => ({ status: 200, body: me }),
 });
 
@@ -134,12 +135,13 @@ test("joining with Tailscale says who the device is, still chooses a password, a
     undefined,
     invitation(),
   );
-  start(`/invite/${CODE}`);
+  start(`/invite/${CODE}#email=reference`);
   await screen.findByRole("heading", { name: "You've been invited to Sam's server" });
   // Who the device is, offered first; the lede doesn't ask for a password then.
   expect(await screen.findByText(/Simon invited you\. This invitation works once/)).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Join as sam@example.com with Tailscale" }));
   expect(await screen.findByText(/Tailscale says this device is/)).toBeTruthy();
+  expect(await screen.findByDisplayValue("river@example.com")).toBeTruthy();
   expect(screen.getByText("sam@example.com").tagName).toBe("STRONG");
   await userEvent.type(screen.getByLabelText("Sign-in name"), "sam");
   await userEvent.type(screen.getByLabelText("Password"), "a long enough one");
@@ -150,6 +152,7 @@ test("joining with Tailscale says who the device is, still chooses a password, a
     name: "sam",
     password: "a long enough one",
     tailscale: true,
+    email: "river@example.com",
   });
 });
 

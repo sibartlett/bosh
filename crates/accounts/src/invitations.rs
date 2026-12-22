@@ -32,7 +32,19 @@ const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 pub struct InvitationCode(String);
 
 impl InvitationCode {
-    /// The code, for the one place it goes: the answer that shows it once.
+    fn grouped(plain: &str) -> Self {
+        Self(format!("{}-{}-{}-{}", &plain[..4], &plain[4..8], &plain[8..12], &plain[12..]))
+    }
+
+    /// A retry can only put a code in the link exactly as Bosh issued it.
+    pub fn canonical(code: &str) -> bool {
+        let plain = code.replace('-', "");
+        plain.len() == CODE_LEN
+            && plain.bytes().all(|b| CODE_ALPHABET.contains(&b))
+            && Self::grouped(&plain).expose() == code
+    }
+
+    /// The code for the link.
     pub fn expose(&self) -> &str {
         &self.0
     }
@@ -71,6 +83,9 @@ pub enum InvitationState {
 /// An invitation, as administrators list it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Invitation {
+    pub number: i64,
+    pub recipient: Option<String>,
+    pub delivery: Option<String>,
     pub id: Uuid,
     pub note: String,
     pub role: Role,
@@ -101,6 +116,10 @@ pub struct InvitationPreview {
     pub expires: i64,
 }
 
+fn can_manage(viewer: &SessionViewer, role: Role) -> bool {
+    viewer.role == Role::Owner || (viewer.role == Role::Administrator && role == Role::Member)
+}
+
 impl Accounts {
     /// Makes an invitation, for administrators; only the owner invites an
     /// administrator. Its code is in the answer, and nowhere else ever.
@@ -108,6 +127,15 @@ impl Accounts {
         &self,
         viewer: &SessionViewer,
         new: NewInvitation,
+    ) -> Result<(Invitation, InvitationCode), AccountsError> {
+        self.make_invitation_to(viewer, new, None).await
+    }
+
+    pub async fn make_invitation_to(
+        &self,
+        viewer: &SessionViewer,
+        new: NewInvitation,
+        recipient: Option<&str>,
     ) -> Result<(Invitation, InvitationCode), AccountsError> {
         self.administration(viewer).await?;
         match new.role {
@@ -134,14 +162,15 @@ impl Accounts {
             .map_err(|_| AccountsError::Invalid { field: "limits", why: Refused::Limits })?;
         let bytes: [u8; CODE_LEN] = self.random();
         let plain: String = bytes.iter().map(|b| char::from(CODE_ALPHABET[usize::from(b % 32)])).collect();
-        let code = InvitationCode(format!("{}-{}-{}-{}", &plain[..4], &plain[4..8], &plain[8..12], &plain[12..]));
+        let code = InvitationCode::grouped(&plain);
         let (id, hash, now) = (self.inner.context.new_id(), hash_token(&plain), self.now());
         let expires = now + ms(DAY * new.days);
         let role = new.role.number();
         let mut tx = self.inner.db.write().await?;
         sqlx::query!(
-            "INSERT INTO invitations (id, code_hash, made_by, note, role, home, limits, created, expires)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            "INSERT INTO invitations (id, code_hash, made_by, note, role, home, limits, created, expires, recipient, delivery, number)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, CASE WHEN ?10 IS NOT NULL THEN 'failed' END,
+             (SELECT COALESCE(MAX(number),0)+1 FROM invitations))",
             id,
             hash,
             viewer.profile,
@@ -150,26 +179,35 @@ impl Accounts {
             new.home,
             json,
             now,
-            expires
+            expires,
+            recipient
         )
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
         tracing::info!(invitation = %id, by = %viewer.profile, "an invitation was made");
-        let made = self.invitations_where(Some(id)).await?.into_iter().next().ok_or(AccountsError::NotFound)?;
+        let made = self.invitation_by_id(viewer, id).await?;
         Ok((made, code))
     }
 
     /// Every invitation, newest first, for administrators.
     pub async fn invitations(&self, viewer: &SessionViewer) -> Result<Vec<Invitation>, AccountsError> {
         self.administration(viewer).await?;
-        self.invitations_where(None).await
+        self.invitations_where(viewer, None).await
     }
 
-    async fn invitations_where(&self, id: Option<Uuid>) -> Result<Vec<Invitation>, AccountsError> {
+    async fn invitation_by_id(&self, viewer: &SessionViewer, id: Uuid) -> Result<Invitation, AccountsError> {
+        self.invitations_where(viewer, Some(id)).await?.into_iter().next().ok_or(AccountsError::NotFound)
+    }
+
+    async fn invitations_where(
+        &self,
+        viewer: &SessionViewer,
+        id: Option<Uuid>,
+    ) -> Result<Vec<Invitation>, AccountsError> {
         let now = self.now();
         let rows = sqlx::query!(
-            r#"SELECT i.id AS "id: Uuid", i.note, i.role, i.home AS "home: bool", i.limits, p.name AS "made_by?",
+            r#"SELECT i.id AS "id: Uuid", i.number AS "number!", i.recipient, i.delivery, i.note, i.role, i.home AS "home: bool", i.limits, p.name AS "made_by?",
                       i.created, i.expires, i.used, i.used_by, i.account_id AS "account: Uuid", i.withdrawn
                FROM invitations i LEFT JOIN profiles p ON p.id = i.made_by
                WHERE ?1 IS NULL OR i.id = ?1 ORDER BY i.created DESC, i.id DESC"#,
@@ -197,8 +235,11 @@ impl Accounts {
                 });
                 Invitation {
                     id: row.id,
+                    number: row.number,
+                    delivery: row.delivery,
+                    recipient: row.recipient.filter(|_| state == InvitationState::Waiting && can_manage(viewer, role)),
                     note: row.note,
-                    role: Role::from_number(row.role),
+                    role,
                     home: row.home,
                     limits_unreadable: limits.is_err(),
                     limits: limits.unwrap_or_default(),
@@ -227,17 +268,101 @@ impl Accounts {
             .fetch_optional(&mut *tx)
             .await?
             .ok_or(AccountsError::NotFound)?;
-        if Role::from_number(row.role).is_admin() && viewer.role != Role::Owner {
+        if !can_manage(viewer, Role::from_number(row.role)) {
             return Err(AccountsError::Forbidden(Forbid::OwnerOnly));
         }
         if row.used.is_some() {
             return Err(AccountsError::Conflict(Clash::InvitationGone(Gone::Used)));
         }
         if row.withdrawn.is_none() {
-            sqlx::query!("UPDATE invitations SET withdrawn = ?2 WHERE id = ?1", id, now).execute(&mut *tx).await?;
+            sqlx::query!(
+                "UPDATE invitations SET recipient=NULL, prefill_hash=NULL, withdrawn = ?2 WHERE id = ?1",
+                id,
+                now
+            )
+            .execute(&mut *tx)
+            .await?;
         }
         tx.commit().await?;
-        self.invitations_where(Some(id)).await?.into_iter().next().ok_or(AccountsError::NotFound)
+        self.invitation_by_id(viewer, id).await
+    }
+
+    /// Claim one attempt before contacting SMTP. A crash or lost reply leaves
+    /// it uncertain, so a second request cannot send another copy.
+    pub async fn begin_delivery(
+        &self,
+        viewer: &SessionViewer,
+        id: Uuid,
+        code: &str,
+    ) -> Result<(Invitation, String), AccountsError> {
+        self.administration(viewer).await?;
+        let invitation = self.invitation_by_id(viewer, id).await?;
+        if invitation.recipient.is_none() || invitation.limits_unreadable {
+            return Err(AccountsError::NotFound);
+        }
+        let token = self.hex::<{ crate::TOKEN_LEN }>();
+        let digest = hash_token(&token);
+        let hash = hash_token(&normalize_code(code));
+        let mut tx = self.inner.db.write().await?;
+        let now = self.now();
+        let changed = sqlx::query!(
+            "UPDATE invitations SET delivery='unknown', prefill_hash=?1
+            WHERE id=?2 AND code_hash=?3 AND recipient IS NOT NULL AND delivery IN ('failed','limited')
+            AND used IS NULL AND withdrawn IS NULL AND expires>?4",
+            digest,
+            id,
+            hash,
+            now
+        )
+        .execute(&mut *tx)
+        .await?;
+        if changed.rows_affected() != 1 {
+            return Err(AccountsError::NotFound);
+        }
+        tx.commit().await?;
+        Ok((invitation, token))
+    }
+
+    pub async fn finish_delivery(&self, id: Uuid, status: &str) -> Result<(), AccountsError> {
+        let mut tx = self.inner.db.write().await?;
+        sqlx::query!("UPDATE invitations SET delivery=?2 WHERE id=?1 AND delivery='unknown'", id, status)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn invitation_recipient(
+        &self,
+        code: &str,
+        token: &str,
+        device: &Device,
+    ) -> Result<Option<String>, AccountsError> {
+        let waiting = self.waiting_invitation(code, device).await?;
+        let digest = hash_token(token);
+        let now = self.now();
+        Ok(sqlx::query_scalar!(
+            "SELECT recipient FROM invitations WHERE id=?1 AND prefill_hash=?2 AND expires>?3",
+            waiting.id,
+            digest,
+            now
+        )
+        .fetch_optional(self.inner.db.read())
+        .await?
+        .flatten())
+    }
+
+    pub async fn forget_expired_recipients(&self) -> Result<(), AccountsError> {
+        let now = self.now();
+        let mut tx = self.inner.db.write().await?;
+        sqlx::query!(
+            "UPDATE invitations SET recipient=NULL,prefill_hash=NULL WHERE recipient IS NOT NULL AND expires<=?1",
+            now
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     /// The waiting invitation with `code`, by the attempt limits: wrong
@@ -315,7 +440,7 @@ impl Accounts {
         code: &str,
         name: &str,
         password: &str,
-        profile_name: Option<&str>,
+        profile: JoinProfile<'_>,
         device: &Device,
         linked: Option<(Uuid, crate::sso::VerifiedIdentity)>,
     ) -> Result<SignedIn, AccountsError> {
@@ -330,11 +455,11 @@ impl Accounts {
             None => None,
         };
         let name = check_name("name", name)?;
-        check_name("profile_name", profile_name.unwrap_or(&name))?;
+        check_name("profile_name", profile.name.unwrap_or(&name))?;
         check_password(password, &name)?;
         let hash = self.inner.passwords.hash(password, self.random()).await?;
         let link = linked.as_ref().map(|(provider, identity)| NewLink { provider: *provider, identity });
-        let signed_in = self.accept_waiting(&waiting, &name, Some(&hash), profile_name, device, link).await?;
+        let signed_in = self.accept_waiting(&waiting, &name, Some(&hash), profile, device, link).await?;
         if let Some((provider, _)) = linked {
             crate::sso::joined(provider, signed_in.me.account);
         }
@@ -349,17 +474,17 @@ impl Accounts {
         waiting: &Waiting,
         name: &str,
         hash: Option<&str>,
-        profile_name: Option<&str>,
+        profile: JoinProfile<'_>,
         device: &Device,
         link: Option<NewLink<'_>>,
     ) -> Result<SignedIn, AccountsError> {
-        let profile_name = check_name("profile_name", profile_name.unwrap_or(name))?;
+        let profile_name = check_name("profile_name", profile.name.unwrap_or(name))?;
         let now = self.now();
         let mut tx = self.inner.db.write().await?;
         // Taken here, in the transaction, so a code used twice at once makes
         // one account.
         let taken = sqlx::query!(
-            "UPDATE invitations SET used = ?2, used_by = ?3
+            "UPDATE invitations SET recipient=NULL, prefill_hash=NULL, used = ?2, used_by = ?3
              WHERE id = ?1 AND used IS NULL AND withdrawn IS NULL AND expires > ?2",
             waiting.id,
             now,
@@ -376,8 +501,10 @@ impl Accounts {
             let gone = gone(row.used, row.withdrawn, row.expires, now).unwrap_or(Gone::Used);
             return Err(AccountsError::Conflict(Clash::InvitationGone(gone)));
         }
+        let email = profile.email;
         let (account, profile) =
             self.insert_account(&mut tx, name, hash, &profile_name, waiting.role, waiting.home, false).await?;
+        crate::email::initial(&mut tx, account, email).await?;
         sqlx::query!("UPDATE invitations SET account_id = ?2 WHERE id = ?1", waiting.id, account)
             .execute(&mut *tx)
             .await?;
@@ -442,4 +569,11 @@ pub(crate) struct Waiting {
 /// without them.
 fn read_limits(json: &str) -> Result<InvitationLimits, AccountsError> {
     serde_json::from_str(json).map_err(|err| AccountsError::from(sqlx::Error::Decode(Box::new(err))))
+}
+
+/// Only the details submitted by the person joining, independent of delivery.
+#[derive(Default)]
+pub struct JoinProfile<'a> {
+    pub name: Option<&'a str>,
+    pub email: Option<&'a str>,
 }

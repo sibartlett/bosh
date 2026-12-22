@@ -128,6 +128,11 @@ pub(crate) enum InvitationStateView {
 /// An invitation, for administrators.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct InvitationView {
+    number: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recipient: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    delivery: Option<String>,
     id: Uuid,
     /// Who it's for, for administrators.
     note: String,
@@ -161,6 +166,9 @@ impl From<Invitation> for InvitationView {
     fn from(i: Invitation) -> Self {
         Self {
             id: i.id,
+            number: i.number,
+            recipient: i.recipient,
+            delivery: i.delivery,
             note: i.note,
             role: i.role.into(),
             home: i.home,
@@ -201,6 +209,7 @@ fn week() -> u32 {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct InvitationRequest {
+    email: Option<String>,
     /// Who it's for, for administrators; at most 64 characters.
     #[serde(default)]
     note: String,
@@ -239,6 +248,7 @@ pub(crate) async fn make(
     Json(request): Json<InvitationRequest>,
 ) -> Response {
     let viewer = take!(session(&state, &headers).await);
+    let email = take!(crate::email::optional(request.email.as_deref()));
     let new = NewInvitation {
         note: request.note,
         role: Role::from(request.role),
@@ -246,8 +256,12 @@ pub(crate) async fn make(
         limits: request.limits.into(),
         days: request.days,
     };
-    match state.accounts.make_invitation(&viewer, new).await {
-        Ok((invitation, code)) => {
+    match state.accounts.make_invitation_to(&viewer, new, email).await {
+        Ok((mut invitation, code)) => {
+            if email.is_some() {
+                invitation.delivery =
+                    Some(deliver(&state, viewer, invitation.id, code.expose()).await.unwrap_or("unknown").to_owned());
+            }
             let made = MadeInvitation {
                 invitation: invitation.into(),
                 path: format!("/invite/{}", code.expose()),
@@ -371,6 +385,7 @@ pub(crate) async fn preview(
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AcceptRequest {
+    email: Option<String>,
     /// The invitation's code.
     code: String,
     /// The sign-in name they choose.
@@ -417,7 +432,8 @@ pub(crate) async fn accept(
     Json(request): Json<AcceptRequest>,
 ) -> Response {
     let device = device(&headers, address);
-    let profile_name = request.profile_name.as_deref();
+    let email = take!(crate::email::optional(request.email.as_deref()));
+    let profile = accounts::invitations::JoinProfile { name: request.profile_name.as_deref(), email };
     let linked = if request.tailscale {
         Some(take!(crate::tailscale::invitation_identity(&state, &connection, &headers).await))
     } else {
@@ -425,10 +441,130 @@ pub(crate) async fn accept(
     };
     let result = state
         .accounts
-        .accept_invitation(&request.code, &request.name, &request.password, profile_name, &device, linked)
+        .accept_invitation(&request.code, &request.name, &request.password, profile, &device, linked)
         .await;
     match result {
-        Ok(done) => signed_in(&state, &headers, address, done).await,
+        Ok(done) => {
+            crate::email::send(&state, done.me.account, done.me.account, email).await;
+            signed_in(&state, &headers, address, done).await
+        }
+        Err(err) => invitation_error(err),
+    }
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RetryRequest {
+    code: String,
+}
+
+/// Retry only a definite failure with the original invitation and destination.
+#[utoipa::path(
+    post,
+    path = "/invitations/{id}/retry",
+    operation_id = "retry_invitation",
+    tag = "users",
+    params(("id" = Uuid, Path, description = "The invitation")),
+    request_body = RetryRequest,
+    responses(
+        (status = 200, description = "Delivery status", body = String),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Administration required", body = ApiError),
+        (status = 404, description = "No matching retryable invitation", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn retry(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(request): Json<RetryRequest>,
+) -> Response {
+    let viewer = take!(session(&state, &headers).await);
+    match deliver(&state, viewer, id, &request.code).await {
+        Ok(status) => Json(status).into_response(),
+        Err(err) => invitation_error(err),
+    }
+}
+
+async fn deliver(
+    state: &AppState,
+    viewer: accounts::SessionViewer,
+    id: Uuid,
+    code: &str,
+) -> Result<&'static str, accounts::AccountsError> {
+    if !accounts::invitations::InvitationCode::canonical(code) {
+        return Err(accounts::AccountsError::NotFound);
+    }
+    let (invitation, token) = state.accounts.begin_delivery(&viewer, id, code).await?;
+    let recipient = invitation.recipient.ok_or(accounts::AccountsError::NotFound)?;
+    let address = state.away.get().map(|a| a.address()).unwrap_or_default();
+    let base = address.url().or_else(|| crate::address::local_address(state));
+    let access = match address.way {
+        away::Way::Home | away::Way::HomeHttps => smtp::Access::Home,
+        away::Way::Tailscale => smtp::Access::Tailscale,
+        away::Way::Proxy | away::Way::Funnel => smtp::Access::Public,
+    };
+    let state = state.clone();
+    let path = format!("/invite/{code}#email={token}");
+    // Finish recording the outcome even when the browser leaves.
+    Ok(tokio::spawn(async move {
+        let status = if let Some(base) = base {
+            let name = state.accounts.server_name().await.ok().flatten().unwrap_or_else(|| "Bosh".into());
+            let language = crate::language::server_language(&state).await;
+            let message = smtp::Template::Invitation {
+                name,
+                inviter: invitation.made_by.unwrap_or_else(|| "Bosh".into()),
+                link: format!("{base}{path}"),
+                expires: state.context.zone().date_at(invitation.expires).strftime("%B %-d, %Y").to_string(),
+                access,
+            };
+            match state.mail.send(viewer.account, &recipient, language, message).await {
+                Ok(()) => "sent",
+                Err(smtp::Failure::Limited) => "limited",
+                Err(smtp::Failure::Timeout | smtp::Failure::Connect) => "unknown",
+                Err(_) => "failed",
+            }
+        } else {
+            "failed"
+        };
+        let _ = state.accounts.finish_delivery(id, status).await;
+        status
+    })
+    .await
+    .unwrap_or("unknown"))
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PrefillRequest {
+    code: String,
+    token: String,
+}
+
+/// The opaque fragment from the email is sent only in the body.
+#[utoipa::path(
+    post,
+    path = "/auth/invitations/prefill",
+    operation_id = "invitation_prefill",
+    tag = "auth",
+    request_body = PrefillRequest,
+    responses(
+        (status = 200, description = "Optional recipient", body = Option<String>),
+        (status = 404, description = "No such invitation", body = ApiError),
+        (status = 409, description = "No longer waiting", body = ApiError),
+        (status = 429, description = "Too many attempts", body = ApiError),
+    ),
+    extensions(("x-access" = json!("public"))),
+)]
+pub(crate) async fn prefill(
+    State(state): State<AppState>,
+    address: PeerAddress,
+    headers: HeaderMap,
+    Json(request): Json<PrefillRequest>,
+) -> Response {
+    match state.accounts.invitation_recipient(&request.code, &request.token, &device(&headers, address)).await {
+        Ok(recipient) => Json(recipient).into_response(),
         Err(err) => invitation_error(err),
     }
 }

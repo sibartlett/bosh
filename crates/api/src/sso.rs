@@ -552,6 +552,7 @@ fn start_again() -> Response {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SsoJoinRequest {
+    email: Option<String>,
     /// The sign-in name they choose.
     name: String,
     /// The main profile's name; the sign-in name if left out.
@@ -584,8 +585,11 @@ pub(crate) async fn join(
 ) -> Response {
     let device = device(&headers, address);
     let binding = flow_binding(&headers);
-    match state.accounts.sso_join(binding, &request.name, request.profile_name.as_deref(), &device).await {
+    let email = take!(crate::email::optional(request.email.as_deref()));
+    let profile = accounts::invitations::JoinProfile { name: request.profile_name.as_deref(), email };
+    match state.accounts.sso_join(binding, &request.name, profile, &device).await {
         Ok(done) => {
+            crate::email::send(&state, done.me.account, done.me.account, email).await;
             let mut response = crate::auth::signed_in(&state, &headers, address, done).await;
             flow_cookies_again(&headers, false, response.headers_mut());
             response

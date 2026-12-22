@@ -1230,6 +1230,15 @@ not served yet.
 | Events, remote | `/events`, `/remote` | This page |
 | The OpenAPI document | `/openapi.json` | [This page](#the-openapi-document) |
 
+For [email invitations](accounts.md#email-invitations), `POST /invitations`
+accepts an optional `email`. Creation returns the copyable path even when
+delivery fails. The invitation reports `delivery` separately (`sent`,
+`failed`, `limited` or `unknown`). Only `failed` and `limited` allow
+`POST /invitations/{id}/retry` with the original code. The emailed link
+adds a random fragment. The client sends it as `token` with `code` in the
+body of `POST /auth/invitations/prefill`. Joining with a password or a
+provider accepts an optional `email` for separate verification.
+
 The federation protocol between servers (`/federation/v1/…`) is a separate
 API, specified in [federation.md](federation.md), never reachable with a
 client's token. The Jellyfin- and Plex-compatible APIs are separate too,

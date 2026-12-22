@@ -25,8 +25,26 @@ administrator. If your friend lives elsewhere, first check that they can
    can change server settings and see every library and rating.
 3. Choose the libraries they can use, set any age limit and check when
    the invitation expires.
-4. Choose **Make the invitation**, then **Copy**. Send the link privately.
+4. To share a link, leave the email address blank if you see it. Choose
+   **Make the invitation**, then **Copy**. Send the link privately.
    Bosh only shows it once.
+
+In development builds, you can also send the invitation by email after
+an administrator connects a [mail server](/docs/reference/configuration/#mail-server).
+Check whether your friend needs to be on your home network or connected
+through Tailscale. Enter one address and choose **Send invitation**.
+
+**Invitation sent** means the mail server accepted the message. Look in
+**Settings → Users → Invitations** to see whether your friend has joined.
+You can see the original address only while the invitation is waiting.
+
+If sending fails, choose **Try again** on the same page or copy the link.
+At the send limit, wait a minute before trying again. If Bosh can’t tell
+whether the message went through, check with your friend first.
+
+The email link fills in the original address, so avoid forwarding it.
+Your friend can edit or clear it before creating their account. A copied
+link leaves it blank. They [verify their address separately](#verify-your-email-address).
 
 Each link works once. If [password sign-in is off](/docs/managing-your-server/single-sign-on/#turn-off-password-sign-in),
 the person you invite must join through your sign-in provider.

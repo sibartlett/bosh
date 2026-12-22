@@ -17,6 +17,7 @@ use lettre::{
 };
 use serde::Deserialize;
 use serde_json::Value;
+use std::hash::{BuildHasher, RandomState};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
     sync::{Arc, Mutex, PoisonError},
@@ -258,18 +259,24 @@ impl Server {
 
 // Two bounded sliding windows. Replacing the connection doesn't reset either.
 #[derive(Default)]
-struct Window(Vec<(Duration, Uuid, Option<String>)>);
+struct Window {
+    // Keep only a per-window comparison key. An invitation can be used or
+    // withdrawn long before another send prunes the window.
+    recipients: RandomState,
+    attempts: Vec<(Duration, Uuid, Option<u64>)>,
+}
 impl Window {
     fn take(&mut self, now: Duration, actor: Uuid, to: Option<String>) -> Result<(), Failure> {
-        self.0.retain(|(at, _, _)| now.saturating_sub(*at) < Duration::from_secs(60));
+        let to = to.map(|address| self.recipients.hash_one(address));
+        self.attempts.retain(|(at, _, _)| now.saturating_sub(*at) < Duration::from_secs(60));
         let (server, per_actor) = if to.is_some() { (60, 20) } else { (12, 5) };
-        if self.0.len() >= server
-            || self.0.iter().filter(|(_, a, _)| *a == actor).count() >= per_actor
-            || (to.is_some() && self.0.iter().filter(|(_, _, r)| *r == to).count() >= 3)
+        if self.attempts.len() >= server
+            || self.attempts.iter().filter(|(_, a, _)| *a == actor).count() >= per_actor
+            || (to.is_some() && self.attempts.iter().filter(|(_, _, r)| *r == to).count() >= 3)
         {
             return Err(Failure::Limited);
         }
-        self.0.push((now, actor, to));
+        self.attempts.push((now, actor, to));
         Ok(())
     }
 }
@@ -360,6 +367,10 @@ impl Mail {
         let builder =
             Message::builder().date(self.context.clock().now()).from(server.from.clone().into()).to(recipient.into());
         let message = match template {
+            Template::Invitation { name, inviter, link, expires, access } => {
+                let (subject, body) = invitation(language, &name, &inviter, &link, &expires, access);
+                builder.subject(subject).multipart(body)
+            }
             Template::Diagnostic => {
                 builder.subject(i18n::t(language, "mail.subject")).body(i18n::t(language, "mail.body"))
             }
@@ -378,7 +389,40 @@ impl Mail {
 /// Settings tests use NOOP and never send a message.
 pub enum Template {
     Diagnostic,
+    Invitation { name: String, inviter: String, link: String, expires: String, access: Access },
     Verification { name: String, link: String },
+}
+
+#[derive(Clone, Copy)]
+pub enum Access {
+    Home,
+    Tailscale,
+    Public,
+}
+
+fn invitation(
+    language: &str,
+    name: &str,
+    inviter: &str,
+    link: &str,
+    expires: &str,
+    access: Access,
+) -> (String, lettre::message::MultiPart) {
+    let title = i18n::t(language, "mail.inviteTitle");
+    let intro = i18n::t_with(language, "mail.inviteIntro", &[("server", name), ("inviter", inviter)]);
+    let action = i18n::t(language, "mail.inviteAction");
+    let mut expiry = i18n::t_with(language, "mail.inviteExpiry", &[("date", expires)]);
+    let hint = match access {
+        Access::Home => Some("mail.inviteHome"),
+        Access::Tailscale => Some("mail.inviteTail"),
+        Access::Public => None,
+    };
+    if let Some(key) = hint {
+        expiry.push(' ');
+        expiry.push_str(&i18n::t(language, key));
+    }
+    let ignore = i18n::t(language, "mail.inviteIgnore");
+    letter(language, link, title, &intro, &action, &expiry, &ignore)
 }
 
 fn verification(language: &str, name: &str, link: &str) -> (String, lettre::message::MultiPart) {
@@ -386,11 +430,23 @@ fn verification(language: &str, name: &str, link: &str) -> (String, lettre::mess
     let intro = i18n::t_with(language, "mail.intro", &[("server", name)]);
     let action = i18n::t(language, "mail.action");
     let expiry = i18n::t(language, "mail.expiry");
-    let fallback = i18n::t(language, "mail.fallback");
     let ignore = i18n::t(language, "mail.ignore");
+    letter(language, link, title, &intro, &action, &expiry, &ignore)
+}
+
+fn letter(
+    language: &str,
+    link: &str,
+    title: String,
+    intro: &str,
+    action: &str,
+    expiry: &str,
+    ignore: &str,
+) -> (String, lettre::message::MultiPart) {
+    let fallback = i18n::t(language, "mail.fallback");
     let plain = format!("{title}\n\n{intro}\n\n{action}: {link}\n\n{expiry}\n\n{ignore}");
     let escape = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
-    let intro = escape(&intro);
+    let intro = escape(intro);
     let link = escape(link);
     let html = format!(
         r#"<main style="max-width:560px;margin:auto;padding:32px;font:17px/1.5 sans-serif;color:#20452f">

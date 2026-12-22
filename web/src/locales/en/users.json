@@ -288,11 +288,11 @@
     "deleted": "Deleted {{name}}."
   },
   "invitations": {
-    "lede": "An invitation is a link that makes one account. Send it however you like: Bosh doesn't email it.",
+    "lede": "Each invitation makes one account. Share the link privately.",
     "waiting": "Waiting",
     "noneWaiting": "No invitation is waiting.",
     "done": "Used, expired and withdrawn",
-    "noNote": "An invitation",
+    "noNote": "Invitation {{number}}",
     "everyLibrary": "Every library",
     "librariesGone_one": "{{count}} library no longer here",
     "librariesGone_other": "{{count}} libraries no longer here",
@@ -315,12 +315,15 @@
     "made": "Made {{when}}",
     "withdraw": "Withdraw…",
     "withdrawNamed": "Withdraw the invitation for {{note}}",
-    "ask": "Withdraw the invitation?",
     "askNamed": "Withdraw the invitation for {{note}}?",
     "askBody": "Its link stops working at once. If they still want to join, make another.",
     "askConfirm": "Withdraw it",
     "withdrawing": "Withdrawing…",
-    "withdrawn": "Withdrawn. Its link no longer works."
+    "withdrawn": "Withdrawn. Its link no longer works.",
+    "sent": "Email accepted",
+    "failed": "Email not sent",
+    "limited": "Email limit reached",
+    "unknown": "Email status unknown"
   },
   "new": {
     "title": "Invite someone",
@@ -349,12 +352,15 @@
     "inAWeek": "In a week ({{date}})",
     "inThirty": "In 30 days ({{date}})",
     "confirm": "Make the invitation",
-    "making": "Making…"
+    "making": "Making…",
+    "emailHint": "Leave this blank to share the link yourself.",
+    "homeOnly": "The recipient must be connected to your home network to accept this invitation.",
+    "tail": "The recipient must connect to your Tailscale network to accept this invitation.",
+    "send": "Send invitation",
+    "sending": "Sending…"
   },
   "made": {
     "title": "Invitation made",
-    "line": "Send this link. It makes one account, and works until {{when}}.",
-    "lineFor": "Send {{note}} this link. It makes one account, and works until {{when}}.",
     "link": "Invitation link",
     "copy": "Copy",
     "copied": "Copied.",
@@ -367,7 +373,14 @@
     "no": "No",
     "done": "Done",
     "waiting": "The invitation is waiting.",
-    "atHome": "Works only on your home network"
+    "atHome": "Works only on your home network",
+    "sent": "Invitation sent",
+    "accepted": "Your mail server accepted the invitation. It may take a few minutes to arrive.",
+    "failed": "The email couldn’t be sent. Try again or copy the link and share it privately.",
+    "limited": "You’ve reached the email limit. Try again in a minute or copy the link.",
+    "unknown": "The mail server may have accepted the email. Check with the recipient before sharing the link again.",
+    "retry": "Try again",
+    "summary": "{{label}} · Works once, until {{when}}."
   },
   "homeTab": {
     "homeLine": "The household living with the server. Their profiles cast to the TVs and speakers on the home network; friends elsewhere don't.",

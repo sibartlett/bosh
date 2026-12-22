@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE invitations SET recipient=NULL,prefill_hash=NULL WHERE recipient IS NOT NULL AND expires<=?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "c3e505afea394081478a548f2fb27f431f6c7849932d2e3b2fd8094636cb62d7"
+}

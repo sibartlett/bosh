@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT recipient FROM invitations WHERE id=?1 AND prefill_hash=?2 AND expires>?3",
+  "describe": {
+    "columns": [
+      {
+        "name": "recipient",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "invitations",
+            "name": "recipient"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "92c3f40209c991a7b3aded04dbb13d4316245ddd33a95f51fa3bf75b918a05e6"
+}

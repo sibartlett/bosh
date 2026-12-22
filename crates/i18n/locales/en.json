@@ -1,5 +1,12 @@
 {
   "mail": {
+    "inviteTitle": "You’re invited to Bosh",
+    "inviteIntro": "{{inviter}} invited you to join {{server}}.",
+    "inviteAction": "Accept invitation",
+    "inviteExpiry": "This link works once and expires on {{date}}.",
+    "inviteHome": "Connect to the home network where Bosh runs to accept this invitation.",
+    "inviteTail": "Connect to the server’s Tailscale network to accept this invitation.",
+    "inviteIgnore": "If you weren’t expecting this invitation, you can ignore it.",
     "verify": "Verify your email",
     "intro": "Confirm this address for your Bosh account on {{server}}.",
     "action": "Verify email",

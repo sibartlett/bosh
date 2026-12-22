@@ -22,6 +22,7 @@ enum Reply {
     Test,
     Accept,
     Verify,
+    Invite,
     Refuse,
     Drop,
     BadLogin,
@@ -69,8 +70,16 @@ async fn listener(starttls: bool, replies: Vec<Reply>) -> (Value, tokio::task::J
                         message.push_str(&line);
                         continue;
                     }
-                    if reply == Reply::Verify {
-                        assert!(message.contains("Subject: Verify your email"));
+                    // Quoted-printable can wrap inside a name or link.
+                    let message = message.replace("=\r\n", "");
+                    if matches!(reply, Reply::Verify | Reply::Invite) {
+                        if reply == Reply::Verify {
+                            assert!(message.contains("Subject: Verify your email"));
+                        } else {
+                            assert!(message.contains("Accept invitation"));
+                            assert!(message.contains("home network"));
+                            assert!(message.contains("&lt;Alex&gt;"));
+                        }
                         assert!(message.contains("text/plain") && message.contains("text/html"));
                         assert!(!message.split("text/html").last().unwrap().contains("<test>"));
                         assert!(message.contains("&lt;test&gt;"));
@@ -159,7 +168,8 @@ async fn tests_authenticate_without_sending_and_only_a_working_replacement_takes
     let queued = mail.send(actor, "waiting@example.com", "en", Template::Diagnostic);
     tokio::pin!(queued);
     // Poll through the store lookup until the send has spent its slot.
-    while !mail.sends.lock().unwrap().0.iter().any(|(_, _, to)| to.as_deref() == Some("waiting@example.com")) {
+    let key = mail.sends.lock().unwrap().recipients.hash_one("waiting@example.com");
+    while !mail.sends.lock().unwrap().attempts.iter().any(|(_, _, to)| *to == Some(key)) {
         tokio::select! {
             result = &mut queued => panic!("send finished before a permit was available: {result:?}"),
             () = tokio::task::yield_now() => {}
@@ -252,9 +262,9 @@ async fn a_server_without_starttls_never_gets_credentials_or_a_saved_connection(
 }
 
 #[tokio::test]
-async fn verification_sends_both_parts_and_escapes_the_server_name() {
+async fn verification_and_invitations_send_both_parts_and_escape_names() {
     let (mail, _dir) = mail().await;
-    let (settings, task) = listener(false, vec![Reply::Test, Reply::Verify]).await;
+    let (settings, task) = listener(false, vec![Reply::Test, Reply::Verify, Reply::Invite]).await;
     let actor = Uuid::nil();
     mail.configure(actor, None, Some(settings)).await.unwrap();
     mail.send(
@@ -262,6 +272,20 @@ async fn verification_sends_both_parts_and_escapes_the_server_name() {
         "watcher@example.com",
         "en",
         Template::Verification { name: "<test>".into(), link: "https://bosh.example.com/verify#token".into() },
+    )
+    .await
+    .unwrap();
+    mail.send(
+        actor,
+        "watcher@example.com",
+        "en",
+        Template::Invitation {
+            name: "<test>".into(),
+            inviter: "<Alex>".into(),
+            link: "https://bosh.example.com/invite/code#email=token".into(),
+            expires: "2026-12-22".into(),
+            access: Access::Home,
+        },
     )
     .await
     .unwrap();

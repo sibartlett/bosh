@@ -124,14 +124,35 @@ async fn an_invitations_limits_become_the_new_main_profiles() {
     let member =
         NewInvitation { note: String::new(), role: Role::Member, home: false, limits: limits.clone(), days: 7 };
     let (_, code) = s.accounts.make_invitation(&sam, member).await.unwrap();
-    let joined = s.accounts.accept_invitation(code.expose(), "priya", PASSWORD, None, &device(), None).await.unwrap();
+    let joined = s
+        .accounts
+        .accept_invitation(
+            code.expose(),
+            "priya",
+            PASSWORD,
+            accounts::invitations::JoinProfile::default(),
+            &device(),
+            None,
+        )
+        .await
+        .unwrap();
     assert_eq!(*s.limits.asked.lock().unwrap(), [Asked::Invitation(joined.me.profile, limits.clone())]);
 
     // An administrator's invitation carries none, and none are given.
     let admin = NewInvitation { role: Role::Administrator, limits, ..member_like() };
     let (made, code) = s.accounts.make_invitation(&sam, admin).await.unwrap();
     assert_eq!(made.limits, InvitationLimits::default());
-    s.accounts.accept_invitation(code.expose(), "alex", PASSWORD, None, &device(), None).await.unwrap();
+    s.accounts
+        .accept_invitation(
+            code.expose(),
+            "alex",
+            PASSWORD,
+            accounts::invitations::JoinProfile::default(),
+            &device(),
+            None,
+        )
+        .await
+        .unwrap();
     assert_eq!(s.limits.asked.lock().unwrap().len(), 1);
 }
 
@@ -144,7 +165,18 @@ async fn a_change_of_owner_is_told_once_saved() {
     changes.mark_unchanged();
     let admin = NewInvitation { role: Role::Administrator, ..member_like() };
     let (_, code) = s.accounts.make_invitation(&sam, admin).await.unwrap();
-    let alex = s.accounts.accept_invitation(code.expose(), "alex", PASSWORD, None, &device(), None).await.unwrap();
+    let alex = s
+        .accounts
+        .accept_invitation(
+            code.expose(),
+            "alex",
+            PASSWORD,
+            accounts::invitations::JoinProfile::default(),
+            &device(),
+            None,
+        )
+        .await
+        .unwrap();
     assert!(!changes.has_changed().unwrap(), "an administrator joining isn't one");
     let wrong = s.accounts.hand_over(&sam, alex.me.profile, "not the password", None, &device()).await;
     assert!(wrong.is_err());
@@ -343,4 +375,41 @@ async fn a_profiles_languages_are_read_by_it_and_by_its_sessions() {
     assert!(matches!(refused, Err(AccountsError::Invalid { field: "interface_language", .. })), "{refused:?}");
     let cleared = ProfileChange { interface_language: Some(None), ..ProfileChange::default() };
     assert_eq!(s.accounts.change_profile(&sam, sam.profile, cleared).await.unwrap().interface_language, None);
+}
+
+#[tokio::test]
+async fn email_prefill_is_bound_to_the_waiting_invitation_and_does_not_verify_an_account() {
+    let s = setup().await;
+    let sam = owner(&s).await;
+    let accounts = &s.accounts;
+    let recipient = Some("first@example.com");
+    let (one, code) = accounts.make_invitation_to(&sam, member_like(), recipient).await.unwrap();
+    let (two, other) = accounts.make_invitation_to(&sam, member_like(), recipient).await.unwrap();
+    let code = code.expose();
+    assert_ne!(one.number, two.number);
+    assert!(accounts.begin_delivery(&sam, one.id, other.expose()).await.is_err());
+    let (_, token) = accounts.begin_delivery(&sam, one.id, code).await.unwrap();
+    assert!(accounts.begin_delivery(&sam, one.id, code).await.is_err());
+    assert_eq!(accounts.invitation_recipient(code, &token, &device()).await.unwrap().as_deref(), recipient);
+    assert_eq!(accounts.invitation_recipient(other.expose(), &token, &device()).await.unwrap(), None);
+    assert_eq!(accounts.invitation_recipient(code, "wrong", &device()).await.unwrap(), None);
+    accounts.finish_delivery(one.id, "failed").await.unwrap();
+    let (again, _) = accounts.begin_delivery(&sam, one.id, code).await.unwrap();
+    assert_eq!(one.expires, again.expires);
+    accounts.finish_delivery(one.id, "sent").await.unwrap();
+    assert!(accounts.begin_delivery(&sam, one.id, code).await.is_err());
+    let email = Some("different@example.com");
+    let profile = accounts::invitations::JoinProfile { name: None, email };
+    let done = accounts.accept_invitation(code, "river", PASSWORD, profile, &device(), None).await.unwrap();
+    let viewer = accounts.session(done.token.expose()).await.unwrap().unwrap();
+    let saved = accounts.email(&viewer).await.unwrap();
+    assert_eq!(saved.pending.as_deref(), email);
+    assert!(saved.verified.is_none());
+    accounts.withdraw_invitation(&sam, two.id).await.unwrap();
+    let left: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM invitations WHERE recipient IS NOT NULL OR prefill_hash IS NOT NULL")
+            .fetch_one(s.db.read())
+            .await
+            .unwrap();
+    assert_eq!(left, 0);
 }

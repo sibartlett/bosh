@@ -6,10 +6,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useNavigate } from "react-router";
+import { Link, Navigate, useNavigate } from "react-router";
 import { api, call, Failure, type Library, type Me } from "../api";
 import type { Account, Role } from "../account/data";
-import { andList, date, when } from "../format";
+import { andList, count, date, when } from "../format";
 import { t as tText } from "../i18n";
 import { Labels, orList, quoted } from "../limits/Labels";
 import {
@@ -57,6 +57,8 @@ import {
 import { AddProfileDialog, UsersTabs } from "./parts";
 import { countryName } from "../names";
 import { Addresses } from "../address/Addresses";
+import { connectionsQuery } from "../settings/tmdb";
+import { addressQuery, onInternet } from "../settings/address/data";
 import { addressesOf, useAddresses } from "../address/data";
 import { meQuery } from "../signin/session";
 
@@ -222,7 +224,9 @@ function Row({
       )}
     >
       <div className="flex min-w-0 flex-col gap-0.5">
-        <strong className="font-semibold">{i.note || t("invitations.noNote")}</strong>
+        <strong className="font-semibold">{invitationLabel(i)}</strong>
+        {i.recipient && <span className="text-sm [overflow-wrap:anywhere]">{i.recipient}</span>}
+        {i.delivery && <span className="text-sm text-ink-soft">{t(`invitations.${deliveryStatus(i.delivery)}`)}</span>}
         <small className="text-sm text-muted">{facts.join(" · ")}</small>
         <small className="text-xs text-muted">
           {i.made_by
@@ -236,7 +240,7 @@ function Row({
           <Button
             kind="quiet"
             onClick={onWithdraw}
-            aria-label={i.note ? t("invitations.withdrawNamed", { note: i.note }) : undefined}
+            aria-label={t("invitations.withdrawNamed", { note: invitationLabel(i) })}
           >
             {t("invitations.withdraw")}
           </Button>
@@ -272,7 +276,7 @@ function Withdraw({ invitation, onClose }: { invitation: Invitation; onClose: ()
   });
   return (
     <AskFirst
-      title={invitation.note ? t("invitations.askNamed", { note: invitation.note }) : t("invitations.ask")}
+      title={t("invitations.askNamed", { note: invitationLabel(invitation) })}
       confirm={t("invitations.askConfirm")}
       busy={withdraw.isPending && t("invitations.withdrawing")}
       error={withdraw.error}
@@ -320,13 +324,15 @@ export function ageLimit(draft: AgeDraft): InvitationLimits["age_limit"] {
   }
 }
 
+type ResultLink = { link: string } & import("../schema").components["schemas"]["MadeInvitation"];
+
 /** Invite someone: what the new account starts with, and the link, shown once. */
 export function NewInvitation({ me }: { me: Me }) {
   const { t } = useTranslation(["users", "common", "limits"]);
   const ratings = useQuery(ratingsQuery);
   const labels = useQuery(labelsQuery);
   const libraries = useQuery(librariesQuery);
-  const [made, setMade] = useState<{ link: string; path: string; invitation: Invitation } | null>(null);
+  const [made, setMade] = useState<ResultLink | null>(null);
   if (made) return <Made made={made} libraries={libraries.data?.items ?? []} />;
   const failed = ratings.error ?? labels.error ?? libraries.error;
   const ready = ratings.data && labels.data && libraries.data;
@@ -348,16 +354,24 @@ export function NewInvitation({ me }: { me: Me }) {
   );
 }
 
+function invitationLabel(i: Invitation) {
+  return i.note || tText("users:invitations.noNote", { number: count(i.number) });
+}
+
 function Form(props: {
   me: Me;
   systems: RatingSystem[];
   labels: string[];
   libraries: Library[];
-  onMade: (made: { link: string; path: string; invitation: Invitation }) => void;
+  onMade: (made: ResultLink) => void;
 }) {
   const { t } = useTranslation(["users", "common", "limits"]);
   const client = useQueryClient();
   const owner = isOwner(props.me);
+  const mail = useQuery(connectionsQuery).data?.items.some((c) => c.integration === "smtp");
+  const way = useQuery({ ...addressQuery, enabled: !!mail }).data?.way ?? "home";
+  const [email, setEmail] = useState("");
+  const recipient = email.trim();
   const accounts = useQuery(accountsQuery);
   const country = startingCountry(props.systems, null, useServerCountry());
   const [draft, setDraft] = useState<Draft>(() => ({
@@ -389,6 +403,7 @@ function Form(props: {
   };
   const member = draft.role === "member";
   const make = useMutation({
+    gcTime: 0,
     mutationFn: () => {
       const limits: InvitationLimits | undefined = member
         ? {
@@ -401,7 +416,14 @@ function Form(props: {
         : undefined;
       return call(
         api.POST("/api/v1/invitations", {
-          body: { note: draft.note.trim(), role: draft.role, home: draft.home, days: draft.days, limits },
+          body: {
+            email: recipient || undefined,
+            note: draft.note.trim(),
+            role: draft.role,
+            home: draft.home,
+            days: draft.days,
+            limits,
+          },
         }),
       );
     },
@@ -409,11 +431,12 @@ function Form(props: {
       void client.invalidateQueries({ queryKey: invitationsQuery.queryKey });
       // At Bosh's address, once it has one: it works at home and away.
       const at = addressesOf(client.getQueryData<Me>(meQuery.queryKey)).main ?? globalThis.location?.origin ?? "";
-      props.onMade({ link: `${at}${answer.path}`, path: answer.path, invitation: answer.invitation });
+      props.onMade({ ...answer, link: `${at}${answer.path}` });
     },
   });
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (make.isPending) return;
     if (member && !draft.every && draft.libraries.length === 0) {
       setProblem(t("new.oneLibrary"));
       return;
@@ -496,10 +519,24 @@ function Form(props: {
         ]}
         onChange={(days) => set({ days: Number(days) })}
       />
+      {(mail || email) && (
+        <Field
+          label={t("make.email")}
+          type="email"
+          autoComplete="off"
+          value={email}
+          readOnly={make.isPending}
+          hint={[t("new.emailHint"), !onInternet(way) ? t(way === "tailscale" ? "new.tail" : "new.homeOnly") : ""].join(
+            " ",
+          )}
+          error={fieldError(make.error, "email")}
+          onChange={(e) => setEmail(e.target.value)}
+        />
+      )}
       {make.error && !aboutFields(make.error) && <Problem error={asError(make.error)} />}
       <div className="flex flex-wrap gap-3">
-        <Button type="submit" kind="primary" busy={make.isPending && t("new.making")}>
-          {t("new.confirm")}
+        <Button type="submit" kind="primary" busy={make.isPending && t(recipient ? "new.sending" : "new.making")}>
+          {t(recipient ? "new.send" : "new.confirm")}
         </Button>
         <Link to="/settings/users/invitations" className={buttonClass("quiet")}>
           {t("cancel")}
@@ -720,14 +757,12 @@ export function InviteAge(props: {
   );
 }
 
+function deliveryStatus(value: string) {
+  return value === "sent" || value === "failed" || value === "limited" ? value : "unknown";
+}
+
 /** The invitation just made: its link, this once. Leaving the page forgets it. */
-function Made({
-  made,
-  libraries,
-}: {
-  made: { link: string; path: string; invitation: Invitation };
-  libraries: Library[];
-}) {
+function Made({ made, libraries }: { made: ResultLink; libraries: Library[] }) {
   const { t } = useTranslation(["users", "common", "limits"]);
   const navigate = useNavigate();
   const id = useId();
@@ -735,6 +770,24 @@ function Made({
   const [copied, setCopied] = useState<"copied" | "byHand" | null>(null);
   const { main } = useAddresses();
   const i = made.invitation;
+  const client = useQueryClient();
+  const retry = useMutation({
+    gcTime: 0,
+    mutationFn: () =>
+      call(
+        api.POST("/api/v1/invitations/{id}/retry", {
+          params: { path: { id: i.id } },
+          body: { code: made.code },
+        }),
+      ),
+    onSettled: () => void client.invalidateQueries({ queryKey: invitationsQuery.queryKey }),
+  });
+  // The invitation may have been used or withdrawn in another browser.
+  // Once the server refuses a retry, drop the stale recipient and link.
+  if (retry.error instanceof Failure && [401, 403, 404].includes(retry.error.status))
+    return <Navigate to="/settings/users/invitations" replace />;
+  const status = retry.error ? "unknown" : deliveryStatus(retry.data ?? i.delivery ?? "");
+
   const copy = async () => {
     const field = document.getElementById(id) as HTMLInputElement | null;
     field?.select();
@@ -747,13 +800,29 @@ function Made({
   };
   return (
     <div className="flex flex-col gap-section">
-      <AreaHead area="users" title={t("made.title")} back={back(t("tabs.invitations"))} />
+      <AreaHead
+        area="users"
+        title={t(status === "sent" ? "made.sent" : "made.title")}
+        back={back(t("tabs.invitations"))}
+      />
       <div className="flex max-w-[44rem] flex-col gap-5">
         <p className="text-md">
-          {i.note
-            ? t("made.lineFor", { note: i.note, when: date(new Date(i.expires), { month: "long", day: "numeric" }) })
-            : t("made.line", { when: date(new Date(i.expires), { month: "long", day: "numeric" }) })}
+          {t("made.summary", {
+            label: invitationLabel(i),
+            when: date(new Date(i.expires), { month: "long", day: "numeric" }),
+          })}
         </p>
+        {i.delivery && (
+          <div className="flex flex-col items-start gap-3" role="status">
+            <strong className="max-w-full [overflow-wrap:anywhere]">{i.recipient}</strong>
+            <p>{t(status === "sent" ? "made.accepted" : `made.${status}`)}</p>
+            {(status === "failed" || status === "limited") && (
+              <Button kind="secondary" busy={retry.isPending && t("new.sending")} onClick={() => retry.mutate()}>
+                {t("made.retry")}
+              </Button>
+            )}
+          </div>
+        )}
         <div className="flex flex-col gap-1.5">
           <label htmlFor={id} className="text-sm font-semibold text-ink-soft">
             {t("made.link")}

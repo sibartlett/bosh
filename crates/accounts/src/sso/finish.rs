@@ -678,21 +678,21 @@ impl Accounts {
         &self,
         binding: Binding<'_>,
         name: &str,
-        profile_name: Option<&str>,
+        profile: crate::invitations::JoinProfile<'_>,
         device: &Device,
     ) -> Result<SignedIn, AccountsError> {
         let (binding, https, provider, invitation, identity) =
             self.take_join(binding).ok_or(AccountsError::NotFound)?;
         let result = async {
             let name = check_name("name", name)?;
-            check_name("profile_name", profile_name.unwrap_or(&name))?;
+            check_name("profile_name", profile.name.unwrap_or(&name))?;
             let row = self.provider_row(provider).await?.filter(|p| p.enabled);
             if row.is_none() {
                 return Err(AccountsError::Conflict(Clash::ProviderOff));
             }
             let waiting = self.waiting_by_id(invitation).await?;
             let link = NewLink { provider, identity: &identity };
-            self.accept_waiting(&waiting, &name, None, profile_name, device, Some(link)).await
+            self.accept_waiting(&waiting, &name, None, profile, device, Some(link)).await
         }
         .await;
         match result {

@@ -437,7 +437,17 @@ async fn password_sign_in_goes_off_only_with_the_provider_on_and_nobody_left_wit
         days: 7,
     };
     let (_, code) = s.accounts.make_invitation(&s.owner, new).await.unwrap();
-    let joined = s.accounts.accept_invitation(code.expose(), "kim", PASSWORD, None, &device(), None).await;
+    let joined = s
+        .accounts
+        .accept_invitation(
+            code.expose(),
+            "kim",
+            PASSWORD,
+            accounts::invitations::JoinProfile::default(),
+            &device(),
+            None,
+        )
+        .await;
     assert!(matches!(joined, Err(AccountsError::Forbidden(Forbid::PasswordSignInOff))), "{joined:?}");
     let made = s.accounts.make_account(&s.owner, "lee", PASSWORD, None).await;
     assert!(matches!(made, Err(AccountsError::Forbidden(Forbid::PasswordSignInOff))), "{made:?}");

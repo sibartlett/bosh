@@ -3717,6 +3717,71 @@
         "x-access": "public"
       }
     },
+    "/api/v1/auth/invitations/prefill": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "The opaque fragment from the email is sent only in the body.",
+        "operationId": "invitation_prefill",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrefillRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Optional recipient",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such invitation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No longer waiting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "public"
+      }
+    },
     "/api/v1/auth/invitations/{code}": {
       "get": {
         "tags": [
@@ -9410,6 +9475,80 @@
           },
           "409": {
             "description": "`invitation_gone` (`gone`: `used`): it was used, which the message says in words for the administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/invitations/{id}/retry": {
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Retry only a definite failure with the original invitation and destination.",
+        "operationId": "retry_invitation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The invitation",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Delivery status",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administration required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No matching retryable invitation",
             "content": {
               "application/json": {
                 "schema": {
@@ -28663,6 +28802,12 @@
             "type": "string",
             "description": "The invitation's code."
           },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "name": {
             "type": "string",
             "description": "The sign-in name they choose."
@@ -37735,6 +37880,12 @@
             "description": "How many days it lasts: 1 to 30, 7 if left out.",
             "minimum": 0
           },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "home": {
             "type": "boolean",
             "description": "The new account lives here."
@@ -37768,6 +37919,7 @@
         "type": "object",
         "description": "An invitation, for administrators.",
         "required": [
+          "number",
           "id",
           "note",
           "role",
@@ -37789,6 +37941,12 @@
           },
           "created": {
             "type": "string"
+          },
+          "delivery": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "expires": {
             "type": "string"
@@ -37819,6 +37977,16 @@
           "note": {
             "type": "string",
             "description": "Who it's for, for administrators."
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "recipient": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "role": {
             "$ref": "#/components/schemas/RoleName"
@@ -43815,6 +43983,22 @@
         },
         "additionalProperties": false
       },
+      "PrefillRequest": {
+        "type": "object",
+        "required": [
+          "code",
+          "token"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "PreviewsAnswer": {
         "type": "object",
         "description": "Seek previews: thumbnails tiled into JPEG sheets\n(playback.md#progress-and-markers). Thumbnail `k` shows `k ×\ninterval_ms`, left to right and top to bottom across the sheets in\norder: sheet `k ÷ (columns × rows)`, at column `k mod columns` and row\n`(k ÷ columns) mod rows` in it.",
@@ -47473,6 +47657,18 @@
           }
         }
       },
+      "RetryRequest": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "RoleInfo": {
         "type": "object",
         "description": "A role a person had in a work.",
@@ -50431,6 +50627,12 @@
           "name"
         ],
         "properties": {
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "name": {
             "type": "string",
             "description": "The sign-in name they choose."

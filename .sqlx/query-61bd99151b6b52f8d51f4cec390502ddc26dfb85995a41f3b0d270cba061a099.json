@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE invitations SET delivery='unknown', prefill_hash=?1\n            WHERE id=?2 AND code_hash=?3 AND recipient IS NOT NULL AND delivery IN ('failed','limited')\n            AND used IS NULL AND withdrawn IS NULL AND expires>?4",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "61bd99151b6b52f8d51f4cec390502ddc26dfb85995a41f3b0d270cba061a099"
+}

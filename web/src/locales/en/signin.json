@@ -35,6 +35,7 @@
   },
   "haveInvitation": "Have an invitation? <code>Enter its code</code>",
   "invite": {
+    "emailHint": "You can change this address or leave it blank. Verify it separately in Account → Email.",
     "pageTitle": "Invitation · {{server}}",
     "title": "You've been invited",
     "titleTo": "You've been invited to {{server}}",

@@ -927,6 +927,19 @@ impl Api {
         // start, and again from the catalog's changes; until it's ready,
         // words are found as typed.
         tokio::spawn(keep_search(self.state.search.clone(), self.state.stopping.subscribe()));
+        let accounts = self.state.accounts.clone();
+        let mut stop = stopping.clone();
+        tokio::spawn(async move {
+            let mut minute = tokio::time::interval(Duration::from_secs(60));
+            loop {
+                tokio::select! {
+                    _ = minute.tick() => if let Err(err) = accounts.forget_expired_recipients().await {
+                        tracing::warn!("could not clear expired invitation recipients: {err}");
+                    },
+                    _ = stop.changed() => return,
+                }
+            }
+        });
         // Each request knows the address it came from, for the sign-in
         // limits (behind a named proxy, the client's: `proxies`).
         // A named proxy's connections are its clients', so they aren't
@@ -1056,6 +1069,8 @@ fn people() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(invitations::preview))
         .routes(routes!(invitations::accept))
+        .routes(routes!(invitations::prefill))
+        .routes(routes!(invitations::retry))
         .routes(routes!(invitations::list, invitations::make))
         .routes(routes!(invitations::withdraw))
         .routes(routes!(household::own_account))
