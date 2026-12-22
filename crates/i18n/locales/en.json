@@ -223,6 +223,7 @@
       "either": "{{one}} or {{other}}"
     },
     "thisComputer": "This computer",
+    "mailServersName": "The mail server doesn't take a name.",
     "integrations": {
       "tmdb": {
         "apiKey": "API key",

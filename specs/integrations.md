@@ -238,15 +238,26 @@ fields are write-only. On `PATCH /connections/{id}`, omit settings to
 test the saved connection. To replace it, supply all six fields again.
 Bosh never sends the saved credentials to a replacement host.
 `DELETE /connections/{id}` removes the settings and both secrets.
+The connection takes no `name`. A second mail server, or one replaced
+meanwhile, answers `409`. Past a test limit the answer is `429` with
+`Retry-After`. Other failures are `422`, with why in `details.reason`.
 
 A test signs in and checks for a reply to NOOP. Each test or delivery
 has 12 seconds, including time waiting for one of two connection slots.
+Connecting to each of the host's addresses gets four seconds of it, so an
+address that never answers leaves time for the next.
 In a rolling minute Bosh allows five administrator tests per account
 and 12 in total, 20 send attempts per account and 60 in total, and
 three attempts per recipient across accounts. The counters live in
 memory and survive replacement. Scheduled health checks run separately.
-Bosh reports a failure by category and never retries automatically.
-A lost reply after submission can mean the server accepted the message.
+Bosh reports a failure by category. The mail connection never retries.
+A connection lost once submission starts can mean the server accepted the
+message, so callers never send it again. [Notifications](notifications.md#errors)
+are tried again only after a definite failure.
+
+A failed lookup, connection, certificate or sign-in takes the connection
+offline. A message or recipient the server refuses doesn't, as the server
+works. A submission whose end is unknown leaves the health as it was.
 
 ## Health
 
@@ -296,7 +307,8 @@ out by `live` ([live.md](live.md#connections)).
 Integrations make HTTP requests only through `OutsideClient`, which:
 
 - times out (connect and whole request) and bounds every answer's size,
-  per call;
+  per call. A call can also limit how long it waits for the
+  [budget](#budgets), and fails unsent past that;
 - sends a generic user agent, never the owner's name or address;
 - follows redirects only to addresses the connection may reach: a connection
   set up with a public address can't be redirected to the local network
@@ -304,8 +316,8 @@ Integrations make HTTP requests only through `OutsideClient`, which:
   tuner, a NAS) may reach the local network;
 - redacts secrets from everything it logs.
 
-When checking a connection's address or resolving a request (including a
-redirect), a failed or empty lookup triggers one lookup of `example.com.`
+When checking a connection's address, connecting to the mail server or
+resolving a request (including a redirect), a failed or empty lookup triggers one lookup of `example.com.`
 through the same system resolver. Each lookup gets four seconds within
 the ten-second connect limit. No request goes to the check address. If
 it resolves, the reason is `name_not_found`. If both fail, it's `dns_down`
@@ -329,7 +341,8 @@ its own service).
 For [notification destinations](notifications.md#security), only a
 confirmed administrator can grant reach through the configured ntfy
 origin. A profile supplies a topic and optional token. Discord uses
-only its official webhook endpoint with public reach. Neither service
+only its official webhook endpoint with public reach, and its public
+gateway address for a [health check](notifications.md#the-notifier-role). Neither service
 follows redirects, even for a test. For ntfy, Discord and email
 notifications enforce the [service audience](notifications.md#the-notifier-role)
 at setup, test and send time. SMTP stays in Settings → Connections

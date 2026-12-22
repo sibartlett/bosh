@@ -27,21 +27,26 @@ enum Reply {
     Refuse,
     Drop,
     BadLogin,
+    NoPassword,
 }
 
-async fn listener(starttls: bool, replies: Vec<Reply>) -> (Value, tokio::task::JoinHandle<()>) {
-    let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = socket.local_addr().unwrap().port();
+fn acceptor(cert: &rcgen::CertifiedKey<rcgen::KeyPair>) -> TlsAcceptor {
     let config = ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
         .with_safe_default_protocol_versions()
         .unwrap()
         .with_no_client_auth()
         .with_single_cert(
-            vec![CERT.cert.der().clone()],
-            PrivatePkcs8KeyDer::from(CERT.signing_key.serialize_der()).into(),
+            vec![cert.cert.der().clone()],
+            PrivatePkcs8KeyDer::from(cert.signing_key.serialize_der()).into(),
         )
         .unwrap();
-    let tls = TlsAcceptor::from(Arc::new(config));
+    TlsAcceptor::from(Arc::new(config))
+}
+
+async fn listener(starttls: bool, replies: Vec<Reply>) -> (Value, tokio::task::JoinHandle<()>) {
+    let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = socket.local_addr().unwrap().port();
+    let tls = acceptor(&CERT);
     let task = tokio::spawn(async move {
         for reply in replies {
             let (stream, _) = socket.accept().await.unwrap();
@@ -50,7 +55,7 @@ async fn listener(starttls: bool, replies: Vec<Reply>) -> (Value, tokio::task::J
             if starttls {
                 io.write_all(b"220 local\r\n").await.unwrap();
                 io.read_line(&mut line).await.unwrap();
-                assert!(line.starts_with("EHLO "));
+                assert_eq!(line, "EHLO example.com\r\n");
                 io.write_all(b"250-local\r\n250 STARTTLS\r\n").await.unwrap();
                 line.clear();
                 io.read_line(&mut line).await.unwrap();
@@ -73,6 +78,10 @@ async fn listener(starttls: bool, replies: Vec<Reply>) -> (Value, tokio::task::J
                     }
                     // Quoted-printable can wrap inside a name or link.
                     let message = message.replace("=\r\n", "");
+                    assert!(message.contains("Message-ID: <") && message.contains("@example.com>"));
+                    if !matches!(reply, Reply::Verify | Reply::Invite) {
+                        assert!(message.contains("Content-Type: text/plain; charset=utf-8"));
+                    }
                     if matches!(reply, Reply::Verify | Reply::Invite) {
                         if reply == Reply::Verify {
                             assert!(message.contains("Subject: Verify your email"));
@@ -87,7 +96,7 @@ async fn listener(starttls: bool, replies: Vec<Reply>) -> (Value, tokio::task::J
                         assert!(message.matches("https://bosh.example.com/").count() >= 2);
                     } else if reply == Reply::Notice {
                         assert!(message.contains("Subject: Backup failed"));
-                        assert!(message.contains("Check the backup settings."));
+                        assert!(message.contains("Check Zo=C3=AB=E2=80=99s backup settings."));
                     } else {
                         assert!(message.contains("Subject: Bosh mail delivery"));
                     }
@@ -97,8 +106,12 @@ async fn listener(starttls: bool, replies: Vec<Reply>) -> (Value, tokio::task::J
                         break;
                     }
                     if reply == Reply::Refuse { "550 private provider details\r\n" } else { "250 accepted\r\n" }
-                } else if line.starts_with("EHLO ") {
-                    "250-local\r\n250 AUTH PLAIN\r\n"
+                } else if line == "EHLO example.com\r\n" {
+                    if reply == Reply::NoPassword {
+                        "250-local\r\n250 AUTH XOAUTH2\r\n"
+                    } else {
+                        "250-local\r\n250 AUTH PLAIN\r\n"
+                    }
                 } else if line.starts_with("AUTH PLAIN ") {
                     assert_eq!(line, "AUTH PLAIN AHVzZXIAcGFzcw==\r\n");
                     if reply == Reply::BadLogin { "535 private provider details\r\n" } else { "235 ok\r\n" }
@@ -161,7 +174,7 @@ async fn tests_authenticate_without_sending_and_only_a_working_replacement_takes
     let (previous, old) = mail.server(saved.id).unwrap();
     let new = mail.configure(actor, id, Some(other)).await.unwrap();
     assert_eq!(old.test().await, Err(Failure::Unavailable));
-    mail.connections.report_health(saved.id, &previous, health(Err(Failure::Connect)));
+    mail.connections.report_health(saved.id, &previous, health(Err(Failure::Connect)).unwrap());
     assert_eq!(mail.connections.health().get(saved.id), Some(Health::Online));
     assert_eq!(saved.id, new.id);
     assert_ne!(saved.config, new.config);
@@ -191,20 +204,49 @@ async fn refusals_and_lost_replies_count_toward_the_recipient_limit() {
     let (mail, _dir) = mail().await;
     let actor = Uuid::nil();
     let (settings, task) = listener(false, vec![Reply::Test, Reply::Refuse, Reply::Drop, Reply::Accept]).await;
+    let health = |id| mail.connections.health().get(id);
     let id = mail.configure(actor, None, Some(settings)).await.unwrap().id;
     let send = || mail.send(actor, "watcher@example.com", "en", Template::Diagnostic);
-    assert_eq!(send().await, Err(Failure::Refused));
-    assert!(
-        matches!(mail.connections.health().get(id),Some(Health::Offline{reason,..}) if reason==Failure::Refused.reason())
-    );
-    assert_eq!(send().await, Err(Failure::Connect));
+    assert_eq!(send().await, Err(Failure::Rejected));
+    assert_eq!(health(id), Some(Health::Online), "one refused recipient isn't the server failing");
+    assert_eq!(send().await, Err(Failure::Unconfirmed));
+    assert_eq!(health(id), Some(Health::Online));
     send().await.unwrap();
-    assert_eq!(mail.connections.health().get(id), Some(Health::Online));
     assert_eq!(
         mail.send(Uuid::from_u128(2), "WATCHER@example.com", "en", Template::Diagnostic).await,
         Err(Failure::Limited)
     );
     task.await.unwrap();
+    assert_eq!(mail.send(actor, "someone@example.com", "en", Template::Diagnostic).await, Err(Failure::Connect));
+    assert!(matches!(health(id), Some(Health::Offline { reason, .. }) if reason == Failure::Connect.reason()));
+}
+
+#[tokio::test]
+async fn an_untrusted_certificate_and_a_sign_in_without_passwords_say_so() {
+    let (mail, _dir) = mail().await;
+    let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = socket.local_addr().unwrap().port();
+    let other = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).unwrap();
+    let server = tokio::spawn(async move {
+        let (stream, _) = socket.accept().await.unwrap();
+        assert!(acceptor(&other).accept(stream).await.is_err());
+    });
+    let settings = json!({"host":"127.0.0.1","port":port,"from":"library@example.com","username":"user","password":"pass","encryption":"TLS"});
+    assert_eq!(mail.configure(Uuid::nil(), None, Some(settings)).await.unwrap_err(), Failure::Encryption);
+    server.await.unwrap();
+    let (settings, task) = listener(true, vec![Reply::NoPassword]).await;
+    assert_eq!(mail.configure(Uuid::nil(), None, Some(settings)).await.unwrap_err(), Failure::SignIn);
+    task.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_change_waits_for_the_one_before_it() {
+    let (mail, _dir) = mail().await;
+    let (settings, task) = listener(false, vec![Reply::Test]).await;
+    let id = mail.configure(Uuid::nil(), None, Some(settings)).await.unwrap().id;
+    task.await.unwrap();
+    let (one, two) = tokio::join!(mail.disconnect(id), mail.disconnect(id));
+    assert_eq!((one, two), (Ok(()), Err(Failure::Unavailable)));
 }
 
 #[test]
@@ -260,7 +302,7 @@ async fn a_server_without_starttls_never_gets_credentials_or_a_saved_connection(
         assert!(line.is_empty() || line == "QUIT\r\n");
     });
     let settings = json!({"host":"127.0.0.1","port":port,"from":"library@example.com","username":"user","password":"pass","encryption":"STARTTLS"});
-    assert!(mail.configure(Uuid::nil(), None, Some(settings)).await.is_err());
+    assert_eq!(mail.configure(Uuid::nil(), None, Some(settings)).await.unwrap_err(), Failure::Encryption);
     server.await.unwrap();
     assert!(mail.saved().await.unwrap().is_none());
 }
@@ -302,7 +344,7 @@ async fn notifier_checks_the_connection_after_rechecking_the_recipient() {
     let actor = Uuid::from_u128(1);
     let (settings, task) = listener(false, vec![Reply::Test, Reply::Notice]).await;
     let id = mail.configure(actor, None, Some(settings)).await.unwrap().id;
-    let notice = || Template::Notice { title: "Backup failed".into(), body: "Check the backup settings.".into() };
+    let notice = || Template::Notice { title: "Backup failed".into(), body: "Check Zoë’s backup settings.".into() };
     mail.send(actor, "watcher@example.com", "en", notice()).await.unwrap();
     task.await.unwrap();
     let result = mail
