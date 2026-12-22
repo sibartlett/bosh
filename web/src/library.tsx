@@ -223,11 +223,12 @@ function Library({ id, me }: { id: string; me: Me }) {
   // Keep the old first row mounted through a prepend, even when a phone
   // has only two columns. Move the window by the row's measured change on
   // the page, not in the window: the viewer may scroll while it loads.
-  const anchor = useRef<{ cell: Element; top: number; id: string } | null>(null);
+  const anchor = useRef<{ cell: Element; top: number; id: string; page: unknown } | null>(null);
   // Whether focus is on Show earlier titles, or was as it went with the last page.
   const onEarlier = useRef(false);
-  const { fetchPreviousPage, isFetchingPreviousPage, isFetchPreviousPageError } = works;
+  const { fetchPreviousPage, isFetching, isFetchingPreviousPage, isFetchPreviousPageError, hasPreviousPage } = works;
   const firstId = first?.items[0]?.id;
+  const firstPage = works.data?.pageParams[0];
   const earlier = useCallback(() => {
     const cell = grid.current?.querySelector(".poster-grid li");
     if (cell && firstId)
@@ -235,12 +236,18 @@ function Library({ id, me }: { id: string; me: Me }) {
         cell,
         top: cell.getBoundingClientRect().top + window.scrollY,
         id: firstId,
+        page: firstPage,
       };
     void fetchPreviousPage({ cancelRefetch: false });
-  }, [fetchPreviousPage, firstId]);
+  }, [fetchPreviousPage, firstId, firstPage]);
   useLayoutEffect(() => {
     const saved = anchor.current;
     if (!saved || isFetchingPreviousPage) return;
+    // A refresh took its place before it came: ask again once that's done.
+    if (saved.page === firstPage && hasPreviousPage && !isFetchPreviousPageError) {
+      if (!isFetching) earlier();
+      return;
+    }
     anchor.current = null;
     if (!saved.cell.isConnected || saved.id === firstId) return;
     const active = document.activeElement;
@@ -270,7 +277,7 @@ function Library({ id, me }: { id: string; me: Me }) {
       if (at.bottom >= -at.height && at.top <= window.innerHeight + at.height)
         active.scrollIntoView?.({ block: "center" });
     }
-  }, [firstId, isFetchingPreviousPage]);
+  }, [firstId, firstPage, isFetching, isFetchingPreviousPage, isFetchPreviousPageError, hasPreviousPage, earlier]);
   // While it's scanned, its first page alone, put in place of the one
   // shown; the pages after it wait for the scan's end. Only while it's
   // scanned, and only one newer than what's shown: an answer that comes
@@ -307,7 +314,7 @@ function Library({ id, me }: { id: string; me: Me }) {
   }, [nextError]);
   // Not in place of a refresh or an earlier page: once that's done, this is
   // another callback, so the end of the grid (LoadMore) asks again.
-  const busy = works.isFetching && !isFetchingNextPage;
+  const busy = isFetching && !isFetchingNextPage;
   const showMore = useCallback(async () => {
     setNextFailed(null);
     if (!busy) await fetchNextPage({ cancelRefetch: false });
@@ -401,11 +408,11 @@ function Library({ id, me }: { id: string; me: Me }) {
           </EmptyState>
         ) : (
           <div ref={grid}>
-            {works.hasPreviousPage && (
+            {hasPreviousPage && (
               <Earlier
                 load={earlier}
                 focus={onEarlier}
-                loading={works.isFetching}
+                loading={isFetching}
                 error={isFetchPreviousPageError ? works.error : null}
               />
             )}

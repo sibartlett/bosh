@@ -863,7 +863,7 @@ Against the Synology unless the results say otherwise.
 - Do, with each: open a later program in the guide, go Back, then press
   Right. Hold Right across a long shelf, let go, then go the other way.
   In a library with several pages, move along the alphabet, choose a
-  late letter and move up through earlier rows. Try a year in Release date.
+  late letter, choose Show earlier titles and move up through earlier rows. Try a year in Release date.
   Open the player's queue, move inside it and go Back once.
 - Pass: Right lands on the next program on the same channel. The
   focused title and its whole ring stay in view. The bars skip empty

@@ -2,7 +2,7 @@
 // A jump is a starting place in the grid. It doesn't change the filters.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { verticalJumpBar } from "./navigation/library";
+import { besideGrid, verticalJumpBar } from "./navigation/library";
 import type { components } from "./schema";
 import { forward } from "./navigation/direction";
 import { Button, Problem } from "./ui";
@@ -144,12 +144,13 @@ export function Earlier({
 }) {
   const { t } = useTranslation("library");
   const marker = useRef<HTMLDivElement>(null);
-  // Only on the way up: a jump lands beside this, and loading then would
-  // push the bar and Sort out of reach.
+  // Scrolling loads them only on the way up, and only beside the desktop
+  // alphabet, which stays put. A bar above the posters would move away from
+  // someone going back up to it, so there it's this button alone.
   const up = useRef(false);
   useEffect(() => {
     const ask = () => {
-      if (!up.current || loading || error || !marker.current) return;
+      if (!up.current || loading || error || !marker.current || !besideGrid()) return;
       if (marker.current.getBoundingClientRect().bottom < -500) return;
       up.current = false;
       load();

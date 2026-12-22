@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } 
 import { MemoryRouter } from "react-router";
 import { fillEvery, Shelf, useResumeLayout } from "./browse";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { reopenAfter, reopenAtMost } from "./shell";
 import { at, events, me, serve, start, type Route } from "./testing";
 
@@ -2329,6 +2329,15 @@ test("after a jump, earlier titles wait for the way up and leave the page where 
     y = to;
     act(() => void window.dispatchEvent(new Event("scroll")));
   };
+  // Under a bar above the posters, the way up leads back to the bar.
+  scroll(300);
+  scroll(200);
+  expect(requests.some((r) => r.includes("before="))).toBe(false);
+  // Beside the desktop alphabet, it loads what's before.
+  const beside = document.createElement("style");
+  beside.textContent = ".jump-alphabet { flex-direction: column }";
+  document.head.append(beside);
+  onTestFinished(() => beside.remove());
   scroll(300);
   expect(requests.some((r) => r.includes("before="))).toBe(false);
   scroll(200);
@@ -2351,6 +2360,8 @@ test("on a TV, earlier titles coming keep the focused one in the middle, unless 
         [2000, 0],
       ] as const) {
         const requests: string[] = [];
+        let answer = () => {};
+        const waits = new Promise<void>((resolve) => (answer = resolve));
         signedIn({
           "GET /api/v1/libraries/l1/letters": () => ({
             status: 200,
@@ -2359,8 +2370,9 @@ test("on a TV, earlier titles coming keep the focused one in the middle, unless 
               { value: "T", count: 1 },
             ],
           }),
-          "GET /api/v1/libraries/l1/works": (_, url) => {
+          "GET /api/v1/libraries/l1/works": async (_, url) => {
             requests.push(url.search);
+            if (url.searchParams.has("before")) await waits;
             return {
               status: 200,
               body: url.searchParams.has("from")
@@ -2369,18 +2381,19 @@ test("on a TV, earlier titles coming keep the focused one in the middle, unless 
             };
           },
         });
-        let y = 0;
-        vi.spyOn(window, "scrollY", "get").mockImplementation(() => y);
         vi.spyOn(window, "scrollBy").mockImplementation(() => undefined);
         vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-          return new DOMRect(0, this.matches(".entry") ? entry : 100 - y, 100, 40);
+          return new DOMRect(0, this.matches(".entry") ? entry : 100, 100, 40);
         });
         start("/libraries/l1");
         await userEvent.click(await screen.findByRole("button", { name: "T" }));
         const tenet = await screen.findByRole("link", { name: "Tenet, 2020" });
         await waitFor(() => expect(document.activeElement).toBe(tenet));
+        // Asked for, then back to the posters before they come.
+        await userEvent.click(screen.getByRole("button", { name: "Show earlier titles" }));
+        act(() => tenet.focus());
         into.mockClear();
-        for (y of [300, 200]) act(() => void window.dispatchEvent(new Event("scroll")));
+        answer();
         await screen.findByRole("link", { name: /Heat, 1995/ });
         expect(requests.at(-1)).toContain("before=earlier");
         expect(document.activeElement).toBe(tenet);
@@ -2393,6 +2406,39 @@ test("on a TV, earlier titles coming keep the focused one in the middle, unless 
       Reflect.deleteProperty(Element.prototype, "scrollIntoView");
     }
   });
+});
+
+test("earlier titles asked for as the library changes still come, once it's been read again", async () => {
+  const stream = events();
+  const requests: string[] = [];
+  signedIn({
+    "GET /api/v1/libraries/l1/letters": () => ({
+      status: 200,
+      body: [
+        { value: "H", count: 1 },
+        { value: "T", count: 1 },
+      ],
+    }),
+    "GET /api/v1/libraries/l1/works": async (_, url) => {
+      requests.push(url.search);
+      if (url.searchParams.has("before")) await new Promise((done) => setTimeout(done, 50));
+      return {
+        status: 200,
+        body: url.searchParams.has("from")
+          ? { start: 1, total: 2, previous: "earlier", items: [work("w2", "Tenet", 2020)] }
+          : { start: 0, total: 2, items: [heat] },
+      };
+    },
+  });
+  start("/libraries/l1");
+  await userEvent.click(await screen.findByRole("button", { name: "T" }));
+  const target = await screen.findByRole("link", { name: "Tenet, 2020" });
+  await waitFor(() => expect(document.activeElement).toBe(target));
+  await userEvent.click(await screen.findByRole("button", { name: "Show earlier titles" }));
+  stream.send("works_changed", { libraries: ["l1"] });
+  const came = await screen.findByRole("link", { name: /Heat, 1995/ });
+  await waitFor(() => expect(document.activeElement).toBe(came));
+  expect(requests.slice(-3).map((r) => r.includes("before="))).toEqual([true, false, true]);
 });
 
 test("earlier titles that failed don't stop the ones after from loading by themselves", async () => {
