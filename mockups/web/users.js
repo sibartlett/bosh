@@ -343,22 +343,22 @@
       .filter(Boolean)
       .join(" · ");
   const mail = window.boshMail;
+  const emailProblem = "Enter an email address like name@example.com, or leave it blank.";
   mail.links.push('<a class="btn secondary" href="#settings/users/invitations/new">Invite someone</a>');
   const sample = new URLSearchParams(location.search).get("mail");
-  if (["failed", "limited", "unknown"].includes(sample)) mail.example();
-  let failNext = sample === "failed";
+  let nextSend = ["failed", "limited", "unknown"].includes(sample) ? sample : "sent";
   function sendInvitation() {
-    if (sample === "limited") return "limited";
-    if (sample === "unknown") return "unknown";
-    if (!failNext) return "sent";
-    failNext = false;
-    return "failed";
+    const result = nextSend;
+    // Trying again works after a failure, or once the limit has passed.
+    if (result !== "unknown") nextSend = "sent";
+    return result;
   }
+  const createLabel = () => (mail.connected() && draft().recipient ? "Send invitation" : "Make the invitation");
 
   const sentStatus = {
     sent: "Email sent",
-    failed: "Email failed",
-    limited: "Email not sent",
+    failed: "Email not sent",
+    limited: "Email limit reached",
     unknown: "Email status unknown",
   };
   const canManageInvite = (invite) => invite.state === "waiting" && (invite.role !== "admin" || viewerIsOwner());
@@ -376,8 +376,8 @@
         ${waiting.length ? `<ul class="inv-list">${waiting.map(row).join("")}</ul>` : '<p class="empty-line">No invitation is waiting.</p>'}</section>
       ${done.length ? `<details class="inv-done"><summary><h2 class="inv-h">Used, expired and withdrawn <small>${done.length}</small></h2>${svg("down", "chev")}</summary><ul class="inv-list">${done.map(row).join("")}</ul></details>` : ""}`;
   }
-  const draft = () =>
-    (U.draft ||= {
+  function draft() {
+    U.draft ||= {
       recipient: "",
       for: "",
       role: "member",
@@ -392,7 +392,11 @@
       showOnly: false,
       home: false,
       expires: "7",
-    });
+    };
+    // Only the owner invites administrators, and who's the owner can change meanwhile.
+    if (U.draft.role === "admin" && !viewerIsOwner()) U.draft.role = "member";
+    return U.draft;
+  }
   function newInvitePage() {
     if (U.made) return madePage();
     const d = draft();
@@ -452,8 +456,8 @@
         <div class="switch-row"><label class="switch" for="inv-home"><input type="checkbox" role="switch" id="inv-home"${d.home ? " checked" : ""} aria-describedby="inv-home-desc"><span class="track" aria-hidden="true"></span><span class="switch-label">Lives here</span></label><p class="hint" id="inv-home-desc">Can cast to the TVs and speakers on the home network.</p></div>
         <div class="field inv-exp"><label for="inv-exp">Works until</label><div class="control"><select id="inv-exp">${[
           ["1", "Tomorrow"],
-          ["7", "In a week (December 2)"],
-          ["30", "In 30 days (December 25)"],
+          ["7", "In a week (December 1)"],
+          ["30", "In 30 days (December 24)"],
         ]
           .map(([v, t]) => `<option value="${v}"${d.expires === v ? " selected" : ""}>${t}</option>`)
           .join(
@@ -466,7 +470,7 @@
         <p class="hint" id="inv-email-help">Leave blank to share the link yourself.${["home", "lan"].includes(AA().AD.way) ? " The recipient must be connected to your home network to accept this invitation." : AA().AD.way === "tailscale" ? " This link requires access to your Tailscale network." : ""}</p></div>`
             : ""
         }
-        <div class="form-actions"><button class="btn primary" id="inv-create">${mail.connected() && d.recipient ? "Send invitation" : "Make the invitation"}</button><a class="btn quiet" href="#settings/users/invitations">Cancel</a></div>
+        <div class="form-actions"><button class="btn primary" id="inv-create">${createLabel()}</button><a class="btn quiet" href="#settings/users/invitations">Cancel</a></div>
       </form>`;
   }
   function deliveryResult(i) {
@@ -476,12 +480,8 @@
     if (i.delivery === "unknown")
       return `<div class="notice trouble">${svg("alert")}<p><strong>The mail server didn’t confirm the send.</strong> Check with the recipient before sharing the link yourself.</p></div>`;
     return `<div class="notice trouble">${svg("alert")}<div><p><strong>Email not sent.</strong></p>
-    ${
-      i.delivery === "limited"
-        ? "<p>You’ve reached the email limit. Copy the link to share it yourself.</p>"
-        : `<p>Try sending to ${esc(i.recipient)} again or copy the link below.</p>
-    <button class="btn secondary" type="button" id="inv-retry">Try again</button>`
-    }</div></div>`;
+    <p>${i.delivery === "limited" ? "You’ve reached the email limit. Try again in a minute or copy the link below." : `Try sending to ${esc(i.recipient)} again or copy the link below.`}</p>
+    <button class="btn secondary" type="button" id="inv-retry">Try again</button></div></div>`;
   }
   const madeTitle = (i) => (i.delivery === "sent" ? "Invitation sent" : "Invitation made");
   function madePage() {
@@ -562,7 +562,7 @@
   document.addEventListener("input", (e) => {
     if (e.target.id === "inv-email") {
       draft().recipient = e.target.value;
-      document.getElementById("inv-create").textContent = e.target.value ? "Send invitation" : "Make the invitation";
+      document.getElementById("inv-create").textContent = createLabel();
     }
     if (e.target.id === "acct-q") {
       U.query = e.target.value;
@@ -624,6 +624,7 @@
       if (t.id === "inv-for") d.for = t.value;
       if (t.name === "inv-role") d.role = t.value;
       if (t.name === "inv-libs") d.libraries = t.value === "all" ? "all" : d.libs;
+      if (t.name === "inv-libs" || t.dataset.invLib) document.getElementById("inv-libs-error")?.remove();
       if (t.dataset.invLib) {
         d.libs = t.checked ? [...new Set([...d.libs, t.dataset.invLib])] : d.libs.filter((x) => x !== t.dataset.invLib);
         d.libraries = d.libs;
@@ -646,13 +647,19 @@
     e.preventDefault();
     const d = draft();
     const email = e.target.elements.namedItem("inv-email");
-    if (email && !email.reportValidity()) return;
-    if (d.role === "admin" && !viewerIsOwner()) return A.say("Only the owner can invite an administrator.");
-    const recipient = email?.value || "";
+    document.getElementById("inv-libs-error")?.remove();
+    A.clearErrors(e.target);
     if (d.role === "member" && d.libraries !== "all" && !d.libs.length) {
-      A.say("Choose at least one library.");
+      const list = e.target.querySelector(".lim-lib-list");
+      list.insertAdjacentHTML(
+        "afterend",
+        `<p class="field-error" id="inv-libs-error" role="alert">${svg("alert")}Choose at least one library.</p>`,
+      );
+      list.querySelector("input").focus();
       return;
     }
+    if (email && !email.validity.valid) return A.fieldError(email, emailProblem);
+    const recipient = email?.value || "";
     const age =
       d.role === "admin" || d.ageHow === "none"
         ? { how: "none" }
@@ -673,7 +680,7 @@
       showOnly: d.role !== "admin" && d.showOnly,
       home: d.home,
       made: "2026-11-24T10:00",
-      expires: d.expires === "1" ? "2026-11-26" : d.expires === "7" ? "2026-12-02" : "2026-12-25",
+      expires: { 1: "2026-11-25", 7: "2026-12-01", 30: "2026-12-24" }[d.expires],
       state: "waiting",
       by: mock.profile.name,
     };
@@ -684,7 +691,7 @@
   });
   document.addEventListener("click", (e) => {
     const t = e.target;
-    if (t.id === "inv-retry" && U.made?.delivery === "failed") {
+    if (t.id === "inv-retry" && U.made) {
       U.made.delivery = sendInvitation();
       rerender("h1");
       A.say(sentStatus[U.made.delivery]);
@@ -932,32 +939,21 @@
       A.dialogEl().querySelector("#mk-name").focus();
       A.dialogEl().querySelector("#mk-form").onsubmit = (ev) => {
         ev.preventDefault();
+        A.clearErrors(ev.target);
         const D = A.dialogEl(),
           sign = D.querySelector("#mk-name").value.trim().toLowerCase(),
           name = D.querySelector("#mk-prof").value.trim() || sign;
-        if (!sign) {
-          D.querySelector("#mk-name").setAttribute("aria-invalid", "true");
-          D.querySelector("#mk-name").focus();
-          return;
-        }
-        if (accounts.some((a) => a.sign === sign)) {
-          const f = D.querySelector("#mk-name");
-          f.setAttribute("aria-invalid", "true");
-          f.closest(".field").insertAdjacentHTML(
-            "beforeend",
-            `<p class="field-error" role="alert">${svg("alert")}That sign-in name is taken.</p>`,
-          );
-          f.focus();
-          return;
-        }
+        if (!sign) return A.fieldError(D.querySelector("#mk-name"), "Give the account a sign-in name.");
+        if (accounts.some((a) => a.sign === sign))
+          return A.fieldError(D.querySelector("#mk-name"), "That sign-in name is taken.");
         const email = D.querySelector("#mk-email");
-        if (!email.reportValidity()) return;
+        if (!email.validity.valid) return A.fieldError(email, emailProblem);
         const id = H.freshId(sign);
         profiles[id] = { name, role: "member", tone: 2, main: true, account: id, limits: H.limits({}, true) };
         accounts.push({
           id,
           sign,
-          email: { verified: "", pending: email.value, sent: !!email.value && window.boshMail.connected() },
+          email: { verified: "", pending: email.value, link: email.value && mail.connected() ? "sent" : "" },
           home: false,
           twoStep: false,
           seen: "2026-11-24T10:00",
@@ -1023,12 +1019,13 @@
       if (msg) A.say(msg.replace(" Saved.", ""));
     },
   };
-  // An invitation's link is shown once: leaving its page forgets it.
+  // Leaving the page forgets the link, shown once, and the unsent form; so does switching profile.
+  // Confirming it's you draws at the same address, and keeps them.
+  let inviter = "";
   renderHooks.push(() => {
-    if (!document.querySelector("#inv-form, #inv-link")) {
-      U.made = null;
-      if (U.draft) U.draft.recipient = "";
-    }
+    if (!location.hash.startsWith("#settings/users/invitations/new") || inviter !== mock.profile.id)
+      U.made = U.draft = null;
+    inviter = mock.profile.id;
   });
   window.boshUsers = { U };
 })();
