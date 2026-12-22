@@ -732,7 +732,7 @@ impl Downloads {
             by_profile.entry(profile).or_default().push(download);
         }
         for (profile, downloads) in by_profile {
-            self.inner.changes.send(super::Changed { profile, downloads, progress });
+            self.tell_changed(super::Changed { profile, downloads, progress });
         }
     }
 }

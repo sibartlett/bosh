@@ -607,19 +607,7 @@ impl Api {
         // Who manages each profile's downloads, read again on any change but
         // progress, and at least every MANAGERS_KEPT: progress comes often.
         let mut managers: HashMap<Uuid, (i64, Vec<Uuid>)> = HashMap::new();
-        let mut refresh = Vec::new();
-        loop {
-            let changed = match refresh.pop() {
-                Some(changed) => changed,
-                None => match changes.recv().await {
-                    Ok(changed) => changed,
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                        refresh = downloads.refresh_downloads();
-                        continue;
-                    }
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
-                },
-            };
+        while let Some(changed) = changes.recv().await {
             self.state.hub.publish(events::Event::conversion_changed(&changed, changed.profile));
             let audience = activity::audience_of(&self.state.accounts, changed.profile).await;
             if let Some(events::Audience::Activity { account, .. }) = &audience {

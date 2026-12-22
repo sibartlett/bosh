@@ -255,8 +255,8 @@ struct Inner {
     changes: broadcast::Sender<Change>,
     /// Told of each library whose works' ratings and labels the move wrote
     /// ([`MovingIn::ratings_written`]).
-    ratings_written: scan::Listeners<Uuid>,
-    works_written: scan::Listeners<Uuid>,
+    ratings_written: context::Listeners<Uuid>,
+    works_written: context::Listeners<Uuid>,
     /// Where else to look for Plex's folders (tests): the usual places
     /// otherwise.
     bases: Option<Vec<PathBuf>>,
@@ -328,8 +328,8 @@ impl MovingIn {
                 ran_with: Mutex::new(None),
                 unended: Mutex::new(None),
                 changes,
-                ratings_written: scan::Listeners::default(),
-                works_written: scan::Listeners::default(),
+                ratings_written: context::Listeners::default(),
+                works_written: context::Listeners::default(),
                 bases: None,
                 blobs: OnceLock::new(),
                 recordings: OnceLock::new(),

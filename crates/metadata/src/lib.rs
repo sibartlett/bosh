@@ -133,22 +133,8 @@ pub enum WorksChange {
     BoxSet(Uuid),
 }
 
-/// Who's told of works' changes. Each listener has its own queue without
-/// a limit; one that's gone is let go.
-#[derive(Default)]
-pub(crate) struct Announcer(Mutex<Vec<tokio::sync::mpsc::UnboundedSender<WorksChange>>>);
-
-impl Announcer {
-    pub(crate) fn listen(&self) -> tokio::sync::mpsc::UnboundedReceiver<WorksChange> {
-        let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).push(sender);
-        receiver
-    }
-
-    pub(crate) fn send(&self, change: WorksChange) {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).retain(|listener| listener.send(change.clone()).is_ok());
-    }
-}
+/// Who's told of works' changes.
+pub(crate) type Announcer = context::Listeners<WorksChange>;
 
 /// What a run did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

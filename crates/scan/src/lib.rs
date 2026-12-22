@@ -45,7 +45,7 @@ use catalog::{
     ArtworkSidecar, Catalog, CatalogError, FileFacts, Group, GroupFile, GroupPart, KnownFile, LocalFields, Named,
     NfoSidecar,
 };
-use context::Context;
+use context::{Context, Listeners};
 use futures_util::StreamExt;
 use integrations::Connections;
 use jobs::{BoxFuture, Class, Done, Handler, JobCx, JobError};
@@ -204,38 +204,10 @@ impl Progresses {
     }
 }
 
-/// Who's told of changes: scans' starts and ends, NFOs written, and others'
-/// (a move's ratings written). Each listener has its own queue, without a
-/// limit, so none misses an end however far behind it falls: a missed end
-/// would leave a scan running for good.
-pub struct Listeners<T = ScanChange>(std::sync::Mutex<Vec<tokio::sync::mpsc::UnboundedSender<T>>>);
-
-impl<T> Default for Listeners<T> {
-    fn default() -> Self {
-        Self(std::sync::Mutex::default())
-    }
-}
-
-impl<T: Copy> Listeners<T> {
-    /// Tells every listener of `change`.
-    pub fn send(&self, change: T) {
-        let mut listeners = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        // One that's gone is let go.
-        listeners.retain(|listener| listener.send(change).is_ok());
-    }
-
-    /// A new listener, told of each change from now on.
-    pub fn listen(&self) -> tokio::sync::mpsc::UnboundedReceiver<T> {
-        let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
-        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(sender);
-        receiver
-    }
-}
-
 /// Says a scan ended when it's dropped, so a scan that fails, stops or
 /// panics still says so, and its progress goes.
 struct Running<'a> {
-    listeners: &'a Listeners,
+    listeners: &'a Listeners<ScanChange>,
     progresses: &'a Progresses,
     nfos_told: &'a NfosTold,
     change: ScanChange,
@@ -311,7 +283,7 @@ pub struct Scanner {
     /// Where pictures beside files are stored; without it, they aren't
     /// read.
     blobs: Option<metadata::Blobs>,
-    listeners: Listeners,
+    listeners: Listeners<ScanChange>,
     /// Told as a scan has written what NFOs say.
     nfos_written: Listeners<NfosWritten>,
     nfos_told: NfosTold,
