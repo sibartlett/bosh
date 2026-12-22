@@ -399,7 +399,9 @@ impl Casting {
     }
 
     /// Tries the device's own profile, then its kind's basic one should it
-    /// refuse the stream, remembering its model when the basic one plays.
+    /// refuse the stream, remembering its model when the basic one plays;
+    /// or should its own have no stream for the copy (sound alone comes in
+    /// MPEG-TS, which only the basic one takes).
     #[allow(clippy::too_many_arguments)]
     async fn try_models(
         &self,
@@ -443,6 +445,7 @@ impl Casting {
                 }
                 played
             }
+            Err(Tried::Error(CastError::NotCastable)) if first != basic => attempt.play(basic).await,
             played => played,
         }
     }
