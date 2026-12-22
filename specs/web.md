@@ -1036,8 +1036,8 @@ and its `logo_tone`.
   Use the server's sort titles, folding accents and
   grouping numbers and other scripts under #. Choose a stop to focus the
   first matching poster. The bar stays in view there: earlier pages load
-  as the viewer scrolls up or chooses Show earlier titles, without losing
-  the focused title or the place on the page. See [Shelf and grid](../DESIGN.md#shelf-and-grid).
+  when the viewer chooses Show earlier titles or scrolls back up toward
+  it, without losing the focused title or the place on the page. See [Shelf and grid](../DESIGN.md#shelf-and-grid).
 - **Sort** offers the [library orders](api.md#listings). Title and content
   rating start in ascending order, other values highest or newest first.
   Reverse sort order switches direction. Random has no direction button.

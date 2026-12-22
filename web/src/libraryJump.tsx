@@ -162,32 +162,11 @@ export function Earlier({
       last = window.scrollY;
       ask();
     };
-    // At the page's top already, there's no scroll to hear of.
-    const pulled = (going: boolean) => {
-      if (!going || window.scrollY > 0) return;
-      up.current = true;
-      ask();
-    };
-    const wheeled = (event: WheelEvent) => pulled(event.deltaY < 0 && Math.abs(event.deltaY) > Math.abs(event.deltaX));
-    let touch: Touch | undefined;
-    const touched = (event: TouchEvent) => (touch = event.touches[0]);
-    const dragged = (event: TouchEvent) => {
-      const now = event.touches[0];
-      if (!touch || !now) return;
-      const down = now.clientY - touch.clientY;
-      pulled(down > 24 && down > 2 * Math.abs(now.clientX - touch.clientX));
-    };
     window.addEventListener("scroll", scrolled, { passive: true });
-    window.addEventListener("wheel", wheeled, { passive: true });
-    window.addEventListener("touchstart", touched, { passive: true });
-    window.addEventListener("touchmove", dragged, { passive: true });
-    return () => {
-      window.removeEventListener("scroll", scrolled);
-      window.removeEventListener("wheel", wheeled);
-      window.removeEventListener("touchstart", touched);
-      window.removeEventListener("touchmove", dragged);
-    };
+    return () => window.removeEventListener("scroll", scrolled);
   }, [load, loading, error]);
+  // Gone with the first page: by now the focus it had has been handed on.
+  useEffect(() => () => void (focus.current = false), [focus]);
   return (
     <div ref={marker} className="library-earlier" data-nav-vertical="">
       {error && <Problem error={error} />}

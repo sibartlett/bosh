@@ -260,13 +260,15 @@ function Library({ id, me }: { id: string; me: Me }) {
     const box = saved.cell.getBoundingClientRect();
     const near = box.bottom >= 0 && box.top < window.innerHeight;
     if (onEarlier.current && near && (active === document.body || active?.closest(".library-earlier"))) {
-      onEarlier.current = false;
       const previous = saved.cell.previousElementSibling?.querySelector<HTMLElement>(".entry");
       previous?.focus({ preventScroll: true });
       previous?.scrollIntoView?.({ block: "center" });
-    } else if (remote && grid.current?.contains(active)) {
-      // Moving the window stopped a smooth scroll to the title a remote just reached.
-      active?.scrollIntoView?.({ block: "center" });
+    } else if (remote && active?.closest(".poster-grid")) {
+      // Moving the window stopped a smooth scroll to the title a remote just
+      // reached, a row away at most. One left further off was scrolled away from.
+      const at = active.getBoundingClientRect();
+      if (at.bottom >= -at.height && at.top <= window.innerHeight + at.height)
+        active.scrollIntoView?.({ block: "center" });
     }
   }, [firstId, isFetchingPreviousPage]);
   // While it's scanned, its first page alone, put in place of the one
@@ -292,6 +294,8 @@ function Library({ id, me }: { id: string; me: Me }) {
   // place while it's scanned clears the query's own error.
   const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = works;
   const [nextFailed, setNextFailed] = useState<Error | null>(null);
+  // While the next page is asked for, an error still there is a refresh's or an earlier page's.
+  const nextError = isFetchNextPageError && !isFetchingNextPage ? works.error : null;
   // Another filter, sort or jump is another list: what failed under the last one is gone.
   const [failedFor, setFailedFor] = useState(listed);
   if (failedFor !== listed) {
@@ -299,20 +303,20 @@ function Library({ id, me }: { id: string; me: Me }) {
     setNextFailed(null);
   }
   useEffect(() => {
-    if (isFetchNextPageError && works.error) setNextFailed(works.error);
-  }, [isFetchNextPageError, works.error]);
+    if (nextError) setNextFailed(nextError);
+  }, [nextError]);
   // Not in place of a refresh or an earlier page: once that's done, this is
   // another callback, so the end of the grid (LoadMore) asks again.
   const busy = works.isFetching && !isFetchingNextPage;
-  const showMore = useCallback(() => {
+  const showMore = useCallback(async () => {
     setNextFailed(null);
-    return fetchNextPage({ cancelRefetch: !busy });
+    if (!busy) await fetchNextPage({ cancelRefetch: false });
   }, [fetchNextPage, busy]);
   // Keep the failure beside Show more even if a scan refreshes the first page.
   const paged = {
     hasNextPage,
     isFetchingNextPage,
-    isFetchNextPageError: isFetchNextPageError || !!nextFailed,
+    isFetchNextPageError: !!(nextError ?? nextFailed),
     error: nextFailed,
     fetchNextPage: showMore,
   };
