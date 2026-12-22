@@ -1528,7 +1528,7 @@ async fn only_a_viewer_who_finished_every_episode_has_watched_the_show() {
     for (person, key) in [("1", "202"), ("2", "202"), ("2", "203")] {
         fake.watched(person, key, FakeState { views: 1, last_viewed: Some(1_790_000_000), ..FakeState::default() });
     }
-    for (key, title, filter) in [("501", "Unwatched", "unwatched=1"), ("502", "Watched", "show.unwatched=0")] {
+    for (key, title, filter) in [("501", "Unwatched", "show.unwatchedLeaves=1"), ("502", "Watched", "show.unwatched=0")] {
         fake.add_collection(FakeCollection {
             section: "2".into(),
             rating_key: key.into(),
