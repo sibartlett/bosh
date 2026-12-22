@@ -54,8 +54,7 @@ async fn server(viewer: Option<Viewer>) -> Server {
 /// The server, with Live TV when `with_live`.
 async fn server_with(viewer: Option<Viewer>, with_live: bool) -> Server {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = crate::database(dir.path()).await;
     let context = Context::new(Arc::new(ManualClock::at_unix_secs(NOW)), Arc::new(SeededRandom::new(3)));
     let fake = FakeSchedulesDirect::start("simon", PASSWORD, NOW as i64).await;
     let mut registry = integrations::Registry::new();

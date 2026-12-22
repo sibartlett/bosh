@@ -77,8 +77,7 @@ pub(crate) struct Setup {
 
 pub(crate) async fn setup() -> Setup {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = crate::database(dir.path()).await;
     let context = Context::new(Arc::new(ManualClock::at_unix_secs(NOW)), Arc::new(SeededRandom::new(3)));
     let fake = Arc::new(Fake::default());
     let accounts = Accounts::new(context.clone(), db.clone()).with_secret_key(&[7; 32]).with_sign_in_kind(fake.clone());

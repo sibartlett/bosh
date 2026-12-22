@@ -60,8 +60,7 @@ async fn server(fake: &FakePlex) -> Server {
     let films = media.path().join("Films/Arrival (2016)");
     std::fs::create_dir_all(&films).unwrap();
     std::fs::write(films.join("Arrival (2016).mkv"), b"arrival").unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = crate::database(dir.path()).await;
     let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
     let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(3)));
     let mut registry = integrations::Registry::new();

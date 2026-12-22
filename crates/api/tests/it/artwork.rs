@@ -50,8 +50,7 @@ fn png(width: u32, height: u32) -> Vec<u8> {
 
 async fn server(viewer: Option<Viewer>) -> Server {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = crate::database(dir.path()).await;
     let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
     let connections = integrations::Connections::new(
         context.clone(),

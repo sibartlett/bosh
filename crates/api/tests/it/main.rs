@@ -56,3 +56,30 @@ mod trusted_proxies;
 mod two_step;
 mod watched;
 mod works;
+
+/// Each test writes its own database. Nextest runs tests in separate
+/// processes, so share the empty schema through the run's temporary folder.
+#[allow(clippy::unwrap_used)]
+async fn database(dir: &std::path::Path) -> db::Db {
+    let path = dir.join("bosh.db");
+    let template = std::env::var_os("BOSH_TEST_DB_DIR").map(|dir| std::path::Path::new(&dir).join("api.db"));
+    if let Some(file) = &template
+        && file.exists()
+    {
+        std::fs::copy(file, &path).unwrap();
+        return db::Db::open(&path).await.unwrap();
+    }
+
+    let db = db::Db::open(&path).await.unwrap();
+    db.migrate().await.unwrap();
+    if let Some(template) = template {
+        // A snapshot includes changes still in the WAL. Publish only a
+        // complete file, keeping the first if several tests start together.
+        let file = tempfile::NamedTempFile::new_in(template.parent().unwrap()).unwrap().into_temp_path();
+        db.snapshot_to(&file).await.unwrap();
+        if let Err(err) = file.persist_noclobber(template) {
+            assert_eq!(err.error.kind(), std::io::ErrorKind::AlreadyExists, "{err}");
+        }
+    }
+    db
+}

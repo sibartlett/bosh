@@ -62,8 +62,7 @@ impl Drop for Server {
 
 async fn server() -> Server {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = crate::database(dir.path()).await;
     let context = Context::system();
     let fake = FakeServarr::radarr(
         KEY,

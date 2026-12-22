@@ -52,11 +52,11 @@ export function runChecks(selected, run) {
     const offline = { SQLX_OFFLINE: "true" };
     check("cargo fmt --all --check");
     check("cargo clippy --workspace --all-targets --all-features -- -D warnings", ".", offline);
-    check("cargo nextest run --workspace --test-threads 4", ".", offline);
-    check("cargo test --workspace --doc --no-fail-fast", ".", offline);
     // Only migrate our own throwaway database, even with DATABASE_URL set.
     const temp = mkdtempSync(join(tmpdir(), "bosh-check-"));
     try {
+      check("cargo nextest run --workspace --test-threads 4", ".", { ...offline, BOSH_TEST_DB_DIR: temp });
+      check("cargo test --workspace --doc --no-fail-fast", ".", offline);
       const db = { DATABASE_URL: "sqlite:" + join(temp, "check.db"), SQLX_OFFLINE: "false" };
       if (
         check("cargo sqlx database create", ".", db) &&
