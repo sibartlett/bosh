@@ -139,6 +139,7 @@ function newServer(routes: Record<string, Handler> = {}) {
     }),
     "GET /api/v1/connections": () => ({ status: 200, body: { items: [] } }),
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: libraries } }),
+    "GET /api/v1/libraries/l1/scan": () => ({ status: 200, body: { queued: true, scanning: false } }),
     "GET /api/v1/libraries/l1": () => ({
       status: 200,
       body: {
@@ -694,6 +695,44 @@ test("a transcoder that isn't answering is said, with Try again, and setup can s
   expect((await screen.findByRole("switch", { name: "Look for TVs and speakers" })).getAttribute("aria-checked")).toBe(
     "true",
   );
+});
+
+test.each([
+  [
+    { first: true, scanning: true, listed: true, found: 240, grouped: 60, seconds_left: 120 },
+    /60 of 240 files ready · About 2 minutes left/,
+  ],
+  [{ first: true, scanning: true, listed: false, grouped: 3 }, "3 files ready so far"],
+  [{ first: false, scanning: false, queued: false }, "Open Home to see what Bosh found."],
+])("the end of setup describes the current scan stage %j", async (status, line) => {
+  const server = midway(
+    { at: "playback", finished: true },
+    {
+      "GET /api/v1/libraries/l1/scan": () => ({ status: 200, body: status }),
+    },
+  );
+  server.withLibrary();
+  start("/setup/ready");
+  expect(await screen.findByText(line)).toBeTruthy();
+});
+
+test("a failed scan read can be retried without leaving setup", async () => {
+  let failed = true;
+  const server = midway(
+    { at: "playback", finished: true },
+    {
+      "GET /api/v1/libraries/l1/scan": () =>
+        failed
+          ? { status: 503, body: { code: "unavailable", message: "Scan unavailable." } }
+          : { status: 200, body: { scanning: false } },
+    },
+  );
+  server.withLibrary();
+  start("/setup/ready");
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  failed = false;
+  await userEvent.setup().click(retry);
+  expect(await screen.findByText("Open Home to see what Bosh found.")).toBeTruthy();
 });
 
 test("the end of setup with a library goes Home when the owner chooses", async () => {
