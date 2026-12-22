@@ -1441,41 +1441,24 @@ async fn locked_fields_are_read_whole_in_batches() {
     );
     let s = server(&fake).await;
     // 60 more episodes, each retitled on Plex.
-    let season = s.media.path().join("TV/Severance/Season 01");
     for n in 2..=61 {
-        let file = format!("Severance - S01E{n:02}.mkv");
-        std::fs::write(season.join(&file), b"sev").unwrap();
         fake.add_title(FakeTitle {
-            show: Some("201".to_owned()),
-            season: Some(1),
-            episode: Some(n),
+            title: format!("Edited {n}"),
             extra: serde_json::json!({
                 "Field": [{ "name": "title", "locked": true }], "contentRating": "TV-MA",
             }),
-            ..title(
-                "2",
-                &format!("{}", 300 + n),
-                4,
-                &format!("Edited {n}"),
-                &format!("tvdb://9{n:03}"),
-                Some((&format!("/plex/media/TV/Severance/Season 01/{file}"), 3)),
-            )
+            ..episode(&s, n, &format!("{}", 300 + n))
         });
     }
     s.signed_in(&fake).await;
     let _ = s.plan().await;
-    let request = StartRequest {
-        people: vec![PersonRequest { plex_user: "3".into(), becomes: Becomes::LeaveOut, profile: None, pin: None }],
-        ..StartRequest::default()
-    };
-    s.moving_in.start(s.account, s.profile, request).await.unwrap();
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
     s.until(MoveStateName::Finished).await;
 
     // A bare age, kept as the owner wrote it, read as that age.
     assert_eq!(s.rating(s.arrival).await, (Some("06".to_owned()), Some(6)));
     assert_eq!(s.field(s.arrival, "content_rating").await.1, "owner");
-    let show: Uuid =
-        sqlx::query_scalar("SELECT id FROM works WHERE kind = 'show'").fetch_one(s.db.read()).await.unwrap();
+    let show = s.only("show").await;
     assert_eq!(s.rating(show).await, (Some("16".to_owned()), Some(16)));
     // Every episode's title, the rating Plex didn't lock left as it was.
     let titles: Vec<(String, Option<String>)> =
@@ -1500,16 +1483,130 @@ async fn locked_fields_are_read_whole_in_batches() {
         let keys = r.trim_start_matches("GET /library/metadata/").split('?').next().unwrap();
         assert!(keys.split(',').count() <= 50, "{r}");
     }
-    // Edits: a movie, a show, two batches of episodes; artwork: a movie, a
-    // show. Never one call a title.
-    assert!(whole.len() <= 6, "{whole:?}");
+    // A movie, a show and two batches of episodes. Pictures reuse the locks.
+    assert_eq!(whole.len(), 4, "{whole:?}");
     assert!(requests.iter().all(|r| !r.contains("srv-") && !r.contains("Token")), "{requests:?}");
 }
 
-/// An item Plex can't give whole holds back neither the rest nor the
-/// move: its edits stay behind, the report says Plex didn't give them.
+fn episode(s: &Server, n: i64, key: &str) -> FakeTitle {
+    let file = format!("Severance - S01E{n:02}.mkv");
+    std::fs::write(s.media.path().join("TV/Severance/Season 01").join(&file), b"sev").unwrap();
+    FakeTitle {
+        show: Some("201".to_owned()),
+        season: Some(1),
+        episode: Some(n),
+        ..title(
+            "2",
+            key,
+            4,
+            &format!("Episode {n}"),
+            &format!("tvdb://9{n:03}"),
+            Some((&format!("/plex/media/TV/Severance/Season 01/{file}"), 3)),
+        )
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn an_item_plex_cant_give_whole_stays_behind_alone() {
+async fn only_a_viewer_who_finished_every_episode_has_watched_the_show() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let s = server(&fake).await;
+    fake.add_title(episode(&s, 2, "203"));
+    for (person, key) in [("1", "202"), ("2", "202"), ("2", "203")] {
+        fake.watched(person, key, FakeState { views: 1, last_viewed: Some(1_790_000_000), ..FakeState::default() });
+    }
+    for (key, title, filter) in [("501", "Unwatched", "unwatched=1"), ("502", "Watched", "show.unwatched=0")] {
+        fake.add_collection(FakeCollection {
+            section: "2".into(),
+            rating_key: key.into(),
+            title: title.into(),
+            content: Some(format!("/library/sections/2/all?type=2&{filter}")),
+            ..FakeCollection::default()
+        });
+    }
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    let request = StartRequest {
+        people: vec![PersonRequest { plex_user: "2".into(), becomes: Becomes::Profile, profile: None, pin: None }],
+        ..StartRequest::default()
+    };
+    s.moving_in.start(s.account, s.profile, request).await.unwrap();
+    s.until(MoveStateName::Finished).await;
+    let show = s.only("show").await;
+    let robin = s.profile_named("Robin").await.unwrap().0;
+    let collections = s.collections(s.library_named("TV").await).await;
+    assert_eq!(collections.len(), 2);
+    for collection in &collections {
+        assert_eq!(collection.kind, catalog::CollectionKind::Smart);
+        let finished = s
+            .catalog
+            .collection_works(&catalog::Access::everything(), robin, collection, None, 0, 100)
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(s.works_of(collection).await.contains(&show), collection.title == "Unwatched");
+        assert_eq!(finished.contains(&show), collection.title == "Watched");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_busy_metadata_service_pauses_the_move_even_when_plex_answers() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    fake.set_extra(
+        "101",
+        serde_json::json!({ "Field": [{ "name": "contentRating", "locked": true }], "contentRating": "gb/15" }),
+    );
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    fake.set_metadata_busy(true);
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    s.until(MoveStateName::WaitingForPlex).await;
+    fake.set_metadata_busy(false);
+    s.until(MoveStateName::Finished).await;
+    assert_eq!(s.rating(s.arrival).await.0.as_deref(), Some("15"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_poster_cannot_hold_back_hidden_labels() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    // A poster path that keeps answering 500.
+    fake.break_item("poster");
+    fake.set_extra(
+        "101",
+        serde_json::json!({
+            "Field": [{"name": "thumb", "locked": true}, {"name": "contentRating", "locked": true}],
+            "thumb": "/library/metadata/poster", "contentRating": "03",
+            "Label": [{"id": 41, "tag": "Horror"}],
+        }),
+    );
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    let waiting = s.until(MoveStateName::WaitingForPlex).await;
+    assert_eq!(waiting.run.unwrap().step, "artwork");
+    let robin = s.profile_named("Robin").await.unwrap().0;
+    let limits = s.limits.get(robin).await.unwrap().unwrap();
+    let mut rule = limits.rule(limits::Month::of_ms(1_790_000_000_000));
+    let restricted = catalog::Access::new(limits.libraries.clone(), vec![rule.clone()]);
+    assert!(!s.catalog.sees(&restricted, s.arrival).await.unwrap());
+    rule.hidden.clear();
+    assert!(s.catalog.sees(&catalog::Access::new(limits.libraries, vec![rule]), s.arrival).await.unwrap());
+
+    // The retry starts at artwork with no paths left in memory.
+    let path = "/library/metadata/101/thumb/9";
+    fake.set_extra("101", serde_json::json!({"Field": [{"name": "thumb", "locked": true}], "thumb": path}));
+    fake.add_picture(path, picture());
+    s.until(MoveStateName::Finished).await;
+    assert!(s.catalog.owner_picture(s.arrival, "poster").await.unwrap().flatten().is_some());
+    assert_eq!(s.moving_in.report().await.unwrap().unwrap()["care"]["artwork"]["pictures"], 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn adjacent_damaged_episodes_leave_the_rest_of_the_batch_intact() {
     let fake = FakePlex::start().await;
     plex(&fake);
     let locked = |rating: &str| serde_json::json!({ "Field": [{ "name": "contentRating", "locked": true }], "contentRating": rating });
@@ -1518,22 +1615,23 @@ async fn an_item_plex_cant_give_whole_stays_behind_alone() {
     fake.break_item("101");
     fake.break_item("202");
     let s = server(&fake).await;
+    fake.add_title(episode(&s, 2, "203"));
+    fake.add_title(episode(&s, 3, "204"));
+    fake.break_item("203");
+    fake.set_extra("204", locked("gb/12"));
     s.signed_in(&fake).await;
     let _ = s.plan().await;
-    let request = StartRequest {
-        people: vec![PersonRequest { plex_user: "3".into(), becomes: Becomes::LeaveOut, profile: None, pin: None }],
-        ..StartRequest::default()
-    };
-    s.moving_in.start(s.account, s.profile, request).await.unwrap();
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
     s.until(MoveStateName::Finished).await;
     assert_ne!(s.rating(s.arrival).await.0.as_deref(), Some("15"));
-    let show: Uuid =
-        sqlx::query_scalar("SELECT id FROM works WHERE kind = 'show'").fetch_one(s.db.read()).await.unwrap();
+    let show = s.only("show").await;
     // The country Plex writes before it goes, the board's own slash stays.
     assert_eq!(s.rating(show).await.0.as_deref(), Some("U/A 13+"));
+    assert_eq!(s.count("SELECT COUNT(*) FROM works WHERE kind = 'episode' AND content_rating = '12'").await, 1);
     let report = s.moving_in.report().await.unwrap().unwrap();
     let problems = report["care"]["problems"].as_array().unwrap();
     assert!(problems.iter().any(|p| p == "edits_unread"), "{problems:?}");
+    assert!(problems.iter().any(|p| p == "artwork_unread"), "{problems:?}");
 }
 
 /// Moving in again with matches and edits brings the edits an earlier

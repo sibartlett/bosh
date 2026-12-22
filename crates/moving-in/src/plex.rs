@@ -102,6 +102,19 @@ impl From<OutsideError> for PlexError {
     }
 }
 
+/// An answer too large or a redirect the server can't follow belongs
+/// to the item. Waiting for Plex won't make that answer usable.
+fn item_error(err: OutsideError) -> PlexError {
+    match err {
+        OutsideError::TooLarge { .. }
+        | OutsideError::Forbidden { .. }
+        | OutsideError::BadAddress
+        | OutsideError::InsecureRedirect { .. }
+        | OutsideError::TooManyRedirects { .. } => PlexError::Unreadable(err.to_string()),
+        _ => err.into(),
+    }
+}
+
 /// A PIN Plex gave for signing in.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -837,16 +850,7 @@ impl PlexTv {
             // it answers.
             Ok(answer) if self.initial_only(&answer.url) => Ok(None),
             Ok(answer) => Ok(Some(checked(answer)?.body)),
-            // Not Plex being away: too large, or an address the server
-            // may not ask.
-            Err(
-                err @ (OutsideError::TooLarge { .. }
-                | OutsideError::Forbidden { .. }
-                | OutsideError::BadAddress
-                | OutsideError::InsecureRedirect { .. }
-                | OutsideError::TooManyRedirects { .. }),
-            ) => Err(PlexError::Unreadable(err.to_string())),
-            Err(err) => Err(err.into()),
+            Err(err) => Err(item_error(err)),
         }
     }
 
@@ -1065,7 +1069,14 @@ impl PlexServer {
             return Ok(Vec::new());
         }
         let path = format!("library/metadata/{}", keys.join(","));
-        let page: Container<Page> = read_json(self.http.send(self.call(&path, token)?).await?)?;
+        let answer = self.http.send(self.call(&path, token)?).await.map_err(item_error)?;
+        // Plex can return 500 for any batch containing a damaged title.
+        // Check that it still answers before isolating those titles. Other
+        // server errors and rate limits still pause the move.
+        if answer.status == StatusCode::INTERNAL_SERVER_ERROR && self.identity().await.is_ok() {
+            return Err(PlexError::Unreadable("Plex couldn't read the requested metadata".to_owned()));
+        }
+        let page: Container<Page> = read_json(answer)?;
         let mut items = page.media_container.metadata;
         items.truncate(WHOLE_AT_ONCE);
         Ok(items)
@@ -1300,6 +1311,14 @@ pub fn read_shares(xml: &[u8]) -> BTreeMap<i64, Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn oversized_items_can_be_skipped_but_timeouts_wait() {
+        let host = "plex.invalid".to_owned();
+        let large = OutsideError::TooLarge { host: host.clone(), at_most: ANSWER_AT_MOST };
+        assert!(matches!(item_error(large), PlexError::Unreadable(_)));
+        assert!(matches!(item_error(OutsideError::TimedOut { host }), PlexError::Unreachable(_)));
+    }
 
     #[test]
     fn ids_are_read_from_plexs_tags_and_older_agents() {
