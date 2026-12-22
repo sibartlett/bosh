@@ -2,7 +2,7 @@
 
 Status: **draft**. Expect changes. In use: the repository, Rust, the
 database, testing, CI and review. Releases and security reports start
-with phase 1d's public release, and no spec has moved to `docs/` yet.
+with phase 1d's public release.
 
 How the server is built, tested, versioned and released. It takes Pley's
 practices ([AGENTS.md in
@@ -388,8 +388,8 @@ transcoder and the web app it embeds:
   first use. Cut stock introductions and claims such as “handles errors gracefully.”
 - **Specs** describe what someone can observe. Name the actor, trigger, result and important failure cases.
   For example, “If the token expires, the server returns 401 and the client asks the user to sign in again.”
-  Separate current behavior from plans and open decisions. When a part is built, move its spec to `docs/`,
-  describe the shipped behavior and keep remaining questions in ignored notes.
+  Separate current behavior from plans and open decisions. When a part is built, describe the shipped behavior
+  in its spec, update the build notes at the top and keep remaining questions in ignored notes.
 - **Comments** explain a constraint, tradeoff or surprising choice. If a reader can see what a loop does,
   explain why its order matters or leave the comment out.
 - **Developer docs** give prerequisites, commands from a named directory and a way to tell whether they worked.
