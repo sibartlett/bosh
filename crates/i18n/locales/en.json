@@ -653,6 +653,7 @@
   },
   "address": {
     "ownerOnly": "Only the owner changes Bosh's address.",
+    "setByEnvironment": "The server's environment sets Bosh's address, so it's changed there.",
     "unavailable": "Bosh's address can't be read or changed now. Try again.",
     "unreadable": "Bosh's address couldn't be read or written.",
     "notSent": "That isn't a change to Bosh's address.",

@@ -20,6 +20,7 @@ use utoipa::ToSchema;
 use crate::error::{ApiError, ErrorCode};
 use crate::libraries::{admin, admin_watching, invalid};
 use crate::places::PlaceView;
+use crate::trusted_proxies::SetBy;
 use crate::{AppState, Viewer};
 
 /// How long looking a name up may take.
@@ -115,7 +116,9 @@ pub(crate) struct AddressView {
     url: Option<String>,
     /// The address on this network, when it can be told.
     local: Option<String>,
-    /// Whether the one asking may change it: the owner.
+    /// What sets it outside Settings; none when Settings does.
+    set_by: Option<SetBy>,
+    /// Whether the one asking may change it: the owner, when Settings sets it.
     changes: bool,
     /// The owner's name, who changes it.
     owner: Option<String>,
@@ -156,13 +159,15 @@ async fn view(state: &AppState, away: &Away, owner: bool, client: &Client) -> Re
         _ => None,
     };
     let browser = browser(state, client);
+    let set_by = away.configured().then_some(SetBy::Environment);
     Json(AddressView {
         daily: found.daily,
         way: found.address.way,
         url: found.address.url(),
         name: found.address.name,
         local: local_address(state),
-        changes: owner,
+        set_by,
+        changes: owner && set_by.is_none(),
         owner: owner_name,
         tailscale_name,
         away: found.away.map(|report| AwayCheckView { enough_for: report.mbps.map(away::enough_for), report }),
@@ -238,6 +243,7 @@ pub(crate) struct AddressSet {
         (status = 400, description = "The body isn't an address", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not the owner, or administration isn't confirmed", body = ApiError),
+        (status = 409, description = "The server's environment sets it", body = ApiError),
         (status = 422, description = "`name` isn't a name", body = ApiError),
     ),
     extensions(("x-access" = json!("admin_session"))),
@@ -249,6 +255,9 @@ pub(crate) async fn set_address(
     body: Result<Json<AddressSet>, JsonRejection>,
 ) -> Response {
     let (viewer, away) = take!(changer(&state, &headers).await);
+    if away.configured() {
+        return away_error(AwayError::Configured);
+    }
     let Ok(Json(body)) = body else {
         return ApiError::new(ErrorCode::BadRequest, "address.notSent").into_response();
     };
@@ -275,7 +284,7 @@ pub(crate) async fn set_address(
             passkeys_follow(&state, &headers, before.url(), address.url()).await;
         }
         Ok(false) => {}
-        Err(err) => return internal_error!("address.unreadable", "Bosh's address can't be written: {err}"),
+        Err(err) => return away_error(err),
     }
     view(&state, &away, true, &client).await
 }
@@ -317,6 +326,7 @@ async fn changer(state: &AppState, headers: &HeaderMap) -> Result<(Viewer, Away)
 fn away_error(err: AwayError) -> Response {
     match err {
         AwayError::NotSet => ApiError::new(ErrorCode::Conflict, "address.notSet").into_response(),
+        AwayError::Configured => ApiError::new(ErrorCode::Conflict, "address.setByEnvironment").into_response(),
         AwayError::NotAway => ApiError::new(ErrorCode::Conflict, "address.notAway").into_response(),
         AwayError::Gone => ApiError::new(ErrorCode::Gone, "address.homeCheckGone").into_response(),
         AwayError::Store(err) => internal_error!("address.unreadable", "Bosh's address can't be written: {err}"),

@@ -699,7 +699,9 @@ The web client signs in with passkeys (WebAuthn) as well as passwords:
   what moving costs.
 - **Bosh's address is the default** (built in SEC5): setting it moves
   passkeys there when they belonged to no address yet, or to the address
-  before. Before it's set, the owner chooses the address Settings is open
+  before. An address [from the
+  environment](remote.md#from-the-environment) moves them only when none
+  would stop working. Before it's set, the owner chooses the address Settings is open
   at, where passkeys can work there.
 - **Opened elsewhere** (plain HTTP, an IP address, another name), the
   sign-in page's public options say where passkeys work and whether this

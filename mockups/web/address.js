@@ -41,6 +41,7 @@
     ["funnel-long", "Funnel: a TV at home through Funnel’s relay"],
     ["lan", "HTTPS at home only"],
     ["admin", "Another administrator (read-only)"],
+    ["environment", "Set by the server’s environment"],
   ];
   const asked = new URLSearchParams(location.search).get("address");
   const scene = SCENES.some((s) => s[0] === asked) ? asked : "pass";
@@ -97,6 +98,7 @@
             "home-away",
             "funnel-long",
             "admin",
+            "environment",
           ].includes(scene)
         ? "pass"
         : "none",
@@ -107,15 +109,16 @@
         : scene.slice(5)
       : scene === "funnel-long"
         ? "long"
-        : ["pass", "away-slow", "lan", "admin"].includes(scene)
+        : ["pass", "away-slow", "lan", "admin", "environment"].includes(scene)
           ? "pass"
           : "none",
     // Where this browser is, as the server sees it.
     at: scene === "home-away" ? "away" : "home",
     // The result before a new check from away, put back if it's canceled; "pass" shows above it.
     prev: ["away-waiting", "away-running", "away-noshow"].includes(scene) ? "pass" : "",
-    // Only the owner sets or changes the address; other administrators read it and run the checks.
-    owner: scene !== "admin",
+    // Only the owner sets or changes the address, unless the server's environment sets it; other administrators
+    // read it and run the checks.
+    owner: scene !== "admin" && scene !== "environment",
   };
   // Whether the check from away applies: not for an address that's at home only.
   const awayApplies = () => AD.way !== "lan";
@@ -539,8 +542,9 @@
     } else A.say(said);
   });
 
-  // Another administrator reads the address and runs the checks; the owner alone changes it.
-  const lock = () => `<p class="rp-locked">${svg("lock")}<span>Only Simon, the owner, changes this.</span></p>`;
+  // It's read and checked here: the owner alone changes it, or the server's environment sets it.
+  const lock = () =>
+    `<p class="rp-locked">${svg("lock")}<span>${scene === "environment" ? `Set by <span class="mono">BOSH_ADDRESS</span> and <span class="mono">BOSH_ADDRESS_WAY</span> in the server’s environment.` : "Only Simon, the owner, changes this."}</span></p>`;
 
   function checksSections() {
     if (AD.way === "home") return "";

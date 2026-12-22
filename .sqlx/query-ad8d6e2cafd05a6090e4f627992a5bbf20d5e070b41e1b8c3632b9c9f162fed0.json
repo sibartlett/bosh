@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT way, name, set_by AS \"set_by: Uuid\", set_at, away_check, home_check, home_public, daily\n           FROM away_address WHERE id = 1",
+  "query": "SELECT way, name, set_by AS \"set_by: Uuid\", set_at, away_check, home_check, home_public, daily, configured\n           FROM away_address WHERE id = 1",
   "describe": {
     "columns": [
       {
@@ -90,6 +90,17 @@
             "name": "daily"
           }
         }
+      },
+      {
+        "name": "configured",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "away_address",
+            "name": "configured"
+          }
+        }
       }
     ],
     "parameters": {
@@ -103,8 +114,9 @@
       true,
       true,
       false,
+      true,
       true
     ]
   },
-  "hash": "b3cc0fcfd6e4593567864201cb2baa682ef3565d422afb3165f24d69990a1948"
+  "hash": "ad8d6e2cafd05a6090e4f627992a5bbf20d5e070b41e1b8c3632b9c9f162fed0"
 }

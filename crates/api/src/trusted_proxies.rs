@@ -15,7 +15,7 @@ use axum::extract::{Query, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use i18n::Text;
-use proxies::{Client, Network, Proxies, ProxiesError, Refusal, Refused, SetBy};
+use proxies::{Client, Network, Proxies, ProxiesError, Refusal, Refused};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -75,24 +75,24 @@ pub(crate) struct TrustedProxy {
     confirmed: Option<ProxyConfirmed>,
 }
 
-/// What sets the list, when the server's configuration does.
+/// What sets something outside Settings, which then can't change it.
 #[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum ProxiesSetBy {
-    /// `trusted_proxies` in `bosh.toml`.
+pub(crate) enum SetBy {
+    /// `bosh.toml`.
     File,
-    /// `BOSH_TRUSTED_PROXIES` in the server's environment.
+    /// A variable in the server's environment.
     Environment,
-    /// `--trusted-proxies` where the server is started.
+    /// A flag where the server is started.
     Flag,
 }
 
-impl From<SetBy> for ProxiesSetBy {
-    fn from(set_by: SetBy) -> Self {
+impl From<proxies::SetBy> for SetBy {
+    fn from(set_by: proxies::SetBy) -> Self {
         match set_by {
-            SetBy::File => Self::File,
-            SetBy::Environment => Self::Environment,
-            SetBy::Flag => Self::Flag,
+            proxies::SetBy::File => Self::File,
+            proxies::SetBy::Environment => Self::Environment,
+            proxies::SetBy::Flag => Self::Flag,
         }
     }
 }
@@ -113,7 +113,7 @@ pub(crate) struct ProxiedRequest {
 pub(crate) struct TrustedProxies {
     /// What sets the list when the server's configuration does: then no
     /// one changes it here.
-    set_by: Option<ProxiesSetBy>,
+    set_by: Option<SetBy>,
     /// Whether the one asking may change the list: the owner, when the
     /// configuration doesn't set it.
     changes: bool,
@@ -257,7 +257,7 @@ async fn view(state: &AppState, proxies: &Proxies, owner: bool, client: &Client)
             confirmed,
         });
     }
-    let set_by = proxies.set_by().map(ProxiesSetBy::from);
+    let set_by = proxies.set_by().map(SetBy::from);
     let you = client.address.map(|ip| ProxiedRequest {
         untrusted: client.forwarded_unnamed(),
         client: address(ip, &home),

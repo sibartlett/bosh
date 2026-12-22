@@ -43,16 +43,16 @@ impl Away {
     /// Once per occasion, including across browsers. No administration
     /// privileges are granted by accepting the suggestion.
     pub async fn offer(&self, occasion: Occasion) -> Result<bool, StoreError> {
+        if self.address().way.away() {
+            return Ok(false);
+        }
         let bit = occasion as i64;
         let mut tx = self.0.db.write().await?;
-        let changed = sqlx::query!(
-            "UPDATE away_address SET prompts = prompts | ?1 WHERE id = 1
-             AND way IN ('home', 'home_https') AND (prompts & ?1) = 0",
-            bit
-        )
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
+        let changed =
+            sqlx::query!("UPDATE away_address SET prompts = prompts | ?1 WHERE id = 1 AND (prompts & ?1) = 0", bit)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected();
         tx.commit().await?;
         Ok(changed == 1)
     }

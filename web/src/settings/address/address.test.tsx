@@ -95,6 +95,16 @@ test("another administrator reads the address and runs the checks, but doesn't c
   expect(screen.getByRole("button", { name: "Check from a phone" })).toBeTruthy();
 });
 
+test("an address the server's environment sets is checked but not changed, even by the owner", async () => {
+  signedIn(() => ({ status: 200, body: { ...proxy, set_by: "environment", changes: false } }));
+  start("/settings/network/address");
+  const line = await screen.findByText(/^Set by/);
+  expect(line.textContent).toBe("Set by BOSH_ADDRESS and BOSH_ADDRESS_WAY in the server’s environment.");
+  expect(screen.queryByText(/the owner, changes this/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Change how it’s reached…" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Check from a phone" })).toBeTruthy();
+});
+
 test("the check from away shows a code, and after two minutes without a phone asks what it showed", async () => {
   const open = {
     id: "abc",

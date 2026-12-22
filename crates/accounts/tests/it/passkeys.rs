@@ -6,7 +6,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use accounts::passkeys::{Given, PasskeyRefused};
+use accounts::passkeys::{Followed, Given, PasskeyRefused};
 use accounts::two_step::{SignInSettingsChange, Way};
 use accounts::{AccountsError, Clash, Device, Forbid, Refused, SessionViewer};
 
@@ -379,6 +379,29 @@ async fn turned_off_while_required_their_passkeys_go_too() {
     let jo = signed_in_as_with(&s, "jo", JOS).await;
     assert!(jo.two_step_setup_needed);
     assert!(s.accounts.own_passkeys(&jo).await.unwrap().passkeys.is_empty(), "removed");
+}
+
+#[tokio::test]
+async fn unasked_they_follow_boshs_address_only_when_none_is_left_behind() {
+    let s = setup().await;
+    let follow = async |before: Option<&str>, now: &str| s.accounts.passkeys_follow(before, now).await.unwrap();
+    let place = async || s.accounts.passkeys_place().await.unwrap().unwrap().address;
+    assert_eq!(follow(None, HERE).await, Followed::Moved, "they belonged nowhere");
+    let there = "https://media.example.org";
+    assert_eq!(follow(Some(HERE), there).await, Followed::Moved, "none was made");
+    assert_eq!(follow(Some(HERE), HERE).await, Followed::Unchanged, "they belong at another");
+    assert_eq!(place().await, there);
+    assert_eq!(follow(Some(there), HERE).await, Followed::Moved);
+
+    let mut owners = SoftPasskey::at(HERE);
+    add(&s, &s.owner, &mut owners).await;
+    let stayed = Followed::Stayed { address: HERE.to_owned(), made: 1 };
+    assert_eq!(follow(Some(HERE), there).await, stayed);
+    assert_eq!(place().await, HERE);
+    assert!(s.accounts.own_passkeys(&s.owner).await.unwrap().passkeys[0].works);
+    let other_port = "https://bosh.example.com:8443";
+    assert_eq!(follow(Some(HERE), other_port).await, Followed::Moved, "the name is the same");
+    assert!(s.accounts.own_passkeys(&s.owner).await.unwrap().passkeys[0].works);
 }
 
 #[tokio::test]

@@ -207,6 +207,19 @@ pub(crate) struct Used {
     credential: String,
 }
 
+/// What [`Accounts::passkeys_follow`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Followed {
+    Moved,
+    /// They belonged to neither address, or to the new one already.
+    Unchanged,
+    /// They stay at the address before, where `made` of them were made.
+    Stayed {
+        address: String,
+        made: i64,
+    },
+}
+
 impl Accounts {
     fn ceremonies(&self) -> &Ceremonies {
         &self.inner.passkeys
@@ -762,6 +775,37 @@ impl Accounts {
         // Accounts left with only a password keep password sign-in on.
         crate::two_step::password_sign_in_holds(tx).await?;
         Ok(stranded)
+    }
+
+    /// Bosh's address changed from `before` to `now` with no one there to
+    /// ask, as the server started: passkeys belong to the new one if they
+    /// belonged to none, or to the one before with none made at its name,
+    /// which would stop working. Whether they moved, or stay at another.
+    pub async fn passkeys_follow(&self, before: Option<&str>, now: &str) -> Result<Followed, AccountsError> {
+        let mut tx = self.inner.db.write().await?;
+        let row = sqlx::query!(
+            r#"SELECT passkeys_address, passkeys_rp_id,
+                      (SELECT COUNT(*) FROM passkeys WHERE rp_id = passkeys_rp_id) AS "made!: i64"
+               FROM sign_in_settings WHERE id = 1"#
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        if let Some(address) = row.passkeys_address {
+            if address == now || before != Some(address.as_str()) {
+                return Ok(Followed::Unchanged);
+            }
+            // The same name on another port keeps them.
+            let same_name = Place::parse(now).is_some_and(|place| Some(place.name) == row.passkeys_rp_id);
+            if row.made > 0 && !same_name {
+                return Ok(Followed::Stayed { address, made: row.made });
+            }
+        }
+        for account in self.move_passkeys(&mut tx, now).await? {
+            self.forget_waiting(account);
+        }
+        tx.commit().await?;
+        self.passkeys_moved();
+        Ok(Followed::Moved)
     }
 
     /// After passkeys moved (written): challenges asked at the old address

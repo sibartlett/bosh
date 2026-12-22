@@ -6,6 +6,7 @@
 use std::ffi::OsString;
 use std::io::{self, Read};
 
+use away::{Address, Way};
 use integrations::{Configured, SettingsError};
 use serde_json::json;
 
@@ -15,6 +16,9 @@ const FILE_AT_MOST: usize = 4096;
 /// What `bosh --help` says of them.
 pub const HELP: &str = "\
 Settings from the environment, which Settings then only shows:
+  BOSH_ADDRESS, BOSH_ADDRESS_WAY
+          Bosh's address, as bosh.example.com, and how it's reached: proxy,
+          funnel, tailscale or home_https
   BOSH_SMTP_HOST, BOSH_SMTP_PORT, BOSH_SMTP_ENCRYPTION, BOSH_SMTP_FROM,
   BOSH_SMTP_USERNAME, BOSH_SMTP_PASSWORD
           The mail server. BOSH_SMTP_USERNAME_FILE and BOSH_SMTP_PASSWORD_FILE
@@ -36,8 +40,8 @@ pub enum EnvironmentError {
     Invalid(String, &'static str),
     #[error("the connection the environment sets can't be used: {0}")]
     Settings(#[from] SettingsError),
-    #[error("the mail server is only partly set: set {0} too")]
-    PartMail(String),
+    #[error("{0} is only partly set: set {1} too")]
+    Part(&'static str, String),
 }
 
 /// The variables, blank ones as if they weren't set: Docker Compose passes
@@ -103,10 +107,37 @@ fn read(path: &str, name: &str) -> Result<String, EnvironmentError> {
     Ok(text.to_owned())
 }
 
-/// The connections the environment sets, `var` giving its variables: the
-/// mail server.
-pub fn connections(var: &dyn Fn(&str) -> Option<OsString>) -> Result<Vec<Configured>, EnvironmentError> {
-    Ok(mail_server(&Vars(var))?.into_iter().collect())
+/// What the environment sets.
+#[derive(Debug, Default)]
+pub struct Settings {
+    /// Bosh's address.
+    pub address: Option<Address>,
+    /// Connections: the mail server.
+    pub connections: Vec<Configured>,
+}
+
+/// What the environment sets, `var` giving its variables.
+pub fn settings(var: &dyn Fn(&str) -> Option<OsString>) -> Result<Settings, EnvironmentError> {
+    let vars = Vars(var);
+    Ok(Settings { address: address(&vars)?, connections: mail_server(&vars)?.into_iter().collect() })
+}
+
+/// Both variables or neither: a name can't tell how it's reached (Tailscale
+/// Serve and Funnel share one), nor whether that's from the internet.
+fn address(vars: &Vars) -> Result<Option<Address>, EnvironmentError> {
+    let name = vars.checked("BOSH_ADDRESS", "not a name, such as bosh.example.com", away::name::parse)?;
+    let way = vars.checked("BOSH_ADDRESS_WAY", "not proxy, funnel, tailscale or home_https", |way| {
+        Way::parse(&way.to_ascii_lowercase()).filter(|way| *way != Way::Home)
+    })?;
+    match (name, way) {
+        (None, None) => Ok(None),
+        (Some(name), Some(way)) => Ok(Some(Address { way, name: Some(name) })),
+        (Some(_), None) => Err(EnvironmentError::Part(
+            "Bosh's address",
+            "BOSH_ADDRESS_WAY (to proxy, funnel, tailscale or home_https)".to_owned(),
+        )),
+        (None, Some(_)) => Err(EnvironmentError::Part("Bosh's address", "BOSH_ADDRESS".to_owned())),
+    }
 }
 
 fn mail_server(vars: &Vars) -> Result<Option<Configured>, EnvironmentError> {
@@ -146,7 +177,7 @@ fn mail_server(vars: &Vars) -> Result<Option<Configured>, EnvironmentError> {
     };
     let port = vars.checked("BOSH_SMTP_PORT", should_be, |port| port.parse::<u16>().ok().filter(|port| *port != 0))?;
     if !missing.is_empty() {
-        return Err(EnvironmentError::PartMail(missing.join(", ")));
+        return Err(EnvironmentError::Part("the mail server", missing.join(", ")));
     }
     // 465 is TLS's own port, and 587 STARTTLS's: either says the other.
     let encryption = encryption.unwrap_or(if port == Some(465) { "TLS" } else { "STARTTLS" });
@@ -169,7 +200,11 @@ mod tests {
         ("BOSH_SMTP_PASSWORD", "hunter2 and more"),
     ];
 
-    /// What the environment sets, with `changes` over [`WHOLE`]: one changed
+    fn connections(var: &dyn Fn(&str) -> Option<OsString>) -> Result<Vec<Configured>, EnvironmentError> {
+        settings(var).map(|settings| settings.connections)
+    }
+
+    /// The connections the environment sets, with `changes` over [`WHOLE`]: one changed
     /// to nothing is taken out.
     fn given(changes: &[(&str, &str)]) -> Result<Vec<Configured>, EnvironmentError> {
         connections(&|name| {
@@ -204,6 +239,33 @@ mod tests {
         assert!(connections(&|_| Some(" ".into())).unwrap().is_empty());
         let linked = |name: &str| (name == "BOSH_SMTP_PORT").then(|| "tcp://10.0.0.5:25".into());
         assert!(connections(&linked).unwrap().is_empty(), "Kubernetes' own");
+    }
+
+    #[test]
+    fn the_address_and_how_its_reached() {
+        let address = |name: &str, way: &str| {
+            settings(&|var| match var {
+                "BOSH_ADDRESS" => Some(name.into()),
+                "BOSH_ADDRESS_WAY" => Some(way.into()),
+                _ => None,
+            })
+            .map(|settings| settings.address)
+            .map_err(|err| err.to_string())
+        };
+        let expected = |way| Ok(Some(Address { way, name: Some("bosh.example.com".to_owned()) }));
+        assert_eq!(address("https://Bosh.Example.com/", " Proxy "), expected(Way::Proxy));
+        assert_eq!(address("bosh.example.com", "home_https"), expected(Way::HomeHttps));
+        assert_eq!(address(" ", ""), Ok(None), "blanks set nothing");
+        for (name, way, said) in [
+            ("bosh.example.com", "", "Bosh's address is only partly set: set BOSH_ADDRESS_WAY (to proxy"),
+            ("", "proxy", "Bosh's address is only partly set: set BOSH_ADDRESS too"),
+            ("192.168.1.10", "proxy", "BOSH_ADDRESS can't be used"),
+            ("bosh.example.com", "home", "BOSH_ADDRESS_WAY can't be used: it's not proxy, funnel"),
+            ("bosh.example.com", "serve", "BOSH_ADDRESS_WAY can't be used"),
+        ] {
+            let err = address(name, way).unwrap_err();
+            assert!(err.starts_with(said), "{err}");
+        }
     }
 
     fn refused(changes: &[(&str, &str)]) -> String {

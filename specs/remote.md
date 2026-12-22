@@ -88,7 +88,8 @@ from away, everyone uses that one HTTPS address, at home as well as away.
 - **Who sets it**: the owner alone, with administration confirmed, as
   for [named proxies](#named-proxies): it decides whether the sign-in is
   on the internet and where passkeys, downloads and push belong. Other
-  administrators see it and run the checks.
+  administrators see it and run the checks. Or
+  [the server's environment](#from-the-environment) does.
 
 ## The ways
 
@@ -170,6 +171,32 @@ from away, everyone uses that one HTTPS address, at home as well as away.
 - **Before going on the internet**, the guide shows what changes
   ([Being on the internet](#being-on-the-internet)), as saving the
   address does.
+
+### From the environment
+
+`BOSH_ADDRESS` (the name, as Settings takes it) and `BOSH_ADDRESS_WAY`
+(`proxy`, `funnel`, `tailscale` or `home_https`) set Bosh's address
+[from the environment](ops.md#settings-from-the-environment). They go
+together, as a name doesn't say how it's reached: Tailscale Serve and
+Funnel share one, and only the way says whether the sign-in is on the
+internet.
+
+- **Settings** shows the address and runs its checks. No one changes it
+  there, the owner included (409 `address.setByEnvironment`), and the
+  address the owner had saved stays, unused.
+- **When a start changes the address in use** (the variables set, changed
+  or taken out), the last checks are cleared, as saving another does, and
+  the log says so in its Settings area. The database notes the address
+  the environment set, to tell.
+- **Nothing is asked**, so what Settings asks before saving is in the
+  guides instead: that a public way puts the sign-in on the internet, and
+  that apps, downloads and push subscriptions stay at the old address.
+- **Passkeys** follow only when none would stop working: they belonged
+  nowhere, or to the address before with none made at its name, or the
+  name is the same on another port. Otherwise they stay at the address
+  before, so a mistyped variable never costs anyone a passkey or their
+  two-step sign-in. The log says so, and the owner moves them in Settings
+  → Users, which asks first.
 
 ### Named proxies
 

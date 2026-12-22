@@ -3,7 +3,8 @@
 //! and the two checks of it ([remote.md](../../../specs/remote.md#the-check)).
 //!
 //! - **The address** is kept in the database, set by the owner alone (the
-//!   API's to enforce). Setting another clears both checks' results.
+//!   API's to enforce), unless the server's environment sets it. Setting
+//!   another clears both checks' results.
 //! - **The check from away** is one check open at a time, in memory: an id
 //!   for the QR code, a short code to type instead, each working once, for
 //!   10 minutes. A phone at home doesn't use it up; one taken for a device
@@ -113,7 +114,7 @@ impl Way {
 
 /// Bosh's address: how it's reached, and its name, which every way but
 /// Home only has.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
 pub struct Address {
     pub way: Way,
     pub name: Option<String>,
@@ -315,6 +316,9 @@ pub enum AwayError {
     /// Bosh's address isn't set.
     #[error("Bosh's address isn't set")]
     NotSet,
+    /// The server's environment sets it.
+    #[error("the server's environment sets Bosh's address")]
+    Configured,
     /// The way in use doesn't play away, so there's no check from away.
     #[error("Bosh's address isn't reached from away")]
     NotAway,
@@ -364,8 +368,20 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 impl Away {
     /// Bosh's address as kept in `db`, its answers signed by `signer`.
     pub async fn open(db: Db, context: Context, signer: Signer) -> Result<Self, StoreError> {
-        let kept = store::read(&db).await?;
-        Ok(Self(Arc::new(Inner {
+        Ok(Self::with_configured(db, context, signer, None).await?.0)
+    }
+
+    /// As [`Self::open`], with the address the server's environment sets,
+    /// if it does: it's used over the one saved, which stays as it is. Also
+    /// the address in use at the last start, when it was another.
+    pub async fn with_configured(
+        db: Db,
+        context: Context,
+        signer: Signer,
+        configured: Option<Address>,
+    ) -> Result<(Self, Option<Address>), StoreError> {
+        let (kept, before) = store::start(&db, configured).await?;
+        let away = Self(Arc::new(Inner {
             db,
             context,
             signer,
@@ -376,7 +392,8 @@ impl Away {
             long_way: Mutex::new(Vec::new()),
             long_way_noted: Mutex::new(HashMap::new()),
             counted: Mutex::new(HashMap::new()),
-        })))
+        }));
+        Ok((away, before))
     }
 
     fn kept(&self) -> store::Kept {
@@ -400,6 +417,11 @@ impl Away {
     /// Bosh's address now.
     pub fn address(&self) -> Address {
         self.0.kept.read().unwrap_or_else(PoisonError::into_inner).address.clone()
+    }
+
+    /// Whether the server's environment sets it, so it can't be set here.
+    pub fn configured(&self) -> bool {
+        self.0.kept.read().unwrap_or_else(PoisonError::into_inner).configured
     }
 
     /// The key the signed answer is signed with.
@@ -435,8 +457,11 @@ impl Away {
 
     /// Sets Bosh's address, `by` the owner. The same address the same way
     /// changes nothing and keeps the checks (false); another clears them,
-    /// and closes any check open.
-    pub async fn set(&self, address: Address, by: Uuid) -> Result<bool, StoreError> {
+    /// and closes any check open. Refused while the environment sets it.
+    pub async fn set(&self, address: Address, by: Uuid) -> Result<bool, AwayError> {
+        if self.configured() {
+            return Err(AwayError::Configured);
+        }
         let address = match address.way {
             Way::Home => Address::default(),
             _ => address,

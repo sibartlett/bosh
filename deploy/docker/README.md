@@ -62,6 +62,7 @@ Without `BOSH_IMAGE`, Compose builds the image from this checkout.
 | `BOSH_TRUSTED_PROXIES` | Settings' list | The [reverse proxies](#behind-a-reverse-proxy) in front of Bosh, separated by commas; replaces the list in Settings, which then only shows it. Name each proxy's own address, never your home's network: Bosh doesn't start with a list that holds every address or a wide public network, but can't tell which network is your home's |
 | `BOSH_TAILSCALE_SOCKET` | Found by itself | Tailscale's socket in the container, when it's [mounted](#signing-in-with-tailscale) somewhere else |
 | `BOSH_VAAPI_DEVICE` | The first Intel or AMD GPU | The GPU to convert on, as `/dev/dri/renderD129`, once the container is given it |
+| `BOSH_ADDRESS`, `BOSH_ADDRESS_WAY` | Settings' address | [Bosh's address](#boshs-address), and how it's reached |
 | `BOSH_SMTP_HOST` and the rest | Settings' mail server | The [mail server](#the-mail-server) |
 
 Keep them in a `.env` file beside `compose.yaml`, `BOSH_IMAGE` and
@@ -73,6 +74,30 @@ restart alone keeps the old values.
 Any other variable Bosh reads (`docker exec bosh bosh --help`) goes under
 `services.bosh.environment` in a `compose.override.yaml`, which Git
 ignores.
+
+## Bosh's address
+
+Bosh can take the HTTPS address your household uses from `.env` instead
+of **Settings → Network → Address**, which then only shows it and runs
+its checks:
+
+| Setting | What |
+|---|---|
+| `BOSH_ADDRESS` | The name, as `bosh.example.com`, with a port only if it needs one |
+| `BOSH_ADDRESS_WAY` | How it's reached: `proxy` (your own domain, open to the internet), `funnel` (Tailscale Funnel), `tailscale` (your tailnet only) or `home_https` (your own domain, at home only) |
+
+Set both or neither. They tell Bosh the address and don't set up the
+proxy, its certificate or DNS: follow [the
+guide](https://bosh.media/docs/managing-your-server/away-from-home/) for
+your way first. With `proxy` and `funnel`, anyone on the internet can
+reach the sign-in page. Behind a proxy, set
+[`BOSH_TRUSTED_PROXIES`](#behind-a-reverse-proxy) too.
+
+Installed apps, offline downloads and notifications stay at the address
+they were made at, so change it as rarely as you can. Passkeys already
+made keep the old address too, until the owner moves them in **Settings →
+Users**. To go back to the address Settings had, take both variables out
+and run `docker compose up -d`.
 
 ## The mail server
 

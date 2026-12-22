@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE away_address SET away_check = ?1, home_check = ?2, home_public = ?3, daily = ?4 WHERE id = 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "248a05f1a7ae0a3b0333eaf22ef521b78708d985df7fbb6c56da7bc50208fb3d"
+}

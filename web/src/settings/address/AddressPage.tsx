@@ -5,7 +5,8 @@
 // through, the owner says what the phone showed and gets that failure's
 // fixes. From home: this browser fetches the signed answer at Bosh's
 // address, and the server says how it arrived. The owner alone changes the
-// address; other administrators read it and run the checks.
+// address, unless the server's environment sets it; other administrators
+// read it and run the checks.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -57,6 +58,9 @@ const NO_SHOW_MS = 2 * 60_000;
 const STALLED_MS = 5 * 60_000;
 
 /** When a check ran, as Settings says it: "today at 9:14 AM". */
+/** What sets the address in the server's environment. */
+const VARIABLES = { address: "BOSH_ADDRESS", way: "BOSH_ADDRESS_WAY" };
+
 const at = (ms: number) => when(new Date(ms).toISOString());
 
 /** A name's host and its domain, for a DNS record: `bosh` and `example.com`. */
@@ -285,7 +289,7 @@ function AddressSection({ view }: { view: AddressView }) {
           )}
         </div>
       ) : null}
-      {!view.changes && <Locked owner={view.owner} />}
+      {!view.changes && <Locked view={view} />}
       {view.way !== "home" && !draft && (
         <Addresses page given={{ main: view.url ?? null, local: view.local ?? null }} />
       )}
@@ -476,9 +480,22 @@ function Asking(props: { ask: Ask; busy: boolean; error: unknown; onCancel: () =
   }
 }
 
-/** Another administrator reads the address and runs the checks; the owner alone changes it. */
-function Locked({ owner }: { owner?: string | null }) {
+/** The address is only read and checked here: the server's environment sets it, or the owner alone changes it. */
+function Locked({ view: { owner, set_by } }: { view: AddressView }) {
   const { t } = useTranslation("settings");
+  if (set_by)
+    return (
+      <LockedLine>
+        <Trans
+          t={t}
+          i18nKey="address.setByEnvironment"
+          components={{
+            address: <code className="font-mono">{VARIABLES.address}</code>,
+            way: <code className="font-mono">{VARIABLES.way}</code>,
+          }}
+        />
+      </LockedLine>
+    );
   return <LockedLine>{owner ? t("address.ownerOnly", { owner }) : t("address.ownerOnlyNoName")}</LockedLine>;
 }
 

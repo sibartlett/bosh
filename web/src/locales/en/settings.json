@@ -1074,6 +1074,7 @@
     "cancel": "Cancel",
     "copy": "Copy the address",
     "change": "Change how it’s reached…",
+    "setByEnvironment": "Set by <address/> and <way/> in the server’s environment.",
     "ownerOnly": "Only {{owner}}, the owner, changes this.",
     "ownerOnlyNoName": "Only the owner changes this.",
     "saved": "Saved. Use {{name}} {{where}}.",

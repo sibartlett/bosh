@@ -193,6 +193,29 @@ fn health(flags: &Flags) -> Result<(), RunError> {
     Ok(health::check(health::address(config.listen))?)
 }
 
+/// This start uses another address than the last one, `before`: the
+/// environment sets it now, or no longer does. Passkeys follow it where none
+/// would be left behind (remote.md#from-the-environment).
+async fn address_changed(accounts: &accounts::Accounts, before: &away::Address, away: &away::Away) {
+    let now = away.address();
+    tracing::info!(
+        target: "settings",
+        "Bosh's address changed: {} ({}), as {} it",
+        now.name.as_deref().unwrap_or("none"),
+        now.way.as_str(),
+        if away.configured() { "the environment sets" } else { "Settings has" },
+    );
+    let Some(url) = now.url() else { return };
+    match accounts.passkeys_follow(before.url().as_deref(), &url).await {
+        Ok(accounts::passkeys::Followed::Stayed { address, made }) => tracing::warn!(
+            made,
+            "passkeys still belong to {address}, where people made them: the owner can move them in Settings"
+        ),
+        Ok(accounts::passkeys::Followed::Moved | accounts::passkeys::Followed::Unchanged) => {}
+        Err(err) => tracing::warn!("passkeys didn't move to Bosh's address: {err}"),
+    }
+}
+
 /// How a run of the server ended.
 enum Ended {
     Stopped,
@@ -204,7 +227,7 @@ enum Ended {
 fn run(flags: &Flags) -> Result<(), RunError> {
     let config = Config::resolve(flags)?;
     config.refuse_wide_proxies()?;
-    let configured = environment::connections(&|name| std::env::var_os(name))?;
+    let configured = environment::settings(&|name| std::env::var_os(name))?;
     let filter = logging::filter(&config.log)?;
     // Locked before anything is written, so a second copy leaves the first's
     // files, its log included, alone.
@@ -229,7 +252,7 @@ fn run(flags: &Flags) -> Result<(), RunError> {
 
 fn run_once(
     config: &Config,
-    configured: &[integrations::Configured],
+    configured: &environment::Settings,
     folder: &DataFolder,
     context: &Context,
     levels: &logs::Levels,
@@ -318,7 +341,7 @@ fn run_once(
             registry,
             secret_key,
             folder.path().join("cache").join("connections"),
-            configured.to_vec(),
+            configured.connections.clone(),
         );
         let mail_server = connections.store().configured(smtp::ID).map(|info| info.id);
         if let Err(err) = notifications::routes::mail_server(&db, mail_server).await {
@@ -619,9 +642,22 @@ fn run_once(
         // answers signed with the server's own key. Without it, Settings →
         // Network → Address answers `unavailable`.
         let away = match away::Signer::from_seed(keys.identity.bytes()) {
-            Some(signer) => away::Away::open(db.clone(), context.clone(), signer).await.map_err(|err| {
-                tracing::error!("Bosh's address can't be read, so it's left out for now: {err}");
-            }),
+            Some(signer) => {
+                let opened =
+                    away::Away::with_configured(db.clone(), context.clone(), signer, configured.address.clone()).await;
+                match opened {
+                    Ok((away, before)) => {
+                        if let Some(before) = before {
+                            address_changed(&accounts, &before, &away).await;
+                        }
+                        Ok(away)
+                    }
+                    Err(err) => {
+                        tracing::error!("Bosh's address can't be read, so it's left out for now: {err}");
+                        Err(())
+                    }
+                }
+            }
             None => {
                 tracing::error!("identity.key isn't a key, so Bosh's address is left out for now");
                 Err(())

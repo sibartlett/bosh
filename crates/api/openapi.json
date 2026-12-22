@@ -18743,6 +18743,16 @@
               }
             }
           },
+          "409": {
+            "description": "The server's environment sets it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "`name` isn't a name",
             "content": {
@@ -30600,7 +30610,7 @@
           },
           "changes": {
             "type": "boolean",
-            "description": "Whether the one asking may change it: the owner."
+            "description": "Whether the one asking may change it: the owner, when Settings sets it."
           },
           "daily": {
             "oneOf": [
@@ -30661,6 +30671,17 @@
               "null"
             ],
             "description": "The owner's name, who changes it."
+          },
+          "set_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SetBy",
+                "description": "What sets it outside Settings; none when Settings does."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "tailscale_name": {
             "type": [
@@ -34981,13 +35002,6 @@
           }
         }
       },
-      "ConnectionSetBy": {
-        "type": "string",
-        "description": "What sets a connection outside Settings.",
-        "enum": [
-          "environment"
-        ]
-      },
       "ConnectionUse": {
         "type": "object",
         "description": "One of a provider's connections in use, as administrators see it.",
@@ -35080,7 +35094,7 @@
           "set_by": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/ConnectionSetBy",
+                "$ref": "#/components/schemas/SetBy",
                 "description": "What sets it outside Settings, which then can't change or remove\nit; none when Settings does."
               },
               {
@@ -46078,15 +46092,6 @@
         },
         "additionalProperties": false
       },
-      "ProxiesSetBy": {
-        "type": "string",
-        "description": "What sets the list, when the server's configuration does.",
-        "enum": [
-          "file",
-          "environment",
-          "flag"
-        ]
-      },
       "ProxyAddress": {
         "type": "object",
         "description": "An address, and where it is.",
@@ -50234,6 +50239,15 @@
           }
         }
       },
+      "SetBy": {
+        "type": "string",
+        "description": "What sets something outside Settings, which then can't change it.",
+        "enum": [
+          "file",
+          "environment",
+          "flag"
+        ]
+      },
       "Settings": {
         "type": "object",
         "description": "Live TV's settings.",
@@ -52689,7 +52703,7 @@
           "set_by": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/ProxiesSetBy",
+                "$ref": "#/components/schemas/SetBy",
                 "description": "What sets the list when the server's configuration does: then no\none changes it here."
               },
               {

@@ -48,6 +48,11 @@ struct Server {
 
 /// A server on 192.168.1.0/24, at 192.168.1.10.
 async fn server() -> Server {
+    server_with(None).await
+}
+
+/// With the address its environment sets.
+async fn server_with(configured: Option<away::Address>) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = crate::database(dir.path()).await;
     let mut tx = db.write().await.unwrap();
@@ -97,7 +102,7 @@ async fn server() -> Server {
     places.load().await.unwrap();
     let signer = away::Signer::from_seed(&[9; 32]).unwrap();
     let key = signer.public_key();
-    let away = away::Away::open(db.clone(), context.clone(), signer).await.unwrap();
+    let away = away::Away::with_configured(db.clone(), context.clone(), signer, configured).await.unwrap().0;
     let proxies = proxies::Proxies::kept(context.clone(), db.clone()).await.unwrap();
     let api = Api::new(context, db, accounts, catalog, connections, jobs, Arc::new(Who))
         .with_places(places)
@@ -191,6 +196,28 @@ async fn the_owner_sets_the_address_and_another_administrator_reads_it() {
         server.send("owner", "192.168.1.20", Method::PUT, "/api/v1/network/address", Some(body)).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(error["details"]["fields"]["name"].is_string(), "{error}");
+}
+
+#[tokio::test]
+async fn an_address_the_environment_sets_is_shown_and_checked_but_not_changed() {
+    let given = away::Address { way: away::Way::Proxy, name: Some("bosh.example.com".to_owned()) };
+    let server = server_with(Some(given)).await;
+    let view = server.view("owner", "192.168.1.20").await;
+    assert_eq!((&view["set_by"], &view["name"]), (&json!("environment"), &json!("bosh.example.com")));
+    assert_eq!(view["changes"], false, "not even the owner");
+    let uri = "/api/v1/network/address";
+    for body in [json!({ "way": "home" }), json!({ "way": "proxy", "name": "bosh.example.com" })] {
+        let (status, refused) = server.send("owner", "192.168.1.20", Method::PUT, uri, Some(body)).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+        let said = "The server's environment sets Bosh's address, so it's changed there.";
+        assert_eq!(refused["message"], said);
+    }
+    let (status, _) = server.send("admin", "192.168.1.20", Method::PUT, uri, Some(json!({ "way": "home" }))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "the owner's alone all the same");
+    let started = json!({ "force": true });
+    let (status, view) =
+        server.send("owner", "192.168.1.20", Method::POST, &format!("{uri}/away-check"), Some(started)).await;
+    assert_eq!((status, &view["open"]["phase"]), (StatusCode::OK, &json!("waiting")));
 }
 
 #[tokio::test]

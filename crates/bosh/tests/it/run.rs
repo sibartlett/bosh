@@ -273,6 +273,27 @@ fn a_mail_server_only_partly_set_stops_the_start_and_only_that() {
     assert!(!stderr(&partly(&["health"]).unwrap()).contains("BOSH_SMTP"));
 }
 
+#[test]
+fn boshs_address_from_the_environment_is_used_until_its_taken_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let output = bosh(&data, &["run"]).env("BOSH_ADDRESS", "bosh.example.com").output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("only partly set: set BOSH_ADDRESS_WAY (to proxy"), "{}", stderr(&output));
+
+    let mut command = server(&data);
+    command.env("BOSH_ADDRESS", "bosh.example.com").env("BOSH_ADDRESS_WAY", "proxy");
+    for (command, said) in [
+        (command, "Bosh's address changed: bosh.example.com (proxy), as the environment sets it"),
+        (server(&data), "Bosh's address changed: none (home), as Settings has it"),
+    ] {
+        let mut child = spawn(&data, command);
+        log_line(&data, said);
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn the_mail_servers_password_is_never_written_nor_handed_to_the_transcoder() {
