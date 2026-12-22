@@ -1,33 +1,40 @@
 # Public website design
 
-Use the [product principles](../PRODUCT.md#product-principles) and the section for the page you’re changing.
+Use the [product principles](../PRODUCT.md#product-principles), [Copy and icons](#copy-and-icons), [Every page](#every-page)
+and the section for the page you’re changing.
 For the app itself, see the [web client design guide](../DESIGN.md).
 
 ## Copy and icons
 
 Lead with the benefit to the reader. Keep the wording concise, natural and specific. Use concrete examples
 to explain what makes Bosh different. Avoid marketing clichés, exaggerated claims and unnecessary technical
-language. Preserve the first-person voice of the founder’s note.
+language. Preserve the first-person voice of the founder’s note. Check a claim against the
+[evidence on hand](../PRODUCT.md#evidence-on-hand): quality targets are goals, and there are no users to quote yet.
 
 Use the icon sprite in [Site.astro](src/layouts/Site.astro) on marketing pages. Add a `<symbol>` if the
 sprite lacks one. In the guides use Starlight’s `<Icon>`. Follow the [repository rule on emoji](../AGENTS.md#rules-that-are-easy-to-miss).
 
+## Every page
+
+The homepage, Features and the checklist use Figtree with green and dark
+surfaces. Each closes with a demo invitation and shared footer navigation
+above Billy’s dedication. Everything works by keyboard and meets the
+[accessibility rules](../PRODUCT.md#accessibility--inclusion).
+
 ## Homepage
 
-The [public website homepage](src/pages/index.astro) uses Figtree, green
-and dark surfaces, a scroll tour, and a footer dedication.
-The hero introduces the library and household profiles. Its primary action
+The [homepage](src/pages/index.astro) opens with a hero that introduces
+movies, shows, live TV and downloads for the whole family. Its primary action
 opens the live demo, with the scroll tour as a secondary link. A development
 note links to GitHub below both actions. The tour
 ends with a link to Features, which links to the checklist at both ends.
-All three pages close with a demo invitation and shared footer navigation
-above Billy’s dedication. The tour covers
+The tour covers
 Offline, Live TV, and Devices. On phones, Offline shows a season in
 offline Downloads. On wider screens it pairs that view with the laptop’s
 Other devices list. The tour’s sticky screenshots start at 900px wide
 when the viewport is at least 660px tall.
-After the tour, Your library, your rules covers hosting, local accounts,
-telemetry, and the open source license in three columns that stack on phones.
+After the tour, Your library, your rules covers hosting, viewing limits and
+requests, ways to sign in, telemetry, and the open source license.
 Why I’m building Bosh follows with a first-person note about the
 household experience. Five design principles follow it. They cover the web
 app, family use, compatibility with Jellyfin apps, low resource use, and
@@ -36,8 +43,8 @@ The headings sit beside the text on wide screens and above it on phones.
 
 ## Features
 
-The public [Features page](src/pages/features.astro) keeps that palette
-and type. Its chapter links sit beside the lede on wide screens and below
+The public [Features page](src/pages/features.astro) introduces each area in
+a chapter. Its chapter links sit beside the lede on wide screens and below
 it on phones, with a Profiles and age limits link to the household section.
 Demo screenshots show the Open Movies collection, a movie queued for an iPad,
 the Live TV guide with a recording marked, and Maya’s birthday-based age limit.
@@ -49,7 +56,7 @@ and vertically on phones. It explains that Plex keeps working during the move.
 
 ## Feature checklist
 
-The overview links to the [Feature checklist](src/pages/features/checklist.astro).
+The [Features page](#features) links to the [Feature checklist](src/pages/features/checklist.astro).
 Its [social preview](public/assets/social-checklist.jpg) and green introduction identify the two statuses.
 The road to 1.0 sets out the single-server household goals above the tables
 and explains that public releases start at 0.1. On small screens a link skips
@@ -73,7 +80,8 @@ and the site's dark green without changing the header or the reading position.
 **Home.** Put search under Documentation. Give Watching Bosh and Running
 Bosh equal width and a short list of task links separated by fine rules.
 On phones, align the heading and search to the left and put watching first.
-Keep guide titles and order in sync with the sidebar.
+The index is built from the sidebar. Set a guide's title and order in its
+front matter.
 
 **Guide.** Keep the text near 65 characters wide. Show the current guide
 underlined in the left navigation and section links on the right. Number
@@ -82,47 +90,23 @@ a queued action still needs a step on another device. Below 72 rem
 move On this page into a disclosure after the opening sentence. Below 50 rem
 replace the guide list with a Guides button opening a scrollable
 menu. Keep search and the theme switch beside it on guides.
-Install the Bosh web app groups instructions by platform. Keep all four
-tabs visible on phones in two rows. Watch offline links to installation
-and explains the secure address requirement before the download steps.
-Choose media folders uses tabs for Docker and local paths with a Compose example.
-Running Bosh starts with Install the Bosh server, Set up your first library
-and Move from Plex. Installation uses linked platform headings so people
-can bookmark the steps for their server. The first library guide branches
-at the same choice as setup. The Plex guide separates preview from import
-and explains what Undo restores before someone uses it.
+Put requirements, such as a secure address, before the steps that need them.
+Use tabs where steps differ by platform or setup, and keep every tab visible
+on phones, in two rows if needed. Give platforms linked headings where people
+bookmark the steps for their server. Follow a task in the order someone does
+it, and branch where the app asks for the same choice. Explain what an undo
+or a restore brings back, and put recovery steps before disruptive changes.
 
-Watching Bosh follows the tasks in order. Find something to watch leads
-to search and browsing. Control playback and subtitles covers the player.
-Use My List, playlists and collections separates saving a title, playing
-in order and browsing shared titles. Watch on a TV gives casting, phone
-controls and TV mode separate headings. Watch and record live TV follows
-a program from the guide to the finished recording.
-
-Under Running Bosh, Invite someone or add a profile, Choose libraries and
-age limits and Choose who can download use the same sample household.
-Readers can check what Maya sees and which device she can use in the demo.
-Name simulated actions beside their links. The index lists each guide once
-and leaves section links on the guide itself.
+Use the same sample household in guides about profiles, limits and downloads,
+so readers can check what Maya sees in the demo. Name simulated actions beside
+their links. Leave section links on the guide itself.
 
 **Managing your server.** Below the two starting paths, list the server
 guides in two columns, reading across each row. Use one column on phones.
-Choose media folders shows how to name movies and episodes. Manage libraries
-and metadata covers matching titles. Use hardware acceleration starts with
-what Bosh detected. Set up HTTPS covers installing Caddy or Tailscale Serve.
-Watch away from home covers choosing an access method, setting Bosh’s
-address and checking the connection at home and away. Set up single sign-on distinguishes connecting from signing in.
-Set up live TV follows a channel from provider to recording. Back up and
-restore Bosh and Update Bosh put recovery steps before disruptive changes.
 
 **Troubleshooting and Reference.** Pair the two lists below Managing
-your server. Stack troubleshooting first on phones. Fix playback problems,
-Find missing or mismatched titles and Fix connection problems start with
-what a viewer can check. Check playback details and logs separates player
-details from the administrator’s logs. Server configuration, Media formats
-and Device compatibility put examples beside lookup tables. Keyboard
-shortcuts separates browsing, movies and live TV because the same keys
-can do different things.
+your server. Stack troubleshooting first on phones. Start with what a viewer
+can check, then the administrator’s part. Put examples beside lookup tables.
 
 **Search.** The search button or slash opens a focused search field.
 Show suggested tasks before typing, then matching links. Enter takes the

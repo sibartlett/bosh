@@ -6,7 +6,8 @@ and the section for your page in the [website design guide](DESIGN.md).
 
 - **Marketing pages** live in [src/pages](src/pages/). The shared [layout](src/layouts/Site.astro)
   holds the icon sprite. [SiteNav.astro](src/components/SiteNav.astro) supplies the navigation.
-  Update [the checklist data](src/data/feature-checklist.ts) when a feature's published status changes.
+  Update [the checklist data](src/data/feature-checklist.ts) when a feature's status or published priority
+  changes. Keep it in line with the build notes in the [specs](../PLAN.md#specs).
 - **Guides** live in [src/content/docs/docs](src/content/docs/docs/). Start with the
   [documentation spec](../specs/user-documentation.md). The description becomes the opening sentence.
   Use MDX for Starlight components and put guide images in [src/assets/docs](src/assets/docs/).
