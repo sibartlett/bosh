@@ -400,10 +400,15 @@ the home's, came the long way.
   home address), the long way, or through a proxy Bosh doesn't trust.
   Over Tailscale, Bosh checks the peer's current direct endpoint with
   the local service. The address must be one of the peer's Tailscale
-  addresses in `status`, the node id must match `whois`, and `CurAddr`
-  must be on the home's own network, outside container bridges. The
-  answer lasts five seconds. A relay, a missing answer or an endpoint
-  elsewhere counts as away and the check says "Over Tailscale".
+  addresses in `status`, `CurAddr` must be on the home's own network,
+  outside container bridges, and then the node id must match `whois`. One
+  answer serves every device for five seconds, or one second for a device
+  it gives no direct endpoint, as a connection often starts through a
+  relay. A relay, a missing answer or an endpoint
+  elsewhere counts as away and the check says "Over Tailscale". So does
+  every Tailscale device while Bosh runs in a container's bridge network
+  (sharing a Tailscale container's network among them), where it can't
+  see the home's networks to tell one.
   This check grants no sign-in rights.
   A browser away from home is told to run it from
   home; one that can't open the name at home fails with the same fixes as

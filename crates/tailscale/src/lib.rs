@@ -22,7 +22,7 @@ mod who;
 pub mod stub;
 
 pub use local::{Endpoint, LocalApi};
-pub use who::{Peer, Status, User, Who};
+pub use who::{Peer, PeerPath, Status, User, Who};
 
 /// Why `tailscaled` couldn't be asked, or its answer read.
 #[derive(Debug, thiserror::Error)]

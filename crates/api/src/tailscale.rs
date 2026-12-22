@@ -11,20 +11,30 @@
 //! computer; one through a reverse proxy carries its headers or comes from
 //! a named proxy; one through a proxy on an untagged tailnet device
 //! carries another site's `Origin`. Each is refused before `tailscaled`
-//! is asked for a sign-in identity. The separate path lookup below never signs in. Only `POST`s, which browsers send their `Origin`
-//! with, and the web client's header ([`crate::layers::from_this_site`]).
+//! is asked for a sign-in identity. Only `POST`s, which browsers send
+//! their `Origin` with, and the web client's header
+//! ([`crate::layers::from_this_site`]).
+//!
+//! Apart from that, whether a tailnet device is at home
+//! ([`recognize_home`]), which signs nobody in.
 
+use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use accounts::sso::{DirectProvider, Refusal, VerifiedIdentity, another_tailnet};
 use axum::Json;
-use axum::extract::{ConnectInfo, FromRequestParts, State};
+use axum::extract::{ConnectInfo, FromRequestParts, Request, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, header};
+use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use i18n::Text;
 use serde::{Deserialize, Serialize};
 use tailscale::{Status, Who};
+use tokio::sync::OnceCell;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -33,48 +43,116 @@ use crate::auth::{PeerAddress, device, error, session_token};
 use crate::error::{ApiError, ErrorCode};
 use crate::serving::LocalAddress;
 
-/// Reuse a path across a page's requests and a stream's segments. Cache
-/// failures too, so a missing socket doesn't stall every request.
+/// How each tailnet device reaches the server, as `tailscaled` said
+/// lately: one answer for every request of a few seconds, a page's and a
+/// stream's segments. A failure is kept too, so a missing socket doesn't
+/// stall each of them.
 #[derive(Default)]
-pub(crate) struct PeerPaths(std::sync::Mutex<std::collections::HashMap<IpAddr, PathEntry>>);
+pub(crate) struct PeerPaths {
+    latest: Mutex<Option<Arc<Snapshot>>>,
+    /// Whether the log told of an answer that can't be read, this run.
+    told: AtomicBool,
+}
 
-struct PathEntry {
-    until: std::time::Duration,
-    endpoint: std::sync::Arc<tokio::sync::OnceCell<Option<IpAddr>>>,
+struct Snapshot {
+    /// When it was asked for, on the server's clock.
+    asked: Duration,
+    /// None when they couldn't be read.
+    paths: OnceCell<Option<HashMap<IpAddr, Path>>>,
+}
+
+struct Path {
+    path: tailscale::PeerPath,
+    /// Whether the address is that node's, once `whois` was asked.
+    its_own: OnceCell<bool>,
 }
 
 impl PeerPaths {
-    pub(crate) async fn direct(
+    /// How long an answer is used.
+    const FRESH_FOR: Duration = Duration::from_secs(5);
+    /// How long, for a device with no direct path in it: one often starts
+    /// through a relay, and moves to its direct path within a second or two.
+    const RELAYED_FOR: Duration = Duration::from_secs(1);
+    /// How long a request waits for each question.
+    const WITHIN: Duration = Duration::from_millis(300);
+
+    /// Whether the tailnet device at `ip` reaches the server directly from
+    /// an endpoint `at_home` holds for. Only then is `tailscaled` asked
+    /// whose address it is.
+    async fn direct_from(
         &self,
         context: &context::Context,
         local: &tailscale::LocalApi,
         ip: IpAddr,
-    ) -> Option<IpAddr> {
-        use std::time::Duration;
-        let endpoint = {
-            let mut paths = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            let now = context.clock().elapsed();
-            if paths.get(&ip).is_none_or(|entry| now >= entry.until) {
-                paths.retain(|_, entry| now < entry.until);
-                if paths.len() >= 256 {
-                    return None;
-                }
-            }
-            paths
-                .entry(ip)
-                .or_insert_with(|| PathEntry { until: now + Duration::from_secs(5), endpoint: Default::default() })
-                .endpoint
-                .clone()
-        };
-        *endpoint
+        at_home: impl Fn(IpAddr) -> bool,
+    ) -> bool {
+        let now = context.clock().elapsed();
+        let mut snapshot = self.snapshot(now, Self::FRESH_FOR);
+        let Some(paths) = self.read(&snapshot, local).await else { return false };
+        let mut found = paths.get(&ip);
+        if found.is_none_or(|p| p.path.endpoint.is_none()) && now.saturating_sub(snapshot.asked) >= Self::RELAYED_FOR {
+            snapshot = self.snapshot(now, Self::RELAYED_FOR);
+            found = self.read(&snapshot, local).await.and_then(|paths| paths.get(&ip));
+        }
+        let Some(found) = found else { return false };
+        if !found.path.endpoint.is_some_and(at_home) {
+            return false;
+        }
+        *found
+            .its_own
             .get_or_init(|| async {
-                tokio::time::timeout(Duration::from_millis(300), local.direct_endpoint(ip)).await.ok().flatten()
+                let who = tokio::time::timeout(Self::WITHIN, local.whois(SocketAddr::new(ip, 0))).await;
+                matches!(who, Ok(Ok(Some(who))) if who.node == found.path.node)
             })
             .await
     }
+
+    /// The latest answer, or a new one to be asked for once it's `for_` old.
+    fn snapshot(&self, now: Duration, for_: Duration) -> Arc<Snapshot> {
+        let mut latest = self.latest.lock().unwrap_or_else(PoisonError::into_inner);
+        match &*latest {
+            Some(snapshot) if now.saturating_sub(snapshot.asked) < for_ => snapshot.clone(),
+            _ => latest.insert(Arc::new(Snapshot { asked: now, paths: OnceCell::new() })).clone(),
+        }
+    }
+
+    /// The paths of `snapshot`, asked for by the first request that needs
+    /// them; none when they can't be read.
+    async fn read<'a>(&self, snapshot: &'a Snapshot, local: &tailscale::LocalApi) -> Option<&'a HashMap<IpAddr, Path>> {
+        let ask = || async {
+            let why = match tokio::time::timeout(Self::WITHIN, local.paths()).await {
+                Ok(Ok(paths)) => {
+                    let path = |(ip, path)| (ip, Path { path, its_own: OnceCell::new() });
+                    return Some(paths.into_iter().map(path).collect());
+                }
+                Ok(Err(err)) => err.to_string(),
+                Err(_) => format!("Tailscale's LocalAPI at {} didn't answer in time", local.describe()),
+            };
+            // Once a run: it's asked again every few seconds.
+            if !self.told.swap(true, Ordering::Relaxed) {
+                tracing::warn!("tailnet devices count as away, at home too: {why}");
+            }
+            None
+        };
+        snapshot.paths.get_or_init(ask).await.as_ref()
+    }
 }
 
-pub(crate) use proxies::forwards as proxied;
+/// Counts a tailnet device at home, for every route, while its connection
+/// comes straight from the home network
+/// ([remote.md](../../../specs/remote.md#from-home)). It never signs in.
+pub(crate) async fn recognize_home(State(state): State<AppState>, mut request: Request, next: Next) -> Response {
+    let client = proxies::Client::of_request(request.extensions());
+    if client.path_home.is_none()
+        && let Some(ip) = client.address
+        && addresses::tailscale(ip)
+        && let Some(local) = state.tailscale.get()
+        && state.peer_paths.direct_from(&state.context, local, ip, |at| crate::address::on_lan(&state, at)).await
+    {
+        request.extensions_mut().insert(proxies::Client { path_home: Some(true), ..client });
+    }
+    next.run(request).await
+}
 
 /// The connection a request came on: its peer, the address it arrived at,
 /// and the named proxy it came through, if any.
@@ -154,7 +232,7 @@ fn before_asking(connection: &Connection, headers: &HeaderMap) -> Result<(Socket
     if connection.via.is_some() {
         return Err(Indirect::NamedProxy);
     }
-    if proxied(headers) {
+    if proxies::forwards(headers) {
         return Err(Indirect::ProxyHeaders);
     }
     let asked = headers.get(header::HOST).and_then(|v| v.to_str().ok()).ok_or(Indirect::Host)?;
