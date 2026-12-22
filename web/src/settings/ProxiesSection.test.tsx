@@ -1,8 +1,10 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { me, serve, start, type Handler } from "../testing";
+import { proxiesInBarQuery, proxiesQuery, useProxies } from "./proxies";
 
 type Proxy = {
   network: string;
@@ -281,4 +283,21 @@ test("another administrator reads the list, and is told who changes it", async (
   expect(rp.getByText("Sam, the owner, can trust it here.")).toBeTruthy();
   expect(rp.queryByRole("button", { name: /Remove|^Trust/ })).toBeNull();
   expect(rp.queryByLabelText("Add an address or network")).toBeNull();
+});
+
+test("the page left open shows what the top bar's check found", async () => {
+  serve({});
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  client.setQueryData(proxiesQuery.queryKey, base, { updatedAt: 1000 });
+  const { result } = renderHook(useProxies, {
+    wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  });
+  const suggested = { address: "192.168.1.2", place: "home_network" };
+  act(() => void client.setQueryData(proxiesInBarQuery.queryKey, { ...base, suggested }, { updatedAt: 2000 }));
+  await waitFor(() => expect(result.current.data?.suggested).toEqual(suggested));
+  // Not an older answer over a change made since.
+  act(() => void client.setQueryData(proxiesQuery.queryKey, base, { updatedAt: 3000 }));
+  await waitFor(() => expect(result.current.data?.suggested).toBeNull());
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  expect(result.current.data?.suggested).toBeNull();
 });

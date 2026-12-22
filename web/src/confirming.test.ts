@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "vitest";
 import { confirming } from "./api";
-import { isAsking, pageShown, promptMounted, settleConfirmation, triedAgain } from "./confirm/confirmation";
+import { isAsking, pageShown, promptMounted, settleConfirmation } from "./confirm/confirmation";
 
 /** Prompts a test put in the page, taken out after it whatever happened. */
 let mounted: (() => void)[] = [];
@@ -91,7 +91,7 @@ test("a read sent from Settings, refused once the person has gone, doesn't ask",
   expect(isAsking()).toBe(false);
 });
 
-test("cancelled, a page's own reads don't ask again until the person tries again or leaves", async () => {
+test("cancelled, a page's own reads don't ask again until the person does something or leaves", async () => {
   prompt();
   pageShown("/settings/network");
   const read = () => confirming(async () => refused(), "read");
@@ -109,11 +109,14 @@ test("cancelled, a page's own reads don't ask again until the person tries again
   settleConfirmation(false);
   await change;
 
-  triedAgain();
+  // Try again, a filter changed, Show more: what's read for it asks.
+  document.dispatchEvent(new Event("click", { bubbles: true }));
   const again = read();
   await expect.poll(isAsking).toBe(true);
   settleConfirmation(false);
   await again;
+  expect((await read()).status).toBe(403);
+  expect(isAsking()).toBe(false);
 
   pageShown("/settings/users");
   const elsewhere = read();

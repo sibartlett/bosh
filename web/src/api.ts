@@ -126,8 +126,8 @@ export const api = createClient<paths>({
  * or a read on an administration page. A `read` elsewhere (one a page makes
  * by itself, to show something) answers its refusal without asking, unless
  * an asking is already open, which it waits on. So does a read on an
- * administration page where the prompt was cancelled, until the person
- * tries again or goes to another page, and a `background` one anywhere.
+ * administration page where the prompt was cancelled, unless the person
+ * just pressed something there, and a `background` one anywhere.
  */
 export async function confirming(
   send: () => Promise<Response>,
@@ -135,7 +135,7 @@ export async function confirming(
 ): Promise<Response> {
   // A read asks only while administration is shown: where it was sent from,
   // and still where the person is once it's refused.
-  const sentFromAdministration = administering();
+  const mayAsk = from === "action" || (from === "read" && readsAsk());
   const before = answers();
   const response = await send();
   if (!(await confirmationRequired(response))) return response;
@@ -144,7 +144,7 @@ export async function confirming(
   // cancelled, it isn't asked about again, unless another asking is open.
   if (now.confirmations === before.confirmations) {
     if (now.cancellations !== before.cancellations && !isAsking()) return response;
-    const asks = from === "action" || (from === "read" && sentFromAdministration && readsAsk());
+    const asks = mayAsk && (from === "action" || administering());
     if (!asks && !isAsking()) return response;
     if (!(await confirmAdministration())) return response;
   }

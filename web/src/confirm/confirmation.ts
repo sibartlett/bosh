@@ -10,11 +10,17 @@ let asking: Asking | null = null;
 let confirmations = 0;
 let cancellations = 0;
 /**
- * Whether the prompt was cancelled on the administration page shown: what
- * that page reads again by itself (a poll) doesn't open it again. Until
- * the person goes to another page, tries again or confirms.
+ * When the prompt was cancelled on the administration page shown, if it
+ * was: what that page reads again by itself (a poll) doesn't open it
+ * again. Until the person does something there, goes to another page or
+ * confirms; and no longer than a confirmation lasts, as they may have
+ * confirmed in another tab.
  */
-let declined = false;
+let declinedAt: number | null = null;
+const CONFIRMED_FOR_MS = 4 * 60 * 60 * 1000;
+/** When the person last pressed or typed something: what's read just after is taken as asked for. */
+let actedAt = -Infinity;
+const ASKED_FOR_MS = 1000;
 /** How many prompts are in the page to ask; with none, nothing can answer. */
 let prompts = 0;
 const listeners = new Set<() => void>();
@@ -51,12 +57,14 @@ export function confirmAdministration(): Promise<boolean> {
 export function settleConfirmation(confirmedNow: boolean) {
   if (confirmedNow) {
     confirmations += 1;
-    declined = false;
+    declinedAt = null;
   }
   if (!asking) return;
   if (!confirmedNow) {
     cancellations += 1;
-    declined = administering();
+    declinedAt = administering() ? Date.now() : null;
+    // The cancelling itself asks for nothing.
+    actedAt = -Infinity;
   }
   const { settle } = asking;
   asking = null;
@@ -64,16 +72,18 @@ export function settleConfirmation(confirmedNow: boolean) {
   changed();
 }
 
-/** The page shown, as the prompt in it hears it. */
+/** The page shown, as the prompt in it hears it, and the account signed in. */
 let shown = globalThis.location?.pathname ?? "";
+let shownTo: string | undefined;
 
 /** The pages where administration is done: Settings (its users, moving in), Activity and setting up. */
 const ADMINISTRATION = /^\/(settings|activity|setup)(\/|$)/;
 
-/** The page shown now, from the prompt in it. */
-export function pageShown(pathname: string) {
-  if (pathname !== shown) declined = false;
+/** The page shown now, from the prompt in it, and to whom. */
+export function pageShown(pathname: string, account?: string) {
+  if (pathname !== shown || account !== shownTo) declinedAt = null;
   shown = pathname;
+  shownTo = account;
 }
 
 /** Whether the page shown is one where administration is done: where a read may ask too. */
@@ -81,15 +91,17 @@ export function administering(): boolean {
   return ADMINISTRATION.test(shown);
 }
 
-/** Whether a read the page shown makes by itself may open the prompt. */
+/** Whether a read the page shown sends now may open the prompt. */
 export function readsAsk(): boolean {
-  return administering() && !declined;
+  if (!administering()) return false;
+  if (declinedAt === null || Date.now() - declinedAt >= CONFIRMED_FOR_MS) return true;
+  return Date.now() - actedAt < ASKED_FOR_MS;
 }
 
-/** The person asked to try again: what's read for that may ask, though they cancelled before. */
-export function triedAgain() {
-  declined = false;
-}
+const acted = () => {
+  actedAt = Date.now();
+};
+const ACTIONS = ["click", "keydown", "input", "change"] as const;
 
 /** Whether a request is waiting on the password. */
 export function isAsking(): boolean {
@@ -104,11 +116,15 @@ export function subscribe(listener: () => void): () => void {
 
 /** A prompt in the page, from mounting to unmounting. */
 export function promptMounted(): () => void {
-  // A new page, or someone else signing in: nothing here was cancelled yet.
-  if (prompts === 0) declined = false;
+  if (prompts === 0) {
+    declinedAt = null;
+    // Before the page's own handlers, whose reads these are.
+    for (const action of ACTIONS) globalThis.addEventListener?.(action, acted, true);
+  }
   prompts += 1;
   return () => {
     prompts -= 1;
+    if (prompts === 0) for (const action of ACTIONS) globalThis.removeEventListener?.(action, acted, true);
     // The last prompt gone: what waited on it is cancelled.
     if (prompts === 0) settleConfirmation(false);
   };
