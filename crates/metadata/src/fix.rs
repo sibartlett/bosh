@@ -241,7 +241,7 @@ pub async fn rematch_with(
     provider_name: &str,
     id: &str,
 ) -> Result<(Fixed, usize), FixError> {
-    rematch_telling(catalog, connections, work, None, alike, provider_name, id, || ()).await.0
+    rematch_telling(catalog, connections, work, None, None, alike, provider_name, id, || ()).await.0
 }
 
 /// As [`rematch_with`], calling `about_to_write` once what's written is
@@ -254,13 +254,16 @@ pub async fn rematch_with(
 /// close call (scanning.md#needs-a-match), that copy alone is matched
 /// ([`Catalog::write_copy_metadata`]): the only copy of its work, the work
 /// is; else it leaves the work for one of its own, and the work's other
-/// copies stay as they are.
+/// copies stay as they are. A work in no library is asked for as `library`,
+/// the one it's going to, would (its language and country), else as the
+/// server's.
 #[allow(clippy::too_many_arguments, reason = "what's matched, to what, and what's told")]
 pub async fn rematch_telling<T: Send>(
     catalog: &Catalog,
     connections: &Connections,
     work: Uuid,
     copy: Option<Uuid>,
+    library: Option<Uuid>,
     alike: &[(Uuid, i64)],
     provider_name: &str,
     id: &str,
@@ -269,7 +272,7 @@ pub async fn rematch_telling<T: Send>(
     let mut told = None;
     let tell = || told = Some(about_to_write());
     let fixed = async {
-        let (fixed, found) = rematch_one(catalog, connections, work, copy, provider_name, id, tell).await?;
+        let (fixed, found) = rematch_one(catalog, connections, work, copy, library, provider_name, id, tell).await?;
         let (Fixed::Matched | Fixed::Merged { .. }, Some(found)) = (fixed, found) else {
             return Ok((fixed, 0));
         };
@@ -290,11 +293,13 @@ pub async fn rematch_telling<T: Send>(
 /// What became of `work` (of its movie `copy` alone, when given), and,
 /// when it became the one chosen, the provider's name and what it wrote,
 /// for the works alike.
+#[allow(clippy::too_many_arguments, reason = "what's matched, to what, and what's told")]
 async fn rematch_one(
     catalog: &Catalog,
     connections: &Connections,
     work: Uuid,
     copy: Option<Uuid>,
+    library: Option<Uuid>,
     provider_name: &str,
     id: &str,
     about_to_write: impl FnOnce() + Send,
@@ -303,8 +308,9 @@ async fn rematch_one(
         return Ok((Fixed::Stale, None));
     };
     let provider = crate::provider(connections).await?.ok_or(FixError::NoProvider)?;
-    let (language, country) = match catalog.libraries_of(&catalog::Access::everything(), work).await?.first() {
-        Some(library) => match catalog.library(library.id).await? {
+    let own = catalog.libraries_of(&catalog::Access::everything(), work).await?.first().map(|l| l.id);
+    let (language, country) = match own.or(library) {
+        Some(library) => match catalog.library(library).await? {
             Some(detail) => (detail.language, detail.country),
             None => return Ok((Fixed::Stale, None)),
         },

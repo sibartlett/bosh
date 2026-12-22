@@ -448,7 +448,8 @@ whom:
   matched against works; one that's here answers `already_here` with its
   work. A work left in no library and with no request counts as absent
   again, including in search and on the title's page. Asking again uses
-  that same work and keeps its My List entries. Otherwise it makes the
+  that same work, matched in the language and country of the library it
+  goes to, and keeps its My List entries. Otherwise it makes the
   work from the reference, in the library it
   goes to (or takes on a work there of its title and year without an
   id), matches it to the TMDB id at once, so a show's seasons and
