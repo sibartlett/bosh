@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT CAST(s.value AS TEXT) AS \"subject!: String\" FROM json_each(?2) s\n           WHERE EXISTS (SELECT 1 FROM jobs j WHERE j.kind = ?1 AND (j.giving_up = 0 OR j.again = 1)\n                         AND j.subject > s.value || '/' AND j.subject < s.value || '0')\n           ORDER BY s.value",
+  "describe": {
+    "columns": [
+      {
+        "name": "subject!: String",
+        "ordinal": 0,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "5c74007b96ac3ed16d9329fb92ab245af7d52c83cc8d1d3ed0377988fab0a00b"
+}

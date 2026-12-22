@@ -470,7 +470,7 @@ async fn hidden_episodes_dont_give_the_show_track_languages_formats_or_durations
         }
         let formats = s.catalog.show_formats(&access, s.severance).await.unwrap();
         assert_eq!(formats.pictures.is_empty(), hidden);
-        assert_eq!(s.catalog.durations(&[s.e1]).await.unwrap().is_empty(), hidden);
+        assert_eq!(s.catalog.durations(&catalog::Access::everything(), &[s.e1]).await.unwrap().is_empty(), hidden);
         let filters = s.catalog.query_filters(&access, &["show".into()], None).await.unwrap();
         assert_eq!(filters.audio_languages.is_empty(), hidden);
         let query = catalog::WorksQuery {

@@ -1,0 +1,69 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.work_id AS \"work!: Uuid\", b.country, w.kind, w.field_sources,\n                      (SELECT COUNT(*) FROM copies o WHERE o.work_id = c.work_id) AS \"copies!: i64\"\n               FROM files f JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id\n               JOIN works w ON w.id = c.work_id\n               JOIN locations l ON l.id = f.location_id JOIN libraries b ON b.id = l.library_id\n               WHERE f.location_id = ?1 AND f.path = ?2 AND c.origin = 'scanned' AND c.part_of IS NULL\n               ORDER BY c.id LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "country",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "libraries",
+            "name": "country"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "field_sources",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "field_sources"
+          }
+        }
+      },
+      {
+        "name": "copies!: i64",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "929e7abee9c0dd848e2926dbfa84a9005b903a8bde70c3c21a81e014cf683c2a"
+}

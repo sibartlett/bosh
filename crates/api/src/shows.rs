@@ -331,7 +331,7 @@ async fn show(
     let episodes_seen = catalog.show_episodes(access, profile, id).await?;
     let next = match catalog::show_next(&episodes_seen) {
         Some(next) => {
-            let durations = catalog.durations(&[next.episode.id]).await?;
+            let durations = catalog.durations(access, &[next.episode.id]).await?;
             Some(ShowNextInfo {
                 id: next.episode.id,
                 season: next.episode.season,

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"id!: Uuid\" FROM works w\n                       WHERE w.kind = ?1 AND EXISTS (\n                           SELECT 1 FROM works e JOIN visible_copies c ON c.work_id = e.id JOIN copy_parts p ON p.copy_id = c.id\n                           JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id\n                           WHERE (e.id = w.id OR (w.kind = 'show' AND e.root_id = w.id AND e.kind = 'episode'))\n                             AND (?2 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?2)))\n                             AND -- The episode, as `w` here for the rules' text, hiding the outer `w`.\n    EXISTS (SELECT 1 FROM works w WHERE w.id = e.id\n    AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (\n    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'\n                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))\n    AND ((json_extract(r.value, '$.only') = 0\n          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')\n               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))\n         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'\n                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))\n                             AND f.dynamic_range IS NOT NULL AND f.dynamic_range <> 'sdr')",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "4d5ee92b5c412fe3966c0b6cb6c63b9056220ba39cd5b850420c17004847d673"
+}

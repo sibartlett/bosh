@@ -1,0 +1,321 @@
+//! What a title's copies say of it to a profile: only those in libraries it
+//! sees count, in rules, sorts and durations (catalog.md#access).
+
+#![allow(clippy::unwrap_used)]
+
+use std::sync::Arc;
+
+use catalog::{Access, Catalog, EpisodesOf, RuleScope, SmartRule, WorksQuery, WorksSort};
+use context::{Context, ManualClock, SeededRandom};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+const PROFILE: Uuid = Uuid::from_u128(4000);
+/// Two libraries, each with a folder of the same id plus 10.
+const SEEN: Uuid = Uuid::from_u128(1);
+const UNSEEN: Uuid = Uuid::from_u128(2);
+/// A movie with a copy in each: a plain one, and a longer 4K one, newer,
+/// in the other.
+const HEAT: Uuid = Uuid::from_u128(100);
+/// A movie in the first alone, longer than its Heat.
+const RONIN: Uuid = Uuid::from_u128(101);
+/// A show whose episode has a copy in each too.
+const SHOW: Uuid = Uuid::from_u128(200);
+const SEASON: Uuid = Uuid::from_u128(201);
+const EPISODE: Uuid = Uuid::from_u128(202);
+
+const MINUTE: i64 = 60_000;
+
+struct Fixture {
+    _dir: tempfile::TempDir,
+    db: db::Db,
+    catalog: Catalog,
+}
+
+fn folder(library: Uuid) -> Uuid {
+    Uuid::from_u128(library.as_u128() + 10)
+}
+
+impl Fixture {
+    async fn sql(&self, sql: &'static str) {
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::raw_sql(sql).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    /// A copy of `work` in `library`, its file as `finest` or plain.
+    async fn copy(&self, n: u128, work: Uuid, library: Uuid, minutes: i64, finest: bool) {
+        let id = Uuid::from_u128(n);
+        let (width, height, range, language, edition) = match finest {
+            true => (3840, 2160, "hdr10", "fra", Some("Director's Cut")),
+            false => (1920, 1080, "sdr", "eng", None),
+        };
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::query(
+            "INSERT INTO files (id, location_id, path, size, change_seq, added, width, height, dynamic_range)
+             VALUES (?1, ?2, ?3, 1, 0, ?4, ?5, ?6, ?7)",
+        )
+        .bind(id)
+        .bind(folder(library))
+        .bind(format!("{n}.mkv"))
+        .bind(i64::try_from(n).unwrap())
+        .bind(width)
+        .bind(height)
+        .bind(range)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO file_tracks (file_id, stream, kind, language) VALUES (?1, 1, 'audio', ?2)")
+            .bind(id)
+            .bind(language)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO copies (id, work_id, origin, added, seq, duration, edition)
+             VALUES (?1, ?2, 'scanned', ?3, 0, ?4, ?5)",
+        )
+        .bind(id)
+        .bind(work)
+        .bind(i64::try_from(n).unwrap())
+        .bind(minutes * MINUTE)
+        .bind(edition)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO copy_parts (copy_id, position, file_id) VALUES (?1, 1, ?1)")
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies, reachable, added)
+             SELECT ?1, id, parent_id, root_id, kind, 1, 1, ?3 FROM works WHERE id IN (?2, (SELECT root_id FROM works WHERE id = ?2))",
+        )
+        .bind(library)
+        .bind(work)
+        .bind(i64::try_from(n).unwrap())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    async fn found(&self, access: &Access, kind: &str, condition: Value) -> Vec<Uuid> {
+        let rule = json!({ "version": 1, "kind": kind, "match": { "all": [condition] } });
+        let rule = SmartRule::parse(&rule).unwrap();
+        let found = self.catalog.evaluate_rule(access, PROFILE, &rule, RuleScope::Everywhere, 0, 100).await.unwrap();
+        found.items.into_iter().map(|w| w.id).collect()
+    }
+}
+
+async fn fixture() -> Fixture {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
+    let catalog = Catalog::new(Context::new(clock, Arc::new(SeededRandom::new(7))), db.clone());
+    let mut tx = db.write().await.unwrap();
+    for library in [SEEN, UNSEEN] {
+        for sql in [
+            "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+             VALUES (?1, 'Library', 'movies', 1, 'en', 'US', 0, 0)",
+            "INSERT INTO locations (id, library_id, connection_id, root, position) VALUES (?2, ?1, ?2, '/', 1)",
+        ] {
+            sqlx::query(sql).bind(library).bind(folder(library)).execute(&mut *tx).await.unwrap();
+        }
+    }
+    for (id, title) in [(HEAT, "Heat"), (RONIN, "Ronin")] {
+        sqlx::query(
+            "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
+             VALUES (?1, 'movie', ?1, 'en', ?2, ?2, 'provider', 0)",
+        )
+        .bind(id)
+        .bind(title)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    for (id, kind, parent) in [(SHOW, "show", None), (SEASON, "season", Some(SHOW)), (EPISODE, "episode", Some(SEASON))]
+    {
+        sqlx::query(
+            "INSERT INTO works (id, kind, parent_id, root_id, language, title, sort_title, \"index\", origin, seq)
+             VALUES (?1, ?2, ?3, ?4, 'en', 'Severance', 'severance', 1, 'provider', 0)",
+        )
+        .bind(id)
+        .bind(kind)
+        .bind(parent)
+        .bind(SHOW)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let f = Fixture { _dir: dir, db, catalog };
+    f.copy(300, HEAT, SEEN, 100, false).await;
+    f.copy(301, HEAT, UNSEEN, 170, true).await;
+    f.copy(302, RONIN, SEEN, 120, false).await;
+    f.copy(303, EPISODE, SEEN, 40, false).await;
+    f.copy(304, EPISODE, UNSEEN, 55, true).await;
+    f
+}
+
+fn limited() -> Access {
+    Access::new(Some(vec![SEEN]), Vec::new())
+}
+
+#[tokio::test]
+async fn a_rule_reads_only_the_copies_a_profile_sees() {
+    let f = fixture().await;
+    let conditions = [
+        json!({ "field": "resolution", "op": "is", "values": ["4k"] }),
+        json!({ "field": "hdr", "op": "is", "values": [true] }),
+        json!({ "field": "audio_language", "op": "is", "values": ["fra"] }),
+        json!({ "field": "edition", "op": "contains", "values": ["director"] }),
+        json!({ "field": "duration", "op": "at_least", "values": [150] }),
+    ];
+    for condition in conditions {
+        assert_eq!(f.found(&Access::everything(), "movie", condition.clone()).await, [HEAT], "{condition}");
+        assert!(f.found(&limited(), "movie", condition.clone()).await.is_empty(), "{condition}");
+    }
+    // A show by its episodes' copies.
+    let finest = json!({ "field": "resolution", "op": "is", "values": ["4k"] });
+    assert_eq!(f.found(&Access::everything(), "show", finest.clone()).await, [SHOW]);
+    assert!(f.found(&limited(), "show", finest).await.is_empty());
+    // What its own copies say is found still, and negated.
+    let plain = json!({ "field": "resolution", "op": "is", "values": ["1080p"] });
+    assert_eq!(f.found(&limited(), "movie", plain).await, [HEAT, RONIN]);
+    let not = json!({ "field": "hdr", "op": "is", "values": [false] });
+    assert_eq!(f.found(&limited(), "movie", not).await, [HEAT, RONIN]);
+}
+
+#[tokio::test]
+async fn sorts_and_durations_are_of_the_copies_a_profile_sees() {
+    let f = fixture().await;
+    let (all, limited) = (Access::everything(), limited());
+    let by_length =
+        WorksQuery { kinds: vec!["movie".into()], limit: 10, sort: WorksSort::Runtime, ..Default::default() };
+    let sorted = async |access: &Access| -> Vec<Uuid> {
+        f.catalog.query_works(access, &by_length).await.unwrap().items.into_iter().map(|w| w.id).collect()
+    };
+    assert_eq!(sorted(&all).await, [RONIN, HEAT]);
+    assert_eq!(sorted(&limited).await, [HEAT, RONIN]);
+
+    for (access, movie, episode) in [(&all, 170, 55), (&limited, 100, 40)] {
+        let durations = f.catalog.durations(access, &[HEAT, EPISODE]).await.unwrap();
+        assert_eq!((durations[&HEAT], durations[&EPISODE]), (movie * MINUTE, episode * MINUTE));
+        let queued = f.catalog.queue_titles(access, &[HEAT, EPISODE]).await.unwrap();
+        let lengths: Vec<_> = queued.iter().map(|t| (t.duration, t.has_copy)).collect();
+        assert_eq!(lengths, [(Some(movie * MINUTE), true), (Some(episode * MINUTE), true)]);
+        let listed = f.catalog.episodes(access, EpisodesOf::Show(SHOW), false, None).await.unwrap();
+        assert_eq!(listed[0].duration, Some(episode * MINUTE));
+        let (_, season) = f.catalog.season_episodes(access, SHOW, 1).await.unwrap().unwrap();
+        assert_eq!(season[0].duration, Some(episode * MINUTE));
+    }
+}
+
+#[tokio::test]
+async fn a_queued_title_has_no_copy_once_its_files_are_hidden() {
+    let f = fixture().await;
+    f.sql("UPDATE files SET missing_since = 1 WHERE location_id = x'0000000000000000000000000000000b'").await;
+    let has = async |access: &Access| f.catalog.queue_titles(access, &[HEAT]).await.unwrap()[0].has_copy;
+    assert!(has(&Access::everything()).await, "the other library's");
+    assert!(!has(&limited()).await);
+}
+
+#[tokio::test]
+async fn a_copy_that_skips_a_disc_is_neither_missing_nor_offline() {
+    let f = fixture().await;
+    let limited = limited();
+    let unavailable = async || f.catalog.unavailable_copies(&limited, &[HEAT]).await.unwrap()[&HEAT];
+    // Its discs 1 and 3, both there.
+    f.sql(
+        "INSERT INTO files (id, location_id, path, size, change_seq, added)
+         VALUES (x'00000000000000000000000000000999', x'0000000000000000000000000000000b', 'cd3.mkv', 1, 0, 0);
+         INSERT INTO copy_parts (copy_id, position, file_id)
+         VALUES (x'0000000000000000000000000000012c', 3, x'00000000000000000000000000000999')",
+    )
+    .await;
+    assert_eq!(unavailable().await, (0, 0));
+    f.sql("UPDATE locations SET reachable = 0").await;
+    assert_eq!(unavailable().await, (0, 0), "its folder offline: the disc it skips still won't be there");
+    let whole = f.catalog.unavailable_copies(&limited, &[RONIN]).await.unwrap()[&RONIN];
+    assert_eq!(whole, (0, 1), "one that plays once its folder is back");
+    f.sql("UPDATE locations SET holding = 1; UPDATE files SET missing_since = 1 WHERE path = 'cd3.mkv'").await;
+    assert_eq!(unavailable().await, (1, 0), "a disc missing");
+}
+
+/// A second episode, of a later day, with a 4K copy in `library`.
+async fn later_episode(f: &Fixture, library: Uuid) {
+    f.sql(
+        "INSERT INTO works (id, kind, parent_id, root_id, language, title, sort_title, \"index\", date, origin, seq)
+         SELECT x'000000000000000000000000000000cb', kind, parent_id, root_id, language, 'Later', 'later', 2,
+                '2026-06-01', origin, seq FROM works WHERE id = x'000000000000000000000000000000ca';
+         UPDATE works SET date = '2022-02-18' WHERE id = x'000000000000000000000000000000ca';
+         DELETE FROM library_works WHERE work_id = x'000000000000000000000000000000c8'",
+    )
+    .await;
+    f.copy(305, Uuid::from_u128(203), library, 50, true).await;
+    f.sql(
+        "INSERT OR IGNORE INTO library_works (library_id, work_id, root_id, kind, copies, reachable, added)
+         SELECT library_id, root_id, root_id, 'show', 1, 1, added FROM library_works WHERE kind = 'episode'",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_shows_episodes_in_an_unseen_library_dont_give_it_their_release_dates() {
+    let f = fixture().await;
+    later_episode(&f, UNSEEN).await;
+    let recent = json!({ "field": "episode_released", "op": "after", "values": ["2026-01-01"] });
+    assert_eq!(f.found(&Access::everything(), "show", recent.clone()).await, [SHOW]);
+    assert!(f.found(&limited(), "show", recent).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_shows_episodes_a_label_hides_dont_answer_its_rules() {
+    let f = fixture().await;
+    later_episode(&f, SEEN).await;
+    f.sql("INSERT INTO work_tags (work_id, kind, value) VALUES (x'000000000000000000000000000000cb', 'label', 'late')")
+        .await;
+    let rule = catalog::Rule { hidden: vec!["late".into()], ..Default::default() };
+    let hides = Access::new(Some(vec![SEEN]), vec![rule]);
+    for condition in [
+        json!({ "field": "episode_released", "op": "after", "values": ["2026-01-01"] }),
+        json!({ "field": "resolution", "op": "is", "values": ["4k"] }),
+        json!({ "field": "hdr", "op": "is", "values": [true] }),
+        json!({ "field": "audio_language", "op": "is", "values": ["fra"] }),
+    ] {
+        assert_eq!(f.found(&limited(), "show", condition.clone()).await, [SHOW], "{condition}");
+        assert!(f.found(&hides, "show", condition.clone()).await.is_empty(), "{condition}");
+    }
+}
+
+#[tokio::test]
+async fn a_requested_title_whose_last_file_goes_has_no_copies() {
+    let f = fixture().await;
+    f.sql(
+        "INSERT INTO accounts (id, name, created) VALUES (x'00000000000000000000000000000fa0', 'Alex', 0);
+         INSERT INTO profiles (id, account_id, name, role, created)
+         VALUES (x'00000000000000000000000000000fa0', x'00000000000000000000000000000fa0', 'Alex', 1, 0);
+         INSERT INTO requests (id, profile_id, work_id, library_id, connection_id, episodes, made, seq)
+         SELECT id, x'00000000000000000000000000000fa0', id, x'00000000000000000000000000000001',
+                x'0000000000000000000000000000000b', 'all', 0, 0
+         FROM works WHERE kind IN ('movie', 'show');
+         UPDATE files SET missing_since = 1",
+    )
+    .await;
+    for work in [HEAT, SHOW] {
+        let name = |_: &str, _: &str| catalog::Named::default();
+        f.catalog.forget_unplayable(&Access::everything(), work, &name, |_| false).await.unwrap().unwrap();
+        let rows: Vec<(Uuid, i64, i64)> =
+            sqlx::query_as("SELECT library_id, copies, reachable FROM library_works WHERE work_id = ?1")
+                .bind(work)
+                .fetch_all(f.db.read())
+                .await
+                .unwrap();
+        assert_eq!(rows, [(SEEN, 0, 0)], "kept for the request alone");
+        let recent = f.catalog.recently_added(&Access::everything(), SEEN, 10).await.unwrap();
+        assert!(recent.iter().all(|w| w.id != work), "{recent:?}");
+    }
+}

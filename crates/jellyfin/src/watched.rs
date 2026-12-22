@@ -104,7 +104,8 @@ pub(crate) async fn mark(jellyfin: &Jellyfin, caller: &Caller, id: &str, mark: M
         last_watched: marked.now.last_watched,
         ..PeopleData::default()
     });
-    let duration = catalog.durations(&[work]).await.ok().and_then(|d| d.get(&work).copied());
+    let durations = catalog.durations(&caller.limits.access, &[work]).await;
+    let duration = durations.ok().and_then(|d| d.get(&work).copied());
     Ok(Json(user_data(&hex(work), Some(&data), duration)))
 }
 

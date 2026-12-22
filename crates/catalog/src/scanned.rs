@@ -1270,10 +1270,9 @@ async fn availability_of(
                                 AND (MIN(p.position) <> 1 OR MAX(p.position) <> COUNT(*)) THEN 0
                            ELSE MIN(CASE WHEN f.missing_since IS NULL AND l.reachable = 1 THEN 1 ELSE 0 END) END AS ok,
                       MAX(f.missing_since IS NOT NULL) AS gone
-               FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
+               FROM visible_copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
                JOIN locations l ON l.id = f.location_id
                WHERE c.work_id = ?1
-                 AND c.id NOT IN (SELECT copy_id FROM hidden_copies)
                GROUP BY c.id, l.library_id)
            SELECT library_id AS "library!: Uuid", COUNT(*) AS "copies!: i64", SUM(ok) AS "reachable!: i64",
                   MIN(added) AS "added!: i64", SUM(gone = 0) AS "present!: i64",
@@ -1324,9 +1323,8 @@ async fn availability_of(
     // when its copy arrives (wants.rs).
     sqlx::query!(
         "DELETE FROM library_works WHERE work_id = ?1 AND library_id NOT IN (
-             SELECT l.library_id FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
-             JOIN locations l ON l.id = f.location_id WHERE c.work_id = ?1
-               AND c.id NOT IN (SELECT copy_id FROM hidden_copies))
+             SELECT l.library_id FROM visible_copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
+             JOIN locations l ON l.id = f.location_id WHERE c.work_id = ?1)
            AND library_id NOT IN (SELECT library_id FROM requests WHERE work_id = ?1)",
         work
     )

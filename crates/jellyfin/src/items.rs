@@ -1184,7 +1184,7 @@ async fn gathered(
             works.sort_by_key(|w| arrivals.get(&w.id).copied());
         }
         WorksSort::Runtime => {
-            let durations = catalog.durations(&all_ids).await?;
+            let durations = catalog.durations(access, &all_ids).await?;
             works.sort_by_key(|w| durations.get(&w.id).copied());
         }
         WorksSort::AudienceRating => {
@@ -1727,7 +1727,7 @@ pub(crate) async fn build(
     let details = catalog.work_details(&ids).await?;
     let pictures = Pictures::of(jellyfin, &with_shows).await?;
     let data = catalog.people_data(caller.token.profile, &ids).await?;
-    let durations = catalog.durations(&ids).await?;
+    let durations = catalog.durations(access, &ids).await?;
     let arrivals = catalog.arrivals(access, &ids, None).await?;
     let deletable = crate::recordings::deletable(jellyfin, caller, &ids).await?;
     let shows: Vec<Uuid> = works.iter().filter(|w| w.kind == "show").map(|w| w.id).collect();

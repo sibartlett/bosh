@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT 1 AS \"one!: i64\" FROM copies c WHERE c.work_id = ?1\n                 AND c.id NOT IN (SELECT copy_id FROM hidden_copies)\n               LIMIT 1",
+  "query": "SELECT 1 AS \"one!: i64\" FROM visible_copies c WHERE c.work_id = ?1\n               LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -17,5 +17,5 @@
       false
     ]
   },
-  "hash": "5769de7f742786e3a48297201f9850ebfec7ff0aa64d334435fee782ce7f9920"
+  "hash": "06c12acc271706db985d4dd86ed2a8dead14b2cf814d41e68c772d937845f2ec"
 }

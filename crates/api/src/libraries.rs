@@ -1588,7 +1588,7 @@ pub(crate) async fn cards_with(
             catalog.episode_places(access, &episodes).await?,
             catalog.played_with(&episodes).await?,
             catalog.chosen_pictures(&episodes, "thumb").await?,
-            catalog.durations(&episodes).await?,
+            catalog.durations(access, &episodes).await?,
         )
     };
     // The pair's other numbers, for "E1–2".
