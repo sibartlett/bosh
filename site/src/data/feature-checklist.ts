@@ -201,7 +201,7 @@ export const topics: readonly Topic[] = [
       [
         "Accounts and invitations",
         "implemented",
-        "Invite people by email or send a private link to create an account.",
+        "Send a private link to create an account, or invite people by email once you connect a mail server.",
       ],
       ["OpenID Connect (OIDC)", "implemented", "Use single sign-on with a provider such as Authentik or Keycloak."],
       ["Tailscale sign-in", "implemented", "Sign in from a browser connected directly to Bosh over your tailnet."],
@@ -251,7 +251,7 @@ export const topics: readonly Topic[] = [
       [
         "Unrated titles and label rules",
         "implemented",
-        "Choose whether to show unrated titles. Edit labels on movies and shows to allow or hide them by profile.",
+        "Choose whether to show unrated titles. Label movies and shows, then choose which labels each profile can see.",
       ],
       ["Viewing limit checks", "implemented", "Check whether a child’s profile can watch a specific movie or show."],
     ],
