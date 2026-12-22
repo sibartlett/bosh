@@ -257,3 +257,24 @@ test("cancelled, Try again asks again", async () => {
   await userEvent.click((await screen.findAllByRole("button", { name: "Try again" }))[0]!);
   expect(await screen.findByRole("dialog", { name: "Confirm it's you" })).toBeTruthy();
 });
+
+test("confirming reads again what was refused before anything asked", async () => {
+  let confirmed = false;
+  const server = asking({
+    "GET /api/v1/libraries/problems": () =>
+      confirmed ? { status: 200, body: { items: [], next: null, total: 2 } } : refused,
+    "POST /api/v1/auth/confirm": () => {
+      server.confirm();
+      confirmed = true;
+      return { status: 204 };
+    },
+  });
+  start("/account/sessions");
+  await waitFor(() => expect(count(server.sent, "GET /api/v1/libraries/problems")).toBe(1));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  at.navigate("/settings/network");
+  const dialog = await screen.findByRole("dialog", { name: "Confirm it's you" });
+  await userEvent.type(within(dialog).getByLabelText("Password"), "right");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: /^Notifications, .*1/ })).toBeTruthy());
+});

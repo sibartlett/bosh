@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { at, me, serve, start, type Route } from "../testing";
@@ -255,4 +255,61 @@ test("a notifier draft is private to its service and Escape returns to setup", a
       target: { destination: "films", token: null },
     }),
   );
+});
+
+test("a task stays through a refresh that fails, and goes when the server refuses it", async () => {
+  let answer = {
+    status: 200,
+    body: { items: [{ id: "a", name: "Films", health: { state: "offline", reason: "cant_connect" } }] } as unknown,
+  };
+  const sent = signedIn({ "GET /api/v1/connections": () => answer });
+  const { client } = start("/account/sessions");
+  await screen.findByRole("button", { name: /Notifications, 2 unread, 1/ });
+  const asked = () => sent.filter((r) => r.route === "GET /api/v1/connections").length;
+  const again = async (status: number) => {
+    const before = asked();
+    answer = { status, body: { code: "failed", message: "No" } };
+    await client.refetchQueries({ queryKey: ["settings", "connections"] });
+    expect(asked()).toBeGreaterThan(before);
+    expect(client.getQueryState(["settings", "connections"])?.status).toBe("error");
+    // Drawn with it.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  };
+  await again(500);
+  expect(screen.getByRole("button", { name: /Notifications, 2 unread, 1/ })).toBeTruthy();
+  await again(403);
+  await screen.findByRole("button", { name: "Notifications, 2 unread" });
+});
+
+test("many tasks stay folded while the history is read, and under an empty filter", async () => {
+  const items = [0, 1, 2, 3].map((i) => ({
+    id: String(i),
+    name: "Source " + i,
+    health: { state: "offline", reason: "cant_connect" },
+  }));
+  let read!: () => void;
+  const reading = new Promise<void>((resolve) => (read = resolve));
+  const story = {
+    id: 1,
+    read: true,
+    title: "Story",
+    body: "",
+    created_at: new Date().toISOString(),
+    link: "/",
+    count: 1,
+  };
+  signedIn({
+    "GET /api/v1/connections": () => ({ status: 200, body: { items } }),
+    "GET /api/v1/notifications": async (_, url) => {
+      await reading;
+      const unread = url.searchParams.get("unread") === "true";
+      return { status: 200, body: { items: unread ? [] : [story], next: null, unread: 0, cutoff: 1 } };
+    },
+  });
+  start("/notifications/unread");
+  const tasks = await screen.findByRole("button", { name: /\(4\)/ });
+  expect(tasks.getAttribute("aria-expanded")).toBe("false");
+  read();
+  await screen.findByText("No unread notifications.");
+  expect(tasks.getAttribute("aria-expanded")).toBe("false");
 });

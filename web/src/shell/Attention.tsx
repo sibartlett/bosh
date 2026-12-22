@@ -4,7 +4,7 @@ import { moveQuery } from "../movingIn/data";
 import { connectionsQuery, problemsQuery } from "../settings/tasks";
 import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useLocation } from "react-router";
-import { api, call, isAdmin, type Me } from "../api";
+import { api, call, Failure, isAdmin, type Me } from "../api";
 import { daysFrom, when, count } from "../format";
 import { pathOf } from "../downloads/nudges";
 import type { components } from "../schema";
@@ -18,27 +18,32 @@ import { proxiesInBarQuery } from "../settings/proxies";
 import { isOwner } from "../users/data";
 import { BAR_BUTTON } from "./barButton";
 
+/** What was last read, kept through a failed refresh; nothing once the server refuses it. */
+function known<T>({ data, error }: { data: T | undefined; error: Error | null }): T | undefined {
+  return error instanceof Failure && (error.status === 401 || error.status === 403) ? undefined : data;
+}
+
 function useTasks(me: Me) {
   const admin = isAdmin(me);
   const failed = useQuery({ ...failedQuery(me), enabled: admin });
   const owner = isOwner(me);
   const proxies = useQuery({ ...proxiesInBarQuery, enabled: owner });
-  const suggested = owner && proxies.isSuccess && proxies.data.suggested;
+  const suggested = owner && known(proxies)?.suggested;
   const { t } = useTranslation("shell");
   const folders = useFolders(admin);
   const connections = useQuery({ ...connectionsQuery, enabled: admin });
   const move = useQuery({ ...moveQuery, enabled: admin });
-  const moving = move.isSuccess && move.data.state;
+  const moving = known(move)?.state;
   const matches = useQuery({ ...needsMatchQuery, enabled: admin });
-  const waiting = matches.isSuccess && matches.data.total;
+  const waiting = known(matches)?.total;
   const files = useInfiniteQuery({ ...problemsQuery, enabled: admin });
-  const problems = files.isSuccess && files.data.pages[0]?.total;
+  const problems = known(files)?.pages[0]?.total;
   if (!admin) return [];
   return [
     ...folders
       .filter((f) => f.reachable === false)
       .map((f) => ({ id: f.id, to: "/settings/libraries", title: t("nt.folder"), detail: f.root })),
-    ...(connections.isSuccess ? connections.data.items : [])
+    ...(known(connections)?.items ?? [])
       // With no reason it was the server's DNS, back now: it waits for its own next try.
       .filter((c) => c.health?.state === "offline" && c.health.reason && c.health.reason !== "dns_down")
       .map((c) => ({ id: c.id, to: "/settings/connections", title: t("nt.connection"), detail: c.name })),
@@ -62,7 +67,7 @@ function useTasks(me: Me) {
           },
         ]
       : []),
-    ...(failed.data ?? []).map((r) => ({
+    ...(known(failed) ?? []).map((r) => ({
       to: "/requests/all/everyone/" + r.id,
       title: t("attention.couldntGet", { title: r.title }),
       detail: whoAndWhen(r, me),
@@ -298,7 +303,9 @@ export function Notifications({ me }: { me: Me }) {
       client.setQueryData(key, true);
     }
   }, [location.key]);
-  const expanded = choice ?? (tasks.length <= 3 || !page?.items.length);
+  // Open by itself where there's no history below: known only once it's read, and whatever the filter.
+  const all = useHistory(me, false).data?.pages[0];
+  const expanded = choice ?? (tasks.length <= 3 || all?.items.length === 0);
   const read = useRead();
   const list = useRef<HTMLDivElement>(null);
   function focus(index?: number) {
