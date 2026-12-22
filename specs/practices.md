@@ -247,7 +247,8 @@ Checked by hand, in two tiers:
     Install nextest with `cargo install --locked cargo-nextest`. See [migrations](../crates/db/migrations/README.md)
     for the SQLite CLI and refreshing saved queries.
   - Client, demo, API or OpenAPI changes: web checks and build, then demo checks and tests. Site changes run
-    the site build and guide checks. CI also exercises navigation and assembles the demo on web changes.
+    the site build and guide checks. On web changes CI runs client checks and tests in parallel with the builds.
+    The build job tests the demo, checks navigation against both builds and assembles the site with the demo.
 - **Repository rules** run on every pull request, including description and label changes. For `visible`
   pull requests they require a matching before and after pair on desktop, phone and TV (desktop and
   phone for the public website). Reviewers check the content and coverage. The rules check migration numbers
