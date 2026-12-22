@@ -1,14 +1,23 @@
 //! The server's own DNS check never opens or replaces a phone check.
 use super::{Away, Lookup, StoreError};
 use serde::{Deserialize, Serialize};
-use std::sync::PoisonError;
 use utoipa::ToSchema;
+
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+/// How soon a name that failed is looked up again: its record may have
+/// just been made, or the network was down for a moment.
+const RETRY_MS: i64 = 15 * 60 * 1000;
+/// The longest between two looks at a failing name: past it, the server
+/// was off or asleep, or its clock was set.
+const RUN_GAP_MS: i64 = 60 * 60 * 1000;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, ToSchema, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Resolution {
     Found,
     NotFound,
+    // Found, but outside the home: a caution only, as a service in front of
+    // the server may stand there.
     Elsewhere,
     Timeout,
 }
@@ -17,6 +26,7 @@ pub enum Resolution {
 pub struct Daily {
     pub at: i64,
     pub result: Resolution,
+    // When its failures began, moved past any time the server was off.
     pub failed_since: Option<i64>,
     pub repeated: bool,
 }
@@ -47,20 +57,31 @@ impl Away {
         Ok(changed == 1)
     }
 
+    /// The address to look up now, if it's due: a day after it was found,
+    /// sooner otherwise, or when the server's networks `changed`.
     pub fn due(&self, changed: bool) -> Option<super::View> {
-        let kept = self.0.kept.read().unwrap_or_else(PoisonError::into_inner);
-        if kept.address.name.is_none()
-            || !changed && kept.daily.as_ref().is_some_and(|last| self.now() - last.at < 86_400_000)
-        {
+        let view = self.view();
+        if !view.address.looked_up() {
             return None;
         }
-        drop(kept);
-        Some(self.view())
+        let waits = view.daily.as_ref().is_some_and(|last| {
+            let wait = if last.result == Resolution::Found { DAY_MS } else { RETRY_MS };
+            // One in the future was before the clock was set back.
+            (0..wait).contains(&(self.now() - last.at))
+        });
+        (changed || !waits).then_some(view)
     }
 
-    pub fn incident_since(&self) -> Option<i64> {
-        let kept = self.0.kept.read().unwrap_or_else(PoisonError::into_inner);
-        kept.daily.as_ref().filter(|d| d.repeated).and_then(|d| d.failed_since)
+    /// Since when administrators should know the address fails: `Some(None)`
+    /// when it doesn't. None while that isn't known (not looked up yet, or
+    /// failing for less than a day), so an alert already open stands.
+    pub fn incident(&self) -> Option<Option<i64>> {
+        let view = self.view();
+        if !view.address.looked_up() {
+            return Some(None);
+        }
+        let daily = view.daily?;
+        (daily.repeated || daily.failed_since.is_none()).then_some(daily.failed_since)
     }
 
     pub async fn checked(&self, before: &super::View, lookup: Lookup) -> Result<(), StoreError> {
@@ -76,14 +97,18 @@ impl Away {
                 Lookup::Found(ips) if kept.address.elsewhere(&ips, &kept.home_public) => Resolution::Elsewhere,
                 Lookup::Found(_) => Resolution::Found,
             };
-            let previous = kept.daily.as_ref().and_then(|d| d.failed_since);
-            let failed = result != Resolution::Found;
-            kept.daily = Some(Daily {
-                at: now,
-                result,
-                failed_since: failed.then_some(previous.unwrap_or(now)),
-                repeated: failed && previous.is_some(),
+            let failed = matches!(result, Resolution::NotFound | Resolution::Timeout);
+            let failed_since = failed.then(|| {
+                let Some((last, since)) = kept.daily.as_ref().and_then(|d| Some((d.at, d.failed_since?))) else {
+                    return now;
+                };
+                // Only failing while the server ran counts towards the day.
+                let gap = now - last;
+                if (0..=RUN_GAP_MS).contains(&gap) { since } else { since + gap }
             });
+            // A router restarting fails several in a minute: it takes a day of them.
+            let repeated = failed_since.is_some_and(|at| now - at >= DAY_MS);
+            kept.daily = Some(Daily { at: now, result, failed_since, repeated });
         })
         .await?;
         Ok(())
