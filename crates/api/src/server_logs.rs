@@ -610,7 +610,7 @@ fn levels_view(levels: &Levels) -> LevelsView {
     extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn get_levels(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    if let Err(response) = admin(&state, &headers).await {
+    if let Err(response) = admin_watching(&state, &headers).await {
         return *response;
     }
     match logs_of(&state) {

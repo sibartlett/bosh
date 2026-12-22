@@ -205,6 +205,7 @@ async fn what_a_page_reads_again_by_itself_doesnt_keep_administration_confirmed(
         "/api/v1/accounts",
         "/api/v1/server/notifications",
         "/api/v1/server/logs/follow",
+        "/api/v1/server/logs/levels",
     ];
     // A page left open, asking every hour, answered while it's confirmed
     // (503 for what this server doesn't have).
