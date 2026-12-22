@@ -69,6 +69,19 @@
     }, 60);
   };
 
+  // A field's error, drawn under it and announced. A form clears its own first.
+  function fieldError(input, text) {
+    input.setAttribute("aria-invalid", "true");
+    const field = input.closest(".field");
+    field.querySelector(".field-error")?.remove();
+    field.insertAdjacentHTML("beforeend", `<p class="field-error" role="alert">${svg("alert")}${text}</p>`);
+    input.focus();
+  }
+  function clearErrors(form) {
+    form.querySelectorAll(".field-error").forEach((e) => e.remove());
+    form.querySelectorAll("[aria-invalid]").forEach((e) => e.removeAttribute("aria-invalid"));
+  }
+
   const libs = serverSample.libraries;
   const locations = () => libs.flatMap((lib) => lib.locations.map((loc) => ({ ...loc, lib })));
   const locById = (id) => locations().find((l) => l.id === id);
@@ -364,6 +377,8 @@
     when,
     say,
     later,
+    fieldError,
+    clearErrors,
     cap,
     num,
     confirmPanel: (...a) => confirmPanel(...a),
@@ -394,7 +409,7 @@
     ["server", "Server", "Its name, language and country, time zone, how long history is kept, and quiet hours."],
     ["libraries", "Libraries", "Your libraries, the folders each one reads, their scans, and what needs a match."],
     ["moving-in", "Moving in", "Bring a Plex server over: its libraries, people and what they watched."],
-    ["connections", "Connections", "Connect Bosh to other services."],
+    ["connections", "Connections", "TMDB, outgoing mail and other services."],
     ["live-tv", "Live TV", "Providers, channels, guides and recordings."],
     ["playback", "Playback", "How media plays on each device, and what’s converted for it."],
     ["network", "Network", "Bosh’s address, the proxies in front of it, casting, and places for addresses."],
@@ -488,6 +503,7 @@
     network: "managing-your-server/away-from-home/#trust-the-proxy",
     address: "managing-your-server/away-from-home/",
     connections: "managing-your-server/libraries/#connect-to-tmdb",
+    smtp: "reference/configuration/#mail-server",
     "other-apps": "reference/devices/#jellyfin-apps",
     backups: "managing-your-server/backups/",
     logs: "troubleshooting/logs/",
@@ -2836,7 +2852,8 @@
 
   extraPages.settings = {
     title: (parts) => {
-      if (parts[1] === "connections" && parts[2] === "smtp") return "Mail server · Connections · Settings";
+      if (parts[1] === "connections" && parts[2] === "smtp")
+        return `${parts[3] === "edit" && window.boshMail.connected() ? "Replace mail server" : "Mail server"} · Connections · Settings`;
       const a = areaOf(parts[1]);
       const own = window.boshAreas?.[parts[1]]?.title?.(parts);
       if (own) return own + " · Settings";

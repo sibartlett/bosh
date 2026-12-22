@@ -335,6 +335,15 @@ function addMock(title, html) {
   mockBody.append(group);
   return group;
 }
+// A link with the query the page already has changes only its hash, which
+// wouldn't start its sample again: load it anew.
+mockBody.addEventListener("click", (e) => {
+  const link = e.target.closest('a[href^="?"]');
+  if (!link || link.search !== location.search || e.metaKey || e.ctrlKey || e.shiftKey) return;
+  e.preventDefault();
+  history.pushState(null, "", link.href);
+  location.reload();
+});
 addMock(
   "Sample state",
   `<label>State <select id="mock-state">

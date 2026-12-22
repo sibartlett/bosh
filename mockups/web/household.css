@@ -1138,6 +1138,12 @@ a.prof-row:hover .nav-go {
 #mail-status:empty {
   display: none;
 }
+#mail-status > p {
+  margin-top: 0;
+}
+#mail-form > #mail-status {
+  margin-top: 6px;
+}
 .ae-wrap {
   overflow-wrap: anywhere;
 }
@@ -1177,13 +1183,10 @@ a.prof-row:hover .nav-go {
   display: grid;
   gap: 16px;
   max-width: 640px;
-}
-.inv-made,
-.inv-made .notice > div,
-.inv-made .facts dd,
-.pb-section .mail-from {
   overflow-wrap: anywhere;
-  min-width: 0;
+}
+.mail-from {
+  overflow-wrap: anywhere;
 }
 .inv-made .lede {
   margin: 0;
