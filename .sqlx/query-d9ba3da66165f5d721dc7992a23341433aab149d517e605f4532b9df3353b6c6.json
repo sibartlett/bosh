@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE requests SET work_id = ?2, episodes = ?3, seasons = ?4, coming_since = ?5, title_id = ?6, seq = ?7\n         WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "d9ba3da66165f5d721dc7992a23341433aab149d517e605f4532b9df3353b6c6"
+}

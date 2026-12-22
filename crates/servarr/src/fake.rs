@@ -63,6 +63,8 @@ struct State {
     /// The name its status gives in place of its own.
     named: Option<String>,
     unread: bool,
+    /// How many changes it refuses yet.
+    refusing: usize,
     root_folders: Vec<String>,
     unreachable: Vec<String>,
     profiles: Vec<(i64, String)>,
@@ -111,6 +113,7 @@ impl FakeServarr {
             nameless: false,
             named: None,
             unread: false,
+            refusing: 0,
             unreachable: Vec::new(),
             root_folders: vec!["/media/one".into(), "/media/two".into()],
             profiles: vec![(1, "Any".into()), (4, "HD-1080p".into())],
@@ -248,6 +251,11 @@ impl FakeServarr {
         }
     }
 
+    /// Refuses the next `changes` made to what it has, as invalid.
+    pub fn refuse_changes(&self, changes: usize) {
+        self.state.lock().unwrap().refusing = changes;
+    }
+
     /// The calls it was sent, as `METHOD /path?query`, without the URL
     /// base.
     pub fn requests(&self) -> Vec<String> {
@@ -285,6 +293,10 @@ fn answer(state: &Mutex<State>, method: &Method, uri: &Uri, headers: &HeaderMap,
         (StatusCode::BAD_REQUEST, axum::Json(json!([{"propertyName": what, "errorMessage": "Invalid"}])))
             .into_response()
     };
+    if *method == Method::PUT && state.refusing > 0 {
+        state.refusing -= 1;
+        return refused("Path");
+    }
     let app = state.app;
     match (method.as_str(), segments.as_slice()) {
         ("GET", ["system", "status"]) if state.nameless => ok(json!({"version": state.version})),

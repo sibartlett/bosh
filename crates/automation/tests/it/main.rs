@@ -6,6 +6,7 @@
 
 mod reads;
 mod requests;
+mod requests_merged;
 
 use std::sync::Arc;
 

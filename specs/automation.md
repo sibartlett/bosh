@@ -360,14 +360,30 @@ What building phase 7's requests settled, beyond the above:
   to be undone as asking, those waiting to be tried again too (so one
   let go after its last try leaves the title as it was).
 - **A work merged** into another takes its requests with it, placed in
-  their libraries; a profile's request meeting its own of the other work
-  joins it. One that meets a request sent through another connection is
-  undone through its own instead, as a request that went with its profile
-  would be. For a film the other request already covers it. For a show
-  the surviving request takes on its wants and seasons. At the next
-  read of its Sonarr, Bosh asks it to monitor and search for the extra
-  parts. If unreachable, they're tried again at a later read. Removing
-  the request cancels anything still to send.
+  their libraries, those with nothing wanted yet too. A profile's request
+  meeting its own of the other work becomes one with it, asking for what
+  either did, with one want for each title or episode:
+  - Sent through one connection, there's nothing more to do.
+  - Sent through two, the one already there stays, and the other is
+    undone through its own connection, as a request that went with its
+    profile would be. If only one of the connections still exists, the
+    request sent through that one stays, and nothing is undone.
+  - The open wants follow to the connection that stays, wanted anew. One
+    shared with someone whose request stays on the other connection is
+    left to it, for both.
+  - What the connection that stays wasn't asked for is sent at its next
+    read: it monitors and looks for the extra seasons (specials too), and
+    each episode that was coming when it was asked for and is out now, by
+    its number. It's sent to the show found there by its ids, which is the
+    request's title from then on; a show taken out isn't put back.
+  - With the service down, it's tried at a later read. An answer that
+    can't be read, or a refusal, is handled as for a request that went
+    with its profile; once let go, those wants fail, so they can be asked
+    for again. Removing the request cancels anything still to send.
+- **A work removed** any other way takes its requests with it, undone as
+  those that go with their profile are.
+- **Specials** aren't part of a whole show. They can be asked for beside
+  it, before or after, and the request then asks for both.
 - **Events**: removing a request tells its profile each of its wants is
   `removed`, and the others who asked of the want as it is now.
 - **At scale**: the requests list is paged and reads its works in one

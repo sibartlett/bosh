@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE wants SET rule_id = ?4, state = 'wanted', note = NULL, progress = NULL, done_at = NULL, ended = NULL,\n                          since = ?6, seq = ?7\n         WHERE id IN (SELECT want_id FROM want_requests WHERE request_id = ?1)\n           AND rule_id = ?3 AND state NOT IN ('met', 'missed')\n           AND NOT EXISTS (SELECT 1 FROM want_requests k JOIN wants o ON o.id = k.want_id\n                           WHERE k.request_id = ?2 AND o.work_id = wants.work_id\n                             AND o.state NOT IN ('met', 'missed'))\n           AND NOT EXISTS (SELECT 1 FROM want_requests a JOIN requests b ON b.id = a.request_id\n                           JOIN connections c ON c.id = b.connection_id\n                           WHERE a.want_id = wants.id AND b.connection_id = ?3\n                             AND b.id NOT IN (SELECT unhex(value) FROM json_each(?5)))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "9223fc9bda2d81c11840c081bf849ffbe567abfb01797d174c780999aa6313a8"
+}
