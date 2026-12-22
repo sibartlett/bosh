@@ -266,13 +266,12 @@ jobs:
         if: ${{ !cancelled() && runner.os != 'Windows' }}
         run: df -h . && du -sh target
 
-  extraction:
+  layout:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/experiment/windows-link-timing'
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, windows-11-arm]
-        first: [git, native]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -285,7 +284,6 @@ jobs:
         with:
           persist-credentials: false
           ref: 31087572625f803e913bd7c59cfbf8e9888f564f
-      # Keep the original bundle and both extractions on the Dev Drive.
       - uses: samypr100/setup-dev-drive@562171fe8df7401fdf582d766cd3b6ab80d5b1a0 # v4.1.0
         with:
           drive-size: 60GB
@@ -312,46 +310,98 @@ jobs:
           path: ${{ env.BUNDLE }}
           key: server-windows-${{ runner.arch }}-221344005709727bd1b5bbb431158ef7e9e9df659c63cfc1f662c08beebda7a1-normal-71823a2700a84f386ae65e6725d1b298f0528123d0efeca023e64193679655db
           fail-on-cache-miss: true
-      - name: Replay the production directory with relative paths
-        working-directory: ${{ runner.temp }}
+      - name: Record sizes and anonymize the directory tree
         run: |
-          $gnu = 'C:\Program Files\Git\usr\bin\tar.exe'
-          $native = "$env:SystemRoot\System32\tar.exe"
-          & $gnu --version
-          & $native --version
-          zstd --version
-          $source = $env:BUNDLE.Replace('\', '/')
-          $expected = Get-ChildItem $source -Recurse -File -Force | Measure-Object Length -Sum
-          & $gnu --posix -cf cache.tzst --force-local --use-compress-program 'zstd -T0' -C $source .
-          if ($LASTEXITCODE) { throw 'Packing failed' }
-          "ARCHIVE $((Get-Item cache.tzst).Length)"
-
-          function Read-ProcessorTotals {
-            Get-CimInstance Win32_PerfRawData_PerfOS_Processor -Filter "Name='_Total'"
-          }
-          function Measure-Stage($stage, [scriptblock]$work) {
-            $before = Read-ProcessorTotals
-            $clock = [Diagnostics.Stopwatch]::StartNew()
-            & $work
-            $clock.Stop()
-            if ($LASTEXITCODE) { throw "$stage failed" }
-            $after = Read-ProcessorTotals
-            $idle = ($after.PercentIdleTime - $before.PercentIdleTime) / ($after.Timestamp_Sys100NS - $before.Timestamp_Sys100NS)
-            "STAGE $stage $($clock.ElapsedMilliseconds) ms CPU $([math]::Round(100 * (1 - $idle), 1))"
-          }
-          Measure-Stage decode { zstd -tq cache.tzst }
-          Measure-Stage list { & $gnu -tf cache.tzst --force-local --use-compress-program 'zstd -d' > $null }
-          $order = if ('${{ matrix.first }}' -eq 'git') { 'git', 'native' } else { 'native', 'git' }
-          foreach ($tool in $order) {
-            $dest = (New-Item -ItemType Directory -Path "$env:TMP/$tool-bundle").FullName.Replace('\', '/')
-            if ($tool -eq 'git') {
-              Measure-Stage git { & $gnu -xf cache.tzst -C $dest --force-local --use-compress-program 'zstd -d' }
-            } else {
-              Measure-Stage native { & $native -xf cache.tzst -C $dest }
+          $ids = @{}
+          $rows = foreach ($file in Get-ChildItem $env:BUNDLE -File -Recurse -Force) {
+            $parts = [IO.Path]::GetRelativePath($env:BUNDLE, $file.FullName).Split('\')
+            $path = foreach ($part in $parts) {
+              if (!$ids.ContainsKey($part)) { $ids[$part] = $ids.Count }
+              $ids[$part].ToString().PadLeft($part.Length, '0')
             }
-            $files = Get-ChildItem $dest -Recurse -File -Force | Measure-Object Length -Sum
-            if ($files.Count -ne $expected.Count -or $files.Sum -ne $expected.Sum) { throw "Incomplete $tool extraction" }
-            "OUTPUT $tool $($files.Count) $($files.Sum)"
-            $env:MBX_CACHE_DIR = "$env:TMP/$tool-store"
-            Measure-Stage "import-$tool" { mbx cache import $dest }
+            "$($file.Length) $($path -join '/')"
           }
+          if (!$rows) { throw 'Empty bundle' }
+          $rows | Set-Content "$env:RUNNER_TEMP/layout.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: layout-${{ runner.arch }}
+          path: ${{ runner.temp }}/layout.txt
+          retention-days: 1
+          if-no-files-found: error
+
+  writes:
+    needs: layout
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/experiment/windows-link-timing'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+        trial: [1, 2, 3]
+        shape: [single, tree]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: pwsh
+    timeout-minutes: 45
+    steps:
+      - uses: samypr100/setup-dev-drive@562171fe8df7401fdf582d766cd3b6ab80d5b1a0 # v4.1.0
+        with:
+          drive-size: 60GB
+          mount-path: ../dev-drive
+          trusted-dev-drive: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: layout-${{ runner.arch }}
+          path: ${{ runner.temp }}/layout
+      - name: Write the same payload on a fresh Dev Drive
+        run: |
+          $tree = '${{ matrix.shape }}' -eq 'tree'
+          $root = (New-Item -ItemType Directory -Path "$env:DEV_DRIVE/output").FullName
+          $files = foreach ($row in Get-Content "$env:RUNNER_TEMP/layout/layout.txt") {
+            if ($row -notmatch '^(\d+) (\d+(?:/\d+)*)$') { throw 'Invalid layout' }
+            [pscustomobject]@{ Size = [long]$Matches[1]; Path = Join-Path $root $Matches[2] }
+          }
+          $parents = $files | ForEach-Object { [IO.Path]::GetDirectoryName($_.Path) } | Sort-Object -Unique
+          $total = ($files | Measure-Object Size -Sum).Sum
+          if ($total -le 0 -or $total -gt 20GB) { throw 'Unexpected bundle size' }
+          $buffer = [byte[]]::new(1MB)
+          [Random]::new(42).NextBytes($buffer)
+
+          # Observe the volume backing the VHDX, including deferred writes.
+          $drive = [IO.Path]::GetPathRoot($env:DEV_DRIVE_PATH).TrimEnd('\')
+          function Read-DiskSample($label) {
+            $disk = Get-CimInstance Win32_PerfRawData_PerfDisk_LogicalDisk -Filter "Name='$drive'"
+            if (!$disk) { throw 'Missing backing disk counters' }
+            $sample = $disk | Select-Object Name, Timestamp_Sys100NS, Frequency_PerfTime, DiskWriteBytesPersec, AvgDisksecPerWrite, AvgDisksecPerWrite_Base, AvgDiskWriteQueueLength
+            "DISK $label $($sample | ConvertTo-Json -Compress)"
+          }
+          Read-DiskSample before
+          $watch = [Diagnostics.Stopwatch]::StartNew()
+          $stream = $null
+          try {
+            if ($tree) {
+              foreach ($parent in $parents) { [void][IO.Directory]::CreateDirectory($parent) }
+            } else {
+              $stream = [IO.File]::OpenWrite("$root/single")
+            }
+            foreach ($file in $files) {
+              if ($tree) {
+                $stream = [IO.File]::OpenWrite($file.Path)
+              }
+              for ($left = $file.Size; $left -gt 0; $left -= $buffer.Length) {
+                $stream.Write($buffer, 0, [Math]::Min([long]$buffer.Length, $left))
+              }
+              if ($tree) { $stream.Dispose() }
+            }
+          } finally {
+            if ($stream) { $stream.Dispose() }
+          }
+          $watch.Stop()
+          Read-DiskSample closed
+          Start-Sleep -Seconds 10
+          Read-DiskSample tail
+          $output = Get-ChildItem $root -Recurse -File -Force | Measure-Object Length -Sum
+          $expected = if ($tree) { $files.Count } else { 1 }
+          if ($output.Count -ne $expected -or $output.Sum -ne $total) { throw 'Incomplete output' }
+          "WRITE $($output.Count) $([long]$total) $($watch.ElapsedMilliseconds)"
