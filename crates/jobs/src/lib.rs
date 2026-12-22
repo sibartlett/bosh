@@ -711,6 +711,12 @@ impl Jobs {
         store::queued(&self.inner.db, kind, subjects).await
     }
 
+    /// Of `subjects`, those with a job of `kind` for a part of them
+    /// (`subject/…`) in the queue to run, as [`Jobs::queued`] says.
+    pub async fn parts_queued(&self, kind: &str, subjects: &[String]) -> Result<Vec<String>, DbError> {
+        store::parts_queued(&self.inner.db, kind, subjects).await
+    }
+
     /// Whether the job of `kind` for `subject`, running, was queued again
     /// while it ran: a handler giving up ([`Handler::gave_up`]) leaves its
     /// subject alone then, as the job runs again.

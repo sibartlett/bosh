@@ -1938,6 +1938,62 @@ async fn a_pin_typed_again_reads_their_history_from_a_later_step() {
     assert_eq!(s.watched(sam_profile, s.arrival).await, Some((true, 2)), "their history came");
 }
 
+/// A title opened as a move runs is matched on its own: finding waits for
+/// that job too, as for its library's, before it calls a title not found.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn finding_waits_for_a_title_matched_on_its_own() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let hold = Arc::new(Hold { gate: Semaphore::new(Semaphore::MAX_PERMITS), entered: AtomicBool::new(false) });
+    let looking = Arc::new(AtomicBool::new(false));
+    let release = Arc::new(Semaphore::new(0));
+    let looked: moving_in::OnLooked = Arc::new({
+        let (looking, release) = (looking.clone(), release.clone());
+        move || {
+            let (looking, release) = (looking.clone(), release.clone());
+            Box::pin(async move {
+                if !looking.swap(true, Ordering::SeqCst) {
+                    let _go = release.acquire().await.unwrap();
+                }
+            })
+        }
+    });
+    let s = server_with(&fake, Some((hold, looked))).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.moving_in.start(s.account, s.profile, StartRequest::default()).await.unwrap();
+    let step = async |until: &dyn Fn(&moving_in::RunInfo) -> bool| {
+        for _ in 0..800 {
+            let run = s.moving_in.state().await.unwrap().run.unwrap();
+            if until(&run) {
+                return run;
+            }
+            s.clock.advance(Duration::from_secs(1));
+            s.jobs.wake();
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("it never came to it");
+    };
+    let run = step(&|_| looking.load(Ordering::SeqCst)).await;
+    let library = run.progress.libraries.iter().find_map(|l| l.library).unwrap();
+    // No part of this server runs it: it stays in the queue.
+    let opened = format!("{library}/{}", Uuid::from_u128(97));
+    s.jobs.queue("metadata.match", &opened, jobs::Class::Waiting, false).await.unwrap();
+    // The scans are done: only the match is left to wait for.
+    for _ in 0..400 {
+        if !s.jobs.list(100).await.unwrap().iter().any(|j| j.kind == scan::SCAN_LOCATION) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    release.add_permits(1);
+    let waiting = step(&|run| run.progress.waiting.as_deref() == Some("files")).await;
+    assert_eq!(waiting.step, "finding");
+    let job = s.jobs.list(100).await.unwrap().into_iter().find(|j| j.subject == opened).unwrap();
+    s.jobs.cancel(job.id).await.unwrap();
+    s.until(MoveStateName::Finished).await;
+}
+
 /// A move stopped while its job is in the middle of a step, and picked up
 /// with a PIN before that job has ended the step: the job writes nothing
 /// more of the run, so the move goes on from where picking up put it (back

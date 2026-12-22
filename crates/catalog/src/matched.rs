@@ -306,8 +306,9 @@ impl Catalog {
         .await?)
     }
 
-    /// An opened title still waiting in this library. An episode or
-    /// season identifies its show, even when opened before the job runs.
+    /// The title of `work` (its show, for an episode or a season) while it's
+    /// one of [`Catalog::unmatched_works`] of `library`: worked out as it's
+    /// asked, as a scan may have moved the work since it was opened.
     pub async fn unmatched_title(
         &self,
         library: Uuid,
@@ -315,30 +316,7 @@ impl Catalog {
         kind: &str,
         tried_before: i64,
     ) -> Result<Vec<Unmatched>, CatalogError> {
-        let mut read = self.db.read().begin().await?;
-        let row = sqlx::query!(
-            r#"SELECT w.id AS "id!: Uuid", w.kind, w.title, w.year, w.revision, COALESCE(lw.added, 0) AS "added!: i64"
-               FROM works opened JOIN works w ON w.id = opened.root_id
-               JOIN library_works lw ON lw.work_id = w.id
-               WHERE opened.id = ?1 AND lw.library_id = ?2 AND w.kind = ?3 AND w.origin = 'unidentified'
-                 AND NOT EXISTS (SELECT 1 FROM match_attempts a WHERE a.work_id = w.id AND a.tried >= ?4)"#,
-            work,
-            library,
-            kind,
-            tried_before
-        )
-        .fetch_optional(&mut *read)
-        .await?;
-        let Some(row) = row else { return Ok(Vec::new()) };
-        Ok(vec![Unmatched {
-            id: row.id,
-            kind: row.kind,
-            title: row.title,
-            year: row.year,
-            revision: row.revision,
-            added: row.added,
-            ids: ids_of(&mut read, row.id).await?,
-        }])
+        self.unmatched_in(library, kind, Some(work), tried_before, None, 1).await
     }
 
     /// Works of `kind` in `library` waiting to be identified, newest first,
@@ -348,6 +326,18 @@ impl Catalog {
         &self,
         library: Uuid,
         kind: &str,
+        tried_before: i64,
+        after: Option<(i64, Uuid)>,
+        limit: u32,
+    ) -> Result<Vec<Unmatched>, CatalogError> {
+        self.unmatched_in(library, kind, None, tried_before, after, limit).await
+    }
+
+    async fn unmatched_in(
+        &self,
+        library: Uuid,
+        kind: &str,
+        only: Option<Uuid>,
         tried_before: i64,
         after: Option<(i64, Uuid)>,
         limit: u32,
@@ -364,13 +354,15 @@ impl Catalog {
                WHERE lw.library_id = ?1 AND w.kind = ?2 AND w.origin = 'unidentified'
                  AND NOT EXISTS (SELECT 1 FROM match_attempts a WHERE a.work_id = w.id AND a.tried >= ?3)
                  AND (?4 IS NULL OR (COALESCE(lw.added, 0), w.id) < (?4, ?5))
+                 AND (?7 IS NULL OR w.id = (SELECT root_id FROM works WHERE id = ?7))
                ORDER BY COALESCE(lw.added, 0) DESC, w.id DESC LIMIT ?6"#,
             library,
             kind,
             tried_before,
             after_added,
             after_id,
-            limit
+            limit,
+            only
         )
         .fetch_all(&mut *read)
         .await?;
@@ -1467,9 +1459,8 @@ pub(crate) async fn apply(
         (current.audience_rating, current.audience_votes)
     };
     let new_rating = found.content_rating.as_ref().map(|(_, rating)| rating.clone());
-    // A refresh takes the provider's rating over one from a country the
-    // rule prefers less, or from the same country; not over one from a
-    // country it prefers more, so a work rated in the library's country
+    // A refresh takes the provider's rating over any but one from a
+    // country the rule prefers more, so a work rated in the library's country
     // stays so when the provider stops rating it there
     // (catalog.md#content-ratings). Where the country wanted isn't known,
     // it's taken.
@@ -1479,7 +1470,7 @@ pub(crate) async fn apply(
         (Some((country, rating)), Some(current)) => found
             .rating_wanted
             .as_deref()
-            .is_none_or(|wanted| crate::ratings::prefers((country, rating), current, wanted, kind)),
+            .is_none_or(|wanted| crate::ratings::prefers((country, rating), current, wanted)),
     };
     let found_country = found.content_rating.as_ref().map(|(country, _)| country.clone());
     let (content_rating, rating_country) = if may("content_rating", &mut sources) {

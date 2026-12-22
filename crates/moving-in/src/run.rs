@@ -1212,12 +1212,16 @@ impl MovingIn {
                 locations.extend(here.roots.iter().map(|(id, _)| id.to_string()));
             }
         }
-        // And the server-wide match, whose subject is none.
-        let libraries: Vec<String> =
-            libraries.iter().map(Uuid::to_string).chain(std::iter::once(String::new())).collect();
         if !jobs.queued(SCAN_LOCATION, &locations).await.map_err(failed)?.is_empty() {
             return Ok(true);
         }
+        // Their titles opened, each matched on its own (`library/work`).
+        let mut libraries: Vec<String> = libraries.iter().map(Uuid::to_string).collect();
+        if !jobs.parts_queued(MATCH, &libraries).await.map_err(failed)?.is_empty() {
+            return Ok(true);
+        }
+        // And the server-wide match, whose subject is none.
+        libraries.push(String::new());
         Ok(!jobs.queued(MATCH, &libraries).await.map_err(failed)?.is_empty())
     }
 

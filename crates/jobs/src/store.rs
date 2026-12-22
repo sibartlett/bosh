@@ -225,6 +225,22 @@ pub(crate) async fn queued(db: &Db, kind: &str, subjects: &[String]) -> Result<V
     .await?)
 }
 
+/// Of `subjects`, those with a job of `kind` for a part of them
+/// (`subject/…`) in the queue to run, as [`queued`] counts it.
+pub(crate) async fn parts_queued(db: &Db, kind: &str, subjects: &[String]) -> Result<Vec<String>, DbError> {
+    let subjects = serde_json::to_string(subjects).unwrap_or_default();
+    Ok(sqlx::query_scalar!(
+        r#"SELECT CAST(s.value AS TEXT) AS "subject!: String" FROM json_each(?2) s
+           WHERE EXISTS (SELECT 1 FROM jobs j WHERE j.kind = ?1 AND (j.giving_up = 0 OR j.again = 1)
+                         AND j.subject > s.value || '/' AND j.subject < s.value || '0')
+           ORDER BY s.value"#,
+        kind,
+        subjects,
+    )
+    .fetch_all(db.read())
+    .await?)
+}
+
 /// Moves jobs that waited longer than their class allows up one class.
 pub(crate) async fn age(db: &Db, now: i64, new_before: i64, upkeep_before: i64) -> Result<u64, DbError> {
     let mut tx = db.write().await?;
