@@ -796,6 +796,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn cli_version_reports_the_build_revision() {
+        let version = Args::command().render_version();
+        let expected = format!("bosh-transcoder {} ({})", env!("CARGO_PKG_VERSION"), env!("BOSH_COMMIT"));
+        assert_eq!(version.trim(), expected);
+    }
+
+    #[test]
     fn a_token_is_a_real_secret_and_on_the_network_a_must() {
         let local: SocketAddr = "127.0.0.1:7540".parse().unwrap();
         let network: SocketAddr = "0.0.0.0:7540".parse().unwrap();
