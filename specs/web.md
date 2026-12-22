@@ -231,8 +231,11 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   labels. The owner can also manage manual collections, arrange rows and
   libraries, edit details, choose artwork and match against the local sample
   catalog. Maya’s library and label limits apply alongside her age limit,
-  including to shared collections and playback. Reset demo restores the
-  sample household and library.
+  including to shared collections and playback. Llama Drama offers chapters,
+  Skip intro, English scene descriptions, stereo and mono audio, and a
+  pre-encoded 480p alternative to 720p. Switching keeps the play position,
+  and the profile’s subtitles and quality stay chosen for the next play.
+  Reset demo restores the sample household and library.
 - **Live updates**: the web client holds the event stream
   ([api.md](api.md#events)) and refreshes what changed (a new episode, a
   watched mark from the TV, a connection's health) without reloading.

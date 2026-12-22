@@ -4,7 +4,8 @@ import films from "./media.json";
 import artwork from "./artwork.json";
 import { biographies, foldName, ratedFor, relatedMovies, showMetadata, titleMetadata } from "./metadata";
 import { orderedLibraries, type LibraryState, type Limits } from "./library";
-import { artworkFile, stillFile } from "./media-format";
+import { addSampleTracks } from "./playback";
+import { artworkFile, sampleEpisode, stillFile } from "./media-format";
 import type { State, WatchState } from "./state";
 
 type Schema = components["schemas"];
@@ -187,10 +188,11 @@ export function catalog(
         ],
         subtitle_tracks: [],
       };
+      if (film.id === sampleEpisode) addSampleTracks(copy, state.sampleChoices);
       // As the server sums the copy up.
       const formats: Schema["FormatsInfo"] = {
         pictures: [{ width, height, dynamic_range: "sdr" }],
-        audio: [{ language: metadata.audioLanguage, channels: 2 }],
+        audio: copy.audio_tracks.map(({ language, channels }) => ({ language, channels })),
         audio_description: false,
       };
       const credits = withPortraits(metadata.credits);

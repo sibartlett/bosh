@@ -13,6 +13,8 @@ import {
   previewRows,
   previewSet,
   previewWidth,
+  sampleEpisode,
+  smallHeight,
   sizedFile,
   stillFile,
   videoFile,
@@ -310,6 +312,7 @@ for (const film of media) {
   const video = join(output, videoFile(film.id));
   const still = join(output, stillFile(film.id));
   await prepareFilm(film, video, still);
+  if (film.id === sampleEpisode) await preparePlayback(video);
   const probe = JSON.parse(
     await run([
       "ffprobe",
@@ -349,3 +352,29 @@ const pictures = new Set([
 ]);
 for (const file of pictures) await prepareSizes(file);
 await Bun.write(join(output, mediaIndex), JSON.stringify(assets));
+
+/** The sample episode's other files, each made again when a file it comes from is newer. */
+async function preparePlayback(video: string) {
+  async function variant(file: string, sources: string[], args: string[]) {
+    const dest = join(output, file);
+    const made = Bun.file(dest);
+    const changed = Math.max(...sources.map((source) => Bun.file(source).lastModified));
+    if (!(await made.exists()) || made.lastModified < changed) {
+      await withStaging(".encode-", async (staging) => {
+        const staged = join(staging, file);
+        const inputs = sources.flatMap((source) => ["-i", source]);
+        await run(["ffmpeg", "-v", "error", ...inputs, ...args, "-movflags", "+faststart", staged]);
+        await rename(staged, dest);
+      });
+    }
+    return dest;
+  }
+  const scaled = ["-vf", `scale=854:${smallHeight},setsar=1`];
+  const x264 = ["-c:v", "libx264", "-crf", "23", "-maxrate", "2M", "-bufsize", "4M"];
+  const small = await variant(videoFile(sampleEpisode, smallHeight), [video], [...scaled, ...x264, "-c:a", "copy"]);
+  const oneChannel = ["-c:v", "copy", "-ac", "1", "-c:a", "aac", "-b:a", "96k"];
+  const mono = await variant(videoFile(sampleEpisode, videoHeight, true), [video], oneChannel);
+  // The two paired, without encoding either again.
+  const paired = ["-map", "0:v:0", "-map", "1:a:0", "-c", "copy"];
+  await variant(videoFile(sampleEpisode, smallHeight, true), [small, mono], paired);
+}

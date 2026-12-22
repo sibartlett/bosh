@@ -2,10 +2,13 @@ import { cardWidths, resumeWidths, wideWidths } from "../web/src/pictures";
 
 export const videoWidth = 1280;
 export const videoHeight = 720;
+/** The smaller encode the sample episode offers as a quality. */
+export const smallHeight = 480;
 export const liveFolder = "linear-720p";
 export const mediaIndex = "index-720p.json";
 export const previewsFolder = "previews-720p";
-export const videoFile = (id: string) => `${id}-720p.mp4`;
+export const videoFile = (id: string, height = videoHeight, mono = false) =>
+  `${id}-${height}p${mono ? "-mono" : ""}.mp4`;
 
 /** A film's still, taken from its video: the backdrop it falls back to. */
 export const stillFile = (id: string) => artworkFile({ id, kind: "backdrop" });
@@ -44,3 +47,6 @@ export const pictureWidths = [...new Set([...cardWidths, ...resumeWidths, ...wid
 
 /** A picture's copy `width` wide, beside it: `sintel-poster.jpg` → `sintel-poster.w240.webp`. */
 export const sizedFile = (file: string, width: number) => `${file.replace(/\.[^.]+$/, "")}.w${width}.webp`;
+
+// The first episode has a second soundtrack and a smaller encode of each mix.
+export const sampleEpisode = "llama-drama";

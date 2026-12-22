@@ -9,7 +9,8 @@ import { loadDemoClock, type DemoClock } from "./clock";
 import { collections, collectionPath } from "./collections";
 import { loadLibrary } from "./library";
 import { candidates, manage } from "./manage";
-import { previewColumns, previewRows, previewSet, videoFile } from "./media-format";
+import { previewColumns, previewRows, previewSet, sampleEpisode } from "./media-format";
+import { chosenBy, descriptions, playback, subtitlesPath } from "./playback";
 import { demoLogs } from "./logs";
 import { liveApi } from "./live";
 import { demoRecordings } from "./recordings";
@@ -621,6 +622,10 @@ export function createTransport(
         }
       }
     }
+    if (method === "GET" && path === subtitlesPath) {
+      if (!data.filmById(sampleEpisode)) return missing();
+      return new Response(descriptions, { headers: { "Content-Type": "text/vtt; charset=utf-8" } });
+    }
     if (method === "POST" && path === "/api/v1/play") {
       const body = (await request.json()) as Schema["PlayBody"];
       const film = data.filmById(body.work);
@@ -632,6 +637,12 @@ export function createTransport(
         !body.replaces && !body.queue_from && !body.entry && queue.next.length ? queue.next.length : undefined;
       sessions.set(session, queue);
       deviceSessions.set(body.device, session);
+      if (film.id === sampleEpisode) {
+        state.sampleChoices = chosenBy(body, state.sampleChoices);
+        save(state, profile);
+        refresh();
+      }
+      const { file, ...options } = playback(body, state.sampleChoices);
       const shown = assets[film.id]?.previews;
       run.count = body.autoplayed ? run.count + 1 : film.id === run.work ? run.count : 0;
       run.work = film.id;
@@ -639,21 +650,15 @@ export function createTransport(
         session,
         copy: film.copy.id,
         method: "direct",
-        url: mediaUrl(videoFile(film.id)),
+        url: mediaUrl(file),
+        ...options,
         seekable: true,
         start_ms: Math.min(film.duration, Math.max(0, body.start_ms ?? data.resume(film.id)?.position_ms ?? 0)),
         duration_ms: film.duration,
-        audio: 1,
-        quality: { chosen: "original", playing: "original", offered: [], server_choice: "original" },
         adaptive: false,
-        original_only: true,
-        reasons: [],
         queue_kept: kept,
-        subtitles: null,
-        subtitle_tracks: [],
+        subtitle_tracks: film.copy.subtitle_tracks,
         parts: [],
-        chapters: [],
-        markers: [],
         previews: shown
           ? {
               interval_ms: shown.interval,

@@ -1274,3 +1274,84 @@ test("a renamed or rematched title is the same in Downloads, Activity, matching 
   await change("/works/spring/match", "POST", { provider: "local", id: "sintel" });
   expect(await related("spring")).not.toContain("spring");
 });
+
+test("the sample episode switches mixes and sizes at the playhead with timed descriptions", async () => {
+  const { get, change, send, switchTo } = libraryVisit();
+  const work = "llama-drama";
+  const copy = (await get("/works/" + work)).copies[0];
+  expect(copy.audio_tracks.map((t: { channels: number }) => t.channels)).toEqual([2, 1]);
+  const play = (options: object) => change("/play", "POST", { work, device: "player", ...options });
+  const original = await play({});
+  expect(original.url).toEndWith("llama-drama-720p.mp4");
+  expect(original.quality.offered).toEqual([{ id: "2m", kbps: 2000, lines: 480 }]);
+  expect(original.markers[0]).toEqual({ kind: "intro", start_ms: 0, end_ms: original.chapters[1].start_ms });
+  const start_ms = original.chapters[2].start_ms;
+  const small = await play({ quality: "2m", start_ms, replaces: original.session });
+  expect(small.url).toEndWith("llama-drama-480p.mp4");
+  const mono = await play({
+    replaces: small.session,
+    quality: null,
+    audio: copy.audio_tracks[1].id,
+    subtitles: copy.subtitle_tracks[0].id,
+    start_ms,
+  });
+  expect(mono).toMatchObject({
+    audio: 2,
+    quality: { playing: "2m" },
+    start_ms: 27000,
+    subtitles: { delivery: "beside", track: 3 },
+  });
+  expect(mono.url).toEndWith("llama-drama-480p-mono.mp4");
+  const cues = await send(mono.subtitles.url.slice("/api/v1".length));
+  expect(cues.headers.get("Content-Type")).toContain("text/vtt");
+  expect(await cues.text()).toContain("00:00:27.000 --> 00:00:32.000");
+  const back = await play({ replaces: mono.session, quality: "original", audio: 2, subtitles: null, start_ms: 31000 });
+  expect(back.url).toEndWith("llama-drama-720p-mono.mp4");
+  expect(back.subtitles).toBeNull();
+  expect(back.start_ms).toBe(31000);
+  const next = await play({ work: "gran-dillama", replaces: small.session, audio: 2, subtitles: 3 });
+  expect(next).toMatchObject({
+    audio: 1,
+    original_only: true,
+    subtitles: null,
+    markers: [],
+    chapters: [],
+    quality: { offered: [], playing: "original" },
+  });
+  const path = "/profiles/demo-jamie/limits";
+  await change(path, "PUT", { ...(await get(path)).limits, libraries: ["movies"] });
+  await switchTo("demo-jamie");
+  expect((await send("/demo/llama-drama.vtt")).status).toBe(404);
+});
+
+test("a profile's subtitles and quality for the sample episode stay chosen until it names others", async () => {
+  await withStorage(new Map(), async () => {
+    const { get, change, switchTo } = libraryVisit();
+    const work = "llama-drama";
+    const play = (options: object = {}) => change("/play", "POST", { work, device: "player", ...options });
+    const page = async () => {
+      const { audio, subtitles } = (await get("/works/" + work)).copies[0];
+      return { audio, subtitles };
+    };
+    expect(await page()).toEqual({ audio: 1, subtitles: null });
+    expect((await play()).reasons).toEqual([]);
+    await play({ audio: 2, subtitles: 3, quality: "2m" });
+    expect(await page()).toEqual({ audio: 1, subtitles: 3 });
+    await play({ work: "gran-dillama" });
+    // Opened anew, the player names none of them. The audio isn't kept.
+    const again = await play({ audio: null, quality: null });
+    expect(again).toMatchObject({
+      audio: 1,
+      subtitles: { track: 3 },
+      quality: { chosen: "2m", playing: "2m" },
+      reasons: ["quality"],
+    });
+    expect(again.url).toEndWith("llama-drama-480p.mp4");
+    await play({ subtitles: null });
+    expect(await play()).toMatchObject({ subtitles: null, quality: { chosen: "2m" } });
+    await switchTo("demo-jamie");
+    expect(await play({ subtitles: 3 })).toMatchObject({ quality: { chosen: "original" } });
+    await switchTo("demo-profile");
+    expect(await play()).toMatchObject({ subtitles: null, quality: { chosen: "2m" } });
+  });
+});
