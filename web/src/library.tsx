@@ -21,6 +21,7 @@ import { NothingHere } from "./nothingHere";
 import { filtering, LibraryFilters, useFilters, useOrder, type Filters } from "./libraryFilters";
 import { Button, EmptyState, Icon, kindIcon, LoadMore, Problem, Stale, usePageTitle } from "./ui";
 import { Earlier, JumpBar } from "./libraryJump";
+import { directional } from "./shell/tv";
 
 /** How many works a page asks for. */
 const PAGE = 100;
@@ -168,7 +169,9 @@ function Library({ id, me }: { id: string; me: Me }) {
   const plain = !from && Object.keys(options).length === 0;
   const listed = JSON.stringify([options, from && location.key]);
   const works = useInfiniteQuery({
-    queryKey: plain ? ["works", id] : ["works", id, "filtered", listed],
+    // A jump's pages aren't kept for later visits (screens.ts): only its
+    // first is, which can be one that came above it.
+    queryKey: plain ? ["works", id] : ["works", id, "filtered", listed, ...(from ? ["jump"] : [])],
     initialPageParam: (from ? { from } : {}) as Cursor,
     queryFn: ({ pageParam }) => worksPage(id, pageParam, options),
     getNextPageParam: (page): Cursor | undefined => (page.next ? { after: page.next } : undefined),
@@ -178,6 +181,8 @@ function Library({ id, me }: { id: string; me: Me }) {
     queryKey: ["works", id, "filtered", "letters", options],
     queryFn: () => call(api.GET("/api/v1/libraries/{id}/letters", { params: { path: { id }, query: options } })),
     enabled: filterable,
+    // As its first page is, below.
+    refetchInterval: scanning && plain ? fillEvery : false,
   });
   // A jump replaces the starting place for this history entry. Back
   // restores its loaded pages without jumping or stealing focus again.
@@ -215,8 +220,11 @@ function Library({ id, me }: { id: string; me: Me }) {
     return () => cancelAnimationFrame(frame);
   }, [first, from]);
   // Keep the old first row mounted through a prepend, even when a phone
-  // has only two columns. Move the window by the row's measured change.
-  const anchor = useRef<{ cell: Element; top: number; id: string; button: Element | null } | null>(null);
+  // has only two columns. Move the window by the row's measured change on
+  // the page, not in the window: the viewer may scroll while it loads.
+  const anchor = useRef<{ cell: Element; top: number; id: string } | null>(null);
+  // Whether focus is on Show earlier titles, or was as it went with the last page.
+  const onEarlier = useRef(false);
   const { fetchPreviousPage, isFetchingPreviousPage, isFetchPreviousPageError } = works;
   const firstId = first?.items[0]?.id;
   const earlier = useCallback(() => {
@@ -224,9 +232,8 @@ function Library({ id, me }: { id: string; me: Me }) {
     if (cell && firstId)
       anchor.current = {
         cell,
-        top: cell.getBoundingClientRect().top,
+        top: cell.getBoundingClientRect().top + window.scrollY,
         id: firstId,
-        button: grid.current?.querySelector(".library-earlier button:focus") ?? null,
       };
     void fetchPreviousPage({ cancelRefetch: false });
   }, [fetchPreviousPage, firstId]);
@@ -235,17 +242,21 @@ function Library({ id, me }: { id: string; me: Me }) {
     if (!saved || isFetchingPreviousPage) return;
     anchor.current = null;
     if (!saved.cell.isConnected || saved.id === firstId) return;
-    const delta = saved.cell.getBoundingClientRect().top - saved.top;
+    const active = document.activeElement;
+    const remote = directional();
+    // A remote already past the posters, on the bar or Sort, stays there.
+    if (remote && active?.closest(".library") && !grid.current?.contains(active)) return;
+    const delta = saved.cell.getBoundingClientRect().top + window.scrollY - saved.top;
     if (delta) window.scrollBy(0, delta);
-    // Hand focus off the button only if the viewer stayed on it.
-    if (
-      saved.button &&
-      (document.activeElement === saved.button ||
-        (!saved.button.isConnected && document.activeElement === document.body))
-    ) {
+    // Hand focus off the button only if the viewer is still on it.
+    if (onEarlier.current && (active === document.body || active?.closest(".library-earlier"))) {
+      onEarlier.current = false;
       const previous = saved.cell.previousElementSibling?.querySelector<HTMLElement>(".entry");
       previous?.focus({ preventScroll: true });
       previous?.scrollIntoView?.({ block: "nearest" });
+    } else if (remote && grid.current?.contains(active)) {
+      // Moving the window stopped a smooth scroll to the title a remote just reached.
+      active?.scrollIntoView?.({ block: "nearest" });
     }
   }, [firstId, isFetchingPreviousPage]);
   // While it's scanned, its first page alone, put in place of the one
@@ -282,7 +293,7 @@ function Library({ id, me }: { id: string; me: Me }) {
   }, [isFetchNextPageError, works.error]);
   const showMore = useCallback(() => {
     setNextFailed(null);
-    return fetchNextPage({ cancelRefetch: false });
+    return fetchNextPage();
   }, [fetchNextPage]);
   // Keep the failure beside Show more even if a scan refreshes the first page.
   const paged = {
@@ -376,6 +387,7 @@ function Library({ id, me }: { id: string; me: Me }) {
             {works.hasPreviousPage && (
               <Earlier
                 load={earlier}
+                focus={onEarlier}
                 loading={works.isFetching}
                 error={isFetchPreviousPageError ? works.error : null}
               />

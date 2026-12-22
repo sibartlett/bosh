@@ -114,7 +114,8 @@ locations, its settings, and who may see it.
 - **Library order**: the library offers the [smart rule sorts](#smart-rules).
   Title uses the stored sort title, which drops a leading A, An or The
   unless the owner sets it. Fold accents and file numbers, punctuation
-  and other scripts together under # before A. Reverse the groups with
+  and other scripts together under # before A, with letters that aren't
+  an accented A to Z (Æ, Ø, Ł). Reverse the groups with
   the titles. Other sorts break ties by title, then id. Release date
   falls back to year. Date added uses this library's arrival, a show's
   newest episode. Added and last watched use the server's time zone for

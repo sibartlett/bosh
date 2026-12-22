@@ -4,7 +4,7 @@ import { fillEvery, Shelf, useResumeLayout } from "./browse";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { reopenAfter, reopenAtMost } from "./shell";
-import { at, events, me, serve, start, type Handler } from "./testing";
+import { at, events, me, serve, start, type Route } from "./testing";
 
 // The player's own work isn't tested here: it's asked to play, and fails.
 vi.mock("hls.js", () => ({ default: class {} }));
@@ -90,7 +90,7 @@ function scanStatus(was: { queued?: boolean; scanning?: boolean } = {}) {
 }
 
 /** A signed-in server with the Movies library, as `who` (its owner unless said), and `routes`. */
-function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
+function signedIn(routes: Record<string, Route> = {}, who: unknown = me) {
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: who }),
@@ -2271,7 +2271,74 @@ test("the TV remote reaches Sort and the letter bar from Library", async () => {
     expect(document.activeElement === within(bar).getByRole("button", { name: "H" })).toBe(true);
     await userEvent.keyboard("{ArrowRight}");
     expect(document.activeElement === within(bar).getByRole("button", { name: "T" })).toBe(true);
+    // Back past the first letter, the sidebar.
+    await userEvent.keyboard("{ArrowLeft}{ArrowLeft}");
+    expect(document.activeElement?.closest("[data-tv=rail]")).not.toBeNull();
+    // Beside the posters, as on a desktop, Right from the last in a row reaches the letters.
+    const beside = document.createElement("style");
+    beside.textContent = ".jump-alphabet { flex-direction: column }";
+    document.head.append(beside);
+    try {
+      screen.getByRole("link", { name: "Tenet, 2020" }).focus();
+      await userEvent.keyboard("{ArrowRight}");
+      expect(document.activeElement?.closest(".jump-bar") === bar).toBe(true);
+    } finally {
+      beside.remove();
+    }
   });
+});
+
+test("after a jump, earlier titles wait for the way up and leave the page where it was scrolled", async () => {
+  const requests: string[] = [];
+  let answer = () => {};
+  const waits = new Promise<void>((resolve) => (answer = resolve));
+  signedIn({
+    "GET /api/v1/libraries/l1/letters": () => ({
+      status: 200,
+      body: [
+        { value: "#", count: 1 },
+        { value: "H", count: 1 },
+        { value: "T", count: 1 },
+      ],
+    }),
+    "GET /api/v1/libraries/l1/works": async (_, url) => {
+      requests.push(url.search);
+      if (url.searchParams.has("before")) await waits;
+      return {
+        status: 200,
+        body: url.searchParams.has("from")
+          ? { start: 1, total: 2, previous: "earlier", items: [work("w2", "Tenet", 2020)] }
+          : { start: 0, total: 2, items: [heat] },
+      };
+    },
+  });
+  // The page, and where its cards are in it: Tenet moves down once Heat is above it.
+  let y = 0;
+  vi.spyOn(window, "scrollY", "get").mockImplementation(() => y);
+  const by = vi.spyOn(window, "scrollBy").mockImplementation(() => undefined);
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const down = this.matches(".poster-grid li") && this.previousElementSibling ? 400 : 100;
+    return new DOMRect(0, down - y, 100, 40);
+  });
+  start("/libraries/l1");
+  const bar = await screen.findByRole("group", { name: "Jump to a title" });
+  expect(within(bar).getByRole("button", { name: "Numbers and other scripts" }).textContent).toBe("#");
+  await userEvent.click(within(bar).getByRole("button", { name: "T" }));
+  await screen.findByRole("link", { name: "Tenet, 2020" });
+  const scroll = (to: number) => {
+    y = to;
+    act(() => void window.dispatchEvent(new Event("scroll")));
+  };
+  scroll(300);
+  expect(requests.some((r) => r.includes("before="))).toBe(false);
+  scroll(200);
+  await waitFor(() => expect(requests.some((r) => r.includes("before="))).toBe(true));
+  // The viewer goes on while it loads: that isn't undone.
+  scroll(250);
+  by.mockClear();
+  answer();
+  await screen.findByRole("link", { name: /Heat, 1995/ });
+  expect(by).toHaveBeenCalledWith(0, 300);
 });
 
 test("a jump whose last title disappeared returns to the remaining library", async () => {

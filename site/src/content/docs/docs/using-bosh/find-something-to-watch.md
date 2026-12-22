@@ -29,7 +29,8 @@ switch direction.
 Select a letter or year to jump to its first title. On a phone, swipe
 along the bar. On TV, move left or right and press OK. The bar appears
 when there are at least two letters or years to choose from. Try **#**
-for numbers and titles in other scripts. Scroll up for earlier titles.
+for numbers and titles in other scripts. Scroll up or choose **Show earlier titles**
+to see what comes before.
 Your filters stay in place.
 
 For a group of related movies, look under [Collections](/docs/using-bosh/lists-and-playlists/#browse-a-collection).

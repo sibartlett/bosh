@@ -1885,6 +1885,12 @@ progress.home-strip-bar {
     background: var(--color-accent);
   }
 }
+@media (min-width: 1024px) {
+  /* Clear of the letters. */
+  html:not(.tv):has(.jump-alphabet) body:not(.mini-left) .player.mini {
+    right: 65px;
+  }
+}
 .tv .jump-bar button {
   min-width: 48px;
   height: 52px;

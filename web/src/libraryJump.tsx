@@ -1,6 +1,6 @@
 // The stops follow the server's filtered order, including its sort titles.
 // A jump is a starting place in the grid. It doesn't change the filters.
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { verticalJumpBar } from "./navigation/library";
 import type { components } from "./schema";
@@ -48,19 +48,22 @@ export function JumpBar({
       });
     });
     const mark = () => {
-      if (!verticalJumpBar(el)) return;
+      if (!verticalJumpBar(el)) return setCurrent(undefined);
       if (!settling && pinned !== null && pinned !== window.scrollY) {
         pinned = null;
         left.current = true;
       }
+      if (pinned !== null) return setCurrent(chosen);
       const top = document.querySelector("[data-tv=bar]")?.getBoundingClientRect().bottom ?? 0;
       const cell = [...(grid?.querySelectorAll(".poster-grid li") ?? [])].find((li) => {
         const r = li.getBoundingClientRect();
         return r.top + r.height / 2 >= top;
       });
+      // The jump's page is still loading: the letter chosen stays.
+      if (chosen && !cell) return;
       let index = start + Number(cell?.getAttribute("aria-posinset") ?? 1) - 1;
       const stop = stops.find((s) => (index -= s.count) < 0);
-      setCurrent(pinned === null ? stop?.value : chosen);
+      setCurrent(stop?.value);
     };
     mark();
     window.addEventListener("scroll", mark);
@@ -83,12 +86,15 @@ export function JumpBar({
     const at = buttons.indexOf(event.target as HTMLButtonElement);
     const vertical = verticalJumpBar(el);
     const key = event.key;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
     let next = at;
     if (key === "Home") next = 0;
     else if (key === "End") next = buttons.length - 1;
     else if (vertical && (key === "ArrowUp" || key === "ArrowDown")) next += key === "ArrowDown" ? 1 : -1;
     else if (!vertical && (key === "ArrowLeft" || key === "ArrowRight")) next += forward(el, key) ? 1 : -1;
     else return;
+    // Back from the first of a horizontal bar goes on to the sidebar.
+    if (next < 0 && !vertical) return;
     event.preventDefault();
     buttons[next]?.focus();
   }
@@ -106,7 +112,8 @@ export function JumpBar({
           type="button"
           disabled={!count}
           tabIndex={entry === value ? 0 : -1}
-          aria-current={current === value || undefined}
+          aria-current={current === value ? "location" : undefined}
+          aria-label={value === "#" ? t("otherTitles") : undefined}
           onFocus={(event) => {
             setTab(value);
             event.currentTarget.scrollIntoView?.({ inline: "nearest", block: "nearest" });
@@ -123,26 +130,41 @@ export function JumpBar({
   );
 }
 
-export function Earlier({ load, loading, error }: { load: () => void; loading: boolean; error: Error | null }) {
+export function Earlier({
+  load,
+  loading,
+  error,
+  focus,
+}: {
+  load: () => void;
+  loading: boolean;
+  error: Error | null;
+  /** Kept as whether the button has focus. */
+  focus: RefObject<boolean>;
+}) {
   const { t } = useTranslation("library");
   const marker = useRef<HTMLDivElement>(null);
+  // Only on the way up: a jump lands beside this, and loading then would
+  // push the bar and Sort out of reach.
   useEffect(() => {
-    if (!marker.current || loading || error || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) load();
-      },
-      { rootMargin: "500px 0px" },
-    );
-    observer.observe(marker.current);
-    return () => observer.disconnect();
+    if (loading || error) return;
+    let last = window.scrollY;
+    const scrolled = () => {
+      const up = window.scrollY < last;
+      last = window.scrollY;
+      if (up && marker.current && marker.current.getBoundingClientRect().bottom > -500) load();
+    };
+    window.addEventListener("scroll", scrolled, { passive: true });
+    return () => window.removeEventListener("scroll", scrolled);
   }, [load, loading, error]);
   return (
-    <div ref={marker} className="library-earlier">
+    <div ref={marker} className="library-earlier" data-nav-vertical="">
       {error && <Problem error={error} />}
       <Button
         kind="secondary"
         aria-disabled={loading}
+        onFocus={() => (focus.current = true)}
+        onBlur={() => (focus.current = false)}
         onClick={() => {
           if (!loading) load();
         }}

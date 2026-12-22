@@ -9,6 +9,7 @@ import { controlDirection } from "../navigation/controls";
 import { fieldExit, forgetField, rememberField, rememberResult } from "../navigation/fields";
 import { enterShelf, rememberCard, shelfHeading } from "../navigation/shelf";
 import { navigate } from "../navigation";
+import { besideGrid } from "../navigation/library";
 import { currentList, currentOf, rows, scrolledAway, scrollOverlay } from "../navigation/rows";
 import { segmentInput } from "../navigation/segments";
 import { useEffect, useSyncExternalStore } from "react";
@@ -135,8 +136,12 @@ function forgetPlace() {
  * sits level with focus.
  */
 function nearest(from: Element, key: string, skipped = new Set<HTMLElement>()): HTMLElement | null {
+  // The alphabet beside a library's posters is reached with Right (or Tab),
+  // never by going up or down among them.
+  const letters = key === "ArrowRight" ? null : besideGrid();
+  const beside = letters?.contains(from) ? null : letters;
   const all = candidates(from).filter(
-    (el) => !skipped.has(el) && !el.closest(".rail-head") && !el.matches(".card-more"),
+    (el) => !skipped.has(el) && !el.closest(".rail-head") && !el.matches(".card-more") && !beside?.contains(el),
   );
   if (key === "ArrowRight" && part(from) === "rail") {
     // Back to the item the sidebar covered. Without one that can still take
