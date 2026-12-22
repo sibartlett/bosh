@@ -432,6 +432,24 @@ async fn they_follow_boshs_address_unless_the_owner_chose_another_or_wasnt_asked
 }
 
 #[tokio::test]
+async fn a_start_that_moves_them_leaves_everyones_two_step_on() {
+    let s = setup().await;
+    belong_at(&s, HERE).await;
+    // On, with its passkeys made elsewhere and its recovery codes used up.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("INSERT INTO two_step (account_id, created) VALUES (?1, 1)")
+        .bind(s.owner.account)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    s.accounts.passkeys_follow("https://media.example.org", Follow::Started).await.unwrap();
+    assert_eq!(s.accounts.passkeys_place().await.unwrap().unwrap().address, "https://media.example.org");
+    let on: i64 = sqlx::query_scalar("SELECT count(*) FROM two_step").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(on, 1, "a password alone still doesn't sign in");
+}
+
+#[tokio::test]
 async fn requiring_it_while_moving_the_only_passkey_away_is_refused() {
     let s = setup().await;
     belong_at(&s, HERE).await;

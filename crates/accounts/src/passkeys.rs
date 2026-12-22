@@ -218,6 +218,22 @@ pub enum Follow<'a> {
     Started,
 }
 
+/// Puts passkeys at `address`, for [`Accounts::move_passkeys`].
+async fn put_passkeys(tx: &mut Tx, address: &str, boshs: Option<&str>) -> Result<(), AccountsError> {
+    let place = Place::parse(address)
+        .ok_or(AccountsError::Invalid { field: "passkeys_address", why: crate::Refused::PasskeysAddress })?;
+    let own = boshs.is_some_and(|boshs| boshs != place.address);
+    sqlx::query!(
+        "UPDATE sign_in_settings SET passkeys_address = ?1, passkeys_rp_id = ?2, passkeys_own_address = ?3 WHERE id = 1",
+        place.address,
+        place.name,
+        own
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 impl Accounts {
     fn ceremonies(&self) -> &Ceremonies {
         &self.inner.passkeys
@@ -743,27 +759,17 @@ impl Accounts {
     }
 
     /// Where passkeys belong now, from `address`, the owner's own choice
-    /// when Bosh has another, `boshs`: those made at another name stop working. In `tx`, from the sign-in
-    /// settings' change, which forgets the sign-ins waiting on the
-    /// accounts whose two-step went off with it (returned), and calls
-    /// [`Self::passkeys_moved`] once it's written.
+    /// when Bosh has another, `boshs`: those made at another name stop
+    /// working. In `tx`, from the sign-in settings' change, which forgets
+    /// the sign-ins waiting on the accounts whose two-step went off with it
+    /// (returned), and calls [`Self::passkeys_moved`] once it's written.
     pub(crate) async fn move_passkeys(
         &self,
         tx: &mut Tx,
         address: &str,
         boshs: Option<&str>,
     ) -> Result<Vec<Uuid>, AccountsError> {
-        let place = Place::parse(address)
-            .ok_or(AccountsError::Invalid { field: "passkeys_address", why: crate::Refused::PasskeysAddress })?;
-        let own = boshs.is_some_and(|boshs| boshs != place.address);
-        sqlx::query!(
-            "UPDATE sign_in_settings SET passkeys_address = ?1, passkeys_rp_id = ?2, passkeys_own_address = ?3 WHERE id = 1",
-            place.address,
-            place.name,
-            own
-        )
-        .execute(&mut **tx)
-        .await?;
+        put_passkeys(tx, address, boshs).await?;
         // A two-step whose passkeys were its only second step falls back on
         // its recovery codes; with none (waiting to be made, or used up),
         // nothing would let it in, so it goes off. While two-step is
@@ -818,8 +824,15 @@ impl Accounts {
                 return Ok(());
             }
         }
-        let stranded = self.move_passkeys(&mut tx, now, Some(now)).await?;
-        self.passkeys_stranded(stranded);
+        match why {
+            Follow::Saved { .. } => {
+                let stranded = self.move_passkeys(&mut tx, now, Some(now)).await?;
+                self.passkeys_stranded(stranded);
+            }
+            // None stopped working, so nobody's two-step is touched: one
+            // with no way left to use it stays an administrator's to reset.
+            Follow::Started => put_passkeys(&mut tx, now, Some(now)).await?,
+        }
         tx.commit().await?;
         self.passkeys_moved();
         tracing::info!(by, "passkeys belong to Bosh's address, {now}");
