@@ -78,14 +78,15 @@ section and the `visible` label.
 2. Put only the inspected PNGs in a dedicated directory outside the repository. Name each pair
    `before-desktop-01-setup.png` and `after-desktop-01-setup.png`, for example. Repeat with `phone` and
    `tv`. Use lowercase words and hyphens. Start with the main comparison. Include a pair for the existing
-   entry point even for a new page. New states can have just an after image on each device.
+   entry point even for a new page. New states can have just an after image, and a state that only some devices
+   have can leave the others out.
 3. Keep the template’s `## Screenshots` heading. With the open pull request’s head checked out and
    GitHub CLI signed in with push access, run `bun scripts/pr-screenshots.mjs NUMBER DIRECTORY --publish`.
-   Add `--site` for website-only captures. Omit `--publish` to preview the Markdown. Use a version of
-   `gh pr edit` with `--attach`. This replaces the Screenshots section, so keep other notes outside it.
+   Omit `--publish` to preview the Markdown. Use a version of `gh pr edit` with `--attach`. This replaces the
+   Screenshots section, so keep other notes outside it.
 4. Check the published comparisons. If publication fails, check for partial uploads, fix the cause and
    rerun with the complete set. After a visible revision, recapture and republish for fresh approval.
-   The orchestrator or owner records approval on the pull request.
+   The orchestrator or owner records approval in place of "Waiting for the owner."
 
 - **From a real server**, built from the branch in your own worktree (and from `origin/main` for "before"), with real
   setup, sample media and real failures. Never the demo, a mock mode, or the owner's own checkout: the demo's states
