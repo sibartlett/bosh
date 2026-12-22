@@ -344,6 +344,16 @@ test("TMDB says whose key it uses, never more than its last four characters", as
   expect(screen.getByText(/not endorsed or certified by TMDB/)).toBeTruthy();
 });
 
+test("one DNS warning for the server clears after a successful lookup", async () => {
+  signedIn({
+    "GET /api/v1/connections": () => ({ status: 200, body: { dns_down: true, items: [] } }),
+  });
+  const { client } = start("/settings/connections");
+  expect(await screen.findByText(/This server can't look up addresses/)).toBeTruthy();
+  client.setQueryData(["settings", "connections"], { items: [] });
+  await waitFor(() => expect(screen.queryByText(/This server can't look up addresses/)).toBeNull());
+});
+
 test("a key TMDB refuses says why, and removing yours asks first", async () => {
   const sent = signedIn({
     "GET /api/v1/integrations": () => ({

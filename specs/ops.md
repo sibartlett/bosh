@@ -661,6 +661,14 @@ Then:
 
 ## Health
 
+When [both name lookups fail](integrations.md#outside-requests), the
+server remembers one DNS problem in memory. The administrators'
+`GET /api/v1/connections` includes `dns_down: true` until the next
+successful lookup, including the check name. Settings and Activity
+show one notice and check again every 30 seconds while open. A failed
+test can raise the notice even without a saved connection. The bell
+doesn't list each connection affected by the same DNS failure.
+
 | Route | Who | Answers |
 |---|---|---|
 | `GET /health/live` | Anyone | 200 while the process runs; nothing else |

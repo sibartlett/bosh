@@ -108,7 +108,7 @@ async fn read_text(body: &mut crate::ByteStream, mut text: Vec<u8>) -> Result<St
 pub async fn fetch_logo(http: &OutsideClient, url: &Url) -> Result<Bytes> {
     let call = Call::get(url.clone()).timeout(LOGO_WAIT).at_most(PICTURE_AT_MOST);
     let answer = http.send(call).await.map_err(|err| match err {
-        OutsideError::TimedOut { .. } | OutsideError::Failed { .. } => LiveError::Unavailable(err.to_string()),
+        err if err.is_network_failure() => LiveError::Unavailable(err.to_string()),
         OutsideError::TooLarge { .. } => LiveError::TooLarge,
         _ => LiveError::NotFound,
     })?;

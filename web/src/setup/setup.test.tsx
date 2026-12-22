@@ -920,14 +920,18 @@ test("Copy copies the command where the browser allows it, and isn't offered whe
   expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
 });
 
-test("a key TMDB refused is said beside the key, and never under the server's settings as a new one is typed", async () => {
+test.each([
+  ["tmdb.key_refused", /TMDB refused that key/],
+  ["dns_down", /TMDB can't be found: this server's DNS isn't answering/],
+  ["name_not_found", /couldn't find the address for TMDB/],
+] as const)("setup explains %s beside the key until a new one is typed", async (reason, words) => {
   midway(
     {},
     {
       "GET /api/v1/integrations": () => ({ status: 200, body: { items: [{ id: "tmdb", roles: [], built_in: [] }] } }),
       "POST /api/v1/connections": () => ({
         status: 422,
-        body: { code: "invalid", message: "TMDB refused the key.", details: { reason: "tmdb.key_refused" } },
+        body: { code: "invalid", message: "The connection didn't open.", details: { reason } },
       }),
     },
   );
@@ -935,9 +939,9 @@ test("a key TMDB refused is said beside the key, and never under the server's se
   start("/setup/server");
   await user.type(await screen.findByLabelText("TMDB API key (optional)"), "abc");
   await user.click(screen.getByRole("button", { name: "Continue" }));
-  expect(await screen.findByText(/TMDB refused that key/)).toBeTruthy();
+  expect(await screen.findByText(words)).toBeTruthy();
   await user.type(screen.getByLabelText("TMDB API key (optional)"), "d");
-  expect(screen.queryByText("TMDB refused the key.")).toBeNull();
+  expect(screen.queryByText("The connection didn't open.")).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
 });
 

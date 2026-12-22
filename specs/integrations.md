@@ -304,6 +304,16 @@ Integrations make HTTP requests only through `OutsideClient`, which:
   tuner, a NAS) may reach the local network;
 - redacts secrets from everything it logs.
 
+When checking a connection's address or resolving a request (including a
+redirect), a failed or empty lookup triggers one lookup of `example.com.`
+through the same system resolver. Each lookup gets four seconds within
+the ten-second connect limit. No request goes to the check address. If
+it resolves, the reason is `name_not_found`. If both fail, it's `dns_down`
+([server health](ops.md#health)). These keys reach connection tests,
+opening and health checks, including the key check in setup. A resolved
+but forbidden address, a connection timeout and a certificate failure
+aren't lookup errors.
+
 Which addresses a connection may reach is checked when a name is looked up
 (only allowed addresses are kept) and for each address given as it is, the
 first request's and every redirect's. *Public* means neither this computer,

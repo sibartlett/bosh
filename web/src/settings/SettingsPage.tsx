@@ -5,6 +5,7 @@
 // and the transcoder's logs (settings/logs).
 import type { ReactNode } from "react";
 import { Navigate, NavLink, Route, Routes, useLocation, useParams } from "react-router";
+import { DnsNotice } from "./DnsNotice";
 import { useQuery } from "@tanstack/react-query";
 import { isAdmin, type Me } from "../api";
 import { useTranslation } from "react-i18next";
@@ -41,6 +42,7 @@ export default function SettingsPage({ me }: { me: Me }) {
   }
   return (
     <Announcer>
+      <DnsNotice />
       <Routes>
         <Route index element={<Index />} />
         <Route
