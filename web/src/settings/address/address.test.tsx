@@ -301,6 +301,15 @@ test("a late CSP report replaces the failed connection with the reload hint", as
   expect(await screen.findByText(/Reload it, then check again/)).toBeTruthy();
 });
 
+test.each([
+  ["elsewhere", /pointed somewhere else.*that’s expected/, "text-caution"],
+  ["not_found", /DNS couldn’t find/, "text-danger"],
+])("a name found %s is said in its own color", async (result, words, color) => {
+  signedIn(() => ({ status: 200, body: { ...proxy, daily: { result, at: NOW } } }));
+  start("/settings/network/address");
+  expect((await screen.findByText(words)).className).toBe(color);
+});
+
 test("a check this page blocked isn't kept as a failed one", async () => {
   const sent = signedIn(() => ({ status: 200, body: proxy }), {
     "POST /api/v1/network/address/home-check": () => ({

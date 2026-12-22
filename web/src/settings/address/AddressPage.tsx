@@ -72,6 +72,14 @@ const serverAt = (view: AddressView) => (view.local ? new URL(view.local).hostna
 /** Whether the server looks the name up: not a Tailscale one, which only the tailnet finds. */
 const lookedUp = (view: AddressView) => view.way !== "home" && view.way !== "tailscale";
 
+/** Leading elsewhere is only a caution: a proxy service may stand in front of Bosh. */
+const healthTone = {
+  found: "text-ink-soft",
+  elsewhere: "text-caution",
+  not_found: "text-danger",
+  timeout: "text-danger",
+};
+
 export function AddressPage() {
   const { t } = useTranslation("settings");
   const address = useQuery({
@@ -106,10 +114,7 @@ function Body({ view }: { view: AddressView }) {
         <>
           {lookedUp(view) && (
             <Section id="address-health" title={t("address.health")}>
-              <p
-                role="status"
-                className={view.daily && view.daily.result !== "found" ? "text-danger" : "text-ink-soft"}
-              >
+              <p role="status" className={healthTone[view.daily?.result ?? "found"]}>
                 {view.daily
                   ? t(`address.daily.${view.daily.result}`, { when: at(view.daily.at) })
                   : t("address.daily.pending")}

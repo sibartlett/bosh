@@ -551,7 +551,13 @@
         ? ""
         : `<section class="pb-section ad-check" aria-labelledby="ad-health-h">
         <div class="pb-head"><h2 id="ad-health-h">Address health</h2></div>
-        <p>DNS found the address an hour ago. Run a check below to test the connection.</p>
+        ${
+          AD.away === "dns"
+            ? '<p class="ad-health-bad">DNS couldn’t find the address an hour ago. Check the spelling and your DNS settings.</p>'
+            : AD.away === "elsewhere"
+              ? '<p class="ad-health-caution">The address pointed somewhere else an hour ago. If a proxy service stands in front of Bosh, that’s expected. If not, check your home’s public address and DNS settings.</p>'
+              : "<p>DNS found the address an hour ago. Run a check below to test the connection.</p>"
+        }
       </section>`
     }${
       awayApplies()

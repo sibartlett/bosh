@@ -520,3 +520,10 @@ a.ad-open .mono {
   margin: 0;
   letter-spacing: normal;
 }
+
+.adm .ad-health-bad {
+  color: var(--color-danger);
+}
+.adm .ad-health-caution {
+  color: var(--color-caution);
+}

@@ -1030,7 +1030,7 @@
       "pending": "Waiting for the first daily DNS check.",
       "found": "DNS found the address {{when}}. Run a check below to test the connection.",
       "not_found": "DNS couldn’t find the address {{when}}. Check the spelling and your DNS settings.",
-      "elsewhere": "The address pointed somewhere else {{when}}. Check your home’s public address and DNS settings.",
+      "elsewhere": "The address pointed somewhere else {{when}}. If a proxy service stands in front of Bosh, that’s expected. If not, check your home’s public address and DNS settings.",
       "timeout": "DNS didn’t answer {{when}}. Check the server’s network connection."
     },
     "title": "Address",
