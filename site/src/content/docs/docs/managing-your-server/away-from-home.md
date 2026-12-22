@@ -111,6 +111,9 @@ Bosh counts your device as home when Tailscale on the server confirms
 a direct connection on your home network. If the connection uses a relay,
 or Bosh can’t reach Tailscale to check, your device counts as away.
 
+If Bosh shares a Tailscale container’s network, it can’t see your home
+network. Every device on Tailscale then counts as away, even at home.
+
 ## Tailscale Funnel
 
 Funnel makes your Tailscale address public. Tailscale relays carry
