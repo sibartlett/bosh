@@ -705,7 +705,7 @@ test("after a restart, a move waits for Plex's sign-in, and says so", async () =
   });
   start("/settings/moving-in");
   expect(await screen.findByText("Sign in with Plex to carry on")).toBeTruthy();
-  expect(screen.getByText(/it never keeps your Plex token/)).toBeTruthy();
+  expect(screen.getByText(/Your Plex sign-in ended\. Sign in again/)).toBeTruthy();
 });
 
 test("done with problems: each person, what didn't come with where to look, and Undo through Backups", async () => {

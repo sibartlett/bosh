@@ -303,7 +303,7 @@
     "heldSignIn": "Waiting for you to sign in with Plex.",
     "stoppedHere": "Stopped here.",
     "signInTitle": "Sign in with Plex to carry on",
-    "signInLine": "Bosh restarted, and it never keeps your Plex token. Sign in again and the move picks up where it was.",
+    "signInLine": "Your Plex sign-in ended. Sign in again and the move picks up where it was.",
     "waitingTitle": "Waiting for Plex",
     "waitingLine": "Plex isn't answering. Bosh asks again every minute; check that the Plex server is on.",
     "stoppedTitle": "Moving in stopped",

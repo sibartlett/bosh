@@ -4751,9 +4751,9 @@ every state below.
   items have no action. The lists are followed by a
   `sunken` block of what happens: the backup first, so it can be undone;
   Plex not changed; that it can take a while, and the page can be left.
-  **Move in now**. If Bosh restarted
-  while choosing, a `trouble` notice with a key asks to sign in with Plex
-  again, choices kept, and Move in now is disabled with why under it.
+  **Move in now**. If the
+  Plex sign-in ended while choosing, a `trouble` notice with a key says so and
+  asks to sign in with Plex again, choices kept, and Move in now is disabled with why under it.
 - **Under way** (`#settings/moving-in` while it runs): **Stop** in the
   area's head (it asks, not danger-colored: what came stays); a summary
   ("DS920 → Simon's server", started, time left, that Plex keeps
@@ -4762,8 +4762,8 @@ every state below.
   current one (`primary`, a spinner) with its detail in a `sunken` box
   (a library's files read with time left; titles found; for watch history
   a row per person, ticked, reading with a bar, or next), the rest with a
-  clock in `muted`. **Waiting for Plex** and **restarted, needs the
-  sign-in** are `trouble` notices at the top (offline icon; key icon with
+  clock in `muted`. **Waiting for Plex** and **the Plex sign-in
+  ended** are `trouble` notices at the top (offline icon; key icon with
   **Sign in with Plex**), the current mark outlined; **Stopped** says what
   stayed and offers **Move in again** and the report.
 - **Elsewhere while it runs**: Home's status strip (see
