@@ -80,7 +80,7 @@ jobs:
       - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
         if: env.DEVELOPMENT == 'true'
         with:
-          version: 2.4.0
+          version: 2.5.1
           cache-generation: archive-v1-${{ matrix.target }}
           incremental: false
       - name: Build
