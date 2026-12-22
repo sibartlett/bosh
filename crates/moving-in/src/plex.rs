@@ -103,7 +103,7 @@ impl From<OutsideError> for PlexError {
 }
 
 /// An answer too large or a redirect the server can't follow belongs
-/// to the item. Waiting for Plex won't make that answer usable.
+/// to the picture. Waiting for plex.tv won't make that answer usable.
 fn item_error(err: OutsideError) -> PlexError {
     match err {
         OutsideError::TooLarge { .. }
@@ -1069,17 +1069,38 @@ impl PlexServer {
             return Ok(Vec::new());
         }
         let path = format!("library/metadata/{}", keys.join(","));
-        let answer = self.http.send(self.call(&path, token)?).await.map_err(item_error)?;
-        // Plex can return 500 for any batch containing a damaged title.
-        // Check that it still answers before isolating those titles. Other
-        // server errors and rate limits still pause the move.
-        if answer.status == StatusCode::INTERNAL_SERVER_ERROR && self.identity().await.is_ok() {
-            return Err(PlexError::Unreadable("Plex couldn't read the requested metadata".to_owned()));
-        }
+        let answer = self.item_answer(self.call(&path, token)?, keys.len() > 1).await?;
         let page: Container<Page> = read_json(answer)?;
         let mut items = page.media_container.metadata;
         items.truncate(WHOLE_AT_ONCE);
         Ok(items)
+    }
+
+    /// What Plex answers about an item, or `several` at once. A failure is
+    /// theirs, not Plex being away, only while Plex still answers its
+    /// identity: a 500, as it gives for a damaged title, and an answer that
+    /// is too large or redirected where the server may not go. So is a
+    /// timeout, a lost connection or a proxy's error for several, which a
+    /// slow server or one bad title can cause every time: they are then
+    /// read one at a time. Other errors and rate limits wait for Plex.
+    async fn item_answer(&self, call: Call, several: bool) -> Result<integrations::Answer, PlexError> {
+        let (why, theirs) = match self.http.send(call).await {
+            Ok(answer) => {
+                let theirs = match answer.status {
+                    StatusCode::INTERNAL_SERVER_ERROR => true,
+                    StatusCode::BAD_GATEWAY | StatusCode::GATEWAY_TIMEOUT => several,
+                    _ => return Ok(answer),
+                };
+                (format!("Plex answered {}", answer.status.as_u16()), theirs)
+            }
+            Err(err @ OutsideError::TooLarge { .. }) => return Err(PlexError::Unreadable(err.to_string())),
+            Err(err) => (err.to_string(), several || !err.is_network_failure()),
+        };
+        if theirs && self.identity().await.is_ok() {
+            Err(PlexError::Unreadable(why))
+        } else {
+            Err(PlexError::Unreachable(why))
+        }
     }
 
     /// The video playlists of the person `token` is.
@@ -1156,11 +1177,7 @@ impl PlexServer {
         }
         let mut call = Call::get(url).timeout(CALL_TIMEOUT).at_most(PICTURE_AT_MOST);
         headers(&mut call, &self.client_id, Some(token), "image/*");
-        match self.http.send(call).await {
-            Ok(answer) => Ok(checked(answer)?.body),
-            Err(err @ OutsideError::TooLarge { .. }) => Err(PlexError::Unreadable(err.to_string())),
-            Err(err) => Err(err.into()),
-        }
+        Ok(checked(self.item_answer(call, false).await?)?.body)
     }
 }
 

@@ -85,9 +85,11 @@ impl Catalog {
 
     /// Makes the picture `hash` (stored in the blob store) the owner's
     /// choice of `kind` for `work`, as one uploaded: it stays through
-    /// refreshes, and backups keep it. False if there's no such work.
+    /// refreshes, and backups keep it. False if there's no such work. The
+    /// caller records it in the same transaction.
     pub async fn bring_picture(
         &self,
+        tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
         work: Uuid,
         kind: &str,
         hash: &str,
@@ -95,19 +97,18 @@ impl Catalog {
         height: Option<u32>,
     ) -> Result<bool, CatalogError> {
         let blob = crate::artwork::blob_of(hash);
-        let mut tx = self.db.write().await?;
         let exists = sqlx::query_scalar!(r#"SELECT 1 AS "x!: i64" FROM works WHERE id = ?1"#, work)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut **tx)
             .await?
             .is_some();
         if !exists {
             return Ok(false);
         }
         sqlx::query!("DELETE FROM artwork WHERE work_id = ?1 AND kind = ?2 AND source = 'owner'", work, kind)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
         sqlx::query!("UPDATE artwork SET chosen = 0 WHERE work_id = ?1 AND kind = ?2", work, kind)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
         let id = self.context.new_id();
         sqlx::query!(
@@ -124,14 +125,13 @@ impl Catalog {
             width,
             height
         )
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
-        crate::artwork::drop_unlisted(&mut tx, work).await?;
-        let seq = next_seq(&mut tx).await?;
+        crate::artwork::drop_unlisted(tx, work).await?;
+        let seq = next_seq(tx).await?;
         sqlx::query!("UPDATE works SET revision = revision + 1, seq = ?2 WHERE id = ?1", work, seq)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
-        tx.commit().await?;
         Ok(true)
     }
 

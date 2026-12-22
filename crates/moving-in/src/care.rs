@@ -45,6 +45,9 @@ const TOOL_LABELS: &[&str] = &["Kometa", "PMM"];
 /// label stays behind, and so does the poster, so the tool draws them
 /// again here rather than on top of its own.
 const OVERLAY_LABEL: &str = "Overlay";
+/// How many copies' markers are written at once: a stop, and what else
+/// writes, waits for no more.
+const MARKED_AT_ONCE: usize = 100;
 /// How long after making a collection a move kept before when it last
 /// changed one may have changed it last: its titles added, its order.
 const MADE_WITHIN_MS: i64 = 10 * 60 * 1000;
@@ -100,16 +103,14 @@ where
     T: Default,
 {
     answer.unwrap_or_else(|| {
-        note_unread(run, &[code]);
+        note_unread(run, code);
         T::default()
     })
 }
 
-fn note_unread(run: &mut Run, codes: &[&str]) {
-    for &code in codes {
-        if !run.progress.care.problems.iter().any(|p| p == code) {
-            run.progress.care.problems.push(code.to_owned());
-        }
+fn note_unread(run: &mut Run, code: &str) {
+    if !run.progress.care.problems.iter().any(|p| p == code) {
+        run.progress.care.problems.push(code.to_owned());
     }
 }
 
@@ -263,6 +264,8 @@ enum Here<T> {
 pub(crate) struct Artwork {
     pictures: Vec<(Uuid, &'static str, String)>,
     overlays: u64,
+    /// Whether Plex wouldn't give some of the locks.
+    unread: bool,
 }
 
 impl Artwork {
@@ -1443,22 +1446,16 @@ impl MovingIn {
                     let kinds = if fields { types } else { &[] };
                     for &kind in kinds {
                         let pictures = artwork && kind != 4;
-                        let codes: &[&str] = match (edits, pictures) {
-                            (true, true) => &["edits_unread", "artwork_unread"],
-                            (true, false) => &["edits_unread"],
-                            (false, _) => &["artwork_unread"],
-                        };
                         let items = halted!(
                             run,
                             before,
                             plex_ok(all_items(&server, &token, &here.section, kind, None).await, true)
                         );
-                        let Some(items) = items else {
-                            note_unread(run, codes);
-                            continue;
-                        };
+                        let mut all = items.is_some();
+                        let items = items.unwrap_or_default();
                         for keys in found_keys(found, &items).chunks(plex::WHOLE_AT_ONCE) {
-                            let whole = halted!(run, before, read_whole(run, &server, &token, keys, codes).await);
+                            let (whole, given) = halted!(run, before, read_whole(&server, &token, keys).await);
+                            all &= given;
                             for item in &whole {
                                 let locks = locked(item);
                                 if locks.is_empty() {
@@ -1478,6 +1475,12 @@ impl MovingIn {
                                 return Ok(Step::Wait(Duration::ZERO, None));
                             }
                         }
+                        if !all {
+                            paths.unread |= pictures;
+                            if edits {
+                                note_unread(run, "edits_unread");
+                            }
+                        }
                     }
                     if edits && let Some(&top) = types.first() {
                         edited.extend(halted!(
@@ -1491,6 +1494,9 @@ impl MovingIn {
                 if edits && artwork {
                     saved.insert(here.section.clone(), paths);
                 } else if !edits {
+                    if paths.unread {
+                        note_unread(run, "artwork_unread");
+                    }
                     run.progress.care.artwork.overlays_left += paths.overlays;
                     for batch in paths.pictures.chunks(plex::WHOLE_AT_ONCE) {
                         for (work, kind, path) in batch {
@@ -1630,7 +1636,7 @@ impl MovingIn {
                     if by_this_move {
                         run.progress.care.edits.fields += 1;
                         any = true;
-                    } else if earlier.is_none() {
+                    } else if earlier.as_ref().map(|e| &e["value"]) != Some(&value) {
                         // The same as Plex's: kept as brought, so a change
                         // on Plex comes next time.
                         let same = json!({ "value": value }).to_string();
@@ -1678,8 +1684,9 @@ impl MovingIn {
     }
 
     /// A library's labels on its works (a show's on the show), each label
-    /// read by Plex's filter for it: only added, never taken off. A tool's
-    /// overlay label stays behind.
+    /// read by Plex's filter for it: only added, never taken off, and those
+    /// hiding titles from someone brought first where there are too many. A
+    /// tool's overlay label stays behind.
     #[expect(clippy::too_many_arguments, reason = "the library's place on Plex and here")]
     async fn bring_labels(
         &self,
@@ -1712,6 +1719,8 @@ impl MovingIn {
             }
         }
         let this_run = run.id.to_string();
+        let hiding: HashSet<String> =
+            (run.choices.people.iter()).flat_map(|p| p.limits.hidden.iter().map(|l| l.to_ascii_lowercase())).collect();
         let mut labeled = Vec::new();
         for (work, new) in labels {
             let mut all = catalog.work_labels(work).await?;
@@ -1720,6 +1729,12 @@ impl MovingIn {
                 if !all.iter().any(|l| l.eq_ignore_ascii_case(&label)) {
                     all.push(label);
                 }
+            }
+            let room = catalog::LABELS_AT_MOST.max(before);
+            if all.len() > room {
+                all[before..].sort_by_key(|l| !hiding.contains(&l.to_ascii_lowercase()));
+                all.truncate(room);
+                *run.progress.care.edits.not_kept.entry("labels".to_owned()).or_default() += 1;
             }
             let key = work.to_string();
             if all.len() == before {
@@ -1730,10 +1745,12 @@ impl MovingIn {
                 }
                 continue;
             }
+            // Before the labels, so that halted between the two, the work
+            // is still counted: only one with every label is looked up.
+            self.inner.store.set_brought(&run.server_id, "labels", &key, Some(work), Some(&this_run)).await?;
             match catalog.set_work_labels(work, &all).await {
                 Ok(Some(_)) => {
                     told.writing(work);
-                    self.inner.store.set_brought(&run.server_id, "labels", &key, Some(work), Some(&this_run)).await?;
                     labeled.push(work);
                 }
                 Ok(None) => {}
@@ -1792,11 +1809,14 @@ impl MovingIn {
             self.inner.store.set_brought(&run.server_id, "picture", &key, Some(work), Some(&same)).await?;
             return Ok(PictureBrought::Same);
         }
-        if !catalog.bring_picture(work, kind, &hash, width, height).await? {
+        // As one: a picture here with no record would read as chosen here.
+        let mut tx = self.inner.store.db().write().await?;
+        if !catalog.bring_picture(&mut tx, work, kind, &hash, width, height).await? {
             return Ok(PictureBrought::Unreadable);
         }
+        store::Store::set_brought_in(&mut tx, &run.server_id, "picture", &key, Some(work), Some(&value)).await?;
+        tx.commit().await.map_err(failed)?;
         self.inner.works_written.send(work);
-        self.inner.store.set_brought(&run.server_id, "picture", &key, Some(work), Some(&value)).await?;
         Ok(PictureBrought::Brought)
     }
 
@@ -1812,9 +1832,15 @@ impl MovingIn {
         };
         let found = self.found_map(run).await?;
         let mut previous = self.inner.store.written(run.id).await.map_err(failed)?;
+        // Two Plex libraries may have the same title: counted once.
+        let mut dated: HashSet<(Uuid, Uuid)> = HashSet::new();
+        let mut marked: HashSet<Uuid> = HashSet::new();
         for here in sections(run) {
             let done = format!("markers:{}", here.section);
+            let mut written = previous.remove(&here.section).unwrap_or_default();
             if run.progress.care.done.contains(&done) {
+                dated.extend(written.dates.iter().map(|work| (here.library, *work)));
+                marked.extend(&written.markers);
                 continue;
             }
             let kind = match here.kind.as_str() {
@@ -1833,11 +1859,10 @@ impl MovingIn {
                 // Dates added, read with the markers: a work's moves
                 // earlier, to when Plex had it.
                 // Several of Plex's items may be one work: the earliest.
-                let mut written = previous.remove(&here.section).unwrap_or_default();
                 let mut dates: HashMap<Uuid, (i64, &str)> = HashMap::new();
                 for item in &items {
                     let Some(work) = found.work(&item.rating_key) else { continue };
-                    let Some(at) = item.added_at.and_then(|a| a.checked_mul(1000)) else { continue };
+                    let Some(at) = item.added_at.filter(|a| *a > 0).and_then(|a| a.checked_mul(1000)) else { continue };
                     let date = (at, item.rating_key.as_str());
                     dates.entry(work).and_modify(|d| *d = (*d).min(date)).or_insert(date);
                 }
@@ -1855,31 +1880,47 @@ impl MovingIn {
                         self.inner.works_written.send(work);
                         written.dates.insert(work);
                     }
-                }
-                run.progress.care.dates_added += written.dates.len() as u64;
-                for item in items.iter().filter(|i| !i.markers.is_empty()) {
-                    let Some(copy) = found.copies.get(&item.rating_key) else { continue };
-                    if written.markers.contains(copy) {
-                        continue;
+                    if job.should_stop() || self.stopped(run).await? {
+                        run.progress = before;
+                        return Ok(Step::Wait(Duration::ZERO, None));
                     }
-                    let markers: Vec<(String, i64, i64)> =
-                        item.markers.iter().map(|m| (m.kind.clone(), m.start_time_offset, m.end_time_offset)).collect();
+                }
+                let with_markers: Vec<(&Item, Uuid)> = (items.iter().filter(|i| !i.markers.is_empty()))
+                    .filter_map(|i| Some((i, *found.copies.get(&i.rating_key)?)))
+                    .collect();
+                for chunk in with_markers.chunks(MARKED_AT_ONCE) {
                     let mut tx = self.inner.store.db().write().await.map_err(failed)?;
-                    match catalog::Catalog::bring_markers(&mut tx, *copy, &markers).await.map_err(failed)? {
-                        Markers::Written => {
-                            store::Store::record_markers(&mut tx, run.id, &item.rating_key).await.map_err(failed)?;
-                            tx.commit().await.map_err(failed)?;
-                            written.markers.insert(*copy);
+                    for &(item, copy) in chunk {
+                        if written.markers.contains(&copy) {
+                            continue;
                         }
-                        Markers::HasOwn => run.progress.care.markers.had_own += 1,
-                        Markers::Parts => run.progress.care.markers.parts += 1,
-                        Markers::Nothing => {}
+                        let markers: Vec<(String, i64, i64)> = (item.markers.iter())
+                            .map(|m| (m.kind.clone(), m.start_time_offset, m.end_time_offset))
+                            .collect();
+                        match catalog::Catalog::bring_markers(&mut tx, copy, &markers).await.map_err(failed)? {
+                            Markers::Written => {
+                                store::Store::record_markers(&mut tx, run.id, &item.rating_key)
+                                    .await
+                                    .map_err(failed)?;
+                                written.markers.insert(copy);
+                            }
+                            Markers::HasOwn => run.progress.care.markers.had_own += 1,
+                            Markers::Parts => run.progress.care.markers.parts += 1,
+                            Markers::Nothing => {}
+                        }
+                    }
+                    tx.commit().await.map_err(failed)?;
+                    if job.should_stop() || self.stopped(run).await? {
+                        run.progress = before;
+                        return Ok(Step::Wait(Duration::ZERO, None));
                     }
                 }
-                let copies = written.markers.len() as u64;
-                run.progress.care.markers.copies += copies;
+                let new_dates = written.dates.iter().filter(|work| dated.insert((here.library, **work))).count();
+                run.progress.care.dates_added += new_dates as u64;
+                let new_copies = written.markers.iter().filter(|copy| marked.insert(**copy)).count();
+                run.progress.care.markers.copies += new_copies as u64;
                 if let Some(l) = run.progress.libraries.iter_mut().find(|l| l.section == here.section) {
-                    l.markers += copies;
+                    l.markers += written.markers.len() as u64;
                 }
             }
             run.progress.care.done.push(done);
@@ -1903,21 +1944,17 @@ fn asked(keys: &[&str], whole: Vec<Item>) -> Vec<Item> {
     whole.into_iter().filter(|i| keys.contains(&i.rating_key.as_str()) && seen.insert(i.rating_key.clone())).collect()
 }
 
-/// The items `keys` names, read whole in one call, each once. A batch Plex
-/// won't answer is read a key at a time, so one item can't hold back the
-/// rest. A missing item is gone since the listing. A busy server or a
-/// refused sign-in pauses the move even during the individual reads.
-async fn read_whole(
-    run: &mut Run,
-    server: &PlexServer,
-    token: &Secret,
-    keys: &[&str],
-    codes: &[&str],
-) -> Result<Vec<Item>, Halt> {
+/// The items `keys` names, read whole in one call, each once, and whether
+/// Plex gave all of them. A batch Plex won't answer is read a key at a
+/// time, so one item can't hold back the rest. A missing item is gone since
+/// the listing. A busy server or a refused sign-in pauses the move even
+/// during the individual reads.
+async fn read_whole(server: &PlexServer, token: &Secret, keys: &[&str]) -> Result<(Vec<Item>, bool), Halt> {
     if let Some(whole) = plex_ok(server.metadata_of(token, keys).await, true)? {
-        return Ok(asked(keys, whole));
+        return Ok((asked(keys, whole), true));
     }
     let mut whole = Vec::new();
+    let mut all = true;
     for key in keys {
         let answer = server.metadata_of(token, &[key]).await;
         if matches!(answer, Err(PlexError::NotFound)) {
@@ -1925,21 +1962,25 @@ async fn read_whole(
         }
         match plex_ok(answer, true)? {
             Some(read) => whole.extend(asked(&[key], read)),
-            None => note_unread(run, codes),
+            None => all = false,
         }
     }
-    Ok(whole)
+    Ok((whole, all))
 }
 
-/// Gives listed `items` what Plex leaves out of listings that bringing them
-/// reads: the fields it locks, and every label. Read whole a batch at a
-/// time; those Plex won't give keep what they were listed with, and are
-/// brought all the same, so nothing is said.
+/// Gives a library's listed collections what Plex leaves out of listings
+/// that bringing them reads: the fields it locks, and every label. Read
+/// whole a batch at a time; those Plex won't give are brought as listed,
+/// without their pictures, and that's said.
 async fn with_locks(run: &mut Run, server: &PlexServer, token: &Secret, items: &mut [Item]) -> Result<(), Halt> {
     let keys: Vec<String> = items.iter().map(|i| i.rating_key.clone()).collect();
     let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
     for chunk in keys.chunks(plex::WHOLE_AT_ONCE) {
-        for read in read_whole(run, server, token, chunk, &[]).await? {
+        let (whole, all) = read_whole(server, token, chunk).await?;
+        if !all {
+            note_unread(run, "collections_unread");
+        }
+        for read in whole {
             if let Some(item) = items.iter_mut().find(|i| i.rating_key == read.rating_key) {
                 item.fields = read.fields;
                 if !read.labels.is_empty() {
