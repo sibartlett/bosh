@@ -120,6 +120,12 @@ pub struct Address {
 }
 
 impl Address {
+    /// Whether the server looks the name up: not a Tailscale one, which
+    /// only the tailnet finds, and the server's own DNS may not ask it.
+    pub fn looked_up(&self) -> bool {
+        self.name.is_some() && self.way != Way::Tailscale
+    }
+
     fn elsewhere(&self, ips: &[IpAddr], home: &[IpAddr]) -> bool {
         self.way == Way::Proxy
             && !home.is_empty()

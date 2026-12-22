@@ -22,7 +22,7 @@ use crate::libraries::{admin, admin_watching, invalid};
 use crate::places::PlaceView;
 use crate::{AppState, Viewer};
 
-/// How long looking the name up may take.
+/// How long looking a name up may take.
 const LOOKUP_WAIT: Duration = Duration::from_secs(5);
 
 pub(crate) fn away_of(state: &AppState) -> Result<Away, Box<Response>> {
@@ -369,7 +369,7 @@ pub(crate) async fn daily(
             return Ok(());
         }
     }
-    let since = away.incident_since();
+    let Some(since) = away.incident() else { return Ok(()) };
     // Reconcile once at startup, on a new result (including daily repeats),
     // and when clearing the address closes an incident.
     if due.is_none() && *reconciled == Some(since) {
@@ -392,25 +392,20 @@ pub(crate) struct AwayCheckStart {
     force: bool,
 }
 
-/// Looks `name` up, as the check from away does before any phone.
-async fn look_up(name: &str, way: Way) -> Lookup {
-    // Only the tailnet finds a Tailscale name.
-    if way == Way::Tailscale {
-        return Lookup::Skipped;
-    }
-    resolve(name).await
-}
-
+/// Looks `name` up.
 async fn resolve(name: &str) -> Lookup {
-    let host = away::name::host(name).to_owned();
-    match tokio::time::timeout(LOOKUP_WAIT, tokio::net::lookup_host((host, away::name::port(name)))).await {
+    let look = |host: String, port| tokio::time::timeout(LOOKUP_WAIT, tokio::net::lookup_host((host, port)));
+    match look(away::name::host(name).to_owned(), away::name::port(name)).await {
         Ok(Ok(found)) => Lookup::Found(found.map(|a| a.ip().to_canonical()).collect()),
-        // The resolver says it isn't found; it's told apart from a resolver that
-        // can't answer only by its words, so any failure but a timeout counts.
-        Ok(Err(err)) => {
-            tracing::debug!("Bosh's address wasn't found: {err}");
-            Lookup::NotFound
-        }
+        // The system says the same of a name that isn't there and of DNS that
+        // can't answer, so a name that's always there tells them apart.
+        Ok(Err(err)) => match look("example.com.".to_owned(), 0).await {
+            Ok(Ok(_)) => Lookup::NotFound,
+            _ => {
+                tracing::debug!("Bosh's address couldn't be looked up: {err}");
+                Lookup::Skipped
+            }
+        },
         Err(_) => Lookup::Skipped,
     }
 }
@@ -443,7 +438,7 @@ pub(crate) async fn start_away_check(
     let force = body.is_some_and(|Json(body)| body.force);
     let address = away.address();
     let lookup = match (&address.name, force) {
-        (Some(name), false) => look_up(name, address.way).await,
+        (Some(name), false) if address.looked_up() => resolve(name).await,
         _ => Lookup::Skipped,
     };
     if let Err(err) = away.start_away(lookup, force).await {

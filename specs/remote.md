@@ -371,12 +371,23 @@ nonces of 32 bytes or fewer, and is rate limited per address.
 - **Again daily** while Bosh's address is set, by a paired server or the
   relay where there is one, and when the server's
   network changes. With only a phone, the server looks the name up daily
-  and when its networks change. A missing name or a timeout fails the
-  check. For a reverse proxy, so does a name that leads only to public
-  addresses outside the home's known set. A local answer can be split
+  and when its networks change, and a name that failed again every 15
+  minutes until it's found. A Tailscale name isn't looked up: only the
+  tailnet finds it, and the server's own DNS may not ask the tailnet. A
+  missing name or a timeout fails the check. When the system says the
+  name isn't found, the server looks up `example.com.` too, and if that
+  also fails it's a timeout: DNS is down, and the check from away goes on
+  without the lookup. Neither lookup changes the shared
+  [DNS problem](ops.md#health), as the home's own DNS may answer for
+  Bosh's name alone. For a reverse proxy, a
+  name that leads only to public addresses outside the home's known set
+  fails too. A local answer can be split
   DNS. Finding the name alone never proves the connection works. Health shows the last result
-  ([ops.md](ops.md#health)); `away_unreachable` tells administrators after
-  two failures in a row ([notifications.md](notifications.md#for-administrators)).
+  ([ops.md](ops.md#health)); `away_unreachable` tells administrators once
+  every check has failed for a day (not counting time the server
+  was off), and is over once the name is found or
+  isn't looked up any more. Changing the address starts the day again but
+  doesn't end the alert ([notifications.md](notifications.md#for-administrators)).
 - **The relay's check can't be turned on anyone else.** Anyone can make an
   iroh key, so a limit per asking key alone would let many keys use the
   relay to flood a site. The relay first fetches only the small signed

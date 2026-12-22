@@ -273,8 +273,7 @@ async fn daily_checks_keep_the_phone_check_and_forget_a_replaced_address() {
     clock.advance(Duration::from_secs(86400));
     let next = away.due(false).unwrap();
     away.checked(&next, Lookup::Skipped).await.unwrap();
-    assert!(away.view().daily.unwrap().repeated);
-    assert_eq!(away.incident_since(), Some(next.daily.as_ref().unwrap().at));
+    assert_eq!(away.view().daily.unwrap().result, Resolution::Timeout);
     away.checked(&away.due(true).unwrap(), Lookup::Found(vec![ip("192.168.0.1")])).await.unwrap();
     assert!(away.view().daily.unwrap().failed_since.is_none());
     away.set(Address::default(), OWNER).await.unwrap();
@@ -282,4 +281,84 @@ async fn daily_checks_keep_the_phone_check_and_forget_a_replaced_address() {
     assert!(away.view().daily.is_none());
     assert!(!away.offer(Occasion::Quick).await.unwrap());
     assert!(away.offer(Occasion::Phone).await.unwrap());
+}
+
+#[tokio::test]
+async fn failures_alert_after_a_day_and_recovery_shows_sooner() {
+    let (away, clock, _dir) = away().await;
+    assert_eq!(away.incident(), Some(None), "Home only");
+    away.set(proxy("bosh.example.com"), OWNER).await.unwrap();
+    assert_eq!(away.incident(), None, "not looked up yet");
+    let look = async |lookup| away.checked(&away.due(true).unwrap(), lookup).await.unwrap();
+    let minutes = |n: u64| clock.advance(Duration::from_secs(n * 60));
+    // A router restarting: the networks change twice within a minute.
+    look(Lookup::NotFound).await;
+    minutes(1);
+    look(Lookup::Skipped).await;
+    assert_eq!(away.incident(), None);
+    assert!(away.due(false).is_none());
+    minutes(15);
+    assert!(away.due(false).is_some(), "a failure is looked at again soon");
+    look(Lookup::Found(vec![ip("192.168.0.1")])).await;
+    assert_eq!(away.incident(), Some(None));
+    minutes(15);
+    assert!(away.due(false).is_none(), "found: tomorrow");
+    // The server off for a weekend between two failures.
+    look(Lookup::NotFound).await;
+    minutes(48 * 60);
+    look(Lookup::NotFound).await;
+    assert_eq!(away.incident(), None);
+    // A day of failures.
+    let since = away.view().daily.unwrap().failed_since.unwrap();
+    for quarter in 0..96 {
+        minutes(15);
+        assert_eq!(away.incident(), None, "{quarter}");
+        look(if quarter % 2 == 0 { Lookup::NotFound } else { Lookup::Skipped }).await;
+        // Off for a night partway: the day goes on from where it was.
+        if quarter == 40 {
+            minutes(6 * 60);
+            look(Lookup::NotFound).await;
+        }
+    }
+    assert_eq!(away.incident(), Some(Some(since + 6 * 60 * 60 * 1000)));
+    let again =
+        Away::open(away.0.db.clone(), away.0.context.clone(), Signer::from_seed(&[3; 32]).unwrap()).await.unwrap();
+    assert_eq!(again.incident(), away.incident(), "a restart keeps it");
+    // Another address that fails too leaves the alert as it is; found, it's over.
+    away.set(proxy("media.example.org"), OWNER).await.unwrap();
+    assert_eq!(away.incident(), None);
+    look(Lookup::NotFound).await;
+    assert_eq!(away.incident(), None);
+    look(Lookup::Found(vec![ip("192.168.0.1")])).await;
+    assert_eq!(away.incident(), Some(None));
+}
+
+#[tokio::test]
+async fn a_look_from_before_the_clock_was_set_back_doesnt_hold_the_next() {
+    let (away, clock, _dir) = away().await;
+    away.set(proxy("bosh.example.com"), OWNER).await.unwrap();
+    clock.advance(Duration::from_secs(30 * 86400));
+    away.checked(&away.due(false).unwrap(), Lookup::NotFound).await.unwrap();
+    let back = Context::new(Arc::new(ManualClock::at_unix_secs(1_800_000_000)), Arc::new(SeededRandom::new(7)));
+    let away = Away::open(away.0.db.clone(), back, Signer::from_seed(&[3; 32]).unwrap()).await.unwrap();
+    away.checked(&away.due(false).unwrap(), Lookup::NotFound).await.unwrap();
+    let daily = away.view().daily.unwrap();
+    assert_eq!(daily.failed_since, Some(daily.at));
+    assert!(away.due(false).is_none());
+}
+
+#[tokio::test]
+async fn a_tailscale_name_isnt_looked_up() {
+    let (away, _, _dir) = away().await;
+    away.set(proxy("bosh.tail1234.ts.net"), OWNER).await.unwrap();
+    away.checked(&away.due(false).unwrap(), Lookup::NotFound).await.unwrap();
+    // As an earlier version left it: looked up, and failing.
+    let mut tx = away.0.db.write().await.unwrap();
+    sqlx::query("UPDATE away_address SET way = 'tailscale'").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let away =
+        Away::open(away.0.db.clone(), away.0.context.clone(), Signer::from_seed(&[3; 32]).unwrap()).await.unwrap();
+    assert!(away.due(true).is_none());
+    assert!(away.view().daily.is_none());
+    assert_eq!(away.incident(), Some(None));
 }

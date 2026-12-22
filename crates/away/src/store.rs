@@ -52,13 +52,15 @@ pub(crate) async fn read(db: &Db) -> Result<Kept, StoreError> {
         (Some(Way::Home), _) | (None, _) | (_, None) => Address::default(),
         (Some(way), Some(name)) => Address { way, name: Some(name) },
     };
+    // One kept for a name that's no longer looked up says nothing.
+    let daily = json(row.daily).filter(|_| address.looked_up());
     Ok(Kept {
         address,
         set_by: row.set_by,
         set_at: row.set_at,
         away: json(row.away_check),
         home: json(row.home_check),
-        daily: json(row.daily),
+        daily,
         home_public: json(Some(row.home_public)).unwrap_or_default(),
     })
 }

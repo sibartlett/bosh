@@ -417,9 +417,11 @@ outside your household, approve a Jellyfin app or sign in on a phone
 at home. Choose **Not now** to leave access as it is.
 
 Once you set an address, **Address health** shows the last daily DNS
-check. Bosh also checks when its networks change and alerts administrators
-after two failures in a row. If DNS finds the name, you still need to
-check that your devices can connect.
+check. Bosh also checks when its networks change and every 15 minutes
+after a failure, and alerts administrators once the address has failed
+for a day. If DNS finds the name, you still need to check that your
+devices can connect. Bosh doesn't look up a **Tailscale** address, which
+only devices on your tailnet can find.
 
 In **Settings → Network → Address**, run both checks after setting the
 address and whenever you change your router, DNS or proxy. For **HTTPS

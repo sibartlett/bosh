@@ -970,7 +970,8 @@ Against the Synology unless the results say otherwise.
   from mobile data still has its own report.
 - Remove the test DNS record and let its cache expire. Check Address
   health after a network change and again the next day. Administrators
-  should hear about the second failure. Restore DNS and check recovery.
+  should hear about it once it has failed for a day, not before. Restore
+  DNS and check recovery within 15 minutes.
 - Covers [the address checks](remote.md#the-check).
 
 **PLX-1 · Moving in from a real Plex server** (a Plex Media Server the
