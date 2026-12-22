@@ -589,7 +589,7 @@ pub(crate) async fn join(
     let profile = accounts::invitations::JoinProfile { name: request.profile_name.as_deref(), email };
     match state.accounts.sso_join(binding, &request.name, profile, &device).await {
         Ok(done) => {
-            crate::email::send(&state, done.me.account, done.me.account, email).await;
+            crate::email::start_sending(&state, done.me.account, done.me.account, email);
             let mut response = crate::auth::signed_in(&state, &headers, address, done).await;
             flow_cookies_again(&headers, false, response.headers_mut());
             response

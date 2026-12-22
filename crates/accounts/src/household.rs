@@ -1310,7 +1310,7 @@ impl Accounts {
     /// again (accounts.md#accounts-without-a-password); `current` is then
     /// ignored. With `sign_out_elsewhere`, its
     /// other sessions, its Jellyfin tokens and its app passwords end; this session stays
-    /// either way, and administration confirmed elsewhere ends.
+    /// either way, and what was confirmed elsewhere ends.
     pub async fn change_password(
         &self,
         viewer: &SessionViewer,
@@ -1350,7 +1350,8 @@ impl Accounts {
             self.forget_waiting(viewer.account);
         } else {
             sqlx::query!(
-                "UPDATE sessions SET confirmed_until = 0 WHERE account_id = ?1 AND id != ?2",
+                "UPDATE sessions SET confirmed_until = 0, email_until = 0, email_second = 0
+                 WHERE account_id = ?1 AND id != ?2",
                 viewer.account,
                 viewer.session
             )

@@ -98,12 +98,15 @@ from the identity provider. A shared mailbox does not join accounts.
   [HTTPS address](remote.md#one-address), keep a new address
   pending. Once connected, offer **Send verification link**. With mail
   configured, request verification on creation or change. Failed delivery
-  leaves the account usable and the address unverified. Retrying and
+  leaves the account usable and the address unverified. Making an account
+  doesn't wait for the mail server. Retrying and
   resending are subject to sender, recipient and server limits.
   Verification is independent of notification audiences and quiet hours.
 - Issue a single-use verification link bound to the account and pending
-  address, expiring after 24 hours. Resending, editing, canceling,
-  removal or account deletion invalidates earlier links. Store only
+  address, expiring after 24 hours. Sending another, editing, canceling,
+  removal or account deletion invalidates earlier links. If the new
+  message is refused or held by a limit, the link before it works again;
+  if it may have arrived all the same, the new one stays. Store only
   a digest of the token. Keep tokens and addresses out of logs and audit
   details. Use Bosh's configured address for both HTML and plain text.
 - Opening the link does not change the account or create a session.

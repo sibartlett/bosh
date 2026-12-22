@@ -24,6 +24,13 @@ pub enum Proof<'a> {
     Passkey,
 }
 
+/// A verification link about to be sent.
+pub struct Verification {
+    pub token: String,
+    /// The link it replaced: its digest and when it expires.
+    before: Option<(Vec<u8>, i64)>,
+}
+
 pub(crate) async fn initial(
     tx: &mut sqlx::SqliteConnection,
     account: Uuid,
@@ -137,31 +144,53 @@ impl Accounts {
 
     /// Rotate before sending. Concurrent changes invalidate the previous
     /// link even when delivery is still in progress.
-    pub async fn verification(&self, account: Uuid, address: &str) -> Result<Option<String>, AccountsError> {
+    pub async fn verification(&self, account: Uuid, address: &str) -> Result<Option<Verification>, AccountsError> {
         let token = self.hex::<{ crate::TOKEN_LEN }>();
         let digest = hash_token(&token);
         let expires = self.now() + 86_400_000;
         let mut tx = self.inner.db.write().await?;
-        let result = sqlx::query!(
-            "UPDATE account_email SET digest=?3,expires=?4,failed=0 WHERE account_id=?1 AND pending=?2",
+        let Some(before) = sqlx::query!(
+            "SELECT digest,expires FROM account_email WHERE account_id=?1 AND pending=?2",
             account,
-            address,
+            address
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        else {
+            return Ok(None);
+        };
+        sqlx::query!(
+            "UPDATE account_email SET digest=?2,expires=?3,failed=0 WHERE account_id=?1",
+            account,
             digest,
             expires
         )
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        Ok((result.rows_affected() == 1).then_some(token))
+        Ok(Some(Verification { token, before: before.digest.zip(before.expires) }))
     }
 
-    pub async fn delivery_failed(&self, account: Uuid, token: &str) -> Result<(), AccountsError> {
-        let digest = hash_token(token);
+    /// Records that `sent`'s message failed. The link it replaced works
+    /// again, as its own message may be in the inbox already, unless this
+    /// one `may_arrive` all the same.
+    pub async fn delivery_failed(
+        &self,
+        account: Uuid,
+        sent: Verification,
+        may_arrive: bool,
+    ) -> Result<(), AccountsError> {
+        let digest = hash_token(&sent.token);
+        let (before, expires) = sent.before.unzip();
         let mut tx = self.inner.db.write().await?;
         sqlx::query!(
-            "UPDATE account_email SET digest=NULL,expires=NULL,failed=1 WHERE account_id=?1 AND digest=?2",
+            "UPDATE account_email SET failed=1,digest=IIF(?3,digest,?4),expires=IIF(?3,expires,?5)
+             WHERE account_id=?1 AND digest=?2",
             account,
-            digest
+            digest,
+            may_arrive,
+            before,
+            expires
         )
         .execute(&mut *tx)
         .await?;

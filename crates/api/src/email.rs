@@ -24,25 +24,51 @@ pub(crate) fn optional(value: Option<&str>) -> Result<Option<&str>, Box<Response
     Ok(address)
 }
 
-pub(crate) async fn send(state: &AppState, actor: Uuid, account: Uuid, address: Option<&str>) {
-    let Some(address) = address else { return };
-    let Some(base) = crate::address::address_url(state) else { return };
-    if !state.mail.configured().await.unwrap_or(false) {
-        return;
+/// Sends `account` a link to verify `address`, waiting for the outcome.
+async fn send(state: &AppState, account: Uuid, address: Option<&str>) {
+    if let Some(sending) = start_sending(state, account, account, address) {
+        let _ = sending.await;
     }
-    // Once the link rotates, finish recording the delivery even if the browser leaves.
+}
+
+/// Starts sending `account` a link to verify `address`, asked for by
+/// `actor`. It finishes, and records the outcome, even if the browser
+/// leaves. Making an account doesn't wait for it: a mail server can take
+/// a while to answer, or not answer.
+pub(crate) fn start_sending(
+    state: &AppState,
+    actor: Uuid,
+    account: Uuid,
+    address: Option<&str>,
+) -> Option<tokio::task::JoinHandle<()>> {
+    let address = address?.to_owned();
+    let base = crate::address::address_url(state)?;
     let state = state.clone();
-    let address = address.to_owned();
-    let _ = tokio::spawn(async move {
-        let Ok(Some(token)) = state.accounts.verification(account, &address).await else { return };
-        let link = format!("{base}/account/email/verify#{token}");
-        let name = state.accounts.server_name().await.ok().flatten().unwrap_or_else(|| "Bosh".to_owned());
-        let language = crate::language::server_language(&state).await;
-        if state.mail.send(actor, &address, language, smtp::Template::Verification { name, link }).await.is_err() {
-            let _ = state.accounts.delivery_failed(account, &token).await;
+    Some(tokio::spawn(async move {
+        if let Err(err) = verification(&state, actor, account, &address, &base).await {
+            tracing::warn!(%account, "couldn't record sending a verification link: {err}");
         }
-    })
-    .await;
+    }))
+}
+
+async fn verification(
+    state: &AppState,
+    actor: Uuid,
+    account: Uuid,
+    address: &str,
+    base: &str,
+) -> Result<(), accounts::AccountsError> {
+    if !state.mail.configured().await.unwrap_or(false) {
+        return Ok(());
+    }
+    let Some(sending) = state.accounts.verification(account, address).await? else { return Ok(()) };
+    let link = format!("{base}/account/email/verify#{}", sending.token);
+    let name = state.accounts.server_name().await.ok().flatten().unwrap_or_else(|| "Bosh".to_owned());
+    let language = crate::language::server_language(state).await;
+    let sent = state.mail.send(actor, address, language, smtp::Template::Verification { name, link }).await;
+    let Err(failure) = sent else { return Ok(()) };
+    let may_arrive = matches!(failure, smtp::Failure::Timeout | smtp::Failure::Connect);
+    state.accounts.delivery_failed(account, sending, may_arrive).await
 }
 
 #[derive(Serialize, ToSchema)]
@@ -147,7 +173,7 @@ pub(crate) async fn change(
         EmailAction::Remove => Change::Remove,
         EmailAction::Resend => {
             let current = take!(current().await);
-            send(&state, viewer.account, viewer.account, current.pending.as_deref()).await;
+            send(&state, viewer.account, current.pending.as_deref()).await;
             return view(&state, &viewer).await;
         }
     };
@@ -164,7 +190,7 @@ pub(crate) async fn change(
     if let Err(err) = state.accounts.change_email(&viewer, change, proof, given).await {
         return error(err);
     }
-    send(&state, viewer.account, viewer.account, pending).await;
+    send(&state, viewer.account, pending).await;
     view(&state, &viewer).await
 }
 

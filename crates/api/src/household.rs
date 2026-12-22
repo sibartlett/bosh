@@ -1113,7 +1113,7 @@ pub(crate) async fn make_account(
         .await
     {
         Ok(account) => {
-            crate::email::send(&state, viewer.account, account.id, email).await;
+            crate::email::start_sending(&state, viewer.account, account.id, email);
             (StatusCode::CREATED, Json(account_views(&state)(account))).into_response()
         }
         Err(err) => error(err),

@@ -811,3 +811,24 @@ async fn only_a_fresh_email_trip_grants_one_change() {
     change().await.unwrap();
     assert!(change().await.is_err());
 }
+
+#[tokio::test]
+async fn a_new_password_or_unlinking_takes_back_an_email_trip() {
+    use accounts::email::{Change, Proof};
+    let s = setup().await;
+    s.new_accounts(NewAccounts::Anyone, None, true).await.unwrap();
+    let mut who = identity("sub-7", "bo", &[]);
+    who.auth_time = Some(1_795_000_000_000);
+    let signed = s.sign_in(who.clone()).await;
+    let (bo, session) = (s.viewer(&signed).await, token(&signed));
+    let other = s.viewer(&s.sign_in(who.clone()).await).await;
+    let change = || s.accounts.change_email(&bo, Change::Set("bo@example.com"), Proof::Provider, None);
+
+    s.through(Start::Email { viewer: &bo }, Ok(who.clone()), Some(&session)).await;
+    s.accounts.change_password(&other, "", None, PASSWORD, false, &device()).await.unwrap();
+    assert!(matches!(change().await, Err(AccountsError::Forbidden(_))));
+
+    s.through(Start::Email { viewer: &bo }, Ok(who), Some(&session)).await;
+    s.accounts.unlink(&other, other.account, s.provider, false).await.unwrap();
+    assert!(matches!(change().await, Err(AccountsError::Forbidden(_))));
+}
