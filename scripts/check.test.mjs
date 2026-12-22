@@ -187,6 +187,46 @@ test("missing documents, case mismatches, images and headings name the source an
   ]);
 });
 
+test("escapes, HTML, footnotes, email addresses and source lines resolve as they do on GitHub", () => {
+  expect(
+    documentErrors({
+      ...guidance,
+      "README.md": [
+        '# <img src="icon.svg" alt="Logo"> Bosh',
+        "## <code>x</code> & y",
+        "[a](foo\\_bar.md) [b](b&amp;c.md) [c](foo\\(1\\).md) <security@example.org>",
+        "",
+        "[title](#-bosh) [code](#x--y) [old](#old-name) [line](foo_bar.md?plain=1#L10-L12)",
+        '<a id="old-name"></a> <a href="foo_bar.md">raw</a>',
+        "",
+        "Measured on the NAS[^1] and [here][^2]",
+        "",
+        "[^1]: Unverified",
+      ].join("\n"),
+      "foo_bar.md": "",
+      "b&c.md": "",
+      "foo(1).md": "",
+      "icon.svg": "",
+      "site/src/content/docs/docs/index.mdx": "[relative](../backups/) [section](setup#first) [file](../../guide.md)",
+      "site/src/content/guide.md": "",
+    }),
+  ).toEqual([]);
+  expect(
+    documentErrors({
+      ...guidance,
+      "README.md": '<img src="gone.svg"> <a href="gone.md">x</a> [line](AGENTS.md#L10) ![shown](a.png "^title")',
+      "site/src/content/docs/docs/index.mdx": "![shot](../gone.png) [here](#gone)",
+    }),
+  ).toEqual([
+    "README.md links to missing path gone.svg",
+    "README.md links to missing path gone.md",
+    "README.md links to missing heading AGENTS.md#L10",
+    "README.md links to missing path a.png",
+    "site/src/content/docs/docs/index.mdx links to missing path ../gone.png",
+    "site/src/content/docs/docs/index.mdx links to missing heading #gone",
+  ]);
+});
+
 test("instruction files come in pairs and import only their own guidance", () => {
   expect(documentErrors({})).toEqual(["Missing AGENTS.md", "CLAUDE.md must contain only @AGENTS.md"]);
   expect(

@@ -88,13 +88,10 @@ export function checkRules(pr) {
   // Main may have gained a newer migration since this branch forked.
   const base = pr?.base.sha ?? "origin/main";
   const head = pr?.head.sha ?? "HEAD";
-  const files = git(
-    "ls-files",
-    "-z",
-    "--cached",
-    "--others",
-    "--exclude-standard",
-    "--",
+  const paths = git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    .split("\0")
+    .filter((file) => file && existsSync(file));
+  const checked = [
     migrations,
     "web/src",
     "web/public",
@@ -103,12 +100,8 @@ export function checkRules(pr) {
     "site/src",
     "site/public",
     "crates/i18n/locales/en.json",
-  )
-    .split("\0")
-    .filter((f) => f && existsSync(f));
-  const paths = git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
-    .split("\0")
-    .filter((file) => file && existsSync(file));
+  ];
+  const files = paths.filter((file) => checked.some((path) => file === path || file.startsWith(path + "/")));
   errors.push(...checkDocuments(paths));
   errors.push(
     ...migrationErrors(

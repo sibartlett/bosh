@@ -1,6 +1,12 @@
 import { readFileSync } from "node:fs";
 import { posix as path } from "node:path";
 
+const entities = { amp: "&", lt: "<", gt: ">", quot: '"' };
+const decode = (html) =>
+  html
+    .replace(/&#(x[\da-f]+|\d+);/gi, (_, n) => String.fromCodePoint(n.replace(/^x/i, "0x")))
+    .replace(/&(amp|lt|gt|quot);/g, (_, name) => entities[name]);
+
 export function checkDocuments(files, read = (file) => readFileSync(file, "utf8")) {
   const errors = [];
   const targets = new Set(files);
@@ -20,26 +26,44 @@ export function checkDocuments(files, read = (file) => readFileSync(file, "utf8"
     // The pull request template keeps its instructions in HTML comments.
     const source = read(file);
     const markdown = file === ".github/pull_request_template.md" ? source.replace(/<!--|-->/g, "") : source;
-    Bun.markdown.render(markdown, {
-      heading(text) {
-        const base = text
-          .toLowerCase()
-          .replace(/[^\p{L}\p{M}\p{N}_ -]/gu, "")
-          .replaceAll(" ", "-");
-        let id = base;
-        for (let n = 1; ids.has(id); n++) id = base + "-" + n;
-        ids.add(id);
-        return text;
-      },
-      link(text, { href }) {
-        links.push([file, href]);
-        return text;
-      },
-      image(text, { src }) {
-        links.push([file, src]);
-        return text;
-      },
-    });
+    // The rendered HTML resolves escapes and references, and includes links and anchors written as HTML.
+    let text = "";
+    let link;
+    new HTMLRewriter()
+      .on("h1, h2, h3, h4, h5, h6", {
+        element(heading) {
+          text = "";
+          heading.onEndTag(() => {
+            const base = decode(text)
+              .toLowerCase()
+              .replace(/[^\p{L}\p{M}\p{N}_ -]/gu, "")
+              .replaceAll(" ", "-");
+            let id = base;
+            for (let n = 1; ids.has(id); n++) id = base + "-" + n;
+            ids.add(id);
+          });
+        },
+        text(chunk) {
+          text += chunk.text;
+        },
+      })
+      .on("[id], a[name]", {
+        element(target) {
+          ids.add(decode(target.getAttribute("id") ?? target.getAttribute("name")));
+        },
+      })
+      .on("a[href], img[src]", {
+        element(source) {
+          link = { file, href: decode(source.getAttribute("href") ?? source.getAttribute("src")), text: "" };
+          links.push(link);
+        },
+      })
+      .on("a[href]", {
+        text(chunk) {
+          link.text += chunk.text;
+        },
+      })
+      .transform(Bun.markdown.html(markdown));
   }
 
   for (const dir of instructions) {
@@ -50,16 +74,22 @@ export function checkDocuments(files, read = (file) => readFileSync(file, "utf8"
       errors.push(claude + " must contain only @AGENTS.md");
   }
 
-  for (const [file, href] of links) {
-    // Published site routes are checked against the built site.
+  for (const { file, href, text } of links) {
+    // Bun reads a footnote with a one-word body as a link to that word.
+    if (text.startsWith("^")) continue;
     if (/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(href)) continue;
-    if (file.startsWith("site/src/content/") && href.startsWith("/")) continue;
     const [url, fragment] = href.split(/#(.*)/s);
+    const [encoded, query] = url.split("?");
+    // Published site routes, which name no file, are checked against the built site.
+    const route = href.startsWith("/") || (encoded && !/\.\w+$/.test(encoded));
+    if (file.startsWith("site/src/content/") && route) continue;
     try {
-      const relative = decodeURIComponent(url.split("?")[0]);
+      const relative = decodeURIComponent(encoded);
       const dir = relative.startsWith("/") ? "." : path.dirname(file);
       const target = relative ? path.join(dir, relative).replace(/\/$/, "") : file;
       if (!targets.has(target)) errors.push(file + " links to missing path " + href);
+      // A link to a line of a document's source.
+      else if (query === "plain=1" && /^L\d+(?:-L\d+)?$/.test(fragment)) continue;
       else if (fragment && headings.has(target) && !headings.get(target).has(decodeURIComponent(fragment)))
         errors.push(file + " links to missing heading " + href);
     } catch {
