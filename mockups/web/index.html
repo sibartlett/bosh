@@ -1049,7 +1049,7 @@
         color: var(--color-raised);
         background: var(--color-accent);
       }
-      html:not(.tv):has(.jump-alphabet) .mock {
+      html:not(.tv):has(.jump-alphabet) :is(.mock, .player.mini:not(.mini-left)) {
         right: 65px;
       }
     }
@@ -6941,8 +6941,32 @@
     }
     window.addEventListener("scroll", markLetter);
     window.addEventListener("resize", markLetter);
-    function jumpBar(keys, alphabet, reverse = false) {
-      view.querySelector(".jump-bar")?.remove();
+    // Draws a library's posters. `inPlace`, for titles a scan adds, keeps the
+    // cards already there: their focus, open menus and pictures.
+    function fillGrid(html, inPlace) {
+      const grid = view.querySelector(".grid");
+      if (!inPlace) return (grid.innerHTML = html);
+      const key = (card) => (card.matches(".entry") ? card : card.querySelector(".entry"))?.getAttribute("href");
+      const next = document.createElement("template");
+      next.innerHTML = html;
+      const cards = [...next.content.children];
+      const wanted = new Set(cards.map(key));
+      const kept = new Map();
+      for (const card of [...grid.children])
+        if (key(card) && wanted.has(key(card))) kept.set(key(card), card);
+        else card.remove();
+      let at = grid.firstElementChild;
+      for (const card of cards) {
+        const old = kept.get(key(card));
+        if (old && old === at) at = at.nextElementSibling;
+        else grid.insertBefore(old ?? card, at);
+      }
+    }
+    function jumpBar(keys, alphabet, reverse, inPlace) {
+      const old = view.querySelector(".jump-bar");
+      const focused = old?.contains(document.activeElement) ? document.activeElement : null;
+      const scrolled = old && [old.scrollLeft, old.scrollTop];
+      old?.remove();
       const starts = new Map();
       keys.forEach((key, i) => {
         if (key && !starts.has(key)) starts.set(key, i);
@@ -6981,19 +7005,56 @@
       if (alphabet) requestAnimationFrame(markLetter);
       // A keyboard can Tab past the entire strip.
       bar.querySelector(":enabled").tabIndex = 0;
-      bar.onfocusin = ({ target }) => {
+      const stopAt = (button) => {
         bar.querySelector('[tabindex="0"]').tabIndex = -1;
-        target.tabIndex = 0;
+        button.tabIndex = 0;
       };
+      bar.addEventListener("focusin", ({ target }) => stopAt(target));
+      bar.onkeydown = (e) => {
+        if (e.altKey || e.ctrlKey || e.metaKey) return;
+        const vertical = getComputedStyle(bar).flexDirection === "column";
+        const [back, on] = vertical ? ["ArrowUp", "ArrowDown"] : ["ArrowLeft", "ArrowRight"];
+        if (![back, on, "Home", "End"].includes(e.key)) return;
+        const enabled = [...bar.querySelectorAll(":enabled")];
+        const index = enabled.indexOf(e.target);
+        const next =
+          e.key === "Home" ? enabled[0] : e.key === "End" ? enabled.at(-1) : enabled[index + (e.key === on ? 1 : -1)];
+        // Left from the first of a horizontal bar goes on to the sidebar (tv.js).
+        if (!next && !vertical && e.key === back) return;
+        e.preventDefault();
+        next?.focus({ preventScroll: true });
+        next?.scrollIntoView({ block: vertical ? "center" : "nearest", inline: "nearest" });
+      };
+      if (!old || !inPlace) return;
+      // The bar as it was: its place, its Tab stop, the letter chosen and focus.
+      const twin = (button) =>
+        button && [...bar.children].find((b) => b.textContent === button.textContent && !b.disabled);
+      const stop = twin(old.querySelector('[tabindex="0"]'));
+      if (stop) stopAt(stop);
+      twin(old.querySelector("[aria-current]"))?.setAttribute("aria-current", "location");
+      if (old.dataset.jumpAt) bar.dataset.jumpAt = old.dataset.jumpAt;
+      twin(focused)?.focus({ preventScroll: true });
+      [bar.scrollLeft, bar.scrollTop] = scrolled;
+    }
+    // A filter's choices, from the works listed.
+    const facetOptions = (values, chosen) =>
+      [...new Set(values)]
+        .filter(Boolean)
+        .sort()
+        .map((v) => `<option${v === chosen ? " selected" : ""}>${escapeText(v)}</option>`)
+        .join("");
+    function growFacet(select, values) {
+      const html = `<option value="">Any</option>${facetOptions(values, select.value)}`;
+      if (new Set(values.filter(Boolean)).size !== select.length - 1) select.innerHTML = html;
     }
 
     // A movie library's grid: Movies holds every film; another movie library its own.
     function browseMovies(pool = films, route = "library") {
       const controls = facets
-        .map(([key, label, value]) => {
-          const options = [...new Set(pool.map(value))].filter(Boolean).sort();
-          return `<label>${label}<select id="${key}"><option value="">Any</option>${options.map((v) => `<option>${v}</option>`).join("")}</select></label>`;
-        })
+        .map(
+          ([key, label, value]) =>
+            `<label>${label}<select id="${key}"><option value="">Any</option>${facetOptions(pool.map(value))}</select></label>`,
+        )
         .join("");
       view.insertAdjacentHTML(
         "beforeend",
@@ -7004,7 +7065,7 @@
       for (const [key] of facets) get(key).value = params.get(key) || "";
       get("sort").value = params.get("sort") === "Newest" ? "Newest" : "Title";
       let reverse = params.get("reverse") === "1";
-      function refresh(save) {
+      function refresh(save, inPlace) {
         const active = facets.filter(([key]) => get(key).value);
         const matching = pool.filter((f) => active.every(([key, , value]) => value(f) === get(key).value));
         const alphabet = get("sort").value === "Title";
@@ -7023,21 +7084,23 @@
             )
             .join("") + (active.length ? "<button data-clear>Clear filters</button>" : "");
         const count = `${matching.length} ${matching.length === 1 ? "film" : "films"}`;
-        get("count").textContent =
-          route === "library" && window.boshFirstScanActive?.(route) ? count + " so far" : count;
+        get("count").textContent = window.boshFirstScanActive?.(route) ? count + " so far" : count;
         if (!matching.length && active.length) get("choices").querySelector("[data-clear]").remove();
-        view.querySelector(".grid").innerHTML =
+        fillGrid(
           matching.map(entry).join("") ||
-          emptyState(
-            "filters",
-            "No films match this combination",
-            "Remove a filter above, or clear them all to see the full library.",
-            "<button data-reset-filters>Clear all filters</button>",
-          );
+            emptyState(
+              "filters",
+              "No films match this combination",
+              "Remove a filter above, or clear them all to see the full library.",
+              "<button data-reset-filters>Clear all filters</button>",
+            ),
+          inPlace,
+        );
         jumpBar(
           matching.map((f) => (alphabet ? letter(f[1]) : f[2])),
           alphabet,
           reverse,
+          inPlace,
         );
         if (save) {
           const query = new URLSearchParams(location.search);
@@ -7066,7 +7129,10 @@
       }
       get("choices").onclick = (e) => changeFilters(e.target.closest("button"));
       view.querySelector(".grid").onclick = (e) => changeFilters(e.target.closest("[data-reset-filters]"));
-      view.querySelector(".grid").addEventListener("arrivals", () => refresh(false));
+      view.querySelector(".grid").addEventListener("arrivals", () => {
+        for (const [key, , value] of facets) growFacet(get(key), pool.map(value));
+        refresh(false, true);
+      });
       view.onchange = () => refresh(true);
       refresh(false);
     }
@@ -9193,10 +9259,15 @@
         shelf("Start Something New", unstarted.map(showEntry).join(""), '<a href="#shows">All shows</a>')
       );
     }
+    // Each sort's label, its order and the stop a show falls under in the jump bar.
     const showSorts = {
-      title: ["Title", (a, b) => byTitle(a.title, b.title)],
-      aired: ["Recently aired", (a, b) => showSummary(b).lastAired.localeCompare(showSummary(a).lastAired)],
-      year: ["First aired", (a, b) => (b.year || 0) - (a.year || 0)],
+      title: ["Title", (a, b) => byTitle(a.title, b.title), (s) => letter(s.title)],
+      aired: [
+        "Recently aired",
+        (a, b) => showSummary(b).lastAired.localeCompare(showSummary(a).lastAired),
+        (s) => showSummary(s).lastAired.slice(0, 4),
+      ],
+      year: ["First aired", (a, b) => (b.year || 0) - (a.year || 0), (s) => s.year],
     };
     let showSort = "title";
     // The show library: Sort, and Filters as the films' are (specs/web.md →
@@ -9224,20 +9295,14 @@
       const controls = showFacets
         .map(
           ([key, label, value]) =>
-            `<label>${label}<select data-show-facet="${key}"><option value="">Any</option>${[
-              ...new Set(shows.map(value)),
-            ]
-              .filter(Boolean)
-              .sort()
-              .map((v) => `<option${showFilter[key] === v ? " selected" : ""}>${escapeText(v)}</option>`)
-              .join("")}</select></label>`,
+            `<label>${label}<select data-show-facet="${key}"><option value="">Any</option>${facetOptions(shows.map(value), showFilter[key])}</select></label>`,
         )
         .join("");
       view.insertAdjacentHTML(
         "beforeend",
         `<div class="tools movie-filters"><label>Sort <select class="show-sort">${options}</select></label><button id="toggle-filters" aria-controls="facet-panel" aria-expanded="false">Filters</button><small id="count" aria-live="polite"></small></div><div id="facet-panel" hidden>${controls}</div><div id="choices"></div><div class="grid"></div>`,
       );
-      const refresh = () => {
+      const refresh = (inPlace) => {
         const active = showFacets.filter(([key]) => showFilter[key]);
         const matching = shows
           .filter((s) => active.every(([key, , value]) => value(s) === showFilter[key]))
@@ -9250,26 +9315,25 @@
                 `<button data-remove="${key}" aria-label="Remove ${label} filter">${escapeText(showFilter[key])} ×</button>`,
             )
             .join("") + (active.length > 1 ? "<button data-clear>Clear filters</button>" : "");
-        view.querySelector(".grid").innerHTML =
+        fillGrid(
           matching.map(showEntry).join("") ||
-          emptyState(
-            "filters",
-            "No shows match this combination",
-            "Remove a filter above, or clear them all to see every show.",
-            "<button data-reset-filters>Clear all filters</button>",
-          );
-        jumpBar(
-          matching.map((s) =>
-            showSort === "title"
-              ? letter(s.title)
-              : showSort === "year"
-                ? s.year
-                : showSummary(s).lastAired.slice(0, 4),
-          ),
-          showSort === "title",
+            (active.length
+              ? emptyState(
+                  "filters",
+                  "No shows match this combination",
+                  "Remove a filter above, or clear them all to see every show.",
+                  "<button data-reset-filters>Clear all filters</button>",
+                )
+              : emptyState("tv", "No shows yet", "Shows appear here when Bosh finds them in this library’s folders.")),
+          inPlace,
         );
+        jumpBar(matching.map(showSorts[showSort][2]), showSort === "title", false, inPlace);
       };
-      view.querySelector(".grid").addEventListener("arrivals", refresh);
+      view.querySelector(".grid").addEventListener("arrivals", () => {
+        for (const [key, , value] of showFacets)
+          growFacet(view.querySelector(`[data-show-facet="${key}"]`), shows.map(value));
+        refresh(true);
+      });
       view.querySelector(".show-sort").onchange = (e) => {
         showSort = e.target.value;
         refresh();

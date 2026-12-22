@@ -609,9 +609,10 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
     Swipe along the line on a phone (44px or more per stop). On TV give
     each stop at least 48 × 52px.
   - Tab visits the bar once. Up and Down move through the desktop
-    alphabet, Left and Right through a horizontal bar. Skip empty
-    letters, keep focus in view and let Home and End reach the extremes.
-    Choosing a stop rings the first matching poster even after a tap.
+    alphabet, Left and Right through a horizontal bar. On desktop Right
+    from the last poster in a row reaches the alphabet, and Up and Down
+    among the posters never do. Skip empty letters, keep focus in view
+    and let Home and End reach the extremes. Choosing a stop rings the first matching poster even after a tap.
     Keep the rest of the library on either side. A jump adds no filter.
 
 ### Hero and banner

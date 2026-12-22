@@ -277,10 +277,10 @@
   letter-spacing: calc(-0.035em * var(--font-display-tracking));
 }
 
-/* Home's status strip: one slim line above the rows for a move from Plex
-   and the first scans, never two. The move leads when one runs, with the
-   scan it waits on as its progress; else the scan with the most left.
-   One action at most. On a phone it wraps to two short lines. */
+/* Home's status strip: one slim line for a move from Plex, with the scan it
+   waits on as its progress. The first scan's own block (.getting-ready,
+   below) starts from this and lays itself out. Never both, and one action
+   at most. On a phone the move's wraps to two short lines. */
 .home-strip {
   display: flex;
   align-items: center;
@@ -395,9 +395,6 @@
 }
 .home-strip-go.is-primary:hover {
   background: var(--color-primary-hover);
-}
-.home-strip.is-quiet .home-strip-lead {
-  font-weight: 600;
 }
 /* A phone: two short lines. The lead and the action, then the rest under
    the lead; the step's name and the library's are said, not shown. */
@@ -968,7 +965,7 @@ h2.bone-caption > .bone {
   height: 10px;
   background: var(--color-line-strong);
 }
-.ready-progress .home-strip-bar:not([aria-valuenow="0"]) span {
+.ready-progress .home-strip-bar.is-started span {
   min-width: 8px;
 }
 .tv .home-strip.getting-ready {
@@ -997,7 +994,7 @@ h2.bone-caption > .bone {
   .getting-ready .scan-verb {
     display: none;
   }
-  .ready-progress:has(.home-strip-scan),
+  .getting-ready:not(.is-done) .ready-progress,
   .ready-progress .home-strip-scan {
     display: contents;
   }
@@ -1016,22 +1013,22 @@ h2.bone-caption > .bone {
   .ready-other {
     grid-area: 3/1/4/3;
   }
-  .ready-progress:not(:has(.home-strip-scan)) {
+  .getting-ready.is-done .ready-progress {
     grid-area: 2/1/3/-1;
   }
-  .getting-ready:has(.ready-progress strong) h2 {
+  .getting-ready:is(.is-waiting, .is-done) h2 {
     grid-column: 1/3;
   }
   .ready-progress strong {
     grid-area: 2/1;
   }
-  .ready-progress:has(strong) .home-strip-count {
+  .getting-ready.is-waiting .home-strip-count {
     grid-area: 2/2/3/-1;
   }
-  .ready-progress:has(strong) .home-strip-bar {
+  .getting-ready.is-waiting .home-strip-bar {
     grid-row: 3;
   }
-  .getting-ready:has(.ready-progress strong) .ready-other {
+  .getting-ready:is(.is-waiting, .is-done) .ready-other {
     grid-row: 4;
   }
 }

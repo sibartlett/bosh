@@ -707,7 +707,6 @@
     TAB_ORDERS.find(([k]) => k === new URLSearchParams(location.search).get("order"))?.[0] || "title";
   let tabFind = "";
   const fold = (text) => text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLocaleLowerCase().replace(/[’']/g, "");
-  const sortName = (name) => name.toLocaleLowerCase().replace(/^(the|a|an) /, "");
   function tabList(lib) {
     const order = tabOrder();
     const words = fold(tabFind.trim());
@@ -716,7 +715,7 @@
       .sort(
         (a, b) =>
           (order === "added" ? a.added - b.added : order === "updated" ? a.updated - b.updated : 0) ||
-          sortName(a.name).localeCompare(sortName(b.name)),
+          byTitle(a.name, b.name),
       );
   }
   function tabResults(lib) {
@@ -1394,7 +1393,7 @@
   // A collection's works in an order: its own (the rule's, or as made), or by title, release or arrival.
   function sortedBy(ids, sortKey) {
     const sorted = [...ids];
-    if (sortKey === "title") sorted.sort((a, b) => film(a)[1].localeCompare(film(b)[1]));
+    if (sortKey === "title") sorted.sort((a, b) => byTitle(film(a)[1], film(b)[1]));
     if (sortKey === "released") sorted.sort((a, b) => yearOf(a) - yearOf(b));
     if (sortKey === "added") sorted.sort((a, b) => arrived(a) - arrived(b));
     return sorted;

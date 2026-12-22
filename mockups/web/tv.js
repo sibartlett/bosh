@@ -166,11 +166,17 @@
     const open = [...document.querySelectorAll("dialog[open], [popover]:popover-open")].pop();
     return open || document.querySelector("section.player:not([hidden]):not(.mini) .p-queue:not([hidden])") || document;
   }
-  function candidates(from) {
+  function candidates(from, key) {
     const inMock = from?.closest?.("details.mock");
+    // The alphabet fixed beside a library's posters is reached with Right (or
+    // Tab), never by going up or down among them.
+    const bar = document.querySelector(".jump-alphabet");
+    const beside =
+      bar && key !== "ArrowRight" && !bar.contains(from) && getComputedStyle(bar).position === "fixed" ? bar : null;
     return [...scope().querySelectorAll(focusable)].filter(
       (el) =>
         el !== from &&
+        !beside?.contains(el) &&
         !el.closest(".skip-link, .shelf-controls, .feature-controls") &&
         shown(el) &&
         (inMock ? el.closest("details.mock") : !el.closest("details.mock")),
@@ -196,17 +202,17 @@
   // page that's current), not on whatever happens to sit level with focus.
   // The logo is left out: Home, just below it, goes to the same place.
   function nearest(from, key) {
-    const all = candidates(from).filter((el) => !el.closest(".rail-head, .card-more"));
+    const all = candidates(from, key).filter((el) => !el.closest(".rail-head, .card-more"));
     if (key === "ArrowRight" && part(from) === "rail" && all.includes(railReturn)) return railReturn;
     const remembered = (card) => {
       const saved = lastCard.get(card.closest(".poster-row"));
       return all.includes(saved) ? saved : card;
     };
     if (key === "ArrowDown" && from.matches(".home-feature .detail-link")) {
-      const scan = document.querySelector(".getting-ready .home-strip-go");
-      if (scan) return scan;
+      const action = document.querySelector(".home-feature + .home-strip .home-strip-go");
+      if (action) return action;
     }
-    if (key === "ArrowUp" && from.closest(".getting-ready")) {
+    if (key === "ArrowUp" && from.closest(".home-feature + .home-strip")) {
       const feature = document.querySelector(".home-feature .hero-copy:not([inert]) .detail-link");
       if (feature) return feature;
     }
@@ -222,7 +228,13 @@
         key,
         cards.filter((el) => Math.abs(gap(el) - distance) < 4),
       );
-      if (next || key === "ArrowRight") return next;
+      if (next) return next;
+      // Past the last poster in a row: the alphabet, at the letter being read.
+      if (key === "ArrowRight") {
+        const bar = document.querySelector(".jump-alphabet");
+        if (!bar || getComputedStyle(bar).position !== "fixed") return null;
+        return bar.querySelector("[aria-current]:enabled") ?? bar.querySelector('[tabindex="0"]');
+      }
       if (key === "ArrowLeft") return all.find((el) => part(el) === "rail" && el.hasAttribute("aria-current")) ?? null;
     }
     const shelf = from.closest(".movie-shelf");
@@ -504,21 +516,6 @@
   const arrows = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
   document.addEventListener("keydown", (e) => {
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
-    const bar = e.target.closest?.(".jump-bar");
-    const vertical = bar && getComputedStyle(bar).flexDirection === "column";
-    const previousKey = vertical ? "ArrowUp" : "ArrowLeft";
-    const nextKey = vertical ? "ArrowDown" : "ArrowRight";
-    if (bar && [previousKey, nextKey, "Home", "End"].includes(e.key)) {
-      const keys = [...bar.querySelectorAll(":enabled")];
-      const index = keys.indexOf(e.target);
-      const next =
-        e.key === "Home" ? keys[0] : e.key === "End" ? keys.at(-1) : keys[index + (e.key === nextKey ? 1 : -1)];
-      if (next || vertical || e.key === nextKey) {
-        e.preventDefault();
-        if (next) move(next, e.key);
-        return;
-      }
-    }
     const pad = fromPad.has(e);
     const desktop = !on && !pad;
     if (desktop && e.key === "Tab") leaveArrows();
