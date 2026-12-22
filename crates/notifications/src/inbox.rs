@@ -279,6 +279,9 @@ pub struct Incoming {
     pub detail: String,
     pub since: i64,
     pub amount: i64,
+    /// Waiting for a daily summary when the backup this server was restored
+    /// from was made: what's older than the restore is no news.
+    pub restored: bool,
 }
 
 pub async fn pending(db: &Db, now: i64) -> Result<Vec<Incoming>, DbError> {
@@ -296,8 +299,10 @@ pub async fn pending(db: &Db, now: i64) -> Result<Vec<Incoming>, DbError> {
         subject AS "subject?: Uuid",
         CASE WHEN category='new_episodes' THEN json_group_array(json(detail)) FILTER (WHERE category='new_episodes')
              ELSE detail END AS "detail!: String",
-        CASE WHEN category='new_episodes' THEN max(since) ELSE min(since) END AS "since!: i64",count(*) AS "amount!: i64"
-        FROM notification_inbox WHERE since IS NOT NULL GROUP BY profile,category,subject,
+        CASE WHEN category='new_episodes' THEN max(since) ELSE min(since) END AS "since!: i64",count(*) AS "amount!: i64",
+        category IN ('scan_problems','invitation_used')
+            AND since<=coalesce((SELECT max(made) FROM restored_backups),-1) AS "restored!: bool"
+        FROM notification_inbox WHERE since IS NOT NULL GROUP BY profile,category,subject,"restored!: bool",
         CASE WHEN category<>'new_episodes' THEN detail END,
         CASE WHEN kind='security' THEN seq ELSE 0 END ORDER BY seq"#
     )
@@ -307,8 +312,10 @@ pub async fn pending(db: &Db, now: i64) -> Result<Vec<Incoming>, DbError> {
 
 impl Incoming {
     /// A disabled kind is consumed too. Later changes to preferences
-    /// apply to future events only.
+    /// apply to future events only. What a restore brought back goes to
+    /// Bosh's own list alone.
     pub async fn record(&self, db: &Db, now: i64, channels: Channels) -> Result<bool, DbError> {
+        let channels = if self.restored { Channels { bosh: channels.bosh, ..Channels::default() } } else { channels };
         let mut tx = db.write().await?;
         let Self { seq, profile, kind, subject, detail, .. } = self;
         if *seq != 0 {
@@ -328,7 +335,8 @@ impl Incoming {
                 return Ok(false);
             }
         }
-        let shared = ADMIN.contains(&kind.as_str())
+        let shared = !self.restored
+            && ADMIN.contains(&kind.as_str())
             && sqlx::query_scalar!(r#"SELECT id AS "id!: Uuid" FROM notification_admins ORDER BY id LIMIT 1"#)
                 .fetch_optional(&mut *tx)
                 .await?

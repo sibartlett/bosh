@@ -422,8 +422,16 @@ pub(crate) async fn test(State(state): State<AppState>, headers: HeaderMap, body
         return invalid();
     }
     let now = take!(reserve_test(&state, profile).await);
-    let event =
-        Incoming { profile, seq: 0, kind: "test".into(), detail: String::new(), subject: None, since: now, amount: 1 };
+    let event = Incoming {
+        profile,
+        seq: 0,
+        kind: "test".into(),
+        detail: String::new(),
+        subject: None,
+        since: now,
+        amount: 1,
+        restored: false,
+    };
     take!(event.record(&state.db, now, Channels::defaults("test")).await.map_err(failed));
     changed(&state, profile);
     StatusCode::NO_CONTENT.into_response()

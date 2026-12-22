@@ -237,7 +237,8 @@ Later arrivals stay unread. Leave the current surface open.
   profile and hides the notification when none remain.
 - Routine kinds (`scan_problems`, `invitation_used`) come as one **daily
   summary**, at a time the person chooses (09:00 by default), only when
-  there is something in it.
+  there is something in it. What waited for one when a backup was made
+  shows only in Bosh once that backup is restored.
 - Failures and security notifications are sent at once.
 
 ## Quiet hours
