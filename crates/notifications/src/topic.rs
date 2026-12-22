@@ -1,6 +1,6 @@
-//! Web push topics: each profile's named by an HMAC keyed from the data
-//! folder's `secret.key` (ops.md#keys), telling push services nothing of
-//! it. Its key, and web push's secrets', come from the `seal` crate.
+//! Web push topics: each message's tag named by an HMAC keyed from the
+//! data folder's `secret.key` (ops.md#keys), telling push services nothing
+//! of it. Its key, and web push's secrets', come from the `seal` crate.
 
 use std::fmt;
 
@@ -8,11 +8,10 @@ use hmac::Hmac;
 use sha2::Sha256;
 use zeroize::Zeroizing;
 
-/// What the key that names a profile's push topic is derived for.
+/// What the key that names push topics is derived for.
 const TOPIC_PURPOSE: &[u8] = b"bosh notifications: web push topics, HMAC-SHA-256, v1";
 
-/// The key that names a profile's push topic. Never printed, and wiped
-/// when dropped.
+/// The key that names push topics. Never printed, and wiped when dropped.
 pub(crate) struct TopicKey(Zeroizing<[u8; 32]>);
 
 impl TopicKey {

@@ -52,6 +52,34 @@ pub async fn incident(db: &Db, now: i64, kind: &str, subject: Uuid, since: Optio
     Ok(())
 }
 
+/// [`incident`] for what's looked at each pass: one that comes and goes
+/// stays a single incident, its recovery told once [`WINDOW`] has passed
+/// since the last alert. Told sooner, the next failure would join the first
+/// alert's story and the last word would be that all is well.
+pub async fn watched(db: &Db, now: i64, kind: &str, subject: Uuid, since: Option<i64>) -> Result<(), DbError> {
+    if since.is_none() && told(db, kind, subject).await?.is_none_or(|told| now - told < WINDOW) {
+        return Ok(());
+    }
+    incident(db, now, kind, subject, since).await
+}
+
+/// When administrators were last alerted of an incident still open.
+pub async fn told(db: &Db, kind: &str, subject: Uuid) -> Result<Option<i64>, DbError> {
+    Ok(sqlx::query_scalar!("SELECT told FROM notification_failures WHERE kind=?1 AND subject=?2", kind, subject)
+        .fetch_optional(db.read())
+        .await?)
+}
+
+/// Close an incident with nothing said: what failed was taken away.
+async fn forget(db: &Db, kind: &str, subject: Uuid) -> Result<(), DbError> {
+    let mut tx = db.write().await?;
+    sqlx::query!("DELETE FROM notification_failures WHERE kind=?1 AND subject=?2", kind, subject)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 pub async fn check(store: &Db, now: i64, board: &integrations::HealthBoard) -> Result<(), DbError> {
     let db = store.read();
     let backup = sqlx::query!(
@@ -63,18 +91,20 @@ pub async fn check(store: &Db, now: i64, board: &integrations::HealthBoard) -> R
     .await?;
     let overdue = backup.good.or(backup.first).filter(|at| now - at >= 2 * DAY);
     let failed = backup.bad.filter(|bad| backup.good.is_none_or(|good| *bad > good));
-    incident(store, now, "backup_failed", Uuid::nil(), overdue.or(failed)).await?;
+    watched(store, now, "backup_failed", Uuid::nil(), overdue.or(failed)).await?;
     let mut offline = HashSet::new();
     let threshold = now - WINDOW;
     for row in sqlx::query!(
-        r#"SELECT id AS "id!: Uuid",offline_since AS "since!" FROM locations WHERE offline_since<=?1"#,
-        threshold
+        r#"SELECT id AS "id!: Uuid",offline_since AS "since!" FROM locations WHERE offline_since IS NOT NULL"#
     )
     .fetch_all(db)
     .await?
     {
+        // Offline again a moment ago isn't recovered, nor yet a failure.
         offline.insert(row.id);
-        incident(store, now, "location_offline", row.id, Some(row.since)).await?;
+        if row.since <= threshold {
+            watched(store, now, "location_offline", row.id, Some(row.since)).await?;
+        }
     }
     let health = board.all();
     for (&id, status) in &health {
@@ -83,23 +113,29 @@ pub async fn check(store: &Db, now: i64, board: &integrations::HealthBoard) -> R
             && reason.key != "dns_down"
             && *since <= threshold
         {
-            incident(store, now, "connection_unhealthy", id, Some(*since)).await?;
+            watched(store, now, "connection_unhealthy", id, Some(*since)).await?;
         }
     }
     let active = sqlx::query!(
-        r#"SELECT kind,subject AS "id!: Uuid" FROM notification_failures
+        r#"SELECT kind,subject AS "id!: Uuid",
+               kind='location_offline' AND subject NOT IN (SELECT id FROM locations) AS "removed!: bool"
+           FROM notification_failures
            WHERE kind IN ('location_offline','connection_unhealthy')"#
     )
     .fetch_all(db)
     .await?;
     for row in active {
+        if row.removed {
+            forget(store, &row.kind, row.id).await?;
+            continue;
+        }
         let recovered = if row.kind == "location_offline" {
             !offline.contains(&row.id)
         } else {
             matches!(health.get(&row.id), Some(integrations::Health::Online | integrations::Health::Degraded { .. }))
         };
         if recovered {
-            incident(store, now, &row.kind, row.id, None).await?
+            watched(store, now, &row.kind, row.id, None).await?
         }
     }
     Ok(())

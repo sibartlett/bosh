@@ -7,6 +7,9 @@ use semver::Version;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
+/// A check that got no answer is made again after this.
+const RETRY_AFTER: i64 = 60 * 60 * 1000;
+
 #[derive(Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Updates {
@@ -51,6 +54,18 @@ pub async fn check(db: &Db, context: &Context) -> Result<(), Box<dyn std::error:
     if due.rows_affected() == 0 {
         return Ok(());
     }
+    let asked = ask(db, context).await;
+    if asked.is_err() {
+        // Not a day's check: the network may just not be up yet.
+        let again = before + RETRY_AFTER;
+        let mut tx = db.write().await?;
+        sqlx::query!("UPDATE notification_updates SET checked=?1 WHERE enabled", again).execute(&mut *tx).await?;
+        tx.commit().await?;
+    }
+    asked
+}
+
+async fn ask(db: &Db, context: &Context) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let budget = Budget::new(context.clone(), Limits::default());
     let client = OutsideClient::new(context.clone(), Reach::Public, budget, Redactor::default())?;
     let call = Call::get("https://api.github.com/repos/sibartlett/bosh/releases/latest".parse()?).at_most(512 * 1024);

@@ -693,6 +693,11 @@ impl Push {
         message: &serde_json::Value,
         story: Option<i64>,
     ) -> Result<Sent, PushError> {
+        // The message's tag names its topic: a newer one of the same tag
+        // replaces one still waiting at the push service, as it does on
+        // the device, and never another story or another profile's. Hashed:
+        // push services aren't told it.
+        let topic = self.inner.topics.topic(message["tag"].as_str().unwrap_or_default().as_bytes());
         let body = serde_json::to_vec(message).unwrap_or_default();
         if body.len() > MESSAGE_AT_MOST {
             return Err(PushError::TooLong);
@@ -738,10 +743,7 @@ impl Push {
             ("authorization", authorization),
             ("ttl", KEPT_FOR.as_secs().to_string()),
             ("urgency", "normal".to_owned()),
-            // One topic a profile: its newer message replaces one still
-            // waiting at the push service, never another profile's on the
-            // same browser. Hashed: push services aren't told the id.
-            ("topic", self.inner.topics.topic(profile.as_bytes())),
+            ("topic", topic),
             ("content-encoding", "aes128gcm".to_owned()),
             ("content-type", "application/octet-stream".to_owned()),
         ];

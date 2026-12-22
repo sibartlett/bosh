@@ -271,6 +271,17 @@ pub async fn give_back(db: &Db, profile: Uuid, now: i64) -> Result<(), DbError> 
     Ok(())
 }
 
+/// Whether a file or folder has a problem now: those of a share that slept
+/// for a minute have gone by the daily summary.
+pub async fn scan_problems(db: &Db) -> Result<bool, DbError> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM files WHERE missing_since IS NULL AND (probe_error IS NOT NULL OR probe_tries > 0))
+               OR EXISTS (SELECT 1 FROM locations WHERE json_array_length(unreadable) > 0) AS "any!: bool""#
+    )
+    .fetch_one(db.read())
+    .await?)
+}
+
 pub struct Incoming {
     pub seq: i64,
     pub profile: Uuid,
@@ -311,29 +322,41 @@ pub async fn pending(db: &Db, now: i64) -> Result<Vec<Incoming>, DbError> {
 }
 
 impl Incoming {
+    /// Consumed with nothing said, to a shared destination either.
+    pub async fn discard(&self, db: &Db) -> Result<(), DbError> {
+        let mut tx = db.write().await?;
+        self.take(&mut tx).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Whether its events were still there to take.
+    async fn take(&self, tx: &mut sqlx::SqliteConnection) -> Result<bool, DbError> {
+        let Self { seq, profile, kind, subject, detail, .. } = self;
+        let removed = sqlx::query!(
+            "DELETE FROM notification_events WHERE seq IN (
+              SELECT seq FROM notification_inbox WHERE profile=?1 AND category=?2
+              AND subject IS ?3 AND (category='new_episodes' OR detail=?4) AND seq<=?5 AND (kind<>'security' OR seq=?5) AND since IS NOT NULL)",
+            profile,
+            kind,
+            subject,
+            detail,
+            seq
+        )
+        .execute(tx)
+        .await?;
+        Ok(removed.rows_affected() > 0)
+    }
+
     /// A disabled kind is consumed too. Later changes to preferences
     /// apply to future events only. What a restore brought back goes to
     /// Bosh's own list alone.
     pub async fn record(&self, db: &Db, now: i64, channels: Channels) -> Result<bool, DbError> {
         let channels = if self.restored { Channels { bosh: channels.bosh, ..Channels::default() } } else { channels };
         let mut tx = db.write().await?;
-        let Self { seq, profile, kind, subject, detail, .. } = self;
-        if *seq != 0 {
-            let removed = sqlx::query!(
-                "DELETE FROM notification_events WHERE seq IN (
-                  SELECT seq FROM notification_inbox WHERE profile=?1 AND category=?2
-                  AND subject IS ?3 AND (category='new_episodes' OR detail=?4) AND seq<=?5 AND (kind<>'security' OR seq=?5) AND since IS NOT NULL)",
-                profile,
-                kind,
-                subject,
-                detail,
-                seq
-            )
-            .execute(&mut *tx)
-            .await?;
-            if removed.rows_affected() == 0 {
-                return Ok(false);
-            }
+        let Self { seq, profile, kind, .. } = self;
+        if *seq != 0 && !self.take(&mut tx).await? {
+            return Ok(false);
         }
         let shared = !self.restored
             && ADMIN.contains(&kind.as_str())
