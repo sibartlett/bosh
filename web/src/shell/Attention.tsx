@@ -4,10 +4,11 @@ import { moveQuery } from "../movingIn/data";
 import { connectionsQuery, problemsQuery } from "../settings/tasks";
 import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useLocation } from "react-router";
-import { api, call, Failure, isAdmin, type Me } from "../api";
+import { api, call, Failure, isAdmin, usesServerTransport, workQuery, type Me } from "../api";
 import { daysFrom, when, count } from "../format";
 import { pathOf } from "../downloads/nudges";
 import type { components } from "../schema";
+import { sized } from "../pictures";
 import { pagedQuery } from "../queries";
 import { pagesItems, LoadMore, Icon, Menu, PHONE, useMediaQuery, Problem, buttonClass, usePageTitle } from "../ui";
 import { useTvMode } from "./tv";
@@ -97,7 +98,22 @@ function useRead() {
   });
 }
 
+/** Demo images are static files. Only the server has artwork routes. */
+function DemoPoster({ id }: { id: string }) {
+  const poster = useQuery(workQuery(id)).data?.poster;
+  return poster ? (
+    <img
+      src={poster.address}
+      {...sized(poster, "40px")}
+      loading="lazy"
+      alt=""
+      className="w-10 shrink-0 rounded-sm object-cover"
+    />
+  ) : null;
+}
+
 function Poster({ id }: { id: string }) {
+  if (!usesServerTransport()) return <DemoPoster id={id} />;
   const width = Math.ceil(40 * (globalThis.devicePixelRatio || 1));
   return (
     <img
@@ -154,6 +170,7 @@ function StoryLink({ item, open }: { item: Story; open: () => void }) {
 
 function SettingsLink({ close }: { close?: () => void }) {
   const { t } = useTranslation("shell");
+  if (!usesServerTransport()) return null;
   return (
     <Link
       aria-label={t("nt.settings")}

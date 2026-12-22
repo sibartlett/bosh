@@ -271,8 +271,6 @@ export function createHousehold(
         ] satisfies Schema["InvitationView"][];
       case "/api/v1/auth/invitations/demo-invitation":
         return { expires: timeFrom(2 * day), server: serverName } satisfies Schema["InvitationPreviewView"];
-      case "/api/v1/labels":
-        return noItems;
       case "/api/v1/limits/ratings":
         return ratingSystems;
     }

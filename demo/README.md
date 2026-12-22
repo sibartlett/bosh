@@ -6,6 +6,13 @@ TV channels in four groups. The library includes every released film in Blender 
 Movies catalog and the first Caminandes short. Playback progress and My List are
 stored in the browser, and Reset demo restores the sample household.
 
+Open the bell to read sample notifications, filter unread ones or mark them all
+read. No messages leave the browser. Alex follows Caminandes from watching it.
+As Riley, add it to My List to follow it. More lets either profile follow or
+stop following, and Undo restores the previous choice. Coming soon on Home
+reflects that choice. As Alex, edit the labels on a movie or show under About.
+Reset demo restores the sample notifications, follows and labels.
+
 Create a playlist with chosen titles, add or reorder entries, and play it in
 order or shuffled. Playlists are kept for each profile in this browser. The
 player's Up next queue also supports manual changes during playback.

@@ -23,6 +23,8 @@ export function Follow({
     // My List and what's watched again.
     mutationFn: async ({ following }: { following: boolean | null; undoing?: boolean }) => {
       const state = await call(api.PUT("/api/v1/works/{id}/follow", { params: { path: { id } }, body: { following } }));
+      // Coming soon depends on following, including in the demo without an event stream.
+      void client.invalidateQueries({ queryKey: ["home"] });
       await Promise.all(["work", "show"].map((key) => client.invalidateQueries({ queryKey: [key, id] })));
       return state;
     },

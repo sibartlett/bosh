@@ -1074,12 +1074,14 @@ test("More follows and stops following even when episode alerts are off, and Und
   // A ticked box for a service that isn't connected delivers nothing.
   const kept = { following: null as boolean | null, listed: false };
   followedShow(kept, { push: false, bosh: false, ntfy: true });
-  start("/works/s1");
+  const { client } = start("/works/s1");
+  client.setQueryData(["home"], { rows: [] });
   await userEvent.click(await screen.findByRole("button", { name: "More" }));
   expect(await screen.findByText("New episode notifications are off.")).toBeTruthy();
   await userEvent.click(screen.getByText("Follow"));
   expect(await screen.findByText("Following this show.")).toBeTruthy();
   expect(kept.following).toBe(true);
+  expect(client.getQueryState(["home"])?.isInvalidated).toBe(true);
   await userEvent.click(screen.getByRole("button", { name: "Undo" }));
   expect(await screen.findByText("Undone.")).toBeTruthy();
   expect(kept.following).toBeNull();

@@ -16,6 +16,11 @@ export interface WatchState {
 export interface State {
   watch: Record<string, WatchState>;
   list: string[];
+  read?: Record<number, boolean>;
+  /** Explicit choice for Caminandes, the only show. */
+  following?: boolean | null;
+  /** Only Alex, the household's sole main profile, sees and edits labels. */
+  labels?: Record<string, string[]>;
   playlists?: DemoPlaylist[];
   /** The profile's own ratings, 1 to 10, by work. */
   ratings?: Record<string, number>;
@@ -56,7 +61,7 @@ export function selectProfile(id: string) {
   }
 }
 
-export function load(id: string): State {
+function stored(id: string): State {
   try {
     const saved = localStorage.getItem(forProfile(id));
     if (saved) return JSON.parse(saved) as State;
@@ -64,6 +69,13 @@ export function load(id: string): State {
     // The demo works for this visit even when storage is unavailable.
   }
   return id === ownerId ? fresh() : { watch: {}, list: [] };
+}
+
+export function load(id: string): State {
+  const state = stored(id);
+  if (id === ownerId)
+    state.labels ??= { spring: ["Family night"], caminandes: ["Family night", "Shorts"], "wing-it": ["Shorts"] };
+  return state;
 }
 
 export function save(state: State, id: string) {

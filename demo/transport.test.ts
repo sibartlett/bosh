@@ -856,3 +856,77 @@ test("a demo letter jump and its earlier page cover the same filtered library", 
   expect(earlier.items[0].id).toBe("charge");
   expect(earlier.items.length + page.items.length).toBe(page.total);
 });
+
+test("notification history filters unread entries and marks one or through a cutoff", async () => {
+  const fetch = transport();
+  const page = async (query = ""): Promise<components["schemas"]["Page"]> =>
+    (await fetch(url("/notifications" + query))).json();
+  const mark = async (body: components["schemas"]["ReadChange"]) =>
+    (await fetch(url("/notifications/read"), { method: "POST", body: JSON.stringify(body) })).status;
+  const initial = await page();
+  expect(initial.unread).toBe(2);
+  for (const item of initial.items) expect((await fetch(url(item.link))).status).toBe(200);
+  expect(await mark({ through: initial.cutoff - 1, read: true })).toBe(204);
+  const newest = initial.items[0]!;
+  expect((await page("?unread=true")).items).toEqual([newest]);
+  expect(await mark({ ids: [newest.id], read: true })).toBe(204);
+  expect((await page()).unread).toBe(0);
+  await mark({ ids: [newest.id], read: false });
+  expect((await page()).unread).toBe(1);
+  expect(await mark({ through: initial.cutoff, read: false })).toBe(400);
+  await mark({ through: initial.cutoff, read: true });
+  expect((await page("?unread=true")).items).toEqual([]);
+  await fetch(url("/auth/switch"), { method: "POST", body: JSON.stringify({ profile: "demo-jamie" }) });
+  const child = await page();
+  expect(child.items.length).toBeLessThan(initial.items.length);
+  for (const item of child.items) expect((await fetch(url(item.link))).status).toBe(200);
+});
+
+test("an explicit follow overrides My List and watching until undone", async () => {
+  const fetch = transport();
+  const get = async (path: string) => (await fetch(url(path))).json();
+  const put = async (action: string, body: object) =>
+    (await fetch(url("/works/caminandes/" + action), { method: "PUT", body: JSON.stringify(body) })).json();
+  const follows = async (expected: boolean) => {
+    expect((await get("/works/caminandes")).following).toBe(expected);
+    expect((await get("/shows/caminandes")).following).toBe(expected);
+    expect((await get("/home")).rows.some((row: components["schemas"]["HomeRow"]) => row.kind === "coming_soon")).toBe(
+      expected,
+    );
+  };
+  await follows(true);
+  const stop = await put("follow", { following: false });
+  expect(stop.was_following).toBeNull();
+  await follows(false);
+  await put("follow", { following: stop.was_following });
+  await follows(true);
+  await fetch(url("/auth/switch"), { method: "POST", body: JSON.stringify({ profile: "demo-riley" }) });
+  await follows(false);
+  await put("my-list", { listed: true });
+  await follows(true);
+  await put("follow", { following: false });
+  await follows(false);
+  expect((await put("follow", { following: true })).was_following).toBe(false);
+  await put("my-list", { listed: false });
+  await follows(true);
+  await put("follow", { following: null });
+  await follows(false);
+});
+
+test("Alex can edit movie and show labels, which stay private to the main profile", async () => {
+  const fetch = transport();
+  const get = async (path: string) => (await fetch(url(path))).json();
+  const put = (id: string, labels: string[]) =>
+    fetch(url("/works/" + id + "/labels"), { method: "PUT", body: JSON.stringify({ labels }) });
+  expect((await get("/works/spring")).labels).toEqual(["Family night"]);
+  expect(await (await put("spring", [" Festival ", "festival"])).json()).toEqual({ items: ["Festival"] });
+  expect((await put("caminandes", [])).status).toBe(200);
+  expect((await get("/shows/caminandes")).labels).toEqual([]);
+  expect((await get("/labels")).items).toEqual(["Festival", "Shorts"]);
+  expect((await put("spring", [" "])).status).toBe(400);
+  expect((await put("spring", ["two\nlines"])).status).toBe(400);
+  await fetch(url("/auth/switch"), { method: "POST", body: JSON.stringify({ profile: "demo-riley" }) });
+  expect((await get("/works/spring")).labels).toBeUndefined();
+  expect((await fetch(url("/labels"))).status).toBe(403);
+  expect((await put("spring", [])).status).toBe(403);
+});
