@@ -10,7 +10,7 @@ import { andList, count as shownCount } from "../format";
 import { t } from "../i18n";
 import type { components } from "../schema";
 import { librariesQuery } from "../shell";
-import { Field, Notice, Problem, Skeleton } from "../ui";
+import { Field, Notice, Problem, Skeleton, Switch } from "../ui";
 import { aboutFields, AreaHead, asError, Choose, fieldError, Section, useEdited, useSay } from "./common";
 import { QuietHoursSection } from "./BackgroundWork";
 import { HistoryKept } from "./HistoryKept";
@@ -46,6 +46,7 @@ function ServerForm(props: {
   time_zone: string;
   time_zone_set: boolean;
   host_time_zone: string;
+  sign_in_art: boolean;
 }) {
   const client = useQueryClient();
   const { t } = useTranslation("settings");
@@ -57,11 +58,20 @@ function ServerForm(props: {
   const [saved, setSaved] = useState<{ name?: boolean; place?: boolean; zone?: boolean }>({});
   const [refetch, setRefetch] = useState<string[]>([]);
 
-  // The name, and the language and country, each with its own error and
-  // "Saved"; one change at a time, in order, so each answer is the newest.
-  const saveName = useMutation({
+  // Keep each field's feedback separate, but serialize all server settings writes.
+  const write = {
     scope: { id: "server-settings" },
     mutationFn: (change: Change) => call(api.PATCH("/api/v1/server/settings", { body: change })),
+  };
+  const saveArt = useMutation({
+    ...write,
+    onSuccess: (answer) => {
+      client.setQueryData(serverSettingsQuery.queryKey, answer.settings);
+      say(t("server.saidSaved"));
+    },
+  });
+  const saveName = useMutation({
+    ...write,
     onMutate: (change: Change) => {
       setSaved((s) => ({ ...s, name: false }));
       setSending(change.name ?? undefined);
@@ -74,8 +84,7 @@ function ServerForm(props: {
     },
   });
   const savePlace = useMutation({
-    scope: { id: "server-settings" },
-    mutationFn: (change: Change) => call(api.PATCH("/api/v1/server/settings", { body: change })),
+    ...write,
     onMutate: () => setSaved((s) => ({ ...s, place: false })),
     onSuccess: (answer: Saved) => {
       client.setQueryData(serverSettingsQuery.queryKey, answer.settings);
@@ -90,8 +99,7 @@ function ServerForm(props: {
   });
 
   const saveZone = useMutation({
-    scope: { id: "server-settings" },
-    mutationFn: (change: Change) => call(api.PATCH("/api/v1/server/settings", { body: change })),
+    ...write,
     onMutate: () => setSaved((s) => ({ ...s, zone: false })),
     onSuccess: (answer: Saved) => {
       client.setQueryData(serverSettingsQuery.queryKey, answer.settings);
@@ -130,6 +138,16 @@ function ServerForm(props: {
           />
           {saveName.error && !aboutFields(saveName.error) && <Problem error={asError(saveName.error)} />}
         </form>
+      </Section>
+      <Section id="sign-in-art" title={t("server.signIn")} saved={saveArt.isSuccess}>
+        <Switch
+          label={t("server.art")}
+          hint={t("server.artHint")}
+          checked={props.sign_in_art}
+          onChange={(enabled) => saveArt.mutate({ sign_in_art: enabled })}
+          disabled={saveArt.isPending}
+        />
+        {saveArt.error && <Problem error={asError(saveArt.error)} />}
       </Section>
       <Section id="server-place" title={t("server.placeTitle")} saved={Boolean(saved.place)}>
         <p className="text-base text-ink-soft">{t("server.placeLine")}</p>

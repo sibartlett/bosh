@@ -26249,6 +26249,31 @@
         "x-access": "session"
       }
     },
+    "/api/v1/server/sign-in-art": {
+      "get": {
+        "tags": [
+          "server"
+        ],
+        "summary": "A single small backdrop for the sign-in card. No caller-selected work,\nsize or hash. Recheck the setting and every profile's limits on each request.",
+        "operationId": "sign_in_art",
+        "responses": {
+          "200": {
+            "description": "The sign-in backdrop",
+            "content": {
+              "image/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PictureBytes"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No public backdrop"
+          }
+        },
+        "x-access": "public"
+      }
+    },
     "/api/v1/server/updates": {
       "get": {
         "tags": [
@@ -49686,6 +49711,7 @@
         "type": "object",
         "description": "The server's name, language, country and time zone.",
         "required": [
+          "sign_in_art",
           "language",
           "country",
           "time_zone",
@@ -49711,6 +49737,10 @@
               "null"
             ],
             "description": "What people see signing in; none until it's named."
+          },
+          "sign_in_art": {
+            "type": "boolean",
+            "description": "Show a shared backdrop before sign-in. Off by default."
           },
           "time_zone": {
             "type": "string",
@@ -49753,6 +49783,13 @@
               "null"
             ],
             "description": "1 to 64 characters."
+          },
+          "sign_in_art": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Show a shared backdrop before sign-in. Off by default."
           },
           "time_zone": {
             "type": [
@@ -50027,6 +50064,16 @@
           "at": {
             "type": "string",
             "description": "The step last open, where coming back resumes: `server`, `start`,\n`libraries`, `plex` or `playback`."
+          },
+          "changed": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these steps change their done or skipped state. Omit to replace all steps."
           },
           "done": {
             "type": "array",

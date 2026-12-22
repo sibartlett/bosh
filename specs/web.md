@@ -120,9 +120,7 @@ library, request rows and lists. The [notification bell](notifications.md#the-be
 other people’s failed requests. [Email invitations](accounts.md#email-invitations) are built.
 Request approvals and the calendar are planned.
 
-Not yet: the sign-in page's
-backdrop (the server has no address for art before signing in, so it's
-plain `night`); why a session ended, but for an administrator's Stop; a
+Not yet: why a session ended, but for an administrator's Stop; a
 Docker server with nothing mounted told apart (Libraries offers mount help
 in Docker, but an empty folder list alone can't identify the cause), and the transcoder's address
 in its error; collections and
@@ -693,11 +691,14 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
 
 ## Signing in
 
+- **Incompatible invitation**: when Bosh cannot read an invitation's limits,
+  the page says another version made it and asks for a new invitation.
 - **Sign-in page**: Bosh's logo in the sidebar's place, and a heading
   naming the server ("Sign in to Simon's server"; just "Sign in" until
-  setup names it), on a card over a backdrop from a library every profile
-  sees (the owner can turn this off in Settings → Server, since the page
-  shows before anyone signs in), then sign-in name and password, with the
+  setup names it), on a card over plain night. Administrators can turn on
+  **Show artwork behind sign-in** in Settings → Server. Anyone who opens the
+  page can see the backdrop. Bosh picks one from recent titles every profile
+  can see, or keeps plain night if none qualifies. The card offers sign-in name and password, with the
   other ways in above them, set off by "or": "Continue as" the account
   Tailscale's user is linked to, on a device straight on the tailnet; the
   single sign-on provider's button where one is set up; and "Sign in with
@@ -778,8 +779,6 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
 Short, with defaults that work, asking only what can't wait. What belongs
 to later moments (relays, reachability for friends, Live TV) is asked then.
 
-Setup does not yet include the casting question or the first scan’s time estimate.
-
 1. **Setup code**, from the server's log
    ([accounts.md](accounts.md#first-start)). Below Continue, **Where to
    find the code** opens on request or after a wrong code. Show one way of running at a time, chosen from Docker
@@ -831,10 +830,12 @@ Setup does not yet include the casting question or the first scan’s time estim
    see the hardware encoder and core count
    ([playback.md](playback.md#the-transcoder)). Show failures immediately.
    Ask whether to look for TVs and speakers to cast to, saying what that means
-   ([casting.md](casting.md#finding-devices)).
+   ([casting.md](casting.md#finding-devices)). Finish setup saves the choice
+   to Settings → Network, even without a hardware encoder.
 7. **Done**: a moment to arrive, saying the server is ready and what
    happens next, then Home when the owner chooses: with the first scan's
-   progress and, for a move from Plex, the move's; or, when no library
+   progress (files ready so far, then out of the total, then the time
+   left when known) and, for a move from Plex, the move's; or, when no library
    was added, Add a library first and the empty Home second. Count only
    scannable libraries. If the library list fails to load, offer Try again.
 
@@ -846,8 +847,9 @@ Setup does not yet include the casting question or the first scan’s time estim
 - How far setup got (the step last open, those done and skipped, and
   whether it finished) is kept on the server (`/server/setup`), so the
   owner resumes it from any browser; another administrator isn't sent
-  into it. Once finished it stays finished, whatever a page left open
-  elsewhere sends.
+  into it. Browsers update only the steps they change. The last visit sets
+  where to resume, and the last change to the same step wins. Once finished,
+  the whole record stays as it was, whatever a page left open elsewhere sends.
   Whether the server runs in a container (Docker, Podman, Kubernetes, LXC,
   systemd-nspawn; not a toolbox or distrobox, which shares the host's
   folders) comes from the server.

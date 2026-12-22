@@ -117,6 +117,60 @@ impl PictureQuery {
     }
 }
 
+/// A single small backdrop for the sign-in card. No caller-selected work,
+/// size or hash. Recheck the setting and every profile's limits on each request.
+#[utoipa::path(
+    get,
+    path = "/server/sign-in-art",
+    operation_id = "sign_in_art",
+    tag = "server",
+    responses(
+        (status = 200, description = "The sign-in backdrop", content_type = "image/*", body = PictureBytes),
+        (status = 204, description = "No public backdrop"),
+    ),
+    extensions(("x-access" = json!("public"))),
+)]
+pub(crate) async fn sign_in_art(State(state): State<AppState>) -> Response {
+    let mut response = match shared_backdrop(&state).await {
+        Some(picture) => {
+            serve_blob(&state, &HeaderMap::new(), &picture.hash, &PictureQuery { v: None, width: Some("320".into()) })
+                .await
+        }
+        None => StatusCode::NO_CONTENT.into_response(),
+    };
+    if !response.status().is_success() {
+        response = StatusCode::NO_CONTENT.into_response();
+    }
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+async fn shared_backdrop(state: &AppState) -> Option<Picture> {
+    if !state.accounts.sign_in_art().await.ok()? {
+        return None;
+    }
+    let profiles = state.accounts.every_profile().await.ok()?;
+    if profiles.is_empty() {
+        return None;
+    }
+    let mut access = catalog::Access::everything();
+    for profile in profiles {
+        access = access.and(&state.seer.effective(profile, false).await.ok()?.access);
+        if access.libraries() == Some(&[]) {
+            return None;
+        }
+    }
+    for library in state.catalog.libraries_seen(&access).await.ok()? {
+        let recent = state.catalog.recently_added(&access, library.id, 24).await.ok()?;
+        let ids: Vec<_> = recent.iter().map(|work| work.id).collect();
+        let mut pictures = state.catalog.chosen_pictures(&ids, "backdrop").await.ok()?;
+        if let Some(picture) = ids.iter().find_map(|id| pictures.remove(id)) {
+            return Some(picture);
+        }
+    }
+    None
+}
+
 /// A work's chosen picture of a kind: `poster`, `backdrop`, `logo`,
 /// `thumb`, `banner`, `disc` or `square`. Served as it was fetched (a JPEG,
 /// PNG, WebP or GIF), or made smaller as `width` asks: a JPEG, or a PNG for

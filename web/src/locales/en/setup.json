@@ -12,6 +12,8 @@
     "lede": "Bosh converts videos your devices can't play.",
     "finish": "Finish setup",
     "finishing": "Finishing setup…",
+    "cast": "Look for TVs and speakers",
+    "castHint": "When someone opens the cast menu, Bosh looks for devices on your network to play on. You can change this in Settings → Network.",
     "noTranscoder": "The transcoder isn't answering.",
     "tryingAgain": "Trying again…",
     "tryAgain": "Try again",
@@ -50,6 +52,7 @@
     "none": "Add a library, a folder of films or shows, and Home fills as Bosh reads it.",
     "plex": "Bosh has finished looking through {{name}}. Choose what to bring over.",
     "choose": "Choose what comes over",
+    "home": "Open Home to see what Bosh found.",
     "reading_one": "It's reading your library now. Titles appear on Home as they're found.",
     "reading_other": "It's reading your {{shown}} libraries now. Titles appear on Home as they're found."
   },

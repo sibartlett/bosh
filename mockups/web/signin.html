@@ -11,6 +11,7 @@
     <script src="tv.js"></script>
     <link rel="stylesheet" href="tokens.css" />
     <link rel="stylesheet" href="library-form.css" />
+    <link rel="stylesheet" href="switch.css" />
     <link rel="stylesheet" href="mock.css" />
     <link rel="stylesheet" href="tv.css" />
     <style>
@@ -508,6 +509,13 @@
 
       .field + .field {
         margin-top: 20px;
+      }
+      .setup-casting {
+        margin-top: 24px;
+      }
+      .setup-casting .switch {
+        display: flex;
+        justify-content: space-between;
       }
       .field label,
       .field .label {
@@ -2085,6 +2093,7 @@
         <a href="#pin/alex/wrong">Profile PIN, wrong</a>
         <a href="#invite">Invitation</a>
         <h2>The household (phase 1b)</h2>
+        <a href="#invite/version">Invitation, different version</a>
         <a href="#invite/expired">Invitation, expired</a>
         <a href="#invite/used">Invitation, already used</a>
         <a href="#choose-password">An account an administrator made: choosing a password</a>
@@ -2632,7 +2641,7 @@
    <h1 tabindex="-1">${name} is ready</h1>
    ${
      found
-       ? `<p class="lede">It's reading ${found === 1 ? "your library" : `your ${found} libraries`} now, about 9 minutes for a first look. Films and shows arrive on Home as they're found, and each plays as soon as it's there.</p>
+       ? `<p class="lede">First scan of ${esc(setup.libraries[0]?.name || "Movies")}<br>4,810 of 6,152 files ready · About 9 minutes left<br>What's found so far can be played.</p>
    <div class="actions"><a class="button" href="${readyHome()}">Go to Home</a></div>`
        : `<p class="lede">Add a library, a folder of films or shows, and Home fills as Bosh reads it.</p>
    <div class="actions"><a class="button" href="index.html?state=empty#settings/libraries/new">Add a library</a><a class="button ghost" href="${readyHome()}">Go to Home</a></div>`
@@ -2742,11 +2751,20 @@
         },
         invite() {
           const r = parse();
-          if (r.step === "expired" || r.step === "used")
+          if (r.step === "version" || r.step === "expired" || r.step === "used") {
+            const [title, more] = {
+              version: ["This invitation was made with a different version of Bosh", ""],
+              expired: ["This invitation has expired", "Invitations work for a while, then stop. "],
+              used: [
+                "This invitation has been used",
+                "Each invitation makes one account. If that was you, sign in with the name and password you chose. ",
+              ],
+            }[r.step];
             return `<div class="panel">
-   <h1 tabindex="-1">${r.step === "used" ? "This invitation has been used" : "This invitation has expired"}</h1>
-   <p class="lede">${r.step === "used" ? "Each invitation makes one account. If that was you, sign in with the name and password you chose." : "Invitations work for a while, then stop."} Ask whoever sent it for a new one.</p>
+   <h1 tabindex="-1">${title}</h1>
+   <p class="lede">${more}Ask whoever sent it for a new one.</p>
    <div class="actions"><a class="button ghost" href="#signin">Go to sign in</a></div></div>`;
+          }
           if (r.step === "sso")
             return `<div class="panel">
    <h1 tabindex="-1">${mock.named ? `You've been invited to ${esc(server.name)}` : "You've been invited"}</h1>
@@ -2921,6 +2939,8 @@
           }. Skipped steps wait in Settings.</p>`
         : ""
     }
+    <div class="setup-casting"><label class="switch"><span>Look for TVs and speakers</span><input type="checkbox" role="switch" aria-describedby="cast-hint"><span class="track" aria-hidden="true"></span></label>
+      <p class="hint" id="cast-hint">When someone opens the cast menu, Bosh looks for devices on your network to play on. You can change this in Settings → Network.</p></div>
     ${stepActions("Finish setup", "playback")}
    </form>
   </div>`;
@@ -3017,7 +3037,7 @@
         // return from it), sit on sign-in's card over the night, so the way in reads as one.
         if (
           route.page === "two-step" ||
-          (route.page === "invite" && !["expired", "used", "ts"].includes(route.step) && !mock.pw)
+          (route.page === "invite" && !["expired", "used", "ts", "version"].includes(route.step) && !mock.pw)
         ) {
           screen.firstElementChild.classList.add("card");
           screen.insertAdjacentHTML("afterbegin", doorArt);

@@ -37,6 +37,9 @@
   },
   "server": {
     "saidSaved": "Saved.",
+    "signIn": "Sign-in page",
+    "art": "Show artwork behind sign-in",
+    "artHint": "Anyone who opens the sign-in page can see this picture. Bosh chooses a backdrop from a title every profile can see.",
     "nameEmpty": "Enter a name. People see it when they sign in.",
     "nameTitle": "Name",
     "name": "Server name",

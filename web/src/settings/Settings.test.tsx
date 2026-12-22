@@ -105,6 +105,31 @@ test("every built area's entry shows, in four groups", async () => {
   expect(guide.getAttribute("rel")).toBe("noopener noreferrer");
 });
 
+test("sign-in artwork is an explicit server choice", async () => {
+  const settings = {
+    name: null,
+    language: "en",
+    country: "US",
+    time_zone: "UTC",
+    host_time_zone: "UTC",
+    time_zone_set: false,
+    sign_in_art: false,
+  };
+  const sent = signedIn({
+    "GET /api/v1/server/settings": () => ({ status: 200, body: settings }),
+    "PATCH /api/v1/server/settings": () => ({
+      status: 200,
+      body: { settings: { ...settings, sign_in_art: true }, refetch: [] },
+    }),
+  });
+  start("/settings/server");
+  const control = await screen.findByRole("switch", { name: "Show artwork behind sign-in" });
+  expect(control.getAttribute("aria-checked")).toBe("false");
+  await userEvent.click(control);
+  await waitFor(() => expect(control.getAttribute("aria-checked")).toBe("true"));
+  expect(sentTo(sent, "PATCH /api/v1/server/settings")[0]?.body).toEqual({ sign_in_art: true });
+});
+
 test("the server's name saves when it changes; one never set isn't wrong for passing through", async () => {
   let name: string | null = null;
   const sent = signedIn({

@@ -21,11 +21,11 @@
   overflow: hidden;
   background: var(--color-night);
 }
-.door-art[data-art]::before {
+.door-art::before {
   content: "";
   position: absolute;
   inset: -64px;
-  background: var(--art) center / cover no-repeat;
+  background: url("/api/v1/server/sign-in-art") center / cover no-repeat;
   filter: blur(36px) saturate(1.25);
   transform: scale(1.05);
 }

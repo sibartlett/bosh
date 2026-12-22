@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT sign_in_art AS \"art!: bool\" FROM server_name WHERE id = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "art!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "server_name",
+            "name": "sign_in_art"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1328138f0a0d40fdcf74d37fc9e445face38cabecbb51c9c07c6abb5150a89ca"
+}

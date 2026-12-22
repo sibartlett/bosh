@@ -77,6 +77,7 @@ export function serverRead(url: URL, startedAt: number, shown: typeof libraries)
     "/api/v1/metadata/candidates": noItems,
     "/api/v1/server/setup": { at: "done", docker: false, done: [], skipped: [], finished: true },
     "/api/v1/server/settings": {
+      sign_in_art: false,
       name: serverName,
       country: "CA",
       language: "en",

@@ -31,6 +31,9 @@ const MEMBER: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from
 
 struct Server {
     dir: tempfile::TempDir,
+    accounts: accounts::Accounts,
+    db: db::Db,
+    limits: limits::ProfileLimits,
     api: Api,
     catalog: Catalog,
     blobs: Blobs,
@@ -65,8 +68,17 @@ async fn server(viewer: Option<Viewer>) -> Server {
     let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
     let blobs = Blobs::new(dir.path().join("blobs"));
     blobs.on_missing(scan::artwork::BlobRepair::new(catalog.clone(), jobs.clone()), context.clone());
-    let api = Api::new(context, db, accounts, catalog.clone(), connections, jobs.clone(), Arc::new(Signed(viewer)))
-        .with_blobs(blobs.clone());
+    let limits = limits::ProfileLimits::new(context.clone(), db.clone());
+    let api = Api::new(
+        context,
+        db.clone(),
+        accounts.clone(),
+        catalog.clone(),
+        connections,
+        jobs.clone(),
+        Arc::new(Signed(viewer)),
+    )
+    .with_blobs(blobs.clone());
     let added = catalog
         .add_library(NewLibrary {
             name: "Movies".into(),
@@ -77,12 +89,27 @@ async fn server(viewer: Option<Viewer>) -> Server {
         })
         .await
         .unwrap();
-    Server { dir, api, catalog, blobs, jobs, library: added.library.id, location: added.locations[0].id }
+    Server {
+        dir,
+        accounts,
+        db,
+        limits,
+        api,
+        catalog,
+        blobs,
+        jobs,
+        library: added.library.id,
+        location: added.locations[0].id,
+    }
 }
 
 impl Server {
     /// A movie matched with a poster, fetched as `picture` when given.
     async fn movie(&self, title: &str, picture: Option<Vec<u8>>) -> Uuid {
+        self.with_art(title, picture, "poster").await
+    }
+
+    async fn with_art(&self, title: &str, picture: Option<Vec<u8>>, kind: &str) -> Uuid {
         let part = NewPart {
             file: FileFacts { path: format!("{title}.mkv"), size: 1, modified: None, version: None, fingerprint: None },
             position: 0,
@@ -96,7 +123,7 @@ impl Server {
             ids: vec![("tmdb".into(), title.into())],
             title: title.into(),
             artwork: vec![NewArtwork {
-                kind: "poster".into(),
+                kind: kind.into(),
                 url: format!("https://pictures.test/{title}.png"),
                 language: None,
                 tier: None,
@@ -130,6 +157,31 @@ impl Server {
 
 async fn bytes(response: Response) -> Vec<u8> {
     response.into_body().collect().await.unwrap().to_bytes().to_vec()
+}
+
+#[tokio::test]
+async fn sign_in_art_requires_opt_in_and_access_for_every_profile() {
+    let s = server(None).await;
+    let code = s.accounts.setup_code().await.unwrap().unwrap();
+    let owner =
+        s.accounts.setup(&code, "Sam", "correct horse battery", None, &accounts::Device::default()).await.unwrap();
+    s.with_art("Orbit", Some(png(10, 10)), "backdrop").await;
+    let path = "/api/v1/server/sign-in-art";
+    assert_eq!(s.get(path, None).await.status(), StatusCode::NO_CONTENT);
+    let mut tx = s.db.write().await.unwrap();
+    accounts::Accounts::set_sign_in_art_in(&mut tx, true).await.unwrap();
+    tx.commit().await.unwrap();
+    let response = s.get(path, None).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    let id = Uuid::from_u128(777);
+    s.accounts.add_moved_profile(id, owner.me.account, "Alex").await.unwrap();
+    s.limits.set(id, limits::Limits { libraries: Some(vec![]), ..Default::default() }).await.unwrap();
+    assert_eq!(s.get(path, None).await.status(), StatusCode::NO_CONTENT);
+    s.limits.set(id, limits::Limits::default()).await.unwrap();
+    assert_eq!(s.get(path, None).await.status(), StatusCode::OK);
+    std::fs::remove_dir_all(s.dir.path().join("blobs")).unwrap();
+    assert_eq!(s.get(path, None).await.status(), StatusCode::NO_CONTENT);
 }
 
 #[tokio::test]

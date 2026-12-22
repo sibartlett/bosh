@@ -38,6 +38,7 @@ import {
   stepName,
   setupProgressQuery,
   useProgress,
+  type ChangeProgress,
   type LaterStep,
   type Progress,
 } from "./progress";
@@ -113,11 +114,7 @@ export type StepProps = {
   choose: (plex: boolean) => void;
 };
 
-function LaterStepPage(props: {
-  me: Me;
-  progress: Progress | null;
-  change: (update: (was: Progress) => Progress) => void;
-}) {
+function LaterStepPage(props: { me: Me; progress: Progress | null; change: ChangeProgress }) {
   const { t } = useTranslation(["common", "setup"]);
   const { step } = useParams();
   const { change } = props;
@@ -159,23 +156,29 @@ function LaterStepPage(props: {
     }
   };
   const next = () => {
-    change((was) => ({
-      ...was,
-      done: was.done.includes(id) ? was.done : [...was.done, id],
-      skipped: was.skipped.filter((s) => s !== id),
-      lastSkipped: was.lastSkipped === id ? undefined : was.lastSkipped,
-      at: following ?? id,
-    }));
+    change(
+      (was) => ({
+        ...was,
+        done: was.done.includes(id) ? was.done : [...was.done, id],
+        skipped: was.skipped.filter((s) => s !== id),
+        lastSkipped: was.lastSkipped === id ? undefined : was.lastSkipped,
+        at: following ?? id,
+      }),
+      [id],
+    );
     onward();
   };
   const skipped = (said: boolean) => {
-    change((was) => ({
-      ...was,
-      skipped: was.skipped.includes(id) ? was.skipped : [...was.skipped, id],
-      done: was.done.filter((s) => s !== id),
-      lastSkipped: id,
-      at: following ?? id,
-    }));
+    change(
+      (was) => ({
+        ...was,
+        skipped: was.skipped.includes(id) ? was.skipped : [...was.skipped, id],
+        done: was.done.filter((s) => s !== id),
+        lastSkipped: id,
+        at: following ?? id,
+      }),
+      [id],
+    );
     if (said) say(t("setup:skippedStep", { step: stepInSentence(id) }));
     onward();
   };
@@ -184,14 +187,17 @@ function LaterStepPage(props: {
   const choose = (plex: boolean) => {
     const to = plex ? "plex" : "libraries";
     const left = plex ? "libraries" : "plex";
-    change((was) => ({
-      ...was,
-      // The step left out is skipped, never done: the server keeps one or the other.
-      done: [...was.done.filter((s) => s !== left && s !== "start"), "start"],
-      skipped: [...was.skipped.filter((s) => s !== "start" && s !== to && s !== left), left],
-      lastSkipped: undefined,
-      at: to,
-    }));
+    change(
+      (was) => ({
+        ...was,
+        // The step left out is skipped, never done: the server keeps one or the other.
+        done: [...was.done.filter((s) => s !== left && s !== "start"), "start"],
+        skipped: [...was.skipped.filter((s) => s !== "start" && s !== to && s !== left), left],
+        lastSkipped: undefined,
+        at: to,
+      }),
+      ["start", "libraries", "plex"],
+    );
     navigate(`/setup/${to}`);
   };
   const notice = stepNotice(id, progress, welcome === id);

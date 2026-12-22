@@ -1036,6 +1036,7 @@ struct Document;
 fn the_server_and_signing_in() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(server))
+        .routes(routes!(artwork::sign_in_art))
         .routes(routes!(settings::get_server, settings::change_server))
         .routes(routes!(settings::get_playback, settings::change_playback))
         .routes(routes!(openapi))
