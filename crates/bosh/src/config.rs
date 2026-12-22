@@ -55,7 +55,7 @@ pub struct Flags {
     #[arg(long, env = "BOSH_FFPROBE", value_name = "PROGRAM", global = true)]
     pub ffprobe: Option<PathBuf>,
 
-    /// Reverse proxies whose forwarded headers say each client's own address, separated by commas: addresses or networks holding proxies alone (`127.0.0.1,::1`); set here, Settings → Network only shows them [default: the list Settings → Network keeps, none at first]
+    /// Reverse proxies whose forwarded headers say each client's own address, separated by commas: addresses or networks holding proxies alone (`127.0.0.1,::1`), never every address or a wide public network; set here, Settings → Network only shows them [default: the list Settings → Network keeps, none at first]
     #[arg(long, env = TRUSTED_PROXIES_VAR, value_name = "ADDRESSES", global = true)]
     pub trusted_proxies: Option<String>,
 
@@ -187,6 +187,17 @@ impl Config {
             data_dir,
         })
     }
+
+    /// Refuses trusted proxies holding a network Settings would refuse as
+    /// too wide: anyone in it could say who they are. Only the server uses
+    /// them, so the other commands don't ask.
+    pub fn refuse_wide_proxies(&self) -> Result<(), ConfigError> {
+        match self.trusted_proxies.as_ref().and_then(|(trusted, _)| trusted.too_wide()) {
+            Some((network, proxies::Refusal::Everyone)) => Err(ConfigError::TooWide(network, "is every address")),
+            Some((network, _)) => Err(ConfigError::TooWide(network, "is too much of the internet")),
+            None => Ok(()),
+        }
+    }
 }
 
 /// The environment variable that names the trusted proxies.
@@ -209,24 +220,14 @@ fn trusted_proxies(
         None => env.filter(named).map(|env| (env, proxies::SetBy::Environment)),
     };
     if let Some((list, set_by)) = set {
-        return Ok(Some((narrow(proxies::Trusted::parse(list)?)?, set_by)));
+        return Ok(Some((proxies::Trusted::parse(list)?, set_by)));
     }
     match listed {
         Some(listed) if !listed.is_empty() => {
             let trusted = listed.iter().map(|one| one.parse::<proxies::Network>()).collect::<Result<_, _>>()?;
-            Ok(Some((narrow(trusted)?, proxies::SetBy::File)))
+            Ok(Some((trusted, proxies::SetBy::File)))
         }
         _ => Ok(None),
-    }
-}
-
-/// `trusted`, unless it holds a network Settings would refuse as too wide:
-/// anyone in it could say who they are.
-fn narrow(trusted: proxies::Trusted) -> Result<proxies::Trusted, ConfigError> {
-    match trusted.too_wide() {
-        Some((network, proxies::Refusal::Everyone)) => Err(ConfigError::TooWide(network, "is every address")),
-        Some((network, _)) => Err(ConfigError::TooWide(network, "is too much of the internet")),
-        None => Ok(trusted),
     }
 }
 
@@ -411,15 +412,11 @@ mod tests {
         assert!(matches!(err, ConfigError::TrustedProxies(_)), "{err}");
         assert!(err.to_string().contains("proxy.example.org"), "{err}");
         for (wide, why) in [("0.0.0.0/0", "every address"), ("::/0", "every address"), ("198.0.0.0/8", "too much")] {
-            for err in [
-                trusted_proxies(Some(&format!("::1,{wide}")), true, None, None).unwrap_err(),
-                trusted_proxies(None, false, None, Some(&[wide.to_owned()])).unwrap_err(),
-            ] {
-                let err = err.to_string();
-                assert!(err.contains(wide) && err.contains(why), "{err}");
-            }
+            let listed = Flags { trusted_proxies: Some(format!("::1,{wide}")), ..flags(dir.path()) };
+            let err = Config::resolve(&listed).unwrap().refuse_wide_proxies().unwrap_err().to_string();
+            assert!(err.contains(wide) && err.contains(why), "{err}");
         }
-        assert!(trusted_proxies(Some("104.16.0.0/13"), false, None, None).is_ok());
+        assert!(config.refuse_wide_proxies().is_ok());
     }
 
     #[test]

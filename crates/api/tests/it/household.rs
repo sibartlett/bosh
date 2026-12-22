@@ -2008,8 +2008,11 @@ async fn emails_go_through_the_mail_server_the_environment_sets_until_it_doesnt(
 
     run("INSERT INTO connections(id,integration,name,roles,config,created,updated) VALUES(x'00000000000000000000000000000009','smtp','smtp','[]','{}',1,1)").await;
     assert_eq!(through().await, Some(smtp::CONFIGURED), "before the one saved");
+    run("INSERT INTO notification_failures(kind,subject,since,told) SELECT 'connection_unhealthy',configured,1,1 FROM notification_mail").await;
     routes::mail_server(&s.db, None).await.unwrap();
     assert_eq!((through().await, waiting().await), (Some(Uuid::from_u128(9)), 1), "then through the one saved");
+    let told = notifications::alerts::told(&s.db, "connection_unhealthy", smtp::CONFIGURED).await.unwrap();
+    assert_eq!(told, None, "its outage is over with it");
 
     routes::mail_server(&s.db, Some(smtp::CONFIGURED)).await.unwrap();
     run("DELETE FROM connections").await;

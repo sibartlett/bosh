@@ -87,12 +87,13 @@ impl Vars<'_> {
 /// the path: it may be the secret, set by mistake where its file goes.
 fn read(path: &str, name: &str) -> Result<String, EnvironmentError> {
     let failed = |err| EnvironmentError::File(name.to_owned(), err);
-    let mut text = String::new();
-    let file = std::fs::File::open(path).map_err(failed)?;
-    file.take(FILE_AT_MOST as u64 + 1).read_to_string(&mut text).map_err(failed)?;
-    if text.len() > FILE_AT_MOST {
+    let mut held = Vec::new();
+    let file = std::fs::File::open(path.trim()).map_err(failed)?;
+    file.take(FILE_AT_MOST as u64 + 1).read_to_end(&mut held).map_err(failed)?;
+    if held.len() > FILE_AT_MOST {
         return Err(EnvironmentError::FileTooLong(name.to_owned()));
     }
+    let text = String::from_utf8(held).map_err(|_| EnvironmentError::NotText(format!("the file {name} names")))?;
     let value = text.trim_end_matches(['\r', '\n']);
     if value.trim().is_empty() {
         return Err(EnvironmentError::FileEmpty(name.to_owned()));
@@ -110,9 +111,16 @@ fn mail_server(vars: &Vars) -> Result<Option<Configured>, EnvironmentError> {
     let host = vars.checked("BOSH_SMTP_HOST", "not a server's name, such as smtp.example.com", |host| {
         smtp::valid_host(host).then(|| host.to_owned())
     })?;
-    let port = vars.checked("BOSH_SMTP_PORT", "not a port, from 1 to 65535", |port| {
-        port.parse::<u16>().ok().filter(|port| *port != 0)
-    })?;
+    // Kubernetes sets it to an address (`tcp://10.0.0.5:25`) for a service
+    // called `bosh-smtp`: that sets nothing here.
+    let port = vars
+        .checked("BOSH_SMTP_PORT", "not a port, from 1 to 65535", |port| {
+            if port.starts_with("tcp://") {
+                return Some(None);
+            }
+            port.parse::<u16>().ok().filter(|port| *port != 0).map(Some)
+        })?
+        .flatten();
     let encryption = vars.checked("BOSH_SMTP_ENCRYPTION", "neither starttls nor tls", |encryption| {
         ["STARTTLS", "TLS"].into_iter().find(|known| known.eq_ignore_ascii_case(encryption))
     })?;
@@ -121,6 +129,7 @@ fn mail_server(vars: &Vars) -> Result<Option<Configured>, EnvironmentError> {
     })?;
     let credential = |name| vars.secret(name, "too long, or more than one line", smtp::valid_credential);
     let (username, password) = (credential("BOSH_SMTP_USERNAME")?, credential("BOSH_SMTP_PASSWORD")?);
+    let username = username.map(|name| name.trim().to_owned());
 
     let missing: Vec<&str> = [
         (host.is_none(), "BOSH_SMTP_HOST"),
@@ -190,6 +199,8 @@ mod tests {
     fn nothing_set_or_only_blanks_sets_nothing() {
         assert!(connections(&|_| None).unwrap().is_empty());
         assert!(connections(&|_| Some(" ".into())).unwrap().is_empty());
+        let linked = |name: &str| (name == "BOSH_SMTP_PORT").then(|| "tcp://10.0.0.5:25".into());
+        assert!(connections(&linked).unwrap().is_empty(), "Kubernetes' own");
     }
 
     fn refused(changes: &[(&str, &str)]) -> String {
@@ -243,7 +254,7 @@ mod tests {
         };
         assert_eq!(from_file(" kept as it is \r\n").unwrap().unwrap(), " kept as it is ");
         assert_eq!(from_file("\n").unwrap_err().to_string(), "the file BOSH_SMTP_PASSWORD_FILE names is empty");
-        let long = from_file(&"a".repeat(FILE_AT_MOST + 1)).unwrap_err();
+        let long = from_file(&"é".repeat(FILE_AT_MOST)).unwrap_err();
         assert!(matches!(long, EnvironmentError::FileTooLong(_)), "{long}");
         let lines = from_file("one\ntwo\n").unwrap_err().to_string();
         assert!(lines.starts_with("BOSH_SMTP_PASSWORD_FILE can't be used"), "{lines}");

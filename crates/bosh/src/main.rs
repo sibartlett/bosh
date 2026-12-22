@@ -109,6 +109,8 @@ enum RunError {
     Levels(#[from] logging::LevelsError),
     #[error(transparent)]
     Database(#[from] database::OpenError),
+    #[error("notifications can't be told which mail server to use: {0}")]
+    MailServer(#[source] db::DbError),
     #[error("can't start the async runtime: {0}")]
     Runtime(#[source] io::Error),
     #[error("can't listen on {0}: {1}{hint}", hint = listen_hint(.1))]
@@ -201,6 +203,7 @@ enum Ended {
 
 fn run(flags: &Flags) -> Result<(), RunError> {
     let config = Config::resolve(flags)?;
+    config.refuse_wide_proxies()?;
     let configured = environment::connections(&|name| std::env::var_os(name))?;
     let filter = logging::filter(&config.log)?;
     // Locked before anything is written, so a second copy leaves the first's
@@ -319,7 +322,8 @@ fn run_once(
         );
         let mail_server = connections.store().configured(smtp::ID).map(|info| info.id);
         if let Err(err) = notifications::routes::mail_server(&db, mail_server).await {
-            tracing::error!("notifications can't be told which mail server to use: {err}");
+            db.close().await;
+            return Err(RunError::MailServer(err));
         }
         // The parts register their jobs' handlers and schedules here as
         // they're built.

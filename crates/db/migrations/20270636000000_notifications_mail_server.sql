@@ -9,6 +9,12 @@ CREATE VIEW notification_services AS
  FROM connections WHERE integration IN ('ntfy','discord')
  UNION ALL SELECT 'email',coalesce(configured,(SELECT id FROM connections WHERE integration='smtp' LIMIT 1)),NULL,audience,NULL
  FROM notification_mail;
+-- The mail server used until now isn't any more, so nor is its outage one
+-- to say has ended.
+CREATE TRIGGER notification_mail_server AFTER UPDATE OF configured ON notification_mail BEGIN
+ DELETE FROM notification_failures WHERE kind='connection_unhealthy'
+ AND (subject=OLD.configured OR subject IN (SELECT id FROM connections WHERE integration='smtp'));
+END;
 -- As disconnecting one saved does.
 CREATE TRIGGER notification_unset AFTER UPDATE OF configured ON notification_mail
  WHEN NEW.configured IS NULL AND NOT EXISTS (SELECT 1 FROM connections WHERE integration='smtp') BEGIN
