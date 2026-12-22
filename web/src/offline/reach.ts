@@ -21,16 +21,23 @@ export async function reachable(): Promise<boolean> {
   return answer ?? false;
 }
 
-/** Refused, rather than out of reach, starting up or asked too often: asking again won't change it. */
+/** Refused, rather than out of reach, failing or asked too often: asking again won't change it. */
 const refused = (error: unknown) =>
   error instanceof Failure && error.status >= 400 && error.status < 500 && error.status !== 429;
+
+/** Whether Bosh waits for a restored backup's keys, which only the whole app can give it: until then it says who no one is. */
+const waitsForKeys = (signal: AbortSignal) =>
+  call(api.GET("/api/v1/auth/setup", { signal })).then(
+    (setup) => setup.keys_needed,
+    () => false,
+  );
 
 /** Who's signed in: none when Bosh refuses to say (signed out, say), and null when it couldn't answer after all. */
 export async function whoIsIn(): Promise<{ me?: Me } | null> {
   const stop = new AbortController();
   const asked = call(api.GET("/api/v1/me", { signal: stop.signal })).then(
     (me) => ({ me }),
-    (error: unknown) => (refused(error) ? {} : null),
+    async (error: unknown) => (refused(error) || (await waitsForKeys(stop.signal)) ? {} : null),
   );
   const answer = await within(asked, answerWithin);
   if (answer === null) stop.abort();

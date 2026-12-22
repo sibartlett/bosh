@@ -113,7 +113,6 @@ export function RestoreFlow({
         facts={going.facts}
         keys={going.facts.keys && !going.answer.withoutKeys}
         restored={restore.isSuccess}
-        lost={lost !== null}
         backedUpFirst={restore.data?.backed_up_first ?? null}
         byHand={restore.data && restore.data.restarts === false}
       />
@@ -383,8 +382,6 @@ export function RestoreScreen(props: {
   facts: BackupFacts | null;
   keys: boolean | null;
   restored: boolean;
-  /** Its answer never came. */
-  lost?: boolean;
   backedUpFirst: string | null;
   byHand?: boolean;
 }) {
@@ -432,16 +429,16 @@ export function RestoreScreen(props: {
     if (!element.open) showModal(element);
     element.querySelector("h1")?.focus();
   }, []);
-  // Unanswered, or restarting: said once it takes a while.
-  const unheard = restored || gone || !!props.lost;
+  // Restarting, or nothing heard of how far it is: said once it takes a while.
+  const waiting = restored ? "restart" : gone || page.isPaused ? "word" : null;
   useEffect(() => {
-    if (!unheard) return;
+    if (!waiting) return;
     const slow = setTimeout(() => setLonger(true), longerAfter);
     return () => {
       clearTimeout(slow);
       setLonger(false);
     };
-  }, [unheard]);
+  }, [waiting]);
   // Once it's ready, the server restarts: wait for it to come back with no sessions.
   useEffect(() => {
     if (!restored) return;

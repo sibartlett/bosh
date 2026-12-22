@@ -99,11 +99,16 @@ describe("switching in place", () => {
   }
 
   /** The whole app, gone offline from a button, with Home kept in its cache. */
-  async function switched(answer: () => { status: number; body?: unknown; raw?: string }) {
+  type Answer = () => { status: number; body?: unknown; raw?: string };
+  async function switched(
+    answer: Answer,
+    setup: Answer = () => ({ status: 200, body: { needed: false, keys_needed: false } }),
+  ) {
     noteLastHere({ account: "a", profile: "p", owner: "Sam" });
     serve({
       "GET /api/v1/server": () => ({ status: 200, body: { version: "1", name: null } }),
       "GET /api/v1/me": answer,
+      "GET /api/v1/auth/setup": setup,
     });
     const client = new QueryClient();
     client.setQueryData(["me"], me);
@@ -151,6 +156,14 @@ describe("switching in place", () => {
     expect(client.getQueryData(["me"])).toMatchObject({ profile: { limits: "new" } });
     expect(client.getQueryState(["home"])?.isInvalidated).toBe(true);
     expect(document.activeElement).toBe(document.getElementById("content"));
+  });
+
+  it("hands over to the whole app when Bosh waits for a backup's keys", async () => {
+    await switched(
+      () => ({ status: 503, body: { code: "unavailable", message: "Bosh waits for its keys." } }),
+      () => ({ status: 200, body: { needed: false, keys_needed: true } }),
+    );
+    expect(await whole()).toBeTruthy();
   });
 
   it("keeps nothing for another profile", async () => {
