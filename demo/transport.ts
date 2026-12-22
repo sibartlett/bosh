@@ -10,7 +10,6 @@ import { collections, collectionPath } from "./collections";
 import { loadLibrary } from "./library";
 import { candidates, manage } from "./manage";
 import { previewColumns, previewRows, previewSet, videoFile } from "./media-format";
-import { relatedMovies } from "./metadata";
 import { demoLogs } from "./logs";
 import { liveApi } from "./live";
 import { demoRecordings } from "./recordings";
@@ -349,12 +348,7 @@ export function createTransport(
     if (!ageAllowsLive(age) && (path.startsWith("/api/v1/live/") || path.startsWith("/api/v1/cast/channel"))) {
       return json({ code: "forbidden", message: "Live TV is off for this profile." }, { status: 403 });
     }
-    // Activity's queue shows each work's picture as its page does.
-    const pictureOf = (work: string) => {
-      const detail = data.detail(work);
-      return detail?.backdrop ?? detail?.poster ?? null;
-    };
-    const download = await downloads.request(request, url, profile, pictureOf);
+    const download = await downloads.request(request, url, profile, data.detail);
     if (download) return download;
     const dvr = await recording(request, url, profile);
     if (dvr) return dvr;
@@ -611,10 +605,7 @@ export function createTransport(
             if (!Number.isInteger(limit) || limit < 1 || limit > 60)
               return json({ code: "bad_request", message: "`limit` must be a number from 1 to 60." }, { status: 400 });
             return json({
-              items: (relatedMovies[detail.id] ?? [])
-                .filter((id) => data.movieIds.includes(id))
-                .slice(0, limit)
-                .map(data.card),
+              items: data.related(detail.id).slice(0, limit).map(data.card),
             } satisfies Schema["RelatedWorks"]);
           }
           case "previews": {

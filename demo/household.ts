@@ -4,7 +4,7 @@ import { day, hour, noItems, relativeTime, type DemoClock } from "./clock";
 import { createDownloads } from "./downloads";
 import { invalid, json } from "./respond";
 import { cleanLabels, orderedLibraries, type LibraryState, type Limits } from "./library";
-import { titleMetadata, withinAge } from "./metadata";
+import { ratingSystems, titleMetadata, withinAge } from "./metadata";
 import { liveLineup } from "./schedule";
 
 type Schema = components["schemas"];
@@ -19,20 +19,6 @@ const guestId = "demo-guest";
 const profilePictures = demoUrl("avatars/");
 
 type AgeLimit = Schema["AgeLimit"];
-
-const ratingSystems: Schema["RatingSystems"] = {
-  items: [
-    {
-      country: "US",
-      ratings: [
-        { rating: "G", age: 0 },
-        { rating: "PG", age: 8 },
-        { rating: "PG-13", age: 13 },
-        { rating: "R", age: 17 },
-      ],
-    },
-  ],
-};
 
 const ratingAge = (country: string, rating: string) =>
   ratingSystems.items.find((system) => system.country === country)?.ratings.find((item) => item.rating === rating)?.age;
@@ -224,22 +210,27 @@ export function createHousehold(
     };
   }
 
-  /** The limits in words, for the preview of what a profile sees. */
+  /** The limits in the server's words (crates/i18n/locales/en.json, `limits.sees`), for what a profile sees. */
   function limitLines(limits: Limits | null) {
     const lines: Schema["Sees"]["lines"] = [];
     if (!limits) return lines;
     const { age, unrated, hidden, shown, show } = limits;
-    if (age !== null) lines.push({ kind: "age", text: `Works rated for age ${age} and under.` });
-    if (age !== null && !unrated) lines.push({ kind: "unrated", text: "Unrated works are hidden." });
-    if (limits.libraries) {
-      const names = orderedLibraries(lib, limits, libraries).map(({ name }) => name);
-      lines.push({ kind: "libraries", text: `Shared libraries: ${names.join(", ") || "None"}.` });
+    const add = (kind: string, text: string) => lines.push({ kind, text });
+    const shared = orderedLibraries(lib, limits, libraries).map(({ name }) => name);
+    if (!limits.libraries) add("libraries", "Every library, and new ones as they're added.");
+    else add("libraries", shared.length ? `Only ${shared.join(", ")}.` : "No library.");
+    const labelled = shown?.length ? shown.join(", ") : null;
+    if (age === null) add("age", "Every age rating.");
+    else {
+      add("age", `Works rated for age ${age} and under.`);
+      if (unrated) add("unrated", "Unrated works too.");
+      else if (labelled && show === "as_well") add("unrated", "No unrated works, unless a label shows them.");
+      else add("unrated", "No unrated works.");
     }
-    if (hidden?.length) lines.push({ kind: "labels", text: `Hidden labels: ${hidden.join(", ")}.` });
-    if (shown?.length) {
-      const how = show === "instead" ? "Only these labels" : "Also shown";
-      lines.push({ kind: "labels", text: `${how}: ${shown.join(", ")}.` });
-    }
+    if (hidden?.length) add("hidden", `Never anything labeled ${hidden.join(", ")}.`);
+    if (labelled && show === "instead") add("shown", `Only works labeled ${labelled}.`);
+    else if (labelled && age !== null) add("shown", `Also works labeled ${labelled}, whatever their rating.`);
+    else if (labelled) add("shown", "Labels set to show works past an age limit change nothing until one is set.");
     return lines;
   }
 

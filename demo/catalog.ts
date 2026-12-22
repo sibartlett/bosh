@@ -2,7 +2,7 @@ import type { components } from "../web/src/schema";
 import { hasLabel } from "../web/src/limits/labelNames";
 import films from "./media.json";
 import artwork from "./artwork.json";
-import { biographies, foldName, relatedMovies, showMetadata, titleMetadata, withinAge } from "./metadata";
+import { biographies, foldName, ratedFor, relatedMovies, showMetadata, titleMetadata, withinAge } from "./metadata";
 import { orderedLibraries, type LibraryState, type Limits } from "./library";
 import { artworkFile, stillFile } from "./media-format";
 import type { State, WatchState } from "./state";
@@ -19,7 +19,11 @@ type Asset = {
 export type Assets = Record<string, Asset>;
 
 export const allMovieIds = films.filter((film) => film.episode === null).map((film) => film.id);
-export const episodeCount = films.length - allMovieIds.length;
+const episodeIds = films
+  .flatMap(({ id, episode }) => (episode === null ? [] : [{ id, episode }]))
+  .sort((first, second) => first.episode - second.episode)
+  .map(({ id }) => id);
+export const episodeCount = episodeIds.length;
 export const movies = { id: "movies", name: "Movies", kind: "movies", language: "en", works: allMovieIds.length };
 export const shows = { id: "shows", name: "TV Shows", kind: "shows", language: "en", works: 1 };
 export const showId = "caminandes";
@@ -95,26 +99,32 @@ function localDate(at: number): string {
 /** How many days after the demo starts its show's next episode airs, for Home's Coming soon. */
 const COMING_IN_DAYS = 5;
 
-/** Why `limits` hide a title, if they do: one answer for the limits' preview and everything the profile can play. */
+/**
+ * Why Maya's `limits` hide a title from her, if they do: one answer for the
+ * limits' preview and everything she can play.
+ */
 export function reasonHidden(lib: LibraryState, limits: Limits | null, id: string): string | undefined {
   if (!limits) return;
   const { age, libraries, shown, show, unrated } = limits;
-  const labelHides = (work: string) => limits.hidden?.some((label) => hasLabel(lib.labels[work] ?? [], label));
-  const series = id === showId;
-  if (!series && !allMovieIds.includes(id))
-    return reasonHidden(lib, limits, showId) ?? (labelHides(id) ? "A hidden label applies." : undefined);
-  if (series && films.every((film) => film.episode === null || labelHides(film.id))) return "All episodes are hidden.";
-  if (libraries && !libraries.includes(series ? shows.id : movies.id)) return "This library is not shared.";
-  if (labelHides(id)) return "A hidden label applies.";
-  if (shown?.some((label) => hasLabel(lib.labels[id] ?? [], label))) return;
-  if (show === "instead" && shown?.length) return "None of the required labels apply.";
-  const edit = lib.edits[id];
-  const rating =
-    edit?.fields?.content_rating !== undefined
-      ? edit.fields.content_rating
-      : (series ? showMetadata : titleMetadata[edit?.match ?? id])?.contentRating;
-  if (!rating && !unrated && age !== null) return "Unrated works are hidden.";
-  if (rating && !withinAge(rating, age)) return "Rated " + rating + ", above the age limit of " + age + ".";
+  const labelsOf = (work: string) => lib.labels[work] ?? [];
+  const hiding = (work: string) => limits.hidden?.filter((label) => hasLabel(labelsOf(work), label)) ?? [];
+  const labelled = (names: string[]) =>
+    names.length ? `It’s labeled ${names.join(", ")}, which Maya never sees.` : undefined;
+  if (id !== showId && !allMovieIds.includes(id)) return reasonHidden(lib, limits, showId) ?? labelled(hiding(id));
+  const library = id === showId ? shows : movies;
+  if (libraries && !libraries.includes(library.id)) return `It’s in ${library.name}, which Maya doesn’t see.`;
+  const label = labelled(hiding(id));
+  if (label) return label;
+  if (id === showId && episodeIds.every((episode) => hiding(episode).length))
+    return "A label hides each of its episodes from Maya.";
+  if (shown?.some((name) => hasLabel(labelsOf(id), name))) return;
+  if (show === "instead" && shown?.length) return `Maya sees only works labeled ${shown.join(", ")}.`;
+  if (age === null) return;
+  const { match, fields } = lib.edits[id] ?? {};
+  const own = id === showId ? showMetadata : titleMetadata[match ?? id];
+  const rating = fields?.content_rating !== undefined ? fields.content_rating : own?.contentRating;
+  if (ratedFor(rating) === null) return unrated ? undefined : "It isn’t rated, and Maya doesn’t see unrated works.";
+  if (!withinAge(rating, age)) return `Rated ${rating}, above Maya’s age limit of ${age}.`;
 }
 
 export function catalog(
@@ -131,6 +141,12 @@ export function catalog(
   const movieLibrary = { ...movies, works: movieIds.length };
   const showLibrary = { ...shows, works: Number(showVisible) };
   const libraries = orderedLibraries(lib, limits, [movieLibrary, showLibrary]);
+  // A frame of the video itself, whatever its title is matched to.
+  const frameOf = (id: string): Schema["PictureInfo"] => {
+    const asset = assets[id];
+    if (!asset) throw new Error(`Missing media for ${id}`);
+    return { address: mediaUrl(stillFile(id)), hash: id, width: asset.width, height: asset.height };
+  };
   const playable = films
     .filter((film) => sees(film.id))
     .map((film) => {
@@ -140,7 +156,7 @@ export function catalog(
       const metadata = titleMetadata[source.id];
       if (!metadata) throw new Error(`Missing metadata for ${film.id}`);
       const { width, height, duration } = asset;
-      const frame = { address: mediaUrl(stillFile(film.id)), hash: film.id, width, height };
+      const frame = frameOf(film.id);
       const picture = backdrops.get(source.id) ?? frame;
       const episode =
         film.episode === null ? null : { id: showId, title: seriesTitle, season: 1, number: film.episode };
@@ -197,7 +213,8 @@ export function catalog(
   const episodes = playable
     .filter((film) => film.episode !== null)
     .sort((first, second) => first.episode!.number - second.episode!.number);
-  const still = episodes[0]?.picture;
+  // The same for every profile, whichever episodes it sees.
+  const showFrame = frameOf(episodeIds[0]!);
   const seen = (id: string) => state.watch[id]?.watched ?? false;
   const resume = (id: string): Schema["ResumeInfo"] | null => {
     const watch: WatchState | undefined = state.watch[id];
@@ -244,7 +261,7 @@ export function catalog(
         summary: "Koro the llama explores Patagonia and meets a few obstacles along the way.",
         library: showLibrary,
         poster: posters.get(showId),
-        backdrop: still,
+        backdrop: backdrops.get(episodeIds[0]!) ?? showFrame,
         copies: [],
         formats: { pictures: [], audio: [], audio_description: false },
         watched: watchedEpisodes() === episodes.length,
@@ -273,7 +290,7 @@ export function catalog(
   }
 
   function pictures(id: string, work: Schema["WorkDetail"]) {
-    const frame = filmById(id)?.frame ?? episodes[0]?.frame;
+    const frame = filmById(id)?.frame ?? showFrame;
     const choices = lib.edits[id]?.artwork;
     const kinds = (["poster", "backdrop", "logo"] as const).map((kind) => {
       const options: Schema["ArtworkChoices"]["kinds"][number]["options"] = [];
@@ -309,6 +326,10 @@ export function catalog(
     if (edit.fields?.date) work.year = Number(edit.fields.date.slice(0, 4));
     return work;
   }
+
+  /** More like this, for the title it's matched to. */
+  const related = (id: string) =>
+    (relatedMovies[lib.edits[id]?.match ?? id] ?? []).filter((other) => other !== id && movieIds.includes(other));
 
   function card(id: string): Schema["WorkInfo"] {
     const work = detail(id)!;
@@ -444,13 +465,13 @@ export function catalog(
   function becauseYouWatched(continuing: string[]): Schema["HomeRow"][] {
     const when = (id: string) => state.watch[id]?.at ?? 0;
     const from = Object.keys(state.watch)
-      .filter((id) => seen(id) && movieIds.includes(id) && relatedMovies[id]?.length)
+      .filter((id) => seen(id) && movieIds.includes(id) && related(id).length)
       .reduce<string | undefined>((last, id) => (last === undefined || when(id) >= when(last) ? id : last), undefined);
     if (!from) return [];
     const featured = recent.slice(0, featuredLimit);
-    const items = relatedMovies[from]!.filter(
-      (id) => movieIds.includes(id) && !seen(id) && !continuing.includes(id) && !featured.includes(id),
-    ).map(card);
+    const items = related(from)
+      .filter((id) => !seen(id) && !continuing.includes(id) && !featured.includes(id))
+      .map(card);
     if (items.length === 0) return [];
     return [{ kind: "because_you_watched", title: `Because you watched ${detail(from)!.title}`, from, items }];
   }
@@ -569,7 +590,7 @@ export function catalog(
           case "times_watched":
             return Number(work.watched);
           case "content_rating":
-            return parseInt(detail(work.id)?.content_rating ?? "", 10) || 0;
+            return ratedFor(detail(work.id)?.content_rating) ?? 0;
           case "random":
             return (index * 17 + startedAt) % 31;
           default:
@@ -624,6 +645,7 @@ export function catalog(
     movieIds,
     inOrder,
     original,
+    related,
     pictures,
     libraryPage,
     libraries,

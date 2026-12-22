@@ -43,16 +43,19 @@ export function collections(lib: LibraryState, data: ReturnType<typeof catalog>,
   function shelves(place = "home"): Schema["HomeRow"][] {
     const shelves = new Map<string, Schema["HomeRow"]>();
     for (const c of rows(place)) {
-      const ids = members(c);
+      // Collections of one name are one row on Home, each work once; a library keeps a row for each.
+      const key = place === "home" ? c.title : c.id;
+      const shown = shelves.get(key);
+      const ids = members(c).filter((id) => !shown?.items.some((item) => item.id === id));
       if (!ids.length) continue;
-      const row = shelves.get(c.title) ?? {
+      const row = shown ?? {
         kind: "collection",
         collection: c.id,
         title: c.title,
         items: [] as Schema["WorkInfo"][],
       };
       row.items.push(...ids.map(data.card));
-      shelves.set(c.title, row);
+      shelves.set(key, row);
     }
     return [...shelves.values()];
   }
@@ -84,11 +87,13 @@ export function collections(lib: LibraryState, data: ReturnType<typeof catalog>,
     if (method === "GET") {
       if (!c) {
         const q = query.get("q")?.trim().toLowerCase() ?? "";
+        const sort = query.get("sort");
+        const at = (c: Collection) => (sort === "added" ? c.created : sort === "updated" ? c.updated : 0);
         const items = lib.collections
           .filter(visible)
           .filter((item) => item.library === library && item.title.toLowerCase().includes(q))
+          .sort((a, b) => at(b) - at(a) || a.title.localeCompare(b.title))
           .map(info);
-        items.sort((a, b) => a.title.localeCompare(b.title));
         return json({ items, total: items.length });
       }
       if (part === "artwork")
@@ -119,7 +124,10 @@ export function collections(lib: LibraryState, data: ReturnType<typeof catalog>,
         title,
         sort: "custom",
         works: [...new Set(works)],
+        created: Date.now(),
+        updated: 0,
       };
+      target.updated = Date.now();
       target.title = title;
       if (typeof body.summary === "string" || body.summary === null) target.summary = body.summary;
       if (typeof body.sort === "string" && ["title", "release", "custom", "added"].includes(body.sort))
@@ -137,15 +145,19 @@ export function collections(lib: LibraryState, data: ReturnType<typeof catalog>,
       return noContent();
     }
     if (part !== "works") return;
+    const changed = (answer: Response) => {
+      c.updated = Date.now();
+      return answer;
+    };
     if (method === "POST" && !work) {
       const before = c.works.length;
       c.works = [...new Set([...c.works, ...works])];
-      return json({ added: c.works.length - before });
+      return changed(json({ added: c.works.length - before }));
     }
     if (!work || !c.works.includes(work)) return missing();
     if (method === "DELETE" && !position) {
       c.works = c.works.filter((key) => key !== work);
-      return noContent();
+      return changed(noContent());
     }
     if (method === "PUT" && position) {
       const items = members(c);
@@ -158,7 +170,7 @@ export function collections(lib: LibraryState, data: ReturnType<typeof catalog>,
       } else return badRequest("Choose a position.");
       c.works = items;
       c.sort = "custom";
-      return noContent();
+      return changed(noContent());
     }
   }
   return {

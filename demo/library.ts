@@ -8,6 +8,9 @@ type Schema = components["schemas"];
 type Selection = Pick<Schema["Limits"], "libraries" | "hidden" | "shown" | "show" | "unrated">;
 export type Collection = Pick<Schema["CollectionInfo"], "id" | "title" | "library" | "summary" | "sort"> & {
   works: string[];
+  /** When it was made and last changed, for the Collections tab's sorts: 0 for the sample. */
+  created: number;
+  updated: number;
 };
 type Edit = {
   match?: string;
@@ -32,7 +35,15 @@ export function loadLibrary(movies: string[], labels: LibraryState["labels"]) {
     edits: {},
     order: ["movies", "shows"],
     collections: [
-      { id: "demo-open-movies", library: "movies", title: "Open Movies", works: [...movies], sort: "custom" },
+      {
+        id: "demo-open-movies",
+        library: "movies",
+        title: "Open Movies",
+        works: [...movies],
+        sort: "custom",
+        created: 0,
+        updated: 0,
+      },
     ],
     rows: { home: [], movies: [], shows: [] },
     child: { libraries: null, hidden: [], shown: [], show: "as_well", unrated: false },

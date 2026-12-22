@@ -11,9 +11,10 @@ export function candidates(original: Catalog, query: URLSearchParams) {
   const kind = query.get("kind") ?? "movie";
   const items = original.top
     .map((id) => original.detail(id)!)
-    .filter((w) => w.kind === kind && w.title.toLowerCase().includes(title))
+    .filter((w) => w.kind === kind)
     .map((w) => {
-      const same = w.title.toLowerCase() === title;
+      const name = w.title.toLowerCase();
+      const same = name === title;
       return {
         provider: "local",
         id: w.id,
@@ -21,12 +22,14 @@ export function candidates(original: Catalog, query: URLSearchParams) {
         kind,
         year: w.year,
         poster: w.poster?.address,
-        score: same ? 100 : 75,
+        score: same ? 100 : name.includes(title) ? 75 : 25,
         same_title: same,
-        reasons: [{ kind: same ? "title_same" : "title_partly", good: true }],
+        reasons: [{ kind: same ? "title_same" : "title_partly", good: name.includes(title) }],
       } satisfies Schema["CandidateInfo"];
     });
-  return json({ items: items.sort((a, b) => b.score - a.score) });
+  // An edited title can match none by name: then offer them all.
+  const close = items.filter(({ score }) => score > 25).sort((a, b) => b.score - a.score);
+  return json({ items: close.length ? close : items });
 }
 
 /** Alex's changes to a title: its labels, details, artwork and match. */

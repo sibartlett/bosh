@@ -302,7 +302,7 @@ test("a saved demo clock keeps history fixed while birthday limits advance", asy
     const reopened = transport(clock);
     expect(await snapshot(reopened)).toEqual(before);
     const sees = await (await reopened(url("/profiles/demo-jamie/sees"))).json();
-    expect(sees.lines[0].text).toBe("Works rated for age 9 and under.");
+    expect(sees.lines[1].text).toBe("Works rated for age 9 and under.");
 
     const fresh = await snapshot(transport(createDemoClock()));
     expect(fresh.birthday).toEqual({ how: "birthday", month: 12, year: 2019 });
@@ -1116,4 +1116,120 @@ test("hidden episode labels filter playback without renumbering the season", asy
   await change("/works/llama-drama/labels", "PUT", { labels: [] });
   await switchTo("demo-jamie");
   expect((await send("/play", "POST", { work: "llama-drama" })).status).toBe(200);
+});
+
+type Listed = { id: string; title: string };
+const ids = (items: Listed[]) => items.map(({ id }) => id);
+const mayaLimits = "/profiles/demo-jamie/limits";
+
+test("an edited rating is read as the server reads it, by name or by the number in it", async () => {
+  const { get, change } = libraryVisit();
+  const check = async () => (await get("/profiles/demo-jamie/sees/check?q=spring")).items[0];
+  const rate = (rating: string | null) => change("/works/spring/fields", "PATCH", { set: { content_rating: rating } });
+  for (const [rating, sees] of [
+    ["G", true],
+    ["pg", true],
+    ["PG-13", false],
+    ["TV-14", false],
+    ["TV-7", true],
+    ["Not rated", false],
+    [null, false],
+  ] as const) {
+    await rate(rating);
+    expect([rating, (await check()).sees]).toEqual([rating, sees]);
+  }
+  expect((await check()).reasons[0].text).toContain("isn’t rated");
+  await change(mayaLimits, "PUT", {
+    ...(await get(mayaLimits)).limits,
+    age: { how: "rating", country: "US", rating: "PG-13" },
+  });
+  await rate("PG-13");
+  expect((await check()).sees).toBe(true);
+});
+
+test("collections of one name share a row on Home, each title once, and keep their own in the library", async () => {
+  const { get, change } = libraryVisit();
+  const make = (works: string[]) =>
+    change("/libraries/movies/collections", "POST", { title: "Weekend", works, on_home: true, on_library_home: true });
+  await make(["spring", "charge"]);
+  await make(["charge", "sintel"]);
+  const rows = async (path: string) =>
+    (await get(path)).rows
+      .filter((row: Listed) => row.title === "Weekend")
+      .map((row: { items: Listed[] }) => ids(row.items));
+  expect(await rows("/home")).toEqual([["spring", "charge", "sintel"]]);
+  expect(await rows("/libraries/movies/home")).toEqual([
+    ["spring", "charge"],
+    ["charge", "sintel"],
+  ]);
+});
+
+test("collections sort by when they were made and last changed", async () => {
+  const { get, change } = libraryVisit();
+  const base = "/libraries/movies/collections";
+  const names = async (sort: string) => (await get(`${base}?sort=${sort}`)).items.map(({ title }: Listed) => title);
+  try {
+    setSystemTime(new Date(2027, 0, 1));
+    const { id } = await change(base, "POST", { title: "Weekend", works: [] });
+    setSystemTime(new Date(2027, 0, 2));
+    await change(base, "POST", { title: "Zebra", works: [] });
+    expect(await names("added")).toEqual(["Zebra", "Weekend", "Open Movies"]);
+    setSystemTime(new Date(2027, 0, 3));
+    await change(`/collections/${id}/works`, "POST", { works: ["spring"] });
+    expect(await names("updated")).toEqual(["Weekend", "Zebra", "Open Movies"]);
+    expect(await names("title")).toEqual(["Open Movies", "Weekend", "Zebra"]);
+  } finally {
+    setSystemTime();
+  }
+});
+
+test("what Maya sees says each limit in the server's words and kinds", async () => {
+  const { get, change } = libraryVisit();
+  const lines = async (limits: object) => {
+    await change(mayaLimits, "PUT", { ...(await get(mayaLimits)).limits, ...limits });
+    return (await get("/profiles/demo-jamie/sees")).lines;
+  };
+  expect(await lines({ libraries: ["movies"], hidden: [" Skip ", "skip"], shown: ["Shorts"] })).toEqual([
+    { kind: "libraries", text: "Only Movies." },
+    { kind: "age", text: "Works rated for age 8 and under." },
+    { kind: "unrated", text: "No unrated works, unless a label shows them." },
+    { kind: "hidden", text: "Never anything labeled Skip." },
+    { kind: "shown", text: "Also works labeled Shorts, whatever their rating." },
+  ]);
+  // Without an age limit there's nothing for a shown label to get past.
+  expect(await lines({ libraries: [], hidden: [], age: null })).toEqual([
+    { kind: "libraries", text: "No library." },
+    { kind: "age", text: "Every age rating." },
+    { kind: "shown", text: "Labels set to show works past an age limit change nothing until one is set." },
+  ]);
+});
+
+test("a show's chosen artwork is the same for a profile that can't see its first episode", async () => {
+  const { get, change, switchTo } = libraryVisit();
+  const [poster] = (await get("/works/caminandes/artwork")).kinds;
+  const frame = poster.options.find((option: { source: string }) => option.source === "generated");
+  await change("/works/caminandes/artwork", "PATCH", { choose: { poster: frame.id } });
+  await change("/works/llama-drama/labels", "PUT", { labels: ["Skip"] });
+  await change(mayaLimits, "PUT", { ...(await get(mayaLimits)).limits, hidden: ["Skip"] });
+  await switchTo("demo-jamie");
+  expect((await get("/shows/caminandes")).poster.address).toBe(frame.address);
+});
+
+test("a renamed or rematched title is the same in Downloads, Activity, matching and recommendations", async () => {
+  const { get, change } = libraryVisit();
+  const set = (id: string, title: string) => change(`/works/${id}/fields`, "PATCH", { set: { title } });
+  await set("tears-of-steel", "Evening");
+  await set("caminandes", "Koro");
+  const named = (items: { work: string; title: string }[]) =>
+    items.find(({ work }) => work === "tears-of-steel")?.title;
+  expect(named((await get("/conversions")).downloads)).toBe("Evening");
+  expect(named((await get("/activity/downloads")).items)).toBe("Evening");
+  // No sample title holds the new name: they're all offered, for the original to be found again.
+  expect(ids((await get("/metadata/candidates?title=Evening")).items)).toContain("tears-of-steel");
+  expect(ids((await get("/metadata/candidates?title=spring")).items)).toEqual(["spring"]);
+  await change("/works/spring/match", "POST", { provider: "local", id: "charge" });
+  const related = async (id: string) => ids((await get(`/works/${id}/related?limit=5`)).items);
+  expect(await related("spring")).toEqual(await related("charge"));
+  await change("/works/spring/match", "POST", { provider: "local", id: "sintel" });
+  expect(await related("spring")).not.toContain("spring");
 });
