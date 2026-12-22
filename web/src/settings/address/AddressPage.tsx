@@ -69,13 +69,16 @@ function split(name: string): { host: string; domain: string } {
 /** The server's address on this network, without its scheme or port: `192.168.1.10`. */
 const serverAt = (view: AddressView) => (view.local ? new URL(view.local).hostname : null);
 
+/** Whether the server looks the name up: not a Tailscale one, which only the tailnet finds. */
+const lookedUp = (view: AddressView) => view.way !== "home" && view.way !== "tailscale";
+
 export function AddressPage() {
   const { t } = useTranslation("settings");
   const address = useQuery({
     ...addressQuery,
-    // While a phone may be checking, what it found comes in.
-    refetchInterval: (query) =>
-      query.state.data?.open ? 2000 : query.state.data?.name && !query.state.data.daily ? 30000 : false,
+    // While a phone may be checking, what it found comes in, and so does a name found at last.
+    refetchInterval: ({ state: { data } }) =>
+      data?.open ? 2000 : data && lookedUp(data) && data.daily?.result !== "found" ? 30_000 : false,
   });
   return (
     <div className="flex flex-col gap-section" aria-busy={address.isPending || undefined}>
@@ -101,13 +104,18 @@ function Body({ view }: { view: AddressView }) {
       <AddressSection view={view} />
       {view.way !== "home" && (
         <>
-          <Section id="address-health" title={t("address.health")}>
-            <p role="status" className={view.daily && view.daily.result !== "found" ? "text-danger" : "text-ink-soft"}>
-              {view.daily
-                ? t(`address.daily.${view.daily.result}`, { when: at(view.daily.at) })
-                : t("address.daily.pending")}
-            </p>
-          </Section>
+          {lookedUp(view) && (
+            <Section id="address-health" title={t("address.health")}>
+              <p
+                role="status"
+                className={view.daily && view.daily.result !== "found" ? "text-danger" : "text-ink-soft"}
+              >
+                {view.daily
+                  ? t(`address.daily.${view.daily.result}`, { when: at(view.daily.at) })
+                  : t("address.daily.pending")}
+              </p>
+            </Section>
+          )}
           {playsAway(view.way) && <AwaySection view={view} />}
           <HomeSection key={view.url} view={view} changed={original !== view.url && view.url !== location.origin} />
         </>
@@ -941,12 +949,14 @@ function HomeSection({ view, changed }: { view: AddressView; changed: boolean })
   // Keep listening until the next attempt or a change of address.
   const [blocked, setBlocked] = useState(false);
   const checking = useRef<string | null>(null);
+  const heard = useRef(() => {});
   useEffect(() => {
     const onBlocked = (event: SecurityPolicyViolationEvent) => {
       if (!checking.current || event.effectiveDirective !== "connect-src" || event.disposition === "report") return;
       if (URL.canParse(event.blockedURI) && new URL(event.blockedURI).origin === checking.current) {
         checking.current = null;
         setBlocked(true);
+        heard.current();
       }
     };
     document.addEventListener("securitypolicyviolation", onBlocked);
@@ -965,6 +975,12 @@ function HomeSection({ view, changed }: { view: AddressView; changed: boolean })
         checking.current = null;
         reached = answer.ok;
       } catch {
+        // Usually it comes a moment later: waited for, so the server doesn't keep a check this page blocked as failed.
+        if (checking.current)
+          await new Promise<void>((resolve) => {
+            heard.current = resolve;
+            setTimeout(resolve, 500);
+          });
         if (!checking.current) throw new Error(t("address.home.reload"));
       }
       return call(

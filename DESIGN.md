@@ -5895,6 +5895,9 @@ website's away-from-home guide. Three sections:
   fixes for the way in use. Then when it was checked, a `muted` line
   ("Last checked today at 9:14 AM, from a phone on mobile data."), and
   **Check again**: primary after a failure, secondary after a pass.
+- **Address health**, above the checks: one line saying what the server's
+  own DNS lookup last found and when, in the danger color when it failed.
+  Not there for Tailscale, whose names the server doesn't look up.
 - **The check from away**:
   - **Not checked**: "Not checked yet." and **Check from a phone**
     (primary).
