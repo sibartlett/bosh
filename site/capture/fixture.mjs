@@ -139,7 +139,8 @@ export function installCaptureFixture({ artwork, episodes, downloadSizes }) {
             ...row,
             items: row.items.filter(({ id }) => id !== "coffee-run" && !playing.has(id)),
           }))
-          // Five posters fill the widest capture. This also drops Coming soon, whose real show is in `episodes`.
+          // Five posters fill the desktop capture, the only one that shows this row. This also drops Coming soon,
+          // whose real show is in `episodes`.
           .filter(({ items }) => items.length >= 5),
       ],
     };

@@ -251,7 +251,7 @@ export const topics: readonly Topic[] = [
       [
         "Unrated titles and label rules",
         "implemented",
-        "Choose whether to show unrated titles. Label movies and shows, then choose which labels each profile can see.",
+        "Choose whether to show unrated titles. Label movies and shows, then choose which labels to hide or allow for each profile.",
       ],
       ["Viewing limit checks", "implemented", "Check whether a child’s profile can watch a specific movie or show."],
     ],
