@@ -72,7 +72,7 @@ jobs:
       - run: rustup toolchain install
       - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
         with:
-          version: 2.4.0
+          version: 2.5.1
           cache-generation: v1-lint
       - run: cargo fmt --all --check
       - run: mbx clippy --workspace --all-targets --locked -- -D warnings
@@ -209,7 +209,7 @@ jobs:
       # the action's default target cache and generated keys.
       - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
         with:
-          version: 2.4.0
+          version: 2.5.1
           github-cache-mode: ${{ runner.os == 'Windows' && 'objects' || 'target' }}
           cache-key: ${{ steps.windows.outputs.key }}
           restore-keys: ${{ steps.windows.outputs.prefix }}
