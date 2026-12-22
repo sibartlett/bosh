@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM notification_push WHERE story=?1 AND device=?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "0c3eabab32df37faf9bc204f55322031f13ba778d0b720672d45b8346b1826c4"
+}

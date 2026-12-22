@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT enabled AS \"enabled!: bool\" FROM notification_updates",
+  "describe": {
+    "columns": [
+      {
+        "name": "enabled!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "notification_updates",
+            "name": "enabled"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d8df7fadaf626c534642d1f2d1c3a61439a62a5d051ae668e6ae96b647a958a1"
+}

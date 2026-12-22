@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM notification_failures WHERE kind=?1 AND subject=?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "46febc61ffcb4a2fd1ed0ec0ef0461317bd9eedea94233241da52317c4ed5e7a"
+}

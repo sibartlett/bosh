@@ -561,8 +561,8 @@ Then:
   versions: Docker's tags, the Windows installer, Synology's Package
   Center and package managers do. Settings → Server checks for a new
   version only when turned on (off by default), asking the project's
-  release feed with only the current version in the request, and says
-  what's new.
+  latest release on GitHub once a day with the current version in the
+  user agent. A newer stable version [notifies administrators](notifications.md#the-api).
 - **Release notes** say, for each version, whether the schema changes
   and how long migrating a large library takes.
 - **Pairings across versions** follow [pairing.md](pairing.md#versions).

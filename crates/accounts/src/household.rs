@@ -1258,6 +1258,15 @@ impl Accounts {
         let keep = (viewer.account == account).then_some(viewer.session);
         let mut tx = self.inner.db.write().await?;
         end_everything(&mut tx, account, keep, None).await?;
+        if keep.is_none() {
+            sqlx::query!(
+                "INSERT INTO notification_events(profile, kind, detail)
+                          SELECT id, 'security', 'signed_out' FROM profiles WHERE main AND account_id = ?1",
+                account
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
         self.forget_waiting(account);
         tx.commit().await?;
         self.sign_ins_may_have_ended();

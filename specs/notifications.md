@@ -1,8 +1,9 @@
 # Notifications
 
-Status: **draft**. Expect changes. Built: web push for the download
-kinds alone ([Downloads by web push](#downloads-by-web-push)), brought
-forward from phase 1d; the rest is still to build.
+Status: **draft**. The server keeps profile history and choices and sends
+web push. The client still needs the bell and settings. Following shows,
+new sign-in and attack detection, and email and notifier delivery are
+separate batches.
 Meets NOTE-1 to NOTE-4 in the [overview](overview.md#notifications-note).
 
 What the server tells people, and how: new episodes and recordings for
@@ -167,10 +168,8 @@ Later arrivals stay unread. Leave the current surface open.
   - **Subscriptions** are kept per profile and device: one browser, one
     of the account's devices (playback.md's, which keep downloads), each
     with its endpoint and keys sealed the same way and bound to the
-    pair. Subscribing again on a device replaces its subscription. A
-    device that's forgotten has nothing waiting, so nothing is sent to
-    it, and the profile's subscriptions on it are dropped when it next
-    subscribes. Each ends with the session it was made with, or the
+    pair. Subscribing again on a device replaces its subscription. Forgetting
+    a device drops its subscriptions and queued deliveries. Each ends with the session it was made with, or the
     profile last checked in with there: signed out there or from
     Account → Sessions, or expired, the subscription goes too, so a
     browser no one is signed in on is told nothing, nor holds a place
@@ -278,9 +277,9 @@ The message's shape is in [api.md](api.md#web-push-messages).
 - **Words**: the device's name, as Downloads names it, and never a title,
   which a locked screen would show. In the profile's language, else the
   server's.
-- **Quiet hours**: none yet, as they're part of the rest of this page;
-  once they're built, these are held through them like the rest.
-- **Who may subscribe**: a session alone (not a token), for one of its
+- **Quiet hours** hold reminders too. A check-in while quiet still clears
+  what the device no longer needs.
+- **Who may subscribe for downloads**: a session alone (not a token), for one of its
   account's devices that keep downloads, for a profile whose limits
   allow converted downloads. Once subscribed it's told of the device's
   downloads even if its limits change since, as opening Bosh there
@@ -305,14 +304,15 @@ The message's shape is in [api.md](api.md#web-push-messages).
 
 ```json
 {
-  "id": "0193…",
+  "id": 42,
   "kind": "new_episodes",
   "created_at": "2026-11-22T18:04:00Z",
   "title": "4 new episodes of Severance",
   "body": "Season 3, episodes 1 to 4",
   "subject": { "type": "work", "id": "0193…" },
   "link": "/works/0193…",
-  "picture": "/api/v1/…",
+  "count": 4,
+  "push_failed": false,
   "read": false
 }
 ```
@@ -421,7 +421,31 @@ pub trait Notifier: Send + Sync {
   token of that profile whatever its scopes; settings, push and test the web
   client's own session.
 
-Tests can also select one saved destination or validate a draft with
+The server checks committed changes every 30 seconds. A move finishing
+or stopping queues `move_finished` with the run id. The completed move
+opens the report, kept for a week. A stopped one opens Moving in.
+The server checks backups, disk space, locations, connection health and
+playback on the same pass. Confirmed administrators turn the daily
+release check on or off with `PUT /api/v1/server/updates` and
+`{"enabled": true}` or `false`. GET returns the current setting, off
+initially. Each new stable version is announced once.
+
+History returns `items`, `next`, `unread` and `cutoff`. Send `next` as
+`after` with a `limit` of 1 to 200. Story ids and the cutoff are integers.
+Send `{"read": false, "ids": [42]}` to change individual stories or
+`{"read": true, "through": 42}` with the cutoff to mark all read.
+`push_failed` marks a delivery that ran out of tries. The event stream
+says to refresh without carrying the story itself.
+
+PUT settings takes the full table GET returned. Each key in `kinds`
+has `bosh` and `push` switches. `quiet` is null or holds `from` and
+`until`, minutes after midnight like `summary_at`. `time_zone` is an
+IANA name or null to follow the server. Account security has no switch.
+The test takes an empty body or an empty object. To subscribe a registered
+browser without download reminders, send `downloads: false` alongside
+`device` and `subscription`.
+
+Once notifier connections are built, tests can also select one saved destination or validate a draft with
 the same field restrictions. Use a fixed, non-sensitive message. Never
 include a real notification in a test.
 
@@ -442,8 +466,8 @@ server even if a client omits the corresponding controls.
 - **Phase 1d**: every channel (the web client, web push, email, ntfy and
   Discord); the everyday kinds of the library, security, and
   administrators' kinds for backups, disks, libraries (`move_finished`
-  among them), connections, playback, accounts and updates. Until then, a
-  move from Plex shows its report on its own screen.
+  among them), connections, playback, accounts and updates. The client keeps the move's
+  report screen until the bell is built.
 - **Phase 2**: servers' kinds, for your own servers.
 - **Phase 3**: recordings and Live TV kinds, and `subscription_expiring`.
 - **Phase 4**: the kinds for friends' servers.

@@ -1,0 +1,35 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT (SELECT max(at) FROM backup_runs WHERE ok) AS \"good?: i64\",\n            (SELECT min(created) FROM accounts) AS \"first?: i64\",\n            (SELECT max(at) FROM backup_runs WHERE NOT ok) AS \"bad?: i64\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "good?: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "first?: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "bad?: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "e35883bef873e3e0e68dfaa249235094dcee666391a2092788d2e681e4811eeb"
+}

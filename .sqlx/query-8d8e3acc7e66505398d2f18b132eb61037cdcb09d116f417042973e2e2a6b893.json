@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT since,told FROM notification_failures WHERE kind=?1 AND subject=?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "since",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "notification_failures",
+            "name": "since"
+          }
+        }
+      },
+      {
+        "name": "told",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "notification_failures",
+            "name": "told"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "8d8e3acc7e66505398d2f18b132eb61037cdcb09d116f417042973e2e2a6b893"
+}

@@ -1020,6 +1020,12 @@ impl Accounts {
         self.prove(viewer.account, password, given, device).await?;
         let mut tx = self.inner.db.write().await?;
         let codes = self.store_recovery_codes(&mut tx, viewer.account).await?;
+        sqlx::query!(
+            "INSERT INTO notification_events(profile, kind, detail) VALUES (?1, 'security', 'recovery_codes')",
+            viewer.profile
+        )
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         tracing::info!(account = %viewer.account, "new recovery codes were made");
         Ok(codes)

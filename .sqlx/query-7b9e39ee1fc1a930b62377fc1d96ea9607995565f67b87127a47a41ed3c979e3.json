@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE notification_updates SET announced=?1 WHERE enabled AND announced IS NOT ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "7b9e39ee1fc1a930b62377fc1d96ea9607995565f67b87127a47a41ed3c979e3"
+}

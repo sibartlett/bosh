@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO notification_events(profile, kind, detail)\n                          SELECT id, 'security', 'signed_out' FROM profiles WHERE main AND account_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "2d7dcbe5adec091f448d1363624390210d2430cdcbc9733db2ef937384a6999d"
+}

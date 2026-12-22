@@ -72,6 +72,7 @@ mod my_list;
 mod needs_match;
 mod network;
 mod not_here;
+mod notices;
 mod paging;
 mod passkeys;
 mod people;
@@ -359,7 +360,7 @@ pub(crate) struct Inner {
     pub(crate) previews: OnceLock<Arc<playback::Previews>>,
     /// Converted downloads and their queue ([`Api::with_downloads`]).
     pub(crate) downloads: OnceLock<playback::Downloads>,
-    /// Web push, for the download kinds alone ([`Api::with_push`]).
+    /// Web push, for notifications and download reminders ([`Api::with_push`]).
     pub(crate) push: OnceLock<notifications::Push>,
     /// The logs and their levels, for Settings → Logs ([`Api::with_logs`]).
     pub(crate) logs: OnceLock<server_logs::LogsState>,
@@ -1004,7 +1005,7 @@ async fn keep_search(search: catalog::Search, mut stopping: watch::Receiver<bool
         (name = "cast", description = "Casting to the network's Google Cast and AirPlay devices, and Settings → Network"),
         (name = "live", description = "Live TV: providers, the lineup, groups and guides for administrators; channels, groups, the guide and favorites for profiles"),
         (name = "activity", description = "Activity, for administrators: the play sessions now and stopping one, the job queue, the server's numbers, the dashboard and History"),
-        (name = "notifications", description = "Web push: this browser's subscription, for downloads' notifications alone for now"),
+        (name = "notifications", description = "Profile history, delivery preferences and web push"),
         (name = "moving_in", description = "Moving in from Plex, for administrators: signing in with Plex, the plan, the move, its progress and report"),
     ),
     components(schemas(ErrorCode, EventType, remote::RemoteIn, remote::RemoteOut)),
@@ -1110,6 +1111,11 @@ fn apps_and_devices() -> OpenApiRouter<AppState> {
         .routes(routes!(downloads::check_in))
         .routes(routes!(downloads::report))
         .routes(routes!(downloads::played))
+        .routes(routes!(notices::list))
+        .routes(routes!(notices::updates, notices::set_updates))
+        .routes(routes!(notices::mark))
+        .routes(routes!(notices::settings, notices::save))
+        .routes(routes!(notices::test))
         .routes(routes!(push::get, push::subscribe, push::unsubscribe))
 }
 

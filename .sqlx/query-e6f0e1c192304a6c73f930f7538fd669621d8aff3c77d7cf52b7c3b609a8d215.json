@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO notification_sends VALUES(?1,?2,?3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "e6f0e1c192304a6c73f930f7538fd669621d8aff3c77d7cf52b7c3b609a8d215"
+}

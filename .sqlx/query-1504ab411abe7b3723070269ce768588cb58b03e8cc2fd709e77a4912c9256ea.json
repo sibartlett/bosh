@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE notifications SET seen=?3 WHERE profile=?1 AND id IN (SELECT value FROM json_each(?2))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "1504ab411abe7b3723070269ce768588cb58b03e8cc2fd709e77a4912c9256ea"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO notification_settings(profile,choices) VALUES(?1,?2)\n        ON CONFLICT(profile) DO UPDATE SET choices=excluded.choices",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "1f6f7e85c78e26db50cda269fa954b95432e8b805ae8ea1e1a401566021fc57a"
+}

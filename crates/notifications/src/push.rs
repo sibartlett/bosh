@@ -388,12 +388,43 @@ impl Push {
         devices: &[Uuid],
         subscription: &Subscription,
     ) -> Result<(), PushError> {
+        self.subscribe_browser(profile, device, session, devices, subscription, true).await
+    }
+
+    /// All registered browsers of the account, including those that
+    /// cannot keep offline copies.
+    pub async fn browsers(&self, account: Uuid) -> Result<Vec<Uuid>, PushError> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT id AS "id!: Uuid" FROM account_devices WHERE account_id=?1 AND app IS NULL"#,
+            account
+        )
+        .fetch_all(self.inner.db.read())
+        .await?)
+    }
+
+    pub async fn subscribe_browser(
+        &self,
+        profile: Uuid,
+        device: Uuid,
+        session: Option<Uuid>,
+        devices: &[Uuid],
+        subscription: &Subscription,
+        downloads: bool,
+    ) -> Result<(), PushError> {
         subscription.check(&self.inner.hosts)?;
         let plain = Zeroizing::new(serde_json::to_vec(subscription).unwrap_or_default());
         let sealed = self.inner.seal.seal(self.inner.context.random(), &bound_to(profile, device), &plain);
         let now = self.now();
         let (idle_since, began_after) = self.sessions_from();
         let mut tx = self.inner.db.write().await?;
+        if let Some(id) = session
+            && sqlx::query!("SELECT 1 AS found FROM sessions WHERE id=?1 AND profile_id=?2", id, profile)
+                .fetch_optional(&mut *tx)
+                .await?
+                .is_none()
+        {
+            return Err(PushError::NotFound);
+        }
         // Those whose session ended, its row not yet gone, go too: told
         // nothing ([`Push::all`]), they'd hold a place for nothing.
         let others = sqlx::query!(
@@ -434,17 +465,23 @@ impl Push {
             self.open_subscription(profile, device, row.nonce, row.sealed)
                 .is_some_and(|before| before.endpoint == subscription.endpoint)
         });
+        if !same_endpoint {
+            sqlx::query!("DELETE FROM notification_push WHERE profile=?1 AND device=?2", profile, device)
+                .execute(&mut *tx)
+                .await?;
+        }
         sqlx::query!(
-            "INSERT INTO push_subscriptions (profile_id, device_id, nonce, sealed, created, seen, session_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?5, (SELECT id FROM sessions WHERE id = ?6))
+            "INSERT INTO push_subscriptions (profile_id, device_id, nonce, sealed, created, seen, session_id, downloads)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7)
              ON CONFLICT (profile_id, device_id) DO UPDATE SET nonce = excluded.nonce, sealed = excluded.sealed,
-                 session_id = excluded.session_id",
+                 session_id = excluded.session_id, downloads = excluded.downloads",
             profile,
             device,
             sealed.nonce,
             sealed.sealed,
             now,
-            session
+            session,
+            downloads
         )
         .execute(&mut *tx)
         .await?;
@@ -540,8 +577,8 @@ impl Push {
             r#"SELECT p.profile_id AS "profile!: Uuid", p.device_id AS "device!: Uuid", p.seen,
                       p.ready_told, p.failed_told, p.sent, p.nudged
                FROM push_subscriptions p
-               WHERE p.session_id IS NULL OR EXISTS (SELECT 1 FROM sessions s WHERE s.id = p.session_id
-                   AND s.last_used >= ?1 AND s.created >= ?2)
+               WHERE p.downloads AND (p.session_id IS NULL OR EXISTS (SELECT 1 FROM sessions s WHERE s.id = p.session_id
+                   AND s.last_used >= ?1 AND s.created >= ?2))
                ORDER BY p.profile_id, p.device_id"#,
             idle_since,
             began_after
@@ -577,6 +614,12 @@ impl Push {
         Ok(())
     }
 
+    /// Waiting polls do not spend the profile's hourly allowance.
+    pub fn waiting_to_retry(&self, profile: Uuid, device: Uuid) -> bool {
+        let now = self.now();
+        self.retries().get(&(profile, device)).is_some_and(|(_, next)| *next > now)
+    }
+
     /// Pushes `message` (JSON, encrypted for the browser alone) to
     /// `profile`'s subscription on `device`. A subscription the push
     /// service says is gone is dropped; a push that fails is tried again
@@ -584,10 +627,10 @@ impl Push {
     pub async fn send(&self, profile: Uuid, device: Uuid, message: &serde_json::Value) -> Result<Sent, PushError> {
         let key = (profile, device);
         let now = self.now();
-        if self.retries().get(&key).is_some_and(|(_, next)| *next > now) {
+        if self.waiting_to_retry(profile, device) {
             return Ok(Sent::NotYet);
         }
-        let sent = self.try_send(profile, device, message).await;
+        let sent = self.try_send(profile, device, message, None).await;
         let mut retries = self.retries();
         let sent = match sent {
             Err(err @ (PushError::NotFound | PushError::Endpoint | PushError::Keys | PushError::LimitReached)) => {
@@ -633,15 +676,35 @@ impl Push {
         self.inner.retries.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    async fn try_send(&self, profile: Uuid, device: Uuid, message: &serde_json::Value) -> Result<Sent, PushError> {
+    /// Stories have durable retry state of their own. Check the exact
+    /// queued delivery again while reading the subscription.
+    pub async fn send_story(
+        &self,
+        delivery: &crate::delivery::Delivery,
+        message: &serde_json::Value,
+    ) -> Result<Sent, PushError> {
+        self.try_send(delivery.profile, delivery.device, message, Some(delivery.story.id)).await
+    }
+
+    async fn try_send(
+        &self,
+        profile: Uuid,
+        device: Uuid,
+        message: &serde_json::Value,
+        story: Option<i64>,
+    ) -> Result<Sent, PushError> {
         let body = serde_json::to_vec(message).unwrap_or_default();
         if body.len() > MESSAGE_AT_MOST {
             return Err(PushError::TooLong);
         }
+        let (idle, began) = self.sessions_from();
         let row = sqlx::query!(
-            "SELECT nonce, sealed FROM push_subscriptions WHERE profile_id = ?1 AND device_id = ?2",
+            "SELECT s.nonce,s.sealed FROM push_subscriptions s JOIN profiles p ON p.id=s.profile_id
+             JOIN accounts a ON a.id=p.account_id WHERE s.profile_id=?1 AND s.device_id=?2 AND NOT a.disabled
+             AND (s.session_id IS NULL OR EXISTS (SELECT 1 FROM sessions WHERE id=s.session_id AND last_used>=?3 AND created>=?4))
+             AND (?5 IS NULL OR EXISTS (SELECT 1 FROM notification_push q WHERE q.story=?5 AND q.profile=?1 AND q.device=?2))",
             profile,
-            device
+            device,idle,began,story
         )
         .fetch_optional(self.inner.db.read())
         .await?

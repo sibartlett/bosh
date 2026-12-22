@@ -659,7 +659,7 @@ fn run_once(
         .with_hooks(hooks)
         .with_listening(listen)
         .with_automation(automation.clone());
-        // Web push, for downloads' notifications alone for now
+        // Web push for profile notifications and download reminders
         // (notifications.md#downloads-by-web-push): its keys sealed with
         // `secret.key`'s secrets, sent over the public internet to the
         // browsers' push services alone.
@@ -672,7 +672,7 @@ fn run_once(
                 notifications::Hosts::known(),
             )),
             Err(err) => {
-                tracing::error!("web push can't be set up, so no device is told of its downloads: {err}");
+                tracing::error!("web push can't be set up, so notifications stay in Bosh: {err}");
                 api
             }
         };
