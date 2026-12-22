@@ -1,8 +1,8 @@
 // Nudges (DESIGN.md#downloads, "Nudges"): a notification when downloads
 // wait for this device, by web push. The ask comes once, at a person's
 // first download to this device, inside the Download menu; the browser's
-// own prompt follows Allow, from that tap. Turning it off is the switch on
-// the Downloads page. The subscription goes to the server
+// own prompt follows Allow, from that tap. Account → Notifications turns off this browser.
+// Downloads controls just download reminders. The subscription goes to the server
 // (`/api/v1/notifications/push`) for the profile on this device, again
 // each time the app opens, and is dropped at signing out; the worker's
 // side is nudges.ts.

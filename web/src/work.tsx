@@ -1,3 +1,4 @@
+import { Follow } from "./Follow";
 // A work's page (specs/web.md#a-works-page, DESIGN.md#hero-and-banner):
 // led by its backdrop with the way back to its library and no poster, its
 // logo or title and facts on the hero's night (and on a wide screen the
@@ -1419,6 +1420,17 @@ export function MoreMenu(props: {
               <small>{markNote(work)}</small>
             </span>
           </button>
+        )}
+        {work.kind === "show" && work.following != null && (
+          <Follow
+            id={work.id}
+            following={work.following}
+            notify={onMarked}
+            close={() => {
+              setOpen(false);
+              trigger.current?.focus();
+            }}
+          />
         )}
         {lists.items(() => setOpen(false))}
         {props.admin && (

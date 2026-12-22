@@ -134,9 +134,18 @@ test("the main profile has every area", async () => {
   signedIn();
   start("/account/profile");
   const nav = await screen.findByRole("navigation", { name: "Account" });
-  for (const name of ["Profile", "Appearance", "Profiles", "Sign-in", "Sessions", "Apps and devices", "Quick Connect"])
+  for (const name of [
+    "Profile",
+    "Appearance",
+    "Profiles",
+    "Sign-in",
+    "Sessions",
+    "Apps and devices",
+    "Quick Connect",
+    "Notifications",
+  ])
     expect(within(nav).getByRole("link", { name })).toBeTruthy();
-  expect(within(nav).queryByRole("link", { name: /Notifications|Your data/ })).toBeNull();
+  expect(within(nav).queryByRole("link", { name: /Your data/ })).toBeNull();
   expect(within(nav).getByRole("link", { name: "Quick Connect" })).toBeTruthy();
   expect(within(nav).getByRole("link", { name: "Apps and devices" })).toBeTruthy();
 });
@@ -174,7 +183,7 @@ test("a profile that isn't the main one sees only its own pages, and who looks a
     within(nav)
       .getAllByRole("link")
       .map((l) => l.textContent),
-  ).toEqual(["Profile", "Appearance", "Quick Connect", "Apps and devices"]);
+  ).toEqual(["Profile", "Appearance", "Quick Connect", "Notifications", "Apps and devices"]);
   expect(
     await within(nav).findByText(
       "Simon's profile looks after the account's sign-in and sessions, and every profile's apps.",

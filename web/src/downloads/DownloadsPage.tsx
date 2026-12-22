@@ -1,3 +1,4 @@
+import { usePreferences } from "../notices";
 // The Downloads page (DESIGN.md#downloads). Where this device keeps the
 // profile's downloads, two tabs: This device (its storage, what's on it,
 // films then each show's seasons, what's coming to it, what failed) and
@@ -54,7 +55,7 @@ import {
 import { apple, deviceName, lastHere } from "./device";
 import { install, putTipAway, useInstallHow } from "./install";
 import { ART, limitOf, locked, readFile, SHOW_ART, type Kept } from "./kept";
-import { allowPush, pushBlocked, pushPossible, refusePush, usePushAnswer, usePushRefusal } from "./push";
+import { allowPush, pushBlocked, pushPossible, usePushAnswer, usePushRefusal } from "./push";
 import { downloadedPath, playsFrom, useAway, useReachable } from "./playHere";
 import { elsewhereWords, wordsOf } from "./words";
 import "./downloads.css";
@@ -848,6 +849,8 @@ function Storage(props: {
   const { here, online, server } = props;
   const client = useQueryClient();
   const answer = usePushAnswer();
+  const { prefs, save, change } = usePreferences(online && pushPossible());
+  const downloads = prefs.data?.kinds.download_ready;
   const refused = usePushRefusal();
   const blocked = pushBlocked();
   const [renaming, setRenaming] = useState(false);
@@ -942,20 +945,25 @@ function Storage(props: {
         <div className="dl-push">
           <Switch
             label={t("storage.notify")}
-            checked={answer === "on" && !blocked}
-            disabled={blocked}
-            hint={blocked ? t("storage.blocked") : (refusedWords ?? undefined)}
+            checked={answer === "on" && !blocked && !!downloads?.push}
+            disabled={blocked || !downloads || save.isPending}
+            hint={
+              blocked
+                ? t("storage.blocked")
+                : (save.error?.message ?? prefs.error?.message ?? refusedWords ?? undefined)
+            }
             labelClass="text-base"
             onChange={(on) => {
-              void (on ? allowPush() : refusePush().then(() => "off" as const)).then((now) =>
-                announce(
-                  now === "on"
-                    ? t("ask.on")
-                    : now === "refused"
-                      ? (refusedWords ?? t("storage.refusedUnknown"))
-                      : t("storage.notifyOff"),
-                ),
-              );
+              const apply = () =>
+                change("download_ready", "push", on, () => announce(t(on ? "ask.on" : "storage.notifyOff")));
+              if (!on || answer === "on") {
+                apply();
+                return;
+              }
+              void allowPush().then((now) => {
+                if (now === "on") apply();
+                else if (now === "refused") announce(refusedWords ?? t("storage.refusedUnknown"));
+              });
             }}
           />
         </div>

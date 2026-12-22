@@ -510,7 +510,8 @@ The move turns it into a [smart rule](catalog.md#smart-rules):
   unreachable or an administrator needs to sign in again.
 - **When it ends**, Moving in says how it went, with each person's sum
   and what didn't come over, and **See everything that came over** opens
-  the report for a week: per library, titles found and not found (listed,
+  the report in a dialog for a week. The notification opens the same
+  dialog, or Moving in with the reason if the move stopped. The report lists per library, titles found and not found (listed,
   with why and what to do); per person, the profile, its limits and what
   couldn't be kept, watched titles, resume points, ratings, plays and
   playlists; collections made, smart ones translated, and those brought

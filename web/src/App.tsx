@@ -1,4 +1,5 @@
 import { AddressOffer } from "./address/Offer";
+import { Notifications } from "./shell/Attention";
 import { keepEmailLink, verifyPath } from "./account/emailLink";
 // The web client (specs/web.md): first-start setup and signing in, then
 // the shell (DESIGN.md#the-shell) around Home, the libraries, a work's
@@ -63,7 +64,7 @@ export function App() {
   useTvFocus();
   // Drawn again when a controller turns TV mode on: pages read it as they draw.
   useTvMode();
-  // A nudge tapped while Bosh is open, on any page: to Downloads.
+  // Open a push destination even when the app is already running.
   useOpenedFromNudges();
   return (
     <SharedEvents>
@@ -170,6 +171,7 @@ function Pages() {
       {/* One shell for every page in it, kept as pages change. */}
       <Route element={<InShell />}>
         <Route path="/" element={<WithMe>{(me) => <HomePage me={me} />}</WithMe>} />
+        <Route path="/notifications/:filter?" element={<WithMe>{(me) => <Notifications me={me} />}</WithMe>} />
         <Route path="/my-list" element={<MyListPage />} />
         <Route path="/downloads/*" element={<DownloadsPage />} />
         <Route path="/libraries/:id" element={<WithMe>{(me) => <LibraryPage me={me} />}</WithMe>} />

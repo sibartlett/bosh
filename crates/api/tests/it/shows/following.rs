@@ -137,9 +137,12 @@ async fn a_season_settles_once_for_followers_and_only_counts_visible_episodes() 
     assert_eq!(notice["kind"], "new_episodes");
     assert_eq!(notice["link"], format!("/works/{show}"));
     assert_eq!(notice["count"], 2);
+    assert_eq!(notice["body"], "Severance");
     assert!(notifications::inbox::history(&s.db, OTHER, context::unix_ms(s.clock.now())).await.unwrap().is_empty());
     hide_third_episode(&s).await;
-    assert_eq!(s.get(history).await["items"][0]["count"], 1);
+    let after = s.get(history).await;
+    assert_eq!(after["items"][0]["count"], 1);
+    assert_eq!(after["items"][0]["body"], "Severance · S2 E1");
 }
 
 #[tokio::test]
@@ -238,4 +241,17 @@ async fn a_rule_preview_never_shows_another_profiles_follows() {
         assert_eq!(card["id"], show.to_string());
         assert_eq!(card.get("following"), (profile == OWNER.profile).then_some(&Value::Bool(false)));
     }
+}
+
+#[tokio::test]
+async fn the_bell_shows_a_range_for_one_run_of_episodes() {
+    let s = household().await;
+    let show = s.work("show", "Severance").await;
+    s.catalog.set_following(MEMBER.profile, show, true).await.unwrap();
+    s.add("Severance", 2, &[2], 7).await;
+    s.add("Severance", 2, &[1], 6).await;
+    s.clock.advance(10 * MINUTE);
+    s.api.notify().await.unwrap();
+    let page = s.get("/api/v1/notifications").await;
+    assert_eq!(page["items"][0]["body"], "Severance · S2 E1–2");
 }

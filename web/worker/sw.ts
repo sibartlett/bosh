@@ -90,7 +90,7 @@ self.addEventListener("backgroundfetchclick", (event) => {
 });
 
 // A nudge (src/downloads/nudges.ts): the server's message shown, always,
-// as the browser requires for each push. A tap opens Bosh at Downloads,
+// as the browser requires for each push. A tap opens its destination,
 // which checks in and collects.
 self.addEventListener("push", (event) => event.waitUntil(showNudge(self.registration, readNudge(event.data))));
 self.addEventListener("notificationclick", (event) => {

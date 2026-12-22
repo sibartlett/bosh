@@ -833,7 +833,8 @@ test("the report: its sections, and the titles not found with why and what to do
       },
     }),
   });
-  start("/settings/moving-in/report");
+  start("/settings/moving-in/report?run=r1");
+  expect(await screen.findByRole("dialog", { name: "Moving in: the report" })).toBeTruthy();
   expect(await screen.findByRole("heading", { level: 2, name: "People" })).toBeTruthy();
   for (const section of [
     "People",
@@ -859,6 +860,16 @@ test("the report: its sections, and the titles not found with why and what to do
   // A sort Bosh lacks: what happened, and Plex's sort in words, or as Plex writes one not known yet.
   expect(screen.getByText("Favourites: sorted by title. Bosh can't sort by your rating, as Plex did.")).toBeTruthy();
   expect(screen.getByText("Odd: sorted by title. Bosh can't sort by somethingNew, as Plex did.")).toBeTruthy();
+});
+
+test("opening an old move notification never shows a newer report", async () => {
+  signedIn({
+    "GET /api/v1/moving-in/plex/report": () => ({ status: 200, body: { run: "new" } }),
+  });
+  start("/settings/moving-in/report?run=old");
+  expect(await screen.findByRole("heading", { name: "The report is gone" })).toBeTruthy();
+  screen.getByRole("dialog").dispatchEvent(new Event("cancel", { cancelable: true }));
+  await waitFor(() => expect(at.current).toBe("/settings/moving-in"));
 });
 
 test("a report gone after its week says so", async () => {

@@ -255,3 +255,18 @@ describe("a subscription that changed in the worker", () => {
 it("reads base64url, unpadded", () => {
   expect(base64Url(keyText)).toEqual(key);
 });
+
+it("opens security, administrator and move destinations while downloads stay with Downloads", async () => {
+  for (const [kind, link, to] of [
+    ["security", "/account/sessions", "/account/sessions"],
+    ["invitation_used", "/settings/accounts", "/settings/users"],
+    ["move_finished", "/settings/moving-in/report", "/settings/moving-in/report"],
+    ["move_finished", "/settings/moving-in", "/settings/moving-in"],
+    ["download_ready", "/notifications", DOWNLOADS],
+  ]) {
+    const showNotification = vi.fn(async () => undefined);
+    await showNudge({ showNotification }, readNudge(pushed({ ...message, kind, link })));
+    expect(showNotification).toHaveBeenCalledWith("Bosh", expect.objectContaining({ data: { link: to } }));
+  }
+  expect(pathOf("/x/..//outside.invalid")).toBe(DOWNLOADS);
+});

@@ -1,3 +1,4 @@
+import { Follow } from "../Follow";
 // A card's menu (DESIGN.md#adding-to-a-playlist › From a card): every
 // film's, show's, collection's and box set's card in a shelf or grid, and
 // every playlist's row, has a ⋯, for everyone. On a card it sits on the
@@ -619,6 +620,9 @@ export function WorkCardMenu({ work, more, onDone }: CardMenuProps & { work: Wor
               <Icon name={listed ? "check" : "myList"} />
               <span>{listed ? t("myList:inList") : t("myList:addToList")}</span>
             </button>
+          )}
+          {show && detail.data?.following != null && (
+            <Follow id={work.id} following={detail.data.following} notify={setNote} />
           )}
           {!unidentified && (
             <>

@@ -238,6 +238,9 @@ export function Events({ profile, children }: { profile: string | undefined; chi
           });
           return;
         }
+        case "notification":
+          void client.invalidateQueries({ queryKey: ["notifications"] });
+          return;
         case "home_changed":
           // A collection on Home, or on the library's home, changed (its
           // works, their order, its title), or rows were arranged: the homes,

@@ -1,7 +1,7 @@
 import { useContext, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useMatch, useNavigate, useNavigationType, useSearchParams } from "react-router";
-import type { Me } from "../api";
+import { usesServerTransport, type Me } from "../api";
 import { Icon } from "../ui";
 import { leaveThen } from "../collections/leaving";
 import { Attention } from "./Attention";
@@ -14,7 +14,7 @@ export const searchFieldId = "catalog-search";
 
 /**
  * The top bar (DESIGN.md#the-shell): search on the left; the
- * administrator's indicator, casting and remote control, then the user
+ * notifications bell, casting and remote control, then the user
  * menu always last, on the right. Typing
  * searches as it goes, on the search page.
  */
@@ -87,7 +87,7 @@ export function TopBar({ me }: { me: Me }) {
       </form>
       <span className="flex-1" />
       {headerActions}
-      <Attention me={me} />
+      {usesServerTransport() && <Attention me={me} />}
       <DeviceMenu />
       <UserMenu me={me} />
     </header>

@@ -84,10 +84,9 @@ shows it cares about, not the whole library:
 
 - **Automatically** when the profile watched an episode in the last 60
   days, or has the show in My List.
-- **By hand** through the API. Follow lasts until Stop following, even
+- **By hand** from More on the show or its card, or through the API. Follow lasts until Stop following, even
   when the show leaves My List. Stop following overrides all automatic
-  reasons until the profile follows again. The [web controls](web.md#requests-and-the-calendar)
-  are planned.
+  reasons until the profile follows again.
 - **Recording rules** follow their show for the profile that made them
   while a recording under the rule identifies an episode in the catalog.
   A guide title alone can't identify a show.

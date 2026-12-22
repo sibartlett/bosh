@@ -75,7 +75,7 @@ test("requests refused together share one prompt, and the password sends each ag
   const password = within(dialog).getByLabelText("Password");
   await waitFor(() => expect(document.activeElement).toBe(password));
   await waitFor(() => expect(count(sent, "GET /api/v1/connections")).toBe(1));
-  expect(count(sent, "GET /api/v1/integrations")).toBe(1);
+  await waitFor(() => expect(count(sent, "GET /api/v1/integrations")).toBe(1));
   expect(screen.getAllByRole("dialog")).toHaveLength(1);
   await userEvent.type(password, "right");
   await userEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));

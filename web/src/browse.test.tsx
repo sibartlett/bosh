@@ -685,7 +685,7 @@ test("on a TV, a title's page opens with focus on Resume, not the link back", as
   await withTv(async () => {
     signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: heatDetail }) });
     start("/works/w1");
-    expect(await screen.findByRole("link", { name: /Movies/ })).toBeTruthy();
+    expect(await within(await screen.findByRole("main")).findByRole("link", { name: /Movies/ })).toBeTruthy();
     await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Resume/));
   });
 });

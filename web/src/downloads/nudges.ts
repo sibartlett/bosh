@@ -1,7 +1,7 @@
 // Nudges by web push (specs/notifications.md#downloads-by-web-push,
 // DESIGN.md#downloads "Nudges"), the service worker's side and what it
-// shares with the page: showing the server's message, a tap opening Bosh at
-// Downloads, and subscribing, again when the browser's subscription lapses.
+// shares with the page: showing the server's message, a tap opening the
+// story’s destination, and subscribing, again when the browser's subscription lapses.
 //
 // Written against what pages and workers share (fetch, IndexedDB, the push
 // manager), with nothing of the page's (React, the typed API client,
@@ -43,7 +43,7 @@ export function readNudge(data: { json(): unknown } | null): Nudge {
   return {
     title: text(message.title, 200) || "Bosh",
     body: text(message.body, 500),
-    link: pathOf(message.link),
+    link: message.kind === "download_ready" ? DOWNLOADS : pathOf(message.link),
     tag: text(message.tag, 200) || "downloads",
   };
 }
@@ -58,7 +58,9 @@ export function pathOf(link: unknown): string {
   } catch {
     return DOWNLOADS;
   }
-  if (url.origin !== base || servers(url)) return DOWNLOADS;
+  if (url.origin !== base || servers(url) || url.pathname.startsWith("//")) return DOWNLOADS;
+  // Also handle administrator alerts queued before the Users route was corrected.
+  if (url.pathname === "/settings/accounts") return "/settings/users";
   return url.pathname + url.search + url.hash;
 }
 

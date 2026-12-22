@@ -15,11 +15,12 @@ pub(super) fn playable(works: &HashMap<Uuid, WorkSummary>, id: &Uuid) -> bool {
     works.get(id).is_some_and(|work| work.reachable > 0)
 }
 
-pub(super) fn recount(story: &mut Story, ids: &[Uuid], works: &HashMap<Uuid, WorkSummary>) -> bool {
+pub(super) fn recount(story: &mut Story, ids: &mut Vec<Uuid>, works: &HashMap<Uuid, WorkSummary>) -> bool {
     if story.kind != "new_episodes" {
         return true;
     }
-    story.amount = ids.iter().filter(|id| playable(works, id)).count() as i64;
+    ids.retain(|id| playable(works, id));
+    story.amount = ids.len() as i64;
     story.amount > 0
 }
 
@@ -53,4 +54,30 @@ pub(super) async fn prepare(
     event.amount = episodes.len() as i64;
     event.detail = serde_json::to_string(&episodes)?;
     Ok(!episodes.is_empty())
+}
+
+/// Only span a continuous run in one season. Gaps can be episodes the
+/// profile can't see, so never imply that the whole season is available.
+pub(super) fn range(story: &Story, episodes: &[Uuid], places: &HashMap<Uuid, catalog::EpisodePlace>) -> Option<String> {
+    let show = story.work()?;
+    let mut numbers = episodes
+        .iter()
+        .map(|id| {
+            let place = places.get(id)?;
+            if place.show != show {
+                return None;
+            }
+            Some((place.season?, place.number?))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    numbers.sort_unstable();
+    let &(season, first) = numbers.first()?;
+    let &(last_season, last) = numbers.last()?;
+    if numbers.len() == 1 {
+        return Some(format!("S{season} E{first}"));
+    }
+    if season != last_season || !numbers.windows(2).all(|pair| pair[0].1.checked_add(1) == Some(pair[1].1)) {
+        return None;
+    }
+    Some(format!("S{season} E{first}–{last}"))
 }

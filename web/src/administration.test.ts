@@ -23,7 +23,7 @@ const ADMINISTRATION = ["activity/", "movingIn/", "settings/", "users/"];
 
 /** Files outside them that make or import an administration read, and why that's right. */
 const CHECKED: Record<string, string> = {
-  "shell/Attention.tsx": "only the owner, with no proxy suggestion when the read is refused",
+  "shell/Attention.tsx": "administrators only, omitting tasks when confirmation lapses",
   // Settings → Live TV's pages, kept beside Live TV's own.
   "live/AddProvider.tsx": "Settings → Live TV",
   "live/Channels.tsx": "Settings → Live TV",

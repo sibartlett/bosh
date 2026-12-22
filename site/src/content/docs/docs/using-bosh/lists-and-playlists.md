@@ -14,6 +14,25 @@ and choose **In My List**.
 [Open _Tears of Steel_ in the demo](/demo/works/tears-of-steel) and add it
 to **My List**. The demo keeps your list in this browser.
 
+## Hear about new episodes
+
+In a development build, open a show and choose **More → Follow**.
+Look for **Following** beside
+the show’s details. Bosh also follows shows on My List and shows you’ve
+watched in the last 60 days. **Stop following** lasts until you choose
+**Follow** again, even if you keep watching.
+
+Open the bell to see what’s new. On a computer, choose **View all
+notifications** for the full list. Opening a story marks it as read.
+Choose **Mark as unread** to come back to it later.
+
+In **Account → Notifications**, check **Bosh** for new episodes to see
+them in the bell. For an alert on this device, check **Push** too and
+turn on **Push notifications on this browser**. If the browser blocks
+alerts, allow them in its settings. Choose **Send a test** to check.
+During **Quiet hours**, the bell keeps filling and push alerts wait.
+Security alerts still arrive right away.
+
 ## Make a playlist
 
 Use a playlist when you want to play several titles in order. For example,

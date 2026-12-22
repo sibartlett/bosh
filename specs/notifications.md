@@ -2,7 +2,7 @@
 
 Status: **draft**. The server keeps profile history and choices and sends
 web push for new episodes of followed shows, new sign-ins and repeated
-sign-in failures. The client still needs the bell, Follow and settings.
+sign-in failures. The web client has the bell, Follow and notification settings.
 Email and notifier delivery are separate batches.
 Meets NOTE-1 to NOTE-4 in the [overview](overview.md#notifications-note).
 
@@ -446,6 +446,8 @@ release check on or off with `PUT /api/v1/server/updates` and
 `{"enabled": true}` or `false`. GET returns the current setting, off
 initially. Each new stable version is announced once.
 
+For new episodes, history includes the season and episode range in the
+story text when the playable episodes form one continuous run.
 History returns `items`, `next`, `unread` and `cutoff`. Send `next` as
 `after` with a `limit` of 1 to 200. Story ids and the cutoff are integers.
 Send `{"read": false, "ids": [42]}` to change individual stories or
@@ -482,8 +484,8 @@ server even if a client omits the corresponding controls.
 - **Phase 1d**: every channel (the web client, web push, email, ntfy and
   Discord); the everyday kinds of the library, security, and
   administrators' kinds for backups, disks, libraries (`move_finished`
-  among them), connections, playback, accounts and updates. The client keeps the move's
-  report screen until the bell is built.
+  among them), connections, playback, accounts and updates. The bell opens the report in a dialog over Moving in.
+  A stopped move opens its progress and the reason it stopped.
 - **Phase 2**: servers' kinds, for your own servers.
 - **Phase 3**: recordings and Live TV kinds, and `subscription_expiring`.
 - **Phase 4**: the kinds for friends' servers.
