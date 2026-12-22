@@ -231,8 +231,9 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const items = (libraries.data?.items ?? []).filter((library) => !library.hidden);
   return (
     <PageLibrary.Provider value={pageLibrary}>
+      {/* It goes only where Downloads has something to show: elsewhere the server bar says it, over what's on screen. */}
       {goOffline && !matchPath("/settings/backups/*", pathname) && (
-        <CheckConnection profile={me.profile.id} goOffline={goOffline} />
+        <CheckConnection profile={me.profile.id} goOffline={collects ? goOffline : undefined} lost={reach.lose} />
       )}
       <div
         className="shell min-h-dvh wide:grid"

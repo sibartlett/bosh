@@ -478,7 +478,9 @@ and balance; numbers that change in place (times, counts) are tabular.
   **Playback limits** summarizes the detected limits and opens to show
   the hardware and steppers. Software-only conversion starts expanded.
   A failed check always shows its warning and retry action. **Look for TVs
-  and speakers** stays outside the limits, above Finish setup. An invitation
+  and speakers** stays outside the limits, above Finish setup, with
+  Settings → Network's notices under it when devices can't reach Bosh
+  (`#setup/playback/local`, `#setup/playback/docker`). An invitation
   from another version uses the expired invitation layout with its own
   heading and a request for a replacement.
 - **Fields side by side** share their rows, so the controls line up
@@ -1927,7 +1929,10 @@ request sees its Request.
     again on each missing episode, nor in the season bar's line above it,
     which keeps "1 not in the library" only where there's no box. The hero adds a quiet Request whose popover lists
     the seasons with episodes missing, and "Everything that isn't here"
-    when more than one is.
+    when more than one is. Specials with episodes missing get the box too,
+    with **Request specials**, even with the whole show asked for (which
+    leaves them out); their tile is marked only once they're asked for, and
+    the hero's Request doesn't offer them (`#show/show-ted-lasso/season-0`).
   - *A box set's missing films* (`#box-set/hunger-games`): the empty
     frames stay; Request (or the state) sits under the title and year.
     Once requested, the state takes Request's focus (it isn't announced
@@ -2496,7 +2501,9 @@ adds a test there. The mockup simulates verification and delivery locally.
 On `index.html#settings/connections`, **Add ntfy** and **Add Discord**
 open the first setup in Notifications, as Radarr and Sonarr open in
 Automation. Once one is added, Connections names the configured services
-and links to Notifications. Add the other one there.
+and links to Notifications. Add the other one there. A service that
+can't be reached is named above the link, with the reason if it's this
+server's DNS or an address that can't be found (`?channels=down`).
 
 When the [shared mail server](specs/integrations.md#mail-server)
 is connected, **Email notifications** opens the audience setting.
@@ -3122,8 +3129,9 @@ browser.
   `ink-soft`; the rows' stills go gray and they don't play, but stay,
   and the trash can still removes one. Online nothing is said: the limit is for
   time away, and reaching Bosh starts it again.
-- **Back online** (`?offline=back#downloads`): the full navigation and
-  Downloads controls return on their own. A playing download continues
+- **Back online** (`?offline=back#home`): the full navigation returns on
+  its own, on the page the person left, where it was scrolled; on Downloads
+  where the app opened offline. A playing download continues
   until the person leaves the player, whichever way the connection changes.
 - **Playing offline** (`?offline=1#play/show-slow-horses/5/2/resume/state-offline`):
   the same player, with the stored file. The play-mode badge reads
@@ -4096,7 +4104,7 @@ Password sign-in after its sections, since it depends on them, each
   signed out ("Grandad has no second step, so is signed out everywhere
   now, Jellyfin apps too…"), with **Require it**; an account with
   passkeys and two-step off isn't signed out: its passkeys become its
-  second step. Turning it off saves. "See who doesn't" filters the
+  second step, and the question says how many accounts that is. Turning it off saves. "See who doesn't" filters the
   accounts list by the same rule.
 - **Password sign-in**, only while single sign-on is set up: the **Sign
   in with a password** switch, an **Off** pill when off, owner-only.
@@ -5483,6 +5491,9 @@ its port, then show the sender and group the sign-in fields together.
 On success show the host, port, encryption and sender with **Test
 connection**, **Replace** and **Disconnect**. Replacement (`/smtp/edit`)
 keeps the old connection until the new one works. Disconnect asks first.
+While the server can't be reached or refuses Bosh, its section in Connections
+shows **Not working** and the reason (`?mail=down`), as TMDB's does.
+After the first save, focus moves to **Test connection**.
 See the [shared mail server](specs/integrations.md#mail-server).
 
 ### Settings → Logs
@@ -5887,6 +5898,11 @@ website's away-from-home guide. Three sections:
   fixes for the way in use. Then when it was checked, a `muted` line
   ("Last checked today at 9:14 AM, from a phone on mobile data."), and
   **Check again**: primary after a failure, secondary after a pass.
+- **Address health**, above the checks: one line saying what the server's
+  own DNS lookup last found and when, in the danger color when it failed,
+  and in the caution color when the name leads somewhere else, which is as it
+  should be behind a proxy service.
+  Not there for Tailscale, whose names the server doesn't look up.
 - **The check from away**:
   - **Not checked**: "Not checked yet." and **Check from a phone**
     (primary).
@@ -5990,7 +6006,8 @@ website's away-from-home guide. Three sections:
   can help; for the player, a card over the picture
   (`index.html#play/film-1538251548/resume/state-not-playable`).
 - **Offline**: the bar retries while Bosh checks the connection
-  (`?state=offline#home`). Once the check fails, the app switches to
+  (`?state=offline#home`). After a second failed check, about ten seconds
+  after the first, the app switches to
   [Downloads alone](#downloads), just as when it opens offline.
 - **Out of date**: when asking again for what's shown fails while the
   server is in reach, what's on screen stays, under a `trouble` notice
@@ -6124,6 +6141,11 @@ quietly beside themselves (`role="status"`); a wrong value shows its error
 and isn't saved; a change that needs a restart says so and offers it
 (`index.html#settings/playback`, `#settings/server`). Only pages save on
 their own; a dialog never does.
+
+A saved value Bosh can no longer use is a `trouble` notice above its field,
+naming it, what Bosh uses instead and the one button that settles it: an
+unknown time zone (`?zone=unknown#settings/server`) offers **Use the
+server's own**. Focus goes to the field as the notice goes.
 
 ### Saving in a dialog
 

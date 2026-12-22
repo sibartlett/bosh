@@ -626,7 +626,7 @@
             : "<p>Everyone with a password has a second step, so nobody is signed out.</p>"
         }${
           turned.length
-            ? `<p>${list(turned.map(who))} ${turned.length === 1 ? "has" : "have"} passkeys, so two-step turns on with those, and ${turned.length === 1 ? "gets" : "each get"} ten recovery codes at the next sign-in.</p>`
+            ? `<p>${turned.length === 1 ? "1 account will use its passkeys" : `${turned.length} accounts will use their passkeys`} as the second step.</p>`
             : ""
         }`,
         confirm: "Require it",
@@ -756,7 +756,7 @@
         n = stepsOf(a).passkeys;
       return A.askFirst({
         title: `Turn off ${who(a)}'s two-step sign-in?`,
-        body: `<p>For when ${who(a)} has lost their phone and recovery codes. ${who(a)} is signed out everywhere, ${required() ? (n ? "their passkeys are removed, and they set it up again at the next sign-in" : "and sets it up again at the next sign-in") : "and their password alone signs them in until they set it up again"}.</p>${n && !required() ? `<label class="check-row"><input type="checkbox" id="sx-reset-pk"><span><strong>Also remove ${n === 1 ? "their passkey" : `their ${n} passkeys`}</strong><small>If a device that has one is lost too.</small></span></label>` : ""}`,
+        body: `<p>For when ${who(a)} has lost their ${stepsOf(a).app !== "off" ? "phone" : "devices"} and recovery codes. ${who(a)} is signed out everywhere, ${required() ? (n ? "their passkeys are removed, and they set it up again at the next sign-in" : "and sets it up again at the next sign-in") : "and their password alone signs them in until they set it up again"}.</p>${n && !required() ? `<label class="check-row"><input type="checkbox" id="sx-reset-pk"><span><strong>Also remove ${n === 1 ? "their passkey" : `their ${n} passkeys`}</strong><small>If a device that has one is lost too.</small></span></label>` : ""}`,
         confirm: "Turn it off",
         onConfirm: () => {
           const pk = required() || A.dialogEl().querySelector("#sx-reset-pk")?.checked;

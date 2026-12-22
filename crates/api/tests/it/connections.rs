@@ -392,6 +392,7 @@ async fn smtp_hides_both_credentials_and_never_forwards_them_to_a_replacement_ho
     let uri = format!("/api/v1/connections/{}", saved.id);
     let list = json(s.send(Method::GET, "/api/v1/connections", None).await).await;
     assert!(!list.to_string().contains("private-"));
+    assert_eq!(list["items"][0]["name"], "Mail server");
     assert_eq!(list["items"][0]["secret_endings"], json!({}));
     assert_eq!(list["items"][0]["secrets_set"], json!(["password", "username"]));
     let response = s.send(Method::PATCH, &uri, Some(json!({"settings":{"host":"elsewhere.example.com"}}))).await;

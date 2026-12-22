@@ -14,7 +14,7 @@ import type { components } from "../schema";
 import { aboutFields, asError, fieldError } from "../settings/common";
 import { LimitStepper, limitShown } from "../settings/limits";
 import { ChipUnknown } from "../settings/PlaybackArea";
-import { networkQuery } from "../settings/NetworkArea";
+import { CastingNotices, networkQuery } from "../settings/NetworkArea";
 import { playbackQuery } from "../settings/playback";
 import { Lede, Panel, Title } from "../signin/Door";
 import { Button, cx, Icon, Notice, Problem, Skeleton, Switch, type IconName } from "../ui";
@@ -221,7 +221,7 @@ function PlaybackForm(
         )}
         {network.isPending && <Skeleton className="mt-6 h-12 w-full" />}
         {network.data && (
-          <div className="mt-6">
+          <div className="mt-6 flex flex-col gap-4">
             <Switch
               label={t("playback.cast")}
               hint={t("playback.castHint")}
@@ -229,6 +229,7 @@ function PlaybackForm(
               onChange={setCasting}
               disabled={save.isPending}
             />
+            <CastingNotices status={network.data} />
           </div>
         )}
         {network.error && <Problem className="mt-6" error={network.error} retry={() => void network.refetch()} />}

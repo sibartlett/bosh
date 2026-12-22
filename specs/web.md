@@ -317,13 +317,21 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   kept yet, the network's answer is waited for, however long. For a minute
   after opening offline, the build's other files come from what's kept
   first, so the page isn't held up asking the server again.
-- **Switching in place**: while browsing, the client checks Bosh every
-  10 seconds and on a change of connection. If its own `/api/v1/server`
+- **Switching in place**: while browsing, the client checks Bosh every 10
+  seconds and on a change of connection. If its own `/api/v1/server`
   doesn't answer within five seconds (a proxy error or portal page
-  doesn't count), the app switches to Downloads alone. Setup and
+  doesn't count), the server bar says so over the page. At the second
+  failed check in a row, a device that keeps downloads switches to
+  Downloads alone; elsewhere, as on a TV or over plain HTTP, the page and
+  the bar stay. A failure within five seconds of the first isn't a second,
+  as a change of network can set off two checks at once; one more than half
+  a minute after it is a first again, as when a laptop wakes. Setup and
   Settings → Backups handle restore restarts themselves. Once Bosh
-  answers and says who's signed in, the full app opens on Downloads. The
-  same person keeps the screens they had, asked for again. If Bosh is gone
+  answers and says who's signed in, the full app opens on the page the
+  person left, scrolled where it was, or on Downloads if the app opened
+  offline. The
+  same person keeps the screens they had, asked for again; another sees
+  none of them, and starts on Downloads. If Bosh is gone
   again before it says, the app stays on Downloads until the next answer.
   A playing download carries on either way, even across repeated changes.
   The switch waits until the person leaves the player.
@@ -839,7 +847,10 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
    ([playback.md](playback.md#the-transcoder)). Show failures immediately.
    Ask whether to look for TVs and speakers to cast to, saying what that means
    ([casting.md](casting.md#finding-devices)). Finish setup saves the choice
-   to Settings → Network, even without a hardware encoder.
+   to Settings → Network, even without a hardware encoder. Under the choice,
+   the step says what Settings → Network does when devices can't reach the
+   server: it listens only on its own computer, or runs in Docker without
+   the host's network.
 7. **Done**: a moment to arrive, saying the server is ready and what
    happens next, then Home when the owner chooses: with the first scan's
    progress (files ready so far, then out of the total, then the time
@@ -2079,7 +2090,8 @@ See [notifier settings](notifications.md#the-notifier-role).
 - As built, Settings lists the twelve areas of the four groups above.
   Of Server it has the name, language and
   country, the time zone (any IANA zone, or the computer's, named, to
-  follow it), how long History is kept and background work's quiet hours;
+  follow it; a saved one Bosh doesn't know is said, with **Use the
+  server's own** to clear it), how long History is kept and background work's quiet hours;
   Connections shows the TMDB key (built in, yours with its last four
   characters, or missing) and offers to add the first Radarr or Sonarr
   connection. Once one exists, it links to Automation to manage them.

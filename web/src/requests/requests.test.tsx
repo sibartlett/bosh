@@ -98,6 +98,9 @@ test("a request's state reads in the design's words", () => {
   expect(stateWords(failed, { admin: true, now }).sub).toMatch(/queue says why/);
   expect(stateWords(failed, { admin: false, now }).sub).toBe("The copy found couldn’t be added.");
   expect(whatAsked({ kind: "show", episodes: "seasons", seasons: [2, 3] })).toBe("Seasons 2 and 3");
+  expect(whatAsked({ kind: "show", episodes: "seasons", seasons: [0] })).toBe("Specials");
+  expect(whatAsked({ kind: "show", episodes: "seasons", seasons: [0, 3] })).toBe("Season 3, with specials");
+  expect(whatAsked({ kind: "show", episodes: "all", seasons: [0] })).toBe("Every season, with specials");
   expect(whatAsked({ kind: "movie", episodes: "all", seasons: [] })).toBeNull();
 });
 

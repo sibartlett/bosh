@@ -81,7 +81,8 @@ The following events trigger a notice.
 - too many wrong passwords or codes on the account.
 
 A new sign-in notice gives the browser and system or app and device,
-whether the sign-in came from home or away when known, and the time.
+whether the sign-in came from home or away when known, and the time in
+the profile's time zone, else the server's.
 It links to Sessions for a browser and to Apps and devices for an app,
 as a new app password’s notice does.
 

@@ -5,9 +5,10 @@ import { Link, useLocation, useNavigate } from "react-router";
 import { api, call, Failure, type Me } from "../api";
 import type { components } from "../schema";
 import { goThrough, oidcWay, ownSignInQuery, useArrival, waysQuery } from "../sso/data";
-import { ownTwoStepQuery, sendable } from "../twoStep/data";
+import { confirmAnswer } from "../sso/answers";
+import { codeProblem, ownTwoStepQuery, sendable, signInOptionsQuery, useCodeNowNeeded } from "../twoStep/data";
 import { SecondStepPart, usePasskeyStep } from "../twoStep/ProveStep";
-import { Button, buttonClass, Dialog, DialogCancel, DialogFoot, Field, Problem, Skeleton } from "../ui";
+import { Button, buttonClass, Dialog, DialogCancel, DialogFoot, Field, Notice, Problem, Skeleton } from "../ui";
 import { forgetEmailLink } from "./emailLink";
 import { AccountHead, useHeldOpen } from "./parts";
 
@@ -15,6 +16,8 @@ type Request = components["schemas"]["EmailRequest"];
 type Edit = Exclude<Request["action"], "resend">;
 type Email = components["schemas"]["EmailView"];
 const home = "/account/email";
+/** What the link in the message goes back with, once its address is verified. */
+const justVerified = "email-verified";
 const emailQuery = (me: Me) => ({
   queryKey: ["account", "email", me.account.id],
   queryFn: () => call(api.GET("/api/v1/account/email")),
@@ -24,6 +27,9 @@ const post = (body: Request) => call(api.POST("/api/v1/account/email", { body })
 const row = "flex flex-wrap items-center gap-3";
 const area = "flex max-w-[40rem] flex-col gap-5 [overflow-wrap:anywhere]";
 
+/** A refusal of the address itself: said beside it, where it can be changed. */
+const aboutAddress = (error: Error): error is Failure => error instanceof Failure && !!error.fields.email;
+
 export function EmailArea({ me }: { me: Me }) {
   const { t } = useTranslation("account");
   const client = useQueryClient();
@@ -31,7 +37,17 @@ export function EmailArea({ me }: { me: Me }) {
   const email = useQuery(query);
   const arrival = useArrival((a) => a.purpose === "email");
   const [provider, setProvider] = useState(arrival?.code === "confirmed");
-  const [said, say] = useState(arrival ? t(arrival.code === "confirmed" ? "email.confirmed" : "email.refused") : "");
+  const ways = useQuery({ ...waysQuery, enabled: !!arrival });
+  const [refused, setRefused] = useState(!!arrival && arrival.code !== "confirmed");
+  const answer = refused && arrival ? confirmAnswer(arrival, oidcWay(ways.data)?.name, me.account.name) : null;
+  // Back from the link in the message: its address is verified.
+  const { state } = useLocation();
+  const navigate = useNavigate();
+  const [verifiedNow] = useState(state === justVerified);
+  const [said, say] = useState(
+    verifiedNow ? t("email.done") : arrival?.code === "confirmed" ? t("email.confirmed") : "",
+  );
+  const [wrong, setWrong] = useState<string>();
   const [address, setAddress] = useState<string | null>(null);
   const [action, ask] = useState<Edit | null>(null);
   const region = useRef<HTMLDivElement>(null);
@@ -39,7 +55,12 @@ export function EmailArea({ me }: { me: Me }) {
     mutationFn: post,
     gcTime: 0,
     onError: (error) => {
-      if (error instanceof Failure && error.reason === "confirm_through_provider") setProvider(false);
+      if (!(error instanceof Failure)) return;
+      if (error.reason === "confirm_through_provider") setProvider(false);
+      if (aboutAddress(error)) {
+        setWrong(error.fields.email);
+        ask(null);
+      }
     },
     onSuccess: (data, request) => {
       client.setQueriesData({ queryKey: query.queryKey }, data);
@@ -54,6 +75,14 @@ export function EmailArea({ me }: { me: Me }) {
     },
   });
   const e = email.data;
+  const shown = !!e;
+  useEffect(() => {
+    if (verifiedNow && shown) region.current?.focus();
+  }, [verifiedNow, shown]);
+  // Said once: not again on a reload or Back.
+  useEffect(() => {
+    if (state === justVerified) void navigate(home, { replace: true, state: null });
+  }, [navigate, state]);
   if (!e)
     return email.error ? (
       <Problem error={email.error} retry={() => void email.refetch()} />
@@ -68,17 +97,25 @@ export function EmailArea({ me }: { me: Me }) {
   const begin = (next: Edit) => {
     change.reset();
     say("");
+    setRefused(false);
     ask(next);
   };
   return (
     <div className={area} ref={region} tabIndex={-1}>
       <AccountHead title={t("areas.email.name")} />
+      {answer && (
+        <Notice tone={answer.tone} title={answer.title} live={false}>
+          {answer.more}
+        </Notice>
+      )}
       {address !== null ? (
         <form
           className="flex max-w-[29rem] flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault();
-            begin("set");
+            const same = [pending, verified].includes(address.trim());
+            setWrong(same ? t("email.different") : undefined);
+            if (!same) begin("set");
           }}
         >
           <Field
@@ -87,7 +124,11 @@ export function EmailArea({ me }: { me: Me }) {
             autoComplete="email"
             label={verified ? t("email.new") : t("email.label")}
             value={address}
-            onChange={(ev) => setAddress(ev.target.value)}
+            error={wrong}
+            onChange={(ev) => {
+              setAddress(ev.target.value);
+              setWrong(undefined);
+            }}
             hint={[verified ? t("email.keep", { address: verified }) : t("email.hint"), unavailable].join(" ")}
           />
           <div className={row}>
@@ -98,6 +139,7 @@ export function EmailArea({ me }: { me: Me }) {
               kind="quiet"
               onClick={() => {
                 setAddress(null);
+                change.reset();
                 requestAnimationFrame(() => region.current?.focus());
               }}
             >
@@ -140,6 +182,7 @@ export function EmailArea({ me }: { me: Me }) {
               disabled={change.isPending}
               onClick={() => {
                 say("");
+                setWrong(undefined);
                 setAddress(pending ?? "");
               }}
             >
@@ -161,7 +204,7 @@ export function EmailArea({ me }: { me: Me }) {
       <p role="status" className="text-ink-soft">
         {said}
       </p>
-      {!action && change.error && <Problem error={change.error} />}
+      {!action && change.error && !(address !== null && aboutAddress(change.error)) && <Problem error={change.error} />}
       {action && (
         <Confirm
           me={me}
@@ -215,9 +258,28 @@ function Confirm({
   });
   const step = usePasskeyStep(me.account.passkeys);
   const { t: signIn } = useTranslation("signin");
-  // The provider may already have checked the second factor.
-  const needsCode = me.account.two_step && (!provider || (error instanceof Failure && error.code === "wrong_code"));
+  // Off, a password still confirms the owner's change at home.
+  const { data: options, isPending } = useQuery({ ...signInOptionsQuery, enabled: !provider });
+  const passwordWorks = options
+    ? options.password || (options.owner_password && me.profile.role === "owner")
+    : !isPending;
+  const withPassword = !provider && !!own.data?.password && passwordWorks;
+  // The provider may already have checked the second factor. Once the
+  // server says it hasn't, the code stays asked for.
+  const [codeAsked, setCodeAsked] = useState(false);
+  const needsCode = me.account.two_step && (provider ? codeAsked : withPassword);
+  const codeField = useRef<HTMLInputElement>(null);
+  const codeNowNeeded = useCodeNowNeeded(codeField, needsCode);
+  const wrongCode = error instanceof Failure && error.code === "wrong_code";
+  useEffect(() => {
+    if (!wrongCode) return;
+    setCodeAsked(true);
+    setCode("");
+    codeNowNeeded(error);
+    // Once for each answer.
+  }, [error]);
   const two = useQuery({ ...ownTwoStepQuery, enabled: needsCode });
+  const appWorks = !!two.data?.app_added && !two.data.stopped;
   const held = useHeldOpen(busy || step.busy, close);
   const set = action === "set",
     remove = action === "remove";
@@ -262,13 +324,13 @@ function Confirm({
           </Button>
         )}
         {!provider && linked && !way.here && <p>{t("email.openAt", { address: way.address, provider: way.name })}</p>}
-        {!provider && own.data?.password === false && !linked && ways.isSuccess && <p>{t("email.unavailable")}</p>}
-        {!provider && ways.error && !own.data?.password && (
-          <Problem error={ways.error} retry={() => void ways.refetch()} />
+        {!provider && own.data && !isPending && !withPassword && !linked && !step.offered && ways.isSuccess && (
+          <p>{t("email.unavailable")}</p>
         )}
+        {!provider && ways.error && !withPassword && <Problem error={ways.error} retry={() => void ways.refetch()} />}
         {trip.error && <Problem error={trip.error} />}
         {!provider && own.error && <Problem error={own.error} />}
-        {!provider && own.data?.password && (
+        {withPassword && (
           <Field
             type="password"
             label={t("signIn.current")}
@@ -278,7 +340,7 @@ function Confirm({
             onChange={(ev) => setPassword(ev.target.value)}
           />
         )}
-        {!provider && !me.account.two_step && step.offered && (
+        {!provider && !needsCode && step.offered && (
           <>
             <Button kind="secondary" icon="passkey" disabled={busy || step.busy} onClick={() => void askKey()}>
               {signIn("passkeys.use")}
@@ -288,17 +350,19 @@ function Confirm({
         )}
         {needsCode && (
           <SecondStepPart
-            appWorks={!!two.data?.app_added && !two.data.stopped}
+            fieldRef={codeField}
+            appWorks={appWorks}
             value={code}
+            error={codeProblem(error, !appWorks)}
             onChange={setCode}
             busy={busy}
             passkey={{ ...step, onUse: () => void askKey() }}
           />
         )}
-        {error && <Problem error={error} />}
+        {error && !(wrongCode && needsCode) && <Problem error={error} />}
         <DialogFoot>
           <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
-          {(provider || own.data?.password) && (
+          {(provider || withPassword) && (
             <Button kind={set ? "primary" : "danger-fill"} type="submit" disabled={busy || step.busy}>
               {set ? t("email.confirm") : remove ? t("email.removeAction") : t("email.discardAction")}
             </Button>
@@ -322,7 +386,7 @@ export function VerifyEmail({ me }: { me: Me }) {
     onSuccess: (result, confirm) => {
       if (confirm && result.address) {
         void client.invalidateQueries({ queryKey: query.queryKey });
-        void navigate(home, { replace: true });
+        void navigate(home, { replace: true, state: justVerified });
       }
     },
   });

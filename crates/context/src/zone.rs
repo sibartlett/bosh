@@ -58,6 +58,16 @@ impl Zone {
         jiff::Timestamp::from_millisecond(ms).unwrap_or(jiff::Timestamp::MAX).to_zoned_datetime(self.tz.clone()).date()
     }
 
+    /// The date and time, in this zone, `ms` milliseconds after 1970, as
+    /// people of any language read it (`2026-12-22 14:05 GMT`).
+    pub fn written(&self, ms: i64) -> String {
+        jiff::Timestamp::from_millisecond(ms)
+            .unwrap_or(jiff::Timestamp::MAX)
+            .to_zoned_datetime(self.tz.clone())
+            .strftime("%Y-%m-%d %H:%M %Z")
+            .to_string()
+    }
+
     /// The day, in this zone, `ms` milliseconds after 1970: days since
     /// 1970-01-01 here (a Thursday).
     pub fn day_at(&self, ms: i64) -> i64 {
@@ -124,6 +134,8 @@ mod tests {
         assert_eq!(london.date_at(ms), jiff::civil::date(2026, 11, 30));
         assert_eq!(tokyo.date_at(ms), jiff::civil::date(2026, 12, 1));
         assert_eq!(tokyo.day_at(ms), london.day_at(ms) + 1);
+        assert_eq!(london.written(ms), "2026-11-30 20:00 GMT");
+        assert_eq!(tokyo.written(ms), "2026-12-01 05:00 JST");
         assert_eq!(Zone::utc().day_at(0), 0);
         assert_eq!(Zone::utc().day_at(-1), -1, "the day before 1970");
         // 03:00 in London in summer is 02:00 UTC.

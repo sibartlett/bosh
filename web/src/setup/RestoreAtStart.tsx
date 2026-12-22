@@ -316,7 +316,12 @@ function Check(props: {
             <li>{t("restore.afterPaths")}</li>
           </ul>
         </div>
-        {other && <Problem error={asError(props.error)} />}
+        {other &&
+          (code === "backup_newer" || code === "backup_damaged" ? (
+            <CheckFailed error={props.error} />
+          ) : (
+            <Problem error={asError(props.error)} />
+          ))}
         <div className="mt-3 flex flex-wrap items-center gap-4 max-wide:gap-2">
           <Button type="submit" kind="primary" className="min-h-12 px-6 text-base max-wide:w-full">
             {name ? t("restore.restoreNamed", { server: name }) : t("restore.restore")}

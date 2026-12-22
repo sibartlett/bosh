@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useLocation } from "react-router";
 import { api, call } from "../api";
@@ -38,6 +38,8 @@ export function NotifierArea() {
   const { state } = useLocation();
   const existing = query.data?.filter((v) => v.configured).map((v) => v.service) ?? [];
   const back = state?.back === hub ? hub : "/settings/connections";
+  // An address still being typed: above the form, which starts over as what's saved changes.
+  const [typed, setTyped] = useState<string>();
   return (
     <div className="flex max-w-[44rem] flex-col gap-section">
       <AreaHead
@@ -52,12 +54,14 @@ export function NotifierArea() {
       {query.data
         ?.filter((v) => (service ? v.service === service : v.configured || v.service === "email"))
         .map((v) => (
-          <Policy key={v.service + v.revision + v.audience} view={v} back={back} />
+          <Policy key={v.service + v.revision + v.audience} view={v} back={back} typed={typed} setTyped={setTyped} />
         ))}
       {service && !existing.includes(service) && ["ntfy", "discord"].includes(service) && query.data && (
         <Policy
           key={service}
           back={back}
+          typed={typed}
+          setTyped={setTyped}
           view={{ service, connected: false, configured: false, paused: true, failed: false, audience: "off" }}
         />
       )}
@@ -65,31 +69,41 @@ export function NotifierArea() {
     </div>
   );
 }
-function Policy({ view, back }: { view: Service; back: string }) {
+function Policy(props: {
+  view: Service;
+  back: string;
+  typed?: string;
+  setTyped: Dispatch<SetStateAction<string | undefined>>;
+}) {
+  const { view, back, typed, setTyped } = props;
   const { service, configured, revision } = view;
   const { t } = useTranslation("settings");
   const client = useQueryClient();
   const navigate = useNavigate();
   const { hash } = useLocation();
   const [audience, setAudience] = useState(view.audience ?? "off");
-  const [origin, setOrigin] = useState(view.origin ?? "");
+  const origin = typed ?? view.origin ?? "";
   const [confirm, setConfirm] = useState(false);
   const email = service === "email";
   const adding = !configured && !email;
   const save = useMutation({
-    mutationFn: (value: string) =>
+    // Changing who may use it leaves an address still being typed unsaved.
+    mutationFn: (change: { audience: string; origin?: string | null }) =>
       call(
         api.PUT("/api/v1/server/notifications", {
-          body: { service, revision, audience: value, origin: service === "ntfy" ? origin : null, confirm },
+          body: { service, revision, confirm, ...change, origin: service === "ntfy" ? change.origin : null },
         }),
       ),
-    onSuccess: async () => {
+    onSuccess: async (_, change) => {
       setConfirm(false);
       await Promise.all(
         [policies.queryKey, connectionsQuery.queryKey, destinations.queryKey].map((queryKey) =>
           client.invalidateQueries({ queryKey }),
         ),
       );
+      // Until the saved address is read back, the one typed stays rather than the old one returning.
+      if (client.getQueryState(policies.queryKey)?.status === "success")
+        setTyped((now) => (now === change.origin ? undefined : now));
       if (adding) navigate(hub + "#" + service, { replace: true });
     },
   });
@@ -109,7 +123,9 @@ function Policy({ view, back }: { view: Service; back: string }) {
             autoFocus={hash === "#" + service}
             disabled={save.isPending}
             value={adding ? audience : (view.audience ?? "off")}
-            onChange={(e) => (adding ? setAudience(e.target.value) : save.mutate(e.target.value))}
+            onChange={(e) =>
+              adding ? setAudience(e.target.value) : save.mutate({ audience: e.target.value, origin: view.origin })
+            }
           >
             {["off", "admins", "everyone"].map((v) => (
               <option key={v} value={v}>
@@ -122,7 +138,7 @@ function Policy({ view, back }: { view: Service; back: string }) {
       {service === "ntfy" && (
         <Field label={t("notifiers.origin")}>
           {(control) => (
-            <input {...control} type="url" required value={origin} onChange={(e) => setOrigin(e.target.value)} />
+            <input {...control} type="url" required value={origin} onChange={(e) => setTyped(e.target.value)} />
           )}
         </Field>
       )}
@@ -136,7 +152,7 @@ function Policy({ view, back }: { view: Service; back: string }) {
             <div className="flex flex-wrap gap-3">
               <Button
                 disabled={save.isPending || (service === "ntfy" && !origin)}
-                onClick={() => (adding ? save.mutate(audience) : setConfirm(true))}
+                onClick={() => (adding ? save.mutate({ audience, origin }) : setConfirm(true))}
               >
                 {t(adding ? "notifiers.create" : "notifiers.save")}
               </Button>
@@ -159,8 +175,9 @@ function Policy({ view, back }: { view: Service; back: string }) {
         <AskFirst
           title={t("notifiers.change")}
           confirm={t("notifiers.save")}
+          busy={save.isPending && t("notifiers.saving")}
           error={save.error}
-          onConfirm={() => save.mutate(audience)}
+          onConfirm={() => save.mutate({ audience, origin })}
           onCancel={() => setConfirm(false)}
         >
           {t("notifiers.reset")}

@@ -116,9 +116,13 @@ async fn view(state: &AppState, language: Lang, info: ConnectionInfo) -> Connect
         secret_endings,
         health: state.connections.health().get(info.id).map(HealthView::new),
         id: info.id,
-        // This computer's is the server's own, saved in English once: its
-        // name is said in the request's language.
-        name: if info.integration == "local" { language.t("connections.thisComputer") } else { info.name },
+        // This computer's and the mail server's are the server's own, not
+        // typed: said in the request's language.
+        name: match info.integration.as_str() {
+            "local" => language.t("connections.thisComputer"),
+            smtp::ID => language.t("connections.mailServer"),
+            _ => info.name,
+        },
         integration: info.integration,
         roles: info.roles.into_iter().map(role_name).collect(),
         config: info.config,

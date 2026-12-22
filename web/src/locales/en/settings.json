@@ -9,7 +9,13 @@
     "origin": "ntfy server address (HTTPS)",
     "create": "Add",
     "save": "Save address",
+    "saving": "Saving…",
     "cancel": "Cancel",
+    "notWorking": "{{name}} isn’t working.",
+    "reasons": {
+      "dns_down": "This server’s DNS isn’t answering. Check its network settings.",
+      "name_not_found": "This server couldn’t find the address for {{name}}. Check whether your network blocks it."
+    },
     "change": "Change the ntfy server?",
     "reset": "This removes everyone’s saved topics and access tokens, including the shared topic. Everyone will need to set up ntfy again.",
     "manage": "Notification settings"
@@ -54,6 +60,7 @@
     "zoneLine": "The daily backup runs by this clock, and a profile's age limit goes up on their birthday by it.",
     "zone": "Server time zone",
     "unknownZone": "Bosh doesn't recognize the saved time zone {{zone}}. It uses {{host}} until you choose another.",
+    "useHostZone": "Use the server's own",
     "zoneHost": "The computer Bosh runs on: {{zone}}",
     "lookingUp": "Looking up again in the background",
     "libraries_one": "{{shown}} library",
@@ -110,7 +117,12 @@
     "connected": "Mail server connected.",
     "disconnected": "Mail server disconnected.",
     "success": "Connection successful.",
+    "notWorking": "The mail server isn’t working.",
     "failed": "Couldn’t connect. Check the server address and port, then try again.",
+    "notAnswering": "The mail server didn’t answer in time. Check the server address and port, then try again.",
+    "dnsDown": "This server’s DNS isn’t answering. Check its network settings, then try again.",
+    "notFound": "Couldn’t find that mail server. Check the server address, then try again.",
+    "storage": "Bosh couldn’t save the connection. Try again.",
     "secure": "Couldn’t establish a secure connection. Check the encryption, port and server certificate.",
     "signIn": "The mail server refused the sign-in. Check the username and password.",
     "invalid": "Check the host name, port, sender address and sign-in details.",
@@ -1019,7 +1031,7 @@
       "pending": "Waiting for the first daily DNS check.",
       "found": "DNS found the address {{when}}. Run a check below to test the connection.",
       "not_found": "DNS couldn’t find the address {{when}}. Check the spelling and your DNS settings.",
-      "elsewhere": "The address pointed somewhere else {{when}}. Check your home’s public address and DNS settings.",
+      "elsewhere": "The address pointed somewhere else {{when}}. If a proxy service stands in front of Bosh, that’s expected. If not, check your home’s public address and DNS settings.",
       "timeout": "DNS didn’t answer {{when}}. Check the server’s network connection."
     },
     "title": "Address",

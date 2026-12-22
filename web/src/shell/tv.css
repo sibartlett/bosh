@@ -37,6 +37,10 @@ html.tv .door-on-art {
 html.tv .door-on-art > main#content {
   padding-block: 16px;
 }
+html.tv body:has(main#content > .door-enter),
+html.tv :has(> main#content > .door-enter) {
+  min-height: calc(100dvh / var(--tv-zoom, 1));
+}
 html.tv :not(.door-on-art) > main#content:has(> .door-enter) {
   align-content: start;
   padding-top: 64px;

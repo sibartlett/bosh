@@ -58,6 +58,7 @@ function remember(key: string, place: Place) {
 /** Forgets every place kept: for tests. */
 export function forgetScrollPlaces() {
   stopRestoring();
+  left = null;
   places.clear();
   read = false;
   try {
@@ -102,6 +103,15 @@ function placeKey(key: string, path: string): string {
 function loadedAnew(): boolean {
   const entry = globalThis.performance?.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming | undefined;
   return !entry || (entry.type !== "reload" && entry.type !== "back_forward");
+}
+
+/** The page to come back to under another entry, and its place. */
+let left: { path: string; place?: Place } | null = null;
+
+/** The page at `was` is about to be shown again, under an entry of its own: it goes back to its place, as Back would. */
+export function comeBackTo(was: { key: string; pathname: string; search: string }) {
+  const path = was.pathname + was.search;
+  left = { path, place: places.get(placeKey(was.key, path)) };
 }
 
 let current = "";
@@ -209,7 +219,10 @@ export function useScrollPlace(): (loaded?: boolean) => boolean {
     load();
     stopRestoring();
     const { key, how } = entry.current;
-    const place = how === "POP" && !(loaded && loadedAnew()) ? places.get(key) : undefined;
+    // Asked for once, and not of another page met on the way there (signing in again).
+    const back = left && key.endsWith(` ${left.path}`) ? left.place : undefined;
+    left = null;
+    const place = back ?? (how === "POP" && !(loaded && loadedAnew()) ? places.get(key) : undefined);
     if (!place) return false;
     restoring = true;
     let frame = 0;

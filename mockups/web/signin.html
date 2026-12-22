@@ -2078,6 +2078,8 @@
         <a href="#setup/playback">Playback</a>
         <a href="#setup/playback/software">Playback, no hardware encoder</a>
         <a href="#setup/playback/error">Playback, transcoder not answering</a>
+        <a href="#setup/playback/local">Playback, Bosh listening only on its own computer</a>
+        <a href="#setup/playback/docker">Playback, in Docker without the host's network</a>
         <a href="#setup/libraries/resumed">Coming back to setup</a>
         <a href="#ready">Setup finished</a>
         <label><input type="checkbox" id="mock-tmdb" checked /> Build has the project's TMDB key</label>
@@ -2352,6 +2354,11 @@
       // step has none: Finish setup keeps its defaults, which is what skipping it means.
       const stepActions = (main, stepId) =>
         `<div class="actions"><button class="button" id="step-button">${main}</button>${setupSteps[stepIndex(stepId)].later && stepIndex(stepId) < setupSteps.length - 1 ? `<button type="button" class="skip" data-skip="${stepId}">Skip for now</button>` : ""}</div>`;
+      // Why devices can't reach Bosh, as Settings → Network says it (places.js).
+      const castingNotices = {
+        local: `<div class="notice problem">${icon("alert")}<p><strong>Devices can't reach Bosh.</strong> Bosh listens only on this computer, behind a reverse proxy, so a TV can't fetch what it plays. Start it listening on the network (<code>--listen 0.0.0.0:2674</code>, or your port) to cast.</p></div>`,
+        docker: `<div class="notice trouble">${icon("info")}<p><strong>Bosh runs in Docker without the host's network.</strong> Looking for devices doesn't reach past Docker's own network, and a TV can't fetch what it plays from Bosh's address there. Run the container with the host's network (<code>network_mode: host</code>) to cast.</p></div>`,
+      };
       // Shown on the step after one that was skipped, and when setup resumes.
       function setupNotice(route) {
         if (plexChosen() && route.step === "playback" && !route.extra)
@@ -2491,7 +2498,8 @@
           // A provider's or Tailscale's answer leads, above the ways in; a password's sits over the form.
           const notice = `<div class="notice ${state && notices[state] ? notices[state][0] : ""}" id="signin-notice" role="alert" data-say="${state && notices[state] ? esc(noticeHTML(state)) : ""}"></div>`;
           // The server's own art behind the form: a backdrop from a library every
-          // profile sees. The owner can turn it off (Settings → Server).
+          // profile sees. Off until an administrator turns it on (Settings → Server),
+          // so a server's own page has a plain background; drawn here as with it on.
           return `${doorArt}<div class="panel signin">
    <h1 tabindex="-1">Sign in${mock.named ? ` to ${esc(server.name)}` : ""}</h1>
    ${/^(sso|ts|passkey)-|^required$/.test(state) ? `${notice}${ssoBlock(false)}` : `${ssoBlock(false)}${notice}`}
@@ -2938,7 +2946,8 @@
         : ""
     }
     <div class="setup-casting"><label class="switch"><span>Look for TVs and speakers</span><input type="checkbox" role="switch" aria-describedby="cast-hint"><span class="track" aria-hidden="true"></span></label>
-      <p class="hint" id="cast-hint">When someone opens the cast menu, Bosh looks for devices on your network to play on. You can change this in Settings → Network.</p></div>
+      <p class="hint" id="cast-hint">When someone opens the cast menu, Bosh looks for devices on your network to play on. You can change this in Settings → Network.</p>
+     ${castingNotices[route.extra] ?? ""}</div>
     ${stepActions("Finish setup", "playback")}
    </form>
   </div>`;

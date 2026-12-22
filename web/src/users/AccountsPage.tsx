@@ -21,6 +21,7 @@ import {
   cx,
   Dialog,
   DialogCancel,
+  DialogFoot,
   Field,
   Icon,
   Notice,
@@ -437,12 +438,13 @@ function MakeAccount({ onClose }: { onClose: () => void }) {
           onChange={(event) => setPassword(event.target.value)}
         />
         {make.error && !aboutFields(make.error) && <Problem error={asError(make.error)} />}
-        <div className="flex flex-wrap justify-end gap-3">
+        {/* On a TV the form is taller than the screen: its buttons stay in view. */}
+        <DialogFoot sticky>
           <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
           <Button type="submit" kind="primary" busy={make.isPending && t("make.making")}>
             {t("make.confirm")}
           </Button>
-        </div>
+        </DialogFoot>
       </form>
     </Dialog>
   );

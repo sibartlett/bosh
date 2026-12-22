@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate } from "react-router";
 import { api, call } from "../api";
-import { AskFirst, Button, buttonClass, Field, fieldsOf, Icon, Problem, Skeleton } from "../ui";
+import { AskFirst, Badge, Button, buttonClass, Field, fieldsOf, Icon, Notice, Problem, Skeleton } from "../ui";
 import { areaName } from "./areas";
 import { AreaHead, callWithReason, reasonOf, Section, useSay } from "./common";
 import { connectionsQuery, type Connection } from "./tmdb";
@@ -15,9 +15,20 @@ const smtp = (items: Connection[]) => items.find((c) => c.integration === "smtp"
 
 export function MailSection({ items }: { items: Connection[] }) {
   const { t } = useTranslation("settings");
+  const words = useWords();
   const saved = smtp(items);
+  const offline = saved?.health?.state === "offline";
   return (
-    <Section id="mail-server" title={t("mail.title")}>
+    <Section
+      id="mail-server"
+      title={t("mail.title")}
+      badge={offline && <Badge tone="danger">{t("connections.badge.notWorking")}</Badge>}
+    >
+      {offline && (
+        <Notice tone="problem" title={t("mail.notWorking")}>
+          {words(saved.health?.reason)}
+        </Notice>
+      )}
       <p className="text-base [overflow-wrap:anywhere] text-ink-soft">
         {saved ? String(saved.config.from) : t("mail.line")}
       </p>
@@ -33,6 +44,10 @@ const messages = {
   "smtp.sign_in": "mail.signIn",
   "smtp.encryption": "mail.secure",
   "smtp.invalid": "mail.invalid",
+  "smtp.storage": "mail.storage",
+  dns_down: "mail.dnsDown",
+  name_not_found: "mail.notFound",
+  not_answering: "mail.notAnswering",
   rate_limited: "mail.limit",
   "smtp.refused": "mail.refused",
   "smtp.exists": "mail.reload",
@@ -40,29 +55,49 @@ const messages = {
   secrets_unreadable: "mail.reload",
 } as const;
 
+/**
+ * Why the mail server isn't working, in words: a reason not known here is a
+ * failed connection. With none it was the server's DNS, back now, and Bosh
+ * waits for its own next try.
+ */
+function useWords() {
+  const { t } = useTranslation("settings");
+  return (reason?: string | null) =>
+    !reason
+      ? t("connections.triesAgain")
+      : t(Object.hasOwn(messages, reason) ? messages[reason as keyof typeof messages] : "mail.failed");
+}
+
 function Failure({ error, reason }: { error?: Error; reason?: string | null }) {
   const { t } = useTranslation("settings");
+  const words = useWords();
   const code = error ? reasonOf(error) : reason;
   if (error && !code) return <Problem error={error} />;
-  const message = t(code && Object.hasOwn(messages, code) ? messages[code as keyof typeof messages] : "mail.failed");
   return (
     <p role="alert" className="flex items-start gap-1.5 text-base text-danger">
       <Icon name="alert" className="mt-1 size-4" />
-      <span className="min-w-0">{message}</span>
+      <span className="min-w-0">
+        {!code && t("mail.notWorking")} {words(code)}
+      </span>
     </p>
   );
 }
+
+type Back = { to: string; label: string; state?: unknown };
 
 export function MailPage({ edit = false }: { edit?: boolean }) {
   const { t } = useTranslation("settings");
   const connections = useQuery(connectionsQuery);
   const saved = smtp(connections.data?.items ?? []);
   const replacing = edit && !!saved;
-  const fromNotifications = useLocation().state?.notifications;
-  const back = fromNotifications
-    ? { to: "/settings/notifications#email", label: t("notifiers.name.email") }
-    : replacing
-      ? { to: path, label: t("mail.title") }
+  // Adding one stays at this address, so the shell doesn't move focus.
+  const [added, setAdded] = useState(false);
+  const { state } = useLocation();
+  // Replacing one goes back to its page, which still knows where the person came from.
+  const back: Back = replacing
+    ? { to: path, label: t("mail.title"), state }
+    : state?.notifications
+      ? { to: "/settings/notifications#email", label: t("notifiers.name.email") }
       : { to: hub, label: areaName("connections") };
   return (
     <div className="flex max-w-[36rem] flex-col gap-6">
@@ -73,9 +108,9 @@ export function MailPage({ edit = false }: { edit?: boolean }) {
       ) : !connections.data ? (
         <Skeleton className="h-56" />
       ) : saved && !edit ? (
-        <Saved key={saved.id} saved={saved} />
+        <Saved key={saved.id} saved={saved} focused={added} state={state} />
       ) : (
-        <MailForm key={saved?.id ?? "new"} saved={saved} cancel={back.to} />
+        <MailForm key={saved?.id ?? "new"} saved={saved} back={back} onAdded={() => setAdded(true)} />
       )}
     </div>
   );
@@ -96,9 +131,11 @@ function useMailChange() {
   };
 }
 
-function MailForm({ saved, cancel }: { saved?: Connection; cancel: string }) {
+function MailForm({ saved, back, onAdded }: { saved?: Connection; back: Back; onAdded: () => void }) {
   const { t } = useTranslation("settings");
   const navigate = useNavigate();
+  // Says where Back goes.
+  const { state } = useLocation();
   const say = useSay();
   const changed = useMailChange();
   const [encryption, setEncryption] = useState<keyof typeof ports>(
@@ -116,7 +153,13 @@ function MailForm({ saved, cancel }: { saved?: Connection; cancel: string }) {
           )
         : callWithReason(api.POST("/api/v1/connections", { body: { integration: "smtp", settings } }));
     },
-    onSuccess: (answer) => changed(answer.connection),
+    // Here, not at `mutate`: the form is gone once the connection is listed.
+    onSuccess: async (answer) => {
+      say(t("mail.connected"));
+      if (!saved) onAdded();
+      await changed(answer.connection);
+      void navigate(path, { replace: true, state });
+    },
   });
   return (
     <form
@@ -127,13 +170,7 @@ function MailForm({ saved, cancel }: { saved?: Connection; cancel: string }) {
       }}
       onSubmit={(event) => {
         const values = fieldsOf(event);
-        if (!save.isPending)
-          save.mutate(values, {
-            onSuccess: () => {
-              say(t("mail.connected"));
-              void navigate(path, { replace: true });
-            },
-          });
+        if (!save.isPending) save.mutate(values);
       }}
     >
       <p className="text-base text-ink-soft">{saved ? t("mail.keep") : t("mail.intro")}</p>
@@ -196,7 +233,7 @@ function MailForm({ saved, cancel }: { saved?: Connection; cancel: string }) {
           {t("mail.save")}
         </Button>
         {!save.isPending && (
-          <Link to={cancel} className={buttonClass("quiet")}>
+          <Link to={back.to} state={back.state} className={buttonClass("quiet")}>
             {t("mail.cancel")}
           </Link>
         )}
@@ -205,7 +242,8 @@ function MailForm({ saved, cancel }: { saved?: Connection; cancel: string }) {
   );
 }
 
-function Saved({ saved }: { saved: Connection }) {
+/** `state` goes along to the form that replaces it, so Back still leads where the person came from. */
+function Saved({ saved, focused, state }: { saved: Connection; focused: boolean; state: unknown }) {
   const { t } = useTranslation("settings");
   const navigate = useNavigate();
   const say = useSay();
@@ -242,10 +280,15 @@ function Saved({ saved }: { saved: Connection }) {
         <dd>{String(from)}</dd>
       </dl>
       <div className="flex flex-wrap gap-2">
-        <Button kind="secondary" busy={test.isPending && t("mail.testing")} onClick={() => test.mutate()}>
+        <Button
+          kind="secondary"
+          autoFocus={focused}
+          busy={test.isPending && t("mail.testing")}
+          onClick={() => test.mutate()}
+        >
           {t("mail.test")}
         </Button>
-        <Link className={buttonClass("quiet")} to={path + "/edit"}>
+        <Link className={buttonClass("quiet")} to={path + "/edit"} state={state}>
           {t("mail.replace")}
         </Link>
         <Button

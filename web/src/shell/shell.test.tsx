@@ -12,6 +12,17 @@ import { CHANGED as DOWNLOADS_CHANGED } from "../downloads/collector";
 import { forgetPageVersion } from "./serverReach";
 import { forgetShellShown } from "./Shell";
 
+/** Whether this device collects the profile's downloads. */
+const keeping = vi.hoisted(() => ({ on: false }));
+vi.mock("../downloads/access", async (original) => {
+  const real = await original<typeof import("../downloads/access")>();
+  return { ...real, useCollects: () => keeping.on };
+});
+vi.mock("../downloads/collector", async (original) => {
+  const real = await original<typeof import("../downloads/collector")>();
+  return { ...real, startCollecting: () => () => undefined };
+});
+
 const library = { id: "l1", name: "Movies", kind: "movies" };
 
 function signedIn(more: Record<string, Handler> = {}) {
@@ -36,7 +47,9 @@ afterEach(() => {
   focusManager.setFocused(undefined);
   forgetPageVersion();
   forgetShellShown();
+  keeping.on = false;
   delete document.documentElement.dataset.theme;
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -196,6 +209,7 @@ test("a local server answering while the browser still says offline unpauses the
 });
 
 test.each(["/libraries/l1", "/settings/backups"])("switches in place except during restore at %s", async (path) => {
+  keeping.on = true;
   let down = false;
   const sent = signedIn({
     "GET /api/v1/server": () => (down ? { status: 502 } : { status: 200, body: { version: "1" } }),
@@ -214,6 +228,8 @@ test.each(["/libraries/l1", "/settings/backups"])("switches in place except duri
   const asked = () => sent.filter((s) => s.route === "GET /api/v1/me").length;
   const before = asked();
   down = true;
+  // The checks are 10 seconds apart.
+  const later = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
   if (path === "/settings/backups") {
     fireEvent(window, new Event("offline"));
     expect(await screen.findByText(/Can't reach the server/)).toBeTruthy();
@@ -221,13 +237,65 @@ test.each(["/libraries/l1", "/settings/backups"])("switches in place except duri
     return;
   }
   await waitFor(() => expect(client.getQueryData(["offline", "reachable"])).toBe(true));
-  fireEvent(window, new Event("offline"));
-  expect(await screen.findByText(/server can’t be reached/)).toBeTruthy();
+  // Some way down the page.
+  let y = 900;
+  vi.spyOn(window, "scrollY", "get").mockImplementation(() => y);
+  vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(5_000);
+  vi.stubGlobal("scrollTo", (_: number, to: number) => void (y = to));
+  fireEvent.scroll(window);
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  // One failed check says so over the page, and so does another in the same moment.
+  for (const change of ["offline", "online"]) {
+    fireEvent(window, new Event(change));
+    await later(100);
+  }
+  expect(client.getQueryData(["offline", "reachable"])).toBe(false);
+  expect(screen.getByText(/Can't reach the server/)).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Skip to content" })).toBeTruthy();
+  // An answer in between, and it takes two more.
+  down = false;
+  await later(10_000);
+  down = true;
+  await later(10_000);
+  // A laptop slept meanwhile: the first after it is a first again.
+  vi.setSystemTime(Date.now() + 3_600_000);
+  await later(10_000);
+  expect(screen.getByRole("link", { name: "Skip to content" })).toBeTruthy();
+  await later(10_000);
+  expect(screen.getAllByText(/server can’t be reached/)).not.toHaveLength(0);
   expect(screen.queryByRole("link", { name: "Skip to content" })).toBeNull();
+  y = 0;
   down = false;
   fireEvent(window, new Event("online"));
+  await later(100);
   expect(await screen.findByRole("link", { name: "Skip to content" })).toBeTruthy();
+  // On the page left, not Downloads, and where it was.
+  expect(await screen.findByRole("heading", { level: 1, name: "Movies" })).toBeTruthy();
+  await later(500);
+  expect(y).toBe(900);
   expect(asked()).toBeGreaterThan(before);
+});
+
+test("where the device keeps no downloads, the server bar says Bosh is gone and the page stays", async () => {
+  signedIn({ "GET /api/v1/server": () => ({ status: 502 }) });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={["/libraries/l1"]}>
+        <OfflineSwitch initial={false}>
+          <App />
+        </OfflineSwitch>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByRole("link", { name: "Skip to content" })).toBeTruthy();
+  // With nothing on the page asking for anything.
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  await act(() => vi.advanceTimersByTimeAsync(11_000));
+  expect(await screen.findByText(/Can't reach the server/)).toBeTruthy();
+  await act(() => vi.advanceTimersByTimeAsync(25_000));
+  expect(client.getQueryData(["offline", "reachable"])).toBe(false);
+  expect(screen.getByRole("link", { name: "Skip to content" })).toBeTruthy();
 });
 
 test("a server out of reach says so, keeps the page, and says when it's back", async () => {

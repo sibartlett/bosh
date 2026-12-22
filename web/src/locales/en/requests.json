@@ -2,6 +2,7 @@
   "request": "Request",
   "requestTitle": "Request {{title}}",
   "requestSeason": "Request season {{number}}",
+  "requestSpecials": "Request specials",
   "requestAgain": "Request again",
   "remove": "Remove request",
   "requestedSaid": "Requested {{title}}.",
@@ -65,7 +66,9 @@
     "all": "Every season",
     "coming": "Coming episodes",
     "season": "Season {{number}}",
-    "seasons": "Seasons {{numbers}}"
+    "seasons": "Seasons {{numbers}}",
+    "specials": "Specials",
+    "withSpecials": "{{what}}, with specials"
   },
   "you": "you",
   "requested": "Requested",

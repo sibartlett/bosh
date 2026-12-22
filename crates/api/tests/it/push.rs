@@ -708,6 +708,8 @@ async fn sign_in_alerts_reach_only_the_account_and_admins_get_no_sign_in_details
     fake.take();
     let mut prefs = notifications::inbox::recipient(&s.db, SAM.profile).await.unwrap().unwrap().preferences;
     prefs.quiet = Some(notifications::inbox::QuietHours { from: 0, until: 1439 });
+    prefs.time_zone = Some("Asia/Tokyo".to_owned());
+    let tokyo = context::Zone::named("Asia/Tokyo").unwrap();
     notifications::inbox::save(&s.db, SAM.profile, &prefs).await.unwrap();
     let device = accounts::Device {
         user_agent: "Firefox/100 Linux".into(),
@@ -715,7 +717,7 @@ async fn sign_in_alerts_reach_only_the_account_and_admins_get_no_sign_in_details
         path_home: Some(true),
         ..Default::default()
     };
-    let at = context::time::rfc3339(s.context.now_ms());
+    let at = tokyo.written(s.context.now_ms());
     let signed = accounts.sign_in("sam", password, &device).await.unwrap();
     s.clock.advance(MINUTE);
     s.api.notify().await.unwrap();
@@ -766,7 +768,7 @@ async fn sign_in_alerts_reach_only_the_account_and_admins_get_no_sign_in_details
     // An app that says nothing of itself, through a named proxy that gave
     // no address for it.
     let unnamed = accounts::Device { address: Some(proxies::UNKNOWN_CLIENT), ..Default::default() };
-    let at = context::time::rfc3339(s.context.now_ms());
+    let at = tokyo.written(s.context.now_ms());
     accounts.jellyfin_sign_in("sam", password, &Default::default(), &unnamed).await.unwrap();
     s.api.notify().await.unwrap();
     let sent = fake.take();

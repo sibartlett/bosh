@@ -61,8 +61,7 @@ import { countryName } from "../names";
 import { Addresses } from "../address/Addresses";
 import { connectionsQuery } from "../settings/tmdb";
 import { addressQuery, onInternet } from "../settings/address/data";
-import { addressesOf, useAddresses } from "../address/data";
-import { meQuery } from "../signin/session";
+import { useAddresses } from "../address/data";
 
 /** The month an invitation's birthday is read against: UTC, as the server checks invitations (#343). */
 function invitationMonth(now = new Date()): Month {
@@ -339,7 +338,7 @@ export function ageLimit(draft: AgeDraft): InvitationLimits["age_limit"] {
   }
 }
 
-type ResultLink = { link: string } & import("../schema").components["schemas"]["MadeInvitation"];
+type MadeInvitation = import("../schema").components["schemas"]["MadeInvitation"];
 
 /** Invite someone: what the new account starts with, and the link, shown once. */
 export function NewInvitation({ me }: { me: Me }) {
@@ -347,7 +346,7 @@ export function NewInvitation({ me }: { me: Me }) {
   const ratings = useQuery(ratingsQuery);
   const labels = useQuery(labelsQuery);
   const libraries = useQuery(librariesQuery);
-  const [made, setMade] = useState<ResultLink | null>(null);
+  const [made, setMade] = useState<MadeInvitation | null>(null);
   if (made)
     return (
       <>
@@ -384,15 +383,19 @@ function Form(props: {
   systems: RatingSystem[];
   labels: string[];
   libraries: Library[];
-  onMade: (made: ResultLink) => void;
+  onMade: (made: MadeInvitation) => void;
 }) {
   const { t } = useTranslation(["users", "common", "limits"]);
   const client = useQueryClient();
   const owner = isOwner(props.me);
   const mail = useQuery(connectionsQuery).data?.items.some((c) => c.integration === "smtp");
-  const way = useQuery({ ...addressQuery, enabled: !!mail }).data?.way ?? "home";
+  const bosh = useQuery({ ...addressQuery, enabled: !!mail }).data;
+  const way = bosh?.way ?? "home";
+  // Nowhere for the link to lead: the message couldn't be sent.
+  const noAddress = bosh && !bosh.url && !bosh.local;
   const [email, setEmail] = useState("");
-  const recipient = email.trim();
+  // Typed before it was known no address could go in the link: the field is gone, so it isn't sent.
+  const recipient = noAddress ? "" : email.trim();
   const accounts = useQuery(accountsQuery);
   const country = startingCountry(props.systems, null, useServerCountry());
   const [draft, setDraft] = useState<Draft>(() => ({
@@ -450,9 +453,7 @@ function Form(props: {
     },
     onSuccess: (answer) => {
       void client.invalidateQueries({ queryKey: invitationsQuery.queryKey });
-      // At Bosh's address, once it has one: it works at home and away.
-      const at = addressesOf(client.getQueryData<Me>(meQuery.queryKey)).main ?? globalThis.location?.origin ?? "";
-      props.onMade({ ...answer, link: `${at}${answer.path}` });
+      props.onMade(answer);
     },
   });
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -540,18 +541,23 @@ function Form(props: {
         ]}
         onChange={(days) => set({ days: Number(days) })}
       />
-      {(mail || email) && (
+      {mail && noAddress && <p className="text-base text-ink-soft">{t("new.emailNeedsAddress")}</p>}
+      {(mail || email) && !noAddress && (
         <Field
           label={t("make.email")}
           type="email"
           autoComplete="off"
+          required={false}
           value={email}
           readOnly={make.isPending}
           hint={[t("new.emailHint"), !onInternet(way) ? t(way === "tailscale" ? "new.tail" : "new.homeOnly") : ""].join(
             " ",
           )}
           error={fieldError(make.error, "email")}
-          onChange={(e) => setEmail(e.target.value)}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            if (fieldError(make.error, "email")) make.reset();
+          }}
         />
       )}
       {make.error && !aboutFields(make.error) && <Problem error={asError(make.error)} />}
@@ -783,13 +789,15 @@ function deliveryStatus(value: string) {
 }
 
 /** The invitation just made: its link, this once. Leaving the page forgets it. */
-function Made({ made, libraries }: { made: ResultLink; libraries: Library[] }) {
+function Made({ made, libraries }: { made: MadeInvitation; libraries: Library[] }) {
   const { t } = useTranslation(["users", "common", "limits"]);
   const navigate = useNavigate();
   const id = useId();
   // What happened, worded when drawn, so a change of language rewords it (#206).
   const [copied, setCopied] = useState<"copied" | "byHand" | null>(null);
   const { main } = useAddresses();
+  // At Bosh's address, once it has one, also when it's set while this is open: it works at home and away.
+  const link = `${main ?? globalThis.location?.origin ?? ""}${made.path}`;
   const i = made.invitation;
   const client = useQueryClient();
   // The last answer about the email, kept through a retry that's canceled.
@@ -822,7 +830,7 @@ function Made({ made, libraries }: { made: ResultLink; libraries: Library[] }) {
     const field = document.getElementById(id) as HTMLInputElement | null;
     field?.select();
     try {
-      await navigator.clipboard.writeText(made.link);
+      await navigator.clipboard.writeText(link);
       setCopied("copied");
     } catch {
       setCopied("byHand");
@@ -861,7 +869,7 @@ function Made({ made, libraries }: { made: ResultLink; libraries: Library[] }) {
             <input
               id={id}
               readOnly
-              value={made.link}
+              value={link}
               onFocus={(event) => event.currentTarget.select()}
               className="block h-12 min-w-0 flex-1 rounded-sm border border-line-control bg-raised px-3 font-mono text-md text-ink"
             />

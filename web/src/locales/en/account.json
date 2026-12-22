@@ -37,6 +37,7 @@
       "scan_problems": "Scan problems",
       "move_finished": "Moves from Plex",
       "connection_unhealthy": "Connection problems",
+      "away_unreachable": "Problems with Bosh’s address",
       "transcoder_down": "Playback failures",
       "new_administrator": "New administrators",
       "invitation_used": "Invitations used",
@@ -128,7 +129,8 @@
     "openAt": "Open Bosh at {{address}} to sign in again with {{provider}}.",
     "unavailable": "Your sign-in provider is unavailable. Ask the server owner to reconnect it.",
     "confirmed": "Sign-in confirmed. Make your change within two minutes.",
-    "refused": "Sign in again to confirm this change.",
+    "done": "Email verified.",
+    "different": "Enter a different email address.",
     "replace": "This replaces {{address}}."
   },
   "ownedBy": "{{name}}'s profile looks after the account's sign-in and sessions, and every profile's apps.",

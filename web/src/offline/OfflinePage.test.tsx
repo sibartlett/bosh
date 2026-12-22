@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { useContext, type ReactNode } from "react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { lastHere, noteLastHere } from "../downloads/device";
 import { build } from "../screens";
@@ -91,9 +91,11 @@ describe("opened offline", () => {
 describe("switching in place", () => {
   function Whole() {
     const goOffline = useContext(GoOffline);
+    const { pathname, search, hash, state } = useLocation();
     return (
       <main id="content" tabIndex={-1}>
         <button onClick={() => goOffline?.("p")}>Bosh is gone</button>
+        <output aria-label="At">{pathname + search + hash + JSON.stringify(state)}</output>
       </main>
     );
   }
@@ -115,7 +117,7 @@ describe("switching in place", () => {
     client.setQueryData(["home"], { rows: [] });
     render(
       <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={["/"]}>
+        <MemoryRouter initialEntries={[{ pathname: "/works/w1", search: "?a=b", hash: "#c", state: "kept" }]}>
           <OfflineSwitch initial={false}>
             <Whole />
           </OfflineSwitch>
@@ -129,6 +131,7 @@ describe("switching in place", () => {
     return client;
   }
   const whole = () => screen.findByRole("button", { name: "Bosh is gone" });
+  const page = () => screen.getByLabelText("At").textContent;
   const heard = () => document.getElementById("announce")?.textContent;
 
   it("says so and moves focus to Downloads", async () => {
@@ -155,6 +158,8 @@ describe("switching in place", () => {
     // With who they are now, so what their limits hide since can be dropped.
     expect(client.getQueryData(["me"])).toMatchObject({ profile: { limits: "new" } });
     expect(client.getQueryState(["home"])?.isInvalidated).toBe(true);
+    // On the page they left.
+    expect(page()).toBe('/works/w1?a=b#c"kept"');
     expect(document.activeElement).toBe(document.getElementById("content"));
   });
 
@@ -169,6 +174,8 @@ describe("switching in place", () => {
   it("keeps nothing for another profile", async () => {
     const client = await switched(() => ({ status: 200, body: { ...me, profile: { ...me.profile, id: "other" } } }));
     await whole();
+    // Nor the page they were on.
+    expect(page()).toMatch(/^\/downloads/);
     expect(client.getQueryData(["home"])).toBeUndefined();
     expect(client.getQueryData(["me"])).toBeUndefined();
   });

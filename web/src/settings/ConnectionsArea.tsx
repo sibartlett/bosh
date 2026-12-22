@@ -54,6 +54,19 @@ export function ConnectionsArea() {
       )}
       {connections.data && (
         <Section id="notifiers" title={t("areas.notifications.name")}>
+          {notifiers
+            .filter((c) => c.health?.state === "offline")
+            .map((c) => {
+              const name = t(`notifiers.name.${c.integration}`, { defaultValue: c.integration });
+              const reason = c.health?.reason;
+              return (
+                <Notice key={c.id} tone="problem" title={t("notifiers.notWorking", { name })}>
+                  {reason === "dns_down" || reason === "name_not_found"
+                    ? t(`notifiers.reasons.${reason}`, { name })
+                    : t("connections.triesAgain")}
+                </Notice>
+              );
+            })}
           {notifiers.length > 0 ? (
             <Link to="/settings/notifications">
               {notifiers.map((c) => t(`notifiers.name.${c.integration}`, { defaultValue: c.integration })).join(", ")}

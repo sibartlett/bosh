@@ -83,26 +83,40 @@ function Casting({ status }: { status: Status }) {
         onChange={(on) => save.mutate(on)}
       />
       {save.error != null && <Problem error={asError(save.error)} />}
+      <CastingNotices status={status} />
+      <p className="text-sm text-muted">{t("network.whoCasts")}</p>
+    </Section>
+  );
+}
+
+/** Why devices on the network can't reach the server, where it sees why: here, and in setup's Playback step. */
+export function CastingNotices({ status }: { status: Status }) {
+  const { t } = useTranslation("settings");
+  return (
+    <>
       {!status.reachable && (
         <Notice tone="problem" title={t("network.unreachable")}>
-          <Trans
-            t={t}
-            i18nKey="network.unreachableMore"
-            components={{ listen: <code className="font-mono">{LISTEN}</code> }}
-          />
+          <p>
+            <Trans
+              t={t}
+              i18nKey="network.unreachableMore"
+              components={{ listen: <code className="font-mono">{LISTEN}</code> }}
+            />
+          </p>
         </Notice>
       )}
       {status.docker_bridge && (
         <Notice tone="trouble" title={t("network.bridge")}>
-          <Trans
-            t={t}
-            i18nKey="network.bridgeMore"
-            components={{ host: <code className="font-mono">{HOST_NETWORK}</code> }}
-          />
+          <p>
+            <Trans
+              t={t}
+              i18nKey="network.bridgeMore"
+              components={{ host: <code className="font-mono">{HOST_NETWORK}</code> }}
+            />
+          </p>
         </Notice>
       )}
-      <p className="text-sm text-muted">{t("network.whoCasts")}</p>
-    </Section>
+    </>
   );
 }
 

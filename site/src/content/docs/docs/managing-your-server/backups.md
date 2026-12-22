@@ -39,7 +39,8 @@ in the old folder.
 If a backup is marked **Damaged**, read the reason below it and try
 another copy. If backups run at the wrong time, check **Settings → Server**.
 When Bosh no longer recognizes a saved time zone, it shows the old name
-and uses the computer’s time zone until you choose another.
+and uses the computer’s time zone. Choose another, or
+**Use the server's own** to keep the computer’s.
 
 ## Restore on the same server
 

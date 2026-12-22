@@ -5,14 +5,35 @@
 // Downloads, any other address comes back to it, and a download plays in
 // the player.
 import { onlineManager, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import {
+  lazy,
+  startTransition,
+  Suspense,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
-import { Navigate, NavLink, Route, Routes, useParams, useMatch } from "react-router";
+import {
+  matchPath,
+  Navigate,
+  NavLink,
+  Route,
+  Routes,
+  useLocation,
+  useMatch,
+  useNavigate,
+  useParams,
+} from "react-router";
 import { Downloads } from "../downloads/DownloadsPage";
 import { lastHere } from "../downloads/device";
 import type { Me } from "../api";
 import { withWords } from "../i18n";
 import { newQueryClient } from "../queries";
+import { comeBackTo } from "../shell/scrollPlace";
 import { noteLost, startAtKeptVersion } from "../shell/serverReach";
 import { navItem } from "../shell/Shell";
 import { meQuery } from "../signin/session";
@@ -46,12 +67,17 @@ export function OfflineSwitch({ initial, children }: { initial: boolean; childre
   // The page kept for offline may be older than the server it comes back to.
   useState(() => initial && startAtKeptVersion());
   const downloads = !!useMatch("/downloads");
-  const inDownloads = useRef(downloads);
-  inDownloads.current = downloads;
+  // The page left as Bosh was lost, to come back to; none when it opened offline.
+  const location = useLocation();
+  const here = useRef(location);
+  here.current = location;
+  const left = useRef<typeof location | null>(null);
+  const navigate = useNavigate();
   const [switched, setSwitched] = useState(false);
   const { t } = useTranslation("downloads");
   const goOffline = useCallback(
     (whose: string) => {
+      left.current = here.current;
       setSwitched(true);
       setProfile(whose);
       const owner = lastHere()?.owner;
@@ -67,12 +93,13 @@ export function OfflineSwitch({ initial, children }: { initial: boolean; childre
     // until the next answer. A download may have been started meanwhile.
     const who = await whoIsIn();
     asking.current = false;
-    if (!who || !inDownloads.current) return;
+    if (!who || !matchPath("/downloads", here.current.pathname)) return;
     const was = client.getQueryData<Me>(meQuery.queryKey);
     const same = !who.me || (who.me.account.id === was?.account.id && who.me.profile.id === was.profile.id);
     // The same person still sees what they had while it's asked for again
-    // (and is told why, if their session ended meanwhile). Another sees none of it.
-    if (was && same) {
+    // (and is told why, if their session ended meanwhile). Another sees none of it, nor the page they were on.
+    const kept = was && same;
+    if (kept) {
       // First, so what their limits hide since is dropped before it's shown (screens.ts).
       if (who.me) client.setQueryData<Me>(meQuery.queryKey, who.me);
       void client.invalidateQueries();
@@ -80,9 +107,18 @@ export function OfflineSwitch({ initial, children }: { initial: boolean; childre
     // Bosh can answer locally while the browser still says offline.
     onlineManager.setOnline(true);
     noteLost(false);
-    setSwitched(true);
-    setProfile(undefined);
-  }, [client]);
+    // Together, as the router moves in a transition too: Downloads isn't drawn on the way.
+    startTransition(() => {
+      setSwitched(true);
+      setProfile(undefined);
+    });
+    const back = kept ? left.current : null;
+    left.current = null;
+    if (back) {
+      comeBackTo(back);
+      void navigate(back, { replace: true, state: back.state as unknown });
+    }
+  }, [client, navigate]);
   // Either way the page in use is replaced: focus goes to the new one's content, unless it has a place of its own.
   useEffect(() => {
     if (!switched) return;

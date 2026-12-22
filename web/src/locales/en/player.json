@@ -302,6 +302,7 @@
     "truehd": "TrueHD",
     "dts": "DTS",
     "flac": "FLAC",
+    "alac": "ALAC",
     "opus": "Opus",
     "mp3": "MP3"
   }

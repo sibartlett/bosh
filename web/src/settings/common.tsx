@@ -93,7 +93,7 @@ export function AreaHead(props: {
   area: AreaId;
   guide?: keyof typeof guides;
   title?: string;
-  back?: { to: string; label: string };
+  back?: { to: string; label: string; state?: unknown };
   line?: ReactNode;
   action?: ReactNode;
 }) {
@@ -104,6 +104,7 @@ export function AreaHead(props: {
     <header className="flex flex-col gap-2">
       <Link
         to={back.to}
+        state={props.back?.state}
         className={cx(
           "inline-flex min-h-11 items-center gap-1 self-start text-sm font-semibold text-ink-soft no-underline hover:text-ink",
           !props.back && "wide:hidden",

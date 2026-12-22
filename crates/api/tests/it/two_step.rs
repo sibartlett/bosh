@@ -206,6 +206,8 @@ async fn requiring_two_step_signs_people_out_and_they_set_it_up_before_anything_
     let held = send(&s.api, Method::GET, "/api/v1/account/sessions", &[&jo], None).await;
     assert_eq!(held.status(), StatusCode::FORBIDDEN);
     assert_eq!(json(held).await["details"]["reason"], "two_step_setup_needed");
+    let art = send(&s.api, Method::GET, "/api/v1/server/sign-in-art", &[&jo], None).await;
+    assert_eq!(art.status(), StatusCode::NO_CONTENT, "the page's backdrop is anyone's to read; none is on here");
     let own = json(send(&s.api, Method::GET, "/api/v1/account/two-step", &[&jo], None).await).await;
     assert_eq!((own["on"].as_bool(), own["required"].as_bool()), (Some(false), Some(true)));
     turn_on(&s, &jo).await;

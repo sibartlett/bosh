@@ -358,6 +358,7 @@
     "confirm": "Make the invitation",
     "making": "Making…",
     "emailHint": "Leave this blank to share the link yourself.",
+    "emailNeedsAddress": "To send invitations by email, set Bosh’s address in Settings → Network first.",
     "homeOnly": "The recipient must be connected to your home network to accept this invitation.",
     "tail": "The recipient must connect to your Tailscale network to accept this invitation.",
     "send": "Send invitation",

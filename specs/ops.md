@@ -435,7 +435,8 @@ Two places, each for its own kind of setting:
   backup used the host's), as `bosh backup` and `bosh restore` (backing
   up first) do, and the server's settings give the name as
   `unknown_time_zone`. Settings → Server names both the unrecognized
-  zone and the host zone in use.
+  zone and the host zone in use, and offers to forget the unrecognized one
+  and follow the host's.
 - The daily backup's time ([Backups](#backups)) and birthdays' months for
   age limits ([accounts.md](accounts.md#limits)) are read in it. A change
   applies at once, without a restart. The log says the zone at start.

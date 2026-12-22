@@ -1,6 +1,6 @@
 // Settings → Network → Address, Network's summary of it, and the phone's
 // check page (specs/remote.md#one-address).
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../../shell/Shell";
@@ -299,4 +299,58 @@ test("a late CSP report replaces the failed connection with the reload hint", as
     }),
   );
   expect(await screen.findByText(/Reload it, then check again/)).toBeTruthy();
+});
+
+test.each([
+  ["elsewhere", /pointed somewhere else.*that’s expected/, "text-caution"],
+  ["not_found", /DNS couldn’t find/, "text-danger"],
+])("a name found %s is said in its own color", async (result, words, color) => {
+  signedIn(() => ({ status: 200, body: { ...proxy, daily: { result, at: NOW } } }));
+  start("/settings/network/address");
+  expect((await screen.findByText(words)).className).toBe(color);
+});
+
+test("a name that led elsewhere is asked about again, so a corrected one clears by itself", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let result = "elsewhere";
+  signedIn(() => ({ status: 200, body: { ...proxy, daily: { result, at: NOW } } }));
+  start("/settings/network/address");
+  await screen.findByText(/pointed somewhere else/);
+  result = "found";
+  await act(() => vi.advanceTimersByTimeAsync(5 * 60_000));
+  await waitFor(() => expect(screen.queryByText(/pointed somewhere else/)).toBeNull());
+  vi.useRealTimers();
+});
+
+test("a check this page blocked isn't kept as a failed one", async () => {
+  const sent = signedIn(() => ({ status: 200, body: proxy }), {
+    "POST /api/v1/network/address/home-check": () => ({
+      status: 200,
+      body: { nonce: "n1", url: "https://bosh.example.com/.well-known/away-check?nonce=n1" },
+    }),
+    "GET /.well-known/away-check": () => {
+      // The browser says why a moment after the refusal.
+      setTimeout(() =>
+        document.dispatchEvent(
+          Object.assign(new Event("securitypolicyviolation"), {
+            blockedURI: proxy.url,
+            effectiveDirective: "connect-src",
+            disposition: "enforce",
+          }),
+        ),
+      );
+      throw new TypeError("Failed to fetch");
+    },
+  });
+  start("/settings/network/address");
+  await userEvent.click(await screen.findByRole("button", { name: "Check from this browser" }));
+  expect(await screen.findByText(/Reload it, then check again/)).toBeTruthy();
+  expect(sent.some((s) => s.route.endsWith("/home-check/n1"))).toBe(false);
+});
+
+test("a Tailscale name, which the server doesn't look up, has no Address health", async () => {
+  signedIn(() => ({ status: 200, body: { ...proxy, way: "tailscale", name: "bosh.tail1234.ts.net" } }));
+  start("/settings/network/address");
+  expect(await screen.findByRole("heading", { name: "Check from home" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Address health" })).toBeNull();
 });

@@ -602,6 +602,23 @@ test("Playback saves discovery in Network only when changed", async () => {
   expect(sentTo(sent, "PATCH /api/v1/playback/settings")).toHaveLength(0);
 });
 
+test("Playback says why devices can't reach Bosh, as Settings → Network does", async () => {
+  midway(
+    { at: "playback" },
+    {
+      "GET /api/v1/network/settings": () => ({
+        status: 200,
+        body: { casting: false, reachable: false, docker_bridge: true },
+      }),
+    },
+  );
+  start("/setup/playback");
+  expect(await screen.findByText("Devices can't reach Bosh.")).toBeTruthy();
+  expect(screen.getByText("--listen 0.0.0.0:2674")).toBeTruthy();
+  expect(screen.getByText(/without the host's network/)).toBeTruthy();
+  expect(screen.getByText("network_mode: host")).toBeTruthy();
+});
+
 test("a failed discovery change leaves Playback open for another try", async () => {
   let failed = true;
   const { sent } = midway(

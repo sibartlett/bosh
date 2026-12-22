@@ -126,7 +126,12 @@ fn story_key(event: &str) -> &'static str {
     }
 }
 
-fn sign_in_body(state: &AppState, sign_in: &accounts::NewSignIn, language: &'static str) -> String {
+fn sign_in_body(
+    state: &AppState,
+    sign_in: &accounts::NewSignIn,
+    language: &'static str,
+    zone: &context::Zone,
+) -> String {
     let device = match &sign_in.device {
         accounts::SignInDevice::Browser(agent) => {
             let (browser, system) = crate::history::browser_and_system(agent);
@@ -147,11 +152,11 @@ fn sign_in_body(state: &AppState, sign_in: &accounts::NewSignIn, language: &'sta
     i18n::t_with(
         language,
         "notifications.signIn",
-        &[("device", &device), ("place", &i18n::t(language, place)), ("time", &context::time::rfc3339(sign_in.at))],
+        &[("device", &device), ("place", &i18n::t(language, place)), ("time", &zone.written(sign_in.at))],
     )
 }
 
-fn render(state: &AppState, story: &Story, language: &'static str, work: Option<&str>) -> Notice {
+fn render(state: &AppState, story: &Story, language: &'static str, zone: &context::Zone, work: Option<&str>) -> Notice {
     let kind = story.kind.as_str();
     let sign_in =
         (kind == "security").then(|| serde_json::from_str::<accounts::NewSignIn>(&story.detail).ok()).flatten();
@@ -184,7 +189,7 @@ fn render(state: &AppState, story: &Story, language: &'static str, work: Option<
     };
     let title = i18n::t(language, story_key(key));
     let body = if let Some(sign_in) = sign_in {
-        sign_in_body(state, &sign_in, language)
+        sign_in_body(state, &sign_in, language, zone)
     } else if let Some(name) = work {
         name.to_owned()
     } else if kind == "update_available" {
@@ -235,6 +240,7 @@ struct Visible {
     access: catalog::Access,
     items: Vec<(Story, Vec<Uuid>)>,
     works: std::collections::HashMap<Uuid, catalog::WorkSummary>,
+    zone: context::Zone,
 }
 
 async fn visible(state: &AppState, profile: Uuid) -> Result<Visible, Box<Response>> {
@@ -261,7 +267,7 @@ async fn visible(state: &AppState, profile: Uuid) -> Result<Visible, Box<Respons
             .then_some((story, episodes))
         })
         .collect();
-    Ok(Visible { items, works, access })
+    Ok(Visible { items, works, access, zone: who.preferences.zone(state.context.zone()) })
 }
 
 #[utoipa::path(
@@ -297,7 +303,7 @@ pub(crate) async fn list(
         Ok(value) => value,
         Err(_) => return paging::bad_after(),
     };
-    let Visible { mut items, works, access } = take!(visible(&state, viewer.profile).await);
+    let Visible { mut items, works, access, zone } = take!(visible(&state, viewer.profile).await);
     let unread = items.iter().filter(|(s, _)| !s.seen).count();
     let cutoff = items.iter().map(|(s, _)| s.id).max().unwrap_or_default();
     items.retain(|(s, _)| {
@@ -318,7 +324,7 @@ pub(crate) async fn list(
         .iter()
         .map(|(story, ids)| {
             let name = story.work().and_then(|id| works.get(&id)).map(|work| work.title.as_str());
-            let mut notice = render(&state, story, language, name);
+            let mut notice = render(&state, story, language, &zone, name);
             if let Some(range) = episodes::range(story, ids, &places) {
                 notice.body.push_str(" · ");
                 notice.body.push_str(&range);

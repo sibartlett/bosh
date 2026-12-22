@@ -456,6 +456,27 @@ test("invitations: a long label is cut in the line, and heard whole", async () =
   expect(cut.closest("small")!.textContent).toMatch(/Hides “Scary” · Shows “.*” past the age limit$/);
 });
 
+test("an invitation's link follows Bosh's address, set while it's open", async () => {
+  let server: object = { home: true };
+  signedIn({
+    ...limitsServer("none").routes,
+    "GET /api/v1/me": () => ({ status: 200, body: { ...ownerMe, server } }),
+    "POST /api/v1/network/address/offer": () => ({ status: 200, body: false }),
+    "POST /api/v1/invitations": () => ({
+      status: 201,
+      body: { code: "K7QM", path: "/invite/K7QM", invitation: { ...waiting, expires: "2026-12-03T10:00:00Z" } },
+    }),
+  });
+  start("/settings/users/invitations/new");
+  await userEvent.click(await screen.findByRole("button", { name: "Make the invitation" }));
+  const link = (await screen.findByLabelText("Invitation link")) as HTMLInputElement;
+  expect(link.value).toBe(`${location.origin}/invite/K7QM`);
+  // Set up in the tab the offer opened; back here, who's signed in is read again.
+  server = { home: true, address: "https://bosh.example.com" };
+  act(() => void window.dispatchEvent(new Event("visibilitychange")));
+  await waitFor(() => expect(link.value).toBe("https://bosh.example.com/invite/K7QM"));
+});
+
 test("an invitation is made with its limits, and its link shown once", async () => {
   const writeText = vi.fn(async () => undefined);
   vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
@@ -1140,11 +1161,32 @@ test("direct creation can suggest an email without changing the sign-in name", a
   );
 });
 
+test("without an address for the link, an invitation isn't offered by email", async () => {
+  signedIn({
+    ...limitsServer("none").routes,
+    "GET /api/v1/connections": () => ({ status: 200, body: { items: [{ integration: "smtp" }] } }),
+    "GET /api/v1/network/address": () => ({ status: 200, body: { way: "home" } }),
+  });
+  let known = () => {};
+  const routes = globalThis.fetch;
+  vi.stubGlobal("fetch", async (request: Request) => {
+    if (request.url.endsWith("/api/v1/network/address")) await new Promise<void>((done) => (known = done));
+    return routes(request);
+  });
+  start("/settings/users/invitations/new");
+  // Typed before it's known.
+  await userEvent.type(await screen.findByLabelText("Email address (optional)"), "sam@example.com");
+  known();
+  expect(await screen.findByText(/^To send invitations by email, set Bosh’s address/)).toBeTruthy();
+  expect(screen.queryByLabelText("Email address (optional)")).toBeNull();
+  expect(screen.getByRole("button", { name: "Make the invitation" })).toBeTruthy();
+});
+
 test.each([200, 404])("a failed invitation keeps Copy and retries the original code (%s)", async (status) => {
   const sent = signedIn({
     ...limitsServer("none").routes,
     "GET /api/v1/connections": () => ({ status: 200, body: { items: [{ integration: "smtp" }] } }),
-    "GET /api/v1/network/address": () => ({ status: 200, body: { way: "home" } }),
+    "GET /api/v1/network/address": () => ({ status: 200, body: { way: "home", local: "http://bosh.test" } }),
     "POST /api/v1/invitations": () => ({
       status: 201,
       body: {
@@ -1177,7 +1219,7 @@ test("canceling the password prompt while sending an invitation again keeps its 
   signedIn({
     ...limitsServer("none").routes,
     "GET /api/v1/connections": () => ({ status: 200, body: { items: [{ integration: "smtp" }] } }),
-    "GET /api/v1/network/address": () => ({ status: 200, body: { way: "home" } }),
+    "GET /api/v1/network/address": () => ({ status: 200, body: { way: "home", local: "http://bosh.test" } }),
     "POST /api/v1/invitations": () => ({
       status: 201,
       body: {

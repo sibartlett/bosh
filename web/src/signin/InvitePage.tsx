@@ -303,6 +303,8 @@ type Preview = components["schemas"]["InvitationPreviewView"];
 function useJoinEmail(code: string, token?: string) {
   const [email, setEmail] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(!token);
+  // The answer whose words about the address no longer hold: it's changed since.
+  const [past, setPast] = useState<Failure | null>(null);
   useEffect(() => {
     if (!token) return;
     setLoaded(false);
@@ -322,17 +324,21 @@ function useJoinEmail(code: string, token?: string) {
   return {
     email: email?.trim() || undefined,
     loaded,
-    field: (error?: string, busy?: boolean) => (
+    field: (failure: Failure | null, busy?: boolean) => (
       <Field
         label={t("setup:account.email")}
         name="email"
         type="email"
-        autoComplete="off"
+        autoComplete="email"
+        required={false}
         value={email ?? ""}
         readOnly={busy || !loaded}
         hint={t("signin:invite.emailHint")}
-        error={error}
-        onChange={(e) => setEmail(e.target.value)}
+        error={failure !== past ? failure?.fields.email : undefined}
+        onChange={(e) => {
+          setEmail(e.target.value);
+          setPast(failure);
+        }}
       />
     ),
   };
@@ -515,13 +521,13 @@ function Accept(props: {
               />
               <Rules id={rulesId} password={password} name={name} turnedDown={turnedDown} />
             </div>
-            {mail.field(failure?.fields.email, accept.isPending)}
+            {mail.field(failure, accept.isPending)}
             <div className="mt-3">
               <Button
                 type="submit"
                 kind="primary"
                 busy={accept.isPending && t("invite.creating")}
-                aria-disabled={waitUntil !== null || undefined}
+                aria-disabled={waitUntil !== null || !mail.loaded || undefined}
                 className="min-h-12 px-6 text-base max-wide:w-full"
               >
                 {t("invite.create")}
@@ -723,12 +729,13 @@ function ChooseName({
                   setMissing(undefined);
                 }}
               />
-              {mail.field(failure?.fields.email, join.isPending)}
+              {mail.field(failure, join.isPending)}
               <div className="mt-3">
                 <Button
                   type="submit"
                   kind="primary"
                   busy={join.isPending && t("invite.creating")}
+                  aria-disabled={!mail.loaded || undefined}
                   className="min-h-12 px-6 text-base max-wide:w-full"
                 >
                   {t("invite.create")}

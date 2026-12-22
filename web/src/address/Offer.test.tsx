@@ -2,7 +2,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Me } from "../api";
-import { me, serve } from "../testing";
+import { me, serve, start } from "../testing";
 import { AddressOffer, signedInAtHome } from "./Offer";
 
 afterEach(() => {
@@ -36,4 +36,24 @@ test("an administrator cannot claim the owner’s prompt", () => {
     </MemoryRouter>,
   );
   expect(sent).toHaveLength(0);
+});
+
+test("a phone sign-in isn't offered setup until a profile is chosen", async () => {
+  vi.stubGlobal("navigator", { ...navigator, userAgent: "iPhone" });
+  vi.stubGlobal("scrollTo", vi.fn());
+  const owner = { ...me, server: { home: true } } as Me;
+  const sent = serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: owner }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/account/profiles": () => ({ status: 200, body: [] }),
+    "POST /api/v1/network/address/offer": () => ({ status: 200, body: true }),
+  });
+  signedInAtHome(owner);
+  start("/profiles");
+  await screen.findByRole("heading", { name: /watching/i });
+  expect(sent.some((s) => s.route.endsWith("/address/offer"))).toBe(false);
+  cleanup();
+  start("/");
+  expect(await screen.findByRole("dialog", { name: "Watch away from home too?" })).toBeTruthy();
 });

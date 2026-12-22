@@ -19,6 +19,7 @@
     <a href="?notices=read#home">All read</a>
     <a href="?notices=failed#account/notifications">Email delivery failed</a>
     <a href="#settings/connections">Add ntfy, Discord or a mail server</a>
+    <a href="?channels=down#settings/connections">ntfy can’t be reached</a>
     <a href="#show/show-slow-horses">Following a show</a>`,
   );
   const main = () => window.boshHousehold.profiles[mock.profile.id]?.main;
@@ -26,7 +27,7 @@
   const profiles = new Map(),
     shared = new Set();
   const mode = query.get("channels");
-  const demo = ["available", "on", "admins"].includes(mode);
+  const demo = ["available", "on", "admins", "down"].includes(mode);
   let ntfyOrigin = demo ? "https://ntfy.example.org" : "";
   const services = ["ntfy", "Discord"];
   const configuredServices = new Set(demo ? services : []);
@@ -453,6 +454,7 @@
     const missing = services.find((n) => !ready(n));
     return `<section class="pb-section" aria-labelledby="nt-hub">
       <div class="pb-head"><h2 id="nt-hub">Notifications</h2></div>
+      ${mode === "down" ? `<p class="field-error">${A.svg("alert")}ntfy isn’t working. Bosh tries again by itself.</p>` : ""}
       ${added.length ? `<p class="area-sub">Manage ${added.join(" and ")}${missing ? " or add " + missing : ""} in <a href="${home}">Notifications</a>.</p>` : '<p class="area-sub">Send updates to a topic or a Discord channel.</p>'}
       ${!added.length ? `<div class="row-actions">${services.map((n) => addLink(n)).join("")}</div>` : ""}
       ${ready("Email") ? `<p class="area-sub"><a href="${home}/email">Email notifications</a></p>` : ""}

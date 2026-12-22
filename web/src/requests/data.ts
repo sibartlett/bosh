@@ -11,6 +11,7 @@ import { api, call, isAdmin, type Me } from "../api";
 import { andList, ago, longDate, percent } from "../format";
 import { t } from "../i18n";
 import type { components } from "../schema";
+import { SPECIALS } from "../shows/episodes";
 import { allPages } from "../ui";
 
 export type RequestView = components["schemas"]["RequestView"];
@@ -396,15 +397,21 @@ function minutesLeft(ms: number): string {
   return t("requests:state.hoursLeft", { count: Math.round(minutes / 60) });
 }
 
-/** What was asked: "Season 3", "Seasons 2 and 3", "Coming episodes", or nothing for a film or a whole show. */
+/** What was asked: "Season 3", "Seasons 2 and 3", "Specials", "Every season, with specials", or nothing for a film. */
 export function whatAsked(r: Pick<RequestView, "kind" | "episodes" | "seasons">): string | null {
   if (r.kind !== "show") return null;
-  if (r.episodes === "coming") return t("requests:asked.coming");
-  if (r.episodes === "seasons" && r.seasons.length > 0)
-    return r.seasons.length === 1
-      ? t("requests:asked.season", { number: r.seasons[0] })
-      : t("requests:asked.seasons", { numbers: andList(r.seasons.map(String)) });
-  return t("requests:asked.all");
+  const own = r.seasons.filter((n) => n !== SPECIALS);
+  const specials = own.length < r.seasons.length;
+  if (specials && r.episodes === "seasons" && own.length === 0) return t("requests:asked.specials");
+  const what =
+    r.episodes === "coming"
+      ? t("requests:asked.coming")
+      : r.episodes === "seasons" && own.length > 0
+        ? own.length === 1
+          ? t("requests:asked.season", { number: own[0] })
+          : t("requests:asked.seasons", { numbers: andList(own.map(String)) })
+        : t("requests:asked.all");
+  return specials ? t("requests:asked.withSpecials", { what }) : what;
 }
 
 /** "Simon and you": `ids`, of `r`'s askers, by name, the profile's own last as "you". */

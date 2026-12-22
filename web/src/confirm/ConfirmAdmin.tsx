@@ -96,11 +96,18 @@ export function ConfirmAdmin() {
   // The account's links not read (another profile than the main one may not; or no server): the provider is offered, and its start says if it isn't linked.
   const viaProvider = way && (link || own.isError) ? way : undefined;
   const onlyProvider = viaProvider !== undefined && (own.data?.password === false || throughProvider);
+  /** What was refused for want of it, and didn't wait, is read again. */
+  const confirmed = () => {
+    settleConfirmation(true);
+    void client.invalidateQueries({
+      predicate: ({ state }) => state.error instanceof Failure && state.error.code === "confirmation_required",
+    });
+  };
   // Back from the provider: confirmed, said once the page is heard; or not, said in the prompt, opened again.
   useEffect(() => {
     if (!arrival) return;
     if (arrival.code === "confirmed") {
-      settleConfirmation(true);
+      confirmed();
       requestAnimationFrame(() => requestAnimationFrame(() => setSaid(t("confirmed"))));
       return;
     }
@@ -198,7 +205,7 @@ export function ConfirmAdmin() {
         setPassword("");
         setCode("");
       }
-      settleConfirmation(true);
+      confirmed();
       // Once the dialog has closed and the page outside it is heard again;
       // cleared first, so the same words twice are said twice.
       setSaid("");

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import { forgetShellShown } from "../shell/Shell";
-import { at, lineBefore, me, serve, start, type Handler } from "../testing";
+import { at, lineBefore, me, serve, start, type Route as Answers } from "../testing";
 import { useFlash } from "./common";
 import { ownLanguageName } from "./places";
 import { connectionsPolledQuery, connectionsQuery } from "./tasks";
@@ -34,8 +34,8 @@ const detail = (library: typeof movies, root: string) => ({
 const member = { account: { id: "b", name: "Alex" }, profile: { id: "q", name: "Alex", role: "member" } };
 
 /** Signed in as `who`, with the shell's own routes, and `more`. */
-function signedIn(more: Record<string, Handler> = {}, who: unknown = me) {
-  const routes: Record<string, Handler> = {
+function signedIn(more: Record<string, Answers> = {}, who: unknown = me) {
+  const routes: Record<string, Answers> = {
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: who }),
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies] } }),
@@ -257,6 +257,23 @@ test("changing the country asks who's signed in again, which carries where ratin
   const asked = sentTo(sent, "GET /api/v1/me").length;
   await userEvent.selectOptions(country, "GB");
   await waitFor(() => expect(sentTo(sent, "GET /api/v1/me").length).toBeGreaterThan(asked));
+});
+
+test("an unknown time zone is cleared from its notice, back to the server's own", async () => {
+  const settings = { name: "Home", language: "en", country: "US", time_zone: "Europe/London" };
+  const zone = { time_zone_set: false, host_time_zone: "Europe/London" };
+  const sent = signedIn({
+    "GET /api/v1/server/settings": () => ({
+      status: 200,
+      body: { ...settings, ...zone, unknown_time_zone: "Mars/Olympus" },
+    }),
+    "PATCH /api/v1/server/settings": () => ({ status: 200, body: { settings: { ...settings, ...zone }, refetch: [] } }),
+  });
+  start("/settings/server");
+  await userEvent.click(await screen.findByRole("button", { name: "Use the server's own" }));
+  await waitFor(() => expect(screen.queryByText(/Mars\/Olympus/)).toBeNull());
+  expect(sentTo(sent, "PATCH /api/v1/server/settings").map((s) => s.body)).toEqual([{ time_zone: null }]);
+  expect(document.activeElement).toBe(screen.getByLabelText("Server time zone"));
 });
 
 test("the time zone saves when it's chosen, and can follow the computer's again", async () => {
@@ -1160,7 +1177,10 @@ test("mail setup keeps a failed draft, tests without credentials and asks before
   });
   expect(screen.getByLabelText<HTMLInputElement>("Password").value).toBe("pass");
   await userEvent.click(screen.getByText("Test and save"));
-  await userEvent.click(await screen.findByText("Test connection"));
+  const again = await screen.findByRole("button", { name: "Test connection" });
+  await waitFor(() => expect(document.activeElement).toBe(again));
+  expect(await screen.findByText("Mail server connected.")).toBeTruthy();
+  await userEvent.click(again);
   // Shown, and read out by the page's live region.
   await waitFor(() => expect(screen.getAllByText("Connection successful.")).toHaveLength(2));
   expect(screen.getAllByText("Connection successful.").some((e) => e.getAttribute("role") === "status")).toBe(true);
@@ -1184,6 +1204,161 @@ test("mail setup keeps a failed draft, tests without credentials and asks before
   await userEvent.click(button);
   await userEvent.click(within(await screen.findByRole("dialog")).getByText("Disconnect"));
   expect(await screen.findByText("Set up email")).toBeTruthy();
+});
+
+test("Connections says when the mail server or a notification service isn't working, and why", async () => {
+  const offline = (integration: string, reason: string, config = {}) => ({
+    id: integration,
+    integration,
+    config,
+    health: { state: "offline", reason },
+  });
+  signedIn({
+    "GET /api/v1/integrations": () => ({ status: 200, body: { items: [{ id: "smtp" }] } }),
+    "GET /api/v1/connections": () => ({
+      status: 200,
+      body: {
+        items: [
+          offline("smtp", "not_answering", { from: "library@example.com" }),
+          offline("ntfy", "name_not_found"),
+          { ...offline("discord", ""), health: { state: "degraded" } },
+        ],
+      },
+    }),
+  });
+  start("/settings/connections");
+  const mail = await screen.findByRole("region", { name: "Mail server" });
+  expect(within(mail).getByText("Not working")).toBeTruthy();
+  expect(within(mail).getByText(/didn’t answer in time/)).toBeTruthy();
+  const services = screen.getByRole("region", { name: "Notifications" });
+  expect(within(services).getByText("ntfy isn’t working.")).toBeTruthy();
+  expect(within(services).getByText(/couldn’t find the address for ntfy/)).toBeTruthy();
+  expect(within(services).queryByText("Discord isn’t working.")).toBeNull();
+});
+
+test("a mail server waiting for its next try isn't said to be set up wrong", async () => {
+  signedIn({
+    "GET /api/v1/integrations": () => ({ status: 200, body: { items: [{ id: "smtp" }] } }),
+    "GET /api/v1/connections": () => ({
+      status: 200,
+      body: {
+        items: [
+          {
+            id: "smtp",
+            integration: "smtp",
+            config: { host: "smtp.example.com", from: "library@example.com", port: 587, encryption: "STARTTLS" },
+            // The server's DNS failed, and is back.
+            health: { state: "offline" },
+          },
+        ],
+      },
+    }),
+  });
+  start("/settings/connections/smtp");
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "The mail server isn’t working. Bosh tries again by itself.",
+  );
+  expect(screen.queryByText(/Check the server address/)).toBeNull();
+});
+
+test("replacing the mail server, then going back twice, leads to the notifications it was opened from", async () => {
+  const user = userEvent.setup();
+  signedIn({
+    "GET /api/v1/connections": () => ({
+      status: 200,
+      body: {
+        items: [
+          {
+            id: "mail",
+            integration: "smtp",
+            config: { host: "mail.example.com", port: 587, encryption: "STARTTLS", from: "bosh@example.com" },
+          },
+        ],
+      },
+    }),
+    "GET /api/v1/server/notifications": () => ({
+      status: 200,
+      body: [
+        {
+          service: "email",
+          revision: "one",
+          audience: "admins",
+          configured: true,
+          paused: false,
+          connected: false,
+          failed: false,
+        },
+      ],
+    }),
+  });
+  start("/settings/notifications");
+  await user.click(await screen.findByRole("link", { name: "Manage mail server" }));
+  await user.click(await screen.findByRole("link", { name: "Replace…" }));
+  await user.click(await screen.findByRole("link", { name: "Cancel" }));
+  await screen.findByRole("link", { name: "Replace…" });
+  await user.click(screen.getByRole("link", { name: "Email notifications" }));
+  expect(await screen.findByLabelText("Available to")).toBeTruthy();
+});
+
+test("changing who may use ntfy leaves an address being typed unsaved, and saving it can't be sent twice", async () => {
+  const user = userEvent.setup();
+  let answer = () => {};
+  let audience = "admins";
+  let origin = "https://old.example.com";
+  const sent = signedIn({
+    "GET /api/v1/server/notifications": () => ({
+      status: 200,
+      body: [
+        {
+          service: "ntfy",
+          revision: "one",
+          audience,
+          origin,
+          configured: true,
+          paused: true,
+          connected: false,
+          failed: false,
+        },
+      ],
+    }),
+    "PUT /api/v1/server/notifications": async (body) => {
+      if ((body as { confirm: boolean }).confirm) await new Promise<void>((done) => (answer = done));
+      audience = (body as { audience: string }).audience;
+      // Saved as the server writes it.
+      origin = (body as { origin: string }).origin.replace(/\/$/, "");
+      return { status: 204 };
+    },
+  });
+  start("/settings/notifications");
+  const address = await screen.findByLabelText("ntfy server address (HTTPS)");
+  await user.clear(address);
+  await user.type(address, "https://new.example.com/");
+  await user.selectOptions(screen.getByLabelText("Available to"), "everyone");
+  await waitFor(() => expect(sentTo(sent, "PUT /api/v1/server/notifications")).toHaveLength(1));
+  expect(sentTo(sent, "PUT /api/v1/server/notifications")[0]?.body).toMatchObject({
+    audience: "everyone",
+    origin: "https://old.example.com",
+    confirm: false,
+  });
+  // Still there once the change is read back.
+  await waitFor(() => expect(screen.getByLabelText<HTMLSelectElement>("Available to").value).toBe("everyone"));
+  expect(screen.getByLabelText<HTMLInputElement>("ntfy server address (HTTPS)").value).toBe("https://new.example.com/");
+  await user.click(screen.getByRole("button", { name: "Save address" }));
+  const dialog = await screen.findByRole("dialog");
+  await user.click(within(dialog).getByRole("button", { name: "Save address" }));
+  await user.click(await within(dialog).findByText("Saving…"));
+  expect(sentTo(sent, "PUT /api/v1/server/notifications")).toHaveLength(2);
+  expect(sentTo(sent, "PUT /api/v1/server/notifications")[1]?.body).toMatchObject({
+    origin: "https://new.example.com/",
+    confirm: true,
+  });
+  answer();
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() =>
+    expect(screen.getByLabelText<HTMLInputElement>("ntfy server address (HTTPS)").value).toBe(
+      "https://new.example.com",
+    ),
+  );
 });
 
 test("first notifier setup stays off until saved and needs no shared credentials", async () => {
