@@ -229,8 +229,8 @@ async fn setup() -> (tempfile::TempDir, db::Db, Catalog, Arc<ManualClock>) {
     (dir, db, catalog, clock)
 }
 
-fn accesses() -> Vec<Access> {
-    vec![
+fn accesses() -> [Access; 4] {
+    [
         Access::everything(),
         Access::new(Some(vec![L1]), Vec::new()),
         Access::new(None, vec![Rule { hidden: vec!["Scary".into()], ..Rule::default() }]),
@@ -335,8 +335,36 @@ async fn check(catalog: &Catalog, access: &Access, step: usize, what: &str) -> u
     compared
 }
 
-#[tokio::test]
-async fn kept_watch_states_stay_what_they_would_be_worked_out_as() {
+// Replay the same changes for each reader so nextest can run the
+// expensive sorts and filters in separate processes.
+mod kept_watch_states_stay_what_they_would_be_worked_out_as {
+    #[tokio::test]
+    async fn everything() {
+        super::replay(0).await;
+    }
+
+    #[tokio::test]
+    async fn one_library() {
+        super::replay(1).await;
+    }
+
+    #[tokio::test]
+    async fn hidden_label() {
+        super::replay(2).await;
+    }
+
+    #[tokio::test]
+    async fn age_limit_in_one_library() {
+        super::replay(3).await;
+    }
+}
+
+async fn replay(reader: usize) {
+    // Under cargo test the readers share a process and contend on SQLite's
+    // allocator. Only run them together when they have their own processes.
+    static REPLAY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _guard = REPLAY.lock().await;
+
     let (_dir, db, catalog, clock) = setup().await;
     let accesses = accesses();
     let mut dice = Dice(0x2545_f491_4f6c_dd1d);
@@ -351,8 +379,8 @@ async fn kept_watch_states_stay_what_they_would_be_worked_out_as() {
         // reader with another works it out), so the change meets kept
         // states it must remove.
         for p in PROFILES {
-            let filled = accesses[dice.roll(accesses.len())].clone();
-            catalog.keep_watch_states(p, &filled, false, None, &stop).await.unwrap();
+            let filled = &accesses[dice.roll(accesses.len())];
+            catalog.keep_watch_states(p, filled, false, None, &stop).await.unwrap();
         }
         let profile = dice.pick(&PROFILES);
         let all = episodes(&db).await;
@@ -533,18 +561,16 @@ async fn kept_watch_states_stay_what_they_would_be_worked_out_as() {
             }
             _ => {
                 // The upkeep, for one of the accesses.
-                let access = accesses[dice.roll(accesses.len())].clone();
+                let access = &accesses[dice.roll(accesses.len())];
                 let everything = dice.roll(3) == 0;
-                catalog.keep_watch_states(profile, &access, everything, None, &stop).await.unwrap();
+                catalog.keep_watch_states(profile, access, everything, None, &stop).await.unwrap();
                 "kept again"
             }
         };
-        for access in &accesses {
-            compared += check(&catalog, access, step, what).await;
-        }
+        compared += check(&catalog, &accesses[reader], step, what).await;
     }
-    // Kept states were read and compared along the way, not only none.
-    assert!(compared > 500, "{compared} kept states compared");
+    // Require each reader to contribute its share of the 500 kept states.
+    assert!(compared > 125, "{compared} kept states compared");
 }
 
 #[tokio::test]
