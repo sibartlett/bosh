@@ -458,7 +458,7 @@ Every list is paged the same way, by **keyset** (the catalog's indexes,
 [catalog.md](catalog.md#storage)), never by offset:
 
 ```
-GET /api/v1/libraries/{id}/works?sort=added_desc&filter[genre]=drama&filter[unwatched]=true&limit=60
+GET /api/v1/libraries/{id}/works?genre=Drama&watch=not_started&limit=60
 ```
 
 ```json
@@ -506,9 +506,12 @@ GET /api/v1/libraries/{id}/works?sort=added_desc&filter[genre]=drama&filter[unwa
 - **Jumping (planned)**: lists sorted by title also take `from=M` (the first title
   at or after "M"), for alphabet bars; lists sorted by date take a date.
   `GET …/letters` gives each letter's count for the bar.
-- **Sorts and filters**: the client offers watch status, genre and availability.
-  It reads genres from `GET /api/v1/libraries/{id}/genres`. The planned
-  `GET /api/v1/libraries/{id}/browse` describes the available
+- **Filters**: a library's works take `genre` (as `GET
+  /api/v1/libraries/{id}/genres` names it), `watch` (`not_started`,
+  `started` or `watched`) and `available`, in title order. A parameter the
+  route doesn't know is ignored.
+- **Sorts and filters from the server (planned)**: `GET
+  /api/v1/libraries/{id}/browse` describes the available
   sorts (with their names in the request's language), the filters (with
   their kind: choice, range, toggle, text) and each choice's values with
   counts. A client draws the filter bar from it, so a new filter needs no
@@ -793,14 +796,10 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   watching now, for the restore's warning: a count, never who.
 - A profile sees only events about what it may see: its own data, its
   libraries, its sessions; administrators also server events.
-- Event types are listed in the OpenAPI document, as a list that grows; a
-  client ignores types it doesn't know.
+- Event types are `EventType` in the [OpenAPI document](../crates/api/openapi.json),
+  a list that grows; a client ignores types it doesn't know.
 - A comment line every 30 seconds keeps proxies from closing the stream.
 
-See `EventType` in the [OpenAPI document](../crates/api/openapi.json)
-for the events the server sends, including `home_changed` for [Home’s rows](catalog.md#rows-and-changes)
-and `want_changed` for [requests](automation.md#the-api). [Calendar changes](automation.md#the-api)
-and [request approvals](automation.md#phase-8-approvals) are planned.
 The profile's [notification event](notifications.md#the-api) asks it to
 refresh history and unread counts after arrivals or changes to read state.
 
@@ -1213,7 +1212,7 @@ not served yet.
 | Everyone's accounts, invitations, single sign-on's provider | `/accounts/…` (their links among them), `/invitations/…`, `/sign-in/providers/…` | [accounts.md](accounts.md) |
 | Limits and labels | `/profiles/{id}/limits`, `/profiles/{id}/sees`, `/labels`, `/works/{id}/labels`, `/limits/ratings` | [accounts.md](accounts.md#limits) |
 | Quick Connect approval | `/quick-connect/…`, `/other-apps/settings` | [jellyfin.md](jellyfin.md#quick-connect), [accounts.md](accounts.md#quick-connect-approval) |
-| Libraries, works, shows, people, search | `/libraries/…`, `/works/…`, `/shows/…`, `/people/…`, `/search`, `/folders`, `/artwork/…`; a work's related works as poster cards, `GET /works/{id}/related` (`limit` 1 to 60, 20 unless asked; a film's box set left out, as Part of shows it); from phase 7, titles that aren't here, `/search/everywhere` and `/not-here/{kind}/{tmdb}` (its page, `poster` and `my-list`) | [catalog.md](catalog.md), [More like this](catalog.md#more-like-this), [automation.md](automation.md#titles-that-arent-here) |
+| Libraries, works, shows, people, search | `/libraries/…`, `/works/…`, `/shows/…`, `/people/…`, `/search`, `/folders`, `/artwork/…`; a work's related works as poster cards, `GET /works/{id}/related` (`limit` 1 to 60, 20 unless asked; a film's box set left out, as Part of shows it) | [catalog.md](catalog.md), [More like this](catalog.md#more-like-this) |
 | Matching by hand | `/metadata/candidates`, `/metadata/posters/…`, `/works/{id}/match`, `/libraries/needs-match/…`, `/libraries/close-calls/…` | [scanning.md](scanning.md#needs-a-match), [web.md](web.md#a-works-page) |
 | Background work | `/libraries/background/…`, `/libraries/{id}/background/{kind}`, `/works/{id}/previews` | [scanning.md](scanning.md#background-work) |
 | Jobs | `/jobs`, `/jobs/kinds/…`, `/jobs/runs/…`, `/jobs/stats`, `/jobs/busy` | [web.md](web.md#activity), [overview.md](overview.md#work-and-the-scheduler) |

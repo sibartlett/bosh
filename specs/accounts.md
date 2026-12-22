@@ -610,7 +610,8 @@ commands on the server's computer can. Built (SEC3):
   usual rules (8 to 256 characters, not the name, not a common one). The
   person running it chose it, so no change is asked for at the next
   sign-in. It ends the account's sessions, app grants, Jellyfin tokens,
-  app passwords and sign-ins waiting for their second step, as a password
+  app passwords, Quick Connect approvals waiting for their app and
+  sign-ins waiting for their second step, as a password
   an administrator sets does, and leaves two-step sign-in as it is (it
   says so, and names `reset-two-step`). While password sign-in is off, it
   says the owner's password signs in only at home, and another account's
@@ -619,8 +620,8 @@ commands on the server's computer can. Built (SEC3):
   off: its app, its recovery codes and its passkeys all go, as passkeys go
   with an administrator's Turn off two-step (#683's taste call 14), since a
   lost phone usually holds both. It ends the account's sessions, app
-  grants, Jellyfin tokens, app passwords and sign-ins waiting, since a
-  lost device may still be signed in. While two-step is required, the
+  grants, Jellyfin tokens, app passwords, Quick Connect approvals and
+  sign-ins waiting, since a lost device may still be signed in. While two-step is required, the
   account sets it up again at its next sign-in. An account with neither
   is told so, and nothing changes; so is one that would be left signing
   in only with a password while password sign-in is off, as an
