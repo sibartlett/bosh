@@ -52,8 +52,7 @@ impl Drop for Server {
 
 async fn server(viewer: Option<Viewer>) -> Server {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = crate::database(dir.path()).await;
     let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
     let fake =
         FakeServarr::radarr(KEY, 0, vec![FakeMovie { tmdb: 949, imdb: "tt0113277", title: "Heat", year: 1995 }]).await;

@@ -41,8 +41,7 @@ struct Server {
 /// A server listening on its own computer only, casting or not.
 async fn server(viewer: Option<Viewer>, casting: bool) -> Server {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = crate::database(dir.path()).await;
     let mut tx = db.write().await.unwrap();
     for (account, name) in [(OWNER.account, "owner"), (FRIEND.account, "friend")] {
         sqlx::query("INSERT INTO accounts (id, name, created) VALUES (?1, ?2, 0)")

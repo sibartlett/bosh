@@ -42,8 +42,7 @@ struct Setup {
 
 async fn setup() -> Setup {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = crate::database(dir.path()).await;
     let context = Context::new(Arc::new(ManualClock::at_unix_secs(NOW)), Arc::new(SeededRandom::new(5)));
     let accounts = Accounts::new(context.clone(), db.clone()).with_secret_key(&[7; 32]);
     let connections = integrations::Connections::new(

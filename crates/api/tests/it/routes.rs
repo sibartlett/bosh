@@ -28,8 +28,7 @@ const SAM: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u1
 
 async fn api_with(auth: Arc<dyn Auth>) -> (tempfile::TempDir, Api) {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = crate::database(dir.path()).await;
     let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
     let accounts = accounts::Accounts::new(context.clone(), db.clone());
     let connections = connections(&context, &db, &dir);

@@ -31,8 +31,7 @@ struct Server {
 
 async fn server() -> Server {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = crate::database(dir.path()).await;
     let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
     let accounts = Accounts::new(context.clone(), db.clone());
     let tmdb = metadata_tmdb::fake::FakeTmdb::start(TMDB_KEY, Vec::new()).await;

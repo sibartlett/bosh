@@ -277,6 +277,10 @@ Checked by hand, in two tiers:
   them. Windows keeps the mbx store, builds and temporary files on a Dev
   Drive, which the virus scanner doesn't hold up; on Linux the tests'
   temporary files are kept in memory.
+- CI and `bun scripts/check.mjs` give the API tests a temporary folder
+  for the run (`BOSH_TEST_DB_DIR`). Each test can copy an empty migrated
+  database from there. Without the folder each makes its own from scratch.
+  Migration and restore tests still start from their own databases.
 - Clippy, the server tests on every platform and the sign-in provider
   tests use mr boxington (`mbx`). Only pushes to `main` save these
   caches. Pull requests and manual runs can restore them. Each job has

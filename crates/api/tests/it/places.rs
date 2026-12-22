@@ -33,8 +33,7 @@ struct Server {
 
 async fn server() -> Server {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = crate::database(dir.path()).await;
     let clock = Arc::new(ManualClock::at_unix_secs(DEC_3));
     let context = Context::new(clock, Arc::new(SeededRandom::new(7)));
     let accounts = Accounts::new(context.clone(), db.clone());

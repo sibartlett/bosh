@@ -61,8 +61,7 @@ async fn server(configured: Option<proxies::SetBy>) -> Server {
 /// [`server`], with places that know the server's networks as `home`.
 async fn server_on(configured: Option<proxies::SetBy>, home: Option<places::Home>) -> Server {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = crate::database(dir.path()).await;
     let mut tx = db.write().await.unwrap();
     for (viewer, name, role) in [(OWNER, "Sam", 1), (ADMIN, "Alex", 2), (MEMBER, "Kim", 3)] {
         sqlx::query("INSERT INTO accounts (id, name, created) VALUES (?1, ?2, 0)")

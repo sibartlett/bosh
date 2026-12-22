@@ -249,6 +249,8 @@ jobs:
             fi
           done
       - name: Run test binaries
+        env:
+          BOSH_TEST_DB_DIR: ${{ runner.temp }}
         run: mbx nextest run --profile ci --binaries-metadata "${{ runner.temp }}/binaries.json"
       # nextest doesn't run doc tests. They run when tests failed too, so
       # one run lists every failure, but not when the build did.

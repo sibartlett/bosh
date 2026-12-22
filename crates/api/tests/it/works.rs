@@ -50,8 +50,7 @@ fn stream(index: i64, kind: StreamKind, codec: &str, language: Option<&str>) -> 
 /// it, and Ronin, not yet read; Sam is 2 minutes into Heat.
 async fn server() -> Server {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = crate::database(dir.path()).await;
     let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
     let mut registry = integrations::Registry::new();
     registry.register(Arc::new(sources_local::Local)).unwrap();
