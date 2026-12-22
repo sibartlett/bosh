@@ -446,6 +446,18 @@ async fn a_tailnet_peer_is_asked_about_once_and_only_from_an_endpoint_at_home() 
     assert_eq!((asked("status"), asked("whois")), (3, 1));
     server.clock.advance(std::time::Duration::from_secs(1));
     assert_eq!(at(ip).await, "tailscale");
+
+    // Asked again for a relayed device, and not answered: a device at home
+    // keeps the last answer until its 5 seconds are up.
+    server.clock.advance(std::time::Duration::from_secs(5));
+    stub.path(ip, "n42", "192.168.1.22:41641");
+    assert_eq!(at(ip).await, "home");
+    drop(stub);
+    server.clock.advance(std::time::Duration::from_secs(2));
+    assert_eq!(at("100.101.7.21").await, "tailscale");
+    assert_eq!(at(ip).await, "home");
+    server.clock.advance(std::time::Duration::from_secs(3));
+    assert_eq!(at(ip).await, "tailscale");
 }
 
 #[tokio::test]

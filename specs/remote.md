@@ -407,7 +407,8 @@ the home's, came the long way.
   outside container bridges, and then the node id must match `whois`. One
   answer serves every device for five seconds, or one second for a device
   it gives no direct endpoint, as a connection often starts through a
-  relay. A relay, a missing answer or an endpoint
+  relay. A question that fails keeps the last answer until its five
+  seconds are up. A relay, a missing answer or an endpoint
   elsewhere counts as away and the check says "Over Tailscale". So does
   every Tailscale device while Bosh runs in a container's bridge network
   (sharing a Tailscale container's network among them), where it can't

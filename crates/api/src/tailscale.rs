@@ -58,7 +58,16 @@ struct Snapshot {
     /// When it was asked for, on the server's clock.
     asked: Duration,
     /// None when they couldn't be read.
-    paths: OnceCell<Option<HashMap<IpAddr, Path>>>,
+    paths: OnceCell<Option<Arc<Paths>>>,
+    /// The answer before it while that's still fresh: what's said if this
+    /// one can't be read, so a slow moment doesn't take everyone away.
+    before: Option<Arc<Paths>>,
+}
+
+struct Paths {
+    /// When they were asked for: `before`'s are older than its snapshot.
+    asked: Duration,
+    by_address: HashMap<IpAddr, Path>,
 }
 
 struct Path {
@@ -87,14 +96,15 @@ impl PeerPaths {
         at_home: impl Fn(IpAddr) -> bool,
     ) -> bool {
         let now = context.clock().elapsed();
-        let mut snapshot = self.snapshot(now, Self::FRESH_FOR);
-        let Some(paths) = self.read(&snapshot, local).await else { return false };
-        let mut found = paths.get(&ip);
-        if found.is_none_or(|p| p.path.endpoint.is_none()) && now.saturating_sub(snapshot.asked) >= Self::RELAYED_FOR {
-            snapshot = self.snapshot(now, Self::RELAYED_FOR);
-            found = self.read(&snapshot, local).await.and_then(|paths| paths.get(&ip));
+        let snapshot = self.snapshot(now, Self::FRESH_FOR);
+        let Some(mut paths) = self.read(&snapshot, local).await else { return false };
+        let relayed = paths.by_address.get(&ip).is_none_or(|p| p.path.endpoint.is_none());
+        if relayed && now.saturating_sub(snapshot.asked) >= Self::RELAYED_FOR {
+            let sooner = self.snapshot(now, Self::RELAYED_FOR);
+            let Some(read) = self.read(&sooner, local).await else { return false };
+            paths = read;
         }
-        let Some(found) = found else { return false };
+        let Some(found) = paths.by_address.get(&ip) else { return false };
         if !found.path.endpoint.is_some_and(at_home) {
             return false;
         }
@@ -109,21 +119,29 @@ impl PeerPaths {
 
     /// The latest answer, or a new one to be asked for once it's `for_` old.
     fn snapshot(&self, now: Duration, for_: Duration) -> Arc<Snapshot> {
+        let fresh = |paths: &Arc<Paths>| now.saturating_sub(paths.asked) < Self::FRESH_FOR;
         let mut latest = self.latest.lock().unwrap_or_else(PoisonError::into_inner);
+        let read = latest.as_ref().and_then(|snapshot| snapshot.paths.get()).cloned().flatten();
         match &*latest {
-            Some(snapshot) if now.saturating_sub(snapshot.asked) < for_ => snapshot.clone(),
-            _ => latest.insert(Arc::new(Snapshot { asked: now, paths: OnceCell::new() })).clone(),
+            Some(snapshot) if now.saturating_sub(snapshot.asked) < for_ && read.as_ref().is_none_or(fresh) => {
+                snapshot.clone()
+            }
+            _ => {
+                let new = Snapshot { asked: now, paths: OnceCell::new(), before: read.filter(fresh) };
+                latest.insert(Arc::new(new)).clone()
+            }
         }
     }
 
     /// The paths of `snapshot`, asked for by the first request that needs
     /// them; none when they can't be read.
-    async fn read<'a>(&self, snapshot: &'a Snapshot, local: &tailscale::LocalApi) -> Option<&'a HashMap<IpAddr, Path>> {
+    async fn read(&self, snapshot: &Snapshot, local: &tailscale::LocalApi) -> Option<Arc<Paths>> {
         let ask = || async {
             let why = match tokio::time::timeout(Self::WITHIN, local.paths()).await {
                 Ok(Ok(paths)) => {
                     let path = |(ip, path)| (ip, Path { path, its_own: OnceCell::new() });
-                    return Some(paths.into_iter().map(path).collect());
+                    let by_address = paths.into_iter().map(path).collect();
+                    return Some(Arc::new(Paths { asked: snapshot.asked, by_address }));
                 }
                 Ok(Err(err)) => err.to_string(),
                 Err(_) => format!("Tailscale's LocalAPI at {} didn't answer in time", local.describe()),
@@ -132,9 +150,9 @@ impl PeerPaths {
             if !self.told.swap(true, Ordering::Relaxed) {
                 tracing::warn!("tailnet devices count as away, at home too: {why}");
             }
-            None
+            snapshot.before.clone()
         };
-        snapshot.paths.get_or_init(ask).await.as_ref()
+        snapshot.paths.get_or_init(ask).await.clone()
     }
 }
 
