@@ -595,9 +595,10 @@
     titleOf(r.ref).kind === "show" && (!r.what || ["Whole show", "Coming episodes"].includes(r.what));
   // Who may remove a request: whoever asked, or an administrator.
   const canRemove = (r) => mine(r) || mock.admin;
-  // A show's request that covers season n.
+  // A show's request that covers season n; a whole show's leaves its specials (0) out.
+  const seasonWhat = (n) => (n === 0 ? "Specials" : `Season ${n}`);
   const seasonRequest = (id, n) =>
-    R.list.find((r) => r.ref === id && (r.what === `Season ${n}` || r.what === "Every missing season"));
+    R.list.find((r) => r.ref === id && (r.what === seasonWhat(n) || (n > 0 && r.what === "Every missing season")));
   const titleOf = (ref) => {
     if (T[ref]) return { kind: T[ref][0], title: T[ref][1], year: T[ref][2], art: T[ref][3] };
     const f = films.find((x) => x[0] === ref);
@@ -1034,9 +1035,9 @@
   // takes season 3's files away, so it's a whole season that isn't here.
   const silo = shows.find((s) => s.id === "show-silo");
   silo?.seasons.find((s) => s.number === 3)?.episodes.forEach((e) => (e[6] = { ...e[6], missing: true }));
-  const missingSeasons = (show) =>
+  const missingSeasons = (show, specials = false) =>
     show.seasons
-      .filter((s) => s.number > 0 && s.episodes.some((e) => e[6]?.missing && e[3] <= today))
+      .filter((s) => (s.number > 0 || specials) && s.episodes.some((e) => e[6]?.missing && e[3] <= today))
       .map((s) => s.number);
   const episodesOf = (show, n) => show.seasons.find((s) => s.number === n)?.episodes || [];
   const allMissing = (show, n) => episodesOf(show, n).every((e) => e[6]?.missing);
@@ -1044,8 +1045,10 @@
   function showPage(id, season) {
     const show = shows.find((s) => s.id === id);
     if (!show || !mayRequest() || !targetsFor("show").length) return;
+    // The hero's Request leaves specials out; their own panel asks for them.
     const missing = missingSeasons(show);
-    if (!missing.length) return;
+    const withSpecials = missingSeasons(show, true);
+    if (!withSpecials.length) return;
     // Choosing another season, or opening an episode, redraws the season's panel
     // without a route: draw its box again for the season now chosen.
     const panel = view.querySelector("#season-panel");
@@ -1078,8 +1081,9 @@
     // Each tile of a season that isn't all here carries a mark.
     view.querySelectorAll(".season-tabs [data-season]").forEach((tab) => {
       const k = Number(tab.dataset.season);
-      if (!missing.includes(k) || tab.querySelector(".rq-tab-mark")) return;
+      if (!withSpecials.includes(k) || tab.querySelector(".rq-tab-mark")) return;
       const got = seasonRequest(id, k);
+      if (k === 0 && !got) return;
       const all = allMissing(show, k);
       tab.insertAdjacentHTML(
         "beforeend",
@@ -1087,7 +1091,7 @@
       );
       if (all && !got) tab.classList.add("rq-tab-absent");
     });
-    if (!missing.includes(n)) return;
+    if (!withSpecials.includes(n)) return;
     const st = r && stateText(r);
     // As on a page: its state, its bar, the sub-line and who asked; Request again once it failed.
     const bar =
@@ -1099,7 +1103,7 @@
     const count = missingCount(show, n);
     const html = r
       ? `<div class="rq-season btn-set is-${st.tone}">${ic(st.icon)}<p><strong>${esc(st.head)}</strong>${bar}<span>${[st.sub, whoAsked(r)].filter(Boolean).map(esc).join(" · ")}</span></p>${r.state === "failed" && canAgain(r) ? `<button type="button" class="btn primary" data-rq-again="${r.id}">${ic("again")}Request again</button>` : ""}${canRemove(r) ? `<button type="button" class="btn quiet small" data-rq-remove="${r.id}">${ic("remove")}Remove request</button>` : ""}</div>`
-      : `<div class="rq-season btn-set">${ic("request")}<p><strong>${count === 1 ? "1 episode isn’t here" : `${count} episodes aren’t here`}</strong></p><button type="button" class="btn primary" data-rq-season="${id}/${n}">${ic("request")}Request season ${n}</button></div>`;
+      : `<div class="rq-season btn-set">${ic("request")}<p><strong>${count === 1 ? "1 episode isn’t here" : `${count} episodes aren’t here`}</strong></p><button type="button" class="btn primary" data-rq-season="${id}/${n}">${ic("request")}${n === 0 ? "Request specials" : `Request season ${n}`}</button></div>`;
     if (!view.querySelector(".rq-season")) view.querySelector(".season-bar")?.insertAdjacentHTML("afterend", html);
     // The box says how many aren't here, so the season's line doesn't say it again.
     const summary = !r && view.querySelector(".season-summary");
@@ -1763,7 +1767,7 @@
       redraw(t);
     } else if (t.dataset.rqSeason) {
       const [id, n] = t.dataset.rqSeason.split("/");
-      ask(id, { what: `Season ${n}`, library: "shows" });
+      ask(id, { what: seasonWhat(Number(n)), library: "shows" });
       redraw(t);
     } else if (t.dataset.rqList) {
       const ref = t.dataset.rqList;
@@ -2056,6 +2060,7 @@
     <a href="${go("rq=radarr", "#tmdb/tm-shogun")}">A show with only Radarr: not offered</a>
     ${stateSelect}
     <a href="${go("", "#show/show-silo/season-2")}">Silo: 2 episodes not here, Request season 2</a>
+    <a href="${go("", "#show/show-ted-lasso/season-0")}">Ted Lasso: a special not here, Request specials</a>
     <a href="${go("", "#show/show-silo/season-3")}">Silo: season 3 requested, looking for a copy</a>
     <a href="${go("", "#box-set/hunger-games")}">A box set’s films that aren’t here</a>
     <a href="${go("", "#person/jennifer-lawrence")}">A person’s other work</a>

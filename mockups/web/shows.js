@@ -36,6 +36,7 @@
         "2014-08-16",
         "Ted Lasso is back for another season, now coaching in the Premier League for real.",
         "",
+        { missing: true },
       ],
     ],
   });

@@ -2,8 +2,8 @@
 // with no copy here offers Request, or, once asked, its state in Request's
 // place and Remove request beside My List. A show here with seasons that
 // aren't offers a quiet Request whose choice lists them, marks each
-// season's tile, and says in a season's panel how many episodes aren't
-// here, with Request season N or the state, once there.
+// season's tile, and says in a season's panel (the specials' too) how many
+// episodes aren't here, with Request season N or the state, once there.
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -86,9 +86,13 @@ export function missingSeasons(show: ShowDetail): { number: number; missing: num
     .map((s) => ({ number: s.number, missing: s.missing, all: s.copied === 0 }));
 }
 
-/** The request of the profile's (or anyone's, for an administrator) that asks for season `number`. */
+/**
+ * The request of the profile's (or anyone's, for an administrator) that
+ * asks for season `number`. A whole show's doesn't ask for its specials,
+ * unless they were asked for beside it.
+ */
 function requestForSeason(requests: RequestView[], number: number): RequestView | undefined {
-  return requests.find((r) => r.episodes === "all" || r.seasons.includes(number));
+  return requests.find((r) => (r.episodes === "all" && number !== SPECIALS) || r.seasons.includes(number));
 }
 
 /** The quiet Request in a show's hero: its choice lists the seasons with episodes missing, not yet asked for. */
@@ -101,7 +105,10 @@ export function ShowRequest({ show }: { show: ShowDetail }) {
   return <RequestButton subject={subject} size="quiet" show={{ missing }} />;
 }
 
-/** A season's tile's mark: "Not here", "Partly here", or the request's state. */
+/**
+ * A season's tile's mark: "Not here", "Partly here", or the request's
+ * state. Specials are marked only once asked for: few shows have them all.
+ */
 export function useSeasonMarks(show: ShowDetail): Map<number, { text: string; asked: boolean; absent: boolean }> {
   const me = useMe();
   const { t } = useTranslation("requests");
@@ -110,11 +117,11 @@ export function useSeasonMarks(show: ShowDetail): Map<number, { text: string; as
   const can = useCanRequest(subject);
   const marks = new Map<number, { text: string; asked: boolean; absent: boolean }>();
   for (const s of show.seasons) {
-    if (s.number === SPECIALS || s.missing === 0) continue;
+    if (s.missing === 0) continue;
     const absent = s.copied === 0;
     const asked = requestForSeason(requests, s.number);
     // Marked where it can be requested, or once it is.
-    if (!asked && !can) continue;
+    if (!asked && (!can || s.number === SPECIALS)) continue;
     const text = asked ? stateWords(asked, { admin: isAdmin(me) }).short : absent ? t("notHere") : t("partlyHere");
     marks.set(s.number, { text, asked: !!asked, absent });
   }
@@ -132,7 +139,7 @@ export function useSeasonBox(show: ShowDetail, number: number) {
   const requests = openRequestsOf(useShownRequests(me), show.id, me);
   const subject: Subject = { work: show.id, kind: "show", title: show.title, library: show.library?.id };
   const can = useCanRequest(subject);
-  const missing = !!season && number !== SPECIALS && season.missing > 0;
+  const missing = !!season && season.missing > 0;
   const asked = missing ? requestForSeason(requests, number) : undefined;
   return { number, season, asked, subject, shown: missing && (!!asked || can) };
 }
@@ -172,7 +179,7 @@ export function SeasonRequest({ show, box }: { show: ShowDetail; box: SeasonBox 
           <RequestButton
             subject={subject}
             size="page"
-            label={t("requestSeason", { number })}
+            label={number === SPECIALS ? t("requestSpecials") : t("requestSeason", { number })}
             show={{ missing: [{ number, missing: season.missing, all: season.copied === 0 }] }}
             direct={{ seasons: [number] }}
           />

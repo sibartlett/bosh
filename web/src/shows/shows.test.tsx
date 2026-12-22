@@ -991,6 +991,56 @@ test("a season whose box says what isn't here doesn't say it again in its line",
   expect(screen.queryByText(/not in the library$/)).toBeNull();
 });
 
+test("specials are requested from their own tab, though the whole show is asked for", async () => {
+  const asked = {
+    id: "r1",
+    work: "s1",
+    kind: "show",
+    title: "Slow Horses",
+    library: tv.id,
+    by: ["p1"],
+    names: ["Sam"],
+    made: Date.now() - 60_000,
+    state: "requested",
+    wanted: 1,
+    here: 0,
+    episodes: "all",
+    seasons: [] as number[],
+  };
+  const sent = signedIn({
+    "GET /api/v1/shows/s1": () => ({
+      status: 200,
+      body: { ...show, seasons: [season(0, { copied: 1, missing: 2 }), ...show.seasons.filter((s) => s.number > 0)] },
+    }),
+    "GET /api/v1/requests/options": () => ({
+      status: 200,
+      body: {
+        may: true,
+        not_here: "on",
+        libraries: [{ library: tv.id, name: tv.name, kind: "shows" }],
+        requests: true,
+      },
+    }),
+    "GET /api/v1/requests": () => ({ status: 200, body: { requests: [asked] } }),
+    "POST /api/v1/requests": () => {
+      asked.seasons = [0];
+      return { status: 200, body: asked };
+    },
+  });
+  start("/works/s1/season-0");
+  expect(await screen.findByText("2 episodes aren’t here")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: /Request specials/ }));
+  await waitFor(() =>
+    expect(sent.find((s) => s.route === "POST /api/v1/requests")?.body).toEqual({
+      work: "s1",
+      library: tv.id,
+      seasons: [0],
+    }),
+  );
+  expect(await screen.findByRole("button", { name: /Remove request/ })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Request specials/ })).toBeNull();
+});
+
 /** A show whose follow choice and place in My List are kept, as the server keeps them. */
 function followedShow(
   kept: { following: boolean | null; listed: boolean },

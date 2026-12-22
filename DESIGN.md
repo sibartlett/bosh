@@ -1927,7 +1927,10 @@ request sees its Request.
     again on each missing episode, nor in the season bar's line above it,
     which keeps "1 not in the library" only where there's no box. The hero adds a quiet Request whose popover lists
     the seasons with episodes missing, and "Everything that isn't here"
-    when more than one is.
+    when more than one is. Specials with episodes missing get the box too,
+    with **Request specials**, even with the whole show asked for (which
+    leaves them out); their tile is marked only once they're asked for, and
+    the hero's Request doesn't offer them (`#show/show-ted-lasso/season-0`).
   - *A box set's missing films* (`#box-set/hunger-games`): the empty
     frames stay; Request (or the state) sits under the title and year.
     Once requested, the state takes Request's focus (it isn't announced
