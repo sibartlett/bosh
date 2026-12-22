@@ -21,12 +21,16 @@ export async function reachable(): Promise<boolean> {
   return answer ?? false;
 }
 
-/** Who's signed in: none when Bosh refuses to say (signed out, say), and null when it didn't answer in time after all. */
+/** Refused, rather than out of reach, starting up or asked too often: asking again won't change it. */
+const refused = (error: unknown) =>
+  error instanceof Failure && error.status >= 400 && error.status < 500 && error.status !== 429;
+
+/** Who's signed in: none when Bosh refuses to say (signed out, say), and null when it couldn't answer after all. */
 export async function whoIsIn(): Promise<{ me?: Me } | null> {
   const stop = new AbortController();
   const asked = call(api.GET("/api/v1/me", { signal: stop.signal })).then(
     (me) => ({ me }),
-    (error: unknown) => (error instanceof Failure && error.status !== 0 ? {} : null),
+    (error: unknown) => (refused(error) ? {} : null),
   );
   const answer = await within(asked, answerWithin);
   if (answer === null) stop.abort();

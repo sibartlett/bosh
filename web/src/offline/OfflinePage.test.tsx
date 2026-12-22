@@ -137,7 +137,9 @@ describe("switching in place", () => {
     let asked = 0;
     const client = await switched(() => {
       asked += 1;
-      return gone ? { status: 502, raw: "" } : { status: 200, body: me };
+      return gone
+        ? { status: 503, body: { code: "starting", message: "Bosh is starting." } }
+        : { status: 200, body: { ...me, profile: { ...me.profile, limits: "new" } } };
     });
     await waitFor(() => expect(asked).toBe(1));
     expect(screen.getByRole("heading", { level: 1, name: "Downloads" })).toBeTruthy();
@@ -145,6 +147,8 @@ describe("switching in place", () => {
     act(() => void window.dispatchEvent(new Event("online")));
     await whole();
     expect(client.getQueryData(["home"])).toEqual({ rows: [] });
+    // With who they are now, so what their limits hide since can be dropped.
+    expect(client.getQueryData(["me"])).toMatchObject({ profile: { limits: "new" } });
     expect(client.getQueryState(["home"])?.isInvalidated).toBe(true);
     expect(document.activeElement).toBe(document.getElementById("content"));
   });

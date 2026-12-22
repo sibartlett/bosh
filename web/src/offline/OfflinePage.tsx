@@ -72,8 +72,11 @@ export function OfflineSwitch({ initial, children }: { initial: boolean; childre
     const same = !who.me || (who.me.account.id === was?.account.id && who.me.profile.id === was.profile.id);
     // The same person still sees what they had while it's asked for again
     // (and is told why, if their session ended meanwhile). Another sees none of it.
-    if (was && same) void client.invalidateQueries();
-    else client.clear();
+    if (was && same) {
+      // First, so what their limits hide since is dropped before it's shown (screens.ts).
+      if (who.me) client.setQueryData<Me>(meQuery.queryKey, who.me);
+      void client.invalidateQueries();
+    } else client.clear();
     // Bosh can answer locally while the browser still says offline.
     onlineManager.setOnline(true);
     noteLost(false);
@@ -82,8 +85,18 @@ export function OfflineSwitch({ initial, children }: { initial: boolean; childre
   }, [client]);
   // Either way the page in use is replaced: focus goes to the new one's content, unless it has a place of its own.
   useEffect(() => {
-    if (switched && (!document.activeElement || document.activeElement === document.body))
-      document.getElementById("content")?.focus({ preventScroll: true });
+    if (!switched) return;
+    const nowhere = () => !document.activeElement || document.activeElement === document.body;
+    const land = () => {
+      const content = nowhere() ? document.getElementById("content") : null;
+      content?.focus({ preventScroll: true });
+      return !!content || !nowhere();
+    };
+    if (land()) return;
+    // The whole app starts from its loading screen when nothing is kept for it.
+    const coming = new MutationObserver(() => land() && coming.disconnect());
+    coming.observe(document.body, { childList: true, subtree: true });
+    return () => coming.disconnect();
   }, [switched, profile, downloads]);
   if (profile === undefined) return <GoOffline.Provider value={goOffline}>{children}</GoOffline.Provider>;
   return (
