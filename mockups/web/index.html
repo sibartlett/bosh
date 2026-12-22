@@ -9091,10 +9091,14 @@
     }
     function followLabel(on) {
       if (on) return "Stop following<small>No more alerts for its new episodes</small>";
-      return window.boshNotifications?.episodes() === false
-        ? "Follow<small>New episode notifications are off</small>"
-        : "Follow<small>An alert when new episodes arrive</small>";
+      const small = {
+        on: "An alert when new episodes arrive",
+        push: "Alerts go to devices where you allow push notifications",
+        off: "New episode notifications are off",
+      };
+      return `Follow<small>${small[episodeAlerts()]}</small>`;
     }
+    const episodeAlerts = () => window.boshNotifications?.episodes() ?? "on";
     // The card and page share the same Follow, including its source for Undo.
     function changeFollow(id, on) {
       const sets = [following, unfollowed, followedForList];
@@ -9102,13 +9106,20 @@
       following[on ? "add" : "delete"](id);
       unfollowed[on ? "delete" : "add"](id);
       followedForList.delete(id);
-      return () => sets.forEach((set, i) => set[before[i] ? "add" : "delete"](id));
+      return () => {
+        sets.forEach((set, i) => set[before[i] ? "add" : "delete"](id));
+        // My List may have changed since: with no choice by hand, it decides.
+        const byList = !unfollowed.has(id) && (followedForList.has(id) || !following.has(id));
+        if (byList) [following, followedForList].forEach((set) => set[myList.has(id) ? "add" : "delete"](id));
+      };
     }
     function followMessage(on) {
       if (!on) return "Stopped following.";
-      return window.boshNotifications?.episodes() === false
-        ? "Following. New episode notifications are off in Account."
-        : "Following. Bosh will tell you when new episodes arrive.";
+      return {
+        on: "Following. Bosh will tell you when new episodes arrive.",
+        push: "Following. Alerts go to devices where you allow push notifications.",
+        off: "Following. New episode notifications are off in Account.",
+      }[episodeAlerts()];
     }
     function toggleList(id) {
       if (myList.delete(id)) {
@@ -9120,7 +9131,9 @@
       if (!id.startsWith("show-") || following.has(id) || unfollowed.has(id)) return;
       following.add(id);
       followedForList.add(id);
-      return "Added to My List. " + followMessage(true);
+      return episodeAlerts() === "on"
+        ? "Added to My List. Bosh will tell you when new episodes arrive (stop in More)."
+        : "Added to My List. " + followMessage(true);
     }
     shows.forEach((s) => {
       if (s.backdrop?.src) providerBackdrops[s.id] = s.backdrop;
@@ -10461,7 +10474,7 @@
         const id = save.dataset.saveFilm;
         const note = toggleList(id);
         if (note) {
-          rerenderWork(note, "[data-save-film]");
+          rerenderWork(note, "[data-save-film]", null, ".sheet-actions", true);
           return;
         }
         save.setAttribute("aria-pressed", String(myList.has(id)));
@@ -10571,7 +10584,8 @@
     // Redraw a work's page in place after a change to it, keeping the scroll and focus.
     let undoMark = null,
       undoAt = ".sheet-actions";
-    function rerenderWork(message, focusSel = ".sheet-more", undo = null, at = ".sheet-actions") {
+    // The message shows with its Undo, or without one where `shown`; else it's only read out.
+    function rerenderWork(message, focusSel = ".sheet-more", undo = null, at = ".sheet-actions", shown = !!undo) {
       undoMark = undo;
       undoAt = at;
       // A show stays on the season in view: a mark can change which season Play's
@@ -10585,12 +10599,12 @@
       const y = scrollY;
       route();
       scrollTo(0, y);
-      if (undo)
+      if (shown)
         view
           .querySelector(at)
           ?.insertAdjacentHTML(
             "beforeend",
-            `<p class="work-note">${escapeText(message)} <button type="button" class="link-button" data-undo-mark>Undo</button></p>`,
+            `<p class="work-note">${escapeText(message)}${undo ? ' <button type="button" class="link-button" data-undo-mark>Undo</button>' : ""}</p>`,
           );
       view.querySelector(focusSel)?.focus({ preventScroll: true });
       if (message) {
