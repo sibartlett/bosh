@@ -1649,9 +1649,22 @@ pub(crate) async fn main_role<'e>(db: impl sqlx::SqliteExecutor<'e>, account: Uu
     Ok(Role::from_number(role))
 }
 
+/// A wait ([`AccountsError`]'s `retry_after`) in whole seconds, rounded up:
+/// asked again then, it's over.
+pub fn whole_seconds(wait: Duration) -> u64 {
+    (wait.as_secs() + u64::from(wait.subsec_nanos() > 0)).max(1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wait_is_said_in_whole_seconds_never_too_short() {
+        for (wait, seconds) in [(0, 1), (900, 1), (59_900, 60), (60_000, 60)] {
+            assert_eq!(whole_seconds(Duration::from_millis(wait)), seconds, "{wait} ms");
+        }
+    }
 
     #[test]
     fn codes_are_read_however_theyre_typed() {

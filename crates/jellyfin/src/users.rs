@@ -444,7 +444,9 @@ async fn authenticate(
         Err(AccountsError::Forbidden(Forbid::TwoStepRequiredUseQuickConnect)) => {
             return Err(JfError::UnauthorizedWhy("jellyfin.twoStepRequiredUseQuickConnect"));
         }
-        Err(AccountsError::TooManyAttempts { retry_after }) => return Err(JfError::TooMany(retry_after.as_secs())),
+        Err(AccountsError::TooManyAttempts { retry_after }) => {
+            return Err(JfError::TooMany(accounts::whole_seconds(retry_after)));
+        }
         Err(AccountsError::Hash(_)) => {
             return Err(JfError::Unavailable("jellyfin.busy".into()));
         }
@@ -620,7 +622,9 @@ async fn password_changed(
         Err(AccountsError::Invalid { why: accounts::Refused::Password(weak), .. }) => {
             Err(JfError::BadRequestWhy(weak_words(weak)))
         }
-        Err(AccountsError::TooManyAttempts { retry_after }) => Err(JfError::TooMany(retry_after.as_secs())),
+        Err(AccountsError::TooManyAttempts { retry_after }) => {
+            Err(JfError::TooMany(accounts::whole_seconds(retry_after)))
+        }
         Err(AccountsError::Hash(_)) => Err(JfError::Unavailable("jellyfin.busy".into())),
         Err(err) => Err(err.into()),
     }
