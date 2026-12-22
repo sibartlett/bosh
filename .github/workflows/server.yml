@@ -266,11 +266,12 @@ jobs:
         if: ${{ !cancelled() && runner.os != 'Windows' }}
         run: df -h . && du -sh target
 
-  measure:
+  seed:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/experiment/windows-link-timing'
     strategy:
       fail-fast: false
       matrix:
+        ref: [93ccd28295a728ba2e36e9ccf0b219f6d2b605c9]
         os: [windows-latest, windows-11-arm]
         version: [2.4.0, 2.5.1]
     runs-on: ${{ matrix.os }}
@@ -278,7 +279,7 @@ jobs:
       run:
         shell: pwsh
     timeout-minutes: 45
-    env:
+    env: &profile
       # Backtraces keep file and line, without the rest of the debug info:
       # less to build, link and cache. Build scripts and proc macros take
       # the same, so a crate both use is still built once (Cargo.toml's
@@ -290,11 +291,11 @@ jobs:
       # (the transcoder's fuzzing), and their messages say where they arose.
       RUST_BACKTRACE: 1
       RUST_LIB_BACKTRACE: 0
-    steps:
+    steps: &benchmark
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: a9bbba6c5e409d0df503c57b079407ab14bb1223
+          ref: ${{ matrix.ref }}
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: stable
@@ -319,34 +320,67 @@ jobs:
           backend: local
           empty-volume-fallback: false
           incremental: true
-      - name: Measure reuse across version changes
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: github.job == 'fresh'
+        with:
+          name: objects-${{ matrix.os }}-${{ matrix.version }}
+          path: ${{ runner.temp }}/objects
+      - if: github.job == 'fresh'
+        # Import objects without restoring Cargo fingerprints into the checkout.
+        working-directory: ${{ runner.temp }}
+        run: mbx cache import "${{ runner.temp }}/objects/cache.tar"
+      - name: Build test executable
+        env:
+          MBX_CACHE_EXPORT_GROUP: benchmark
         run: |
           mbx --version
           $dir = mbx cache dir
-          foreach ($revision in 'a9bbba6c5', 'a9bbba6c5', '93ccd2829', 'a9bbba6c5') {
-            $env:BOSH_COMMIT = $revision
-            $timer = [Diagnostics.Stopwatch]::StartNew()
-            $json = mbx test -p transcoder --locked --no-run --message-format=json
-            if ($LASTEXITCODE) { throw "Build failed" }
-            $timer.Stop()
-            $records = $json | ConvertFrom-Json -AsHashtable
-            $test = $records | Where-Object { $_.target.name -eq 'bosh-transcoder' -and $_.executable }
-            if (@($test).Count -ne 1 -or $test.fresh) { throw "Expected a single Cargo rebuild" }
-            $exe = Get-Item -LiteralPath $test.executable
-            $version = $exe.VersionInfo.ProductVersion
-            "BUILD $revision $($timer.ElapsedMilliseconds) ms product $version"
-            if (!$version.EndsWith("($revision)")) { throw "Incorrect embedded version" }
-            $script = $records | Where-Object { $_.reason -eq 'build-script-executed' -and $_.package_id -eq $test.package_id }
-            $link = Get-Content (Join-Path $script.out_dir '../output') | Select-String 'rustc-link-arg-bins='
-            "RESOURCE $link"
-            $session = Get-ChildItem "$dir/sessions/v1/*.jsonl" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-            $session | Get-Content | ConvertFrom-Json -AsHashtable |
-              Where-Object { $_.type -eq 'action' -and $_.crate_name -eq 'bosh_transcoder' } |
-              ForEach-Object {
-                "TRANSCODER $revision $($_.outcome.kind) $($_.duration_ns) ns"
-                $_.diagnostic.inputs.Keys | Where-Object { $_ -like '*bosh-transcoder.lib' }
-              }
-            mbx analyze
-            # Force Cargo to request this target again. Keep the mbx store and dependencies.
-            Remove-Item -LiteralPath $exe.FullName -Force
-          }
+          $revision = (git rev-parse HEAD).Substring(0, 9)
+          $timer = [Diagnostics.Stopwatch]::StartNew()
+          $json = mbx test -p transcoder --locked --no-run --message-format=json
+          if ($LASTEXITCODE) { throw "Build failed" }
+          $timer.Stop()
+          $records = $json | ConvertFrom-Json -AsHashtable
+          $test = $records | Where-Object { $_.target.name -eq 'bosh-transcoder' -and $_.executable }
+          if (@($test).Count -ne 1 -or $test.fresh) { throw "Expected a single Cargo rebuild" }
+          $exe = Get-Item -LiteralPath $test.executable
+          $version = $exe.VersionInfo.ProductVersion
+          "BUILD $revision $($timer.ElapsedMilliseconds) ms product $version"
+          if (!$version.EndsWith("($revision)")) { throw "Incorrect embedded version" }
+          $script = $records | Where-Object { $_.reason -eq 'build-script-executed' -and $_.package_id -eq $test.package_id }
+          $link = Get-Content (Join-Path $script.out_dir '../output') | Select-String 'rustc-link-arg-bins='
+          "RESOURCE $link"
+          $session = Get-ChildItem "$dir/sessions/v1/*.jsonl" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          $session | Get-Content | ConvertFrom-Json -AsHashtable |
+            Where-Object { $_.type -eq 'action' -and $_.crate_name -eq 'bosh_transcoder' } |
+            ForEach-Object {
+              "TRANSCODER $revision $($_.outcome.kind) $($_.duration_ns) ns"
+              $_.diagnostic.inputs.Keys | Where-Object { $_ -like '*bosh-transcoder.lib' }
+            }
+          mbx analyze
+      - if: github.job == 'seed'
+        run: mbx cache export --group benchmark "${{ runner.temp }}/cache.tar"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.job == 'seed'
+        with:
+          name: objects-${{ matrix.os }}-${{ matrix.version }}
+          path: ${{ runner.temp }}/cache.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  fresh:
+    defaults:
+      run:
+        shell: pwsh
+    needs: seed
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/experiment/windows-link-timing'
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [93ccd28295a728ba2e36e9ccf0b219f6d2b605c9, 3fc1afd35df6921138042fa0c82df08d127786df]
+        os: [windows-latest, windows-11-arm]
+        version: [2.4.0, 2.5.1]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env: *profile
+    steps: *benchmark
