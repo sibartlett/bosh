@@ -27,7 +27,7 @@ export interface State {
   /** Its look and whether it plays on, as Settings → Appearance and the queue set them. */
   appearance?: Partial<components["schemas"]["AppearanceView"]>;
   autoplay?: boolean;
-  /** The tracks and quality it chose for the sample episode, the one title with any to choose. */
+  /** The subtitles and quality it chose for the sample episode, the one title with any to choose. */
   sampleChoices?: Choices;
   /** Live TV: its starred channels, and those it watched, most recent first. */
   favorites?: string[];

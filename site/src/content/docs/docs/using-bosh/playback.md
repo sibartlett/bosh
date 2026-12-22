@@ -27,7 +27,7 @@ the opening, or open **Settings → Chapters** and choose **The white line**.
 In **Audio and subtitles**, try the mono soundtrack and turn on **English ·
 Scene descriptions · File**. The episode has no dialogue. Switch to
 **2 Mbps 480p** under **Settings → Quality**. The episode keeps playing from
-the same place, and the demo remembers what you chose.
+the same place. The demo remembers your subtitles and quality.
 
 ## Change the audio or subtitles
 

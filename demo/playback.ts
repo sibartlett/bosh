@@ -47,26 +47,25 @@ The credits roll.
 The llama gets back on his feet.
 `;
 
-/** What a profile chose for Llama Drama: a part left out was never chosen, and null subtitles are Off. */
+/**
+ * What a profile chose for Llama Drama, kept for its next play as the server keeps it: not the audio, which only
+ * lasts while the player names it. A part left out was never chosen, and null subtitles are Off.
+ */
 export interface Choices {
-  audio?: number;
   subtitles?: number | null;
   quality?: Schema["QualityName"];
 }
 
 /** The choices once a request is made: it changes what it names, and what it leaves out stays as chosen before. */
 export const chosenBy = (body: Schema["PlayBody"], before: Choices = {}): Choices => ({
-  audio: body.audio ?? before.audio,
   subtitles: body.subtitles === undefined ? before.subtitles : body.subtitles,
   quality: body.quality ?? before.quality,
 });
 
-const audioOf = ({ audio }: Choices) => (audio === monoTrack ? monoTrack : 1);
 const subtitlesOf = ({ subtitles }: Choices) => (subtitles === descriptionTrack ? descriptionTrack : null);
 
-/** Adds Llama Drama's second soundtrack and its descriptions to its copy, with the tracks `choices` play. */
+/** Adds Llama Drama's second soundtrack and its descriptions to its copy, with the subtitles `choices` show. */
 export function addSampleTracks(copy: Schema["CopyInfo"], choices: Choices = {}) {
-  copy.audio = audioOf(choices);
   copy.subtitles = subtitlesOf(choices);
   const stereo = copy.audio_tracks[0]!;
   stereo.title = "Soundtrack";
@@ -98,8 +97,8 @@ type Playback = { file: string } & Pick<
   "audio" | "reasons" | "quality" | "original_only" | "subtitles" | "markers" | "chapters"
 >;
 
-/** What plays for a title. The choices are Llama Drama's: the others have one file each. */
-export function playback(work: string, choices: Choices = {}): Playback {
+/** What plays for a request. The choices are Llama Drama's: the others have one file each. */
+export function playback({ work, audio }: Schema["PlayBody"], choices: Choices = {}): Playback {
   if (work !== sampleEpisode)
     return {
       file: videoFile(work),
@@ -114,11 +113,11 @@ export function playback(work: string, choices: Choices = {}): Playback {
   const { quality } = choices;
   const chosen = quality === "2m" || quality === "auto" ? quality : "original";
   const small = chosen === "2m";
-  const audio = audioOf(choices);
+  const mono = audio === monoTrack;
   const track = subtitlesOf(choices);
   return {
-    file: videoFile(work, small ? smallHeight : videoHeight, audio === monoTrack),
-    audio,
+    file: videoFile(work, small ? smallHeight : videoHeight, mono),
+    audio: mono ? monoTrack : 1,
     reasons: small ? ["quality"] : [],
     quality: {
       chosen,

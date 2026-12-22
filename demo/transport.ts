@@ -642,7 +642,7 @@ export function createTransport(
         save(state, profile);
         refresh();
       }
-      const { file, ...options } = playback(film.id, state.sampleChoices);
+      const { file, ...options } = playback(body, state.sampleChoices);
       const shown = assets[film.id]?.previews;
       run.count = body.autoplayed ? run.count + 1 : film.id === run.work ? run.count : 0;
       run.work = film.id;

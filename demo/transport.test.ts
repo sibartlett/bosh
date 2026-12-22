@@ -1324,7 +1324,7 @@ test("the sample episode switches mixes and sizes at the playhead with timed des
   expect((await send("/demo/llama-drama.vtt")).status).toBe(404);
 });
 
-test("a profile's tracks and quality for the sample episode stay chosen until it names others", async () => {
+test("a profile's subtitles and quality for the sample episode stay chosen until it names others", async () => {
   await withStorage(new Map(), async () => {
     const { get, change, switchTo } = libraryVisit();
     const work = "llama-drama";
@@ -1336,22 +1336,22 @@ test("a profile's tracks and quality for the sample episode stay chosen until it
     expect(await page()).toEqual({ audio: 1, subtitles: null });
     expect((await play()).reasons).toEqual([]);
     await play({ audio: 2, subtitles: 3, quality: "2m" });
-    expect(await page()).toEqual({ audio: 2, subtitles: 3 });
+    expect(await page()).toEqual({ audio: 1, subtitles: 3 });
     await play({ work: "gran-dillama" });
     // Played again after its end, or opened anew: the player names none of them.
     const again = await play({ audio: null, quality: null });
     expect(again).toMatchObject({
-      audio: 2,
+      audio: 1,
       subtitles: { track: 3 },
       quality: { chosen: "2m", playing: "2m" },
       reasons: ["quality"],
     });
-    expect(again.url).toEndWith("llama-drama-480p-mono.mp4");
+    expect(again.url).toEndWith("llama-drama-480p.mp4");
     await play({ subtitles: null });
-    expect(await play()).toMatchObject({ audio: 2, subtitles: null });
+    expect(await play()).toMatchObject({ subtitles: null, quality: { chosen: "2m" } });
     await switchTo("demo-jamie");
-    expect(await play()).toMatchObject({ audio: 1, subtitles: null, quality: { chosen: "original" } });
+    expect(await play({ subtitles: 3 })).toMatchObject({ quality: { chosen: "original" } });
     await switchTo("demo-profile");
-    expect(await play()).toMatchObject({ audio: 2, subtitles: null, quality: { chosen: "2m" } });
+    expect(await play()).toMatchObject({ subtitles: null, quality: { chosen: "2m" } });
   });
 });

@@ -26,8 +26,8 @@ line. In Audio and subtitles, try the mono mix and the English scene
 descriptions. The short has no dialogue.
 
 Settings → Quality switches between the original 720p and 480p at the
-current position. Automatic uses the original. Each profile’s tracks and
-quality stay chosen until the demo is reset.
+current position. Automatic uses the original. Each profile’s
+subtitles and quality stay chosen until the demo is reset.
 
 The media script prepares three extra MP4s for the two sizes and two
 mixes. Upload them with the
