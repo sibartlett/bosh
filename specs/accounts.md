@@ -106,9 +106,9 @@ from the identity provider. A shared mailbox does not join accounts.
   address, expiring after 24 hours. Sending another, editing, canceling,
   removal or account deletion invalidates earlier links. If the new
   message is refused, held by a limit or can't reach the mail server, a
-  link before it that hadn't expired works again. If the server ran out of
-  time answering, the message may have arrived, so the new one stays. Store only
-  a digest of the token. Keep tokens and addresses out of logs and audit
+  link before it that hadn't expired works again. If the connection was
+  lost once sending began, the message may have arrived, so the new one
+  stays. Store only a digest of the token. Keep tokens and addresses out of logs and audit
   details. Use Bosh's configured address for both HTML and plain text.
 - Opening the link does not change the account or create a session.
   Require the matching signed-in account's main profile and an explicit
