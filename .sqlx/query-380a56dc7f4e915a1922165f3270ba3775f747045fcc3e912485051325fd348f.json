@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT p.id AS \"id!: i64\", r.id AS \"request!: Uuid\", r.work_id AS \"work!: Uuid\", r.title_id,\n                      r.episodes, r.seasons, p.episodes AS unsent, p.seasons AS unsent_seasons\n               FROM requests_to_send p JOIN requests r ON r.id = p.request_id\n               WHERE r.connection_id = ?1 AND (p.retry_at IS NULL OR p.retry_at <= ?2) ORDER BY p.id",
+  "query": "SELECT p.id AS \"id!: i64\", r.work_id AS \"work!: Uuid\", r.title_id,\n                      p.episodes, p.seasons, p.wants\n               FROM requests_to_send p JOIN requests r ON r.id = p.request_id\n               WHERE r.connection_id = ?1 AND (p.retry_at IS NULL OR p.retry_at <= ?2) ORDER BY p.id",
   "describe": {
     "columns": [
       {
@@ -15,19 +15,8 @@
         }
       },
       {
-        "name": "request!: Uuid",
-        "ordinal": 1,
-        "type_info": "Blob",
-        "origin": {
-          "Table": {
-            "table": "requests",
-            "name": "id"
-          }
-        }
-      },
-      {
         "name": "work!: Uuid",
-        "ordinal": 2,
+        "ordinal": 1,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -38,7 +27,7 @@
       },
       {
         "name": "title_id",
-        "ordinal": 3,
+        "ordinal": 2,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -49,45 +38,34 @@
       },
       {
         "name": "episodes",
-        "ordinal": 4,
+        "ordinal": 3,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "requests",
+            "table": "requests_to_send",
             "name": "episodes"
           }
         }
       },
       {
         "name": "seasons",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "requests_to_send",
+            "name": "seasons"
+          }
+        }
+      },
+      {
+        "name": "wants",
         "ordinal": 5,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "requests",
-            "name": "seasons"
-          }
-        }
-      },
-      {
-        "name": "unsent",
-        "ordinal": 6,
-        "type_info": "Text",
-        "origin": {
-          "Table": {
             "table": "requests_to_send",
-            "name": "episodes"
-          }
-        }
-      },
-      {
-        "name": "unsent_seasons",
-        "ordinal": 7,
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "requests_to_send",
-            "name": "seasons"
+            "name": "wants"
           }
         }
       }
@@ -97,14 +75,12 @@
     },
     "nullable": [
       false,
-      true,
       false,
       true,
       false,
-      true,
       false,
       false
     ]
   },
-  "hash": "b3e824880023b2afdffb638d05276349a6cb4408488024fe617f13dad3651759"
+  "hash": "380a56dc7f4e915a1922165f3270ba3775f747045fcc3e912485051325fd348f"
 }

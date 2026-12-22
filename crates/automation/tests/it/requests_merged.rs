@@ -71,6 +71,11 @@ async fn specials(setup: &Setup) {
     tx.commit().await.unwrap();
 }
 
+/// Removes `asker`'s request, as the profile does.
+async fn removes(setup: &Setup, profile: Uuid, request: Uuid) {
+    setup.automation.remove_request(profile, false, request).await.unwrap();
+}
+
 /// What the catalog's Sonarr knows, with specials.
 fn series_with_specials(now: i64) -> FakeSeries {
     let mut series = crate::series(now);
@@ -444,7 +449,7 @@ async fn what_sonarr_refuses_is_let_go_and_what_it_answers_unreadably_tried_less
         &[kept.request],
     )
     .await;
-    second.refuse_changes(1);
+    second.refuse_changes(1, 400);
     setup.automation.read(connection, false).await.unwrap();
     assert!(unsent(&setup).await.is_empty(), "let go, and sent");
     assert_eq!(monitored(&second), [1]);
@@ -488,4 +493,160 @@ async fn a_request_whose_work_is_removed_is_released() {
     assert!(setup.automation.requests(None).await.unwrap().is_empty());
     setup.automation.read(setup.connection, false).await.unwrap();
     assert!(setup.fake.movies().is_empty(), "taken back, as removing the request would");
+}
+
+#[tokio::test]
+async fn a_refusal_fails_only_the_wants_the_merge_brought() {
+    let setup = two_shows().await;
+    setup.automation.request(&asker(SAM), &ask(TOO)).await.unwrap();
+    let (second, connection) = next_sonarr(&setup).await;
+    setup.automation.request(&asker(SAM), &seasons(SHOW, &[1])).await.unwrap();
+    let alexs = setup.automation.request(&asker(ALEX), &seasons(SHOW, &[2])).await.unwrap();
+    let own: Vec<Uuid> = wants_on(&setup, connection).await.into_iter().map(|w| w.id).collect();
+
+    merge_shows(&setup).await;
+    second.refuse_changes(1, 400);
+    setup.automation.read(connection, false).await.unwrap();
+    for want in setup.wants().await {
+        assert_eq!(want.state == "failed", !own.contains(&want.id), "{want:?}");
+    }
+    assert_eq!(wanted_by(&setup, alexs.request).await, [episode(2, 1), episode(2, 2)]);
+}
+
+#[tokio::test]
+async fn a_show_sonarr_fails_at_doesnt_hold_up_the_next() {
+    let setup = two_shows().await;
+    setup.automation.request(&asker(SAM), &seasons(TOO, &[2])).await.unwrap();
+    let (second, connection) = next_sonarr(&setup).await;
+    let kept = setup.automation.request(&asker(SAM), &seasons(SHOW, &[1])).await.unwrap();
+    merge_shows(&setup).await;
+    sql(
+        &setup,
+        "INSERT INTO requests_to_send (request_id, episodes, seasons) VALUES (?1, 'coming', '[]')",
+        &[kept.request],
+    )
+    .await;
+    second.refuse_changes(1, 500);
+    setup.automation.read(connection, false).await.unwrap();
+    let waiting = unsent(&setup).await;
+    assert_eq!((waiting.len(), waiting[0].0), (1, 1), "the first, to try again");
+    assert_eq!(second.series()[0]["monitorNewItems"], "all", "the one after it");
+}
+
+#[tokio::test]
+async fn a_failed_want_gives_way_to_one_on_its_way() {
+    let setup = movies().await;
+    setup.automation.request(&asker(SAM), &ask(HEAT)).await.unwrap();
+    let mut tx = setup.db.write().await.unwrap();
+    crate::work(&mut tx, HEAT_TOO, "movie", None, HEAT_TOO, None, None).await;
+    crate::in_library(&mut tx, FILMS, HEAT_TOO, None, HEAT_TOO, "movie").await;
+    tx.commit().await.unwrap();
+    sql(&setup, "UPDATE work_ids SET work_id = ?1 WHERE work_id = ?2 AND provider = 'tmdb'", &[HEAT_TOO, HEAT]).await;
+    let (second, connection) = crate::second_radarr(&setup).await;
+    goes_to(&setup, FILMS, connection).await;
+    setup.automation.request(&asker(SAM), &ask(HEAT_TOO)).await.unwrap();
+    sql(&setup, "UPDATE wants SET state = 'failed', ended = 0 WHERE work_id = ?1", &[HEAT_TOO]).await;
+    let looked = searches(&second, "MoviesSearch");
+
+    merge(&setup, HEAT, ("tmdb", "949"), HEAT_TOO).await;
+    let want = setup.want_of(HEAT_TOO).await;
+    assert_eq!((want.state.as_str(), want.by), ("wanted", vec![SAM]));
+    assert_eq!(wanted_on(&setup, connection).await, [HEAT_TOO]);
+    setup.automation.read(connection, false).await.unwrap();
+    assert_eq!(searches(&second, "MoviesSearch"), looked + 1, "looked for there again");
+}
+
+#[tokio::test]
+async fn a_shared_episode_out_since_is_asked_for_whoever_removes_their_request() {
+    let setup = two_shows().await;
+    sql(&setup, "UPDATE works SET date = '2999-01-01' WHERE id = ?1", &[episode_too(2, 2)]).await;
+    for profile in [SAM, ALEX] {
+        setup.automation.request(&asker(profile), &coming(TOO)).await.unwrap();
+    }
+    sql(&setup, "UPDATE works SET date = '2020-01-01' WHERE id = ?1", &[episode_too(2, 2)]).await;
+    let (second, connection) = next_sonarr(&setup).await;
+    let mut kept = Vec::new();
+    for profile in [SAM, ALEX] {
+        kept.push((profile, setup.automation.request(&asker(profile), &coming(SHOW)).await.unwrap().request));
+    }
+    merge_shows(&setup).await;
+    assert_eq!(wanted_on(&setup, connection).await, [episode(2, 2)], "one want, theirs both");
+    let (profile, request) = kept[0];
+    removes(&setup, profile, request).await;
+    setup.automation.read(connection, false).await.unwrap();
+    assert_eq!(searches(&second, "EpisodeSearch"), 1);
+}
+
+#[tokio::test]
+async fn a_shared_want_goes_to_the_connection_of_whoever_is_left() {
+    let setup = two_shows().await;
+    setup.automation.request(&asker(SAM), &seasons(TOO, &[2])).await.unwrap();
+    let alexs = setup.automation.request(&asker(ALEX), &seasons(TOO, &[2])).await.unwrap();
+    let (_second, connection) = next_sonarr(&setup).await;
+    setup.automation.request(&asker(SAM), &seasons(SHOW, &[1])).await.unwrap();
+    merge_shows(&setup).await;
+    setup.automation.read(setup.connection, false).await.unwrap();
+    removes(&setup, ALEX, alexs.request).await;
+    assert!(setup.fake.series().is_empty(), "no one asks the first now");
+    assert_eq!(wanted_on(&setup, connection).await, [episode(1, 2), episode(2, 1), episode(2, 2)]);
+    setup.automation.read(setup.connection, false).await.unwrap();
+    assert!(setup.wants().await.iter().all(|w| w.state != "failed" && w.by == [SAM]));
+}
+
+#[tokio::test]
+async fn requests_of_two_titles_in_one_sonarr_become_one_of_the_title_kept() {
+    let setup = two_shows().await;
+    // The other work was matched wrongly: its id is another series' there.
+    let right = FakeSeries { tmdb: 1397, ..crate::series(setup.now) };
+    let wrong = FakeSeries { tvdb: 999, title: "Another Show", ..crate::series(setup.now) };
+    let fake = FakeServarr::sonarr(crate::KEY, setup.now, vec![right, wrong]).await;
+    let (sonarr, connection) = crate::second_service(&setup, fake, "sonarr").await;
+    goes_to(&setup, TV, connection).await;
+    setup.automation.request(&asker(SAM), &seasons(TOO, &[2])).await.unwrap();
+    setup.automation.request(&asker(SAM), &seasons(SHOW, &[1])).await.unwrap();
+    assert_eq!(sonarr.series().len(), 2);
+
+    merge_shows(&setup).await;
+    setup.automation.read(connection, false).await.unwrap();
+    assert_eq!(monitored(&sonarr), [1, 2], "the wrong one taken out, and all asked of the right one");
+    assert_eq!(sonarr.series()[0]["tvdbId"], 81189);
+}
+
+#[tokio::test]
+async fn a_request_merged_counts_from_the_first_made() {
+    let setup = two_shows().await;
+    let first = setup.automation.request(&asker(SAM), &seasons(TOO, &[2])).await.unwrap();
+    setup.automation.request(&asker(SAM), &seasons(SHOW, &[1])).await.unwrap();
+    sql(&setup, "UPDATE requests SET made = 5 WHERE id = ?1", &[first.request]).await;
+    merge_shows(&setup).await;
+    assert_eq!(sams(&setup).await.made, 5);
+}
+
+#[tokio::test]
+async fn what_failed_is_got_again_by_asking_for_the_same_again() {
+    // The whole show and its specials: asking for the whole show.
+    let setup = shows().await;
+    let aired = day(&setup, -300);
+    let mut tx = setup.db.write().await.unwrap();
+    crate::work(&mut tx, season_of(0), "season", Some(SHOW), SHOW, Some(0), None).await;
+    crate::work(&mut tx, episode(0, 1), "episode", Some(season_of(0)), SHOW, Some(1), Some(&aired)).await;
+    tx.commit().await.unwrap();
+    let (sonarr, _) = next_sonarr(&setup).await;
+    setup.automation.request(&asker(SAM), &ask(SHOW)).await.unwrap();
+    setup.automation.request(&asker(SAM), &ask(season_of(0))).await.unwrap();
+    sql(&setup, "UPDATE wants SET state = 'failed', ended = 0 WHERE work_id = ?1", &[episode(0, 1)]).await;
+    setup.automation.request(&asker(SAM), &ask(SHOW)).await.unwrap();
+    assert_eq!(setup.want_of(episode(0, 1)).await.state, "wanted");
+    assert_eq!(searches(&sonarr, "EpisodeSearch"), 1);
+
+    // Coming episodes, one out by now: asking for what's to come.
+    let setup = shows().await;
+    sql(&setup, "UPDATE works SET date = '2999-01-01' WHERE id = ?1", &[episode(2, 2)]).await;
+    setup.automation.request(&asker(SAM), &coming(SHOW)).await.unwrap();
+    sql(&setup, "UPDATE works SET date = '2020-01-01' WHERE id = ?1", &[episode(2, 2)]).await;
+    sql(&setup, "UPDATE wants SET state = 'failed', ended = 0", &[]).await;
+    sql(&setup, "UPDATE works SET status = 'ended' WHERE id = ?1", &[SHOW]).await;
+    setup.automation.request(&asker(SAM), &coming(SHOW)).await.unwrap();
+    assert_eq!(setup.want_of(episode(2, 2)).await.state, "wanted");
+    assert_eq!(searches(&setup.fake, "EpisodeSearch"), 1);
 }

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO requests_to_send (request_id, episodes, seasons, wants) VALUES (?1, ?2, ?3, ?4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "fe9081ed5abe1ba98a6eb76022acd0aaa93439c596e6e8538f6c1d4e2a8dd7aa"
+}

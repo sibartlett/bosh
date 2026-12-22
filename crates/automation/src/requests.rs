@@ -5,13 +5,12 @@
 //! there. Removing one undoes, in Radarr or Sonarr, only what no other
 //! request covers, and never what was monitored before any request.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
 use automation_api::{Add, Fulfiller, FulfillerError, Kind, Part, Title, TitleId, TitleIds};
 use catalog::{
-    Access, Asked, ImportTarget, NewRequest, ReleasedRequest, RequestParts, RequestRow, Requestable, WantOn,
-    WantProgress,
+    Access, Asked, ImportTarget, NewRequest, ReleasedRequest, RequestParts, RequestRow, Requestable, WantProgress,
 };
 use uuid::Uuid;
 
@@ -108,6 +107,17 @@ impl Automation {
         let _held = self.hold(target.work.id).await;
         let (library, import) = self.library_for(asker, &target, ask.library).await?;
         let today = self.inner.context.today();
+        let own = self.inner.catalog.request_of(asker.profile, target.work.id, library).await?;
+        let failed: HashSet<Uuid> = match &own {
+            Some(own) => {
+                let theirs = self.inner.catalog.requests_wants(&[own.id]).await?;
+                theirs.into_values().flatten().filter(|w| w.state == "failed").map(|w| w.work).collect()
+            }
+            None => HashSet::new(),
+        };
+        // Failed episodes asked for again that what's asked wouldn't bring
+        // now: named, each to its service.
+        let mut named = Vec::new();
         let wants = match target.kind {
             Kind::Movies => {
                 if self.inner.catalog.has_copy(target.work.id).await? {
@@ -120,11 +130,17 @@ impl Automation {
                 if target.asked.seasons.iter().any(|n| !episodes.iter().any(|e| e.season == *n)) {
                     return Err(RequestError::Invalid { field: "seasons", why: "requests.invalid.seasons" });
                 }
-                let missing: Vec<Uuid> = episodes
-                    .iter()
-                    .filter(|e| !e.here && target.asked.asks_for(e.season, e.date.as_deref(), &today))
-                    .map(|e| e.id)
-                    .collect();
+                let mut missing = Vec::new();
+                for e in episodes.iter().filter(|e| !e.here) {
+                    if target.asked.asks_for(e.season, e.date.as_deref(), &today) {
+                        missing.push(e.id);
+                    } else if failed.contains(&e.id)
+                        && own.as_ref().is_some_and(|own| target.asked.asks_again(&own.asked, e.season))
+                    {
+                        missing.push(e.id);
+                        named.push((e.season, e.number));
+                    }
+                }
                 // A show still running has coming episodes to want, though
                 // none is listed yet; an ended one has none.
                 let running = !matches!(target.work.status.as_deref(), Some("ended" | "canceled"));
@@ -134,14 +150,11 @@ impl Automation {
                 missing
             }
         };
-        let own = self.inner.catalog.request_of(asker.profile, target.work.id, library).await?;
         if let Some(own) = &own
             && own.asked.covers(&target.asked)
+            && failed.is_empty()
         {
-            let theirs = self.inner.catalog.requests_wants(&[own.id]).await?;
-            if !theirs.get(&own.id).into_iter().flatten().any(|w| w.state == "failed") {
-                return Err(RequestError::AlreadyHere);
-            }
+            return Err(RequestError::AlreadyHere);
         }
         // Asked again, it goes where it went, while that connection is
         // there: the library's import target may have changed since.
@@ -158,7 +171,11 @@ impl Automation {
         if ids.tmdb.is_none() && (target.kind == Kind::Movies || ids.tvdb.is_none()) {
             return Err(RequestError::Invalid { field: "work", why: "requests.invalid.unidentified" });
         }
-        let sent = self.send(connection, fulfiller.as_ref(), &ids, &target.asked, root_folder).await;
+        let mut parts = parts_of(&target.asked);
+        if !named.is_empty() {
+            parts.push(Part::Episodes(named));
+        }
+        let sent = self.send(connection, fulfiller.as_ref(), &ids, &parts, root_folder).await;
         let saved = match sent {
             Ok(title) => {
                 let saved = self
@@ -386,10 +403,9 @@ impl Automation {
         connection: Uuid,
         fulfiller: &dyn Fulfiller,
         ids: &TitleIds,
-        asked: &Asked,
+        parts: &[Part],
         root_folder: Option<String>,
     ) -> Result<(TitleId, bool), (RequestError, Option<(TitleId, bool)>)> {
-        let parts = parts_of(asked);
         let found = self.there(connection, fulfiller.title(ids).await).await.map_err(|e| (e, None))?;
         let title = match found {
             Some(title) => title,
@@ -402,9 +418,17 @@ impl Automation {
                             .await
                             .map_err(|e| (e.into(), Some((added.id, true))))?;
                         for part in parts.iter().skip(1) {
-                            self.monitor(connection, fulfiller, added.id, part)
-                                .await
-                                .map_err(|e| (e, Some((added.id, true))))?;
+                            // Its episodes aren't listed yet: monitored and
+                            // looked for once they are.
+                            let asked = match part {
+                                Part::Episodes(named) => {
+                                    crate::titles::pend(&self.inner.db, connection, added.id, named)
+                                        .await
+                                        .map_err(RequestError::from)
+                                }
+                                part => self.monitor(connection, fulfiller, added.id, part).await,
+                            };
+                            asked.map_err(|e| (e, Some((added.id, true))))?;
                         }
                         return Ok((added.id, true));
                     }
@@ -421,7 +445,7 @@ impl Automation {
         crate::titles::keep(&self.inner.db, connection, title.id, false, &Prior::of(&title))
             .await
             .map_err(|e| touched(e.into()))?;
-        self.monitor_and_search(connection, fulfiller, title.id, &parts).await.map_err(touched)?;
+        self.monitor_and_search(connection, fulfiller, title.id, parts).await.map_err(touched)?;
         Ok((title.id, false))
     }
 
@@ -444,8 +468,9 @@ impl Automation {
     /// Sends what merges gave requests that `connection` wasn't asked for
     /// yet, held as removing a request holds it. It stops at a service
     /// that's down, to try again at the next read. What it refuses outright
-    /// is let go, and what it answers unreadably is tried again later, as
-    /// [`Self::release_gone`] does; let go, its wants failed, to ask again.
+    /// is let go, and what it answers unreadably or fails at is tried again
+    /// later, as [`Self::release_gone`] does; let go, its wants failed, to
+    /// ask again.
     pub(crate) async fn send_merged(&self, connection: Uuid, fulfiller: &dyn Fulfiller) -> Result<(), RequestError> {
         let catalog = &self.inner.catalog;
         if catalog.requests_to_send(connection).await?.is_empty() {
@@ -456,94 +481,106 @@ impl Automation {
         let pending = catalog.requests_to_send(connection).await?;
         let ids: Vec<_> = pending.iter().map(|p| p.work).collect();
         let works = catalog.requestables(&ids).await?;
-        for parts in pending {
-            let Some(work) = works.get(&parts.work) else { continue };
-            let episodes = self.episodes_unsent(connection, &parts).await?;
-            match self.send_parts(connection, fulfiller, work, &parts, &episodes).await {
+        for merged in pending {
+            let Some(work) = works.get(&merged.work) else { continue };
+            let unsent = self.wants_unsent(connection, fulfiller.kind(), &merged).await?;
+            let sent = match self.there(connection, fulfiller.title(&title_ids(work)).await).await {
+                Ok(Some(title)) => self.send_parts(connection, fulfiller, &title, &merged, &unsent).await,
+                // Taken out of the service: not put back.
+                Ok(None) => Ok(()),
+                Err(down @ RequestError::ConnectionDown { .. }) => return Err(down),
+                Err(err) => Err(err),
+            };
+            match sent {
                 Ok(()) => {}
                 Err(err @ RequestError::Invalid { .. }) => {
                     tracing::warn!(%connection, "a merged request is refused there: {err}");
-                    self.fail_unsent(connection, &episodes).await?;
+                    self.fail_unsent(connection, &unsent).await?;
                 }
-                Err(err @ RequestError::Failed(AutomationError::Fulfiller(_))) => {
-                    if catalog.retry_request_parts(parts.id).await? {
+                // It answered for the title, so the others may be sent.
+                Err(
+                    err @ (RequestError::ConnectionDown { .. } | RequestError::Failed(AutomationError::Fulfiller(_))),
+                ) => {
+                    if catalog.retry_request_parts(merged.id).await? {
                         tracing::warn!(%connection, "a merged request isn't sent yet: {err}");
                         continue;
                     }
                     tracing::warn!(%connection, "a merged request can't be sent, and is let go: {err}");
-                    self.fail_unsent(connection, &episodes).await?;
+                    self.fail_unsent(connection, &unsent).await?;
                 }
                 Err(err) => return Err(err),
             }
-            catalog.sent_request_parts(parts.id).await?;
+            catalog.sent_request_parts(merged.id).await?;
         }
         Ok(())
     }
 
-    /// Has the show monitor and look for `parts`. One taken out of the
-    /// service isn't put back; one put back there since is found by its
-    /// ids, and is the requests' title from then on.
+    /// Has `title` monitored and looked for as `merged` says. One put back
+    /// in the service since is the requests' title from then on.
     async fn send_parts(
         &self,
         connection: Uuid,
         fulfiller: &dyn Fulfiller,
-        work: &Requestable,
-        parts: &RequestParts,
-        episodes: &[Unsent],
+        title: &Title,
+        merged: &RequestParts,
+        unsent: &[Unsent],
     ) -> Result<(), RequestError> {
-        let Some(title) = self.there(connection, fulfiller.title(&title_ids(work)).await).await? else {
-            return Ok(());
-        };
-        if parts.title != Some(title.id) {
-            crate::titles::keep(&self.inner.db, connection, title.id, false, &Prior::of(&title)).await?;
-            self.inner.catalog.set_requests_title(connection, work.id, title.id).await?;
+        if merged.title != Some(title.id) {
+            crate::titles::keep(&self.inner.db, connection, title.id, false, &Prior::of(title)).await?;
+            self.inner.catalog.set_requests_title(connection, merged.work, title.id).await?;
         }
-        let mut send = if parts.unsent.is_empty() { Vec::new() } else { parts_of(&parts.unsent) };
-        // Coming episodes out since they were asked for: the service
-        // counts them as coming no more.
-        let named: Vec<(u32, u32)> = episodes.iter().filter(|e| e.named).map(|e| e.episode).collect();
+        let mut parts = Vec::new();
+        if title.kind == Kind::Movies {
+            parts.push(Part::Whole);
+        } else if !merged.asked.is_empty() {
+            parts = parts_of(&merged.asked);
+        }
+        let named: Vec<(u32, u32)> = unsent.iter().filter_map(|w| w.named).collect();
         if !named.is_empty() {
-            send.push(Part::Episodes(named));
+            parts.push(Part::Episodes(named));
         }
-        self.monitor_and_search(connection, fulfiller, title.id, &send).await
+        self.monitor_and_search(connection, fulfiller, title.id, &parts).await
     }
 
-    /// The episodes `parts` are for: those the request wants through
-    /// `connection`, not found yet, that it asks for by them, or by none of
-    /// its seasons, as they were coming when they were asked for.
-    async fn episodes_unsent(&self, connection: Uuid, parts: &RequestParts) -> Result<Vec<Unsent>, RequestError> {
+    /// The wants `merged` brought that `connection` is to get and hasn't
+    /// begun to.
+    async fn wants_unsent(
+        &self,
+        connection: Uuid,
+        kind: Kind,
+        merged: &RequestParts,
+    ) -> Result<Vec<Unsent>, RequestError> {
         let catalog = &self.inner.catalog;
+        let mut wants = catalog.wants_on(connection).await?;
+        wants.retain(|w| merged.wants.contains(&w.id) && matches!(w.state.as_str(), "wanted" | "searching"));
+        if wants.is_empty() || kind == Kind::Movies {
+            return Ok(wants.iter().map(|w| Unsent { want: w.id, since: w.since, named: None }).collect());
+        }
         let today = self.inner.context.today();
-        let own: HashSet<Uuid> = catalog.request_wanted_works(parts.request).await?.into_iter().collect();
-        let open: HashMap<Uuid, WantOn> = catalog
-            .wants_on(connection)
-            .await?
-            .into_iter()
-            .filter(|w| matches!(w.state.as_str(), "wanted" | "searching") && own.contains(&w.work))
-            .map(|w| (w.work, w))
-            .collect();
-        Ok(catalog
-            .episodes_to_request(parts.work)
-            .await?
-            .into_iter()
-            .filter_map(|e| {
-                let want = open.get(&e.id)?;
-                let out = e.date.as_deref().is_some_and(|d| d <= today.as_str());
-                let named = out && !parts.asked.asks_season(e.season);
-                let sent = named || parts.unsent.asks_for(e.season, e.date.as_deref(), &today);
-                sent.then_some(Unsent { want: want.id, since: want.since, episode: (e.season, e.number), named })
+        let episodes = catalog.episodes_to_request(merged.work).await?;
+        Ok(wants
+            .iter()
+            .map(|w| {
+                // Out since it was asked for as coming: the service counts
+                // it as coming no more.
+                let named = episodes.iter().find(|e| {
+                    e.id == w.work
+                        && !merged.asked.asks_season(e.season)
+                        && e.date.as_deref().is_some_and(|d| d <= today.as_str())
+                });
+                Unsent { want: w.id, since: w.since, named: named.map(|e| (e.season, e.number)) }
             })
             .collect())
     }
 
-    /// Fails the wants of `episodes` the service won't be asked for, so
-    /// they can be asked for again.
-    async fn fail_unsent(&self, connection: Uuid, episodes: &[Unsent]) -> Result<(), RequestError> {
+    /// Fails the wants the service won't be asked for, so they can be asked
+    /// for again.
+    async fn fail_unsent(&self, connection: Uuid, unsent: &[Unsent]) -> Result<(), RequestError> {
         let failed = WantProgress { state: "failed", note: None, progress: None, done_at: None };
         let mut changed = Vec::new();
-        for episode in episodes {
-            if self.inner.catalog.set_want_progress(connection, episode.want, episode.since, &failed).await? {
-                changed.push(episode.want);
+        for want in unsent {
+            if self.inner.catalog.set_want_progress(connection, want.want, want.since, &failed).await? {
+                changed.push(want.want);
             }
         }
         self.tell(&changed).await;
@@ -899,15 +936,14 @@ impl Automation {
     }
 }
 
-/// An episode a merged request wants that its service wasn't asked for yet
-/// ([`Automation::episodes_unsent`]).
+/// A want a merge gave a request, that its service hasn't begun to get
+/// ([`Automation::wants_unsent`]).
 struct Unsent {
     want: Uuid,
     since: i64,
-    /// Its season and number.
-    episode: (u32, u32),
-    /// Asked for by its number: no part of the request covers it.
-    named: bool,
+    /// An episode to ask for by its season and number, as no part sent
+    /// covers it.
+    named: Option<(u32, u32)>,
 }
 
 /// The ids a released request's work had.

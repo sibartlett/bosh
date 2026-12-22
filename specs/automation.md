@@ -368,20 +368,30 @@ What building phase 7's requests settled, beyond the above:
     undone through its own connection, as a request that went with its
     profile would be. If only one of the connections still exists, the
     request sent through that one stays, and nothing is undone.
-  - The open wants follow to the connection that stays, wanted anew. One
+  - Its open wants follow to the connection that stays, wanted anew. One
     shared with someone whose request stays on the other connection is
-    left to it, for both.
+    left to it, for both. A failed want gives way to the other request's
+    want of the same, if that hasn't failed.
+  - Two titles of one Radarr or Sonarr (one work was matched wrongly)
+    count as two connections.
   - What the connection that stays wasn't asked for is sent at its next
     read: it monitors and looks for the extra seasons (specials too), and
     each episode that was coming when it was asked for and is out now, by
     its number. It's sent to the show found there by its ids, which is the
     request's title from then on; a show taken out isn't put back.
-  - With the service down, it's tried at a later read. An answer that
-    can't be read, or a refusal, is handled as for a request that went
-    with its profile; once let go, those wants fail, so they can be asked
-    for again. Removing the request cancels anything still to send.
+  - With the service down, it's tried at a later read. A refusal, an
+    answer that can't be read, or a failure to change one title doesn't
+    hold up the others, and is handled as for a request that went with its
+    profile. Once it's let go, the wants the merge brought fail, so they
+    can be asked for again. Removing the request cancels anything still to
+    send.
 - **A work removed** any other way takes its requests with it, undone as
   those that go with their profile are.
+- **A shared want** is got through a connection one of its requests was
+  sent to. Once the last of those there goes, it's got through another's,
+  wanted anew.
+- **Asking again** for the same brings back everything of it that failed,
+  coming episodes out by then too.
 - **Specials** aren't part of a whole show. They can be asked for beside
   it, before or after, and the request then asks for both.
 - **Events**: removing a request tells its profile each of its wants is

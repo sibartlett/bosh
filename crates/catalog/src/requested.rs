@@ -133,6 +133,14 @@ impl Asked {
         (self.all && season > 0) || self.seasons.contains(&season)
     }
 
+    /// Whether asking for this again, by who asks for `own` already, is
+    /// for its episodes of `season` too, though [`Self::asks_for`] says
+    /// no: the whole show, for all it asks for; its coming episodes, for
+    /// those out by now.
+    pub fn asks_again(&self, own: &Self, season: u32) -> bool {
+        self.all || (self.coming && !own.asks_season(season))
+    }
+
     /// Whether it asks for `episode`, airing after `today` (`2026-12-17`)
     /// when it isn't out yet.
     pub fn asks_for(&self, season: u32, date: Option<&str>, today: &str) -> bool {
@@ -283,15 +291,13 @@ pub struct ReleasedRequest {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RequestParts {
     pub id: i64,
-    pub request: Uuid,
     /// The request's work and title, as they are now.
     pub work: Uuid,
     pub title: Option<i64>,
-    /// All the request asks for.
+    /// What of the request to send, if any part of it is.
     pub asked: Asked,
-    /// What of it to send; nothing when only episodes it wants, out since
-    /// they were asked for as coming, are.
-    pub unsent: Asked,
+    /// The open wants the merge gave it, which its parts may not cover.
+    pub wants: Vec<Uuid>,
 }
 
 /// A request made or widened.
@@ -586,8 +592,8 @@ impl Catalog {
     pub async fn requests_to_send(&self, connection: Uuid) -> Result<Vec<RequestParts>, CatalogError> {
         let now = self.context.now_ms();
         let rows = sqlx::query!(
-            r#"SELECT p.id AS "id!: i64", r.id AS "request!: Uuid", r.work_id AS "work!: Uuid", r.title_id,
-                      r.episodes, r.seasons, p.episodes AS unsent, p.seasons AS unsent_seasons
+            r#"SELECT p.id AS "id!: i64", r.work_id AS "work!: Uuid", r.title_id,
+                      p.episodes, p.seasons, p.wants
                FROM requests_to_send p JOIN requests r ON r.id = p.request_id
                WHERE r.connection_id = ?1 AND (p.retry_at IS NULL OR p.retry_at <= ?2) ORDER BY p.id"#,
             connection,
@@ -599,11 +605,10 @@ impl Catalog {
             .into_iter()
             .map(|r| RequestParts {
                 id: r.id,
-                request: r.request,
                 work: r.work,
                 title: r.title_id,
-                asked: Asked::read(&r.episodes, r.seasons.as_deref()),
-                unsent: Asked::read(&r.unsent, Some(&r.unsent_seasons)),
+                asked: Asked::read(&r.episodes, Some(&r.seasons)),
+                wants: serde_json::from_str(&r.wants).unwrap_or_default(),
             })
             .collect())
     }

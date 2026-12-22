@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO requests_released (connection_id, title_id, work_id, episodes, seasons, tmdb, tvdb, imdb)\n         SELECT ?1, ?2, ?3, ?4, ?5, max(CASE provider WHEN 'tmdb' THEN value END),\n                max(CASE provider WHEN 'tvdb' THEN value END), max(CASE provider WHEN 'imdb' THEN value END)\n         FROM work_ids WHERE work_id = ?6",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "61b279178714157ec4b63fbb691bb39e57fa60a014c75420523583c71d89fa6d"
+}

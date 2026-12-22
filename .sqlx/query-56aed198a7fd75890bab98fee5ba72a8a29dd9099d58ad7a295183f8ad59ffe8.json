@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR IGNORE INTO want_requests (want_id, request_id)\n           SELECT w.id, ?2 FROM want_requests v JOIN wants w ON w.id = v.want_id\n           WHERE v.request_id = ?1\n             AND (w.state IN ('met', 'missed') OR NOT EXISTS (\n                  SELECT 1 FROM want_requests k JOIN wants o ON o.id = k.want_id\n                  WHERE k.request_id = ?2 AND o.work_id = w.work_id AND o.state NOT IN ('met', 'missed')))\n           RETURNING want_id AS \"id!: Uuid\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "want_requests",
+            "name": "want_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "56aed198a7fd75890bab98fee5ba72a8a29dd9099d58ad7a295183f8ad59ffe8"
+}
