@@ -134,9 +134,10 @@ export interface Subscribing {
  * says only that it has one for the profile here, not which. Says
  * whether the server has it, or why it refused it: `full`, the profile's
  * subscriptions on 10 other devices already; `unknown`, a device it
- * doesn't know (removed, or this profile may not download to it).
+ * doesn't know (removed, or this profile may not download to it). Without
+ * `downloads`, for the profile's other notifications alone.
  */
-export async function subscribeHere(place: Subscribing, device: string): Promise<Subscribed> {
+export async function subscribeHere(place: Subscribing, device: string, downloads = true): Promise<Subscribed> {
   const [asked, had] = await Promise.all([
     place.fetch(
       new Request(`${place.origin}${ROUTE}?device=${encodeURIComponent(device)}`, { credentials: "same-origin" }),
@@ -160,7 +161,7 @@ export async function subscribeHere(place: Subscribing, device: string): Promise
       credentials: "same-origin",
       // Changes need it: the server refuses another site's (specs/api.md#signing-in).
       headers: { "Content-Type": "application/json", "X-Requested-With": "web" },
-      body: JSON.stringify({ device, subscription: subscription.toJSON() }),
+      body: JSON.stringify({ device, subscription: subscription.toJSON(), ...(downloads ? {} : { downloads }) }),
     }),
   );
   if (sent.ok) return "sent";
@@ -257,8 +258,11 @@ export async function renewSubscription(
   if (!device) return false;
   const allowed = await place.pushManager.permissionState({ userVisibleOnly: true }).catch(() => "denied");
   if (allowed !== "granted") return false;
-  return subscribeHere(place, device).then(
-    (sent) => sent === "sent",
-    () => false,
-  );
+  try {
+    let sent = await subscribeHere(place, device);
+    if (sent === "unknown") sent = await subscribeHere(place, device, false);
+    return sent === "sent";
+  } catch {
+    return false;
+  }
 }

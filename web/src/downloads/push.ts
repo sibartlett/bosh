@@ -10,6 +10,7 @@ import { useSyncExternalStore } from "react";
 import { fetchApi } from "../api";
 import { deviceId } from "../profile";
 import { sayWhatItIs } from "./data";
+import { cantKeep } from "./device";
 import { notePushDevice, subscribeHere, unsubscribeHere, type Subscribed, type Subscribing } from "./nudges";
 
 /** The person's answer, in this browser: unasked, on or off. */
@@ -127,22 +128,26 @@ async function here(): Promise<Subscribing | null> {
 /**
  * The browser's subscription, sent to the server for the profile on this
  * device. A device the server doesn't know (removed elsewhere) says what
- * it is again, and the subscription goes once more. Refused (a device
+ * it is again, and the subscription goes once more, then without download
+ * reminders, for a profile that may not download here. Refused (a device
  * still unknown, or 10 others with one already), nudges turn back off,
  * with why; where the server can't take it (no push yet), or there's no
  * worker yet, nothing more is done. Still unknown as the app opens
  * (`asked` false), it's this profile's alone (its limits leave this
- * device out): the browser's answer stays, for the others.
+ * device out): the browser's answer stays, for the others. Without
+ * `downloads`, only the profile's other notifications are asked for.
  */
-async function subscribe(asked: boolean): Promise<Subscribed | null> {
+async function subscribe(asked: boolean, downloads = true): Promise<Subscribed | null> {
   const device = deviceId();
   try {
     const place = await here();
     if (!place) return null;
-    let sent = await subscribeHere(place, device);
+    let sent = await subscribeHere(place, device, downloads);
     if (sent === "unknown") {
-      await sayWhatItIs(device);
-      sent = await subscribeHere(place, device);
+      await sayWhatItIs(device, !cantKeep());
+      sent = await subscribeHere(place, device, downloads);
+      // Known now, so it's downloads this profile may not have here.
+      if (sent === "unknown" && downloads) sent = await subscribeHere(place, device, false);
     }
     if (sent === "sent") {
       await notePushDevice(device);
@@ -164,11 +169,12 @@ async function subscribe(asked: boolean): Promise<Subscribed | null> {
  * are on and allowed: sent again, as the server expects, so one that
  * lapsed there (expired, the server's keys made anew, another profile of
  * this browser's renewing the browser's) holds again; the same one sent
- * again changes nothing there.
+ * again changes nothing there. Without `downloads`, where this device
+ * doesn't collect the profile's.
  */
-export function keepSubscribed(): Promise<void> {
+export function keepSubscribed(downloads = true): Promise<void> {
   if (!pushPossible() || pushAnswer() !== "on" || Notification.permission !== "granted") return Promise.resolve();
-  return subscribe(false).then(() => undefined);
+  return subscribe(false, downloads).then(() => undefined);
 }
 
 /**
