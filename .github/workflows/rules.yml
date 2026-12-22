@@ -1,9 +1,12 @@
 name: Repository rules
 
-# Every PR has a description and commits, regardless of its paths.
+# Every PR has a description and commits, regardless of its paths. On main,
+# two PRs that passed alone can break a link between them.
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited, labeled, unlabeled, ready_for_review]
+  push:
+    branches: [main]
 
 permissions:
   contents: read
