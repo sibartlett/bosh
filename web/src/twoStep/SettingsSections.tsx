@@ -101,9 +101,14 @@ export function TwoStepSettings({ me }: { me: Me }) {
             />
           )
         }
-        onChange={(on) => (on ? setAsking(true) : change.mutate({ two_step_required: false }))}
+        onChange={(on) => {
+          if (!on) return change.mutate({ two_step_required: false });
+          if (accounts.isError) void accounts.refetch();
+          setAsking(true);
+        }}
       />
-      {asking && (
+      {/* Asked once it can say whose passkeys become their second step. */}
+      {asking && !accounts.isLoading && (
         <AskFirst
           title={t("safety.requireTitle")}
           confirm={t("safety.requireIt")}

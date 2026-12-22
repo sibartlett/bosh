@@ -1052,7 +1052,8 @@ test("Settings → Users → Sign-in: requiring two-step names who it signs out;
   const toggle = screen.getByRole("switch", { name: "Require it of everyone" });
   await user.click(toggle);
   const dialog = await screen.findByRole("dialog", { name: "Require two-step sign-in?" });
-  expect(await within(dialog).findByText("1 account will use its passkeys as the second step.")).toBeTruthy();
+  // There as it opens, however late the accounts came.
+  expect(within(dialog).getByText("1 account will use its passkeys as the second step.")).toBeTruthy();
   expect(within(dialog).getByText(/Priya has no second step, so is signed out everywhere now/)).toBeTruthy();
   await user.click(within(dialog).getByRole("button", { name: "Require it" }));
   await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
