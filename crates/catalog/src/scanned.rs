@@ -1332,6 +1332,7 @@ async fn availability_of(
     )
     .execute(&mut **tx)
     .await?;
+    none_left(tx, work, &rows.iter().map(|row| row.library).collect::<Vec<_>>()).await?;
     let gone = if rows.is_empty() { Some(now) } else { None };
     sqlx::query!(
         "UPDATE works SET copies_gone = CASE WHEN ?2 IS NULL THEN NULL ELSE coalesce(copies_gone, ?2) END,
@@ -1351,6 +1352,26 @@ async fn availability_of(
         }
         crate::shows::tree_availability(tx, tree.root, now).await?;
     }
+    Ok(())
+}
+
+/// `work`'s rows outside `libraries`, those it has copies in, are kept for a
+/// request alone: they say none is left, and nothing arrived, so Recently
+/// Added leaves it out and dates it anew once a file comes.
+pub(crate) async fn none_left(
+    tx: &mut Transaction<'static, Sqlite>,
+    work: Uuid,
+    libraries: &[Uuid],
+) -> Result<(), CatalogError> {
+    let libraries = crate::ids_json(libraries);
+    sqlx::query!(
+        "UPDATE library_works SET copies = 0, reachable = 0, added = NULL WHERE work_id = ?1 AND copies > 0
+             AND library_id NOT IN (SELECT unhex(value) FROM json_each(?2))",
+        work,
+        libraries
+    )
+    .execute(&mut **tx)
+    .await?;
     Ok(())
 }
 
