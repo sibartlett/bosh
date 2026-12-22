@@ -1,3 +1,5 @@
+import { problemsQuery } from "./tasks";
+export { problemsQuery };
 // What in the libraries needs an administrator (specs/scanning.md#needs-a-match,
 // #errors; DESIGN.md#the-candidate-list): Settings → Libraries' tabs, the
 // works Bosh couldn't match with confidence, each with what was read from
@@ -54,11 +56,6 @@ export const needsMatchPagesQuery = pagedQuery([...needsMatchKey, "pages"], (fro
  */
 export const closeCallsQuery = pagedQuery(["settings", "close-calls"], (from) =>
   call(api.GET("/api/v1/libraries/close-calls", { params: { query: after(from) } })),
-);
-
-/** The files with problems, a page at a time. */
-export const problemsQuery = pagedQuery(["settings", "problems"], (from) =>
-  call(api.GET("/api/v1/libraries/problems", { params: { query: after(from) } })),
 );
 
 const back = () => ({ to: "/settings/libraries", label: translate("settings:libraries.back") });

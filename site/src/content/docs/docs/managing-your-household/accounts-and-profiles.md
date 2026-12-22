@@ -113,8 +113,9 @@ Alex switches to Maya’s profile before handing her the remote.
 
 ## Check a sign-in alert
 
-If you’ve allowed notifications on your main profile, Bosh can tell you
-when a new browser or app signs in. A browser can look new after you
+In development builds, Bosh alerts your main profile when a new browser
+or app signs in. Open the bell and choose the alert to see your sessions.
+A browser can look new after you
 clear its cookies or go 90 days without using it. A warning about too
 many attempts means someone tried the wrong password or code repeatedly.
 It doesn’t mean they got in.

@@ -1,3 +1,4 @@
+import { NotificationsArea } from "./NotificationsArea";
 // Account (DESIGN.md#settled-with-the-owner, mockups/web/account.js): the
 // person's own pages, opened from Account in the user menu. Profile and
 // Quick Connect for every profile, and Apps and devices (the account's for
@@ -129,6 +130,8 @@ function body(me: Me, area: AreaId): ReactNode {
       return <SessionsArea />;
     case "apps":
       return <AppsArea me={me} />;
+    case "notifications":
+      return <NotificationsArea main={me.profile.main} />;
     case "quick-connect":
       return <QuickConnectArea me={me} />;
   }

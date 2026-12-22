@@ -108,7 +108,7 @@ test("the suggestion is trusted with its button, and the browser is then seen th
     },
   });
   start("/settings/network");
-  const alert = await screen.findByRole("button", { name: "1 thing needs an administrator" });
+  const alert = await screen.findByRole("button", { name: "Notifications, 1 thing needs an administrator" });
   await userEvent.click(alert);
   const link = await screen.findByRole("link", { name: /Requests come through a proxy/ });
   expect(link.getAttribute("href")).toBe("/settings/network#reverse-proxies");
@@ -129,7 +129,7 @@ test("the suggestion is trusted with its button, and the browser is then seen th
       "You reach Bosh from 192.168.1.20 (home network), through 127.0.0.1 (this computer).",
     ),
   );
-  expect(screen.queryByRole("button", { name: "1 thing needs an administrator" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Notifications, 1 thing needs an administrator" })).toBeNull();
   expect(rp.queryByRole("button", { name: /^Trust/ })).toBeNull();
   expect(rp.getByText(/This computer · Last request just now/)).toBeTruthy();
   expect(await screen.findByText(/Trusted 127\.0\.0\.1\. Requests through it now show/)).toBeTruthy();

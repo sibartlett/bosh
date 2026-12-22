@@ -1,4 +1,47 @@
 {
+  "nt": {
+    "delivery": "Delivery",
+    "security": "Account security",
+    "always": "Sign-in and security alerts always appear in Bosh. They also reach browsers with push turned on, even during quiet hours.",
+    "sessions": "Review sessions",
+    "browser": "Push notifications on this browser",
+    "blocked": "Allow notifications in your browser settings.",
+    "unavailable": "This browser can’t receive push notifications.",
+    "refused": "Bosh couldn’t turn on notifications. See Downloads for details.",
+    "test": "Send a test",
+    "local": "Test in Bosh",
+    "sent": "Test queued. Check the bell.",
+    "library": "Your library",
+    "server": "Server",
+    "bosh": "Bosh",
+    "push": "Push",
+    "held": "Always in Bosh. After two days, push notifications also skip quiet hours.",
+    "timing": "Timing",
+    "quiet": "Quiet hours",
+    "hint": "Notifications still appear in Bosh. Push messages wait until quiet hours end, except for security alerts.",
+    "summary": "Daily summary for scan problems and invitations used",
+    "zone": "Time zone",
+    "default": "Use the server’s time zone",
+    "until": "Until",
+    "kinds": {
+      "new_episodes": "New episodes of shows you follow",
+      "list_available": "Available on My List",
+      "requests": "Requests",
+      "download_ready": "Downloads ready",
+      "backup_failed": "Failed backups",
+      "disk_low": "Low disk space",
+      "location_offline": "Library folders offline",
+      "scan_problems": "Scan problems",
+      "move_finished": "Moves from Plex",
+      "connection_unhealthy": "Connection problems",
+      "transcoder_down": "Playback failures",
+      "new_administrator": "New administrators",
+      "invitation_used": "Invitations used",
+      "account_attacked": "Repeated sign-in failures",
+      "update_available": "Updates available"
+    },
+    "from": "From"
+  },
   "title": "Account",
   "window": "{{area}} · Account",
   "groups": {
@@ -6,6 +49,7 @@
     "account": "Your account"
   },
   "areas": {
+    "notifications": { "name": "Notifications", "line": "Choose what reaches you and when." },
     "profile": {
       "name": "Profile",
       "line": "Name, picture, theme and fonts, languages and PIN."

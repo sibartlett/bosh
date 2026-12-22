@@ -796,7 +796,7 @@ Against the Synology unless the results say otherwise.
   versions.
 - Covers: [web.md: offline downloads](web.md#offline-downloads).
 
-**CLI-24 · A download nudge on a phone**
+**CLI-24 · Notifications on a phone**
 - Set up: Bosh at an HTTPS address, with web push on; an iPhone with Bosh
   on its Home Screen, and an Android phone with it installed from
   Chrome, each allowed to notify at its first download.
@@ -810,8 +810,8 @@ Against the Synology unless the results say otherwise.
   Background Fetch progress takes over, and the app can be closed). The
   phone left alone is reminded once, replacing the first. Note the
   phones, their systems and browsers.
-- Also set quiet hours around the current time through the notifications
-  API. Queue another download. Check the bell history through the API,
+- Also set quiet hours around the current time in Account →
+  Notifications. Queue another download. Check it appears in the bell,
   then change the account password without ending this session. The
   security notice should arrive at once and open Sessions. The download
   reminder should wait until quiet hours end.
@@ -1190,7 +1190,7 @@ diagnose problems before the reference run.
   machines before a release.
 - **Before a Plex source is built** (under consideration): PLX-2 and PLX-3.
 - **[Offline downloads](web.md#offline-downloads)**: CLI-22 (iPhone storage),
-  CLI-23 (Android Background Fetch) and CLI-24 (download nudges).
+  CLI-23 (Android Background Fetch) and CLI-24 (notifications).
 - **Recordings downloaded**: CLI-25.
 
 ## Results

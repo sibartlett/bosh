@@ -6,11 +6,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useLocation } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { Failure } from "../api";
 import { andList, count, date, duration } from "../format";
-import { AreaHead, useSay } from "../settings/common";
-import { buttonClass, EmptyState, Icon, Problem, Skeleton } from "../ui";
+import { useSay } from "../settings/common";
+import { Dialog, buttonClass, EmptyState, Icon, Problem, Skeleton } from "../ui";
 import {
   area,
   REPORT_KEPT_MS,
@@ -21,7 +21,7 @@ import {
   type PlaylistBrought,
   type Report,
 } from "./data";
-import { useBack } from "./MovingInArea";
+
 import { Avatar, SumItem } from "./Plan";
 import { span } from "./Run";
 import {
@@ -41,13 +41,31 @@ import {
 
 const sections = ["people", "libs", "cols", "edits", "rules", "time"] as const;
 
-export function ReportPage() {
+export function ReportDialog() {
+  const { t } = useTranslation("movingIn");
+  const navigate = useNavigate();
+  return (
+    <Dialog
+      open
+      closeButton
+      title={t("report.title")}
+      onClose={() => void navigate(area, { replace: true })}
+      className="!max-w-[56rem]"
+    >
+      <ReportDetails />
+    </Dialog>
+  );
+}
+
+function ReportDetails() {
   const { t } = useTranslation("movingIn");
   const report = useQuery(reportQuery);
-  const back = useBack();
+
   const location = useLocation();
   // Opened at a part ("…/report#mv-r-libs"): there, its heading focused.
-  const shown = Boolean(report.data);
+  const run = new URLSearchParams(location.search).get("run");
+  const replaced = !!(run && report.data && report.data.run !== run);
+  const shown = Boolean(report.data) && !replaced;
   useEffect(() => {
     if (!shown || !location.hash) return;
     jumpTo(location.hash.slice(1));
@@ -55,47 +73,38 @@ export function ReportPage() {
   if (report.isPending) {
     return (
       <div className="flex flex-col gap-section" aria-busy="true">
-        <AreaHead area="moving-in" title={t("report.title")} back={back} />
         <Skeleton className="h-96 w-full max-w-[52rem]" />
       </div>
     );
   }
-  if (report.error && !report.data) {
-    const gone = report.error instanceof Failure && report.error.status === 404;
+  if (replaced || (report.error instanceof Failure && report.error.status === 404)) {
     return (
       <div className="flex flex-col gap-section">
-        <AreaHead area="moving-in" title={t("report.title")} back={back} />
-        {gone ? (
-          <EmptyState
-            icon="clock"
-            title={t("report.goneTitle")}
-            action={
-              <Link className={buttonClass("secondary")} to={area}>
-                {t("title")}
-              </Link>
-            }
-          >
-            {t("report.goneLine")}
-          </EmptyState>
-        ) : (
-          <Problem error={report.error} retry={() => void report.refetch()} />
-        )}
+        <EmptyState
+          icon="clock"
+          title={t("report.goneTitle")}
+          action={
+            <Link className={buttonClass("secondary")} to={area}>
+              {t("title")}
+            </Link>
+          }
+        >
+          {t("report.goneLine")}
+        </EmptyState>
       </div>
     );
   }
-  const r = report.data!;
+  if (report.isError) return <Problem error={report.error} retry={() => void report.refetch()} />;
+  const r = report.data;
   return (
     <div className="flex flex-col gap-section">
-      <AreaHead
-        area="moving-in"
-        title={t("report.title")}
-        back={back}
-        line={t("report.lede", {
+      <p>
+        {t("report.lede", {
           name: r.server_name,
           span: span(r.started, r.ended),
           until: date(r.ended + REPORT_KEPT_MS, { month: "long", day: "numeric" }),
         })}
-      />
+      </p>
       <nav aria-label={t("report.jump")} className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
         {sections.map((id) => (
           <a

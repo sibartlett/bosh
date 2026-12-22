@@ -14,6 +14,8 @@ export const FRESH_FOR = 60_000;
 /** The queries, by their key's first part, asked for again on every visit. */
 const LIVE = [
   "me",
+  "notifications",
+  "notice-settings",
   "setup",
   "server",
   "activity",

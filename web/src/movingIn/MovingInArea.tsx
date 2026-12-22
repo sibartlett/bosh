@@ -14,7 +14,7 @@ import { Button, buttonClass, cx, Icon, Notice, Problem, Skeleton } from "../ui"
 import { Again } from "./Again";
 import { area, choicesFor, moveQuery, runningEvery, signInQuery, underWay, type SignInState } from "./data";
 import { PlanPage } from "./Plan";
-import { ReportPage } from "./Report";
+import { ReportDialog } from "./Report";
 import { Done, Progress } from "./Run";
 import { PlexWaiting, ServerChoice, startPlexSignIn, TokenForm } from "./SignIn";
 
@@ -31,7 +31,15 @@ export function MovingInArea({ me }: { me: Me }) {
       <Route path="plan" element={<Navigate to={`${area}/plan/libraries`} replace />} />
       <Route path="plan/:step" element={<PlanPage me={me} />} />
       <Route path="again" element={<Again />} />
-      <Route path="report" element={<ReportPage />} />
+      <Route
+        path="report"
+        element={
+          <>
+            <Overview />
+            <ReportDialog />
+          </>
+        }
+      />
       <Route path="*" element={<Navigate to={area} replace />} />
     </Routes>
   );

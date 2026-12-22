@@ -1,7 +1,7 @@
 // What Account's pages ask the server (specs/accounts.md), and the names
 // they share: who's signed in decides which pages there are.
 import type { Me } from "../api";
-import { api, call } from "../api";
+import { api, call, usesServerTransport } from "../api";
 import { t } from "../i18n";
 import type { components } from "../schema";
 
@@ -21,11 +21,11 @@ export type Subtitles = components["schemas"]["SubtitlesName"];
  * so it's listed in the first group for a profile that isn't the main one.
  */
 export type AreaId =
-  "profile" | "appearance" | "profiles" | "sign-in" | "email" | "sessions" | "apps" | "quick-connect";
+  "profile" | "appearance" | "profiles" | "sign-in" | "email" | "sessions" | "apps" | "quick-connect" | "notifications";
 
 /** The areas built so far: one is added when it's built (specs/web.md#account). */
 export const groups: { id: "you" | "account"; areas: AreaId[] }[] = [
-  { id: "you", areas: ["profile", "appearance", "quick-connect"] },
+  { id: "you", areas: ["profile", "appearance", "quick-connect", "notifications"] },
   { id: "account", areas: ["profiles", "sign-in", "email", "sessions", "apps"] },
 ];
 
@@ -34,8 +34,9 @@ const everyones = new Set<AreaId>(["apps"]);
 
 /** A group's areas for who's signed in: a profile that isn't the main one has its own, in the first group. */
 export function areasOf(me: Me, group: (typeof groups)[number]): AreaId[] {
-  if (me.profile.main) return group.areas;
-  if (group.id === "you") return [...group.areas, ...[...everyones]];
+  const areas = usesServerTransport() ? group.areas : group.areas.filter((id) => id !== "notifications");
+  if (me.profile.main) return areas;
+  if (group.id === "you") return [...areas, ...[...everyones]];
   return [];
 }
 

@@ -106,7 +106,7 @@ the sidebar's entry and a work's My List button) and the profile's
 rating (the star among a work's actions and its five stars); long lists
 drawn only near the window, and Back and Forward returning to where a
 page was. The server [follows shows](automation.md#following) added to
-My List. The web client's Follow controls are planned. Also built: a library's
+My List. More on a show or its card has Follow and Stop following. Also built: a library's
 Recommended, Collections (one grid, with sort and a search by name) and,
 for films, Box sets; a collection's, box set's and playlist's pages;
 Playlists; the rule builder; pinned rows on Home and a library's home;
@@ -116,9 +116,9 @@ quiet hours; and places beside addresses.
 The client also supports [offline downloads](#offline-downloads), [two-step sign-in,
 passkeys and single sign-on](#signing-in), and [address checks](remote.md#the-check).
 [Requests](#requests-and-the-calendar) includes Search everywhere, titles outside the
-library, request rows and lists. The administrator’s indicator in the top bar links to
-other people’s failed requests. The [notification bell](notifications.md#the-bell),
-request approvals and the calendar are planned. [Email invitations](accounts.md#email-invitations) are built.
+library, request rows and lists. The [notification bell](notifications.md#the-bell) links to history and
+other people’s failed requests. [Email invitations](accounts.md#email-invitations) are built.
+Request approvals and the calendar are planned.
 
 Not yet: the sign-in page's
 backdrop (the server has no address for art before signing in, so it's
@@ -211,10 +211,8 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   the logo or `[`. The choice stays in this browser
   ([DESIGN.md](../DESIGN.md#the-shell), "Collapsing the sidebar").
 - **The top bar** holds search, the casting and remote control menu immediately to
-  the left of the user menu (always at the top right), and the administrator's
-  indicator for other people's failed requests. The planned
-  [notifications bell](notifications.md#the-bell) replaces that indicator
-  before casting. Pin **Needs attention**
+  the left of the user menu (always at the top right), and the
+  [notifications bell](notifications.md#the-bell) before casting. Pin **Needs attention**
   above Notifications for administrators with work outstanding. Each item
   links to its source. Include offline locations or connections, copies
   waiting for a match, file problems, a blocked move, settings awaiting
@@ -222,7 +220,7 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   Only the owner sees the prompt to trust a [reverse proxy](remote.md#named-proxies).
   The bell takes over that pending indicator item from Network below.
   Omit the section when empty.
-- **Notifications (planned)**: on desktop the bell previews three tasks and five
+- **Notifications**: on desktop the bell previews three tasks and five
   stories at most, with links to all tasks when truncated, **View all
   notifications** and Account → Notifications. Keep the footer reachable
   even in short windows. On phones and TV the bell opens the full
@@ -651,7 +649,9 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   the ask after a first download to this device, and the switch on the
   Downloads page. Allow subscribes the browser with the server's key
   (`GET /api/v1/notifications/push?device=`) and sends it for the
-  profile on this device (`POST`); the switch turned off drops it there
+  profile on this device (`POST`). The Downloads switch changes only
+  Push for Downloads ready. Turning off this browser in Account →
+  Notifications drops its subscription there
   (`DELETE`) and in the browser. Allow waits 10 seconds at most for a
   worker still installing; with none, it's sent at the next opening. As
   the app opens, with nudges on and allowed, it's sent again each time
@@ -670,7 +670,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   device and profile and alerts again; one that can't be read still
   shows "Bosh". A tap shows Bosh open already, the focused window first
   (on any page, the player's too; never a tab of the API's or a file's),
-  and takes it to Downloads, which checks in and collects; with none
+  and takes it to the story’s destination. A download reminder opens
+  Downloads, which checks in and collects. With no window
   open, it opens Bosh there. A Background Fetch's own notification,
   tapped, does the same. No Background Fetch starts from a push itself
   ([notifications.md](notifications.md#downloads-by-web-push) says why);
@@ -1722,8 +1723,8 @@ version 1.
 - **Requests page** (phase 7): the profile's requests and their state
   (requested, searching, downloading, importing, available, failed with
   why), grouped as couldn't get, on the way and ready to watch; for
-  administrators, everyone's too, with Remove. Until notifications
-  are built it's where a person learns one is ready. From phase 8, also
+  administrators, everyone's too, with Remove. The bell also announces
+  ready requests. From phase 8, also
   waiting for approval and declined, approving and declining, and the
   approval rules. Built: Yours and, for administrators, Everyone's, each
   request with its poster, what was asked and for which library, who
@@ -1963,9 +1964,11 @@ Under the profile's picture → Account:
   address and the address on this network, each with Copy
   ([remote.md](remote.md#one-address)).
 
-[Notifications](notifications.md#choosing) and [Your data](accounts.md#disabling-and-deleting)
-join this list when built. Notifications covers kinds by channel, quiet
-hours, summary time, this browser's push, verified email and a test.
+- **[Notifications](notifications.md#choosing)**: choose Bosh and Push by kind,
+  set quiet hours and the time zone, subscribe this browser and send a test.
+  Administrators also set the daily summary time. Security notices have no switches.
+
+[Your data](accounts.md#disabling-and-deleting) and the following connection settings are planned.
 For eligible main profiles link to Account → Email for the account's
 email. Other profiles cannot see the address or use it for delivery.
 For services available to the active profile, show the fixed ntfy server with
@@ -1975,8 +1978,7 @@ and verified email only where available. A saved destination that loses
 access shows Paused and offers only Disconnect.
 
 A profile that isn't its account's main profile sees only its own pages
-(Profile, Quick Connect, its own Apps and devices, and Notifications when
-they come), with a line saying the main profile looks after the account; it never sees its own limits, nor the
+(Profile, Quick Connect, its own Apps and devices, and Notifications), with a line saying the main profile looks after the account; it never sees its own limits, nor the
 libraries they leave out.
 
 ## Administration

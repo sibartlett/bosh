@@ -95,7 +95,7 @@ function Loaded({
   season: number | null;
   episode: number | null;
 }) {
-  const { t } = useTranslation(["shows", "work", "common"]);
+  const { t } = useTranslation(["shows", "work", "common", "shell"]);
   const me = useMe();
   const admin = me ? isAdmin(me) : false;
   const client = useQueryClient();
@@ -288,14 +288,22 @@ function Loaded({
         work={show}
         wide={wide}
         facts={
-          <FactsLine
-            year={years(show)}
-            length={seasons}
-            note={admin && waiting ? t("work:namedFromFolder") : null}
-            rating={show.content_rating}
-            genres={show.genres}
-            watched={allWatched}
-          />
+          <>
+            <FactsLine
+              year={years(show)}
+              length={seasons}
+              note={admin && waiting ? t("work:namedFromFolder") : null}
+              rating={show.content_rating}
+              genres={show.genres}
+              watched={allWatched}
+            />
+            {work.following && (
+              <span className="inline-flex items-center gap-1 text-sm font-semibold text-spring">
+                <Icon name="bell" className="size-4" />
+                {t("shell:nt.following")}
+              </span>
+            )}
+          </>
         }
         actions={actions}
       />

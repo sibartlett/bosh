@@ -564,7 +564,7 @@ test("the administrator's indicator lists other people's requests that couldn't 
     "GET /api/v1/requests/rows": () => ({ status: 200, body: { rows: [] } }),
   });
   start("/requests");
-  const indicator = await screen.findByRole("button", { name: "1 thing needs an administrator" });
+  const indicator = await screen.findByRole("button", { name: "Notifications, 1 thing needs an administrator" });
   expect(sent.some((s) => s.route === "GET /api/v1/requests" && s.url.searchParams.get("state") === "failed")).toBe(
     true,
   );
@@ -575,7 +575,7 @@ test("the administrator's indicator lists other people's requests that couldn't 
   expect(at.current).toBe("/requests/all/everyone/r2");
 });
 
-test("the indicator emptied while its menu is open goes, and the focus in it goes to the page", async () => {
+test("clearing the last task keeps the bell open and moves focus to history", async () => {
   let failed = [
     asked("failed", { id: "r2", work: "w2", title: "Past Lives", profile: "m", by: ["m"], names: ["Alex"] }),
   ];
@@ -587,7 +587,7 @@ test("the indicator emptied while its menu is open goes, and the focus in it goe
     "GET /api/v1/requests/rows": () => ({ status: 200, body: { rows: [] } }),
   });
   const { client } = start("/requests");
-  await userEvent.click(await screen.findByRole("button", { name: "1 thing needs an administrator" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Notifications, 1 thing needs an administrator" }));
   const line = await screen.findByRole("link", { name: /Couldn’t get Past Lives/ });
   line.focus();
   expect(document.activeElement).toBe(line);
@@ -595,7 +595,7 @@ test("the indicator emptied while its menu is open goes, and the focus in it goe
   failed = [];
   await client.invalidateQueries({ queryKey: ["requests", "failed"] });
   await waitFor(() => expect(screen.queryByRole("button", { name: /needs? an administrator/ })).toBeNull());
-  expect(document.activeElement).toBe(document.getElementById("content"));
+  expect(document.activeElement).toBe(screen.getByRole("link", { name: "View all notifications" }));
 });
 
 test("Discover's old address opens Requests with rows to request, else Home", async () => {

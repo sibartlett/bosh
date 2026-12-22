@@ -1,0 +1,134 @@
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, expect, test, vi } from "vitest";
+import { at, me, serve, start, type Route } from "../testing";
+
+vi.mock("hls.js", () => ({ default: class {} }));
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+function signedIn(routes: Record<string, Route> = {}) {
+  const stories = [true, false, false].map((read, id) => ({
+    read,
+    id: id + 1,
+    title: "Story " + id,
+    body: "Details",
+    created_at: new Date().toISOString(),
+    link: "/account/sessions",
+  }));
+  return serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: { ...me, profile: { ...me.profile, main: true } } }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/notifications": (_, url) => ({
+      status: 200,
+      body: {
+        items: stories.filter((i) => !i.read || url.searchParams.get("unread") !== "true"),
+        cutoff: 30,
+        unread: stories.filter((i) => !i.read).length,
+      },
+    }),
+    "POST /api/v1/notifications/read": (body) => {
+      const { ids, through, read } = body as { ids?: number[]; through?: number; read: boolean };
+      for (const i of stories) if (through || ids?.includes(i.id)) i.read = read;
+      return { status: 204 };
+    },
+    ...routes,
+  });
+}
+
+test("the bell previews unread first, returns focus and marks through the cutoff without closing", async () => {
+  const sent = signedIn();
+  start("/notifications");
+  const bell = await screen.findByRole("button", { name: "Notifications, 2 unread" });
+  await userEvent.click(bell);
+  let panel = within(screen.getByRole("dialog"));
+  expect(document.activeElement).toBe(panel.getByRole("link", { name: /Story 1/ }));
+  await userEvent.keyboard("{Escape}");
+  expect(document.activeElement).toBe(bell);
+  expect(sent.some((r) => r.route.startsWith("POST"))).toBe(false);
+  await userEvent.click(bell);
+  panel = within(screen.getByRole("dialog"));
+  await userEvent.click(panel.getByText("Mark all as read"));
+  await waitFor(() => expect(document.activeElement).toBe(panel.getByRole("link", { name: /Story 0/ })));
+  expect(sent.find((r) => r.route.endsWith("/read"))?.body).toEqual({ through: 30, read: true });
+});
+
+test("Unread keeps the next action focused and opening a story follows its link", async () => {
+  const sent = signedIn();
+  start("/notifications/unread");
+  await userEvent.click((await screen.findAllByRole("button", { name: /^Mark as read/ }))[0]!);
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Mark as read/ })));
+  await userEvent.click(screen.getByText("Story 2"));
+  await waitFor(() => expect(at.current).toBe("/account/sessions"));
+  expect(sent.filter((r) => r.route.endsWith("/read")).map((r) => r.body)).toEqual([
+    { ids: [2], read: true },
+    { ids: [3], read: true },
+  ]);
+});
+
+test("locked Bosh alerts, quiet hours and personal channels share the saved preferences", async () => {
+  const both = { bosh: true, push: true };
+  const prefs = { kinds: { backup_failed: both, new_episodes: both }, summary_at: 540 };
+  const sent = signedIn({
+    "GET /api/v1/notifications/settings": () => ({ status: 200, body: prefs }),
+    "PUT /api/v1/notifications/settings": (body) => ({ status: 200, body }),
+  });
+  start("/account/notifications");
+  expect(((await screen.findByRole("checkbox", { name: "Failed backups, Bosh" })) as HTMLInputElement).disabled).toBe(
+    true,
+  );
+  expect(screen.getByRole("link", { name: "Review sessions" }).getAttribute("href")).toBe("/account/sessions");
+  await userEvent.click(screen.getByRole("checkbox", { name: /New episodes.*Push/ }));
+  await userEvent.click(screen.getByRole("switch", { name: "Quiet hours" }));
+  expect(await screen.findByLabelText("From")).toBeTruthy();
+  expect(sent.filter((r) => r.route.startsWith("PUT")).at(-1)?.body).toEqual({
+    ...prefs,
+    kinds: { backup_failed: both, new_episodes: { bosh: true, push: false } },
+    quiet: { from: 1320, until: 420 },
+  });
+});
+
+test("all tasks expands the list independently of read state and the filter", async () => {
+  const items = Array.from({ length: 4 }, (_, i) => ({
+    id: String(i),
+    name: "Source " + i,
+    health: { state: "offline" },
+  }));
+  signedIn({ "GET /api/v1/connections": () => ({ status: 200, body: { items } }) });
+  start("/notifications");
+  const bell = await screen.findByRole("button", { name: /Notifications, 2 unread, 4/ });
+  await userEvent.click(bell);
+  const panel = within(screen.getByRole("dialog"));
+  expect(panel.queryByText("Source 3")).toBeNull();
+  await userEvent.click(panel.getByRole("link", { name: "All 4 tasks" }));
+  expect(await screen.findByText("Source 3")).toBeTruthy();
+  await userEvent.click(screen.getByRole("link", { name: "Unread" }));
+  await userEvent.click(screen.getByText("Mark all as read"));
+  expect(await screen.findByText("No unread notifications.")).toBeTruthy();
+  expect(screen.getByText("Source 3")).toBeTruthy();
+});
+
+test("a late save cannot replace the next profile's notification choices", async () => {
+  const prefs = { kinds: { requests: { bosh: true, push: true } }, summary_at: 540 };
+  let finish!: () => void;
+  const saving = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const sent = signedIn({
+    "GET /api/v1/notifications/settings": () => ({ status: 200, body: prefs }),
+    "PUT /api/v1/notifications/settings": async (body) => {
+      await saving;
+      return { status: 200, body };
+    },
+  });
+  const { client } = start("/account/notifications");
+  await userEvent.click(await screen.findByRole("checkbox", { name: "Requests, Push" }));
+  await waitFor(() => expect(sent.some((r) => r.route.startsWith("PUT"))).toBe(true));
+  client.setQueryData(["me"], { ...me, profile: { ...me.profile, id: "other", main: false } });
+  client.setQueryData(["notice-settings"], prefs);
+  finish();
+  await waitFor(() => expect(client.isMutating()).toBe(0));
+  expect(client.getQueryData(["notice-settings"])).toEqual(prefs);
+});

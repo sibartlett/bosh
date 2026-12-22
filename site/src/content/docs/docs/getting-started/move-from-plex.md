@@ -53,8 +53,12 @@ while the import runs.
 
 ## Check the result
 
-Go to **Settings → Moving in → See the report**. Check each person’s
-totals and look for missing titles. Resume a movie you started in
+In development builds, open the bell and choose the completed move to
+see its report. You can also go to **Settings → Moving in → See the report**.
+The report stays available for a week. If the move stopped, open
+**Settings → Moving in** to see why and what came over.
+
+Check each person’s totals and look for missing titles. Resume a movie you started in
 Plex and check that a favorite playlist has the titles you expect. If you created separate accounts,
 set their passwords in **Users**.
 

@@ -1,3 +1,5 @@
+import { connectionsQuery } from "./tasks";
+export { connectionsQuery };
 // TMDB's key, as Settings → Connections and setup's "Your server" step
 // share it: whether this copy has one built in, the owner's connection,
 // saving a key (checked with TMDB before it's kept), why TMDB refused one,
@@ -37,10 +39,6 @@ export function tmdbReason(reason: string): string | undefined {
 export const integrationsQuery = {
   queryKey: ["settings", "integrations"],
   queryFn: () => call(api.GET("/api/v1/integrations")),
-};
-export const connectionsQuery = {
-  queryKey: ["settings", "connections"],
-  queryFn: () => call(api.GET("/api/v1/connections")),
 };
 
 /** What the two lists say of TMDB: a key built into this copy, and the owner's connection. */

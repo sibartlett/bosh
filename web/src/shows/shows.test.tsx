@@ -990,3 +990,29 @@ test("a season whose box says what isn't here doesn't say it again in its line",
   expect(await screen.findByText("3 episodes · 2022")).toBeTruthy();
   expect(screen.queryByText(/not in the library$/)).toBeNull();
 });
+
+test("More follows and stops following even when episode alerts are off", async () => {
+  let following = false;
+  signedIn({
+    "GET /api/v1/works/s1": () => ({ status: 200, body: { ...showWork, following } }),
+    "GET /api/v1/notifications/settings": () => ({
+      status: 200,
+      body: { kinds: { new_episodes: { push: false, bosh: false } } },
+    }),
+    "PUT /api/v1/works/s1/follow": () => {
+      following = true;
+      return { status: 204 };
+    },
+    "DELETE /api/v1/works/s1/follow": () => {
+      following = false;
+      return { status: 204 };
+    },
+  });
+  start("/works/s1");
+  await userEvent.click(await screen.findByRole("button", { name: "More" }));
+  expect(await screen.findByText("New episode notifications are off.")).toBeTruthy();
+  await userEvent.click(screen.getByText("Follow"));
+  expect(await screen.findByText("Following this show.")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+  expect(await screen.findByText("Stopped following this show.")).toBeTruthy();
+});
