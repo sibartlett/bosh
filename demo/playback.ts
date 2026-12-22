@@ -5,6 +5,14 @@ type Schema = components["schemas"];
 export const subtitlesPath = `/api/v1/demo/${sampleEpisode}.vtt`;
 const monoTrack = 2;
 const descriptionTrack = 3;
+export function sampleDefaults(state: import("./state").State): Choices {
+  const language = state.details?.subtitle_language;
+  const english = !language || ["eng", "en"].includes(language);
+  return {
+    subtitles: state.details?.subtitles === "always" && english ? descriptionTrack : null,
+    ...state.sampleChoices,
+  };
+}
 const introEndMs = 9000;
 
 // Llama Drama has no dialogue. Describe the action on the sample file's timeline.

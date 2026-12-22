@@ -2,6 +2,8 @@ import type { components } from "../web/src/schema";
 import { newUuid } from "../web/src/profile";
 import { catalog, allMovieIds, mediaUrl, movies, showId, type Assets } from "./catalog";
 import type { LiveCasting } from "./cast-controls";
+import { requests, missingMovie, pending, readyAt } from "./requests";
+import { activity } from "./activity";
 import { serverRead } from "./admin";
 import { casting, devices } from "./devices";
 import { ageAllowsLive, childId, createHousehold, ownerId, serverName } from "./household";
@@ -10,13 +12,13 @@ import { collections, collectionPath } from "./collections";
 import { loadLibrary } from "./library";
 import { candidates, manage } from "./manage";
 import { previewColumns, previewRows, previewSet, sampleEpisode } from "./media-format";
-import { chosenBy, descriptions, playback, subtitlesPath } from "./playback";
+import { chosenBy, descriptions, playback, subtitlesPath, sampleDefaults } from "./playback";
 import { demoLogs } from "./logs";
 import { liveApi } from "./live";
 import { demoRecordings } from "./recordings";
 import { createPlaylist, playlistPath, playlistRequest, playlistsOf, visibleEntries } from "./playlists";
 import { changeQueue, queuePath, queueView, type DemoQueue } from "./queue";
-import { history, noticesRequest } from "./notices";
+import { history, noticesRequest, type Arrival } from "./notices";
 import { badRequest, invalid, isObject, json } from "./respond";
 import {
   load,
@@ -47,6 +49,14 @@ const forbidden = (reason: string) =>
 // A page's id, written any way the server reads one: hyphenated, plain, braced or as a URN.
 const uuid = /^(?:urn:uuid:)?(?:[0-9a-f]{32}|\{?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}?)$/i;
 
+const profileFields = [
+  "name",
+  "language",
+  "interface_language",
+  "audio_language",
+  "subtitle_language",
+  "subtitles",
+] as const;
 type Change = {
   appearance?: {
     theme?: string | null;
@@ -64,7 +74,7 @@ function changeShaped(body: unknown): body is Change & Record<string, unknown> {
   const text = (value: unknown) => value == null || typeof value === "string";
   if (!isObject(body)) return false;
   // The rest of a profile's details, each text or none; subtitles one of its settings.
-  const details = ["name", "language", "audio_language", "subtitle_language", "subtitles"];
+  const details = profileFields;
   if (!only(body, ["appearance", "playing", ...details])) return false;
   if (!details.every((key) => text(body[key]))) return false;
   if (body.subtitles != null && !subtitleSettings.includes(body.subtitles as string)) return false;
@@ -99,7 +109,7 @@ export function createTransport(
   liveReady: Promise<boolean>,
   channelCasting?: LiveCasting,
   clock: DemoClock = loadDemoClock(),
-): typeof fetch {
+) {
   moveAgeLimit(childId);
   const { lib, reloadLibrary, saveLibrary } = loadLibrary(allMovieIds, startingLabels());
   const {
@@ -150,6 +160,7 @@ export function createTransport(
   }
   const live = liveApi(assets, liveReady, state, () => save(state, profile));
   const recording = demoRecordings(clock.startedAt, live.programs, assets["llama-drama"]?.duration ?? 0);
+  const plays = activity();
   const logs = demoLogs(clock.startedAt);
   const sessions = new Map<string, DemoQueue>();
   // Each device's latest session: a Play on it keeps that queue's Up next, as the server does.
@@ -292,7 +303,7 @@ export function createTransport(
     return isObject(body) ? body : badRequest("The body isn't a JSON object.");
   }
 
-  return async (input, init) => {
+  const handle: typeof fetch = async (input, init) => {
     const request = input instanceof Request && !init ? input : new Request(input, init);
     const url = new URL(request.url);
     const { method } = request;
@@ -328,10 +339,41 @@ export function createTransport(
       const original = catalog(assets, state, clock.startedAt, { ...lib, edits: {} }, { owner, limits: null });
       return candidates(original, data, url.searchParams);
     }
+    if (path.startsWith("/api/v1/requests") || path === "/api/v1/wanted") {
+      const api = requests(lib, data, profile, ownerId, clock.startedAt, (id) => householdProfile(id)?.name ?? "");
+      if (method === "GET") return api.get(path) ?? missing();
+      const body = await readObject(request);
+      if (body instanceof Response) return body;
+      const answer =
+        method === "POST" && path === "/api/v1/requests"
+          ? api.ask(body.work)
+          : method === "DELETE"
+            ? api.remove(path.split("/").pop()!)
+            : undefined;
+      if (!answer) return missing();
+      saved();
+      return answer;
+    }
     if (path.startsWith("/api/v1/notifications")) {
       const body = method === "POST" ? await readObject(request) : {};
       if (body instanceof Response) return body;
-      const notices = history(data, state, clock.startedAt, profile === ownerId);
+      const updates: Arrival[] = downloads.arrivals(profile).map((d) => ({
+        kind: "download_ready",
+        work: d.work,
+        time: d.ready!,
+        id: d.ready! * 100 + Number(d.id.slice(-2)),
+      }));
+      const order = lib.orderMovie;
+      if (order && order.profile === profile && !order.removed && !pending(lib))
+        updates.push({
+          kind: "requests",
+          work: missingMovie,
+          time: readyAt(order.made),
+          id: readyAt(order.made) * 100,
+        });
+      if (state.episodeAt && Date.now() >= state.episodeAt && data.detail(showId)?.following)
+        updates.push({ kind: "new_episodes", work: "llamigos", time: state.episodeAt, id: state.episodeAt * 100 + 99 });
+      const notices = history(data, state, clock.startedAt, profile === ownerId, updates);
       const answer = noticesRequest(method, url, body, notices, state, () => save(state, profile));
       if (answer) return answer;
     }
@@ -343,6 +385,7 @@ export function createTransport(
       if (following !== null && typeof following !== "boolean") return badRequest("Choose whether to follow.");
       const was_following = state.following ?? null;
       state.following = following;
+      if (following && !was_following) state.episodeAt = Date.now() + 12000;
       save(state, profile);
       return json({ following, was_following } satisfies Schema["FollowState"]);
     }
@@ -389,7 +432,8 @@ export function createTransport(
       const log = logs(url);
       if (log) return log;
       const fixture =
-        householdRead(path, profile, url.searchParams) ?? serverRead(url, clock.startedAt, data.libraries);
+        householdRead(path, profile, url.searchParams) ??
+        serverRead(url, clock.startedAt, data.libraries, plays, (id) => householdProfile(id)?.name ?? "");
       if (fixture !== undefined) return json(fixture);
     }
     if (path.startsWith("/api/v1/live/"))
@@ -431,9 +475,15 @@ export function createTransport(
       if (!target || (!target.household && viewer.role !== "owner" && viewer.role !== "administrator"))
         return missing();
       if (id !== profile && target.household && !viewer.main) return forbidden("not_yours");
-      // Its look and autoplay; the rest of a profile's details stay as the sample household has them.
-      if (Object.keys(body).some((key) => body[key] != null && key !== "appearance" && key !== "playing")) {
-        return unavailable();
+      const details = { ...state.details };
+      for (const key of profileFields) {
+        if (!(key in body)) continue;
+        if (id !== profile) return unavailable();
+        const value = body[key];
+        if (key === "name" && (typeof value !== "string" || !value.trim() || value.length > 64))
+          return badRequest("Choose a name.");
+        if (key === "subtitles" && value == null) continue;
+        Object.assign(details, { [key]: typeof value === "string" ? value.trim() : null });
       }
       const { theme, fonts, size, order } = body.appearance ?? {};
       const chosen = { theme, fonts, size };
@@ -465,10 +515,13 @@ export function createTransport(
         if (order) standing[name] = order.n;
       }
       if (page) choiceOrders.set(page, standing);
+      state.details = details;
       state.appearance = appearance;
       if (autoplay != null) state.autoplay = autoplay;
       save(state, profile);
-      return json(changeProfile(profile, { appearance, autoplay: state.autoplay }));
+      const changed = changeProfile(profile, { appearance, autoplay: state.autoplay, details });
+      if ("subtitles" in body || "subtitle_language" in body) refresh();
+      return json(changed);
     }
     if (method === "POST" && path === "/api/v1/auth/switch") {
       const body = (await request.json()) as { profile: string; playback?: { id: string; position_ms: number } | null };
@@ -480,6 +533,7 @@ export function createTransport(
         save(state, profile);
       }
       channelCasting?.clear();
+      plays.stopAll();
       sessions.clear();
       live.clear();
       undo.clear();
@@ -511,18 +565,6 @@ export function createTransport(
           } satisfies Schema["ServerInfo"]);
         case "/api/v1/home":
           return json(data.home(undefined, views.shelves()));
-        // No Radarr or Sonarr in the demo: nothing to request, and no requests.
-        case "/api/v1/requests/options":
-          return json({
-            may: false,
-            not_here: "off",
-            libraries: [],
-            requests: false,
-          } satisfies Schema["RequestOptions"]);
-        case "/api/v1/requests":
-          return json({ requests: [] } satisfies Schema["RequestList"]);
-        case "/api/v1/requests/rows":
-          return json({ rows: [] } satisfies Schema["RequestsRows"]);
         case "/api/v1/libraries":
         case "/api/v1/libraries/order": {
           return libraryList();
@@ -628,6 +670,7 @@ export function createTransport(
     }
     if (method === "POST" && path === "/api/v1/play") {
       const body = (await request.json()) as Schema["PlayBody"];
+
       const film = data.filmById(body.work);
       if (!film) return missing();
       const session = newUuid();
@@ -635,10 +678,14 @@ export function createTransport(
       // Up next picked up from the device's queue, for the player to say so once.
       const kept =
         !body.replaces && !body.queue_from && !body.entry && queue.next.length ? queue.next.length : undefined;
+      const previousSession = body.replaces ?? deviceSessions.get(body.device);
+      if (previousSession) plays.stop(previousSession);
+      const start = Math.min(film.duration, Math.max(0, body.start_ms ?? data.resume(film.id)?.position_ms ?? 0));
+      plays.start(session, householdProfile(profile)!, data.detail(body.work)!, start);
       sessions.set(session, queue);
       deviceSessions.set(body.device, session);
       if (film.id === sampleEpisode) {
-        state.sampleChoices = chosenBy(body, state.sampleChoices);
+        state.sampleChoices = chosenBy(body, sampleDefaults(state));
         save(state, profile);
         refresh();
       }
@@ -653,7 +700,7 @@ export function createTransport(
         url: mediaUrl(file),
         ...options,
         seekable: true,
-        start_ms: Math.min(film.duration, Math.max(0, body.start_ms ?? data.resume(film.id)?.position_ms ?? 0)),
+        start_ms: start,
         duration_ms: film.duration,
         adaptive: false,
         queue_kept: kept,
@@ -685,6 +732,7 @@ export function createTransport(
       // Someone pressed something, or paused: autoplay's run starts again.
       if (body.touched || body.state === "paused") run.count = 0;
       const watched = body.position_ms >= film.duration - 1000;
+      plays.report(report[1]!, body, watched);
       const previous = state.watch[film.id];
       if (film.episode && state.watch[showId]?.hidden) state.watch[showId].hidden = false;
       state.watch[film.id] = {
@@ -764,4 +812,8 @@ export function createTransport(
     }
     return method === "GET" ? missing() : unavailable();
   };
+  function moving() {
+    return downloads.moving() || (!!lib.orderMovie && pending(lib)) || (state.episodeAt ?? 0) > Date.now();
+  }
+  return Object.assign(handle, { moving });
 }

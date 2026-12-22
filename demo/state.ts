@@ -21,12 +21,19 @@ export interface State {
   read?: Record<number, boolean>;
   /** Explicit choice for Caminandes, the only show. */
   following?: boolean | null;
+  episodeAt?: number;
   playlists?: DemoPlaylist[];
   /** The profile's own ratings, 1 to 10, by work. */
   ratings?: Record<string, number>;
   /** Its look and whether it plays on, as Settings → Appearance and the queue set them. */
   appearance?: Partial<components["schemas"]["AppearanceView"]>;
   autoplay?: boolean;
+  details?: Partial<
+    Pick<
+      components["schemas"]["ProfileView"],
+      "name" | "language" | "interface_language" | "audio_language" | "subtitle_language" | "subtitles"
+    >
+  >;
   /** The subtitles and quality it chose for the sample episode, the one title with any to choose. */
   sampleChoices?: Choices;
   /** Live TV: its starred channels, and those it watched, most recent first. */

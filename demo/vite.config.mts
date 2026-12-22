@@ -3,7 +3,7 @@ import web from "../web/vite.config.ts";
 
 const repository = fileURLToPath(new URL("..", import.meta.url));
 const webModules = new URL("../web/node_modules/", import.meta.url);
-const reactPackages = ["react", "react-dom"];
+const reactPackages = ["react", "react-dom", "@tanstack/react-query"];
 
 export default {
   base: "/demo/",

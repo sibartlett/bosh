@@ -112,8 +112,19 @@ demo restores her original birthday-based limit.
 
 Downloads opens on Other devices, where Alex's iPhone and iPad show titles in
 several download states. You can queue a title for a sample device and rename or
-remove devices during the visit. The demo shows sample conversion and collection
-states, and new requests stay queued.
+remove devices during the visit. Watch a new download move through conversion
+and collection in about 26 seconds. Activity shows pending downloads and plays
+from this visit. Nothing is sent to another device.
+
+Open The Daily Dweebs and choose Request. Follow it in Requests alongside
+Spring. After 20 seconds the movie plays for everyone allowed to see it.
+The demo uses a local sample file and contacts no request service.
+The bell tells the profile that asked when a movie or download is ready.
+Follow Caminandes to simulate an episode notification for Llamigos.
+
+In Account → Profile, change the name, language and subtitle preferences.
+Each profile keeps its choices in this browser. An explicit subtitle choice
+for Llama Drama takes precedence over the profile default.
 
 Each browser tab seeds sample history, logs and account dates from its start
 time and keeps those timestamps through reloads. Live TV follows the current

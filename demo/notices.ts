@@ -6,10 +6,22 @@ import type { State } from "./state";
 
 type Schema = components["schemas"];
 
+export type Arrival = { work: string; time: number; kind: "requests" | "download_ready" | "new_episodes"; id: number };
+const headlines = {
+  requests: "Your request is ready to watch",
+  download_ready: "Your download is ready",
+  new_episodes: "New episodes are ready to watch",
+};
 // Keep IDs stable when an age limit takes a title out of the profile's history.
 const arrivals = ["spring", "charge", showId, "wing-it"];
 
-export function history(data: ReturnType<typeof catalog>, state: State, start: number, owner: boolean): Schema["Page"] {
+export function history(
+  data: ReturnType<typeof catalog>,
+  state: State,
+  start: number,
+  owner: boolean,
+  updates: Arrival[] = [],
+): Schema["Page"] {
   const timeFrom = relativeTime(start);
   const items: Schema["Notice"][] = [];
   for (const [index, work] of arrivals.entries()) {
@@ -23,7 +35,7 @@ export function history(data: ReturnType<typeof catalog>, state: State, start: n
       id,
       kind: episode ? "new_episodes" : "list_available",
       // The server's words (crates/i18n/locales/en.json, `notifications.story`).
-      title: episode ? "New episodes are ready to watch" : "Something in My List is ready to watch",
+      title: episode ? headlines.new_episodes : "Something in My List is ready to watch",
       body: episode && latest ? `${title} · S${latest.season} E${latest.number}` : title,
       subject: { type: "work", id: work },
       link: "/works/" + work,
@@ -34,7 +46,28 @@ export function history(data: ReturnType<typeof catalog>, state: State, start: n
       delivery_failures: [],
     });
   }
-  return { items, unread: items.filter((item) => !item.read).length, cutoff: arrivals.length };
+  for (const { work, time, kind, id } of updates.sort((a, b) => a.time - b.time)) {
+    const film = data.detail(work);
+    if (!film) continue;
+    items.unshift({
+      id,
+      kind,
+      title: headlines[kind],
+      body: film.title,
+      subject: { type: "work", id: work },
+      link: kind === "download_ready" ? "/downloads" : "/works/" + work,
+      created_at: new Date(time).toISOString(),
+      count: 1,
+      read: state.read?.[id] ?? false,
+      push_failed: false,
+      delivery_failures: [],
+    });
+  }
+  return {
+    items,
+    unread: items.filter((item) => !item.read).length,
+    cutoff: Math.max(arrivals.length, ...updates.map((item) => item.id)),
+  };
 }
 
 /** Answers a request under `/api/v1/notifications`. None when the demo doesn't have what it asks for. */

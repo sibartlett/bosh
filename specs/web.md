@@ -235,7 +235,10 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   Skip intro, English scene descriptions, stereo and mono audio, and a
   pre-encoded 480p alternative to 720p. Switching keeps the play position,
   and the profile’s subtitles and quality stay chosen for the next play.
-  Reset demo restores the sample household and library.
+  The browser simulates a movie request and collection on sample download
+  devices. Activity shows current downloads, plays and history. Each profile
+  keeps its name and playback preferences and sees only notifications for
+  titles it can access. Reset demo restores the sample household and library.
 - **Live updates**: the web client holds the event stream
   ([api.md](api.md#events)) and refreshes what changed (a new episode, a
   watched mark from the TV, a connection's health) without reloading.

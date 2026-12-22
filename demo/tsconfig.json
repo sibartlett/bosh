@@ -3,6 +3,7 @@
   "compilerOptions": {
     "typeRoots": ["../web/node_modules"],
     "paths": {
+      "@tanstack/react-query": ["../web/node_modules/@tanstack/react-query"],
       "react": ["../web/node_modules/@types/react/index.d.ts"],
       "react/*": ["../web/node_modules/@types/react/*"]
     },

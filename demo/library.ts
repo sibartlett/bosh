@@ -20,6 +20,8 @@ type Edit = {
 /** What limits a profile's viewing, with its age today. */
 export type Limits = Selection & { age: number | null };
 export interface LibraryState {
+  orderMovie?: { profile: string; made: number; removed?: boolean } | null;
+  removedSample?: boolean;
   labels: Record<string, string[]>;
   edits: Record<string, Edit>;
   order: string[];
@@ -55,7 +57,7 @@ export function loadLibrary(movies: string[], labels: LibraryState["labels"]) {
     try {
       const saved = localStorage.getItem(key);
       if (saved === last) return false;
-      Object.assign(lib, saved ? JSON.parse(saved) : initial());
+      Object.assign(lib, { orderMovie: null, removedSample: false }, saved ? JSON.parse(saved) : initial());
       last = saved;
       return true;
     } catch {

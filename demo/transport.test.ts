@@ -708,8 +708,8 @@ test("a profile changes its own look and autoplay, which show wherever its profi
   }
   expect((await patch(me.id, { appearance: { theme: "tide", order: { page: "p", n: 1 } } })).status).toBe(422);
   expect((await fetch(url(`/profiles/${me.id}`), { method: "PATCH", body: "{" })).status).toBe(400);
-  expect((await patch(me.id, { name: "Someone" })).status).toBe(403);
-  expect((await get("/me")).profile.name).toBe(me.name);
+  expect((await patch(me.id, { name: "Someone", subtitles: "always", audio_language: "fr" })).status).toBe(200);
+  expect((await get("/me")).profile).toMatchObject({ name: "Someone", subtitles: "always", audio_language: "fr" });
   // Another member of the household doesn't reach the rest of it.
   await fetch(url("/auth/switch"), { method: "POST", body: JSON.stringify({ profile: "demo-riley" }) });
   const member = await patch(me.id, { appearance: {} });
@@ -810,7 +810,7 @@ test("each movie has five distinct related films in curated order", async () => 
   expect((await get("/works/caminandes/related")).items).toEqual([]);
 });
 
-test("Home's Because you watched follows the latest film watched, and the demo has no requests to make", async () => {
+test("Home's Because you watched follows the latest film watched, and a local library takes requests", async () => {
   const fetch = transport();
   const get = async (path: string) => (await fetch(url(path))).json();
   const put = async (path: string, body: unknown) => fetch(url(path), { method: "PUT", body: JSON.stringify(body) });
@@ -824,7 +824,7 @@ test("Home's Because you watched follows the latest film watched, and the demo h
   expect(row?.title).toBe("Because you watched Sintel");
   // Not what the carousel features, nor what's watched.
   expect(row?.items.map(({ id }) => id)).toEqual(["hero", "cosmos-laundromat", "elephants-dream"]);
-  expect(await get("/requests/options")).toMatchObject({ may: false, not_here: "off", requests: false });
+  expect(await get("/requests/options")).toMatchObject({ may: true, not_here: "no_tmdb", requests: true });
   expect((await get("/requests/rows")).rows).toEqual([]);
   expect((await fetch(url("/requests/rows/trending"))).status).toBe(404);
 });
@@ -1354,4 +1354,66 @@ test("a profile's subtitles and quality for the sample episode stay chosen until
     await switchTo("demo-profile");
     expect(await play()).toMatchObject({ subtitles: null, quality: { chosen: "2m" } });
   });
+});
+
+test("a requested movie arrives for everyone and only the requester gets its story", async () => {
+  await withStorage(new Map(), async () => {
+    const start = Date.now();
+    try {
+      setSystemTime(new Date(start));
+      const { get, send, change, switchTo } = libraryVisit();
+      const work = "the-daily-dweebs";
+      await switchTo("demo-riley");
+      expect((await send("/play", "POST", { work })).status).toBe(404);
+      const request = await change("/requests", "POST", { work });
+      expect(request.state).toBe("downloading");
+      setSystemTime(new Date(start + 18000));
+      expect((await get("/requests")).requests[0].state).toBe("importing");
+      setSystemTime(new Date(start + 21000));
+      expect((await get("/requests")).requests[0].state).toBe("available");
+      expect((await get("/notifications")).items[0].kind).toBe("requests");
+      await switchTo(ownerId);
+      expect((await get("/notifications")).items.some((n: { kind: string }) => n.kind === "requests")).toBe(false);
+      const play = await change("/play", "POST", { work, device: "browser" });
+      expect((await get("/activity/sessions")).items[0].id).toBe(play.session);
+      await change("/playback/" + play.session + "/report", "POST", { state: "stopped", position_ms: 12000 });
+      expect((await get("/activity/history")).items[0]).toMatchObject({ id: play.session, position_ms: 12000 });
+      expect((await get("/activity/sessions")).items).toHaveLength(1);
+    } finally {
+      setSystemTime();
+    }
+  });
+});
+
+test("a sample device collects a download while a cancelled one leaves Activity", async () => {
+  const start = Date.now();
+  try {
+    setSystemTime(new Date(start));
+    const { get, change } = libraryVisit();
+    const device = (await get("/conversions")).downloads[0].device;
+    const [first, second] = (
+      await change("/conversions", "POST", { device, size: "720p", works: ["spring", "charge"] })
+    ).downloads;
+    const item = async (id: string) =>
+      (await get("/activity/downloads")).items.find((row: { id: string }) => row.id === id);
+    expect((await item(first.id)).state).toBe("queued");
+    await change("/conversions/" + second.id, "DELETE");
+    expect(await item(second.id)).toBeUndefined();
+    for (const [ms, state] of [
+      [7000, "converting"],
+      [15000, "ready"],
+      [20000, "collecting"],
+    ] as const) {
+      setSystemTime(new Date(start + ms));
+      expect((await item(first.id)).state).toBe(state);
+    }
+    setSystemTime(new Date(start + 27000));
+    expect(await item(first.id)).toBeUndefined();
+    expect((await get("/conversions")).downloads.at(-1).state).toBe("on_device");
+    expect((await get("/notifications")).items).toContainEqual(
+      expect.objectContaining({ kind: "download_ready", body: "Spring" }),
+    );
+  } finally {
+    setSystemTime();
+  }
 });

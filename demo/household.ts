@@ -68,6 +68,7 @@ export function ageAllowsLive(age: number | null) {
 type Chosen = {
   appearance?: Partial<Schema["AppearanceView"]>;
   autoplay?: boolean;
+  details?: import("./state").State["details"];
 };
 
 export function createHousehold(
@@ -117,6 +118,7 @@ export function createHousehold(
   const guest = profile("demo-sam", "Sam", guestId, true, "member");
   // Each view is shared by every answer that holds it, so a change shows everywhere at once.
   const choose = (view: Schema["ProfileView"], change: Chosen) => {
+    Object.assign(view, change.details);
     view.appearance = { ...view.appearance, ...change.appearance };
     if (change.autoplay !== undefined) view.playing = { autoplay: change.autoplay };
   };
@@ -146,7 +148,7 @@ export function createHousehold(
   const householdProfile = (id: string) => household.find((profile) => profile.id === id);
   const downloads = createDownloads(
     clock.startedAt,
-    household.map(({ id, name, picture }) => ({ id, name, picture: picture ?? null })),
+    household,
     { owner: ownerId, riley: "demo-riley", child: childId },
     (id, work) => !reasonHidden(lib, limitsOf(id), work),
   );
@@ -164,9 +166,9 @@ export function createHousehold(
         recovery_codes_due: false,
         two_step_offer: false,
       },
-      // Downloads show, with a sample of each profile's; the demo converts nothing, so none moves on.
+      // Each profile starts with sample downloads.
       profile: { ...(householdProfile(id) ?? household[0]!), downloads: true },
-      server: { owner: "Alex", country: "CA", home: true },
+      server: { owner: household[0]!.name, country: "CA", home: true },
     };
   }
 

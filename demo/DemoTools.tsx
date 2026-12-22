@@ -1,11 +1,33 @@
-import { useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 import { Dialog, Icon, Menu, menuItemClass } from "../web/src/ui";
 import artwork from "./artwork.json";
+import { missingMovie } from "./requests";
 import films from "./media.json";
 
 const credits = [...films, ...artwork];
 
-export function DemoTools({ restart }: { restart: () => void }) {
+export function DemoTools({ restart, moving }: { restart: () => void; moving: () => boolean }) {
+  const client = useQueryClient();
+  useEffect(() => {
+    // The demo has no server event stream. Refresh only the views that can change on a timer.
+    let active = true;
+    const timer = setInterval(() => {
+      if (document.hidden) return;
+      const next = moving();
+      if (next || active)
+        void client.invalidateQueries({
+          predicate: ({ queryKey: [area, part] }) =>
+            (area === "requests" && part === "list") ||
+            (area === "downloads" && part === "list") ||
+            (area === "activity" && part === "downloads") ||
+            area === "notifications" ||
+            (area === "work" && part === missingMovie),
+        });
+      active = next;
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [client, moving]);
   const [open, setOpen] = useState(false);
   const [showingCredits, setShowingCredits] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);

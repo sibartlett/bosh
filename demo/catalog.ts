@@ -1,10 +1,11 @@
 import type { components } from "../web/src/schema";
 import { hasLabel } from "../web/src/limits/labelNames";
+import { missingMovie, pending } from "./requests";
 import films from "./media.json";
 import artwork from "./artwork.json";
 import { biographies, foldName, ratedFor, relatedMovies, showMetadata, titleMetadata } from "./metadata";
 import { orderedLibraries, type LibraryState, type Limits } from "./library";
-import { addSampleTracks } from "./playback";
+import { addSampleTracks, sampleDefaults } from "./playback";
 import { artworkFile, sampleEpisode, stillFile } from "./media-format";
 import type { State, WatchState } from "./state";
 
@@ -188,7 +189,7 @@ export function catalog(
         ],
         subtitle_tracks: [],
       };
-      if (film.id === sampleEpisode) addSampleTracks(copy, state.sampleChoices);
+      if (film.id === sampleEpisode) addSampleTracks(copy, sampleDefaults(state));
       // As the server sums the copy up.
       const formats: Schema["FormatsInfo"] = {
         pictures: [{ width, height, dynamic_range: "sdr" }],
@@ -237,7 +238,7 @@ export function catalog(
     const common = {
       id,
       ...logos.get(lib.edits[id]?.match ?? id),
-      available: true,
+      available: id !== missingMovie || !pending(lib),
       origin: "owners_own",
       genres: ["Animation"],
       // The open films' studio, in Amsterdam.
@@ -285,7 +286,7 @@ export function catalog(
         poster: posters.get(film.source) ?? film.picture,
         backdrop: film.picture,
         duration_ms: film.duration,
-        copies: [film.copy],
+        copies: common.available ? [film.copy] : [],
         formats: film.formats,
         show: film.episode,
       }
@@ -343,7 +344,7 @@ export function catalog(
     const film = filmById(id);
     return {
       ...work,
-      copies: id === showId ? episodes.length : 1,
+      copies: id === showId ? episodes.length : work.copies.length,
       ...(id === showId
         ? { seasons: 1, watched_episodes: watchedEpisodes(), left: episodes.length - watchedEpisodes() }
         : {}),
@@ -647,7 +648,7 @@ export function catalog(
   }
 
   return {
-    filmById,
+    filmById: (id: string) => (id === missingMovie && pending(lib) ? undefined : filmById(id)),
     episodes,
     movieIds,
     inOrder,

@@ -40,7 +40,7 @@ try {
   setApiTransport(capture?.(transport) ?? transport);
   mount(root, {
     basename: import.meta.env.BASE_URL,
-    headerActions: createElement(DemoTools, { restart: restartDemo }),
+    headerActions: createElement(DemoTools, { restart: restartDemo, moving: transport.moving }),
     channelLogoUrl: (id) => (demoChannels.has(id) ? demoUrl(`channel-logos/${id}.svg`) : undefined),
     // The demo's own state is the record; screens kept from before a reset would be stale.
     keepScreens: false,

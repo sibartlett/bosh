@@ -14,7 +14,13 @@ type ReadFixtures = { [Path in keyof paths]?: ReadBody<paths[Path]> };
 const emptyPage = { items: [], total: 0 };
 
 /** The server's administration pages' answers, for the libraries the profile sees. */
-export function serverRead(url: URL, startedAt: number, shown: typeof libraries): unknown {
+export function serverRead(
+  url: URL,
+  startedAt: number,
+  shown: typeof libraries,
+  plays: ReturnType<typeof import("./activity").activity>,
+  name: (id: string) => string,
+): unknown {
   const path = url.pathname;
   const timeFrom = relativeTime(startedAt);
   const now = new Date();
@@ -23,7 +29,7 @@ export function serverRead(url: URL, startedAt: number, shown: typeof libraries)
   if (nextBackup <= now) nextBackup.setDate(nextBackup.getDate() + 1);
   const watching: Schema["ActivitySession"] = {
     id: "demo-activity-session",
-    profile: { id: "demo-riley", name: "Riley" },
+    profile: { id: "demo-riley", name: name("demo-riley") },
     device: { kind: "jellyfin", name: "Kitchen iPad", app: "Swiftfin" },
     work: {
       id: "llama-drama",
@@ -45,6 +51,14 @@ export function serverRead(url: URL, startedAt: number, shown: typeof libraries)
     quality: { chosen: "original", playing: "original" },
     copy: { id: "llama-drama-copy" },
   };
+  const sessions = path === "/api/v1/activity/sessions" ? plays.sessions() : [];
+  const history = path === "/api/v1/activity/history" ? plays.history() : [];
+  const profiles = new Map([
+    [ownerId, name(ownerId)],
+    ...history.map((play) => [play.profile.id, name(play.profile.id)] as const),
+  ]);
+  const filter = (key: string, value: string | undefined) =>
+    !url.searchParams.has(key) || url.searchParams.get(key) === value;
   const range = url.searchParams.get("range") ?? "24h";
   const buckets = range === "7d" ? 7 : range === "30d" ? 30 : 24;
   const bucketSize = range === "24h" ? hour : day;
@@ -255,8 +269,15 @@ export function serverRead(url: URL, startedAt: number, shown: typeof libraries)
     "/api/v1/jobs/stats": { time_zone: zone, days: 7, items: [] },
     "/api/v1/jobs": { coming: [], retrying: [], retrying_total: 0, running: [], waiting: [] },
     "/api/v1/activity/sessions": {
-      items: [watching],
-      totals: { playing: 0, paused: 1, kbps: 0, away_kbps: 0, transcoder: 0, converting_video: 0 },
+      items: [...sessions, watching],
+      totals: {
+        playing: sessions.filter((s) => s.state !== "paused").length,
+        paused: 1 + sessions.filter((s) => s.state === "paused").length,
+        kbps: 0,
+        away_kbps: 0,
+        transcoder: 0,
+        converting_video: 0,
+      },
     },
     "/api/v1/activity/sending": { items: [], clients: 0, kbps: 0 },
     "/api/v1/activity/server": {
@@ -281,25 +302,34 @@ export function serverRead(url: URL, startedAt: number, shown: typeof libraries)
     },
     "/api/v1/activity/history": {
       kept: "forever",
-      choices: { profiles: [{ id: ownerId, name: "Alex" }], libraries, devices: ["Den TV"] },
+      choices: {
+        profiles: Array.from(profiles, ([id, name]) => ({ id, name })),
+        libraries,
+        devices: history.length ? ["This browser", "Den TV"] : ["Den TV"],
+      },
       items:
-        url.searchParams.has("before") ||
-        (url.searchParams.has("profile") && url.searchParams.get("profile") !== ownerId)
+        url.searchParams.has("before") || url.searchParams.has("after")
           ? []
           : [
+              ...history,
               {
                 id: "demo-play",
-                profile: { id: ownerId, name: "Alex" },
-                work: { id: "coffee-run", kind: "movie", title: "Coffee Run", year: 2020 },
+                profile: { id: ownerId, name: name(ownerId) },
+                work: { id: "coffee-run", kind: "movie" as const, title: "Coffee Run", year: 2020 },
                 library: libraries[0]!,
-                device: { name: "Den TV", kind: "cast", app: "", version: "" },
-                method: "direct",
+                device: { name: "Den TV", kind: "cast" as const, app: "", version: "" },
+                method: "direct" as const,
                 started: timeFrom(-2 * hour),
                 ended: timeFrom(-2 * hour + 184_000),
                 played_ms: 184_000,
                 finished: true,
               },
-            ],
+            ].filter(
+              (item) =>
+                filter("profile", item.profile.id) &&
+                filter("device", item.device.name ?? undefined) &&
+                filter("library", item.library?.id),
+            ),
     },
     "/api/v1/server/backups": {
       folder: "/data/bosh/backups",
