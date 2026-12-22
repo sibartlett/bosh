@@ -1010,6 +1010,22 @@ const signInSettings = (more: Record<string, unknown> = {}) => ({
   ...more,
 });
 
+test("at an IP address, Settings explains why only the chosen domain is listed", async () => {
+  vi.stubGlobal("location", new URL("https://192.0.2.1"));
+  signedIn({
+    "GET /api/v1/sign-in/settings": () => ({
+      status: 200,
+      body: signInSettings({
+        passkeys: { address: "https://bosh.example.com", name: "bosh.example.com" },
+        passkeys_made_at: [],
+      }),
+    }),
+  });
+  start("/settings/users/sign-in");
+  expect(await screen.findByText("bosh.example.com")).toBeTruthy();
+  expect(screen.getByText(/Passkeys need Bosh at an HTTPS address/)).toBeTruthy();
+});
+
 test("Settings → Users → Sign-in: requiring two-step names who it signs out; not before your own is on", async () => {
   // Named by their main profiles, as the household knows them.
   let now = signInSettings({ without_second_step: [{ id: PRIYA_A, name: "Priya" }], with_second_step: 2 });
@@ -1022,6 +1038,12 @@ test("Settings → Users → Sign-in: requiring two-step names who it signs out;
       },
     },
     { ...ownerMe, account: { ...ownerMe.account, second_step: true } },
+    [
+      { ...simonA, password: true, two_step: false, passkeys: 2 },
+      { ...jordanA, password: true, two_step: true, passkeys: 1 },
+      { ...marcusA, password: false, two_step: false, passkeys: 1 },
+      priyaA,
+    ],
   );
   start("/settings/users/sign-in");
   expect(await screen.findByText("2 of the 3 accounts with a password")).toBeTruthy();
@@ -1030,6 +1052,7 @@ test("Settings → Users → Sign-in: requiring two-step names who it signs out;
   const toggle = screen.getByRole("switch", { name: "Require it of everyone" });
   await user.click(toggle);
   const dialog = await screen.findByRole("dialog", { name: "Require two-step sign-in?" });
+  expect(await within(dialog).findByText("1 account will use its passkeys as the second step.")).toBeTruthy();
   expect(within(dialog).getByText(/Priya has no second step, so is signed out everywhere now/)).toBeTruthy();
   await user.click(within(dialog).getByRole("button", { name: "Require it" }));
   await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
@@ -1061,6 +1084,7 @@ test("an account's two-step, turned off by an administrator for someone who lost
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: "Turn off Jordan's two-step sign-in" }));
   const dialog = await screen.findByRole("dialog", { name: "Turn off Jordan's two-step sign-in?" });
+  expect(within(dialog).getByText(/lost their phone and recovery codes/)).toBeTruthy();
   expect(within(dialog).getByText(/is signed out everywhere, and sets it up again at the next sign-in/)).toBeTruthy();
   await user.click(within(dialog).getByRole("button", { name: "Turn it off" }));
   await waitFor(() => expect(sentTo(sent, `POST /api/v1/accounts/${JORDAN_A}/two-step/off`)).toHaveLength(1));
@@ -1073,13 +1097,14 @@ test("required, an administrator's turn-off says their passkeys go too, with no 
   signedIn({
     [`GET /api/v1/accounts/${JORDAN_A}`]: () => ({
       status: 200,
-      body: { ...jordanA, two_step: true, two_step_app: true, passkeys: 2, two_step_required: true },
+      body: { ...jordanA, two_step: true, two_step_app: false, passkeys: 2, two_step_required: true },
     }),
   });
   start(`/settings/users/a/${JORDAN_A}`);
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Turn off Jordan's two-step sign-in" }));
   const dialog = await screen.findByRole("dialog", { name: "Turn off Jordan's two-step sign-in?" });
+  expect(within(dialog).getByText(/lost their devices and recovery codes/)).toBeTruthy();
   expect(within(dialog).getByText(/their passkeys are removed, and they set it up again/)).toBeTruthy();
   expect(within(dialog).queryByRole("checkbox")).toBeNull();
 });

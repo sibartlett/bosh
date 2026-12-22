@@ -29,9 +29,15 @@ html.tv {
   }
 }
 
-/* The sign-in screens from the top, not centered in a height the TV's
-   zoom may have grown (Door's main, holding a panel). */
-html.tv main#content:has(> .door-enter) {
+/* Keep the card centered in the visible height, including at TV zoom. */
+html.tv body:has(.door-on-art),
+html.tv .door-on-art {
+  min-height: calc(100dvh / var(--tv-zoom, 1));
+}
+html.tv .door-on-art > main#content {
+  padding-block: 16px;
+}
+html.tv :not(.door-on-art) > main#content:has(> .door-enter) {
   align-content: start;
   padding-top: 64px;
 }

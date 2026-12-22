@@ -209,28 +209,31 @@ function useJoining() {
   const failed = (!options.data && options.error) || (!ways.data && ways.error) || null;
   return {
     known: options.data !== undefined && ways.data !== undefined,
-    failed: failed
-      ? {
-          error: failed,
-          retry: () => {
-            if (!options.data) void options.refetch();
-            if (!ways.data) void ways.refetch();
-          },
-        }
-      : null,
+    failed: failed && (
+      <Problem
+        error={failed}
+        retry={() => {
+          if (!options.data) void options.refetch();
+          if (!ways.data) void ways.refetch();
+        }}
+      />
+    ),
     oidc,
     passwordOff: options.data?.password === false && oidc !== undefined,
   };
 }
 
 /** Waiting for what the invitation shows; or what went wrong reading how people join, to try again. */
-function Loading({ failed }: { failed?: { error: Error; retry: () => void } | null }) {
+function Loading({ failed }: { failed?: ReactNode }) {
+  const { t } = useTranslation("signin");
   return (
-    <Door screen="invite-loading">
+    <Door screen={failed ? "invite-failed" : "invite-loading"}>
       <PageTitle />
       {failed ? (
         <Panel>
-          <Problem error={failed.error} retry={failed.retry} />
+          <Title>{t("invite.title")}</Title>
+          <div className="mt-6">{failed}</div>
+          <BackToSignIn />
         </Panel>
       ) : (
         <p className="flex justify-center" aria-busy="true">
@@ -265,25 +268,19 @@ function Invitation({ code, answer, token }: { token?: string; code: string; ans
   const wait = preview.error instanceof Failure && preview.error.status === 429 && preview.error.retryAfter;
   if (preview.error) {
     return (
-      <Door screen="invite-failed">
-        <PageTitle />
-        <Panel>
-          <Title>{t("invite.title")}</Title>
-          <div className="mt-6">
-            {wait ? (
-              <Notice tone="problem" title={t("invite.tooMany")} alert>
-                {tryAgainIn(wait)}
-              </Notice>
-            ) : (
-              <Problem error={preview.error} retry={() => void preview.refetch()} />
-            )}
-          </div>
-          <BackToSignIn />
-        </Panel>
-      </Door>
+      <Loading
+        failed={
+          wait ? (
+            <Notice tone="problem" title={t("invite.tooMany")} alert>
+              {tryAgainIn(wait)}
+            </Notice>
+          ) : (
+            <Problem error={preview.error} retry={() => void preview.refetch()} />
+          )
+        }
+      />
     );
   }
-  // How people join is known first, so the page is drawn once in its look.
   if (!preview.data || !joining.known) return <Loading failed={preview.data ? joining.failed : null} />;
   return (
     <Accept

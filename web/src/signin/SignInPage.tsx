@@ -400,6 +400,8 @@ export function SignInPage() {
             {passkey.said && <Notice tone={passkey.said.tone} icon="passkey" title={passkey.said.title} live={false} />}
           </div>
         )}
+        {/* The invitation link arrives before the ways in. Let the remote start on the first way in. */}
+        {(options.isPending || ways.isPending || deviceQuery.isPending) && <span hidden data-nav-wait />}
         {waysIn}
         <div role="alert" id={noticeId} className={below ? "mt-6" : undefined}>
           {below && (

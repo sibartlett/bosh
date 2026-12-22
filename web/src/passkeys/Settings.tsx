@@ -89,6 +89,7 @@ export function PasskeysSettings({ me }: { me: Me }) {
           />
           <p id="users-passkeys-hint" className="max-w-[40rem] text-sm [text-wrap:pretty] text-muted">
             {chosen ? t("passkeys.hint", { count: madeAt(chosen.name), name: chosen.name }) : t("passkeys.hintNone")}
+            {!here && ` ${t("passkeys.domainOnly")}`}
             {!owner && ` ${t("safety.ownerChanges", { owner: ownersName })}`}
           </p>
           {change.error && <Problem error={asError(change.error)} />}
