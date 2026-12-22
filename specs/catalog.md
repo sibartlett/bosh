@@ -561,7 +561,7 @@ the administrator turns it off.
   once until it's stored again; a report that fails (the database busy)
   is tried again a minute later, not at each request.
 - **Removed only when nothing names it**: a picture that goes (an old
-  poster replaced, a composed cover forgotten) leaves the blob store
+  poster of a title that isn't here, a composed cover forgotten) leaves the blob store
   only if nothing else names the same bytes. One stored again in the
   last 10 minutes stays though nothing names it yet: what stored it is
   about to, and removing it would leave that picture gone. The file's

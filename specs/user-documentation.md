@@ -1,23 +1,11 @@
 # User documentation
 
-DOC1 defines the [design](../site/DESIGN.md#public-documentation).
-DOC2 builds the index, search, web app installation, offline viewing and media folder guides.
-DOC3 covers development builds on Docker, Synology and Linux, first setup,
-playing a movie and moving from Plex.
-DOC4 covers finding and playing titles, lists, casting, remote control,
-TV mode, Live TV and recordings. Household guides cover invitations,
-profiles, library access, age limits and download permissions.
-DOC5 covers media organization, libraries and metadata, hardware acceleration,
-HTTPS and remote access, single sign-on, Live TV setup, backups, restoration
-and updates.
-DOC6 covers troubleshooting playback, missing titles and connections,
-reading logs, startup configuration, media formats, device compatibility
-and keyboard shortcuts.
-DOC7 links Settings to the relevant guides and uses the demo household
-for [repeatable screenshots](../site/DEPLOYMENT.md#screenshot-refresh).
+The [published guides](../site/src/content/docs/docs/) cover development
+builds and follow the [guide design](../site/DESIGN.md#public-documentation).
+Settings [links to the relevant ones](../web/src/settings/guides.json), and their
+[screenshots](../site/DEPLOYMENT.md#screenshot-refresh) come from the demo household.
 The [language requirement](overview.md#general-gen) (GEN-4) and
-[user docs policy](practices.md#docs) apply. The sample guide covers
-offline playback (PLAY-9). Work is tracked in
+[user docs policy](practices.md#docs) apply. Work is tracked in
 [#646](https://github.com/sibartlett/bosh/issues/646).
 
 ## Finding a guide

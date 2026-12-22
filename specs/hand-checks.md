@@ -1180,7 +1180,9 @@ diagnose problems before the reference run.
 - **Jellyfin apps**: CLI-10 (subtitles), CLI-12 (discovery), CLI-16
   (seek previews), and the
   Quick Connect and Moonfin remote control checks held in issues #237 and
-  #236 until they're written here.
+  #236 until they're written here. Infuse, Jellyfin Media Player and
+  Jellyfin for Android TV on Fire TV wait for their first run through
+  [the apps' checklist](jellyfin.md#apps-tested), which has no check here yet.
 - **Rockchip hardware transcoding**: RKM-1 and RKM-2, which also wait
   for an RK3588 board.
 - **HDR and subtitles on the GPU with Pley's FFmpeg 9.1**: MAC-2, and

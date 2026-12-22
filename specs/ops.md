@@ -4,7 +4,8 @@ Status: **draft**. The server implements [backups](#backups), [restoring](#resto
 [recovery commands](#the-command-line), [time zone settings](#the-servers-time-zone),
 [liveness and readiness checks](#health), [Activity metrics and history](#metrics),
 [logs](#logs), [places for addresses](#places-for-addresses) and
-[trusted proxies and address checks](remote.md).
+[trusted proxies and address checks](remote.md). Sections and rows
+marked planned aren't built.
 
 Meets OPS-1 to OPS-3 and GEN-1 to GEN-3 in the
 [overview](overview.md#operations-ops), and the platforms and start time in
@@ -45,14 +46,14 @@ Contents: [Terms](#terms) · [What runs](#what-runs) ·
 
 | Program | What | Runs as |
 |---|---|---|
-| `bosh` | The server: API, web client, Jellyfin- and Plex-compatible APIs, scanning, Live TV, iroh (and its relay, when on), casting | The owner's service account |
+| `bosh` | The server: API, web client, Jellyfin-compatible API, scanning, Live TV, casting, and (planned) the Plex-compatible API and iroh with its relay | The owner's service account |
 | `bosh-transcoder` | FFmpeg's only caller: probes, streams, conversions, previews ([playback.md](playback.md#the-transcoder)) | Started by the server, or on its own |
 | `ffmpeg`, `ffprobe` | Run by the transcoder as programs, never linked | The transcoder's account |
 
 - **Managed by default**: the server starts the transcoder beside it,
   on a local address with a token made at each start, restarts it if it
   stops, and stops it on the way out.
-- **On its own**, optionally: a transcoder on another computer (one with a
+- **On its own**, optionally (planned): a transcoder on another computer (one with a
   GPU) or in another container, at an address and token set under
   Settings → Playback. The server checks its version at connect
   ([Upgrades](#upgrades)).
@@ -94,10 +95,10 @@ installer and Unraid template in the version 1 plan are still to come.
 | Port | For | Default |
 |---|---|---|
 | TCP 2674 | The web client, the API, the Jellyfin-compatible API, streams | On |
-| UDP 2674 | iroh: pairings, and the relay's address discovery when the relay is on; forwarded by the router only with [port mapping](pairing.md#port-mapping), off by default | On |
-| TCP 32400 | The Plex-compatible API on Plex's own port, for tools that assume it ([plex.md](plex.md#reaching-it)) | Off |
+| UDP 2674 | iroh: pairings, and the relay's address discovery when the relay is on; forwarded by the router only with [port mapping](pairing.md#port-mapping), off by default | On (planned) |
+| TCP 32400 | The Plex-compatible API on Plex's own port, for tools that assume it ([plex.md](plex.md#reaching-it)) | Off (planned) |
 | UDP 7359 | Answering Jellyfin apps that look for servers on the network ([jellyfin.md](jellyfin.md#discovery)) | On |
-| mDNS (UDP 5353) | Finding Cast and AirPlay devices ([casting.md](casting.md#finding-devices)), and paired servers on the same network ([pairing.md](pairing.md#connections)) | On; each use turned off on its own |
+| mDNS (UDP 5353) | Finding Cast and AirPlay devices ([casting.md](casting.md#finding-devices)), and, planned, paired servers on the same network ([pairing.md](pairing.md#connections)) | On; each use turned off on its own |
 | SSDP (UDP 1900, multicast) | If DLNA is taken on: searching for DLNA TVs ([casting.md](casting.md#finding-devices)), searches sent and their answers read, nothing listened for; then answering TVs' searches ([casting.md](casting.md#tvs-browsing-the-server-later)) | With casting |
 
 - **HTTP or HTTPS** on its TCP port. Today the server speaks plain HTTP.
@@ -127,7 +128,7 @@ installer and Unraid template in the version 1 plan are still to come.
   relay ([remote.md](remote.md#the-away-relay)), and for other addresses.
   Ways of reaching it from away, with their guides and the check, are in
   [remote.md](remote.md).
-- The relay, when on, answers at `/relay` on the same TCP port, so a
+- The planned relay, when on, answers at `/relay` on the same TCP port, so a
   reverse proxy needs nothing extra.
 - Every port can be changed; the server listens on every address unless
   told one.
@@ -257,8 +258,8 @@ Two places, each for its own kind of setting:
   library folder chosen for recordings, or, if built-in downloads are taken on, an import target
   ([sources.md](sources.md#writing-files)). The server never writes next to
   media anywhere else.
-- `transcode/` can live elsewhere (a fast disk, a RAM disk) with
-  `transcode_dir`; so can `backups/` (Settings → Backups).
+- `backups/` can live elsewhere (Settings → Backups). A setting to move
+  `transcode/` (to a fast disk or a RAM disk) is planned.
 
 ## Keys
 
@@ -413,8 +414,9 @@ Two places, each for its own kind of setting:
   (`problem_reason`: `unreadable`, `inconsistent`, `not_bosh`,
   `undescribed`, `newer`, with `said` or `version`), and so does a backup
   refused as damaged (`details.reason`); a failure is logged as an error, and
-  administrators get `backups_changed` on the event stream; health and
-  notifications take them up when they're built.
+  administrators get `backups_changed` on the event stream; they're
+  told of it too ([notifications.md](notifications.md)). The detailed health
+  route is to take them up when it's built.
 
 ## The server's time zone
 
@@ -530,7 +532,7 @@ Then:
 
 - **Media at other paths**: locations whose root isn't found are offline,
   never empty ([scanning.md](scanning.md#finding-changes)). Settings →
-  Libraries offers **Change folder** for each: the new root is checked
+  Libraries offers **Change folder** (planned) for each: the new root is checked
   against files the location knows (names and sizes match), and every
   file keeps its id, copies, progress and history.
 - **Hardware**: the transcoder finds the new computer's encoders, and
@@ -581,12 +583,12 @@ Then:
   targets](overview.md#quality-targets)), and a benchmark in CI watches it.
   The setup code appears in the log, in a link to the setup page, until the
   owner's account exists ([accounts.md](accounts.md#first-start)).
-- **Stop** (SIGTERM, a service stop, Settings → Server → Restart): stops
+- **Stop** (SIGTERM, a service stop, the planned Settings → Server → Restart): stops
   taking requests, tells players and paired servers, saves progress of
   every session, ends recordings at the point reached (kept, marked cut
   short), lets running database writes finish, stops the transcoder, and
   exits within 30 seconds. Docker's examples set `--stop-timeout 30`.
-- **Restart from the web client** asks first when something is
+- **Restart from the web client** (planned) asks first when something is
   recording or people are watching, and says who.
 - **A crash** loses nothing written: SQLite's WAL makes every change
   durable when it's made. Scans and background work pick up where they
@@ -690,17 +692,19 @@ bearing on readiness. The planned route reports these checks.
 - each pairing, and the relay when it's on;
 - the update check, when it's on.
 
-Docker's image, the systemd unit and the Synology package use
-`/health/ready`. Settings shows the same checks, with what to do about
-each; Home shows administrators any that are unhealthy.
+Settings will show the same checks, with what to do about each, and Home
+any that are unhealthy, to administrators.
+
+Docker's image and the Synology package use `/health/ready`, through
+`bosh health`. The systemd unit doesn't check it.
 
 ## Metrics
 
-- **Prometheus's format** at `GET /metrics`, off by default, turned on in
+- **Prometheus's format** (planned) at `GET /metrics`, off by default, turned on in
   Settings → Server. It takes a tool token with the `activity` scope
   ([accounts.md](accounts.md#scopes)), or answers on its own address (say
   `127.0.0.1:9091`) for a collector on the same computer.
-- **What**: requests by route family and status, and their duration;
+- **What it says** (planned): requests by route family and status, and their duration;
   streams by method (direct, remux, audio, transcode) and source kind;
   conversions and the transcoder's load; bytes sent, relayed and read
   from each backend; scans, files waiting to be read, background work
@@ -779,17 +783,17 @@ each; Home shows administrators any that are unhealthy.
 ## Disk space
 
 The server watches free space where it writes and acts before it runs
-out:
+out. The rows are planned except where they say built:
 
 | Folder | Below 5 GB (or 5%) | Below 1 GB |
 |---|---|---|
-| Data folder | Warns administrators; background work pauses | Refuses new scans' writes and uploads; playback and sign-in go on |
+| Data folder | Warns administrators (built, and for the disks of `transcode/`, `backups/` and libraries); background work pauses | Refuses new scans' writes and uploads; playback and sign-in go on |
 | `transcode/` | The transcoder prunes old segments first | New conversions refused with `no_space`; direct play goes on |
 | Recordings' folder | Warns, naming the recordings coming up | New recordings don't start, and say why in the guide |
 | `backups/` | Older backups beyond the newest 3 removed | Backups fail, and health says so |
 | `conversions/` (on the data folder's disk) | Files kept after their devices collected them go, then new converted downloads wait (built) | Converted downloads in progress stop, back in the queue, and their people are told, below 1 GB or the first threshold where that's less (built) |
 
-- The thresholds are settings.
+- The thresholds are settings (planned).
 - Activity shows each disk's free space, and a folder below its first
   threshold with what it does about it ([web.md](web.md#activity)).
 - Database writes never fail half-done: SQLite rolls back, and the
@@ -797,11 +801,16 @@ out:
 
 ## Clean-up
 
-As Pley's: after scans that removed something, once a day, and on demand
-(Settings → Server → Storage, which shows the space each folder uses).
+Each kind of file is cleared as below. A pass over the whole data folder, as
+Pley's, after scans that removed something, once a day and on demand
+(Settings → Server → Storage, which shows the space each folder uses), is
+planned.
 
-- Pictures and generated files nothing uses any more are removed, never
-  younger than an hour, nor any handed out in the last hour.
+- Pictures and generated files nothing uses any more are removed by the planned
+  pass, never younger than an hour, nor any handed out in the last hour.
+  Built so far: seek previews no file uses, composed covers no longer asked
+  for, old posters of titles that aren't here, and pictures found damaged.
+  Others stay ([catalog.md](catalog.md#artwork)).
 - A converted download's file is kept once every download that uses it
   is on its device or ended, for another device to take the same, for 30
   days at most or until its copy goes; a file nobody has collected goes 7
@@ -866,8 +875,8 @@ first account exists, starting the server prints a fresh setup code
 | `bosh backup [--to <folder>]` | Makes a backup, the server running or not (it reads one snapshot beside the server); `--to` leaves the backups folder's own alone |
 | `bosh restore <file> [--without-keys] [--passphrase-file <file>] [--no-backup-first]` | Restores a backup, asking for its passphrase if it holds keys; the server stopped |
 | `bosh check` (planned) | Checks the database's integrity and the data folder's files, and says what's wrong |
-| `bosh reset-password <name> [--password-file <file>]` | With the server stopped, sets a password from the file or terminal. Ends sessions, Jellyfin tokens, app passwords and pending Quick Connect approvals. Leaves two-step sign-in unchanged ([accounts.md](accounts.md#getting-back-in)) |
-| `bosh reset-two-step <name>` | Turns off an account's two-step sign-in and removes its passkeys, for someone locked out with no app, passkey or recovery code left, and ends its sessions; the server stopped ([accounts.md](accounts.md#getting-back-in)) |
+| `bosh reset-password <name> [--password-file <file>]` | With the server stopped, sets a password from the file or terminal. Ends every sign-in and leaves two-step sign-in unchanged ([accounts.md](accounts.md#getting-back-in)) |
+| `bosh reset-two-step <name>` | Turns off an account's two-step sign-in and removes its passkeys, for someone locked out with no app, passkey or recovery code left, and ends every sign-in, its apps' too; the server stopped ([accounts.md](accounts.md#getting-back-in)) |
 | `bosh setup-code` (planned) | Prints a new setup code, only while no owner account exists |
 | `bosh support-bundle` (planned) | Writes a support bundle |
 | `bosh health` | Asks the server on this computer whether it's ready (`/health/ready`), for Docker's health check; exits 0 if it is |

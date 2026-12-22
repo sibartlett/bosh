@@ -16,8 +16,8 @@ their rules and the schedule ([web.md](web.md#live-tv)). Built: casting channels
 recording rules moved in ([moving-in.md](moving-in.md#recording-rules)).
 The server also supports [Schedules Direct](#schedules-direct) guides.
 To come: for phase 3, recordings on the calendar and their
-notifications, and sharing with paired servers; Live
-TV through sources; and the gaps the sections below list as not yet,
+notifications, HDHomeRun tested against Threadfin, and sharing with
+paired servers; Live TV through sources; and the gaps the sections below list as not yet,
 such as recordings in Activity.
 Meets LIVE-1 to LIVE-6 in the [overview](overview.md#live-tv-live). Starts
 from Pley's Live TV (its `livetv` module and the Live TV part of its API
@@ -1060,8 +1060,8 @@ A source server can share Live TV with a pairing, as a media type
   service: an M3U and XMLTV server, an Xtream API, and an HDHomeRun, whose
   network API is small (`discover.json`, `lineup.json`, stream addresses,
   tuner status).
-- **HDHomeRun** is also tested against Threadfin, which presents an IPTV
-  playlist as an HDHomeRun on the network, before each release. Real
+- **HDHomeRun** will also be tested before each release against Threadfin,
+  which presents an IPTV playlist as an HDHomeRun on the network (not done yet). Real
   tuners are checked by the people who have them, and the docs say so.
 - Recordings, conflicts and taking connections over are tested with the
   fakes, with time sped up.

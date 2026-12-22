@@ -185,8 +185,8 @@ Where profiles come from:
 {
   work: Id;                       // or channel: Id (Live TV, live.md)
   copy?: Id;                      // left out: the server chooses (Choosing a copy)
-  device: Id;                     // the player's device id; its stored profile unless `profile` is sent
-  profile?: DeviceProfile;
+  device: Id;                     // the player's device id
+  profile: DeviceProfile;         // optional once a device's profile is stored (planned)
   start_ms?: number;              // left out: the resume point
   quality?: "original" | "auto" | QualityId; // left out: the profile's saved choice for this device
   audio?: TrackId | null;         // left out: the server chooses (Tracks)
@@ -724,7 +724,7 @@ every client steps alike and a new client gets Automatic by reporting.
   yet made instead, as Pley's `live_bitrate` does, with the same floors.
 - **Memory**: what a network carries, per profile, device and network (a
   keyed hash of the address, never the address): the last step's bitrate
-  for 24 hours, a speed test for 7 days. The next title away from home
+  for 24 hours (the planned speed test's, for 7 days). The next title away from home
   starts at it; at home it's not read.
 - **Not offered** where the player chooses its own bitrate: Jellyfin's
   apps ([jellyfin.md](jellyfin.md#playing)).
@@ -1336,6 +1336,8 @@ DELETE /api/v1/playback/{session}/queue                  → Queue   // clears U
 
 ## Watching together
 
+Planned: none of this section is built.
+
 Several devices of one account play one title at the same moment: a
 laptop and a TV in different rooms, a phone beside a screen, or two
 profiles of a household on their own devices. From phase 1e, in the web
@@ -1377,7 +1379,7 @@ night with friends) are [under consideration](../PLAN.md#under-consideration).
   (the others still play, pause and seek), and a title is added only if
   every profile in the group can see it: otherwise it's refused
   (`not_found`), named to no one.
-- **Keeping together (planned)**: the server holds the group's clock. Each player
+- **Keeping together**: the server holds the group's clock. Each player
   measures its offset from the server's clock (`GET /api/v1/time`, a few
   samples, the one with the shortest round trip) and is told "play from P
   at server time T", with T far enough ahead (at least 500 ms, more where a

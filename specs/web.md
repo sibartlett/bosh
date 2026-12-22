@@ -1012,10 +1012,11 @@ and its `logo_tone`.
   the top. A playlist or collection
   partly loaded is reordered as shown: a title dragged is placed after the
   one it now follows, and what isn't loaded keeps its place.
-- **Sorts and filters** drawn from the server's browse description
-  ([api.md](api.md#listings)): choices, ranges, toggles, text; the chosen
-  ones are in the address, so a filtered view can be bookmarked. Saved
-  views per profile.
+- **Filters**: watch status, genre and availability. The chosen ones are
+  in the address, so a filtered view can be bookmarked.
+- **Sorts and more filters (planned)**, drawn from the server's browse
+  description ([api.md](api.md#listings)): choices, ranges, toggles, text;
+  and saved views per profile.
 - **Alphabet bar (planned)** for title sorts, from the letters' counts; a date bar
   of years for date sorts. Follow the filtered listing and its direction.
   On desktop the alphabet stays fixed on the right and marks the current
@@ -1025,8 +1026,8 @@ and its `logo_tone`.
   grouping numbers and other scripts under #. Choose a stop to focus the
   first matching poster. Load earlier pages going up without losing the
   focused title. See [Shelf and grid](../DESIGN.md#shelf-and-grid).
-- Keep sorting visible. An expandable filter panel groups watch status, genre,
-  year, resolution and dynamic range when available. Active filters remain
+- Keep sorting visible once it's built. An expandable filter panel groups the filters,
+  with year, resolution and dynamic range to come. Active filters remain
   visible and individually removable with the panel closed.
 - Movie and collection posters use a 2:3 width-to-height ratio wherever they appear.
 - **Badges** on posters: watched, in progress, a new episode, and where a
@@ -1814,7 +1815,7 @@ version 1.
   here, in the sidebar after Live TV and at the head of the phones'
   Libraries sheet) goes; its old address opens Requests for a profile
   with rows to request, else Home.
-- **Calendar**: episodes and recordings to come (and, later,
+- **Calendar (planned)**: episodes and recordings to come (and, later,
   releases), by week or month, for the shows the profile follows, with a
   list on phones; administrators can see everything. A button gives the
   profile's calendar feed for other calendar apps
@@ -1857,7 +1858,7 @@ the device name and playback protocol.
   controls (play, pause, seek,
   tracks, volume where it has it, stop), through the remote socket
   ([api.md](api.md#remote-control)).
-- **Playing together**: "Play together" in the cast menu ticks several of
+- **Playing together** (planned): "Play together" in the cast menu ticks several of
   the account's players to play the title in sync; an open player can
   join a running group from its own menu. The player shows the group's
   devices, which it waits for, and which has sound, with a tap to mute or
@@ -1977,7 +1978,7 @@ Under the profile's picture → Account:
   set quiet hours and the time zone, subscribe this browser and send a test.
   Administrators also set the daily summary time. Security notices have no switches.
 
-[Your data](accounts.md#disabling-and-deleting) and the following connection settings are planned.
+[Your data](accounts.md#disabling-and-deleting) is planned.
 For eligible main profiles link to Account → Email for the account's
 email. Other profiles cannot see the address or use it for delivery.
 For services available to the active profile, show the fixed ntfy server with

@@ -87,8 +87,6 @@ answers yes, AI training no. It points to `/sitemap.xml`, which the build writes
 each with the date of the newest commit to its sources as `<lastmod>`, left out
 without a full git clone.
 [`public/llms.txt`](public/llms.txt) describes the site for language models.
-Keep the [checklist data](src/data/feature-checklist.ts) in sync with the code,
-the build notes in the specs, and the roadmap.
 
 ## Screenshot refresh
 

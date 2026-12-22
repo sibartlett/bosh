@@ -1568,6 +1568,8 @@ device shows it), resuming, Live TV and remote control:
 
 Jellyfin for Android TV is the same app on Android TV and Google TV, so Fire
 TV stands for those too, apart from what differs in the devices' players.
+Infuse, Jellyfin Media Player and Jellyfin for Android TV haven't been
+checked yet ([hand checks](hand-checks.md#waiting)).
 
 ### The early resume check
 
