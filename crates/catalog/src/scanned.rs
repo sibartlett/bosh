@@ -6,7 +6,7 @@
 //! Each call is one short transaction, and reads nothing from outside: the
 //! scanner reads files first and hands over what it found.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use sqlx::{Sqlite, Transaction};
 use unicode_normalization::UnicodeNormalization;
@@ -799,54 +799,17 @@ impl Catalog {
         let now = self.context.now_ms();
         let before = now.saturating_sub(MISSING_FOR);
         let mut tx = self.db.write().await?;
-        // Their works, and the files among them whose NFOs gave something:
-        // once those are gone, what they gave is let go, as when an NFO goes.
-        let missing = sqlx::query!(
-            r#"SELECT DISTINCT c.work_id AS "work!: Uuid", f.id AS "file!: Uuid", f.sidecars FROM files f
-               JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id
-               WHERE f.location_id = ?1 AND f.missing_since <= ?2"#,
+        let gone = sqlx::query_scalar!(
+            r#"SELECT f.id AS "id!: Uuid" FROM files f WHERE f.location_id = ?1 AND f.missing_since <= ?2
+                 AND NOT EXISTS (SELECT 1 FROM copy_parts p JOIN copy_parts q ON q.copy_id = p.copy_id
+                                 JOIN files g ON g.id = q.file_id
+                                 WHERE p.file_id = f.id AND (g.missing_since IS NULL OR g.missing_since > ?2))"#,
             location,
             before
         )
         .fetch_all(&mut *tx)
         .await?;
-        let mut works: Vec<Uuid> = missing.iter().map(|row| row.work).collect();
-        works.sort_unstable();
-        works.dedup();
-        let gave: Vec<(Uuid, Uuid)> = missing
-            .into_iter()
-            .filter(|row| nfo_of(&row.sidecars).is_some_and(|nfo| nfo.said || nfo.locked))
-            .map(|row| (row.work, row.file))
-            .collect();
-        let gone: HashSet<Uuid> = sqlx::query_scalar!(
-            r#"DELETE FROM files WHERE location_id = ?1 AND missing_since <= ?2 AND NOT EXISTS (
-                     SELECT 1 FROM copy_parts p JOIN copy_parts q ON q.copy_id = p.copy_id
-                     JOIN files g ON g.id = q.file_id
-                     WHERE p.file_id = files.id AND (g.missing_since IS NULL OR g.missing_since > ?2))
-               RETURNING id AS "id!: Uuid""#,
-            location,
-            before
-        )
-        .fetch_all(&mut *tx)
-        .await?
-        .into_iter()
-        .collect();
-        let removed = u64::try_from(gone.len()).unwrap_or(u64::MAX);
-        if removed > 0 {
-            let seq = next_seq(&mut tx).await?;
-            let mut forgotten: Vec<Uuid> =
-                gave.into_iter().filter(|(_, file)| gone.contains(file)).map(|(work, _)| work).collect();
-            forgotten.sort_unstable();
-            forgotten.dedup();
-            for work in forgotten {
-                crate::local::forget_gone_nfos(&mut tx, work, name_of, seq).await?;
-            }
-        }
-        for work in works {
-            remove_empty_copies(&mut tx, work).await?;
-            availability(&mut tx, work, now).await?;
-            local_artwork(&mut tx, &self.context, work).await?;
-        }
+        let removed = remove_files(&mut tx, &self.context, &gone, name_of, now).await?;
         tx.commit().await?;
         Ok(removed)
     }
@@ -1166,8 +1129,65 @@ async fn present_parts(tx: &mut Transaction<'static, Sqlite>, copy: Uuid) -> Res
     .await?)
 }
 
+/// Removes the records of `files`, gone for good or taken out by an
+/// administrator, and the copies left with none. What the NFOs of those
+/// that went gave works that stay is let go, as when an NFO goes
+/// (`name_of` as [`crate::NameOf`]), and the works' availability and
+/// pictures follow. How many went.
+pub(crate) async fn remove_files(
+    tx: &mut Transaction<'static, Sqlite>,
+    context: &context::Context,
+    files: &[Uuid],
+    name_of: crate::NameOf<'_>,
+    now: i64,
+) -> Result<u64, CatalogError> {
+    if files.is_empty() {
+        return Ok(0);
+    }
+    let ids = crate::ids_json(files);
+    let rows = sqlx::query!(
+        r#"SELECT w.id AS "work!: Uuid", w.kind, w.parent_id AS "parent?: Uuid", w.root_id AS "root!: Uuid", f.sidecars
+           FROM files f JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id
+           JOIN works w ON w.id = c.work_id
+           WHERE f.id IN (SELECT unhex(value) FROM json_each(?1))"#,
+        ids
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    // Each work, and whether an NFO of a file going gave it anything.
+    let mut works: BTreeMap<Uuid, bool> = BTreeMap::new();
+    // Their seasons, then their shows, counted once each at the end.
+    let (mut seasons, mut shows) = (BTreeSet::new(), BTreeSet::new());
+    for row in rows {
+        *works.entry(row.work).or_default() |= nfo_of(&row.sidecars).is_some_and(|nfo| nfo.gave());
+        if row.kind == "episode" {
+            seasons.extend(row.parent.filter(|parent| *parent != row.root));
+            shows.insert(row.root);
+        }
+    }
+    let removed = sqlx::query!("DELETE FROM files WHERE id IN (SELECT unhex(value) FROM json_each(?1))", ids)
+        .execute(&mut **tx)
+        .await?
+        .rows_affected();
+    if works.values().any(|gave| *gave) {
+        let seq = next_seq(tx).await?;
+        for (work, _) in works.iter().filter(|(_, gave)| **gave) {
+            crate::local::forget_gone_nfos(tx, *work, name_of, seq).await?;
+        }
+    }
+    for work in works.into_keys() {
+        remove_empty_copies(tx, work).await?;
+        episode_availability(tx, work, now).await?;
+        local_artwork(tx, context, work).await?;
+    }
+    for tree in seasons.into_iter().chain(shows) {
+        crate::shows::tree_availability(tx, tree, now).await?;
+    }
+    Ok(removed)
+}
+
 /// Copies of `work` with no files left go (catalog.md#copies).
-pub(crate) async fn remove_empty_copies(tx: &mut Transaction<'static, Sqlite>, work: Uuid) -> Result<(), CatalogError> {
+async fn remove_empty_copies(tx: &mut Transaction<'static, Sqlite>, work: Uuid) -> Result<(), CatalogError> {
     sqlx::query!(
         "DELETE FROM copies WHERE work_id = ?1 AND NOT EXISTS (SELECT 1 FROM copy_parts p WHERE p.copy_id = copies.id)",
         work
@@ -1250,10 +1270,9 @@ async fn availability_of(
                                 AND (MIN(p.position) <> 1 OR MAX(p.position) <> COUNT(*)) THEN 0
                            ELSE MIN(CASE WHEN f.missing_since IS NULL AND l.reachable = 1 THEN 1 ELSE 0 END) END AS ok,
                       MAX(f.missing_since IS NOT NULL) AS gone
-               FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
+               FROM visible_copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
                JOIN locations l ON l.id = f.location_id
                WHERE c.work_id = ?1
-                 AND c.id NOT IN (SELECT copy_id FROM hidden_copies)
                GROUP BY c.id, l.library_id)
            SELECT library_id AS "library!: Uuid", COUNT(*) AS "copies!: i64", SUM(ok) AS "reachable!: i64",
                   MIN(added) AS "added!: i64", SUM(gone = 0) AS "present!: i64",
@@ -1304,14 +1323,14 @@ async fn availability_of(
     // when its copy arrives (wants.rs).
     sqlx::query!(
         "DELETE FROM library_works WHERE work_id = ?1 AND library_id NOT IN (
-             SELECT l.library_id FROM copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
-             JOIN locations l ON l.id = f.location_id WHERE c.work_id = ?1
-               AND c.id NOT IN (SELECT copy_id FROM hidden_copies))
+             SELECT l.library_id FROM visible_copies c JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
+             JOIN locations l ON l.id = f.location_id WHERE c.work_id = ?1)
            AND library_id NOT IN (SELECT library_id FROM requests WHERE work_id = ?1)",
         work
     )
     .execute(&mut **tx)
     .await?;
+    none_left(tx, work, &rows.iter().map(|row| row.library).collect::<Vec<_>>()).await?;
     let gone = if rows.is_empty() { Some(now) } else { None };
     sqlx::query!(
         "UPDATE works SET copies_gone = CASE WHEN ?2 IS NULL THEN NULL ELSE coalesce(copies_gone, ?2) END,
@@ -1331,6 +1350,26 @@ async fn availability_of(
         }
         crate::shows::tree_availability(tx, tree.root, now).await?;
     }
+    Ok(())
+}
+
+/// `work`'s rows outside `libraries`, those it has copies in, are kept for a
+/// request alone: they say none is left, and nothing arrived, so Recently
+/// Added leaves it out and dates it anew once a file comes.
+pub(crate) async fn none_left(
+    tx: &mut Transaction<'static, Sqlite>,
+    work: Uuid,
+    libraries: &[Uuid],
+) -> Result<(), CatalogError> {
+    let libraries = crate::ids_json(libraries);
+    sqlx::query!(
+        "UPDATE library_works SET copies = 0, reachable = 0, added = NULL WHERE work_id = ?1 AND copies > 0
+             AND library_id NOT IN (SELECT unhex(value) FROM json_each(?2))",
+        work,
+        libraries
+    )
+    .execute(&mut **tx)
+    .await?;
     Ok(())
 }
 

@@ -282,7 +282,8 @@ struct Inner {
     /// as tests do.
     cpu: Option<CpuPool>,
     permits: Arc<Semaphore>,
-    /// Hashing pictures not in the blob store.
+    /// Hashing pictures: those not in the blob store, and the store's own
+    /// as they're read and checked.
     hashing: Arc<Semaphore>,
     /// Card copies made ahead: one at a time, so requests keep a turn.
     ahead: Arc<Semaphore>,
@@ -368,9 +369,17 @@ impl Resizer {
         }
     }
 
-    /// Held inside the blocking task, including if its caller goes away.
-    pub(crate) async fn hash_turn(&self) -> io::Result<tokio::sync::OwnedSemaphorePermit> {
-        self.inner.hashing.clone().acquire_owned().await.map_err(io::Error::other)
+    /// Runs `work`, which hashes a picture, off the async threads but not
+    /// behind the processor pool's queue: [`HASHED_AT_ONCE`] at a time,
+    /// each holding its turn to the end, even if its caller goes away.
+    pub(crate) async fn hashed<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static) -> io::Result<T> {
+        let turn = self.inner.hashing.clone().acquire_owned().await.map_err(io::Error::other)?;
+        tokio::task::spawn_blocking(move || {
+            let _turn = turn;
+            work()
+        })
+        .await
+        .map_err(io::Error::other)
     }
 
     /// `bytes`, made as `ask` asks: for a picture that isn't in the blob
@@ -379,16 +388,7 @@ impl Resizer {
         if ask.is_plain() {
             return Ok(Made::stored(bytes));
         }
-        // Hashed off the async threads, but not behind the processor
-        // pool's queue; a few at a time, holding the turn to the end.
-        let turn = self.hash_turn().await?;
-        let (hash, bytes) = tokio::task::spawn_blocking(move || {
-            let _turn = turn;
-            let hash = hash_of(&bytes);
-            (hash, bytes)
-        })
-        .await
-        .map_err(io::Error::other)?;
+        let (hash, bytes) = self.hashed(move || (hash_of(&bytes), bytes)).await?;
         let made = self.made(&hash, ask, async { Ok(Some(bytes)) }).await?;
         Ok(made.unwrap_or_else(|| Made::stored(Vec::new())))
     }

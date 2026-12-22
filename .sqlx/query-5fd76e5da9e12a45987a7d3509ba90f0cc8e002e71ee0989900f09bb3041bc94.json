@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE library_works SET copies = 0, reachable = 0, added = NULL WHERE work_id = ?1 AND copies > 0\n             AND library_id NOT IN (SELECT unhex(value) FROM json_each(?2))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "5fd76e5da9e12a45987a7d3509ba90f0cc8e002e71ee0989900f09bb3041bc94"
+}

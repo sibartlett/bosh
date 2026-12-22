@@ -147,13 +147,15 @@ pub fn choose<'a, T>(
     pick(|r| !is_unrated(r)).or_else(|| pick(|r| !r.trim().is_empty()))
 }
 
-/// Whether a refresh puts `found` (a rating and its country) in place of
-/// `current`'s, for a work wanted in `wanted`: a rating over one saying
-/// there's none ("NR"), never the other way; else one from the same
-/// country, or from one `choose` prefers. A current rating without a
-/// country is taken as the wanted country's, as ratings were before they
-/// stood in from others.
-pub fn prefers(found: (&str, &str), current: (Option<&str>, &str), wanted: &str, kind: &str) -> bool {
+/// Whether a refresh puts `found` (the rating [`choose`] picked of what's
+/// given now, and its country) in place of `current`'s, for a work wanted
+/// in `wanted`: a rating over one saying there's none ("NR"), never the
+/// other way; else unless `current` is from a country `choose` prefers.
+/// Between two countries it prefers alike, the pick is taken whatever the
+/// ages: the rating it replaces was lowered, or isn't given any more. A
+/// current rating without a country is taken as the wanted country's, as
+/// ratings were before they stood in from others.
+pub fn prefers(found: (&str, &str), current: (Option<&str>, &str), wanted: &str) -> bool {
     let ((found_country, found_rating), (current_country, current_rating)) = (found, current);
     match (is_unrated(found_rating), is_unrated(current_rating)) {
         (false, true) => return true,
@@ -170,12 +172,7 @@ pub fn prefers(found: (&str, &str), current: (Option<&str>, &str), wanted: &str,
             2
         }
     };
-    current_country.eq_ignore_ascii_case(found_country)
-        || rank(found_country) < rank(current_country)
-        || (rank(found_country) == 2
-            && rank(current_country) == 2
-            && age_of(found_rating, Some(found_country), wanted, kind)
-                > age_of(current_rating, Some(current_country), wanted, kind))
+    rank(found_country) <= rank(current_country)
 }
 
 /// Whether the table has `country`'s ratings.
@@ -335,16 +332,17 @@ mod tests {
 
     #[test]
     fn a_rating_gives_way_only_to_one_preferred() {
-        assert!(prefers(("CA", "14+"), (Some("US"), "TV-14"), "CA", "movie"));
-        assert!(prefers(("US", "TV-14"), (Some("DE"), "16"), "CA", "movie"));
-        assert!(prefers(("US", "TV-MA"), (Some("US"), "TV-14"), "CA", "movie"), "the same country's, as it changes");
-        assert!(!prefers(("US", "TV-14"), (Some("CA"), "14+"), "CA", "movie"), "a library's country's rating stays");
-        assert!(prefers(("DE", "16"), (Some("GB"), "15"), "CA", "movie"));
-        assert!(!prefers(("DE", "16"), (Some("US"), "TV-14"), "CA", "movie"));
-        assert!(prefers(("US", "TV-14"), (Some("CA"), "NR"), "CA", "movie"), "a rating over none");
-        assert!(!prefers(("CA", "NR"), (Some("US"), "TV-14"), "CA", "movie"), "never none over a rating");
-        assert!(!prefers(("US", "TV-14"), (None, "14+"), "CA", "movie"), "without a country: the wanted one's");
-        assert!(prefers(("CA", "18+"), (None, "14+"), "CA", "movie"));
+        assert!(prefers(("CA", "14+"), (Some("US"), "TV-14"), "CA"));
+        assert!(prefers(("US", "TV-14"), (Some("DE"), "16"), "CA"));
+        assert!(prefers(("US", "TV-MA"), (Some("US"), "TV-14"), "CA"), "the same country's, as it changes");
+        assert!(!prefers(("US", "TV-14"), (Some("CA"), "14+"), "CA"), "a library's country's rating stays");
+        assert!(prefers(("DE", "16"), (Some("GB"), "15"), "CA"));
+        assert!(prefers(("GB", "15"), (Some("DE"), "18"), "CA"), "picked now DE's is lower, or gone");
+        assert!(!prefers(("DE", "16"), (Some("US"), "TV-14"), "CA"));
+        assert!(prefers(("US", "TV-14"), (Some("CA"), "NR"), "CA"), "a rating over none");
+        assert!(!prefers(("CA", "NR"), (Some("US"), "TV-14"), "CA"), "never none over a rating");
+        assert!(!prefers(("US", "TV-14"), (None, "14+"), "CA"), "without a country: the wanted one's");
+        assert!(prefers(("CA", "18+"), (None, "14+"), "CA"));
     }
 
     #[test]

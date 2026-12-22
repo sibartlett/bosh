@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT f.id AS \"id!: Uuid\" FROM locations l JOIN files f ON f.location_id = l.id\n               WHERE l.library_id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "bfcf7e6a050a27a5dd5e80f1fb7546257e3f166945acf6dbf50653671db13722"
+}

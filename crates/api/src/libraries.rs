@@ -262,10 +262,12 @@ pub(crate) async fn send_scans_queued(
     // change.
     let mut unread = read.is_none();
     let mut waiting = read.unwrap_or_default();
+    // Locations last told as queued, so a scan whose wait ran out and then
+    // starts isn't told of twice.
+    let mut announced = HashSet::new();
     // Scans whose wait ran out that the queue couldn't say were due then
     // (unread, or its clock behind this timer's), with the tries left:
     // asked again in a moment, and told once they're found due.
-    let mut announced = HashSet::new();
     let mut unsure: Vec<(Uuid, u32)> = Vec::new();
     loop {
         let left = waiting.first().map(|(_, at)| at.saturating_sub(state.context.clock().elapsed()));
@@ -437,18 +439,10 @@ async fn listed(state: &AppState, viewer: &Viewer, effective: &limits::Effective
                 .into_response();
             }
             let ids: Vec<Uuid> = seen.iter().map(|l| l.library.id).collect();
-            // One cached sample across all libraries.
             let (works, hints) = tokio::join!(
                 work_counts(state, &effective.access, &ids),
-                state.catalog.resume_libraries(viewer.profile, &effective.access, crate::works::CONTINUE_AT_MOST)
+                resume_hints(state, viewer.profile, &effective.access)
             );
-            let hints = match hints {
-                Ok(hints) => hints,
-                Err(err) => {
-                    tracing::warn!("the libraries' resume hints can't be read: {err}");
-                    HashMap::new()
-                }
-            };
             let mut resume_layout = Some(false);
             let items = seen
                 .into_iter()
@@ -467,6 +461,27 @@ async fn listed(state: &AppState, viewer: &Viewer, effective: &limits::Effective
             Json(LibraryList { scan_kinds: scan::scanned_kinds().collect(), items, resume_layout }).into_response()
         }
         Err(err) => internal(&err),
+    }
+}
+
+/// How long the libraries' answer waits for its resume hints.
+const HINTS_WAIT: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// Which libraries have one of `profile`'s resume cards: one cached sample
+/// across all of them. A slow one mustn't hold up navigation: it's left out,
+/// the client keeps the layout it last saw, and it's read to the end beside
+/// the answer, so the next one finds it kept.
+async fn resume_hints(state: &AppState, profile: Uuid, access: &catalog::Access) -> HashMap<Uuid, bool> {
+    let (catalog, access) = (state.catalog.clone(), access.clone());
+    let reading = tokio::spawn(async move {
+        catalog.resume_libraries(profile, &access, crate::works::CONTINUE_AT_MOST).await.unwrap_or_else(|err| {
+            tracing::warn!("the libraries' resume hints can't be read: {err}");
+            HashMap::new()
+        })
+    });
+    match tokio::time::timeout(HINTS_WAIT, reading).await {
+        Ok(Ok(hints)) => hints,
+        Ok(Err(_)) | Err(_) => HashMap::new(),
     }
 }
 
@@ -868,7 +883,7 @@ pub(crate) async fn remove_location(
     let Ok(Path((id, location))) = ids else {
         return ApiError::not_found().into_response();
     };
-    match state.catalog.remove_location(id, location).await {
+    match state.catalog.remove_location(id, location, &scan::names(&state.context)).await {
         Ok(true) => {
             publish(&state, id);
             StatusCode::NO_CONTENT.into_response()
@@ -1003,7 +1018,7 @@ pub(crate) async fn remove(
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
     };
-    match state.catalog.remove_library(id).await {
+    match state.catalog.remove_library(id, &scan::names(&state.context)).await {
         Ok(true) => {
             publish(&state, id);
             crate::requests::release_soon(&state).await;
@@ -1307,7 +1322,7 @@ pub(crate) async fn forget_location(
     if scanning(&state, location) {
         return ApiError::new(ErrorCode::Conflict, "libraries.folderBeingChecked").into_response();
     }
-    match state.catalog.forget_location(id, location, scan::name_after_forget).await {
+    match state.catalog.forget_location(id, location, &scan::names(&state.context)).await {
         Ok(Some(files)) => {
             publish(&state, id);
             Json(Forgotten { files }).into_response()
@@ -1358,7 +1373,7 @@ pub(crate) async fn forget_missing(
     if scanning(&state, location) {
         return ApiError::new(ErrorCode::Conflict, "libraries.folderBeingChecked").into_response();
     }
-    match state.catalog.forget_missing(id, location, scan::name_after_forget).await {
+    match state.catalog.forget_missing(id, location, &scan::names(&state.context)).await {
         Ok(Some(files)) => {
             publish(&state, id);
             Json(Forgotten { files }).into_response()
@@ -1573,7 +1588,7 @@ pub(crate) async fn cards_with(
             catalog.episode_places(access, &episodes).await?,
             catalog.played_with(&episodes).await?,
             catalog.chosen_pictures(&episodes, "thumb").await?,
-            catalog.durations(&episodes).await?,
+            catalog.durations(access, &episodes).await?,
         )
     };
     // The pair's other numbers, for "E1–2".
@@ -1637,11 +1652,13 @@ pub(crate) async fn cards_with(
                 copies: w.copies,
                 seasons,
                 available: w.reachable > 0,
-                unavailable: reasons.get(&w.id).map(|counts| match counts {
-                    (0, _) => CardUnavailable::Offline,
-                    (_, 0) => CardUnavailable::Missing,
-                    _ => CardUnavailable::Mixed,
-                }),
+                unavailable: match reasons.get(&w.id) {
+                    // Neither: its discs skip a number.
+                    None | Some((0, 0)) => None,
+                    Some((0, _)) => Some(CardUnavailable::Offline),
+                    Some((_, 0)) => Some(CardUnavailable::Missing),
+                    Some(_) => Some(CardUnavailable::Mixed),
+                },
                 origin: facts.origin,
                 original_title: facts.original_title,
                 summary: facts.summary,

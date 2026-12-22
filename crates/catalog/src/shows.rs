@@ -838,7 +838,8 @@ pub(crate) async fn tree_availability(
         .await?;
     }
     crate::scanned::stamp_added(tx, work).await?;
-    let libraries = crate::ids_json(&rows.iter().map(|r| r.library).collect::<Vec<_>>());
+    let here: Vec<Uuid> = rows.iter().map(|r| r.library).collect();
+    let libraries = crate::ids_json(&here);
     // A show a request puts in a library stays there (requested.rs).
     sqlx::query!(
         "DELETE FROM library_works WHERE work_id = ?1 AND library_id NOT IN (SELECT unhex(value) FROM json_each(?2))
@@ -848,6 +849,7 @@ pub(crate) async fn tree_availability(
     )
     .execute(&mut **tx)
     .await?;
+    crate::scanned::none_left(tx, work, &here).await?;
     let gone = if rows.is_empty() { Some(now) } else { None };
     sqlx::query!(
         "UPDATE works SET copies_gone = CASE WHEN ?2 IS NULL THEN NULL ELSE coalesce(copies_gone, ?2) END,

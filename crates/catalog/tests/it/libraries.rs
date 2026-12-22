@@ -80,8 +80,8 @@ async fn a_library_is_added_with_its_locations_last_in_order() {
     assert!(read.locations[0].reachable);
     assert_eq!(catalog.library(Uuid::from_u128(5)).await.unwrap(), None);
 
-    assert!(catalog.remove_library(first.library.id).await.unwrap());
-    assert!(!catalog.remove_library(first.library.id).await.unwrap());
+    assert!(catalog.remove_library(first.library.id, &|_, _| catalog::Named::default()).await.unwrap());
+    assert!(!catalog.remove_library(first.library.id, &|_, _| catalog::Named::default()).await.unwrap());
     assert_eq!(catalog.library(first.library.id).await.unwrap(), None);
     assert_eq!(catalog.libraries().await.unwrap().len(), 1);
 }

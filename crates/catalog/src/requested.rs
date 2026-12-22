@@ -460,8 +460,7 @@ impl Catalog {
     /// file is missing (scanning.md#finding-changes).
     pub async fn has_copy(&self, work: Uuid) -> Result<bool, CatalogError> {
         Ok(sqlx::query_scalar!(
-            r#"SELECT 1 AS "one!: i64" FROM copies c WHERE c.work_id = ?1
-                 AND c.id NOT IN (SELECT copy_id FROM hidden_copies)
+            r#"SELECT 1 AS "one!: i64" FROM visible_copies c WHERE c.work_id = ?1
                LIMIT 1"#,
             work
         )
@@ -483,8 +482,7 @@ impl Catalog {
         let rows = sqlx::query!(
             r#"SELECT e.id AS "id!: Uuid", COALESCE(n.season, s."index") AS "season?: i64",
                       COALESCE(n.number, e."index") AS "number?: f64", e.date,
-                      EXISTS (SELECT 1 FROM copies c WHERE c.work_id = e.id
-                        AND c.id NOT IN (SELECT copy_id FROM hidden_copies))
+                      EXISTS (SELECT 1 FROM visible_copies c WHERE c.work_id = e.id)
                         AS "here!: bool"
                FROM works e
                LEFT JOIN episode_numbers n ON n.work_id = e.id AND n."order" = 'aired'
@@ -1196,8 +1194,7 @@ impl Catalog {
                 "INSERT INTO wants (id, work_id, reason, rule_id, library_id, state, since, seq)
                  SELECT ?1, ?2, 'fulfiller', ?3, ?4, 'wanted', ?5, ?6
                  WHERE EXISTS (SELECT 1 FROM works WHERE id = ?2)
-                   AND NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = ?2
-                     AND c.id NOT IN (SELECT copy_id FROM hidden_copies))
+                   AND NOT EXISTS (SELECT 1 FROM visible_copies c WHERE c.work_id = ?2)
                    AND NOT EXISTS (SELECT 1 FROM wants WHERE work_id = ?2 AND reason = 'request'
                                    AND state NOT IN ('met', 'missed'))",
                 id,

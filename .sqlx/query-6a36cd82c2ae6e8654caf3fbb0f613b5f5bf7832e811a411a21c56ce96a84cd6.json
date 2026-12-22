@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT w.id AS \"id!: Uuid\", w.kind, w.title, w.year, w.revision, COALESCE(lw.added, 0) AS \"added!: i64\"\n               FROM library_works lw JOIN works w ON w.id = lw.work_id\n               WHERE lw.library_id = ?1 AND w.kind = ?2 AND w.origin = 'unidentified'\n                 AND NOT EXISTS (SELECT 1 FROM match_attempts a WHERE a.work_id = w.id AND a.tried >= ?3)\n                 AND (?4 IS NULL OR (COALESCE(lw.added, 0), w.id) < (?4, ?5))\n               ORDER BY COALESCE(lw.added, 0) DESC, w.id DESC LIMIT ?6",
+  "query": "SELECT w.id AS \"id!: Uuid\", w.kind, w.title, w.year, w.revision, COALESCE(lw.added, 0) AS \"added!: i64\"\n               FROM library_works lw JOIN works w ON w.id = lw.work_id\n               WHERE lw.library_id = ?1 AND w.kind = ?2 AND w.origin = 'unidentified'\n                 AND NOT EXISTS (SELECT 1 FROM match_attempts a WHERE a.work_id = w.id AND a.tried >= ?3)\n                 AND (?4 IS NULL OR (COALESCE(lw.added, 0), w.id) < (?4, ?5))\n                 AND (?7 IS NULL OR w.id = (SELECT root_id FROM works WHERE id = ?7))\n               ORDER BY COALESCE(lw.added, 0) DESC, w.id DESC LIMIT ?6",
   "describe": {
     "columns": [
       {
@@ -66,7 +66,7 @@
       }
     ],
     "parameters": {
-      "Right": 6
+      "Right": 7
     },
     "nullable": [
       true,
@@ -77,5 +77,5 @@
       false
     ]
   },
-  "hash": "c65e86c84e645dc76b9d9348c7a3b56d298807aecb1db974a86e4059e8fa1636"
+  "hash": "6a36cd82c2ae6e8654caf3fbb0f613b5f5bf7832e811a411a21c56ce96a84cd6"
 }

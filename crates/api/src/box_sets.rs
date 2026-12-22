@@ -206,7 +206,7 @@ async fn page(
     let ordered: Vec<catalog::WorkSummary> = works.iter().filter_map(|w| summaries.remove(w)).collect();
     let mut cards = cards(state, viewer.profile, access, ordered, false).await?;
     let runtimes = state.catalog.runtimes(&works).await?;
-    let durations = state.catalog.durations(&works).await?;
+    let durations = state.catalog.durations(access, &works).await?;
     let minutes: i64 =
         works.iter().filter_map(|w| durations.get(w).or_else(|| runtimes.get(w)).copied()).sum::<i64>() / 60_000;
     let backdrop =

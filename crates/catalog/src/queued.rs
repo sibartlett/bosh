@@ -80,9 +80,15 @@ impl Catalog {
         let rows = sqlx::query!(
             r#"SELECT w.id AS "id!: Uuid", w.kind, w.title, w.extra_type, w.date, w."index" AS "number?: i64",
                       w.runtime AS "runtime?: i64", s.title AS "show?", s.id AS "show_id?: Uuid", p."index" AS "season?: i64",
-                      (SELECT c.duration FROM copies c WHERE c.work_id = w.id AND c.id NOT IN (SELECT copy_id FROM hidden_copies)
+                      (SELECT c.duration FROM visible_copies c WHERE c.work_id = w.id
+                         AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
+                              JOIN locations l ON l.id = f.location_id WHERE p.copy_id = c.id
+                              AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?2))))
                        ORDER BY c.added DESC, c.id DESC LIMIT 1) AS "copy_duration?: i64",
-                      EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id) AS "has_copy!: bool"
+                      EXISTS (SELECT 1 FROM visible_copies c WHERE c.work_id = w.id
+                         AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
+                              JOIN locations l ON l.id = f.location_id WHERE p.copy_id = c.id
+                              AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?2))))) AS "has_copy!: bool"
                FROM works w
                LEFT JOIN works s ON s.id = w.root_id AND w.kind = 'episode'
                LEFT JOIN works p ON p.id = w.parent_id AND w.kind = 'episode'

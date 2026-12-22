@@ -655,6 +655,12 @@ async fn which_jobs_wait_their_turn_and_which_are_failing() {
     assert_eq!(jobs.waiting("test.step", &subjects, Class::Upkeep).await.unwrap(), ["a-new", "a-upkeep"]);
     // Failing, though its wait isn't over.
     assert_eq!(jobs.failing("test.step", &subjects).await.unwrap(), ["down"]);
+    // One of a part of a subject counts for the subject, not for another
+    // whose name only starts the same.
+    let wholes = ["lib", "li", "lib/title", ""].map(str::to_owned);
+    assert!(jobs.parts_queued("test.step", &wholes).await.unwrap().is_empty());
+    jobs.queue("test.step", "lib/title", Class::Waiting, true).await.unwrap();
+    assert_eq!(jobs.parts_queued("test.step", &wholes).await.unwrap(), ["lib"]);
     jobs.pause("test.step", None).await.unwrap();
     assert!(jobs.waiting("test.step", &subjects, Class::Upkeep).await.unwrap().is_empty(), "paused");
     s.handler.holding.lock().unwrap().clear();

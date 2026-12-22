@@ -588,7 +588,11 @@ impl Catalog {
                 tone: None,
             })
         };
-        let tmdb = rows.iter().find(|r| r.source == "provider").map(|r| BoxSetPoster {
+        // The one shown ([`Catalog::own_pictures`]): the first fetched, else
+        // the first, still to come.
+        let provided = || rows.iter().filter(|r| r.source == "provider");
+        let shown = provided().find(|r| r.blob.as_deref().and_then(hash_of).is_some()).or_else(|| provided().next());
+        let tmdb = shown.map(|r| BoxSetPoster {
             id: r.id,
             source: "provider".to_owned(),
             film: None,

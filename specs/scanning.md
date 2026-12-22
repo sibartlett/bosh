@@ -212,8 +212,10 @@ Each location finds changes by what its backend can do
   for a day, so a file replaced in two steps (deleted, then copied in at
   the same path) takes it back with its probe, tracks, seek previews and
   NFO's data, and its title is back as it was; after a day,
-  a scan removes it and copies left with no file. Forget does the same
-  for NFO fields and locks, keeping what the remaining copies give. A stack's missing disc
+  a scan removes it and copies left with no file. Forget, and
+  removing a folder or a library, do the same. Each time, a work that
+  stays lets go of the fields and the lock the removed files' NFOs gave
+  it, keeping what its remaining copies' NFOs give. A stack's missing disc
   stays, missing, while another of its parts is there, and its copy is
   hidden with it. A watched location is walked whole once a day, so a
   file gone from it is removed within two days at most; Scan now removes
@@ -1283,8 +1285,7 @@ its first episode.
   never a file that plays, nor a stack's disc while another of its parts
   plays. A copy that can't play says why (`unavailable`: `missing` or
   `offline`), so its page words a missing file as gone, not as a folder
-  out of reach. Like Settings' Forget, it doesn't yet let go of what a
-  forgotten file's NFO gave a work that stays. Check again, like Scan now, tries again
+  out of reach. Check again, like Scan now, tries again
   the files the probe rejected. Its tabs are Needs a match and Files with
   problems: the files the probe rejected, with FFprobe's reason as it
   said it, or Bosh's own as a code the client words (`cause`:

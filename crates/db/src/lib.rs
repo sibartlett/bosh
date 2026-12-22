@@ -708,6 +708,27 @@ mod tests {
         db.close().await;
     }
 
+    /// The hidden copies, which every listing leaves out, are found from
+    /// the few missing files, not by reading every copy's parts: also
+    /// before statistics are gathered, as during a first scan.
+    #[tokio::test]
+    async fn hidden_copies_are_found_from_the_missing_files_without_statistics() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("bosh.db")).await.unwrap();
+        db.migrate().await.unwrap();
+        for sql in ["SELECT copy_id FROM hidden_copies", "SELECT id FROM visible_copies WHERE work_id = x'01'"] {
+            let rows: Vec<(i64, i64, i64, String)> =
+                sqlx::query_as(sqlx::AssertSqlSafe(format!("EXPLAIN QUERY PLAN {sql}")))
+                    .fetch_all(db.read())
+                    .await
+                    .unwrap();
+            let plan = rows.into_iter().map(|r| r.3).collect::<Vec<_>>().join("; ");
+            assert!(plan.contains("SEARCH f USING INDEX files_missing"), "{sql}: {plan}");
+            assert!(plan.contains("SEARCH p USING COVERING INDEX copy_parts_by_file"), "{sql}: {plan}");
+        }
+        db.close().await;
+    }
+
     /// A server from before close calls were kept per copy keeps each of a
     /// movie's on its copies (not one the owner placed), and a show's on
     /// the show (scanning.md#needs-a-match).

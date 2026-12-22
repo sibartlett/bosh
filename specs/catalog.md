@@ -482,7 +482,8 @@ for profiles that use another system.
 - A refresh takes the rating the rule picks over one from the same
   country or one the rule prefers less, never over one it prefers more: a
   show rated in the library's country stays so if the provider stops
-  rating it there. A rating always replaces "NR", and "NR" never replaces
+  rating it there. Between two other countries it takes the pick, even one
+  for a lower age: the old rating was lowered or isn't given any more. A rating always replaces "NR", and "NR" never replaces
   a rating. A rating kept without a country (from before they stood in)
   counts as the library's country's. A rematch takes what the rule picks.
 - A rating the owner types has no country, so it's read as the server's
@@ -493,12 +494,6 @@ for profiles that use another system.
 - A rating the owner set or cleared, or a local file gave, outranks the
   provider's ([Where values come from](#where-values-come-from)), and a
   work whose refresh is locked keeps its own.
-- Works matched when only the library's country's was taken, unrated or
-  rated "NR", are given one at start from the ratings their match kept, by the same rule and
-  with the same exceptions, for the country of the first library they're
-  in, and their ages (and their seasons' and episodes') worked out again.
-  Movies waiting for credits use their stored ratings at start too,
-  even with no provider connected.
 
 ### Refreshing
 

@@ -1221,7 +1221,7 @@ pub(crate) async fn forget(
     // done, if they still can't play then.
     match state
         .catalog
-        .forget_unplayable(&access, work, scan::name_after_forget, |location| {
+        .forget_unplayable(&access, work, &scan::names(&state.context), |location| {
             crate::libraries::scanning(&state, location)
         })
         .await

@@ -74,6 +74,11 @@ const LOCAL_FIELDS: &[&str] =
     &["title", "original_title", "summary", "tagline", "date", "year", "content_rating", "genres", "studios"];
 
 impl NfoSidecar {
+    /// Whether it gave its work fields or a lock, to let go when it goes.
+    pub(crate) fn gave(&self) -> bool {
+        self.said || self.locked
+    }
+
     fn to_json(&self) -> Value {
         let mut entry = Map::new();
         entry.insert("kind".into(), "nfo".into());
@@ -310,9 +315,10 @@ fn clash(a: &[(String, String)], b: &[(String, String)]) -> bool {
     a.iter().any(|(p, v)| b.iter().any(|(q, w)| p == q && v != w))
 }
 
-/// What gives a file's name's title and year, by its path: the scan's
-/// reading of names, which the catalog doesn't do.
-pub type NameOf<'a> = &'a (dyn Fn(&str) -> Named + Sync);
+/// What gives a file's name's title and year, by its work's kind and its
+/// path: the scan's reading of names, which the catalog doesn't do
+/// (`scan::names`).
+pub type NameOf<'a> = &'a (dyn Fn(&str, &str) -> Named + Sync);
 
 impl Catalog {
     /// Records the subtitle files beside `file` now; its works' listings
@@ -403,7 +409,7 @@ impl Catalog {
         };
         // Whether the file's NFO gave fields or a lock before: one that
         // didn't, or no NFO, leaves nothing to take back.
-        let gave = nfo_of(&row.sidecars).is_some_and(|had| had.said || had.locked);
+        let gave = nfo_of(&row.sidecars).is_some_and(|had| had.gave());
         let nfo = nfo.map(|nfo| NfoSidecar {
             said: fields.is_some(),
             gives: fields.map(gives_of).unwrap_or_default(),
@@ -511,7 +517,7 @@ impl Catalog {
             }
             None if differs => {
                 let library = library_of_file(tx, at.file).await?;
-                let named = name_of(at.path);
+                let named = name_of(kind, at.path);
                 let guess = Guess {
                     kind: guess_kind(kind),
                     // A link names no title: the file's name stands in until
@@ -708,9 +714,10 @@ pub(crate) async fn nfo_ratings(
 ) -> Result<(), CatalogError> {
     for (path, fields) in rated {
         let row = sqlx::query!(
-            r#"SELECT c.work_id AS "work!: Uuid", b.country, b.kind,
+            r#"SELECT c.work_id AS "work!: Uuid", b.country, w.kind, w.field_sources,
                       (SELECT COUNT(*) FROM copies o WHERE o.work_id = c.work_id) AS "copies!: i64"
                FROM files f JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id
+               JOIN works w ON w.id = c.work_id
                JOIN locations l ON l.id = f.location_id JOIN libraries b ON b.id = l.library_id
                WHERE f.location_id = ?1 AND f.path = ?2 AND c.origin = 'scanned' AND c.part_of IS NULL
                ORDER BY c.id LIMIT 1"#,
@@ -720,14 +727,10 @@ pub(crate) async fn nfo_ratings(
         .fetch_optional(&mut **tx)
         .await?;
         let Some(row) = row.filter(|r| r.copies == 1) else { continue };
-        let Some((country, rating)) =
-            choose_local(&fields.content_ratings, &row.country, if row.kind == "shows" { "episode" } else { "movie" })
-        else {
+        let Some((country, rating)) = choose_local(&fields.content_ratings, &row.country, &row.kind) else {
             continue;
         };
-        let current =
-            sqlx::query_scalar!("SELECT field_sources FROM works WHERE id = ?1", row.work).fetch_one(&mut **tx).await?;
-        let mut sources = sources_of(&current);
+        let mut sources = sources_of(&row.field_sources);
         let source = sources.get("content_rating").and_then(Value::as_str).unwrap_or("provider");
         if rank(source) < rank("local") {
             continue;
@@ -1037,7 +1040,7 @@ async fn forget(
     seq: i64,
 ) -> Result<(), CatalogError> {
     let row = sqlx::query!(
-        r#"SELECT origin, title, year, refresh_locked AS "locked!: bool", field_sources FROM works WHERE id = ?1"#,
+        r#"SELECT kind, origin, title, year, refresh_locked AS "locked!: bool", field_sources FROM works WHERE id = ?1"#,
         work
     )
     .fetch_one(&mut **tx)
@@ -1054,7 +1057,7 @@ async fn forget(
         .filter(|field| !keep(field) && sources.get(*field).and_then(Value::as_str) == Some("local"))
         .collect();
     let named = match clear && forgotten.iter().any(|f| matches!(*f, "title" | "year")) {
-        true => named_of_work(tx, work, name_of).await?,
+        true => named_of_work(tx, work, &row.kind, name_of).await?,
         false => None,
     };
     for field in forgotten {
@@ -1099,9 +1102,10 @@ async fn forget(
 }
 
 /// The title and year the name of `work`'s first file there gives.
-pub(crate) async fn named_of_work(
+async fn named_of_work(
     tx: &mut Transaction<'static, Sqlite>,
     work: Uuid,
+    kind: &str,
     name_of: NameOf<'_>,
 ) -> Result<Option<Named>, CatalogError> {
     let path = sqlx::query_scalar!(
@@ -1111,7 +1115,7 @@ pub(crate) async fn named_of_work(
     )
     .fetch_optional(&mut **tx)
     .await?;
-    Ok(path.map(|path| name_of(&path)))
+    Ok(path.map(|path| name_of(kind, &path)))
 }
 
 /// Empties one of [`LOCAL_FIELDS`] other than the title and year.

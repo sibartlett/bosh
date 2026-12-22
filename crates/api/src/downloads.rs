@@ -1096,7 +1096,7 @@ async fn offline_about(
     let read = async {
         let (shows, durations, data, posters, stills, backdrops) = tokio::try_join!(
             catalog.episode_places(access, works),
-            catalog.durations(works),
+            catalog.durations(access, works),
             catalog.people_data(profile, works),
             catalog.chosen_pictures(works, "poster"),
             catalog.chosen_pictures(works, "thumb"),

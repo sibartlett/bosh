@@ -246,7 +246,10 @@ impl Catalog {
                          AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))), 0) AS "copies!: i64",
                       IFNULL((SELECT SUM(lw.reachable) FROM library_works lw WHERE lw.work_id = e.id
                          AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))), 0) AS "reachable!: i64",
-                      (SELECT c.duration FROM copies c WHERE c.work_id = e.id AND c.duration IS NOT NULL AND c.id NOT IN (SELECT copy_id FROM hidden_copies)
+                      (SELECT c.duration FROM visible_copies c WHERE c.work_id = e.id AND c.duration IS NOT NULL
+                         AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
+                              JOIN locations l ON l.id = f.location_id WHERE p.copy_id = c.id
+                              AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?2))))
                          ORDER BY c.added DESC LIMIT 1) AS "duration?: i64",
                       coalesce(e.date > ?3, 0) AS "to_air!: bool",
                       (SELECT m.work_id FROM copies f JOIN copies m ON m.id = f.part_of WHERE f.work_id = e.id

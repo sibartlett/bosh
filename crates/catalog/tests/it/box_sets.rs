@@ -358,7 +358,16 @@ async fn a_box_sets_failed_poster_makes_way_for_the_next_one() {
     f.catalog.fetch_later(&first, "gone", true).await.unwrap();
     let second = f.catalog.artwork_to_fetch(&[], 10).await.unwrap().remove(0);
     assert_eq!(second.url, "second");
+    let to_come = f.catalog.box_set_pictures(SET, "poster").await.unwrap().tmdb.unwrap();
+    assert_eq!((to_come.url.as_deref(), to_come.hash), (Some("second"), None));
     f.catalog.artwork_fetched(&second, &"b".repeat(64), Some(10), Some(20), None).await.unwrap();
+    // The one fetched is offered, as it's the one shown, though its rank
+    // is behind another still to come.
+    let mut tx = f.db.write().await.unwrap();
+    sqlx::query("UPDATE artwork SET rank = -1 WHERE url = 'first'").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let shown = f.catalog.box_set_pictures(SET, "poster").await.unwrap().tmdb.unwrap();
+    assert_eq!(shown.hash, Some("b".repeat(64)));
     f.catalog.write_box_set_info(SET, 1, &info).await.unwrap();
     assert!(f.catalog.artwork_to_fetch(&[], 10).await.unwrap().is_empty());
 }

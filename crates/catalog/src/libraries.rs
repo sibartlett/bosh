@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::{
     Catalog, CatalogError, LOCATIONS_AT_MOST, LibraryDetail, Location, NAME_AT_MOST, NewLocation, ROOT_AT_MOST,
-    invalid, is_country, is_language, local, next_seq, scanned,
+    invalid, is_country, is_language, next_seq, scanned,
 };
 
 /// What changes in a library; a field not sent stays. A language or
@@ -243,10 +243,16 @@ impl Catalog {
     }
 
     /// Removes a location from a library, and its files with it: copies
-    /// left with no file go, and works no other library has go when the
-    /// scanner next tidies (catalog.md#when-works-go). A library keeps at
-    /// least one. Whether it was there.
-    pub async fn remove_location(&self, library: Uuid, location: Uuid) -> Result<bool, CatalogError> {
+    /// left with no file go, works no other library has go when the
+    /// scanner next tidies (catalog.md#when-works-go), and those that stay
+    /// let go of what its files' NFOs gave them. A library keeps at least
+    /// one. Whether it was there.
+    pub async fn remove_location(
+        &self,
+        library: Uuid,
+        location: Uuid,
+        name_of: crate::NameOf<'_>,
+    ) -> Result<bool, CatalogError> {
         let mut tx = self.db.write().await?;
         let count =
             sqlx::query_scalar!(r#"SELECT COUNT(*) AS "n!: i64" FROM locations WHERE library_id = ?1"#, library)
@@ -265,21 +271,11 @@ impl Catalog {
         if count <= 1 {
             return Err(invalid("location", "catalog.invalid.keepsOneFolder"));
         }
-        let works = sqlx::query_scalar!(
-            r#"SELECT DISTINCT c.work_id AS "work!: Uuid" FROM files f
-               JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id
-               WHERE f.location_id = ?1"#,
-            location
-        )
-        .fetch_all(&mut *tx)
-        .await?;
+        let files = sqlx::query_scalar!(r#"SELECT id AS "id!: Uuid" FROM files WHERE location_id = ?1"#, location)
+            .fetch_all(&mut *tx)
+            .await?;
+        scanned::remove_files(&mut tx, &self.context, &files, name_of, self.context.now_ms()).await?;
         sqlx::query!("DELETE FROM locations WHERE id = ?1", location).execute(&mut *tx).await?;
-        let now = self.context.now_ms();
-        for work in works {
-            scanned::remove_empty_copies(&mut tx, work).await?;
-            scanned::availability(&mut tx, work, now).await?;
-            local::local_artwork(&mut tx, &self.context, work).await?;
-        }
         let seq = next_seq(&mut tx).await?;
         sqlx::query!("UPDATE libraries SET seq = ?2 WHERE id = ?1", library, seq).execute(&mut *tx).await?;
         tx.commit().await?;

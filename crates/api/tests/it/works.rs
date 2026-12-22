@@ -151,6 +151,19 @@ impl Server {
         let body = response.into_body().collect().await.unwrap().to_bytes();
         serde_json::from_slice(&body).unwrap()
     }
+
+    /// The libraries with their resume hints: asked again while a slow
+    /// computer leaves them out, as a client's next request has them.
+    async fn hinted(&self, viewer: Viewer) -> Value {
+        for _ in 0..500 {
+            let libraries = self.json(viewer, "/api/v1/libraries").await;
+            if !libraries["resume_layout"].is_null() {
+                return libraries;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        panic!("the hints never came");
+    }
 }
 
 fn titles(row: &Value) -> Vec<&str> {
@@ -160,10 +173,10 @@ fn titles(row: &Value) -> Vec<&str> {
 #[tokio::test]
 async fn home_continues_what_the_profile_was_watching_then_what_arrived() {
     let s = server().await;
-    let hints = s.json(SAM, "/api/v1/libraries").await;
+    let hints = s.hinted(SAM).await;
     assert_eq!(hints["resume_layout"], true);
     assert_eq!(hints["items"][0]["resume_layout"], true);
-    assert_eq!(s.json(ALEX, "/api/v1/libraries").await["resume_layout"], false);
+    assert_eq!(s.hinted(ALEX).await["resume_layout"], false);
     let home = s.json(SAM, "/api/v1/home").await;
     let featured = home["featured"].as_array().unwrap();
     assert_eq!(featured.len(), 2, "{home}");
@@ -237,7 +250,7 @@ async fn homes_rows_follow_the_profiles_own_order_of_the_libraries() {
 #[tokio::test]
 async fn a_watched_work_leaves_continue_watching() {
     let s = server().await;
-    assert_eq!(s.json(SAM, "/api/v1/libraries").await["resume_layout"], true);
+    assert_eq!(s.hinted(SAM).await["resume_layout"], true);
     let copy: Uuid = sqlx::query_scalar("SELECT id FROM copies WHERE work_id = ?1")
         .bind(s.heat)
         .fetch_one(s.db.read())
@@ -253,7 +266,7 @@ async fn a_watched_work_leaves_continue_watching() {
         credits: None,
     };
     s.catalog.played_to(&played).await.unwrap();
-    assert_eq!(s.json(SAM, "/api/v1/libraries").await["resume_layout"], false);
+    assert_eq!(s.hinted(SAM).await["resume_layout"], false);
     let home = s.json(SAM, "/api/v1/home").await;
     assert_eq!(home["rows"][0]["kind"], "recently_added", "{home}");
     let heat = home["rows"][0]["items"].as_array().unwrap().iter().find(|w| w["title"] == "Heat").unwrap();

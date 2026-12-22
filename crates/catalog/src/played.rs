@@ -237,10 +237,10 @@ impl Catalog {
         let rows = sqlx::query!(
             r#"WITH seen AS (
                  SELECT p.file_id AS id, MAX(c.added) AS added
-                 FROM works w JOIN copies c ON c.work_id = w.id
+                 FROM works w JOIN visible_copies c ON c.work_id = w.id
                  JOIN copy_parts p ON p.copy_id = c.id
                       AND p.position = (SELECT MIN(q.position) FROM copy_parts q WHERE q.copy_id = c.id)
-                 WHERE w.root_id = ?1 AND w.kind = 'episode' AND c.id NOT IN (SELECT copy_id FROM hidden_copies)
+                 WHERE w.root_id = ?1 AND w.kind = 'episode'
                    AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts q JOIN files g ON g.id = q.file_id
                                                   JOIN locations m ON m.id = g.location_id
                                                   WHERE q.copy_id = c.id
@@ -783,8 +783,9 @@ impl Catalog {
     }
 
     /// Of each unavailable title's visible copies, how many are missing
-    /// and how many might play when a folder comes back. A stack with
-    /// even one missing part is missing.
+    /// and how many would play once a folder comes back. A stack with even
+    /// one missing part is missing; one whose discs skip a number is
+    /// neither, as no folder brings the rest.
     pub async fn unavailable_copies(
         &self,
         access: &Access,
@@ -797,10 +798,12 @@ impl Catalog {
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
         let rows = sqlx::query!(
             r#"WITH unavailable AS (
-                 SELECT x.id, c.id AS copy, MAX(f.missing_since IS NOT NULL) AS missing
+                 SELECT x.id, c.id AS copy, MAX(f.missing_since IS NOT NULL) AS missing, MIN(l.reachable) = 0 AS away,
+                        c.origin = 'scanned' AND COUNT(*) > 1 AND (MIN(p.position) <> 1 OR MAX(p.position) <> COUNT(*)) AS skips
                  FROM works x JOIN works w ON w.id = x.id OR (x.kind = 'show' AND w.root_id = x.id AND w.kind = 'episode')
-                 JOIN copies c ON c.work_id = w.id JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
-                 WHERE x.id IN (SELECT unhex(value) FROM json_each(?1)) AND c.id NOT IN (SELECT copy_id FROM hidden_copies)
+                 JOIN visible_copies c ON c.work_id = w.id JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
+                 JOIN locations l ON l.id = f.location_id
+                 WHERE x.id IN (SELECT unhex(value) FROM json_each(?1))
                    AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts q JOIN files g ON g.id = q.file_id
                                                   JOIN locations m ON m.id = g.location_id
                                                   WHERE q.copy_id = c.id
@@ -814,21 +817,26 @@ impl Catalog {
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
                  GROUP BY x.id, c.id)
-               SELECT id AS "work!: Uuid", SUM(missing) AS "missing!: i64", SUM(NOT missing) AS "offline!: i64"
+               SELECT id AS "work!: Uuid", SUM(missing) AS "missing!: i64", SUM(NOT missing AND away AND NOT skips) AS "offline!: i64"
                FROM unavailable GROUP BY id"#, ids, libraries, rules
         ).fetch_all(self.db.read()).await?;
         Ok(rows.into_iter().map(|r| (r.work, (r.missing, r.offline))).collect())
     }
 
-    /// The duration of each of `works`' newest copy that has one, in
-    /// milliseconds.
-    pub async fn durations(&self, works: &[Uuid]) -> Result<HashMap<Uuid, i64>, CatalogError> {
+    /// The duration of each of `works`' newest copy `access` sees that has
+    /// one, in milliseconds.
+    pub async fn durations(&self, access: &Access, works: &[Uuid]) -> Result<HashMap<Uuid, i64>, CatalogError> {
         let wanted = crate::ids_json(works);
+        let libraries = access.libraries_json();
         let rows = sqlx::query!(
-            r#"SELECT work_id AS "work!: Uuid", duration AS "duration!: i64" FROM copies
-               WHERE work_id IN (SELECT unhex(value) FROM json_each(?1)) AND duration > 0 AND id NOT IN (SELECT copy_id FROM hidden_copies)
-               ORDER BY added, id"#,
-            wanted
+            r#"SELECT c.work_id AS "work!: Uuid", c.duration AS "duration!: i64" FROM visible_copies c
+               WHERE c.work_id IN (SELECT unhex(value) FROM json_each(?1)) AND c.duration > 0
+                 AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
+                       JOIN locations l ON l.id = f.location_id WHERE p.copy_id = c.id
+                       AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?2))))
+               ORDER BY c.added, c.id"#,
+            wanted,
+            libraries
         )
         .fetch_all(self.db.read())
         .await?;

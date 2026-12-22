@@ -1,60 +1,60 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT origin, title, year, refresh_locked AS \"locked!: bool\", field_sources FROM works WHERE id = ?1",
+  "query": "SELECT w.id AS \"work!: Uuid\", w.kind, w.parent_id AS \"parent?: Uuid\", w.root_id AS \"root!: Uuid\", f.sidecars\n           FROM files f JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id\n           JOIN works w ON w.id = c.work_id\n           WHERE f.id IN (SELECT unhex(value) FROM json_each(?1))",
   "describe": {
     "columns": [
       {
-        "name": "origin",
+        "name": "work!: Uuid",
         "ordinal": 0,
-        "type_info": "Text",
+        "type_info": "Blob",
         "origin": {
           "Table": {
             "table": "works",
-            "name": "origin"
+            "name": "id"
           }
         }
       },
       {
-        "name": "title",
+        "name": "kind",
         "ordinal": 1,
         "type_info": "Text",
         "origin": {
           "Table": {
             "table": "works",
-            "name": "title"
+            "name": "kind"
           }
         }
       },
       {
-        "name": "year",
+        "name": "parent?: Uuid",
         "ordinal": 2,
-        "type_info": "Integer",
+        "type_info": "Blob",
         "origin": {
           "Table": {
             "table": "works",
-            "name": "year"
+            "name": "parent_id"
           }
         }
       },
       {
-        "name": "locked!: bool",
+        "name": "root!: Uuid",
         "ordinal": 3,
-        "type_info": "Integer",
+        "type_info": "Blob",
         "origin": {
           "Table": {
             "table": "works",
-            "name": "refresh_locked"
+            "name": "root_id"
           }
         }
       },
       {
-        "name": "field_sources",
+        "name": "sidecars",
         "ordinal": 4,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "works",
-            "name": "field_sources"
+            "table": "files",
+            "name": "sidecars"
           }
         }
       }
@@ -63,12 +63,12 @@
       "Right": 1
     },
     "nullable": [
-      false,
+      true,
       false,
       true,
       false,
       false
     ]
   },
-  "hash": "3cdc7d779d22cabc20742950f0318384ffe1665e27cbbb8234f73ff6fdfdf4ad"
+  "hash": "da89d2818692b7e0b3c6bb6c25e438decd251ec5ebd1315aee6c4ad871769e74"
 }

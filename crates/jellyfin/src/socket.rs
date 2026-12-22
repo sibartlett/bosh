@@ -494,7 +494,7 @@ impl Socket {
                 }
             }
             let data = catalog.people_data(profile, &plain).await?;
-            let durations = catalog.durations(&plain).await?;
+            let durations = catalog.durations(&self.limits.access, &plain).await?;
             for work in plain {
                 list.push(crate::items::user_data(&hex(work), data.get(&work), durations.get(&work).copied()));
             }

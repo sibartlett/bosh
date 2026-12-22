@@ -13,6 +13,7 @@ mod ranks;
 mod related;
 mod requested;
 mod search;
+mod seen_copies;
 mod shows;
 mod tmdb_lists;
 mod tracks;

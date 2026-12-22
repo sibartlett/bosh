@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO wants (id, work_id, reason, rule_id, library_id, state, since, seq)\n                 SELECT ?1, ?2, 'fulfiller', ?3, ?4, 'wanted', ?5, ?6\n                 WHERE EXISTS (SELECT 1 FROM works WHERE id = ?2)\n                   AND NOT EXISTS (SELECT 1 FROM visible_copies c WHERE c.work_id = ?2)\n                   AND NOT EXISTS (SELECT 1 FROM wants WHERE work_id = ?2 AND reason = 'request'\n                                   AND state NOT IN ('met', 'missed'))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "3d39c0a9bffeec580498a30f56a88eec3ea64fa18b1ae8ad408647b638f5bef4"
+}

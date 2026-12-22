@@ -804,25 +804,6 @@ fn content_rating(ratings: &[NfoRating]) -> Option<String> {
     ratings.iter().find(|r| r.country.as_deref() == Some("US")).or(ratings.first()).map(|r| r.rating.clone())
 }
 
-impl NfoFields {
-    /// The rating to use where the server's country is `region`, with its
-    /// country: the region's, else the United States', else another, by
-    /// the catalog's rule ([`catalog::ratings::choose`]). A file read
-    /// before ratings had countries has only `content_rating`.
-    pub fn rating_in(&self, region: &str) -> Option<(Option<&str>, &str)> {
-        match catalog::ratings::choose(
-            &self.content_ratings,
-            region,
-            "movie",
-            |r| r.country.as_deref(),
-            |r| r.rating.as_str(),
-        ) {
-            Some(r) => Some((r.country.as_deref(), r.rating.as_str())),
-            None => self.content_rating.as_deref().map(|r| (None, r)),
-        }
-    }
-}
-
 /// A date as `YYYY-MM-DD`, from one starting so (`2020-01-31 00:00:00`,
 /// `2020-01-31T00:00:00Z`).
 fn date_of(text: &str) -> Option<String> {
@@ -1109,7 +1090,6 @@ https://www.themoviedb.org/tv/1"#;
                 assert!(fields.genres.len() <= MAX_GENRES);
                 assert!(fields.rating.is_none_or(|r| r > 0.0 && r <= 10.0));
                 assert!(entry.ids.imdb.as_ref().is_none_or(|id| imdb(id).as_ref() == Some(id)));
-                fields.rating_in("GB");
                 let _ = ids(&entry.ids);
             }
         });
@@ -1128,6 +1108,11 @@ https://www.themoviedb.org/tv/1"#;
 
     fn one(xml: &str) -> Nfo {
         one_of(xml.as_bytes())
+    }
+
+    /// Each rating of `nfo`, with its country.
+    fn rated(nfo: &Nfo) -> Vec<(Option<&str>, &str)> {
+        nfo.fields.content_ratings.iter().map(|r| (r.country.as_deref(), r.rating.as_str())).collect()
     }
 
     fn one_of(bytes: &[u8]) -> Nfo {
@@ -1561,22 +1546,17 @@ https://www.themoviedb.org/tv/1"#;
         assert_eq!(nfo.fields.content_rating.as_deref(), Some("PG-13"));
         // The field that names its countries wins over a bare one.
         let nfo = one("<movie><mpaa>PG</mpaa><certification>US:PG / GB:PG</certification></movie>");
-        assert_eq!(nfo.fields.rating_in("GB"), Some((Some("GB"), "PG")));
-        assert_eq!(nfo.fields.content_ratings.len(), 2);
+        assert_eq!(rated(&nfo), [(Some("US"), "PG"), (Some("GB"), "PG")]);
     }
 
-    /// The server's country's rating is used, with its country; the United
-    /// States' when the file has none of the region's.
+    /// Every country's rating is kept with its country; which a work takes
+    /// is the catalog's to choose ([`catalog::ratings::choose`]).
     #[test]
-    fn the_regions_rating_is_used() {
+    fn each_rating_keeps_its_country() {
         let nfo = one("<movie><mpaa>GB:15 / US:R / dk:A</mpaa></movie>");
-        assert_eq!(nfo.fields.rating_in("GB"), Some((Some("GB"), "15")));
-        assert_eq!(nfo.fields.rating_in("DK"), Some((Some("DK"), "A")));
-        assert_eq!(nfo.fields.rating_in("FR"), Some((Some("US"), "R")));
+        assert_eq!(rated(&nfo), [(Some("GB"), "15"), (Some("US"), "R"), (Some("DK"), "A")]);
         let bare = one("<movie><mpaa>Rated PG-13</mpaa></movie>");
-        assert_eq!(bare.fields.rating_in("GB"), Some((None, "PG-13")));
-        let old = NfoFields { content_rating: Some("R".into()), ..NfoFields::default() };
-        assert_eq!(old.rating_in("US"), Some((None, "R")), "fields stored before ratings had countries");
+        assert_eq!(rated(&bare), [(None, "PG-13")]);
     }
 
     #[test]

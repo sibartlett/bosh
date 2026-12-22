@@ -361,7 +361,7 @@ async fn requests_that_go_with_their_library_spare_others_and_what_was_there_bef
     let second = automation::Ask { seasons: Some(vec![2]), library: Some(other), ..ask(SHOW) };
     setup.automation.request(&asker(ALEX), &second).await.unwrap();
 
-    setup.catalog.remove_library(TV).await.unwrap();
+    setup.catalog.remove_library(TV, &|_, _| catalog::Named::default()).await.unwrap();
     setup.automation.read(setup.connection, false).await.unwrap();
     let series = setup.fake.series();
     assert_eq!(series.len(), 1, "Alex's season keeps the show");
@@ -393,7 +393,7 @@ async fn requests_of_one_title_that_go_together_are_each_taken_back() {
         .unwrap();
     tx.commit().await.unwrap();
 
-    setup.catalog.remove_library(TV).await.unwrap();
+    setup.catalog.remove_library(TV, &|_, _| catalog::Named::default()).await.unwrap();
     setup.automation.read(setup.connection, false).await.unwrap();
     let series = setup.fake.series();
     assert_eq!(series.len(), 1, "it was there before any request");

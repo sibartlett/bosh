@@ -332,4 +332,31 @@ async fn opening_a_title_probes_its_file_and_matches_it_next() {
         |kind: &str, subject: &str| queued.iter().find(|j| j.kind == kind && j.subject == subject).map(|j| j.class);
     assert_eq!(class(playback::PROBE, &probe), Some(jobs::Class::Waiting), "{queued:?}");
     assert_eq!(class(metadata::MATCH, &format!("{movies}/{work}")), Some(jobs::Class::Waiting), "{queued:?}");
+
+    // Its own match waiting out a failure, or its library's, keeps its wait;
+    // another title's doesn't hold this one back.
+    let sql = async |sql: &'static str, kind: &str| {
+        let mut tx = s.db.write().await.unwrap();
+        sqlx::query(sql).bind(kind).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    };
+    let own = format!("{movies}/{work}");
+    for (failed, waits) in [(own.clone(), true), (movies.to_string(), true), (format!("{movies}/{file}"), false)] {
+        sql("DELETE FROM jobs WHERE kind = ?1", metadata::MATCH).await;
+        s.jobs.queue(metadata::MATCH, &failed, jobs::Class::Upkeep, false).await.unwrap();
+        sql("UPDATE jobs SET attempts = 1 WHERE kind = ?1", metadata::MATCH).await;
+        assert_eq!(s.send(Method::GET, &format!("/api/v1/works/{work}"), None).await.status(), StatusCode::OK);
+        let asked = async || {
+            let queued = s.jobs.list(100).await.unwrap();
+            queued.iter().any(|j| j.kind == metadata::MATCH && j.subject == own && j.class == jobs::Class::Waiting)
+        };
+        // Beside the answer: long enough to see that nothing is queued.
+        for _ in 0..if waits { 30 } else { 500 } {
+            if asked().await {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert_eq!(asked().await, !waits, "{failed}");
+    }
 }

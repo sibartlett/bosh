@@ -999,7 +999,7 @@ async fn a_rule_whose_library_went_says_so_until_it_is_given_another() {
     assert_eq!(rule.reason, None);
     assert_eq!(s.schedule(&sam()).await.len(), 1);
 
-    assert!(s.catalog.remove_library(s.shows).await.unwrap());
+    assert!(s.catalog.remove_library(s.shows, &|_, _| catalog::Named::default()).await.unwrap());
     s.recordings.schedule().await.unwrap();
     let rules = s.recordings.rules(&sam()).await.unwrap();
     assert_eq!(rules[0].reason, Some(RuleReason::LibraryGone), "says why it records nothing");
