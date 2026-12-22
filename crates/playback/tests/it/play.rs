@@ -2083,6 +2083,19 @@ async fn parts_whose_sound_differs_are_all_converted_to_one_sound() {
 }
 
 #[tokio::test]
+async fn a_part_whose_sound_is_converted_for_the_others_gives_its_video_what_that_frees() {
+    let fake = Fake::new(TOKEN);
+    fake.audios.lock().unwrap().push(("cd2.mkv".into(), "ac3".into(), 6, None));
+    let s = two_parts(&fake).await;
+    // The second part's AC-3 would be copied, at 640 kbit/s.
+    let surround = DeviceProfile { audio_decode: vec!["aac".into(), "ac3".into()], audio_channels: 6, ..browser() };
+    s.playback.play(sam_on(PHONE), s.at(surround, Some(Quality::Fixed(QualityId::M4)))).await.unwrap();
+    let jobs = fake.jobs.lock().unwrap().clone();
+    let kbps: Vec<_> = jobs.iter().map(|(_, j)| j.video.as_ref().and_then(|v| v.max_bitrate_kbps)).collect();
+    assert_eq!(kbps, [Some(4_000 - 192), Some(4_000 - 192)], "both beside stereo AAC");
+}
+
+#[tokio::test]
 async fn parts_joined_in_aac_keep_to_the_channels_it_decodes_of_aac() {
     let fake = Fake::new(TOKEN);
     fake.audios.lock().unwrap().push(("cd1.mkv".into(), "eac3".into(), 6, None));

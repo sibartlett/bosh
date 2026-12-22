@@ -4649,10 +4649,11 @@ fn plan_parts(
                 AudioCodec::Aac => fewest.map(|n| crate::decide::aac_channels(input.profile, n)),
                 _ => fewest,
             };
-            for (_, decision) in &mut parts {
-                let Some(audio) = decision.stream.as_mut().and_then(|s| s.audio.as_mut()) else { continue };
+            for (media, decision) in &mut parts {
+                let Some(stream) = decision.stream.as_mut() else { continue };
+                let Some(audio) = &stream.audio else { continue };
                 let stream_index = audio.stream_index.or(decision.audio);
-                *audio = AudioRequest {
+                let made = AudioRequest {
                     stream_index,
                     mode: AudioMode::Transcode,
                     codec,
@@ -4660,6 +4661,7 @@ fn plan_parts(
                     bitrate_kbps: None,
                     sample_rate: Some(JOINED_SAMPLE_RATE),
                 };
+                stream.set_audio(made, *media);
                 if decision.method == Method::Remux {
                     decision.method = Method::Audio;
                 }
@@ -4882,6 +4884,7 @@ mod tests {
                 video: Some(transcoder_api::VideoRequest { mode, ..Default::default() }),
                 audio: None,
                 sound_kbps: 0,
+                budget: None,
                 segments: SegmentFormat::Fmp4,
                 variants: Vec::new(),
                 subtitle: None,

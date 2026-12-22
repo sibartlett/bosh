@@ -394,7 +394,11 @@ fn audio_bitrate(a: &AudioOut, src: Option<&MediaStream>) -> u64 {
     if !a.copy {
         return u64::from(a.bitrate_kbps) * 1000;
     }
-    src.and_then(|s| s.bitrate).filter(|b| *b > 0).map_or(640_000, |b| b as u64)
+    src.and_then(|s| s.bitrate)
+        .filter(|b| *b > 0)
+        .map(|b| b as u64)
+        .or_else(|| src.and_then(MediaStream::lossless_kbps).map(|kbps| u64::from(kbps) * 1000))
+        .unwrap_or(640_000)
 }
 
 #[cfg(test)]
@@ -402,6 +406,21 @@ mod tests {
     use super::*;
     use crate::plan::{Pipeline, uniform_layout};
     use transcoder_api::{AudioCodec, StreamKind};
+
+    #[test]
+    fn a_copied_lossless_track_with_no_bitrate_is_reckoned_by_its_samples() {
+        let copy = audio_out(true, AudioCodec::Aac);
+        let track = |codec: &str| MediaStream {
+            kind: StreamKind::Audio,
+            codec: codec.into(),
+            channels: Some(6),
+            sample_rate: Some(48_000),
+            ..MediaStream::default()
+        };
+        assert_eq!(audio_bitrate(&copy, Some(&track("flac"))), 4_147_000);
+        assert_eq!(audio_bitrate(&copy, Some(&track("ac3"))), 640_000);
+        assert_eq!(audio_bitrate(&copy, Some(&MediaStream { bitrate: Some(900_000), ..track("alac") })), 900_000);
+    }
 
     fn video_out(copy: bool, dolby_vision: Option<DolbyVisionMode>) -> VideoOut {
         VideoOut {

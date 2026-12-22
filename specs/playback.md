@@ -315,8 +315,10 @@ The method is the first of these that works:
   into (where it doesn't play as it is), nor in one the device only
   decodes: a receiver's other one, else AAC, the last resort. A track is copied into a stream only where its streams take its
   codec too (AAC always). FLAC, Opus and ALAC keep their channels when
-  copied into fMP4 segments. MPEG-TS needs them converted, and audio
-  alone always uses MPEG-TS because fMP4 segments need video keyframes.
+  copied into fMP4 segments. MPEG-TS needs all three converted, and audio
+  alone always uses MPEG-TS because fMP4 segments need video keyframes. A
+  lossless track (FLAC, ALAC) is also converted wherever the video is: its
+  megabits would take most of a low quality's bitrate.
   Live TV and offline downloads aren't decided this way: a channel's sound is
   its AAC as it comes, else stereo AAC made once for every viewer
   ([live.md](live.md#as-built-tuning)), and a converted download's is
@@ -637,9 +639,9 @@ Pley](https://github.com/pley-media-server/pley/blob/master/docs/QUALITY.md#the-
   not "8 Mbps 1080p" (`lines: null`). The server makes this list, so
   every client shows the same.
 - **Original** plays the file as it is, converting only what the device
-  can't play, at the server's own quality for the copy
-  (`quality.server_choice`). It never lowers for the network: a slow
-  network waits.
+  can't play (and lossless sound beside video it converts), at the
+  server's own quality for the copy (`quality.server_choice`). It never
+  lowers for the network: a slow network waits.
 - **Automatic** is Original until it doesn't play well ([below](#automatic)).
 - A quality fits the video into its box, keeping its shape, at its bitrate
   less what the sound takes, never above half again the copy's own. Sound
