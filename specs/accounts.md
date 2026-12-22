@@ -86,8 +86,8 @@ from the identity provider. A shared mailbox does not join accounts.
   canceling a change or removing, including its second step or provider
   where applicable. A household PIN or administrator confirmation is
   insufficient. A provider confirmation for Email is good for one
-  change within two minutes in the same session. Switching profiles
-  clears it. If the provider didn’t check a second factor, Bosh still
+  change within two minutes in the same session. Switching profiles,
+  a new password or unlinking the provider clears it. If the provider didn’t check a second factor, Bosh still
   asks for the account’s second step where enabled.
 - Keep one pending address alongside the verified one. Continue to use
   only the verified address until its replacement is confirmed. Canceling
@@ -105,8 +105,9 @@ from the identity provider. A shared mailbox does not join accounts.
 - Issue a single-use verification link bound to the account and pending
   address, expiring after 24 hours. Sending another, editing, canceling,
   removal or account deletion invalidates earlier links. If the new
-  message is refused or held by a limit, the link before it works again;
-  if it may have arrived all the same, the new one stays. Store only
+  message is refused, held by a limit or can't reach the mail server, a
+  link before it that hadn't expired works again. If the server ran out of
+  time answering, the message may have arrived, so the new one stays. Store only
   a digest of the token. Keep tokens and addresses out of logs and audit
   details. Use Bosh's configured address for both HTML and plain text.
 - Opening the link does not change the account or create a session.
@@ -880,8 +881,9 @@ Every way in besides a password feeds one layer, written once:
   until it has one; a Tailscale link always can, as Tailscale is never an
   account's only way in. Each session records the link it signed in
   through; Unlink offers, when there are any, to sign those out too
-  (the person's own browser stays: the API's `sign_out`); left unticked, they stay until they sign
-  out or are ended from the account's Sessions.
+  (the person's own browser stays: the API's `sign_out`); left unticked,
+  they stay until they sign out or are ended from the account's Sessions.
+  Administration confirmed through the provider ends either way.
 - **Refused**: an identity that isn't linked is told why on the sign-in
   page, with how to join, and nothing is made: with automatic accounts
   for nobody, that it isn't linked (open an invitation, or link it from

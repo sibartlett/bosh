@@ -67,7 +67,9 @@ async fn verification(
     let language = crate::language::server_language(state).await;
     let sent = state.mail.send(actor, address, language, smtp::Template::Verification { name, link }).await;
     let Err(failure) = sent else { return Ok(()) };
-    let may_arrive = matches!(failure, smtp::Failure::Timeout | smtp::Failure::Connect);
+    // Out of time, the server may have it already. A lost connection was
+    // most likely never made, so there the link before it is the better one.
+    let may_arrive = matches!(failure, smtp::Failure::Timeout);
     state.accounts.delivery_failed(account, sending, may_arrive).await
 }
 

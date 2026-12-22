@@ -147,7 +147,8 @@ impl Accounts {
     pub async fn verification(&self, account: Uuid, address: &str) -> Result<Option<Verification>, AccountsError> {
         let token = self.hex::<{ crate::TOKEN_LEN }>();
         let digest = hash_token(&token);
-        let expires = self.now() + 86_400_000;
+        let now = self.now();
+        let expires = now + 86_400_000;
         let mut tx = self.inner.db.write().await?;
         let Some(before) = sqlx::query!(
             "SELECT digest,expires FROM account_email WHERE account_id=?1 AND pending=?2",
@@ -168,12 +169,13 @@ impl Accounts {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        Ok(Some(Verification { token, before: before.digest.zip(before.expires) }))
+        let before = before.digest.zip(before.expires).filter(|&(_, until)| until > now);
+        Ok(Some(Verification { token, before }))
     }
 
-    /// Records that `sent`'s message failed. The link it replaced works
-    /// again, as its own message may be in the inbox already, unless this
-    /// one `may_arrive` all the same.
+    /// Records that `sent`'s message failed. The link it replaced, if it
+    /// still worked, works again, as its own message may be in the inbox
+    /// already, unless this one `may_arrive` all the same.
     pub async fn delivery_failed(
         &self,
         account: Uuid,
@@ -181,14 +183,15 @@ impl Accounts {
         may_arrive: bool,
     ) -> Result<(), AccountsError> {
         let digest = hash_token(&sent.token);
+        let restore = !may_arrive && sent.before.is_some();
         let (before, expires) = sent.before.unzip();
         let mut tx = self.inner.db.write().await?;
         sqlx::query!(
-            "UPDATE account_email SET failed=1,digest=IIF(?3,digest,?4),expires=IIF(?3,expires,?5)
+            "UPDATE account_email SET failed=1,digest=IIF(?3,?4,digest),expires=IIF(?3,?5,expires)
              WHERE account_id=?1 AND digest=?2",
             account,
             digest,
-            may_arrive,
+            restore,
             before,
             expires
         )

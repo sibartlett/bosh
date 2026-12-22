@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE account_email SET failed=1,digest=IIF(?3,?4,digest),expires=IIF(?3,?5,expires)\n             WHERE account_id=?1 AND digest=?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "e50d550d43c13d99d92b50692c6ed2673dbe622147e1a16857b351f2b8125d31"
+}

@@ -1738,7 +1738,9 @@ async fn verification_is_single_use_and_only_the_newest_link_replaces_email() {
         let token = failed.token.clone();
         s.accounts.delivery_failed(viewer.account, failed, false).await.unwrap();
         assert!(s.accounts.email(&viewer).await.unwrap().failed);
-        assert!(s.accounts.verify_email(&viewer, &token, true).await.unwrap().is_none());
+        // Nothing before it still worked, so it does, should it have gone out.
+        assert_eq!(s.accounts.verify_email(&viewer, &token, false).await.unwrap().as_deref(), Some(next));
+        assert!(s.accounts.verify_email(&viewer, &expired.token, false).await.unwrap().is_none());
         // One that may have gone out after all works if it did.
         let unsure = s.accounts.verification(viewer.account, next).await.unwrap().unwrap();
         let token = unsure.token.clone();
