@@ -210,13 +210,17 @@ says.
   it's nearby (this computer, a local network, 100.64.0.0/10, or one of
   the home's own networks as places read them, its global IPv6 prefix
   among them), sent
-  forwarded headers and isn't on the list; else the first nearby peer to
-  do so this run, noticed once, as the log says (not on the home's
+  forwarded headers and isn't on the list; else the nearby peer noticed
+  doing so in the last day, one at a time (not on the home's
   global IPv6 prefix, which a hosting provider may share with strangers:
-  only the owner's own request through it is believed to be theirs). Settings suggests
-  trusting it until it's trusted; any device nearby can send the headers,
-  so the owner trusts only one they know is their proxy. Each entry's
-  last request is kept in memory: a restart starts it again.
+  only the owner's own request through it is believed to be theirs). The
+  log says so once a run. Settings suggests trusting it, and the top bar
+  shows it under Needs attention, until it's trusted or a day passes
+  without a forwarded request from it, so a proxy taken away, or a device
+  that sent the headers once, isn't suggested for good. Any device nearby
+  can send the headers, so the owner trusts only one they know is their
+  proxy. Each entry's last request, and the one noticed, are kept in
+  memory: a restart starts them again.
 - **How this request was seen**: Settings shows the browser's own address
   as the server believes it, and the proxy it came through.
 
@@ -321,7 +325,10 @@ nonces of 32 bytes or fewer, and is rate limited per address.
   From home here means narrowly the server's own LAN networks or the
   home's public address, not every address that counts as home: a phone
   arriving from a container bridge's gateway (Docker Desktop's
-  192.168.65.1, say) is the failure "outside taken for home". A check
+  192.168.65.1, say) is the failure "outside taken for home". Behind a
+  proxy nobody named every phone counts as away
+  ([Named proxies](#named-proxies)), so there a phone at home can pass:
+  trust the proxy before checking. A check
   opened at another name for the server (an old one, say) isn't started:
   the page is sent to Bosh's address, so a pass is always of that
   address (a host that's an IP address isn't a name: a proxy that
@@ -396,10 +403,16 @@ the home's, came the long way.
   home address), the long way, or through a proxy Bosh doesn't trust.
   Over Tailscale, Bosh checks the peer's current direct endpoint with
   the local service. The address must be one of the peer's Tailscale
-  addresses in `status`, the node id must match `whois`, and `CurAddr`
-  must be on the home's own network, outside container bridges. The
-  answer lasts five seconds. A relay, a missing answer or an endpoint
-  elsewhere counts as away and the check says "Over Tailscale".
+  addresses in `status`, `CurAddr` must be on the home's own network,
+  outside container bridges, and then the node id must match `whois`. One
+  answer serves every device for five seconds, or one second for a device
+  it gives no direct endpoint, as a connection often starts through a
+  relay. When a question fails, the last answer stays until it's
+  ten seconds old. A relay, a missing answer or an endpoint
+  elsewhere counts as away and the check says "Over Tailscale". So does
+  every Tailscale device while Bosh runs in a container's bridge network
+  (sharing a Tailscale container's network among them), where it can't
+  see the home's networks to tell one.
   This check grants no sign-in rights.
   A browser away from home is told to run it from
   home; one that can't open the name at home fails with the same fixes as

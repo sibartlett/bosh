@@ -47,19 +47,9 @@ pub(crate) fn counted(router: Router, state: AppState) -> Router {
     router.layer(middleware::from_fn_with_state(state, count_what_is_sent))
 }
 
-async fn count_what_is_sent(State(state): State<AppState>, mut request: Request, next: Next) -> Response {
-    let mut client = proxies::Client::of_request(request.extensions());
-    if client.path_home.is_none()
-        && let Some(ip) = client.address
-        && addresses::tailscale(ip)
-        && let Some(local) = state.tailscale.get()
-        && let Some(endpoint) = state.peer_paths.direct(&state.context, local, ip).await
-        && crate::address::on_lan(&state, endpoint)
-    {
-        client.path_home = Some(true);
-        request.extensions_mut().insert(client.clone());
-    }
+async fn count_what_is_sent(State(state): State<AppState>, request: Request, next: Next) -> Response {
     let Some(machine) = state.machine.get() else { return next.run(request).await };
+    let client = proxies::Client::of_request(request.extensions());
     let (response, counter) = machine.traffic().open(client.address, client.path_home, next.run(request)).await;
     response.map(|body| Body::new(Counted { inner: body, counter }))
 }

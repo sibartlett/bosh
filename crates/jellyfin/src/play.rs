@@ -1236,6 +1236,9 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
                 .collect();
             jellyfin.inner.playback.app_queue(live.session, &works, Some(work));
         }
+        if let Some(ip) = caller.address {
+            jellyfin.inner.playback.seen_from(live.profile, live.session, ip, caller.path_home);
+        }
         match jellyfin.inner.playback.report(live.profile, live.session, report).await {
             Ok(_) => {
                 jellyfin.plays().reported(&live.id, position, state == PlayState::Paused);

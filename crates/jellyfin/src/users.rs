@@ -159,8 +159,7 @@ struct Endpoint {
 /// `/System/Endpoint`: apps ask whether they're at home, to choose a
 /// quality.
 async fn endpoint(State(jellyfin): State<Jellyfin>, caller: Caller) -> Json<Endpoint> {
-    let is_in_network =
-        caller.path_home.unwrap_or_else(|| caller.address.is_some_and(|ip| jellyfin.inner.playback.at_home(ip)));
+    let is_in_network = jellyfin.inner.playback.at_home(caller.path_home, caller.address) == Some(true);
     Json(Endpoint { is_local: false, is_in_network })
 }
 

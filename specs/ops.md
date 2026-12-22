@@ -1010,8 +1010,9 @@ client's own address's ([remote.md](remote.md#named-proxies), RP1).
 - **What it says**, in order: the home network (the server's own networks,
   this computer (127.0.0.0/8, ::1, and its own addresses, its Tailscale and
   public ones too, reached from the server itself) and link-local
-  addresses (169.254.0.0/16, fe80::/10); behind a proxy the
-  owner hasn't named, every client looks home);
+  addresses (169.254.0.0/16, fe80::/10), and a Tailscale device
+  connected straight from it); a client through a proxy the owner hasn't
+  named has no place ([remote.md](remote.md#named-proxies));
   a private network (RFC 1918, 100.64.0.0/10, fc00::/7), named Tailscale
   in 100.64.0.0/10 and fd7a:115c:a1e0::/48, Tailscale's ranges; then the
   country, as an ISO 3166 code. No list, or an address the list hasn't,

@@ -5,11 +5,11 @@
 // owner, adding and removing. The server refuses what would trust too many
 // and asks again for an address on the internet. Read-only when the server's
 // configuration sets the list, and for other administrators.
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { api, call, Failure } from "../api";
-import { proxiesChanged, proxiesQuery } from "./proxies";
+import { proxiesChanged, useProxies } from "./proxies";
 import { andList, count, date } from "../format";
 import { t as translate } from "../i18n";
 import type { components } from "../schema";
@@ -74,7 +74,7 @@ export function retryNetwork(client: QueryClient) {
 export function ProxiesSection() {
   const { t } = useTranslation("settings");
   const client = useQueryClient();
-  const list = useQuery(proxiesQuery);
+  const list = useProxies();
   const [saved, setSaved] = useState(false);
   return (
     <Section id="reverse-proxies" title={t("network.proxies.title")} saved={saved}>

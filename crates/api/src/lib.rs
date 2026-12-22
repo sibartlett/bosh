@@ -902,6 +902,10 @@ impl Api {
         // Around everything, the Jellyfin-compatible API's too: what each
         // answer sends, and to whom, for Activity.
         let router = layers::counted(router, self.state.clone());
+        // Outside that, as what's sent counts as home or away by it: which
+        // tailnet devices are at home.
+        let recognize = axum::middleware::from_fn_with_state(self.state.clone(), tailscale::recognize_home);
+        let router = router.layer(recognize);
         // And who reaches Bosh's address the long way (remote.md#from-home).
         let router = router.layer(axum::middleware::from_fn_with_state(self.state.clone(), address::note_long_way));
         // Outside that: who each request is from, as every route reads it.

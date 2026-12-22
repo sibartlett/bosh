@@ -56,7 +56,7 @@
     value: typed[scene] || "",
     error: "",
     saved: false,
-    // Forwarded requests seen from an address not on the list (once a run, from nearby peers only).
+    // Forwarded requests seen from an address not on the list (in the last day, from nearby peers only).
     seen: scene === "suggest" ? "127.0.0.1" : ["filesuggest", "admin"].includes(scene) ? "192.168.1.2" : "",
     // This browser's own request: it reaches Bosh through the proxy at 127.0.0.1, which
     // forwards 192.168.1.20; the server believes that only while 127.0.0.1 is on the list.

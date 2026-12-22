@@ -20,7 +20,7 @@ use crate::AppState;
 use crate::auth::{error, session};
 use crate::error::{ApiError, ErrorCode};
 use crate::household::on_home_network;
-use crate::libraries::admin;
+use crate::libraries::{admin, admin_watching};
 use crate::places::{PlaceView, place_of};
 
 /// The code a Jellyfin app shows.
@@ -91,7 +91,7 @@ pub(crate) async fn look_up(
         Ok(waiting) => Json(QuickConnectRequestView {
             id: waiting.id,
             home_network: on_home_network(&crate::places::home(&state), &waiting.address, waiting.path_home),
-            place: crate::places::path_place(waiting.path_home).or_else(|| place_of(&state, &waiting.address)),
+            place: place_of(&state, waiting.path_home, &waiting.address),
             app: waiting.app,
             version: waiting.version,
             device: waiting.device,
@@ -289,7 +289,7 @@ async fn settings(state: &AppState) -> Result<OtherAppsSettings, accounts::Accou
     extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn get_settings(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    if let Err(response) = admin(&state, &headers).await {
+    if let Err(response) = admin_watching(&state, &headers).await {
         return *response;
     }
     match settings(&state).await {

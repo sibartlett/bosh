@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::error::{ApiError, ErrorCode};
-use crate::libraries::{admin, invalid};
+use crate::libraries::{admin, admin_watching, invalid};
 use crate::places::PlaceView;
 use crate::{AppState, Viewer};
 
@@ -188,7 +188,7 @@ fn browser(state: &AppState, client: &Client) -> BrowserView {
     } else {
         BrowserAt::Away
     };
-    let place = (at == BrowserAt::Away).then(|| crate::places::place_of_ip(state, ip));
+    let place = (at == BrowserAt::Away).then(|| crate::places::place_of_ip(state, None, ip));
     BrowserView { at, address: Some(ip.to_string()), place }
 }
 
@@ -207,7 +207,7 @@ fn browser(state: &AppState, client: &Client) -> BrowserView {
     extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn get_address(State(state): State<AppState>, headers: HeaderMap, client: Client) -> Response {
-    let viewer = take!(admin(&state, &headers).await);
+    let viewer = take!(admin_watching(&state, &headers).await);
     let away = take!(away_of(&state));
     let owner = take!(crate::trusted_proxies::owners(&state, &viewer).await);
     view(&state, &away, owner, &client).await

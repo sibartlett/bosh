@@ -52431,7 +52431,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ProxyAddress",
-                "description": "A nearby address that sent forwarded headers this run while not on\nthe list: a proxy, most likely, to trust."
+                "description": "A nearby address that sent forwarded headers in the last day while\nnot on the list: a proxy, most likely, to trust."
               },
               {
                 "type": "null"

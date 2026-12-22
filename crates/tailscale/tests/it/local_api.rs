@@ -43,3 +43,24 @@ async fn a_wrong_token_or_no_tailscaled_is_said() {
     let missing = LocalApi::new(Some(std::env::temp_dir().join("bosh-no-tailscaled.sock")));
     assert!(matches!(missing.status().await, Err(TailscaleError::Unreachable { .. })));
 }
+
+#[tokio::test]
+async fn each_peers_direct_path_is_read_however_many_there_are() {
+    let stub = Stub::start().await;
+    stub.path("100.100.1.2", "n1", "192.168.1.22:41641");
+    stub.path("fd7a:115c:a1e0::2", "n2", "");
+    // More than any other answer is let be.
+    for n in 0..9000_u32 {
+        stub.path(&format!("100.101.{}.{}", n / 256, n % 256), &format!("other{n}"), "");
+    }
+    let api = stub.api();
+    let paths = api.paths().await.unwrap();
+    assert_eq!(paths.len(), 9002);
+    let direct = &paths[&"100.100.1.2".parse().unwrap()];
+    assert_eq!((direct.node.as_str(), direct.endpoint), ("n1", "192.168.1.22".parse().ok()));
+    assert_eq!(paths[&"fd7a:115c:a1e0::2".parse().unwrap()].endpoint, None, "through a relay");
+    assert!(api.status().await.is_err(), "an answer cut off is said, never read as an empty one");
+
+    stub.stopped(true);
+    assert!(api.paths().await.unwrap().is_empty(), "not connected");
+}

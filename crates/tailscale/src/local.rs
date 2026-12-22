@@ -2,13 +2,15 @@
 //! own clients do, or where the configuration says, and a request over
 //! HTTP/1.0 (the answer ends when the connection does).
 
-use std::net::SocketAddr;
+use std::collections::HashMap;
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use base64::Engine as _;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
+use crate::who::{PeerPath, read_paths};
 use crate::{Peer, Status, TailscaleError};
 
 /// How long `tailscaled` has to answer, connecting included.
@@ -16,6 +18,9 @@ const ANSWER_WITHIN: Duration = Duration::from_secs(3);
 /// The most of an answer read: `status` without its peers, and `whois`,
 /// are a few kilobytes.
 const ANSWER_AT_MOST: u64 = 1024 * 1024;
+/// The most of `status` with its peers read: a kilobyte or two for each,
+/// so room for a tailnet of thousands.
+const PEERS_AT_MOST: u64 = 16 * 1024 * 1024;
 /// The LocalAPI's own host name, which it checks (so a web page that
 /// rebinds its name to this computer can't ask it).
 const LOCALAPI_HOST: &str = "local-tailscaled.sock";
@@ -79,35 +84,20 @@ impl LocalApi {
         self.endpoint().describe()
     }
 
-    /// The current direct endpoint of the peer at this tailnet address.
-    /// A relay or a list of candidate endpoints says nothing about where
-    /// the device is. Check the stable id too, in case the address moved.
-    pub async fn direct_endpoint(&self, ip: std::net::IpAddr) -> Option<std::net::IpAddr> {
-        let (endpoint, node) = {
-            let (code, body) = self.get("/localapi/v0/status").await.ok()?;
-            if code != 200 {
-                return None;
-            }
-            let status: serde_json::Value = serde_json::from_slice(&body).ok()?;
-            if status["BackendState"] != "Running" {
-                return None;
-            }
-            let peer = status["Peer"].as_object()?.values().find(|p| {
-                p["TailscaleIPs"]
-                    .as_array()
-                    .is_some_and(|ips| ips.iter().any(|a| a.as_str().and_then(|a| a.parse().ok()) == Some(ip)))
-            })?;
-            let endpoint = peer["CurAddr"].as_str()?.parse::<SocketAddr>().ok()?;
-            let node = peer["ID"].as_str().filter(|id| !id.is_empty())?;
-            (endpoint, node.to_owned())
-        };
-        let who = self.whois(SocketAddr::new(ip, 0)).await.ok()??;
-        (who.node == node).then(|| endpoint.ip().to_canonical())
+    /// Each peer's node and current direct path, by its tailnet addresses:
+    /// none while it's reached through a relay. `whois` says whether an
+    /// address is still that node's.
+    pub async fn paths(&self) -> Result<HashMap<IpAddr, PeerPath>, TailscaleError> {
+        let (code, body) = self.get("/localapi/v0/status", PEERS_AT_MOST).await?;
+        if code != 200 {
+            return Err(TailscaleError::Answered(format!("{code} to status")));
+        }
+        read_paths(&body).ok_or_else(|| TailscaleError::Answered("a status that can't be read".to_owned()))
     }
 
     /// This server's own node.
     pub async fn status(&self) -> Result<Status, TailscaleError> {
-        let (code, body) = self.get("/localapi/v0/status?peers=false").await?;
+        let (code, body) = self.get("/localapi/v0/status?peers=false", ANSWER_AT_MOST).await?;
         if code != 200 {
             return Err(TailscaleError::Answered(format!("{code} to status")));
         }
@@ -120,7 +110,7 @@ impl LocalApi {
         // A dual-stack listener gives an IPv4 peer as `::ffff:100.x.y.z`,
         // which tailscaled knows only as its IPv4 address.
         let peer = SocketAddr::new(peer.ip().to_canonical(), peer.port());
-        let (code, body) = self.get(&format!("/localapi/v0/whois?addr={peer}")).await?;
+        let (code, body) = self.get(&format!("/localapi/v0/whois?addr={peer}"), ANSWER_AT_MOST).await?;
         match code {
             200 => Peer::read(&body)
                 .map(Some)
@@ -131,40 +121,48 @@ impl LocalApi {
         }
     }
 
-    async fn get(&self, path: &str) -> Result<(u16, Vec<u8>), TailscaleError> {
+    async fn get(&self, path: &str, at_most: u64) -> Result<(u16, Vec<u8>), TailscaleError> {
         let endpoint = self.endpoint();
-        tokio::time::timeout(ANSWER_WITHIN, ask(&endpoint, path))
+        tokio::time::timeout(ANSWER_WITHIN, ask(&endpoint, path, at_most))
             .await
             .map_err(|_| TailscaleError::TimedOut(endpoint.describe()))?
     }
 }
 
-async fn ask(endpoint: &Endpoint, path: &str) -> Result<(u16, Vec<u8>), TailscaleError> {
+async fn ask(endpoint: &Endpoint, path: &str, at_most: u64) -> Result<(u16, Vec<u8>), TailscaleError> {
     let unreachable =
         |why: std::io::Error| TailscaleError::Unreachable { at: endpoint.describe(), why: why.to_string() };
     let mut request = format!("GET {path} HTTP/1.0\r\nHost: {LOCALAPI_HOST}\r\n");
     let raw = match endpoint {
-        Endpoint::Socket(path) => {
+        Endpoint::Socket(socket) => {
             request.push_str("\r\n");
-            let stream = connect_socket(path).await.map_err(unreachable)?;
-            exchange(stream, &request).await.map_err(unreachable)?
+            let stream = connect_socket(socket).await.map_err(unreachable)?;
+            exchange(stream, &request, at_most).await.map_err(unreachable)?
         }
         Endpoint::Port { port, token } => {
             // As Tailscale's CLI sends it: no user, the token as password.
             let basic = base64::engine::general_purpose::STANDARD.encode(format!(":{token}"));
             request.push_str(&format!("Authorization: Basic {basic}\r\n\r\n"));
             let stream = tokio::net::TcpStream::connect(("127.0.0.1", *port)).await.map_err(unreachable)?;
-            exchange(stream, &request).await.map_err(unreachable)?
+            exchange(stream, &request, at_most).await.map_err(unreachable)?
         }
     };
+    if u64::try_from(raw.len()).is_ok_and(|len| len > at_most) {
+        return Err(TailscaleError::Answered(format!("more than {at_most} bytes to {path}")));
+    }
     read_answer(&raw)
 }
 
-async fn exchange(mut stream: impl AsyncRead + AsyncWrite + Unpin, request: &str) -> std::io::Result<Vec<u8>> {
+/// The answer to `request`, and a byte more than `at_most` of a longer one.
+async fn exchange(
+    mut stream: impl AsyncRead + AsyncWrite + Unpin,
+    request: &str,
+    at_most: u64,
+) -> std::io::Result<Vec<u8>> {
     stream.write_all(request.as_bytes()).await?;
     stream.flush().await?;
     let mut raw = Vec::new();
-    stream.take(ANSWER_AT_MOST).read_to_end(&mut raw).await?;
+    stream.take(at_most.saturating_add(1)).read_to_end(&mut raw).await?;
     Ok(raw)
 }
 

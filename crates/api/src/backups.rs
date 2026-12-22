@@ -30,7 +30,7 @@ use utoipa::ToSchema;
 
 use crate::auth::{PeerAddress, device, has_bearer};
 use crate::error::{ApiError, ErrorCode};
-use crate::libraries::{admin, invalid};
+use crate::libraries::{admin, admin_watching, invalid};
 use crate::settings::present;
 use crate::{AppState, Audience, Event, EventType};
 
@@ -452,7 +452,7 @@ async fn page(state: &AppState, backups: &Backups) -> Result<BackupsPage, Backup
     extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    if let Err(response) = admin(&state, &headers).await {
+    if let Err(response) = admin_watching(&state, &headers).await {
         return *response;
     }
     let backups = take!(backups(&state));

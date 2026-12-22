@@ -33,11 +33,11 @@ pub(crate) const TICKET_COOKIE: CookieName = CookieName { plain: "bosh_two_step"
 /// Not home: an address that isn't known; this computer's own (loopback
 /// among them); one on its bridges for containers and virtual machines, or
 /// in its container's own bridge (the gateway and other containers); and a
-/// request through a proxy nobody named, by the headers it adds. Home: the
+/// request through a proxy nobody named. Home: the
 /// server's own networks, a link-local address, and in a container's
 /// bridge, which can't see the home's networks, any other private address.
-pub(crate) fn at_home(state: &AppState, headers: &HeaderMap, client: &proxies::Client) -> bool {
-    if client.via.is_none() && crate::tailscale::proxied(headers) {
+pub(crate) fn at_home(state: &AppState, client: &proxies::Client) -> bool {
+    if client.forwarded_unnamed() {
         return false;
     }
     let home = crate::places::home(state);
@@ -207,7 +207,7 @@ pub(crate) async fn sign_in_options(
     client: proxies::Client,
     headers: HeaderMap,
 ) -> Response {
-    let home = at_home(&state, &headers, &client);
+    let home = at_home(&state, &client);
     let read = async {
         Ok::<_, AccountsError>((state.accounts.password_sign_in().await?, state.accounts.passkeys_place().await?))
     };

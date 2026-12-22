@@ -26,7 +26,7 @@ use utoipa::{IntoParams, ToSchema};
 
 use crate::AppState;
 use crate::error::{ApiError, ErrorCode};
-use crate::libraries::admin;
+use crate::libraries::{admin, admin_watching};
 use crate::places::{PlaceView, place_of_ip};
 
 /// Lines in a page, unless asked for fewer.
@@ -87,7 +87,7 @@ impl LogLineView {
             .filter_map(|key| self.fields.get(*key).and_then(|v| v.as_str()))
             .filter_map(::places::parse_address)
             .find(|ip| !ip.is_unspecified() && !ip.is_loopback() && !home.as_ref().is_some_and(|h| h.is_own(*ip)))
-            .map(|ip| place_of_ip(state, ip));
+            .map(|ip| place_of_ip(state, None, ip));
         self
     }
 }
@@ -367,7 +367,7 @@ pub(crate) async fn follow(
     headers: HeaderMap,
     query: Result<Query<FollowQuery>, QueryRejection>,
 ) -> Response {
-    if let Err(response) = admin(&state, &headers).await {
+    if let Err(response) = admin_watching(&state, &headers).await {
         return *response;
     }
     let logs = take!(logs_of(&state));
@@ -439,7 +439,7 @@ fn lines(following: Following) -> impl Stream<Item = Result<SseEvent, Infallible
             let now = f.state.context.clock().elapsed();
             if now.saturating_sub(f.checked) >= CHECK_EVERY {
                 f.checked = now;
-                if admin(&f.state, &f.headers).await.is_err() {
+                if admin_watching(&f.state, &f.headers).await.is_err() {
                     return None;
                 }
             }
@@ -610,7 +610,7 @@ fn levels_view(levels: &Levels) -> LevelsView {
     extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn get_levels(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    if let Err(response) = admin(&state, &headers).await {
+    if let Err(response) = admin_watching(&state, &headers).await {
         return *response;
     }
     match logs_of(&state) {

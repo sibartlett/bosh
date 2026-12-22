@@ -5723,8 +5723,8 @@ own address through the proxies listed here, and through no others."
   asks first ("Stop trusting 127.0.0.1?", that everyone who reaches Bosh
   through it then seems to be at that address).
 - **The suggestion**: when forwarded requests arrive from a nearby
-  address not on the list (the server notices it once a run, as its log
-  hint does), a notice on `tint-soft` with the proxy icon follows the
+  address not on the list (the server has noticed one in the last day),
+  a notice on `tint-soft` with the proxy icon follows the
   list: **"Requests from 127.0.0.1 (this computer) look like they come
   through a proxy."** Trust it? and one button, **Trust 127.0.0.1**. The
   owner's [Needs attention section](#needs-attention) lists it too

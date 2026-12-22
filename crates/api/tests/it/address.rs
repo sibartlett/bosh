@@ -404,6 +404,65 @@ async fn a_tailnet_peer_at_home_may_move_or_fall_back_to_a_relay() {
 }
 
 #[tokio::test]
+async fn a_tailnet_peer_is_asked_about_once_and_only_from_an_endpoint_at_home() {
+    let mut server = server().await;
+    let stub = tailscale::stub::Stub::start().await;
+    let ip = "100.101.7.20";
+    stub.knows(ip, tailscale::stub::Device::person(42, "sam@example.com"));
+    server.api = server.api.with_tailscale(stub.api());
+    server.set("proxy", "bosh.example.com").await;
+    let at = |ip: &'static str| {
+        let server = &server;
+        async move { server.view("owner", ip).await["browser"]["at"].as_str().unwrap().to_owned() }
+    };
+    // Not the server's own status, which the view asks for (`?peers=false`).
+    let asked = |what: &str| {
+        let asked = stub.asked();
+        asked
+            .iter()
+            .filter(|path| path.trim_start_matches("/localapi/v0/").split("?addr=").next() == Some(what))
+            .count()
+    };
+
+    // Elsewhere, or through a relay: whose address it is doesn't matter.
+    stub.path(ip, "n42", "198.51.100.9:41641");
+    assert_eq!(at(ip).await, "tailscale");
+    assert_eq!(at(ip).await, "tailscale");
+    assert_eq!(at("100.101.7.21").await, "tailscale");
+    assert_eq!((asked("status"), asked("whois")), (1, 0), "one answer for every device");
+
+    // A device often starts through a relay: that's asked again sooner
+    // than an endpoint found.
+    server.clock.advance(std::time::Duration::from_secs(5));
+    stub.path(ip, "n42", "");
+    assert_eq!(at(ip).await, "tailscale");
+    stub.path(ip, "n42", "192.168.1.22:41641");
+    assert_eq!(at(ip).await, "tailscale");
+    server.clock.advance(std::time::Duration::from_secs(1));
+    assert_eq!(at(ip).await, "home");
+    stub.path(ip, "n42", "198.51.100.9:41641");
+    server.clock.advance(std::time::Duration::from_secs(4));
+    assert_eq!(at(ip).await, "home");
+    assert_eq!((asked("status"), asked("whois")), (3, 1));
+    server.clock.advance(std::time::Duration::from_secs(1));
+    assert_eq!(at(ip).await, "tailscale");
+
+    // Not answered: a device at home keeps the last answer until it's 10
+    // seconds old.
+    server.clock.advance(std::time::Duration::from_secs(5));
+    stub.path(ip, "n42", "192.168.1.22:41641");
+    assert_eq!(at(ip).await, "home");
+    drop(stub);
+    server.clock.advance(std::time::Duration::from_secs(2));
+    assert_eq!(at("100.101.7.21").await, "tailscale");
+    assert_eq!(at(ip).await, "home");
+    server.clock.advance(std::time::Duration::from_secs(7));
+    assert_eq!(at(ip).await, "home");
+    server.clock.advance(std::time::Duration::from_secs(1));
+    assert_eq!(at(ip).await, "tailscale");
+}
+
+#[tokio::test]
 async fn only_the_owner_claims_each_address_offer_once() {
     let server = server().await;
     let path = "/api/v1/network/address/offer";

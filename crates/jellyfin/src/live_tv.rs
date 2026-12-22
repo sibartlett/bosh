@@ -1967,6 +1967,9 @@ pub(crate) async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, st
     let paused = if ping { play.paused } else { body.flag("IsPaused").unwrap_or(false) };
     let report =
         Report { state: if paused { PlayState::Paused } else { PlayState::Playing }, behind_ms: None, small: None };
+    if let Some(ip) = caller.address {
+        tuning.seen_from(play.profile, play.session, ip, caller.path_home);
+    }
     match tuning.report(play.profile, play.session, report) {
         Ok(_) => jellyfin.live().paused(&play.id, paused),
         Err(_) => {

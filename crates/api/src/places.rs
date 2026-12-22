@@ -19,7 +19,7 @@ use utoipa::ToSchema;
 
 use crate::AppState;
 use crate::error::{ApiError, ErrorCode};
-use crate::libraries::admin;
+use crate::libraries::{admin, admin_watching};
 
 /// What a place is.
 #[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,27 +90,23 @@ pub(crate) fn home(state: &AppState) -> Arc<places::Home> {
     }
 }
 
-/// A shared proxy address says nothing about its clients' places.
-pub(crate) fn path_place(path_home: Option<bool>) -> Option<PlaceView> {
-    match path_home {
-        Some(true) => Some(Place::Home.into()),
-        Some(false) => Some(Place::None.into()),
-        None => None,
+/// The place of `ip`, for a request that reached the server by
+/// `path_home`: a proxy nobody named has its clients' places under its
+/// own address, so it's none, and a tailnet device straight from the home
+/// network is at home.
+pub(crate) fn place_of_ip(state: &AppState, path_home: Option<bool>, ip: IpAddr) -> PlaceView {
+    match (path_home, state.places.get()) {
+        (Some(true), _) => Place::Home.into(),
+        (Some(false), _) => Place::None.into(),
+        (None, Some(places)) => places.place(ip).into(),
+        (None, None) => places::place_in(ip, &HOME, None).into(),
     }
 }
 
-/// The place of `ip`.
-pub(crate) fn place_of_ip(state: &AppState, ip: IpAddr) -> PlaceView {
-    match state.places.get() {
-        Some(places) => places.place(ip).into(),
-        None => places::place_in(ip, &HOME, None).into(),
-    }
-}
-
-/// The place of an address as answers keep it; none for an empty or
-/// unreadable one.
-pub(crate) fn place_of(state: &AppState, address: &str) -> Option<PlaceView> {
-    places::parse_address(address).map(|ip| place_of_ip(state, ip))
+/// The place of an address as answers keep it, with how it reached the
+/// server; none for an empty or unreadable one.
+pub(crate) fn place_of(state: &AppState, path_home: Option<bool>, address: &str) -> Option<PlaceView> {
+    places::parse_address(address).map(|ip| place_of_ip(state, path_home, ip))
 }
 
 /// Who made the list.
@@ -264,6 +260,10 @@ const PATH_AT_MOST: usize = 4096;
 
 async fn places(state: &AppState, headers: &HeaderMap) -> Result<Places, Box<Response>> {
     admin(state, headers).await?;
+    kept(state)
+}
+
+fn kept(state: &AppState) -> Result<Places, Box<Response>> {
     state
         .places
         .get()
@@ -296,10 +296,9 @@ fn places_error(err: PlacesError) -> Response {
     extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn get_places(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    match places(&state, &headers).await {
-        Ok(places) => Json(PlacesView::from(places.status())).into_response(),
-        Err(response) => *response,
-    }
+    // Settings asks again by itself while a list downloads.
+    take!(admin_watching(&state, &headers).await);
+    Json(PlacesView::from(take!(kept(&state)).status())).into_response()
 }
 
 /// Turns places on or off, or chooses the list: DB-IP's, downloaded from

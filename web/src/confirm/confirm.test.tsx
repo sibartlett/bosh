@@ -232,3 +232,28 @@ test("a library's Scan, outside Settings, asks too", async () => {
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(confirmedNow).toBe(true);
 });
+
+test("the top bar's own check of the proxies never opens the prompt", async () => {
+  const { sent } = asking({
+    "GET /api/v1/connections": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/integrations": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/moving-in/plex": () => ({ status: 200, body: { state: "none" } }),
+  });
+  start("/settings/connections");
+  await waitFor(() => expect(count(sent, "GET /api/v1/network/proxies")).toBe(1));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  // Only the client's own word for it: the server isn't sent it.
+  const read = sent.find((s) => s.route === "GET /api/v1/network/proxies");
+  expect(read?.headers.has("X-Bosh-Background")).toBe(false);
+});
+
+test("cancelled, Try again asks again", async () => {
+  asking();
+  start("/settings/network");
+  const dialog = await screen.findByRole("dialog", { name: "Confirm it's you" });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await userEvent.click((await screen.findAllByRole("button", { name: "Try again" }))[0]!);
+  expect(await screen.findByRole("dialog", { name: "Confirm it's you" })).toBeTruthy();
+});

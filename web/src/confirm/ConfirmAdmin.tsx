@@ -41,12 +41,12 @@ const CONFIRMING = ["confirmed", "not_this_account", "not_fresh"];
 export function ConfirmAdmin() {
   const { t } = useTranslation(["confirm", "signin"]);
   const open = useSyncExternalStore(subscribe, isAsking);
+  const client = useQueryClient();
   // Where the person is: a read the page makes asks only on an administration page.
   const { pathname } = useLocation();
-  useLayoutEffect(() => pageShown(pathname), [pathname]);
-  const client = useQueryClient();
   /** Who's signed in, as the page knows it; not asked for here. */
   const account = useQuery({ ...meQuery, enabled: false }).data?.account;
+  useLayoutEffect(() => pageShown(pathname, account?.id), [pathname, account?.id]);
   const [password, setPassword] = useState("");
   /** With two-step on, the second step too: the app's code, or a recovery code. */
   const second = account?.two_step ?? false;

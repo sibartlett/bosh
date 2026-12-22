@@ -2,7 +2,7 @@
 // (specs/api.md#the-openapi-document): the only way the web client reaches
 // the server.
 import createClient from "openapi-fetch";
-import { administering, answers, confirmAdministration, isAsking } from "./confirm/confirmation";
+import { administering, answers, confirmAdministration, isAsking, readsAsk } from "./confirm/confirmation";
 import { locale, t } from "./i18n";
 import { deviceId, newUuid } from "./profile";
 import type { components, paths } from "./schema";
@@ -38,6 +38,13 @@ type ErrorBody = components["schemas"]["Error"];
  * the password as a change's does. Never reaches the server.
  */
 export const ASKS = "X-Bosh-Asks";
+
+/**
+ * Sent with a read the shell makes by itself, again and again, whatever
+ * page is shown (the top bar's): its refusal never asks for the password,
+ * even on an administration page. Never reaches the server.
+ */
+export const BACKGROUND = "X-Bosh-Background";
 
 let localTransport: typeof globalThis.fetch | undefined;
 
@@ -94,18 +101,17 @@ export const api = createClient<paths>({
     // A read asks for the password only where the person asked for it
     // (`ASKS`), or on an administration page; any change asks.
     const read = (request.method === "GET" || request.method === "HEAD") && !request.headers.has(ASKS);
+    const from = request.headers.has(BACKGROUND) ? "background" : read ? "read" : "action";
     request.headers.delete(ASKS);
+    request.headers.delete(BACKGROUND);
     // Kept to send again once administration is confirmed: a body is read once.
     const again = request.clone();
     let sent = false;
-    return confirming(
-      () => {
-        const first = !sent;
-        sent = true;
-        return fetchApi(first ? request : again);
-      },
-      read ? "read" : "action",
-    );
+    return confirming(() => {
+      const first = !sent;
+      sent = true;
+      return fetchApi(first ? request : again);
+    }, from);
   },
 });
 
@@ -119,12 +125,18 @@ export const api = createClient<paths>({
  * Only administration the person is doing asks for the password: a change,
  * or a read on an administration page. A `read` elsewhere (one a page makes
  * by itself, to show something) answers its refusal without asking, unless
- * an asking is already open, which it waits on.
+ * an asking is already open, which it waits on. So does a read on an
+ * administration page where the prompt was cancelled, unless the person
+ * just pressed something there, and a `background` one anywhere.
  */
-export async function confirming(send: () => Promise<Response>, from: "action" | "read" = "action"): Promise<Response> {
+export async function confirming(
+  send: () => Promise<Response>,
+  from: "action" | "read" | "background" = "action",
+): Promise<Response> {
   // A read asks only while administration is shown: where it was sent from,
   // and still where the person is once it's refused.
   const sentFromAdministration = administering();
+  const sent = Date.now();
   const before = answers();
   const response = await send();
   if (!(await confirmationRequired(response))) return response;
@@ -133,7 +145,7 @@ export async function confirming(send: () => Promise<Response>, from: "action" |
   // cancelled, it isn't asked about again, unless another asking is open.
   if (now.confirmations === before.confirmations) {
     if (now.cancellations !== before.cancellations && !isAsking()) return response;
-    const asks = from === "action" || (sentFromAdministration && administering());
+    const asks = from === "action" || (from === "read" && sentFromAdministration && readsAsk(sent));
     if (!asks && !isAsking()) return response;
     if (!(await confirmAdministration())) return response;
   }

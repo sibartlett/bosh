@@ -25,7 +25,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::error::{ApiError, ErrorCode};
-use crate::libraries::{admin, publish};
+use crate::libraries::{admin, admin_watching, publish};
 
 /// Failed files listed at most.
 const FAILED_AT_MOST: u32 = 200;
@@ -308,7 +308,7 @@ fn internal(err: &dyn std::fmt::Display) -> Response {
     extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn get(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    if let Err(response) = admin(&state, &headers).await {
+    if let Err(response) = admin_watching(&state, &headers).await {
         return *response;
     }
     let Some(made) = state.previews.get() else { return no_previews() };
@@ -595,7 +595,7 @@ pub(crate) async fn failed(
     headers: HeaderMap,
     kind: Result<Path<String>, PathRejection>,
 ) -> Response {
-    if let Err(response) = admin(&state, &headers).await {
+    if let Err(response) = admin_watching(&state, &headers).await {
         return *response;
     }
     let Some(BackgroundKindName::Previews) = kind.ok().and_then(|Path(k)| BackgroundKindName::parse(&k)) else {

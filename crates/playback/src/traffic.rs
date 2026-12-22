@@ -220,9 +220,7 @@ impl Traffic {
     /// The counter of `client`'s answers.
     pub fn counter(&self, client: Client) -> Counter {
         // An answer with no address (a test's) counts as at home.
-        let home = client
-            .path_home
-            .unwrap_or_else(|| client.address.is_none_or(|ip| crate::network::home(self.places.get(), ip)));
+        let home = crate::network::home(self.places.get(), client.path_home, client.address).unwrap_or(true);
         let total = if home { self.home.clone() } else { self.away.clone() };
         let mut clients = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
         // Clients with no sign-in take half the room at most, so that a

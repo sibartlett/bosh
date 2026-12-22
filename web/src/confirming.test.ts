@@ -90,3 +90,70 @@ test("a read sent from Settings, refused once the person has gone, doesn't ask",
   expect((await asked).status).toBe(403);
   expect(isAsking()).toBe(false);
 });
+
+test("cancelled, a page's own reads don't ask again until the person does something or leaves", async () => {
+  prompt();
+  pageShown("/settings/network");
+  const read = () => confirming(async () => refused(), "read");
+  const first = read();
+  await expect.poll(isAsking).toBe(true);
+  settleConfirmation(false);
+  expect((await first).status).toBe(403);
+  // The page asks the server again by itself.
+  expect((await read()).status).toBe(403);
+  expect(isAsking()).toBe(false);
+
+  // A change still asks.
+  const change = confirming(async () => refused());
+  await expect.poll(isAsking).toBe(true);
+  settleConfirmation(false);
+  await change;
+
+  // Try again, a filter changed, Show more: what's read for it asks.
+  const button = document.body.appendChild(document.createElement("button"));
+  const field = document.body.appendChild(document.createElement("textarea"));
+  // Typing, or a press beside the controls, reads nothing.
+  for (const type of ["keydown", "input", "click"]) field.dispatchEvent(new Event(type, { bubbles: true }));
+  document.body.dispatchEvent(new Event("click", { bubbles: true }));
+  expect((await read()).status).toBe(403);
+  expect(isAsking()).toBe(false);
+  // Pressed while the page's own read was on its way: it's the one that answers.
+  const joined = confirming(
+    async () => (button.dispatchEvent(new Event("click", { bubbles: true })), refused()),
+    "read",
+  );
+  await expect.poll(isAsking).toBe(true);
+  settleConfirmation(false);
+  await joined;
+  button.click();
+  button.remove();
+  field.remove();
+  const again = read();
+  await expect.poll(isAsking).toBe(true);
+  settleConfirmation(false);
+  await again;
+  expect((await read()).status).toBe(403);
+  expect(isAsking()).toBe(false);
+
+  pageShown("/settings/users");
+  const elsewhere = read();
+  await expect.poll(isAsking).toBe(true);
+  settleConfirmation(false);
+  await elsewhere;
+});
+
+test("a background read never asks, and waits on an asking already open", async () => {
+  prompt();
+  pageShown("/settings/network");
+  expect((await confirming(async () => refused(), "background")).status).toBe(403);
+  expect(isAsking()).toBe(false);
+
+  let sends = 0;
+  const asked = confirming(async () => refused());
+  await expect.poll(isAsking).toBe(true);
+  const waiting = confirming(async () => (++sends > 1 ? fine() : refused()), "background");
+  await expect.poll(() => sends).toBe(1);
+  settleConfirmation(true);
+  await asked;
+  expect((await waiting).status).toBe(200);
+});

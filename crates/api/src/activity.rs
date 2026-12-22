@@ -21,6 +21,7 @@ use axum::response::{IntoResponse, Response};
 use catalog::ActivityWork;
 use context::time::rfc3339;
 use live::tuning::{Delivery, LiveSession};
+use places::network::counts_home;
 use playback::{ClientKind, Live, LiveChange, PlayState, StopNote};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -33,7 +34,7 @@ use crate::downloads::{DownloadSize, DownloadState, unreadable};
 use crate::error::{ApiError, ErrorCode};
 use crate::events::{Audience, Event, EventType, Hub};
 use crate::household::picture_address;
-use crate::places::{PlaceView, place_of, place_of_ip};
+use crate::places::{PlaceView, place_of_ip};
 use crate::play::{OutputAnswer, PlayMethod, QualityName};
 
 /// The play sessions the caller may see, newest first, with their totals.
@@ -245,22 +246,16 @@ pub(crate) async fn sessions(State(state): State<AppState>, headers: HeaderMap) 
     let home = crate::places::home(&state);
     let mut totals = totals(&live, &home);
     let mut items: Vec<(i64, ActivitySession)> =
-        live.into_iter().map(|s| (s.started_ms, view(s, &profiles, &works, &pictures, &home))).collect();
+        live.into_iter().map(|s| (s.started_ms, view(&state, s, &profiles, &works, &pictures, &home))).collect();
     // Live TV's sessions among them (web.md#activity).
     if let Some(tuning) = state.tuning.get() {
         let watching: Vec<LiveSession> =
             tuning.activity().await.into_iter().filter(|s| profiles.contains_key(&s.profile)).collect();
         add_live_totals(&mut totals, &watching, &home);
-        items.extend(watching.into_iter().map(|s| (s.started_ms, live_view(s, &profiles, &home))));
+        items.extend(watching.into_iter().map(|s| (s.started_ms, live_view(&state, s, &profiles, &home))));
         items.sort_by_key(|item| std::cmp::Reverse(item.0));
     }
-    let items = items
-        .into_iter()
-        .map(|(_, mut item)| {
-            item.place = item.place.or_else(|| item.address.as_deref().and_then(|a| place_of(&state, a)));
-            item
-        })
-        .collect();
+    let items = items.into_iter().map(|(_, item)| item).collect();
     Json(ActivitySessions { items, totals }).into_response()
 }
 
@@ -341,7 +336,7 @@ pub(crate) async fn sending(State(state): State<AppState>, headers: HeaderMap) -
             let shared = s.client == playback::traffic::Client::default();
             Some(SendingTo {
                 profile,
-                home: s.client.path_home.or_else(|| s.client.address.map(|ip| places::network::at_home(ip, &home))),
+                home: counts_home(s.client.path_home, s.client.address, &home),
                 device: s.client.device.map(|d| ActivityDevice {
                     kind: device_kind(d.kind),
                     name: Some(d.name).filter(|n| !n.is_empty()),
@@ -349,8 +344,7 @@ pub(crate) async fn sending(State(state): State<AppState>, headers: HeaderMap) -
                     user_agent: d.user_agent,
                     cast_by: None,
                 }),
-                place: crate::places::path_place(s.client.path_home)
-                    .or_else(|| s.client.address.map(|a| place_of_ip(&state, a.to_canonical()))),
+                place: s.client.address.map(|a| place_of_ip(&state, s.client.path_home, a.to_canonical())),
                 address: s.client.address.map(|a| a.to_canonical().to_string()),
                 // Up: a client sent anything is never at 0.
                 kbps: s.rate.saturating_mul(8).div_ceil(1000),
@@ -582,7 +576,7 @@ fn totals(live: &[Live], home: &places::Home) -> ActivityTotals {
         }
         let kbps = u64::from(s.kbps.unwrap_or(0));
         t.kbps += kbps;
-        if s.address.is_some_and(|a| !s.client.path_home.unwrap_or_else(|| places::network::at_home(a, home))) {
+        if counts_home(s.client.path_home, s.address, home) == Some(false) {
             t.away_kbps += kbps;
         }
         if s.method.is_stream() {
@@ -603,7 +597,7 @@ fn add_live_totals(t: &mut ActivityTotals, watching: &[LiveSession], home: &plac
         }
         let kbps = if s.state == PlayState::Paused { 0 } else { u64::from(s.kbps.unwrap_or(0)) };
         t.kbps += kbps;
-        if s.address.is_some_and(|a| !s.client.path_home.unwrap_or_else(|| places::network::at_home(a, home))) {
+        if counts_home(s.client.path_home, s.address, home) == Some(false) {
             t.away_kbps += kbps;
         }
         if s.delivery == Delivery::Hls {
@@ -614,7 +608,12 @@ fn add_live_totals(t: &mut ActivityTotals, watching: &[LiveSession], home: &plac
 
 /// A live session, as Activity's card shows it: the channel stands for
 /// the work and the copy.
-fn live_view(s: LiveSession, profiles: &HashMap<Uuid, Profile>, home: &places::Home) -> ActivitySession {
+fn live_view(
+    state: &AppState,
+    s: LiveSession,
+    profiles: &HashMap<Uuid, Profile>,
+    home: &places::Home,
+) -> ActivitySession {
     let profile = profiles
         .get(&s.profile)
         .map_or_else(|| ActivityProfile { id: s.profile, name: String::new(), picture: None }, profile_view);
@@ -655,9 +654,9 @@ fn live_view(s: LiveSession, profiles: &HashMap<Uuid, Profile>, home: &places::H
             PlayState::Buffering | PlayState::Stopped => ActivityState::Buffering,
         },
         started: rfc3339(s.started_ms),
-        home: client.path_home.or_else(|| s.address.map(|a| places::network::at_home(a, home))),
+        home: counts_home(client.path_home, s.address, home),
         address: s.address.map(|a| a.to_string()),
-        place: crate::places::path_place(client.path_home),
+        place: s.address.map(|a| place_of_ip(state, client.path_home, a)),
         method: match s.delivery {
             Delivery::Ts => PlayMethod::Direct,
             Delivery::Hls => PlayMethod::Remux,
@@ -679,6 +678,7 @@ fn live_view(s: LiveSession, profiles: &HashMap<Uuid, Profile>, home: &places::H
 }
 
 fn view(
+    state: &AppState,
     s: Live,
     profiles: &HashMap<Uuid, Profile>,
     works: &HashMap<Uuid, ActivityWork>,
@@ -721,9 +721,9 @@ fn view(
             PlayState::Buffering | PlayState::Stopped => ActivityState::Buffering,
         },
         started: rfc3339(s.started_ms),
-        home: client.path_home.or_else(|| s.address.map(|a| places::network::at_home(a, home))),
+        home: counts_home(client.path_home, s.address, home),
         address: s.address.map(|a| a.to_string()),
-        place: crate::places::path_place(client.path_home),
+        place: s.address.map(|a| place_of_ip(state, client.path_home, a)),
         method: PlayMethod::of(s.method),
         reasons: s.reasons.iter().map(|r| r.as_str().to_owned()).collect(),
         output: s.output.as_ref().map(OutputAnswer::from),

@@ -1146,6 +1146,15 @@ impl Tuning {
         ended
     }
 
+    /// Where `profile`'s session `id` is watched from now, as its player's
+    /// report arrived, for Activity.
+    pub fn seen_from(&self, profile: Uuid, id: Uuid, address: IpAddr, path_home: Option<bool>) {
+        if let Some(session) = self.0.state().sessions.get_mut(&id).filter(|s| s.viewer.profile == profile) {
+            session.address = Some(address);
+            session.client.path_home = path_home;
+        }
+    }
+
     /// A player's report: the session is seen.
     pub fn report(&self, profile: Uuid, id: Uuid, report: Report) -> Result<SessionState, Gone> {
         {

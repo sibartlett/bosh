@@ -1088,6 +1088,7 @@ pub(crate) enum LoweredFor {
 )]
 pub(crate) async fn report(
     State(state): State<AppState>,
+    address: PeerAddress,
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<ReportBody>, JsonRejection>,
@@ -1115,6 +1116,9 @@ pub(crate) async fn report(
         },
         touched: body.touched,
     };
+    if let Some(ip) = address.ip {
+        playback.seen_from(viewer.profile, id, ip, address.path_home);
+    }
     match playback.report(viewer.profile, id, report).await {
         Ok(reported) => Json(ReportAnswer {
             change: reported.change.map(|c| QualityChange {

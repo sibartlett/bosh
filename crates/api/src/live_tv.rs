@@ -24,7 +24,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::error::{ApiError, ErrorCode};
-use crate::libraries::admin;
+use crate::libraries::{admin, admin_watching};
 use crate::{AppState, profile_limits};
 
 pub(crate) fn unavailable() -> Response {
@@ -59,6 +59,10 @@ fn not_a_body() -> Response {
 /// Live TV, for an administrator with administration confirmed.
 async fn admin_live(state: &AppState, headers: &HeaderMap) -> Result<Live, Box<Response>> {
     admin(state, headers).await?;
+    live_kept(state)
+}
+
+fn live_kept(state: &AppState) -> Result<Live, Box<Response>> {
     state.live.get().cloned().ok_or_else(|| Box::new(unavailable()))
 }
 
@@ -1033,7 +1037,9 @@ pub(crate) struct GuideList {
     extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn guides(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let live = take!(admin_live(&state, &headers).await);
+    // Setting up Schedules Direct asks again by itself while a guide is read.
+    take!(admin_watching(&state, &headers).await);
+    let live = take!(live_kept(&state));
     answer(live.guides().await.map(|items| GuideList { items }))
 }
 

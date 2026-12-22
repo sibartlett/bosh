@@ -122,6 +122,11 @@ folder shared. Tailscale's userspace networking can't be used: its
 connections reach Bosh from the computer itself. Then turn it on in
 **Settings → Users → Sign-in**.
 
+On the host's network, a Tailscale device connected straight from your
+home network counts as at home. On a Tailscale container's network Bosh
+can't see your home's networks, so every Tailscale device counts as away,
+at home too.
+
 ## Who it runs as
 
 - Started as an ordinary user (`--user`, Compose's `user:`), Bosh runs as

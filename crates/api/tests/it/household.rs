@@ -159,7 +159,7 @@ async fn administration_asks_for_the_password_again_after_four_hours() {
     assert_eq!(call(&s, Method::GET, "/api/v1/accounts", Some(&sam), None).await.0, StatusCode::OK);
     // Each use keeps it 4 hours more.
     s.clock.advance(Duration::from_secs(3 * 3600));
-    assert_eq!(call(&s, Method::GET, "/api/v1/accounts", Some(&sam), None).await.0, StatusCode::OK);
+    assert_eq!(call(&s, Method::GET, "/api/v1/server/settings", Some(&sam), None).await.0, StatusCode::OK);
     s.clock.advance(Duration::from_secs(3 * 3600));
     assert_eq!(call(&s, Method::GET, "/api/v1/server/settings", Some(&sam), None).await.0, StatusCode::OK);
 
@@ -179,6 +179,52 @@ async fn administration_asks_for_the_password_again_after_four_hours() {
     let right = json!({ "password": PASSWORD });
     assert_eq!(call(&s, Method::POST, "/api/v1/auth/confirm", Some(&sam), Some(right)).await.0, StatusCode::NO_CONTENT);
     assert_eq!(call(&s, Method::GET, "/api/v1/accounts", Some(&sam), None).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn what_a_page_reads_again_by_itself_doesnt_keep_administration_confirmed() {
+    let s = server().await;
+    let (sam, _) = owner(&s).await;
+    let polled = [
+        "/api/v1/network/proxies",
+        "/api/v1/network/address",
+        "/api/v1/network/places",
+        "/api/v1/connections",
+        "/api/v1/moving-in/plex",
+        "/api/v1/moving-in/plex/plan",
+        "/api/v1/moving-in/plex/sign-in",
+        "/api/v1/libraries/background",
+        "/api/v1/libraries/background/previews/failed",
+        "/api/v1/server/backups",
+        "/api/v1/other-apps/settings",
+        "/api/v1/live/guides",
+        "/api/v1/jobs",
+        "/api/v1/activity/sessions",
+        "/api/v1/activity/server",
+        "/api/v1/activity/dashboard",
+        "/api/v1/accounts",
+        "/api/v1/server/notifications",
+        "/api/v1/server/logs/follow",
+        "/api/v1/server/logs/levels",
+    ];
+    // A page left open, asking every hour, answered while it's confirmed
+    // (503 for what this server doesn't have).
+    for _ in 0..3 {
+        s.clock.advance(Duration::from_secs(3600));
+        for uri in polled {
+            let (status, body) = call(&s, Method::GET, uri, Some(&sam), None).await;
+            assert!(!matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN), "{uri}: {status} {body}");
+        }
+    }
+    s.clock.advance(Duration::from_secs(3601));
+    for uri in polled {
+        let (status, body) = call(&s, Method::GET, uri, Some(&sam), None).await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("confirmation_required")),
+            "{uri}: {body}"
+        );
+    }
 }
 
 #[tokio::test]

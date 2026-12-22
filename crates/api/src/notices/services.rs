@@ -17,7 +17,7 @@ pub(crate) async fn personal(State(state): State<AppState>, headers: HeaderMap) 
 #[utoipa::path(get,path="/server/notifications",operation_id="notification_services",tag="notifications",
  responses((status=200,description="Notification services",body=Vec<ServiceView>),(status=403,description="Administration required",body=ApiError)),extensions(("x-access"=json!("admin_session"))))]
 pub(crate) async fn admin(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let viewer = take!(crate::libraries::admin(&state, &headers).await);
+    let viewer = take!(crate::libraries::admin_watching(&state, &headers).await);
     Json(take!(routes::services(&state.db, viewer.profile, true).await.map_err(failed))).into_response()
 }
 

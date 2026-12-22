@@ -1,7 +1,8 @@
 //! What `tailscaled` answered, read: this server's own node, a peer, and
 //! who that peer is for signing in (accounts.md#tailscale).
 
-use std::net::IpAddr;
+use std::collections::HashMap;
+use std::net::{IpAddr, SocketAddr};
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -89,6 +90,52 @@ impl Status {
     pub fn is_own(&self, ip: IpAddr) -> bool {
         self.addresses.iter().any(|a| a.to_canonical() == ip.to_canonical())
     }
+}
+
+/// A peer's node and how it's reached now, as `status` says it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeerPath {
+    /// Its stable node id.
+    pub node: String,
+    /// Where its direct connection comes from: none through a relay, as
+    /// the relay, or the addresses it might be reached at, say nothing
+    /// about where the device is.
+    pub endpoint: Option<IpAddr>,
+}
+
+/// Reads the peers of `status`'s answer, by their tailnet addresses: none
+/// while `tailscaled` isn't connected. `None` when it isn't an answer.
+pub(crate) fn read_paths(body: &[u8]) -> Option<HashMap<IpAddr, PeerPath>> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Raw {
+        backend_state: String,
+        peer: Option<HashMap<String, RawPeer>>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct RawPeer {
+        #[serde(rename = "ID")]
+        id: Option<Value>,
+        #[serde(rename = "TailscaleIPs")]
+        tailscale_ips: Option<Vec<String>>,
+        cur_addr: Option<String>,
+    }
+    let raw: Raw = serde_json::from_slice(body).ok()?;
+    if raw.backend_state != "Running" {
+        return Some(HashMap::new());
+    }
+    let mut paths = HashMap::new();
+    for peer in raw.peer.unwrap_or_default().into_values() {
+        let Some(node) = peer.id.as_ref().map(id_text).filter(|id| !id.is_empty()) else { continue };
+        let endpoint = peer.cur_addr.and_then(|at| at.parse::<SocketAddr>().ok()).map(|at| at.ip().to_canonical());
+        for ip in peer.tailscale_ips.unwrap_or_default() {
+            if let Ok(ip) = ip.parse::<IpAddr>() {
+                paths.insert(ip.to_canonical(), PeerPath { node: node.clone(), endpoint });
+            }
+        }
+    }
+    Some(paths)
 }
 
 /// A person at a device, as Tailscale knows them.
