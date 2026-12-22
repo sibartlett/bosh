@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
+import { OfflinePage } from "../offline/OfflinePage";
 import { PlayButton } from "../play";
 import { noteLost } from "../shell/serverReach";
 import { serve } from "../testing";
@@ -228,6 +229,36 @@ describe("what plays after an episode played from its download", () => {
     vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:x");
     vi.spyOn(URL, "revokeObjectURL").mockReturnValue(undefined);
   });
+
+  it.each(["/play/e1", "/play/e1/downloaded"])(
+    "keeps the video mounted across connection changes at %s",
+    async (path) => {
+      storeKept(kept("e1"));
+      const reconnect = vi.fn();
+      let answers = false;
+      const ask = vi.fn(async () => answers);
+      const client = new QueryClient();
+      render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter initialEntries={[path]}>
+            <OfflinePage profile="p" ask={ask} reconnect={reconnect} />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+      await waitFor(() => expect(document.querySelector("video")).toBeTruthy());
+      const video = document.querySelector("video")!;
+      for (answers of [true, false, true]) {
+        await act(async () => {
+          window.dispatchEvent(new Event(answers ? "online" : "offline"));
+          await waitFor(() => expect(client.getQueryData(["offline", "reachable"])).toBe(answers));
+        });
+        expect(document.querySelector("video")).toBe(video);
+        expect(reconnect).not.toHaveBeenCalled();
+      }
+      fireEvent.ended(video);
+      await waitFor(() => expect(reconnect).toHaveBeenCalledOnce());
+    },
+  );
 
   async function player(
     list: Kept[],

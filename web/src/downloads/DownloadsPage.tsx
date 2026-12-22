@@ -427,7 +427,7 @@ function whoseCounts(rows: { profile: string; name: string; count: number }[], m
 }
 
 /** The page itself: online in the shell, or as the whole app opened offline. */
-export function Downloads(props: { online: boolean; back?: boolean; profile?: string }) {
+export function Downloads(props: { online: boolean; profile?: string }) {
   const inReach = useReachable();
   const away = useAway();
   const { t } = useTranslation("downloads");
@@ -517,17 +517,9 @@ export function Downloads(props: { online: boolean; back?: boolean; profile?: st
       <PageHead manages={manages} whose={whose} onWhose={setWhose} />
       {props.online && <Tabs />}
       {!props.online && (
-        <p className={cx("dl-offline-line", props.back && "is-back")} role="status">
-          <Icon name={props.back ? "online" : "offline"} />
-          {props.back ? (
-            <>
-              {owner ? t("offline.backOwner", { owner }) : t("offline.back")} <a href="/">{t("goHome")}</a>
-            </>
-          ) : owner ? (
-            t("offline.unreachedOwner", { owner })
-          ) : (
-            t("offline.unreached")
-          )}
+        <p className="dl-offline-line" role="status">
+          <Icon name="offline" />
+          {owner ? t("offline.unreachedOwner", { owner }) : t("offline.unreached")}
         </p>
       )}
       <Storage here={here} online={props.online} server={server} me={me} names={names} />

@@ -506,12 +506,6 @@
   height: 18px;
   color: var(--color-muted);
 }
-.dl-offline-line.is-back .dl-icon {
-  color: var(--color-primary-strong);
-}
-.dl-offline-line a {
-  color: var(--color-primary-strong);
-}
 /* Storage: one line and one meter, Bosh's part against what's free. */
 .dl-storage {
   margin: 0 0 8px;

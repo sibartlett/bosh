@@ -1,10 +1,7 @@
-// Whether Bosh answers, for what plays without it: the app opened offline
-// (OfflinePage.tsx) and a download played in the online app
-// (downloads/playHere.ts). It asks as the shell's server bar does
-// (shell/serverReach.ts): every so often, and when the browser says it's
-// online.
+// The shell, offline Downloads and the downloaded player check Bosh itself.
+// A change in the browser's connection is a reason to ask again.
 import { useQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { createContext, useEffect } from "react";
 import { api, call } from "../api";
 import { retryEvery } from "../shell/serverReach";
 import { answerWithin, within } from "./keep";
@@ -15,15 +12,30 @@ import { answerWithin, within } from "./keep";
  * they lack say so).
  */
 export async function reachable(): Promise<boolean> {
-  const asked = call(api.GET("/api/v1/server")).then((server) => typeof server.version === "string");
-  return (await within(asked, answerWithin)) ?? false;
+  const stop = new AbortController();
+  const asked = call(api.GET("/api/v1/server", { signal: stop.signal })).then(
+    (server) => typeof server.version === "string",
+  );
+  const answer = await within(asked, answerWithin);
+  if (answer === null) stop.abort();
+  return answer ?? false;
 }
 
+export const hearOnline = (changed: () => void) => {
+  window.addEventListener("online", changed);
+  window.addEventListener("offline", changed);
+  return () => {
+    window.removeEventListener("online", changed);
+    window.removeEventListener("offline", changed);
+  };
+};
+
 /** Whether Bosh answers now, asked again every so often and when the browser says it's online. */
-export function useAnswers(ask: () => Promise<boolean> = reachable): boolean {
+export function useAnswers(ask: () => Promise<boolean> = reachable): boolean | undefined {
   const server = useQuery({
     queryKey: ["offline", "reachable"],
     queryFn: ask,
+    staleTime: 0,
     // On after it answers too, so a link that drops again says so.
     refetchInterval: retryEvery,
     retry: false,
@@ -31,10 +43,17 @@ export function useAnswers(ask: () => Promise<boolean> = reachable): boolean {
     networkMode: "always",
   });
   const { refetch } = server;
+  useEffect(() => hearOnline(() => void refetch()), [refetch]);
+  return server.isFetchedAfterMount ? server.data : undefined;
+}
+
+export const GoOffline = createContext<((profile: string) => void) | null>(null);
+
+/** Only mounted in the signed-in shell. Players, setup and restore own their connection changes. */
+export function CheckConnection({ profile, goOffline }: { profile: string; goOffline: (profile: string) => void }) {
+  const answers = useAnswers();
   useEffect(() => {
-    const online = () => void refetch();
-    window.addEventListener("online", online);
-    return () => window.removeEventListener("online", online);
-  }, [refetch]);
-  return server.data === true;
+    if (answers === false) goOffline(profile);
+  }, [answers, goOffline, profile]);
+  return null;
 }
