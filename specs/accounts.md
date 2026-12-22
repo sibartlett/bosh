@@ -13,9 +13,8 @@ catalog's queries everywhere a work shows, in playback and casting; "What
 … sees" with its count, summary and Check a title. And Quick Connect, approved in
 the web client, and app passwords, with Account → Apps and devices
 ([Apps and tools](#apps-and-tools)). Two-step sign-in, single sign-on
-through OpenID Connect and Tailscale, passkeys and [account email](#account-email) are built.
-[Email invitations](#email-invitations),
-the data download and tool tokens are planned.
+through OpenID Connect and Tailscale, passkeys, [account email](#account-email) and
+[email invitations](#email-invitations) are built. The data download and tool tokens are planned.
 Meets ACC-1 to ACC-5 in the [overview](overview.md#accounts-acc), and the
 accounts' side of API-1 and JF-3. Starts from Pley's accounts, sign-in and
 apps (its SECURITY.md and the sign-in parts of its API doc), simplified
@@ -494,7 +493,7 @@ so every rule that reads it compares ages.
 
 ### Email invitations
 
-- **Optional delivery** (TE2). Only a confirmed administrator creating an
+- **Optional delivery** (built). Only a confirmed administrator creating an
   invitation can request email. Check the same permissions, role and
   limits as for a copied link. Only the owner can invite an administrator.
   With no [mail server](integrations.md#mail-server), keep the existing
@@ -503,7 +502,8 @@ so every rule that reads it compares ages.
   availability and quiet hours have no effect on invitations.
 - Store the original recipient privately while the invitation is waiting.
   Show it only to confirmed administrators authorized to manage that
-  invitation. Delete it on use, withdrawal or expiry. Never disclose the
+  invitation. Delete it on use or withdrawal. Expiry hides it immediately.
+  Clear expired recipients at startup and every minute. Never disclose the
   final account address to the inviter. Keep addresses and raw links
   out of logs, traces, analytics and audit details.
 - On the emailed invitation link, prefill the optional [account email](#account-email)

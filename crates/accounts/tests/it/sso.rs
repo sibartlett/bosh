@@ -289,10 +289,24 @@ async fn an_invitation_is_accepted_through_the_provider_with_a_name_only() {
     assert_eq!(joining.provider_name, "Authentik");
 
     // A name that's taken is refused, and another can be chosen.
-    let err = s.accounts.sso_join(secure(&binding), "owner", None, &device()).await.unwrap_err();
+    let err = s
+        .accounts
+        .sso_join(secure(&binding), "owner", accounts::invitations::JoinProfile::default(), &device())
+        .await
+        .unwrap_err();
     assert!(matches!(err, AccountsError::Invalid { field: "name", .. }));
-    let signed_in = s.accounts.sso_join(secure(&binding), "priya", None, &device()).await.unwrap();
-    assert!(s.accounts.sso_join(secure(&binding), "priya", None, &device()).await.is_err(), "used once");
+    let signed_in = s
+        .accounts
+        .sso_join(secure(&binding), "priya", accounts::invitations::JoinProfile::default(), &device())
+        .await
+        .unwrap();
+    assert!(
+        s.accounts
+            .sso_join(secure(&binding), "priya", accounts::invitations::JoinProfile::default(), &device())
+            .await
+            .is_err(),
+        "used once"
+    );
 
     // She signs in through the link from now on.
     let viewer = s.viewer(&s.sign_in(identity("sub-2", "priya", &[])).await).await;

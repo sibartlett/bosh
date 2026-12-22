@@ -73,19 +73,25 @@ const KEY = "bosh.sso";
 /** A trip lasts 10 minutes at most (the server's flow). */
 const KEPT_FOR = 10 * 60_000;
 
-function remember(purpose: Purpose) {
+function remember(purpose: Purpose, prefill?: string) {
   try {
-    sessionStorage.setItem(KEY, JSON.stringify({ purpose, at: Date.now() }));
+    sessionStorage.setItem(KEY, JSON.stringify({ purpose, prefill, at: Date.now() }));
   } catch {
     // Storage refused (a private window): the page goes by the answer alone.
   }
 }
 
-function recalled(): Purpose | undefined {
+function recalled(): Pick<Arrival, "purpose" | "prefill"> | undefined {
   try {
-    const kept = JSON.parse(sessionStorage.getItem(KEY) ?? "null") as { purpose?: Purpose; at?: number } | null;
+    const kept = JSON.parse(sessionStorage.getItem(KEY) ?? "null") as {
+      purpose?: Purpose;
+      prefill?: string;
+      at?: number;
+    } | null;
     sessionStorage.removeItem(KEY);
-    return kept && typeof kept.at === "number" && Date.now() - kept.at < KEPT_FOR ? kept.purpose : undefined;
+    return kept && typeof kept.at === "number" && Date.now() - kept.at < KEPT_FOR
+      ? { purpose: kept.purpose, prefill: kept.prefill }
+      : undefined;
   } catch {
     return undefined;
   }
@@ -134,7 +140,7 @@ export function rememberSignIn() {
 export async function goThrough(
   provider: string,
   purpose: Purpose,
-  options: { returnTo: string; invitation?: string; again?: boolean },
+  options: { returnTo: string; invitation?: string; prefill?: string; again?: boolean },
 ) {
   const { returnTo } = options;
   const answer = await callWithReason(
@@ -148,12 +154,12 @@ export async function goThrough(
       },
     }),
   );
-  remember(purpose);
+  remember(purpose, options.prefill);
   browser.go(answer.address);
 }
 
 /** How a trip through the provider went, as the page it came back to has it. */
-export type Arrival = { code: string; purpose?: Purpose };
+export type Arrival = { code: string; purpose?: Purpose; prefill?: string };
 
 let arrival: (Arrival & { page: string }) | null | undefined;
 
@@ -161,7 +167,7 @@ let arrival: (Arrival & { page: string }) | null | undefined;
 function arrived(location: { pathname: string; search: string }): Arrival | null {
   if (arrival === undefined) {
     const code = new URLSearchParams(location.search).get("sso");
-    arrival = code ? { code, purpose: recalled(), page: location.pathname } : null;
+    arrival = code ? { code, ...recalled(), page: location.pathname } : null;
   }
   return arrival?.page === location.pathname ? arrival : null;
 }

@@ -118,7 +118,7 @@ passkeys and single sign-on](#signing-in), and [address checks](remote.md#the-ch
 [Requests](#requests-and-the-calendar) includes Search everywhere, titles outside the
 library, request rows and lists. The administrator’s indicator in the top bar links to
 other people’s failed requests. The [notification bell](notifications.md#the-bell),
-email invitations, request approvals and the calendar are planned.
+request approvals and the calendar are planned. [Email invitations](accounts.md#email-invitations) are built.
 
 Not yet: the sign-in page's
 backdrop (the server has no address for art before signing in, so it's

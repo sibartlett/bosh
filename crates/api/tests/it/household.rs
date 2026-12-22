@@ -1721,3 +1721,62 @@ async fn a_browser_is_recognized_after_sign_out_but_not_after_ninety_days() {
         assert_eq!(count, expected);
     }
 }
+
+#[tokio::test]
+async fn invitation_delivery_failure_keeps_the_link_and_restricts_the_recipient() {
+    let s = server().await;
+    let (sam, _) = owner(&s).await;
+    let (admin, _) = join(&s, &sam, "alex", "administrator").await;
+    let path = "/api/v1/invitations";
+    let bad = json!({"role":"member","email":"not an address"});
+    assert_eq!(call(&s, Method::POST, path, Some(&sam), Some(bad)).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+    let email = "river@example.com";
+    let body = json!({"role":"administrator","email":email});
+    assert_eq!(call(&s, Method::POST, path, Some(&admin), Some(body.clone())).await.0, StatusCode::FORBIDDEN);
+    let (status, made) = call(&s, Method::POST, path, Some(&sam), Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let i = &made["invitation"];
+    assert_eq!(i["recipient"], email);
+    assert_eq!(i["delivery"], "failed");
+    assert_eq!(i["state"], "waiting");
+    assert!(!made["path"].as_str().unwrap().contains('#'));
+    let code = &made["code"];
+    let preview = format!("/api/v1/auth/invitations/{}", code.as_str().unwrap());
+    assert!(!call(&s, Method::GET, &preview, None, None).await.1.to_string().contains(email));
+    assert!(!call(&s, Method::GET, path, Some(&admin), None).await.1.to_string().contains(email));
+    let retry = format!("{path}/{}/retry", id(i));
+    let request = json!({"code":code});
+    assert_eq!(call(&s, Method::POST, &retry, Some(&admin), Some(request.clone())).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(call(&s, Method::POST, &retry, Some(&sam), Some(request)).await.1, "failed");
+    let accept = json!({"name":"river","password":OTHER,"code":code,"email":""});
+    let response = send(&s, Method::POST, "/api/v1/auth/invitations/accept", None, Some(accept)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let (_, saved) = call(&s, Method::GET, "/api/v1/account/email", Some(&cookie(&response)), None).await;
+    assert!(saved["pending"].is_null());
+    assert!(!call(&s, Method::GET, path, Some(&sam), None).await.1.to_string().contains(email));
+}
+
+#[tokio::test]
+async fn expired_invitation_addresses_are_hidden_before_cleanup_and_deleted_afterward() {
+    let s = server().await;
+    let (sam, _) = owner(&s).await;
+    let path = "/api/v1/invitations";
+    let body = json!({"role":"member","email":"river@example.com","days":1});
+    let (_, made) = call(&s, Method::POST, path, Some(&sam), Some(body)).await;
+    let retry = format!("{path}/{}/retry", id(&made["invitation"]));
+    s.clock.advance(Duration::from_secs(25 * 3600));
+    let request = json!({"code":made["code"]});
+    assert_eq!(call(&s, Method::POST, &retry, Some(&sam), Some(request.clone())).await.0, StatusCode::FORBIDDEN);
+    call(&s, Method::POST, "/api/v1/auth/confirm", Some(&sam), Some(json!({"password":PASSWORD}))).await;
+    let (_, list) = call(&s, Method::GET, path, Some(&sam), None).await;
+    assert_eq!(list[0]["state"], "expired");
+    assert!(list[0].get("recipient").is_none());
+    assert_eq!(call(&s, Method::POST, &retry, Some(&sam), Some(request)).await.0, StatusCode::NOT_FOUND);
+    s.accounts.forget_expired_recipients().await.unwrap();
+    let left: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM invitations WHERE recipient IS NOT NULL OR prefill_hash IS NOT NULL")
+            .fetch_one(s.db.read())
+            .await
+            .unwrap();
+    assert_eq!(left, 0);
+}

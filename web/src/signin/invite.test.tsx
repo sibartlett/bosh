@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { at, serve, start, type Handler } from "../testing";
@@ -35,6 +35,7 @@ function invitations(
         : { status: 401, body: { code: "unauthorized", message: "Sign in first." } },
     "GET /api/v1/server": () => ({ status: 200, body: { version: "1", api_versions: ["v1"], name: "Simon's server" } }),
     [`GET /api/v1/auth/invitations/${CODE}`]: preview,
+    "POST /api/v1/auth/invitations/prefill": () => ({ status: 200, body: "river@example.com" }),
     "GET /api/v1/auth/sso": () => ({ status: 200, body: { ways: [] } }),
     "GET /api/v1/auth/sign-in-options": () => ({
       status: 200,
@@ -197,4 +198,40 @@ test("a pasted link gives its code", () => {
   expect(formatInvitation(`https://bosh.example/invite/${CODE.toLowerCase()}`)).toBe(CODE);
   expect(formatInvitation("abcd")).toBe("ABCD");
   expect(formatInvitation("abcdefghjklmnpqrstu")).toBe(CODE);
+});
+
+test.each(["", "another@example.com"])(
+  "the emailed invitation submits only the address left in the field (%s)",
+  async (email) => {
+    const sent = invitations(waiting);
+    const user = userEvent.setup();
+    start(`/invite/${CODE}#email=reference`);
+    const field = await screen.findByDisplayValue("river@example.com");
+    await user.clear(field);
+    if (email) await user.type(field, email);
+    await user.type(screen.getByLabelText("Sign-in name"), "robin");
+    await user.type(screen.getByLabelText("Password"), "long enough password");
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+    await waitFor(() => expect(at.current).toBe("/"));
+    expect(sent.find((s) => s.route === "POST /api/v1/auth/invitations/prefill")?.body).toEqual({
+      code: CODE,
+      token: "reference",
+    });
+    expect(sent.find((s) => s.route === "POST /api/v1/auth/invitations/accept")?.body).toEqual({
+      code: CODE,
+      name: "robin",
+      password: "long enough password",
+      email: email || undefined,
+    });
+  },
+);
+
+test("opening the email over a copied link in the same tab supplies the reference", async () => {
+  const sent = invitations(waiting);
+  start(`/invite/${CODE}`);
+  const field = await screen.findByLabelText("Email address (optional)");
+  expect((field as HTMLInputElement).value).toBe("");
+  expect(sent.some((s) => s.route === "POST /api/v1/auth/invitations/prefill")).toBe(false);
+  await act(async () => at.navigate(`/invite/${CODE}#email=reference`));
+  expect(await screen.findByDisplayValue("river@example.com")).toBe(field);
 });

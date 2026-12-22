@@ -11,7 +11,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams, useLocation } from "react-router";
 import { api, call, Failure, tryAgainIn } from "../api";
 import { date } from "../format";
 import { t } from "../i18n";
@@ -50,6 +50,17 @@ export default function InvitePage() {
 /** Back from the provider: the name to choose, an identity already here, or the invitation as it was. */
 function Arrived({ code }: { code: string }) {
   const arrival = useArrival((a) => a.purpose === "invitation" || a.purpose === undefined);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const reference = new URLSearchParams(location.hash.slice(1)).get("email");
+  const [token, setToken] = useState(reference ?? arrival?.prefill);
+  useEffect(() => {
+    // Opening the emailed link over the same copied link changes only the fragment.
+    if (reference !== null) {
+      setToken(reference);
+      navigate(location.pathname, { replace: true });
+    }
+  }, [reference, location.pathname, navigate]);
   const [answer, setAnswer] = useState(arrival?.code ?? null);
   // Back to the invitation as it was: the same address, so it's this page's to show.
   const back = () => setAnswer(null);
@@ -57,10 +68,18 @@ function Arrived({ code }: { code: string }) {
   const { known, failed, passwordOff } = useJoining();
   if ((answer === "join" || answer === "taken") && !known) return <Loading failed={failed} />;
   if (answer === "join")
-    return <ChooseName passwordOff={passwordOff} onTaken={() => setAnswer("taken")} onBack={back} />;
-  if (answer === "taken") return <AlreadyHere code={code} passwordOff={passwordOff} onBack={back} />;
+    return (
+      <ChooseName
+        code={code}
+        token={token}
+        passwordOff={passwordOff}
+        onTaken={() => setAnswer("taken")}
+        onBack={back}
+      />
+    );
+  if (answer === "taken") return <AlreadyHere token={token} code={code} passwordOff={passwordOff} onBack={back} />;
   if (answer === "invitation_gone") return <Unusable error={gone()} />;
-  return <Invitation code={code} answer={answer} />;
+  return <Invitation token={token} code={code} answer={answer} />;
 }
 
 /** The invitation was used, withdrawn or expired meanwhile: which, the answer doesn't say. */
@@ -229,7 +248,7 @@ function unusable(error: unknown): error is Failure {
   );
 }
 
-function Invitation({ code, answer }: { code: string; answer: string | null }) {
+function Invitation({ code, answer, token }: { token?: string; code: string; answer: string | null }) {
   const { t } = useTranslation("signin");
   const preview = useQuery({
     queryKey: ["invitation", code],
@@ -265,13 +284,61 @@ function Invitation({ code, answer }: { code: string; answer: string | null }) {
   // How people join is known first, so the page is drawn once in its look.
   if (!preview.data || !joining.known) return <Loading failed={preview.data ? joining.failed : null} />;
   return (
-    <Accept code={code} preview={preview.data} answer={answer} oidc={joining.oidc} passwordOff={joining.passwordOff} />
+    <Accept
+      token={token}
+      code={code}
+      preview={preview.data}
+      answer={answer}
+      oidc={joining.oidc}
+      passwordOff={joining.passwordOff}
+    />
   );
 }
 
 type Preview = components["schemas"]["InvitationPreviewView"];
 
+// Keep the recipient out of the query cache. The reference alone cannot
+// open an invitation. A copied link carries no reference.
+function useJoinEmail(code: string, token?: string) {
+  const [email, setEmail] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(!token);
+  useEffect(() => {
+    if (!token) return;
+    setLoaded(false);
+    let active = true;
+    void call(api.POST("/api/v1/auth/invitations/prefill", { body: { code, token } }))
+      .then((value) => {
+        if (active) setEmail((old) => old ?? value ?? "");
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [code, token]);
+  return {
+    email: email?.trim() || undefined,
+    loaded,
+    field: (error?: string, busy?: boolean) => (
+      <Field
+        label={t("setup:account.email")}
+        name="email"
+        type="email"
+        autoComplete="off"
+        value={email ?? ""}
+        readOnly={busy || !loaded}
+        hint={t("signin:invite.emailHint")}
+        error={error}
+        onChange={(e) => setEmail(e.target.value)}
+      />
+    ),
+  };
+}
+
 function Accept(props: {
+  token?: string;
   code: string;
   preview: Preview;
   answer: string | null;
@@ -280,6 +347,7 @@ function Accept(props: {
   passwordOff: boolean;
 }) {
   const { code, preview, answer, oidc, passwordOff } = props;
+  const mail = useJoinEmail(code, passwordOff ? undefined : props.token);
   const { t } = useTranslation(["signin", "setup"]);
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -296,7 +364,7 @@ function Accept(props: {
   const joining = withTailscale && !!login;
   const accept = useSignIn(
     (fields: { name: string; password: string; tailscale?: boolean }) =>
-      call(api.POST("/api/v1/auth/invitations/accept", { body: { code, ...fields } })),
+      call(api.POST("/api/v1/auth/invitations/accept", { body: { code, ...fields, email: mail.email } })),
     // In to the new account's main profile, its only one; whoever was
     // signed in on this browser before leaves nothing behind.
     (me) => {
@@ -330,7 +398,7 @@ function Accept(props: {
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (accept.isPending || waitUntil !== null) return;
+    if (!mail.loaded || accept.isPending || waitUntil !== null) return;
     const n = name.trim();
     const chars = [...password].length;
     const now = {
@@ -396,7 +464,7 @@ function Accept(props: {
         </Lede>
         {!joining &&
           (oidc ? (
-            <ContinueWith way={oidc} code={code} answer={answer} only={passwordOff}>
+            <ContinueWith token={props.token} way={oidc} code={code} answer={answer} only={passwordOff}>
               {tailscale}
             </ContinueWith>
           ) : (
@@ -446,6 +514,7 @@ function Accept(props: {
               />
               <Rules id={rulesId} password={password} name={name} turnedDown={turnedDown} />
             </div>
+            {mail.field(failure?.fields.email, accept.isPending)}
             <div className="mt-3">
               <Button
                 type="submit"
@@ -482,12 +551,14 @@ function Accept(props: {
  * then its button beside the other ways in (`children`), and the rule.
  */
 function ContinueWith({
+  token,
   way,
   code,
   answer,
   only,
   children,
 }: {
+  token?: string;
   way: Way;
   code: string;
   answer: string | null;
@@ -497,7 +568,8 @@ function ContinueWith({
 }) {
   const { t } = useTranslation("signin");
   const start = useMutation({
-    mutationFn: () => goThrough(way.provider, "invitation", { invitation: code, returnTo: `/invite/${code}` }),
+    mutationFn: () =>
+      goThrough(way.provider, "invitation", { invitation: code, prefill: token, returnTo: `/invite/${code}` }),
   });
   useShownAgain(start.reset);
   const said = start.error
@@ -544,10 +616,14 @@ function ContinueWith({
 
 /** Back from the provider: only the sign-in name is chosen, then in to the new account. */
 function ChooseName({
+  code,
+  token,
   passwordOff,
   onTaken,
   onBack,
 }: {
+  code: string;
+  token?: string;
   /** Password sign-in is off: on sign-in's card, and back to the invitation rather than a password. */
   passwordOff: boolean;
   onTaken: () => void;
@@ -557,6 +633,7 @@ function ChooseName({
   const server = useQuery(serverQuery);
   const navigate = useNavigate();
   const client = useQueryClient();
+  const mail = useJoinEmail(code, token);
   const joining = useQuery({
     queryKey: ["sso", "joining"],
     queryFn: () => call(api.GET("/api/v1/auth/sso/join")),
@@ -567,7 +644,7 @@ function ChooseName({
   const [name, setName] = useState<string | null>(null);
   const [missing, setMissing] = useState<string | undefined>();
   const join = useSignIn(
-    (fields: { name: string }) => call(api.POST("/api/v1/auth/sso/join", { body: fields })),
+    (fields: { name: string }) => call(api.POST("/api/v1/auth/sso/join", { body: { ...fields, email: mail.email } })),
     (me) => {
       client.removeQueries({ queryKey: ["invitation"] });
       nowWatching(client, me);
@@ -583,7 +660,7 @@ function ChooseName({
   const provider = joining.data?.provider_name ?? "";
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (join.isPending) return;
+    if (join.isPending || !mail.loaded) return;
     if (!shown.trim()) return setMissing(t("setup:account.chooseName"));
     join.mutate({ name: shown.trim() });
   };
@@ -591,7 +668,8 @@ function ChooseName({
   // Nothing waits any more (it took too long, or was used): start again from the invitation.
   const lost = joining.error ?? (failure?.status === 404 ? failure : null);
   const fieldWords = missing ?? failure?.fields.name;
-  const other = failure && !failure.fields.name && failure.status !== 404 ? failure.message : undefined;
+  const other =
+    failure && !failure.fields.name && !failure.fields.email && failure.status !== 404 ? failure.message : undefined;
   return (
     <Door screen="invite-sso" art={passwordOff ? null : undefined}>
       <PageTitle />
@@ -644,6 +722,7 @@ function ChooseName({
                   setMissing(undefined);
                 }}
               />
+              {mail.field(failure?.fields.email, join.isPending)}
               <div className="mt-3">
                 <Button
                   type="submit"
@@ -666,13 +745,23 @@ function ChooseName({
 }
 
 /** The provider's account is linked to another one here: another of its accounts, or a password instead. */
-function AlreadyHere({ code, passwordOff, onBack }: { code: string; passwordOff: boolean; onBack: () => void }) {
+function AlreadyHere({
+  code,
+  passwordOff,
+  onBack,
+  token,
+}: {
+  token?: string;
+  code: string;
+  passwordOff: boolean;
+  onBack: () => void;
+}) {
   const { t } = useTranslation("signin");
   const ways = useQuery(waysQuery);
   const way = oidcWay(ways.data);
   const again = useMutation({
     mutationFn: (provider: string) =>
-      goThrough(provider, "invitation", { invitation: code, returnTo: `/invite/${code}`, again: true }),
+      goThrough(provider, "invitation", { invitation: code, prefill: token, returnTo: `/invite/${code}`, again: true }),
   });
   useShownAgain(again.reset);
   const name = way?.name ?? t("sso.yourProvider");

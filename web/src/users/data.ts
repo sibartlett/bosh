@@ -53,6 +53,7 @@ export function accountSessionsQuery(id: string) {
 }
 
 export const invitationsQuery = {
+  gcTime: 0,
   queryKey: ["invitations"],
   queryFn: () => call(api.GET("/api/v1/invitations")),
 };

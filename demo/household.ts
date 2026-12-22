@@ -257,6 +257,7 @@ export function createHousehold(
         return [
           {
             id: "demo-invitation",
+            number: 1,
             created,
             expires: timeFrom(2 * day),
             home: false,

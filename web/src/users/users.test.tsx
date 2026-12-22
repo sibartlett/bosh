@@ -396,6 +396,7 @@ test("a profile is deleted after asking, its account staying", async () => {
 });
 
 const waiting = {
+  number: 1,
   id: "i1",
   note: "Sam, next door",
   role: "member",
@@ -1100,4 +1101,36 @@ test("direct creation can suggest an email without changing the sign-in name", a
   await waitFor(() =>
     expect(sentTo(sent, "POST /api/v1/accounts")[0]?.body).toMatchObject({ name: "priya", email: "priya@example.com" }),
   );
+});
+
+test.each([200, 404])("a failed invitation keeps Copy and retries the original code (%s)", async (status) => {
+  const sent = signedIn({
+    ...limitsServer("none").routes,
+    "GET /api/v1/connections": () => ({ status: 200, body: { items: [{ integration: "smtp" }] } }),
+    "GET /api/v1/network/address": () => ({ status: 200, body: { way: "home" } }),
+    "POST /api/v1/invitations": () => ({
+      status: 201,
+      body: {
+        code: "ABCD",
+        path: "/invite/ABCD",
+        invitation: { ...waiting, note: "", number: 7, recipient: "river@example.com", delivery: "failed" },
+      },
+    }),
+    "POST /api/v1/invitations/i1/retry": () =>
+      status === 200 ? { status: 200, body: "sent" } : { status: 404, body: { code: "not_found", message: "Gone" } },
+  });
+  start("/settings/users/invitations/new");
+  await userEvent.type(await screen.findByLabelText("Email address (optional)"), "river@example.com");
+  await userEvent.click(screen.getByRole("button", { name: "Send invitation" }));
+  expect(await screen.findByText(/Invitation 7 ·/)).toBeTruthy();
+  expect(screen.getByLabelText("Invitation link")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  if (status === 200) expect(await screen.findByText("Invitation sent")).toBeTruthy();
+  else {
+    await waitFor(() => expect(at.current).toBe("/settings/users/invitations"));
+    expect(screen.queryByLabelText("Invitation link")).toBeNull();
+    expect(screen.queryByText("river@example.com")).toBeNull();
+  }
+  expect(sentTo(sent, "POST /api/v1/invitations")).toHaveLength(1);
+  expect(sentTo(sent, "POST /api/v1/invitations/i1/retry")[0]?.body).toEqual({ code: "ABCD" });
 });

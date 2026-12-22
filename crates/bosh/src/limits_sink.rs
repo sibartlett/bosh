@@ -141,7 +141,17 @@ mod tests {
         };
         let new = NewInvitation { note: String::new(), role: Role::Member, home: false, limits: invited, days: 7 };
         let (_, code) = accounts.make_invitation(&sam, new).await.unwrap();
-        let priya = accounts.accept_invitation(code.expose(), "priya", password, None, &device, None).await.unwrap();
+        let priya = accounts
+            .accept_invitation(
+                code.expose(),
+                "priya",
+                password,
+                accounts::invitations::JoinProfile::default(),
+                &device,
+                None,
+            )
+            .await
+            .unwrap();
         let priya = accounts.session(priya.token.expose()).await.unwrap().unwrap();
         let own = seer.limits().of(priya.profile).await.unwrap();
         assert_eq!((own.age.clone(), own.hidden.clone()), (Some(AgeLimit::Age { age: 12 }), vec!["Scary".to_owned()]));

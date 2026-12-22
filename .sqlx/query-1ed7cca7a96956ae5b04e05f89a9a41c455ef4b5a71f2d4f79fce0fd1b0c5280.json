@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE invitations SET delivery=?2 WHERE id=?1 AND delivery='unknown'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "1ed7cca7a96956ae5b04e05f89a9a41c455ef4b5a71f2d4f79fce0fd1b0c5280"
+}

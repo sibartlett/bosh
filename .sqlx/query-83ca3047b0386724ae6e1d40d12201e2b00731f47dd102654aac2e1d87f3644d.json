@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT i.id AS \"id: Uuid\", i.note, i.role, i.home AS \"home: bool\", i.limits, p.name AS \"made_by?\",\n                      i.created, i.expires, i.used, i.used_by, i.account_id AS \"account: Uuid\", i.withdrawn\n               FROM invitations i LEFT JOIN profiles p ON p.id = i.made_by\n               WHERE ?1 IS NULL OR i.id = ?1 ORDER BY i.created DESC, i.id DESC",
+  "query": "SELECT i.id AS \"id: Uuid\", i.number AS \"number!\", i.recipient, i.delivery, i.note, i.role, i.home AS \"home: bool\", i.limits, p.name AS \"made_by?\",\n                      i.created, i.expires, i.used, i.used_by, i.account_id AS \"account: Uuid\", i.withdrawn\n               FROM invitations i LEFT JOIN profiles p ON p.id = i.made_by\n               WHERE ?1 IS NULL OR i.id = ?1 ORDER BY i.created DESC, i.id DESC",
   "describe": {
     "columns": [
       {
@@ -15,8 +15,41 @@
         }
       },
       {
-        "name": "note",
+        "name": "number!",
         "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "invitations",
+            "name": "number"
+          }
+        }
+      },
+      {
+        "name": "recipient",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "invitations",
+            "name": "recipient"
+          }
+        }
+      },
+      {
+        "name": "delivery",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "invitations",
+            "name": "delivery"
+          }
+        }
+      },
+      {
+        "name": "note",
+        "ordinal": 4,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -27,7 +60,7 @@
       },
       {
         "name": "role",
-        "ordinal": 2,
+        "ordinal": 5,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -38,7 +71,7 @@
       },
       {
         "name": "home: bool",
-        "ordinal": 3,
+        "ordinal": 6,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -49,7 +82,7 @@
       },
       {
         "name": "limits",
-        "ordinal": 4,
+        "ordinal": 7,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -60,7 +93,7 @@
       },
       {
         "name": "made_by?",
-        "ordinal": 5,
+        "ordinal": 8,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -71,7 +104,7 @@
       },
       {
         "name": "created",
-        "ordinal": 6,
+        "ordinal": 9,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -82,7 +115,7 @@
       },
       {
         "name": "expires",
-        "ordinal": 7,
+        "ordinal": 10,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -93,7 +126,7 @@
       },
       {
         "name": "used",
-        "ordinal": 8,
+        "ordinal": 11,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -104,7 +137,7 @@
       },
       {
         "name": "used_by",
-        "ordinal": 9,
+        "ordinal": 12,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -115,7 +148,7 @@
       },
       {
         "name": "account: Uuid",
-        "ordinal": 10,
+        "ordinal": 13,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -126,7 +159,7 @@
       },
       {
         "name": "withdrawn",
-        "ordinal": 11,
+        "ordinal": 14,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -141,6 +174,9 @@
     },
     "nullable": [
       false,
+      true,
+      true,
+      true,
       false,
       false,
       false,
@@ -154,5 +190,5 @@
       true
     ]
   },
-  "hash": "30cb3f2d0ec2e6399983b0455fdb059f8c9adb1551e28f74ac40da575c4dae17"
+  "hash": "83ca3047b0386724ae6e1d40d12201e2b00731f47dd102654aac2e1d87f3644d"
 }

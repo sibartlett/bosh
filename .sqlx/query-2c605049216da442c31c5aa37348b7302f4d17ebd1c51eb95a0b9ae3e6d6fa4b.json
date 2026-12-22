@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO invitations (id, code_hash, made_by, note, role, home, limits, created, expires, recipient, delivery, number)\n             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, CASE WHEN ?10 IS NOT NULL THEN 'failed' END,\n             (SELECT COALESCE(MAX(number),0)+1 FROM invitations))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 10
+    },
+    "nullable": []
+  },
+  "hash": "2c605049216da442c31c5aa37348b7302f4d17ebd1c51eb95a0b9ae3e6d6fa4b"
+}
