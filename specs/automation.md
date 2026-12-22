@@ -360,14 +360,41 @@ What building phase 7's requests settled, beyond the above:
   to be undone as asking, those waiting to be tried again too (so one
   let go after its last try leaves the title as it was).
 - **A work merged** into another takes its requests with it, placed in
-  their libraries; a profile's request meeting its own of the other work
-  joins it. One that meets a request sent through another connection is
-  undone through its own instead, as a request that went with its profile
-  would be. For a film the other request already covers it. For a show
-  the surviving request takes on its wants and seasons. At the next
-  read of its Sonarr, Bosh asks it to monitor and search for the extra
-  parts. If unreachable, they're tried again at a later read. Removing
-  the request cancels anything still to send.
+  their libraries, those with nothing wanted yet too. A profile's request
+  meeting its own of the other work becomes one with it, asking for what
+  either did, with one want for each title or episode:
+  - Sent through one connection, there's nothing more to do.
+  - Sent through two, the one already there stays, and the other is
+    undone through its own connection, as a request that went with its
+    profile would be. If only one of the connections still exists, the
+    request sent through that one stays, and nothing is undone.
+  - Its open wants follow to the connection that stays, wanted anew. One
+    shared with someone whose request stays on the other connection is
+    left to it, for both. A failed want gives way to the other request's
+    want of the same, if that hasn't failed.
+  - Two titles of one Radarr or Sonarr (one work was matched wrongly)
+    count as two connections.
+  - What the connection that stays wasn't asked for is sent at its next
+    read: it monitors and looks for the extra seasons (specials too), and
+    each episode that was coming when it was asked for and is out now, by
+    its number. It's sent to the show found there by its ids, which is the
+    request's title from then on; a show taken out isn't put back.
+  - With the service down, it's tried at a later read. A refusal, an
+    answer that can't be read, or a failure to change one title doesn't
+    hold up the others, and is handled as for a request that went with its
+    profile. Once it's let go, the wants the merge brought fail, so they
+    can be asked for again. Removing the request cancels anything still to
+    send.
+- **A work removed** any other way takes its requests with it, undone as
+  those that go with their profile are.
+- **A shared want** is got through a connection one of its requests was
+  sent to. Once the last of those there goes, it's got through another's,
+  wanted anew.
+- **Asking again** for a whole show, or its coming episodes, brings back
+  everything the request asks for that failed: coming episodes out by
+  then, and seasons asked for besides, too.
+- **Specials** aren't part of a whole show. They can be asked for beside
+  it, before or after, and the request then asks for both.
 - **Events**: removing a request tells its profile each of its wants is
   `removed`, and the others who asked of the want as it is now.
 - **At scale**: the requests list is paged and reads its works in one
@@ -448,7 +475,8 @@ whom:
   matched against works; one that's here answers `already_here` with its
   work. A work left in no library and with no request counts as absent
   again, including in search and on the title's page. Asking again uses
-  that same work and keeps its My List entries. Otherwise it makes the
+  that same work, matched in the language and country of the library it
+  goes to, and keeps its My List entries. Otherwise it makes the
   work from the reference, in the library it
   goes to (or takes on a work there of its title and year without an
   id), matches it to the TMDB id at once, so a show's seasons and

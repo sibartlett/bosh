@@ -557,7 +557,8 @@ pub(crate) async fn match_by_hand(
 /// `id` names, with the works `alike`, and follows what it wrote: what plays is checked against the ratings it
 /// may have changed, and once the work is matched or merged, `libraries`
 /// and the library of the work it went into are told, search refreshed,
-/// and the new pictures and people's photos fetched.
+/// and the new pictures and people's photos fetched. A work in no library
+/// yet is matched for the first of `libraries`.
 pub(crate) async fn fix_and_tell(
     state: &AppState,
     work: Uuid,
@@ -571,11 +572,18 @@ pub(crate) async fn fix_and_tell(
     // change with the match: told once the provider has answered, before
     // it's written.
     let (catalog, connections) = (&state.catalog, &state.connections);
-    let (fixed, changing) =
-        metadata::fix::rematch_telling(catalog, connections, work, copy, alike, provider, id, || {
-            crate::profile_limits::changing(state, playback::LimitsChange::Everything)
-        })
-        .await;
+    let (fixed, changing) = metadata::fix::rematch_telling(
+        catalog,
+        connections,
+        work,
+        copy,
+        libraries.first().copied(),
+        alike,
+        provider,
+        id,
+        || crate::profile_limits::changing(state, playback::LimitsChange::Everything),
+    )
+    .await;
     // Writing was begun: what it may have changed is checked against what
     // plays, whatever came of it.
     if let Some(changing) = changing {

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM want_requests WHERE request_id = ?1 AND want_id IN (\n               SELECT o.id FROM wants o JOIN want_requests k ON k.want_id = o.id AND k.request_id = ?1\n               JOIN wants w ON w.work_id = o.work_id JOIN want_requests g ON g.want_id = w.id AND g.request_id = ?2\n               WHERE o.state = 'failed' AND w.id != o.id AND w.state NOT IN ('met', 'missed', 'failed'))\n           RETURNING want_id AS \"id!: Uuid\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "want_requests",
+            "name": "want_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "500f7969d4186d65be3e54da108cab8871f4afdbd8d488587166ab2ba01ccdac"
+}

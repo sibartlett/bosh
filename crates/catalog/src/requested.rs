@@ -83,7 +83,8 @@ pub struct Asked {
     pub all: bool,
     /// Its episodes still to air, and new seasons.
     pub coming: bool,
-    /// These seasons.
+    /// These seasons; with the whole show, only its specials (0), which
+    /// aren't part of it.
     pub seasons: BTreeSet<u32>,
 }
 
@@ -103,27 +104,45 @@ impl Asked {
         Self {
             all,
             coming: !all && (self.coming || other.coming),
-            seasons: if all { BTreeSet::new() } else { self.seasons.union(&other.seasons).copied().collect() },
+            // The whole show has every season but specials.
+            seasons: self.seasons.union(&other.seasons).copied().filter(|n| !all || *n == 0).collect(),
         }
+    }
+
+    /// What this asks for that `other` doesn't.
+    pub(crate) fn beyond(&self, other: &Self) -> Self {
+        Self {
+            all: self.all && !other.all,
+            coming: self.coming && !other.coming && !other.all,
+            seasons: self.seasons.iter().copied().filter(|n| !other.asks_season(*n)).collect(),
+        }
+    }
+
+    /// Whether it asks for nothing.
+    pub fn is_empty(&self) -> bool {
+        !self.all && !self.coming && self.seasons.is_empty()
     }
 
     /// Whether this asks for everything `other` does.
     pub fn covers(&self, other: &Self) -> bool {
-        self.all || (!other.all && (self.coming || !other.coming) && other.seasons.is_subset(&self.seasons))
+        other.beyond(self).is_empty()
+    }
+
+    /// Whether it asks for all of `season`.
+    pub fn asks_season(&self, season: u32) -> bool {
+        (self.all && season > 0) || self.seasons.contains(&season)
     }
 
     /// Whether it asks for `episode`, airing after `today` (`2026-12-17`)
     /// when it isn't out yet.
     pub fn asks_for(&self, season: u32, date: Option<&str>, today: &str) -> bool {
-        (self.all && season > 0)
-            || self.seasons.contains(&season)
-            || (self.coming && season > 0 && date.is_none_or(|d| d > today))
+        self.asks_season(season) || (self.coming && season > 0 && date.is_none_or(|d| d > today))
     }
 
     /// As stored: `episodes` (`all`, `coming` or `seasons`) and the
     /// seasons, as a JSON array, if any.
-    fn stored(&self) -> (&'static str, Option<String>) {
-        let seasons = (!self.all && !self.seasons.is_empty())
+    pub(crate) fn stored(&self) -> (&'static str, Option<String>) {
+        let seasons = (!self.seasons.is_empty())
             .then(|| serde_json::to_string(&self.seasons.iter().collect::<Vec<_>>()).unwrap_or_default());
         (self.episodes(), seasons)
     }
@@ -138,10 +157,10 @@ impl Asked {
         }
     }
 
-    fn read(episodes: &str, seasons: Option<&str>) -> Self {
+    pub(crate) fn read(episodes: &str, seasons: Option<&str>) -> Self {
         let seasons: BTreeSet<u32> = seasons.and_then(|s| serde_json::from_str(s).ok()).unwrap_or_default();
         match episodes {
-            "all" => Self::all(),
+            "all" => Self { all: true, seasons, ..Self::default() },
             "coming" => Self { coming: true, seasons, ..Self::default() },
             _ => Self { seasons, ..Self::default() },
         }
@@ -257,6 +276,20 @@ pub struct ReleasedRequest {
     /// Waiting to be tried again ([`Catalog::retry_released`]): not
     /// released now, but still asking of its title.
     pub waiting: bool,
+}
+
+/// What a merge gave a request that its connection wasn't asked for yet
+/// ([`Catalog::requests_to_send`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequestParts {
+    pub id: i64,
+    /// The request's work and title, as they are now.
+    pub work: Uuid,
+    pub title: Option<i64>,
+    /// What of the request to send, if any part of it is.
+    pub asked: Asked,
+    /// The open wants the merge gave it, which its parts may not cover.
+    pub wants: Vec<Uuid>,
 }
 
 /// A request made or widened.
@@ -545,27 +578,97 @@ impl Catalog {
         Ok(row.map(RequestRow::from))
     }
 
-    /// Extra parts a merge gave a request on this Sonarr. Read the
-    /// request's current work and title in case it moved again.
-    pub async fn requests_to_send(
-        &self,
-        connection: Uuid,
-    ) -> Result<Vec<(i64, Uuid, Option<i64>, Asked)>, CatalogError> {
+    /// What merges gave requests sent through `connection` that it wasn't
+    /// asked for yet, the first first; not those waiting to be tried again
+    /// ([`Self::retry_request_parts`]).
+    pub async fn requests_to_send(&self, connection: Uuid) -> Result<Vec<RequestParts>, CatalogError> {
+        let now = self.context.now_ms();
         let rows = sqlx::query!(
-            r#"SELECT p.id AS "id!: i64", r.work_id AS "work!: Uuid", r.title_id, p.episodes, p.seasons
+            r#"SELECT p.id AS "id!: i64", r.work_id AS "work!: Uuid", r.title_id,
+                      p.episodes, p.seasons, p.wants
                FROM requests_to_send p JOIN requests r ON r.id = p.request_id
-               WHERE r.connection_id = ?1 ORDER BY p.id"#,
-            connection
+               WHERE r.connection_id = ?1 AND (p.retry_at IS NULL OR p.retry_at <= ?2) ORDER BY p.id"#,
+            connection,
+            now
         )
         .fetch_all(self.db.read())
         .await?;
-        Ok(rows.into_iter().map(|r| (r.id, r.work, r.title_id, Asked::read(&r.episodes, Some(&r.seasons)))).collect())
+        Ok(rows
+            .into_iter()
+            .map(|r| RequestParts {
+                id: r.id,
+                work: r.work,
+                title: r.title_id,
+                asked: Asked::read(&r.episodes, Some(&r.seasons)),
+                wants: serde_json::from_str(&r.wants).unwrap_or_default(),
+            })
+            .collect())
     }
 
-    /// The extra parts from one merge have been sent.
+    /// Parts to send whose service answered something that can't be read:
+    /// tried again later, as a released request is
+    /// ([`Self::retry_released`]). Whether they are.
+    pub async fn retry_request_parts(&self, id: i64) -> Result<bool, CatalogError> {
+        let now = self.context.now_ms();
+        let mut tx = self.db.write().await?;
+        // `tries` on the right is the count before this one.
+        let tries = sqlx::query_scalar!(
+            r#"UPDATE requests_to_send
+               SET tries = tries + 1, retry_at = ?2 + min(?3 << tries, ?4)
+               WHERE id = ?1 RETURNING tries AS "tries!: i64""#,
+            id,
+            now,
+            RELEASE_RETRY_FIRST_MS,
+            DAY_MS,
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(tries.is_some_and(|tries| tries < RELEASE_TRIES_AT_MOST))
+    }
+
+    /// The requests of `work` sent to `before` at `connection` are for its
+    /// `title` now: one put back there has another id.
+    pub async fn set_requests_title(
+        &self,
+        connection: Uuid,
+        work: Uuid,
+        before: Option<i64>,
+        title: i64,
+    ) -> Result<(), CatalogError> {
+        let mut tx = self.db.write().await?;
+        sqlx::query!(
+            "UPDATE requests SET title_id = ?4 WHERE connection_id = ?1 AND work_id = ?2 AND title_id IS ?3",
+            connection,
+            work,
+            before,
+            title
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// What one merge brought has been sent. The open wants of it that
+    /// another connection is getting, for someone else, are kept: they're
+    /// this one's to be asked for if they come to it
+    /// (`wants_follow_requests`).
     pub async fn sent_request_parts(&self, id: i64) -> Result<(), CatalogError> {
         let mut tx = self.db.write().await?;
-        sqlx::query!("DELETE FROM requests_to_send WHERE id = ?1", id).execute(&mut *tx).await?;
+        sqlx::query!(
+            "UPDATE requests_to_send SET episodes = 'seasons', seasons = '[]', tries = 0, retry_at = NULL, wants = (
+                 SELECT json_group_array(j.value) FROM json_each(requests_to_send.wants) j
+                 JOIN wants w ON w.id = unhex(j.value)
+                 JOIN want_requests v ON v.want_id = w.id AND v.request_id = requests_to_send.request_id
+                 JOIN requests r ON r.id = v.request_id
+                 WHERE w.state NOT IN ('met', 'missed') AND w.rule_id != r.connection_id)
+             WHERE id = ?1",
+            id
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query!("DELETE FROM requests_to_send WHERE id = ?1 AND wants = '[]'", id).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -1406,6 +1509,17 @@ mod tests {
     }
 
     #[test]
+    fn specials_are_asked_for_besides_the_whole_show() {
+        let both = Asked { all: true, seasons: [0].into(), ..Asked::default() };
+        assert!(!Asked::all().covers(&seasons(&[0])));
+        assert_eq!(Asked::all().with(&seasons(&[0, 2])), both);
+        assert_eq!(both.with(&Asked::coming()), both);
+        assert!(both.covers(&seasons(&[0, 2])) && both.covers(&Asked::all()));
+        assert_eq!(seasons(&[0, 2]).beyond(&Asked::all()), seasons(&[0]));
+        assert!(both.asks_for(0, None, "2026-12-17"));
+    }
+
+    #[test]
     fn a_request_asks_for_its_episodes() {
         let today = "2026-12-17";
         assert!(Asked::all().asks_for(1, Some("2020-01-01"), today));
@@ -1419,7 +1533,12 @@ mod tests {
 
     #[test]
     fn requests_are_stored_as_asked() {
-        for asked in [Asked::all(), seasons(&[2, 1]), Asked { coming: true, seasons: [4].into(), all: false }] {
+        for asked in [
+            Asked::all(),
+            Asked::all().with(&seasons(&[0])),
+            seasons(&[2, 1]),
+            Asked { coming: true, seasons: [4].into(), all: false },
+        ] {
             let (episodes, stored) = asked.stored();
             assert_eq!(Asked::read(episodes, stored.as_deref()), asked);
         }

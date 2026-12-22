@@ -495,10 +495,18 @@ async fn a_title_that_isnt_here_is_requested_by_its_tmdb_id() {
     assert_eq!(s.send("owner", Method::DELETE, &remove, None).await.status(), StatusCode::NO_CONTENT);
     let page = s.ok("owner", Method::GET, "/api/v1/not-here/movie/501", None).await;
     assert_eq!(page["my_list"], true);
+    // In no library now, it's matched as the one it goes to asks: a French
+    // one by now.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE libraries SET language = 'fr', country = 'FR'").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
     let (status, again) = code(request("owner", json!({ "tmdb": "501", "kind": "movie" })).await).await;
     assert_eq!(status, StatusCode::CREATED, "{again}");
     assert_eq!(again["work"], json!(work));
     assert_eq!(radarr.movies().len(), 1);
+    let language: String =
+        sqlx::query_scalar("SELECT language FROM works WHERE id = ?1").bind(work).fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(language, "fr");
 
     // A request that fails takes back the work it made: Tron, which Radarr
     // doesn't know, goes back to being a title in My List.

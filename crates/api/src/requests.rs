@@ -69,7 +69,8 @@ pub(crate) struct RequestView {
     library: Uuid,
     /// `all` (a movie, or the whole show), `coming`, or `seasons`.
     episodes: &'static str,
-    /// The seasons asked for (with `seasons`, or besides `coming`).
+    /// The seasons asked for (with `seasons`, or besides `coming`), or the
+    /// specials (0) besides `all`.
     seasons: Vec<u32>,
     /// The profile that made it.
     profile: Uuid,
@@ -789,8 +790,7 @@ async fn views(
 }
 
 fn asked_view(asked: &Asked) -> (&'static str, Vec<u32>) {
-    let seasons = if asked.all { Vec::new() } else { asked.seasons.iter().copied().collect() };
-    (asked.episodes(), seasons)
+    (asked.episodes(), asked.seasons.iter().copied().collect())
 }
 
 /// How a request is going, by its wants.

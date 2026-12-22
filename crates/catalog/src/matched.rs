@@ -1050,6 +1050,8 @@ pub(crate) async fn merge(
     )
     .execute(&mut **tx)
     .await?;
+    // Its wants, and a show's episodes', are where they go by now.
+    crate::requests_merged::merge_requests(tx, from, into, seq, now).await?;
     // Availability below follows the surviving episode. Its old season
     // may have lost its newest episode, or its last one in a library.
     let old_season = sqlx::query_scalar!(

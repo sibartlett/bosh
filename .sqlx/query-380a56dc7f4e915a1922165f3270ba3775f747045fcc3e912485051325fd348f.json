@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT p.id AS \"id!: i64\", r.work_id AS \"work!: Uuid\", r.title_id, p.episodes, p.seasons\n               FROM requests_to_send p JOIN requests r ON r.id = p.request_id\n               WHERE r.connection_id = ?1 ORDER BY p.id",
+  "query": "SELECT p.id AS \"id!: i64\", r.work_id AS \"work!: Uuid\", r.title_id,\n                      p.episodes, p.seasons, p.wants\n               FROM requests_to_send p JOIN requests r ON r.id = p.request_id\n               WHERE r.connection_id = ?1 AND (p.retry_at IS NULL OR p.retry_at <= ?2) ORDER BY p.id",
   "describe": {
     "columns": [
       {
@@ -57,18 +57,30 @@
             "name": "seasons"
           }
         }
+      },
+      {
+        "name": "wants",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "requests_to_send",
+            "name": "wants"
+          }
+        }
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 2
     },
     "nullable": [
       false,
       false,
       true,
       false,
+      false,
       false
     ]
   },
-  "hash": "511bb2e59891183da940dc4b059a402d02978056c0d566e5ccc86dc18550abf6"
+  "hash": "380a56dc7f4e915a1922165f3270ba3775f747045fcc3e912485051325fd348f"
 }

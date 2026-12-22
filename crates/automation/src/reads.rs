@@ -259,9 +259,7 @@ impl Automation {
         if let Err(err) = self.release_gone(connection, fulfiller).await {
             tracing::info!(%connection, "requests that went with their profile or library can't be released yet: {err}");
         }
-        if fulfiller.kind() == Kind::Shows
-            && let Err(err) = self.send_merged(connection, fulfiller).await
-        {
+        if let Err(err) = self.send_merged(connection, fulfiller).await {
             tracing::info!(%connection, "merged requests can't be sent yet: {err}");
         }
         self.monitor_pending(connection, fulfiller).await?;

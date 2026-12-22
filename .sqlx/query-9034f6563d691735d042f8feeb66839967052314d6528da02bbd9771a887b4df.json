@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE requests_to_send SET request_id = ?2 WHERE request_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "9034f6563d691735d042f8feeb66839967052314d6528da02bbd9771a887b4df"
+}
