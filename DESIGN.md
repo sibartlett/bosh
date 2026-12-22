@@ -3336,7 +3336,8 @@ Tabs: Accounts, Invitations (with its count), Home network.
   invitation.” Keep the separate Tailscale hint for private Tailscale
   addresses. Without SMTP keep the link flow.
 - **Invitation made** shows the link once with Copy. **Invitation sent**
-  means the mail server accepted it. On failure (`?mail=failed`) offer
+  means the mail server accepted it. Both say it's the only time the link
+  is shown ([Shown once](#shown-once)). On failure (`?mail=failed`) offer
   Try again on that same invitation. At the send limit (`?mail=limited`)
   say so, with Try again and Copy. If acceptance is uncertain (`?mail=unknown`),
   suggest checking with the recipient before sharing the link again.
@@ -3365,9 +3366,10 @@ in `em` and sunk to the baseline: never a chip with its own line box.
 Each account's row ends with its own **+ Profile** button (named "Add a
 profile to Simon's account" for screen readers), beside the
 link to the account, so adding a profile never goes through Invite
-someone. Invite someone's page opens by saying it makes an account and
-offers "Add a profile…" to a chosen account instead; the Make an account
-and Add a profile dialogs each say the other exists.
+someone. Invite someone's page opens by saying it makes a new account and
+offers "Add a profile…" to a chosen account instead. The Make an account
+and Add a profile dialogs each say the other exists, and Make an account
+says that it starts with every library and no age limit.
 
 ### The limits editor
 

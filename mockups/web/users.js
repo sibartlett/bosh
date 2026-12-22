@@ -402,7 +402,7 @@
     const d = draft();
     return `${A.areaHead("users", { title: "Invite someone", back: ["#settings/users/invitations", "Invitations"] })}
       <form class="inv-form" id="inv-form" novalidate>
-        <p class="area-sub">Choose what this person can watch when they join.</p>
+        <p class="area-sub">This makes a new account. Choose what this person can watch when they join.</p>
         <div class="notice inv-or">${svg("users")}<div><p><strong>Someone who'll watch on an account that's already here?</strong> Add a profile to their account.</p>
           <div class="inv-or-row"><div class="field"><label for="inv-or-acct" class="adm-sr">Account</label><div class="control"><select id="inv-or-acct">${accounts
             .filter((a) => !a.disabled)
@@ -494,7 +494,7 @@
         <div class="field"><label for="inv-link">Invitation link</label><div class="copy-row"><input id="inv-link" class="mono" readonly value="${inviteLink()}"><button type="button" class="btn secondary" data-copy="inv-link">${svg("copy")}Copy</button></div>
           <p class="hint copy-said" id="copy-said" role="status"></p>
           ${AA().AD.way === "home" ? "" : AA().addresses({ path: invitePath, purpose: "Works only on your home network", page: true })}</div>
-        ${i.delivery === "sent" ? '<p class="hint">You can copy this link until you leave this page.</p>' : `<div class="notice trouble">${svg("alert")}<p><strong>This is the only time the link is shown.</strong> If you lose it, withdraw the invitation and make another.</p></div>`}
+        <div class="notice trouble">${svg("alert")}<p><strong>This is the only time the link is shown.</strong> Copy it now. If it’s lost, withdraw this invitation and make another.</p></div>
         <dl class="facts"><div><dt>They start as</dt><dd>${roleName[i.role]}</dd></div><div><dt>Libraries</dt><dd>${esc(libsText(i.libraries))}</dd></div><div><dt>Age limit</dt><dd>${esc(ageText(i.age))}</dd></div>${i.role === "admin" ? "" : `<div><dt>Labels</dt><dd>${esc(lblText(i) || "None")}</dd></div>`}<div><dt>Home</dt><dd>${i.home ? "Yes" : "No"}</dd></div></dl>
         <div class="form-actions"><a class="btn primary" href="#settings/users/invitations" data-made-done>Done</a></div>
       </div>`;
@@ -928,7 +928,7 @@
     }
     if (t.closest("[data-make-account]")) {
       A.openDialog(
-        `<h2 id="adm-dialog-title">Make an account</h2><div class="dialog-lede"><p>Give them the sign-in name and temporary password. They’ll choose a new password at first sign-in.</p></div>
+        `<h2 id="adm-dialog-title">Make an account</h2><div class="dialog-lede"><p>Give them the sign-in name and temporary password. They’ll choose a new password at first sign-in. The account starts with every library and no age limit. To add someone to an account that’s already here, use <strong>+ Profile</strong> instead.</p></div>
         <form id="mk-form" class="dialog-form" novalidate><div class="row"><div class="field"><label for="mk-name">Sign-in name</label><input id="mk-name" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
         <div class="field"><label for="mk-prof">Profile name</label><input id="mk-prof" autocomplete="off"></div></div>
         <div class="field"><label for="mk-email">Email address <span class="optional">(optional)</span></label><input id="mk-email" type="email" autocomplete="off" aria-describedby="mk-email-help"><p class="hint" id="mk-email-help">They can change or verify it in Account → Email.</p></div>
