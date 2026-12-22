@@ -86,7 +86,11 @@ export function AddressPage() {
     ...addressQuery,
     // While a phone may be checking, what it found comes in, and so does a name found at last.
     refetchInterval: ({ state: { data } }) =>
-      data?.open ? 2000 : data && lookedUp(data) && data.daily?.result !== "found" ? 30_000 : false,
+      data?.open
+        ? 2000
+        : data && lookedUp(data) && !["found", "elsewhere"].includes(data.daily?.result ?? "")
+          ? 30_000
+          : false,
   });
   return (
     <div className="flex flex-col gap-section" aria-busy={address.isPending || undefined}>

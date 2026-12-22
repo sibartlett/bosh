@@ -225,7 +225,7 @@ export function backupProblem(reason: string | null | undefined, values: unknown
     case "newer":
       return values && typeof values === "object" && "version" in values && typeof values.version === "string"
         ? translate("backups:problem.newer", { version: values.version })
-        : translate("backups:check.newer");
+        : `${translate("backups:check.newer")} ${translate("backups:check.newerMore")}`;
     default:
       return fallback;
   }
