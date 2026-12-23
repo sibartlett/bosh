@@ -340,7 +340,7 @@ async fn because_you_watched(
     access: &RowAccess,
     carousel: &HashSet<Uuid>,
 ) -> Result<Option<HomeRow>, CatalogError> {
-    let Some(because) = state.catalog.because_you_watched(&access.here, profile, carousel).await? else {
+    let Some(because) = state.catalog.because_you_watched(&access.here, &access.all, profile, carousel).await? else {
         return Ok(None);
     };
     let items = crate::collections::in_order(state, profile, &access.all, &because.works).await?;

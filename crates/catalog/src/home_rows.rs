@@ -60,10 +60,13 @@ impl Catalog {
     /// ([`BecauseYouWatched::works`]), without `leaving_out`: the works
     /// the web's Home already shows in its carousel of arrivals, which
     /// clients without one leave empty. None with nothing finished lately,
-    /// or nothing like it to show.
+    /// or nothing like it to show. Whether it has started a show
+    /// goes by the episodes in all it sees (`all`), whichever libraries
+    /// the row is of (`access`).
     pub async fn because_you_watched(
         &self,
         access: &Access,
+        all: &Access,
         profile: Uuid,
         leaving_out: &HashSet<Uuid>,
     ) -> Result<Option<BecauseYouWatched>, CatalogError> {
@@ -110,7 +113,7 @@ impl Catalog {
         let mut once = HashSet::from([work]);
         works.retain(|w| once.insert(*w));
         let (summaries, watched) =
-            tokio::try_join!(self.work_summaries(access, &works), self.seen_by(access, profile, &works))?;
+            tokio::try_join!(self.work_summaries(access, &works), self.seen_by(all, profile, &works))?;
         // Seen, here and playing now (a copy it may play), not watched,
         // and not left out (the web Home's carousel, above it).
         works.retain(|w| {
