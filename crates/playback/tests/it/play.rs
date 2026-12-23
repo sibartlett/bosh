@@ -3208,3 +3208,34 @@ async fn forced_subtitles_in_the_audios_language_show_whatever_the_setting() {
     sam_watches_in(&s, "en", "off", None).await;
     assert_eq!(shown(&s).await, None);
 }
+
+/// Tracks picked twice in a row while the player goes on: the second try ends
+/// the first and takes the play from the session still playing, not from the
+/// first's copy of it, made before the last of it was played.
+#[tokio::test]
+async fn a_second_try_takes_the_play_from_the_session_still_playing_it() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let sam = sam_on(TV);
+    let playing = s.play(sam, plays_it_all()).await.unwrap();
+    s.report(sam, &playing, 0, PlayState::Playing).await.unwrap();
+    let try_from = async |replaces: Uuid, at: i64| {
+        let request = PlayRequest {
+            start_ms: Some(at),
+            replaces: Some(replaces),
+            keep_previous: true,
+            ..s.request(plays_it_all())
+        };
+        s.playback.play(sam, request).await.unwrap()
+    };
+    let first = try_from(playing.session, 0).await;
+    s.later(8);
+    s.report(sam, &playing, 8_000, PlayState::Playing).await.unwrap();
+    let second = try_from(first.session, 8_000).await;
+    s.report(sam, &second, 8_000, PlayState::Playing).await.unwrap();
+    s.later(5);
+    s.report(sam, &second, 13_000, PlayState::Stopped).await.unwrap();
+    s.playback.tick().await;
+    let rows = history_rows(&s).await;
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].2, 13_000, "all of it was played: {rows:?}");
+}
