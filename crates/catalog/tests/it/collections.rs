@@ -5,6 +5,7 @@
 #![allow(clippy::unwrap_used)]
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use catalog::{
     Access, Catalog, CatalogError, Collection, CollectionChange, CollectionKind, CollectionOrder, ListKind, MoveTo,
@@ -312,15 +313,7 @@ async fn a_manual_collection_keeps_its_order() {
 #[tokio::test]
 async fn a_rows_works_changing_is_told() {
     let (f, [inception, heat, up, _]) = movies().await;
-    let new = |title: &str| NewCollection {
-        library: MOVIES,
-        title: title.into(),
-        summary: None,
-        rule: None,
-        works: vec![heat],
-        builtin: None,
-        kept_by: None,
-    };
+    let new = |title: &str| NewCollection { works: vec![heat], ..manual(title) };
     let row = f.catalog.add_collection(new("On Home")).await.unwrap();
     let off = f.catalog.add_collection(new("Off Home")).await.unwrap();
     assert!(f.catalog.set_rows(RowPlace::Home, &[row.id]).await.unwrap());
@@ -352,16 +345,7 @@ async fn rows_are_set_in_order() {
     let (f, _) = movies().await;
     let mut ids = Vec::new();
     for (library, title) in [(OTHER, "Bedtime"), (MOVIES, "Late Night")] {
-        let new = NewCollection {
-            library,
-            title: title.into(),
-            summary: None,
-            rule: None,
-            works: Vec::new(),
-            builtin: None,
-            kept_by: None,
-        };
-        let made = f.catalog.add_collection(new).await.unwrap();
+        let made = f.catalog.add_collection(NewCollection { library, ..manual(title) }).await.unwrap();
         ids.push(made.id);
     }
     assert!(f.catalog.set_rows(RowPlace::Home, &ids).await.unwrap());
@@ -707,18 +691,16 @@ async fn collections_listed_together_are_shown_as_each_would_be_alone() {
             .await
             .unwrap();
     }
+    tx.commit().await.unwrap();
     // The profile has seen everything but Up.
     for work in [inception, heat, paddington, first, second, third] {
-        sqlx::query(
-            "INSERT INTO work_states (profile_id, work_id, watched, times_watched, seq) VALUES (?1, ?2, 1, 1, 0)",
+        f.sql(
+            "INSERT INTO work_states (profile_id, work_id, watched, times_watched, seq) VALUES (?2, ?1, 1, 1, 0)",
+            work,
+            PROFILE,
         )
-        .bind(PROFILE)
-        .bind(work)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+        .await;
     }
-    tx.commit().await.unwrap();
 
     let unwatched = json!({ "field": "watch_state", "op": "is", "values": ["unwatched"] });
     let listed = json!({ "field": "in_my_list", "op": "is", "values": [true] });
@@ -761,9 +743,19 @@ async fn collections_listed_together_are_shown_as_each_would_be_alone() {
     for access in &accesses {
         let mut expected = Vec::new();
         for collection in &made {
-            if f.catalog.collection_shown_to(access, PROFILE, collection).await.unwrap() {
-                let held = f.catalog.collection_works(access, PROFILE, collection, None, 0, 100).await.unwrap();
-                expected.push((collection.id, held.1, held.0));
+            let (works, held) = f.catalog.collection_works(access, PROFILE, collection, None, 0, 100).await.unwrap();
+            // What its rule finds without its conditions about the viewer.
+            let anyone = match collection.rule.as_ref().filter(|r| r.for_the_viewer()) {
+                Some(rule) => {
+                    let (rule, scope) = (rule.without_the_viewer(), RuleScope::Library(collection.library));
+                    f.catalog.evaluate_rule(access, PROFILE, &rule, scope, 0, 1).await.unwrap().total
+                }
+                None => 0,
+            };
+            let shown = f.catalog.collection_shown_to(access, PROFILE, collection).await.unwrap();
+            assert_eq!(shown, held > 0 || anyone > 0, "{:?} as {access:?}", collection.rule);
+            if shown {
+                expected.push((collection.id, held, works));
             }
         }
         let shown = f.catalog.collections_shown(access, PROFILE, made.clone(), false).await.unwrap();
@@ -776,6 +768,64 @@ async fn collections_listed_together_are_shown_as_each_would_be_alone() {
     }
     assert!(emptied[0] > emptied[1] && emptied[1] > emptied[2] && emptied[2] > 0, "{emptied:?}");
     assert_eq!(emptied[3], 0, "its limits hide everything, so nothing's listed");
+}
+
+/// Finding which of the collections that hold nothing are still shown costs
+/// about the same for many as for one: the library isn't read again for
+/// each.
+#[tokio::test]
+async fn showing_many_emptied_collections_costs_about_what_one_does() {
+    let (f, works) = movies().await;
+    for work in works {
+        f.sql(
+            "INSERT INTO work_states (profile_id, work_id, watched, times_watched, seq) VALUES (?2, ?1, 1, 1, 0)",
+            work,
+            PROFILE,
+        )
+        .await;
+    }
+    let mut made = Vec::new();
+    for n in 0..20 {
+        let rule = json!({ "version": 1, "kind": "movie", "match": { "all": [
+            { "field": "year", "op": "at_least", "values": [1900 + n] },
+            { "field": "watch_state", "op": "is", "values": ["unwatched"] } ] } });
+        let rule = Some(SmartRule::parse(&rule).unwrap());
+        let new = NewCollection { rule, ..manual(&format!("Unwatched since {}", 1900 + n)) };
+        made.push(f.catalog.add_collection(new).await.unwrap());
+    }
+    // SQLite counts the steps it takes on each of the readers.
+    let steps = Arc::new(AtomicU64::new(0));
+    let mut readers = Vec::new();
+    for _ in 0..f.db.read().options().get_max_connections() {
+        let mut reader = f.db.read().acquire().await.unwrap();
+        let steps = steps.clone();
+        reader.lock_handle().await.unwrap().set_progress_handler(1, move || {
+            steps.fetch_add(1, Ordering::Relaxed);
+            true
+        });
+        readers.push(reader);
+    }
+    drop(readers);
+    // What it takes beyond what it does for an administrator, who's shown
+    // every one.
+    let extra = async |collections: &[Collection]| {
+        let mut took = [u64::MAX; 2];
+        // The least of a few: a reader's first time through takes more, to
+        // prepare each statement.
+        for _ in 0..4 {
+            for (n, admin) in [true, false].into_iter().enumerate() {
+                let before = steps.load(Ordering::Relaxed);
+                let all = Access::everything();
+                let shown = f.catalog.collections_shown(&all, PROFILE, collections.to_vec(), admin).await.unwrap();
+                took[n] = took[n].min(steps.load(Ordering::Relaxed) - before);
+                assert_eq!(shown.len(), collections.len());
+                assert!(shown.iter().all(|(_, look)| look.count == 0));
+            }
+        }
+        took[1] - took[0]
+    };
+    let (one, many) = (extra(&made[..1]).await, extra(&made).await);
+    assert!(many < one * 3, "one took {one} steps, twenty {many}");
 }
 
 #[tokio::test]

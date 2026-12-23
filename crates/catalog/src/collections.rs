@@ -775,12 +775,8 @@ impl Catalog {
         if rule.is_none() {
             add_works(&mut tx, id, new.library, &new.works).await?;
         }
-        if on_home {
-            place_row(&mut tx, RowPlace::Home, id, true).await?;
-        }
-        if on_library_home {
-            place_row(&mut tx, RowPlace::Library(new.library), id, true).await?;
-        }
+        place_row(&mut tx, RowPlace::Home, id, on_home.then_some(true)).await?;
+        place_row(&mut tx, RowPlace::Library(new.library), id, on_library_home.then_some(true)).await?;
         tx.commit().await?;
         self.rows_changed(on_home.then_some(None));
         self.rows_changed(on_library_home.then_some(Some(new.library)));
@@ -904,16 +900,8 @@ impl Catalog {
         )
         .execute(&mut *tx)
         .await?;
-        // Where its row is changes nothing apps list, so it takes no change
-        // number.
-        let home_changed = match change.on_home {
-            Some(on) => place_row(&mut tx, RowPlace::Home, id, on).await?,
-            None => false,
-        };
-        let library_changed = match change.on_library_home {
-            Some(on) => place_row(&mut tx, RowPlace::Library(before.library), id, on).await?,
-            None => false,
-        };
+        let home_changed = place_row(&mut tx, RowPlace::Home, id, change.on_home).await?;
+        let library_changed = place_row(&mut tx, RowPlace::Library(before.library), id, change.on_library_home).await?;
         let row_shown = shown && row_of(&mut tx, id).await?.is_some();
         tx.commit().await?;
         self.rows_changed(home_changed.then_some(None));
@@ -1401,12 +1389,7 @@ impl Catalog {
         collection: &Collection,
     ) -> Result<bool, CatalogError> {
         let Some(rule) = collection.rule.as_ref().filter(|r| r.for_the_viewer()) else { return Ok(false) };
-        // Whether it finds anything, in any order but a shuffle's, which
-        // reads them all.
-        let anyone =
-            SmartRule { sort: "title".to_owned(), descending: false, limit: None, ..rule.without_the_viewer() };
-        let found = self.evaluate_rule(access, profile, &anyone, RuleScope::Library(collection.library), 0, 1).await?;
-        Ok(found.total > 0)
+        self.finds_for_anyone(access, profile, rule, collection.library).await
     }
 
     /// How many works each of `collections` holds for `profile`, as
@@ -1424,8 +1407,7 @@ impl Catalog {
 
     /// [`Self::collection_counts`] of those of `collections` shown to
     /// `profile`, not an administrator's, as [`Self::collection_shown`]
-    /// says of each: worked out together, so a library with many that what
-    /// it watched leaves empty costs little more to list.
+    /// says of each, worked out together.
     pub(crate) async fn shown_counts(
         &self,
         access: &Access,
@@ -1540,8 +1522,9 @@ pub fn merge_in_order(lists: &[Vec<RowWork>], descending: bool) -> Vec<Uuid> {
 /// the caller's transaction, so changes at once can't put more than
 /// [`ROWS_AT_MOST`] there. Refused when the rows are full, on the field a
 /// change names them by. Whether anything changed: one there already, or
-/// not there, stays as it is.
-async fn place_row(tx: &mut Tx, place: RowPlace, id: Uuid, on: bool) -> Result<bool, CatalogError> {
+/// not there, stays as it is, as each does with `on` none.
+async fn place_row(tx: &mut Tx, place: RowPlace, id: Uuid, on: Option<bool>) -> Result<bool, CatalogError> {
+    let Some(on) = on else { return Ok(false) };
     let library = match place {
         RowPlace::Home => None,
         RowPlace::Library(library) => Some(library),

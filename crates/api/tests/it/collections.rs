@@ -8,7 +8,6 @@
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use api::{Api, Auth, Viewer};
 use axum::body::Body;
@@ -554,63 +553,6 @@ async fn a_change_refused_for_full_rows_saves_nothing() {
     assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
     let listed = s.ok("owner", Method::GET, &format!("{uri}?limit=200"), None).await;
     assert!(!Server::titles(&listed).contains(&"Another".to_owned()));
-}
-
-/// Collections emptied only by what the viewer watched stay listed, and
-/// working that out costs about the same for many as for one: the library
-/// isn't read again for each.
-#[tokio::test]
-async fn listing_many_emptied_collections_costs_about_what_one_does() {
-    let s = server().await;
-    let library = s.library().await;
-    for title in ["Heat", "Alien", "Arrival"] {
-        s.catalog.mark_watched(SAM.profile, s.work(title).await, Mark::Watched).await.unwrap();
-        s.catalog.mark_watched(OWNER.profile, s.work(title).await, Mark::Watched).await.unwrap();
-    }
-    let built_in: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM collections").fetch_all(s.db.read()).await.unwrap();
-    for collection in built_in {
-        s.catalog.remove_collection(collection).await.unwrap();
-    }
-    // SQLite counts the steps it takes on each of the readers.
-    let steps = Arc::new(AtomicU64::new(0));
-    let mut readers = Vec::new();
-    for _ in 0..s.db.read().options().get_max_connections() {
-        let mut reader = s.db.read().acquire().await.unwrap();
-        let steps = steps.clone();
-        reader.lock_handle().await.unwrap().set_progress_handler(1, move || {
-            steps.fetch_add(1, Ordering::Relaxed);
-            true
-        });
-        readers.push(reader);
-    }
-    drop(readers);
-    let uri = format!("/api/v1/libraries/{library}/collections");
-    // What listing them for Sam takes beyond listing them for the owner,
-    // who sees every one: finding out which Sam is shown.
-    let extra = async |listed: usize| {
-        let mut took = [0; 2];
-        for (n, who) in ["owner", "sam"].into_iter().enumerate() {
-            let before = steps.load(Ordering::Relaxed);
-            let page = s.ok(who, Method::GET, &uri, None).await;
-            took[n] = steps.load(Ordering::Relaxed) - before;
-            assert_eq!(Server::titles(&page).len(), listed, "{page}");
-            assert!(page["items"].as_array().unwrap().iter().all(|c| c["count"] == 0), "{page}");
-        }
-        took[1] - took[0]
-    };
-    let mut one = 0;
-    for n in 0..20 {
-        let rule = json!({ "version": 1, "kind": "movie", "match": { "all": [
-            { "field": "year", "op": "at_least", "values": [1900 + n] },
-            { "field": "watch_state", "op": "is", "values": ["unwatched"] } ] } });
-        let new = json!({ "title": format!("Unwatched since {}", 1900 + n), "rule": rule });
-        assert_eq!(s.send("owner", Method::POST, &uri, Some(new)).await.status(), StatusCode::CREATED);
-        if n == 0 {
-            one = extra(1).await;
-        }
-    }
-    let many = extra(20).await;
-    assert!(many < one * 3, "one took {one} steps, twenty {many}");
 }
 
 #[tokio::test]

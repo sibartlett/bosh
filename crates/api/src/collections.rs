@@ -202,13 +202,13 @@ pub(crate) async fn infos(
 ) -> Result<Vec<CollectionInfo>, CatalogError> {
     let collections: Vec<Collection> = collections.into_iter().filter(|c| access.sees_library(c.library)).collect();
     let shown = state.catalog.collections_shown(access, profile, collections, admin).await?;
-    let info = |(collection, look): (Collection, catalog::CollectionLook)| {
+    let shown = shown.into_iter().map(|(collection, look)| {
         let owner = format!("/api/v1/collections/{}", collection.id);
         let poster = look.shown_poster().cloned().map(|p| cover_info(&owner, "poster", p));
         let backdrop = look.backdrop.map(|b| cover_info(&owner, "backdrop", b));
         info(collection, language, look.count, poster, backdrop, admin)
-    };
-    Ok(shown.into_iter().map(info).collect())
+    });
+    Ok(shown.collect())
 }
 
 fn info(

@@ -23,6 +23,7 @@
 //! the profile asking, so one rule shows each person their own.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use i18n::Text;
 use serde_json::{Map, Value, json};
@@ -1000,9 +1001,23 @@ impl Catalog {
         if found.total > 0 {
             return Ok((found, true));
         }
-        let anyone = cx.matched(&rule.without_the_viewer()).await?;
-        let seen = seen.get_or_try_init(|| self.library_works_seen(access, library, &rule.kind)).await?;
-        Ok((found, anyone.map_or(!seen.is_empty(), |works| !works.is_disjoint(seen))))
+        let listed = cx.finds_for_anyone(rule, library, seen).await?;
+        Ok((found, listed))
+    }
+
+    /// Whether a rule about the person looking, for a collection in
+    /// `library`, would find something through `access` were its conditions
+    /// about that person all met.
+    pub(crate) async fn finds_for_anyone(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        rule: &SmartRule,
+        library: Uuid,
+    ) -> Result<bool, CatalogError> {
+        Evaluation::new(self, access, profile, &rule.kind, RuleScope::Library(library))
+            .finds_for_anyone(rule, library, &OnceCell::new())
+            .await
     }
 
     /// Every work of `kind` in `library` that `access` sees, as
@@ -1169,7 +1184,7 @@ struct Evaluation<'a> {
     universe: Option<HashSet<Uuid>>,
     /// What each condition not about the person looking kept, when the
     /// rule is evaluated again without those that are.
-    kept: Option<Vec<(Condition, HashSet<Uuid>)>>,
+    kept: Option<Vec<(Condition, Arc<HashSet<Uuid>>)>>,
 }
 
 impl<'a> Evaluation<'a> {
@@ -1185,28 +1200,44 @@ impl<'a> Evaluation<'a> {
         self.group(&rule.matching).await.map(Some)
     }
 
+    /// [`Catalog::finds_for_anyone`], with the library's works read into
+    /// `seen` when they're first needed.
+    async fn finds_for_anyone(
+        &mut self,
+        rule: &SmartRule,
+        library: Uuid,
+        seen: &OnceCell<HashSet<Uuid>>,
+    ) -> Result<bool, CatalogError> {
+        let anyone = self.matched(&rule.without_the_viewer()).await?;
+        if anyone.as_ref().is_some_and(HashSet::is_empty) {
+            return Ok(false);
+        }
+        let seen = seen.get_or_try_init(|| self.catalog.library_works_seen(self.access, library, self.kind)).await?;
+        Ok(anyone.map_or(!seen.is_empty(), |works| !works.is_disjoint(seen)))
+    }
+
     fn group<'b>(
         &'b mut self,
         group: &'b Group,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<HashSet<Uuid>, CatalogError>> + Send + 'b>> {
         Box::pin(async move {
-            let mut found: Option<HashSet<Uuid>> = None;
+            let mut found: Option<Arc<HashSet<Uuid>>> = None;
             for clause in &group.clauses {
                 let here = match clause {
-                    Clause::Group(inner) => self.group(inner).await?,
+                    Clause::Group(inner) => Arc::new(self.group(inner).await?),
                     Clause::Condition(condition) => self.condition(condition).await?,
                 };
                 found = Some(match found {
                     None => here,
-                    Some(so_far) if group.any => so_far.union(&here).copied().collect(),
-                    Some(so_far) => so_far.intersection(&here).copied().collect(),
+                    Some(so_far) if group.any => Arc::new(so_far.union(&here).copied().collect()),
+                    Some(so_far) => Arc::new(so_far.intersection(&here).copied().collect()),
                 });
-                if !group.any && found.as_ref().is_some_and(HashSet::is_empty) {
+                if !group.any && found.as_ref().is_some_and(|f| f.is_empty()) {
                     break;
                 }
             }
             match found {
-                Some(found) => Ok(found),
+                Some(found) => Ok(Arc::unwrap_or_clone(found)),
                 // An empty group keeps everything.
                 None => self.universe().await.cloned(),
             }
@@ -1233,11 +1264,11 @@ impl<'a> Evaluation<'a> {
     }
 
     /// The works a condition keeps, read once when they're to be kept.
-    async fn condition(&mut self, condition: &Condition) -> Result<HashSet<Uuid>, CatalogError> {
+    async fn condition(&mut self, condition: &Condition) -> Result<Arc<HashSet<Uuid>>, CatalogError> {
         if let Some((_, works)) = self.kept.iter().flatten().find(|(c, _)| c == condition) {
             return Ok(works.clone());
         }
-        let works = self.read(condition).await?;
+        let works = Arc::new(self.read(condition).await?);
         if let Some(kept) = &mut self.kept
             && spec(&condition.field).is_some_and(|s| !s.viewer)
         {

@@ -828,12 +828,13 @@ times watched and last watched, and the Jellyfin-compatible API's
 
 - **What counts**: the show's episodes the person sees aired (by today
   in the server's time zone, or with no date) with a copy in a library
-  they see, that their limits let them see. In every library they see, whichever is being browsed,
-  each episode once: browsing "TV 4K" sorts and filters a show by the
-  same counts its badge shows, and a smart collection holds the same
-  shows in its rows on Home and its library's home as on its own page,
-  even when Home hides one of the show's libraries. Episodes not yet aired, with no copy, or
-  hidden from the person never count, for the filter's "started" too.
+  they see, that their limits let them see. In every library they see,
+  whichever is being browsed, each episode once: browsing "TV 4K" sorts
+  and filters a show by the same counts its badge shows, and a smart
+  collection holds the same shows in its rows on Home and its library's
+  home as on its own page, even when Home hides one of the show's
+  libraries. Episodes not yet aired, with no copy, or hidden from the
+  person never count, for the filter's "started" too.
 - **Its run**: the counted episodes of its own seasons, or its specials
   when none of its own are counted (a show with only specials here is
   watched by them).
@@ -1375,8 +1376,7 @@ Added row of its own meanwhile ([Pinned rows](#pinned-rows)).
   is a row of its own, "Recently Added in <library>", in the profile's
   order of the libraries ([People's data](#peoples-data)).
 - A row shows its first 30 works the viewer may see, and opens the whole
-  collection. A rule about what's been watched finds the same shows for
-  both ([A show's watch state](#a-shows-watch-state)).
+  collection.
 - Built: `GET` and `PUT /api/v1/rows/home` and
   `/api/v1/libraries/{id}/rows` (administrators; `PUT` sends every
   collection to be a row, in order), and `GET /api/v1/libraries/{id}/home`.
