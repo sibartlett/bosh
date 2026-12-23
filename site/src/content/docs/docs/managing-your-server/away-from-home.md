@@ -107,8 +107,9 @@ or DNS provider’s dynamic DNS to keep the record up to date.
 2. Reserve a private address for the server on your router, such as
    `192.168.1.50`. Point the public **A** record for your name, such as
    `bosh.example.com`, to your home’s internet address. Use **DNS only**
-   on Cloudflare. Publish an **AAAA** record only if IPv6 also reaches
-   the proxy.
+   on Cloudflare. For the [Nginx Proxy Manager setup](#nginx-proxy-manager),
+   use IPv4 only and leave out the **AAAA** record. For other setups,
+   publish an **AAAA** record only if IPv6 also reaches the proxy.
 
 ### At home with your domain
 

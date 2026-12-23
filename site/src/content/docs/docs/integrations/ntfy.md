@@ -131,10 +131,13 @@ account’s permissions. Never put an ntfy administrator token in Bosh.
 
 ## Add ntfy to Bosh
 
-As an administrator, open **Settings → Notifications**. If you see
-an **ntfy** section, check **Available to** there. Choose **Everyone**
-to let viewers set up personal alerts. Before replacing the address,
-[check what changing the server removes](#change-the-ntfy-server).
+As an administrator, open **Settings → Notifications**. If you’re
+replacing an existing server, [change the ntfy server](#change-the-ntfy-server)
+before changing who can use it. Turning delivery back on now would
+send alerts to the old server.
+
+If you’re keeping the current server, check **Available to** under
+**ntfy**. Choose **Everyone** to let viewers set up personal alerts.
 
 If you’re connecting ntfy for the first time, follow these steps.
 
@@ -192,9 +195,13 @@ back won’t restore them.
    on the new server.
 2. In **Settings → Notifications → ntfy**, enter the new HTTPS address.
    Choose **Save address**, check the warning and confirm.
-3. Subscribe on the new server and repeat both setups and tests.
-   Have each viewer reconnect their own profile. Revoke unused tokens
-   on the old server.
+3. Check that Bosh shows the new address. **Available to** keeps its
+   previous setting. If you paused delivery, change **Off** to
+   **Administrators only** or **Everyone** to bring back the setup
+   buttons. Choose **Everyone** if viewers need to reconnect.
+4. Have each person [set up and test personal alerts](#get-personal-alerts)
+   on the new server. Repeat the [shared server alert setup and test](#share-server-alerts)
+   if you used it. Revoke unused tokens on the old server.
 
 ## If a message is missing
 

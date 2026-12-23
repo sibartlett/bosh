@@ -103,7 +103,9 @@ use `BOSH_TMDB_API_KEY_FILE` with
 
 ## Notifications
 
-As an administrator, open **Settings → Notifications**.
+As an administrator, open **Settings → Notifications**. If you’re
+[moving to another ntfy server](/docs/integrations/ntfy/#change-the-ntfy-server),
+follow those steps before turning delivery back on.
 
 - For email, [connect a mail server](#mail-server), then return to
   **Email notifications**. Only main profiles with a verified address
@@ -116,7 +118,7 @@ As an administrator, open **Settings → Notifications**.
 Under **Available to**, choose **Administrators only** or **Everyone**
 to turn on delivery. The default is **Off**. For a new ntfy or Discord
 connection, choose **Add**. People can now
-[choose their alerts](/docs/using-bosh/lists-and-playlists/#hear-about-new-episodes).
+[choose their alerts](/docs/using-bosh/manage-notifications/#get-alerts-by-email-ntfy-or-discord).
 
 For shared server alerts, set up a topic or webhook under **Server alerts
 for administrators**. Choose **Test and save** and look for the test in

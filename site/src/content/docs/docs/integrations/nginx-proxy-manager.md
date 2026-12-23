@@ -13,10 +13,17 @@ For private access, [use Tailscale Serve](/docs/integrations/tailscale/).
 
 ## Prepare the server
 
+This setup needs a public IPv4 address. When Docker forwards IPv6
+connections to an IPv4 container, the proxy can see Docker’s private
+address in place of the viewer’s. Bosh could then count a remote
+viewer as being at home.
+
 1. Start with a [development build of Bosh in Docker](/docs/getting-started/install-bosh/#docker).
    As owner, [protect your accounts](/docs/managing-your-server/away-from-home/#before-you-go-public)
    and [set up your domain](/docs/managing-your-server/away-from-home/#your-own-domain),
    including DNS at home. Replace `bosh.example.com` with your domain.
+   Use an **A** record for the Bosh name in both public and home DNS.
+   Leave out the **AAAA** record.
 2. Reserve TCP ports `80` and `443` for Nginx Proxy Manager. Leave
    port forwarding off until you’ve created its administrator account.
    Never forward the administration port `81` or Bosh’s port `2674`.
@@ -44,8 +51,8 @@ proxy so it can recognize it after a restart.
        image: jc21/nginx-proxy-manager:2.17.1
        restart: unless-stopped
        ports:
-         - "80:80"
-         - "443:443"
+         - "0.0.0.0:80:80"
+         - "0.0.0.0:443:443"
          - "127.0.0.1:81:81"
        volumes:
          - proxy-data:/data
@@ -74,9 +81,12 @@ proxy so it can recognize it after a restart.
    docker compose ps
    ```
 
-   Check that both are running and ports `81` and `2674` are bound to
-   `127.0.0.1` only. Keep both volumes private and preserve them across
-   updates. They hold your settings and certificate keys.
+   Check that both services are running. Ports `80` and `443` should
+   show `0.0.0.0` only. If you see `[::]`, check the [IPv4 port
+   bindings](https://docs.docker.com/engine/network/drivers/bridge/#default-host-binding-address)
+   in your override before continuing. Ports `81` and `2674` should
+   show `127.0.0.1` only. Keep both volumes private and preserve them
+   across updates. They hold your settings and certificate keys.
 
 4. On the server, open `http://127.0.0.1:81`. From another computer,
    use an SSH tunnel instead. Replace `user@server` with your SSH login,
@@ -170,8 +180,9 @@ proxy so it can recognize it after a restart.
 
 ## If the connection fails
 
-- **No certificate.** Check public DNS, especially any IPv6 record,
-  and port `80`. Look in `docker compose logs proxy` for the reason
+- **No certificate.** Check that the **A** record points to your public
+  IPv4 address, there’s no **AAAA** record and port `80` is reachable.
+  Look in `docker compose logs proxy` for the reason
   before requesting another certificate.
 - **502 Bad Gateway.** Check `docker compose ps` and the network
   assignments. Inside the proxy, `localhost` points back to the proxy.
