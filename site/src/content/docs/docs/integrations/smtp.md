@@ -74,9 +74,13 @@ and use [a Docker secret](https://github.com/sibartlett/bosh/blob/main/deploy/do
    note that the environment sets it. Choose **Test connection** to
    check sign-in.
 
-To make changes, edit the Compose settings and run the command again.
+After changing your Compose settings, run `docker compose up -d` again.
+If you changed only the contents of a secret file, run
+`docker compose up -d --force-recreate bosh` instead. This restarts
+Bosh so it reads the new sign-in details. Choose **Test connection** again.
+
 To [use a previously saved server](/docs/reference/configuration/#docker-compose-settings),
-remove all the `BOSH_SMTP_` variables first.
+remove all the `BOSH_SMTP_` variables and run `docker compose up -d`.
 
 ## Check delivery
 

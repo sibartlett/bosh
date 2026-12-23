@@ -76,11 +76,15 @@ To keep the key out of that output, use a Docker secret instead.
        file: ./secrets/tmdb_key
    ```
 
-For either method, run `docker compose up -d` from that folder. Check
-**Settings → Connections** for **Working** and the note that the
-environment sets the key. To use the saved or built-in key again,
-remove the variable and any secret mount you added, then run the
-command again.
+For either method, run `docker compose up -d` from your Compose folder.
+If you changed only the contents of `secrets/tmdb_key`, run
+`docker compose up -d --force-recreate bosh` instead. This restarts
+Bosh so it reads the new key or token.
+
+Check **Settings → Connections** for **Working** and the note that
+the environment sets the key. To use the saved or built-in key again,
+remove the variable and any secret mount you added, then run
+`docker compose up -d`.
 
 ## Check a movie
 
