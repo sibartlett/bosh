@@ -430,8 +430,19 @@ impl Casting {
         let basic = Model::basic(device.protocol);
         let refused = identity.as_ref().is_some_and(|i| self.state().refused.contains(i));
         let first = if refused { basic } else { model };
-        let mut attempt =
-            Attempt { casting: self, caster, cast, device, title, base, ours, started, launched, carries: None };
+        let mut attempt = Attempt {
+            casting: self,
+            caster,
+            cast,
+            device,
+            title,
+            base,
+            ours,
+            started,
+            launched,
+            carries: None,
+            tried: Mutex::default(),
+        };
         // Before the first try, which may end it to make room.
         attempt.carries = attempt.on_device();
         match attempt.play(first).await {
@@ -643,6 +654,8 @@ struct Attempt<'a> {
     /// The session whose play every try carries on: what the caster's
     /// profile played on the device as the cast was asked for.
     carries: Option<Uuid>,
+    /// The last try's session.
+    tried: Mutex<Option<Uuid>>,
 }
 
 impl Attempt<'_> {
@@ -706,10 +719,10 @@ impl Attempt<'_> {
     }
 
     /// The session whose queue the next try takes over: this cast's last
-    /// try's, else the one moved to it, else what the caster's profile plays
-    /// on the device now.
+    /// try's, which took it and may have ended since, else the one moved to
+    /// it, else what the caster's profile plays on the device now.
     fn queue_from(&self) -> Option<Uuid> {
-        let tried = self.started.lock().unwrap_or_else(PoisonError::into_inner).as_ref().map(|(session, ..)| *session);
+        let tried = *self.tried.lock().unwrap_or_else(PoisonError::into_inner);
         tried.or(self.cast.queue_from).or_else(|| self.on_device())
     }
 
@@ -808,6 +821,7 @@ impl Attempt<'_> {
             played => played,
         };
         let played = played.map_err(|err| Tried::Error(play_error(err)))?;
+        *self.tried.lock().unwrap_or_else(PoisonError::into_inner) = Some(played.session);
         // Known at once, to be ended should the cast be given up.
         *self.started.lock().unwrap_or_else(PoisonError::into_inner) =
             Some((played.session, played.start_ms, played.key.clone()));

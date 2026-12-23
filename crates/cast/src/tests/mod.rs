@@ -1034,6 +1034,47 @@ async fn play_from_a_list_sent_to_a_cast_carries_on_through_the_list() {
     assert_eq!(source.next.iter().map(|e| e.work).collect::<Vec<_>>(), [s.work]);
 }
 
+/// The first try takes the queue; the basic one, once the device refuses
+/// that, takes it on.
+#[tokio::test]
+async fn a_queue_moved_to_a_cast_stays_with_it_when_the_first_stream_is_refused() {
+    let s = setup().await;
+    let (address, mut sent, _say, knobs) = fake_device().await;
+    let tv = cast_device(address, "Chromecast Ultra");
+    s.sees(vec![tv.clone()]);
+    s.casting.devices().await.unwrap();
+    let list = s
+        .catalog
+        .add_playlist(&catalog::Access::everything(), SAM.profile, "Mine", None, &[s.work, s.work])
+        .await
+        .unwrap();
+    let from = targets::PlayedFrom { kind: targets::FromKind::Playlist, id: list.id, at: Some(0) };
+    let play = |queue_from, from| targets::Command::Play {
+        work: s.work,
+        start_ms: Some(0),
+        title: None,
+        copy: None,
+        audio: None,
+        subtitles: None,
+        queue_from,
+        from,
+    };
+    let id = crate::menu::target_id(&tv.key());
+    s.targets.send(&who(SAM), id.clone(), play(None, Some(from))).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    let first = s.casting.sessions(SAM.account)[0].session;
+
+    knobs.refuse.store(1, Ordering::SeqCst);
+    s.targets.send(&who(SAM), id, play(Some(first), None)).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    next(&mut sent, "LOAD").await;
+    let second = s.casting.sessions(SAM.account)[0].session;
+    assert_ne!(second, first);
+    let queue = s.playback.queue(second).await.unwrap();
+    let source = queue.source.expect("the playlist is still the queue's source");
+    assert_eq!(source.next.iter().map(|e| e.work).collect::<Vec<_>>(), [s.work]);
+}
+
 /// With the catalog's own rule and real limits: a kid whose age limit hides
 /// the movie isn't shown what casts, and can't cast it (#131).
 #[tokio::test]
