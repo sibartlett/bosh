@@ -297,13 +297,13 @@ transcoder does at once, and files on the others go on:
 
 | At once, for the files of one drive or share | At most |
 |---|---|
-| Looking a file up, which starts every request that names one | 4, and 2 that someone waits for |
-| Reading a file's first bytes, for a probe | 4, and 2 that someone waits for |
+| Looking a file up, which starts every request that names one | 4, and 4 that someone waits for |
+| Reading a file's first bytes, for a probe | 4, and 4 that someone waits for |
 | Trying whether a file can be read | `--probe-concurrency` (8), and 2 that someone waits for |
 | Probes | half of `--probe-concurrency`, rounded up (4), and 2 that someone waits for: one on the slots kept for those, one on the others |
 
 - The first three each hold a thread until the drive answers, never one that
-  answers requests: 22 at most for each drive by default.
+  answers requests: 26 at most for each drive by default.
 - Two shares that hang at once can take every slot for probes, until FFprobe
   is stopped after two minutes.
 - A file that isn't told of within a minute, the wait for a turn included, or

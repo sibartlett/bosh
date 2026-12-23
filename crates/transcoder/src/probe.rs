@@ -79,10 +79,10 @@ pub struct Prober {
 
 /// Probes a player waits for, read at the same time beside the others.
 const URGENT_PROBES: usize = 2;
-/// Files looked up at once at most in one place for work in the background,
-/// and files whose first bytes are read at once at most on one drive
-/// ([`URGENT_PROBES`] more for players). Both take a moment, unless the drive
-/// doesn't answer: each then holds a blocking thread for as long as that lasts.
+/// Files looked up at once at most in one place, and files whose first bytes
+/// are read at once at most on one drive, for players and as many again for
+/// work in the background. Both take a moment, unless the drive doesn't answer:
+/// each then holds a blocking thread for as long as that lasts.
 const ASKED_AT_ONCE: usize = 4;
 
 /// Who waits for a probe or a look at a file: a player, or work in the
@@ -220,7 +220,10 @@ fn unescaped(text: &[u8]) -> Vec<u8> {
 /// asked for: no such file, or a name none can have.
 fn says_missing(err: &std::io::Error) -> bool {
     use std::io::ErrorKind::{InvalidFilename, InvalidInput, NotADirectory, NotFound};
-    matches!(err.kind(), NotFound | NotADirectory | InvalidFilename | InvalidInput)
+    // Windows' drive, server or share that isn't there, whose kind is
+    // `NotFound` too. No Unix error of that kind has these numbers.
+    let share_gone = matches!(err.raw_os_error(), Some(15 | 53 | 67));
+    !share_gone && matches!(err.kind(), NotFound | NotADirectory | InvalidFilename | InvalidInput)
 }
 
 /// How the system is asked about files (tests stand in for a share that hangs,
@@ -360,8 +363,8 @@ impl Prober {
             beside: Slots { all: limiter.all.clone(), each: Turns::new(1) },
             limiter,
             urgent: Slots::new(URGENT_PROBES),
-            look_ups: Asks::new(URGENT_PROBES, ASKED_AT_ONCE),
-            heads: Asks::new(URGENT_PROBES, ASKED_AT_ONCE),
+            look_ups: Asks::new(ASKED_AT_ONCE, ASKED_AT_ONCE),
+            heads: Asks::new(ASKED_AT_ONCE, ASKED_AT_ONCE),
             looks: Asks::new(URGENT_PROBES, concurrency),
             system: System { place: Place::of, metadata: Arc::new(|path| std::fs::metadata(path)) },
             cache: Mutex::default(),
@@ -431,6 +434,7 @@ impl Prober {
                 biased;
                 slot = self.urgent.take(drive) => slot?,
                 slot = self.beside.take(drive) => slot?,
+                slot = self.limiter.take(drive) => slot?,
             },
             Waits::Background => self.limiter.take(drive).await?,
         };
@@ -606,15 +610,11 @@ impl Prober {
     /// reads now say, for the server to keep ([`transcoder_api::JobCreated::learned`]).
     pub async fn with_rockchip_details(&self, file: &Found, media: &MediaInfo, waits: Waits) -> MediaInfo {
         let mut known = media.clone();
-        let video = |s: &MediaStream| s.kind == StreamKind::Video && !s.rockchip_details;
-        let no_shape =
-            |s: &MediaStream| video(s) && s.sample_aspect_ratio.is_none() && s.width.is_some_and(|w| w < 1920);
-        let no_mirror = |s: &MediaStream| video(s) && s.rotation_degrees() != 0 && s.mirrored.is_none();
-        if !known.streams.iter().any(|s| no_shape(s) || no_mirror(s)) {
+        if !Self::lacks_rockchip_details(media) {
             return known;
         }
         let Ok(probed) = self.probe_found(file, waits).await else { return known };
-        for stream in known.streams.iter_mut().filter(|s| video(s)) {
+        for stream in known.streams.iter_mut().filter(|s| s.kind == StreamKind::Video && !s.rockchip_details) {
             let Some(file) = probed.streams.iter().find(|p| p.index == stream.index && p.kind == StreamKind::Video)
             else {
                 continue;
@@ -628,6 +628,14 @@ impl Prober {
             stream.rockchip_details = true;
         }
         known
+    }
+
+    /// Whether [`Self::with_rockchip_details`] has anything to read for `media`.
+    pub fn lacks_rockchip_details(media: &MediaInfo) -> bool {
+        media.streams.iter().filter(|s| s.kind == StreamKind::Video && !s.rockchip_details).any(|s| {
+            let no_shape = s.sample_aspect_ratio.is_none() && s.width.is_some_and(|w| w < 1920);
+            no_shape || (s.rotation_degrees() != 0 && s.mirrored.is_none())
+        })
     }
 
     /// What [`Self::with_rockchip_details`] read of `media`'s video into
@@ -1609,6 +1617,10 @@ mod tests {
                 Err(ApiError::Internal(_)) => assert!(!missing, "{kind:?}"),
                 told => panic!("{kind:?}: {told:?}"),
             }
+        }
+        // A share that isn't there, as Windows says it.
+        for code in [15, 53, 67] {
+            assert!(!says_missing(&std::io::Error::from_raw_os_error(code)), "{code}");
         }
         let folder = without_ffprobe(dir.path(), 1).media(&dir.path().to_string_lossy(), Waits::Player).await;
         assert!(matches!(folder, Err(ApiError::NotFound(_))), "{folder:?}");

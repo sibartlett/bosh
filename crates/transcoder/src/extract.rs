@@ -593,7 +593,7 @@ impl Extractor {
         let reading = self.background.as_ref().map(|background| background.subtitles());
         let window = self.subs_dir.join(window_name(track));
         let (path, media, target, first) = (file.path.clone(), media.clone(), target.to_owned(), read.first.clone());
-        let budget = matroska::Budget::new(PICTURE_READ_BYTES, picture_read_timeout(file));
+        let time = picture_read_timeout(file);
         let (so_far, around_read) = (read.so_far.clone(), read.first.clone());
         let (background, runtime, seeking) =
             (self.background.clone(), tokio::runtime::Handle::current(), self.seeking.clone());
@@ -634,6 +634,7 @@ impl Extractor {
             // Read by read too, within a stretch.
             let gate = Mutex::new(());
             let aside = |budget: &matroska::Budget| step_aside(&gate, busy, wait, budget);
+            let budget = matroska::Budget::new(PICTURE_READ_BYTES, time);
             let written = write_through_cues(
                 &path,
                 &media,

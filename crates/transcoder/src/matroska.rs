@@ -2818,17 +2818,29 @@ pub(crate) mod tests {
         let bytes = std::fs::read(&path).unwrap();
         std::fs::write(&path, &bytes[..bytes.len() / 2]).unwrap();
         assert!(!failed(&path));
-        // An address whose server closes the connection, unanswered.
-        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = format!("http://{}/film.mkv", server.local_addr().unwrap());
-        let closing = std::thread::spawn(move || {
-            use std::io::BufRead as _;
-            let (stream, _) = server.accept().unwrap();
-            let asked = std::io::BufReader::new(stream);
-            asked.lines().map_while(Result::ok).find(|line| line.is_empty());
-        });
-        assert!(failed(Path::new(&address)));
-        closing.join().unwrap();
+        // An address whose server closes the connection, unanswered or before
+        // its headers end, and one that will never do.
+        for (answer, read_failed) in [
+            ("", true),
+            ("HTTP/1.1 206 Par", true),
+            ("HTTP/1.1 206 Partial Content\r\nContent-Le", true),
+            ("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nfilm", false),
+        ] {
+            let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let address = format!("http://{}/film.mkv", server.local_addr().unwrap());
+            let closing = std::thread::spawn(move || {
+                use std::io::{BufRead as _, Write as _};
+                let (stream, _) = server.accept().unwrap();
+                let mut asked = std::io::BufReader::new(stream);
+                let mut line = String::new();
+                while asked.read_line(&mut line).unwrap() > 2 {
+                    line.clear();
+                }
+                asked.get_mut().write_all(answer.as_bytes()).unwrap();
+            });
+            assert_eq!(failed(Path::new(&address)), read_failed, "{answer}");
+            closing.join().unwrap();
+        }
     }
 
     #[test]

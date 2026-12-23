@@ -303,7 +303,10 @@ impl Conversions {
         let rockchip = req.video.is_some()
             && (self.ff.caps.h264_metadata || self.ff.caps.hevc_metadata || self.ff.caps.rga_turns)
             && self.ff.caps.encoders.iter().any(|e| e.hardware && e.accel == transcoder_api::HwAccel::Rkmpp);
-        let media = if rockchip && let Ok(file) = self.prober.look_up(&input, Waits::Background).await {
+        let media = if rockchip
+            && Prober::lacks_rockchip_details(&media)
+            && let Ok(file) = self.prober.look_up(&input, Waits::Background).await
+        {
             Arc::new(self.prober.with_rockchip_details(&file, &media, Waits::Background).await)
         } else {
             media

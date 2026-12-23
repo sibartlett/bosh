@@ -112,6 +112,17 @@ fn refused(why: impl Into<String>) -> std::io::Error {
     std::io::Error::new(std::io::ErrorKind::InvalidData, why.into())
 }
 
+/// The next line of a response's head. One cut off by a connection that closes
+/// may come whole the next time.
+fn head_line(head: &mut std::io::Take<impl BufRead>, line: &mut String) -> std::io::Result<()> {
+    head.read_line(line)?;
+    match line.ends_with('\n') {
+        true => Ok(()),
+        false if head.limit() == 0 => Err(refused("the response's headers never end")),
+        false => Err(std::io::ErrorKind::UnexpectedEof.into()),
+    }
+}
+
 impl Remote {
     fn open(address: &str) -> std::io::Result<Self> {
         let (authority, target) = match address.find('/') {
@@ -159,10 +170,7 @@ impl Remote {
         let mut stream = BufReader::with_capacity(64 * 1024, stream);
         let mut head = (&mut stream).take(MAX_HEAD);
         let mut line = String::new();
-        // Closed before it answered: the next request may be answered.
-        if head.read_line(&mut line)? == 0 {
-            return Err(std::io::ErrorKind::UnexpectedEof.into());
-        }
+        head_line(&mut head, &mut line)?;
         let status: u16 = line
             .split_ascii_whitespace()
             .nth(1)
@@ -171,9 +179,7 @@ impl Remote {
         let (mut length, mut range, mut chunked) = (None, None, false);
         loop {
             line.clear();
-            if head.read_line(&mut line)? == 0 {
-                return Err(refused("the response's headers never end"));
-            }
+            head_line(&mut head, &mut line)?;
             let header = line.trim_end();
             if header.is_empty() {
                 break;
