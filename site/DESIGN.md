@@ -109,6 +109,11 @@ their links. Leave section links on the guide itself.
 **Managing your server.** Below the two starting paths, list the server
 guides in two columns, reading across each row. Use one column on phones.
 
+**Create and manage collections.** Keep this guide beside My List and
+playlists in Watching Bosh. Use one smart collection to show how watch
+history, viewing limits and the library change what each person sees.
+Keep the demo exercise to titles chosen by hand and their rows.
+
 **Troubleshooting and Reference.** Pair the two lists below Managing
 your server. Stack troubleshooting first on phones. Start with what a viewer
 can check, then the administrator’s part. Put examples beside lookup tables.
