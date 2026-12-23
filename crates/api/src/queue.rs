@@ -340,7 +340,7 @@ pub(crate) fn queue_error(err: QueueError) -> Response {
         (status = 404, description = "No such session playing, or one the caller doesn't see", body = ApiError),
         (status = 503, description = "`unavailable`: the profile's limits can't be read now; `details.why` is `limits_unreadable`", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("own_or_admin_session"))),
 )]
 pub(crate) async fn get(
     State(state): State<AppState>,
@@ -523,7 +523,7 @@ pub(crate) async fn move_entry(
         (status = 429, description = "Too many changes", body = ApiError),
         (status = 503, description = "`unavailable`: the profile's limits can't be read now; `details.why` is `limits_unreadable`", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("own_or_admin_session"))),
 )]
 pub(crate) async fn remove(
     State(state): State<AppState>,
@@ -556,7 +556,7 @@ pub(crate) async fn remove(
         (status = 429, description = "Too many changes", body = ApiError),
         (status = 503, description = "`unavailable`: the profile's limits can't be read now; `details.why` is `limits_unreadable`", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("own_or_admin_session"))),
 )]
 pub(crate) async fn clear(
     State(state): State<AppState>,

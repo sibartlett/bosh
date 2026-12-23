@@ -59,6 +59,11 @@ const CHECKED: Record<string, string> = {
   "account/ProfileArea.tsx": "Account's own profiles",
   "account/ProfilesArea.tsx": "Account's own profiles",
   "account/data.ts": "Account's own profiles",
+
+  "Player.tsx": "the queue of what this profile plays",
+  "queue/QueueMenuItems.tsx": "the queue of what this profile plays",
+  "queue/data.ts": "the queue of what this profile plays, and Activity's",
+  "shell/DeviceMenu.tsx": "the queue of what this profile plays",
 };
 
 /** `path` relative to `src`, with `/` between its parts. */

@@ -21499,7 +21499,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "own_or_admin_session"
       },
       "post": {
         "tags": [
@@ -21713,7 +21713,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "own_or_admin_session"
       }
     },
     "/api/v1/playback/{session}/queue/playlist": {
@@ -21985,7 +21985,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "own_or_admin_session"
       }
     },
     "/api/v1/playback/{session}/queue/{entry}/move": {
