@@ -119,6 +119,9 @@ async fn the_server_says_what_it_is_with_every_answers_headers() {
     let body = json(response).await;
     assert_eq!(body["version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(body["api_versions"], serde_json::json!(["v1"]));
+    assert!(body.get("commit").is_none(), "a build that didn't know its commit leaves it out");
+    let body = json(get(&api.with_commit(Some("0123abcde")), "/api/v1/server").await).await;
+    assert_eq!(body["commit"], "0123abcde", "as public as the version");
 }
 
 /// Browsing's large answers don't wait for the processor pool, which a

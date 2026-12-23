@@ -178,7 +178,9 @@ Omitting the list replaces all steps. Finished progress stays fixed.
 - Fields and routes on their way out are marked `deprecated` in the
   OpenAPI document and answer with a `Deprecation` header for at least two
   releases before `v2` drops them.
-- `GET /api/v1/server` (public) says the server's version, the API versions
+- `GET /api/v1/server` (public) says the server's version, the commit it
+  was built from (`commit`, its first nine characters, as public as the
+  version; left out of a build that didn't know it), the API versions
   it answers, its id, name and language (Settings → Server's, which a
   profile with none of its own reads titles in), and what it offers (features turned off,
   such as video conversion or Live TV), so a client can adapt.

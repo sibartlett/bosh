@@ -24925,7 +24925,7 @@
         "tags": [
           "server"
         ],
-        "summary": "What the server is: its name, language, version and the API versions\nit answers.",
+        "summary": "What the server is: its name, language, version, build and the API\nversions it answers.",
         "operationId": "get_server",
         "responses": {
           "200": {
@@ -50133,6 +50133,13 @@
               "type": "string"
             },
             "description": "The API versions it answers."
+          },
+          "commit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The commit it was built from, shortened; left out when the build\ndidn't know it."
           },
           "language": {
             "type": [

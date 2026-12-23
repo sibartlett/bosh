@@ -592,8 +592,9 @@ class Run:
             )
         server = self.bench.api("GET", "/api/v1/server").json()
         bosh = {"version": server.get("version")}
-        if self.args.commit:
-            bosh["commit"] = self.args.commit
+        commit = self.args.commit or server.get("commit")
+        if commit:
+            bosh["commit"] = commit
         facts = self.ssh.facts() if self.ssh.enabled() else {}
         if facts.get("bosh_package"):
             bosh["package"] = facts.pop("bosh_package")
@@ -1467,7 +1468,7 @@ def main():
     r.add_argument("--runs", type=int, help="runs of each measurement (default: the config's, or 5)")
     r.add_argument("--idle", type=int, help="seconds idle before a cold request (default: the config's, or 120)")
     r.add_argument("--only", type=lambda s: set(s.split(",")), help="sections: scan,posters,pages,play,live,web")
-    r.add_argument("--commit", help="the commit of the Bosh measured, as the server doesn't say it")
+    r.add_argument("--commit", help="the commit of the Bosh measured, when its build doesn't say it")
     r.add_argument("--out", help="folder for the results (default: bench-results at the repository root)")
     r.add_argument("--seed", type=int, default=1, help="chooses the titles played and looked at")
     r.add_argument("--scan-timeout", type=int, default=1800, help="seconds a test scan may take")

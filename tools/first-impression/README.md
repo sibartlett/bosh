@@ -62,10 +62,10 @@ removed with `run.py cleanup`, which removes only libraries with that name whose
 
 ```sh
 # Reads only: Home, the library, a title, search, the guide, the web app
-tools/first-impression/run.py run --commit <sha>
+tools/first-impression/run.py run
 
 # Everything, cold plays waiting for the disks to sleep (with 5 runs and DSM's 20-minute hibernation, 4 hours or more: every cold play waits)
-tools/first-impression/run.py run --commit <sha> \
+tools/first-impression/run.py run \
   --scan-test-library --play-as-bench-user --watch-live-as-bench-user --wait-for-disk-sleep
 
 # Before and after a change
@@ -73,8 +73,8 @@ tools/first-impression/run.py compare bench-results/<before>.json bench-results/
 ```
 
 `--only scan,posters,pages,play,live,web` runs some of it, `--note` adds a line to the results' notes (`--note
-"before ST1"`), `--runs` and `--idle` override the config, and `--commit`
-records the commit measured, which the server doesn't say. Results go to `bench-results/` at the repository root
+"before ST1"`), and `--runs` and `--idle` override the config. The results name the commit the server says it was
+built from; `--commit` gives it for a build that doesn't say. Results go to `bench-results/` at the repository root
 (`--out` for another folder); a second run on a day adds `-2` to the name. Stopped early (^C, an error), a run still
 writes what it measured.
 

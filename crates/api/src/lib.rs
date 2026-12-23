@@ -353,6 +353,8 @@ pub(crate) struct Inner {
     pub(crate) jobs: jobs::Jobs,
     /// The turns browsing's large answers take to be compressed.
     pub(crate) gzips: compress::Gzips,
+    /// The commit the server was built from: set by [`Api::with_commit`].
+    commit: OnceLock<&'static str>,
     /// Where pictures are: set by [`Api::with_blobs`].
     pub(crate) blobs: OnceLock<metadata::Blobs>,
     /// Fetches pictures as an administrator waits: set by
@@ -496,6 +498,7 @@ impl Api {
             automation: OnceLock::new(),
             gzips: compress::Gzips::new(jobs.cpu().threads()),
             jobs,
+            commit: OnceLock::new(),
             blobs: OnceLock::new(),
             fetcher: OnceLock::new(),
             playback: OnceLock::new(),
@@ -529,6 +532,15 @@ impl Api {
             openapi: openapi_json(),
         }));
         Self { state }
+    }
+
+    /// Says the server was built from `commit`, in `GET /server`; without
+    /// it, or with `None` (a build that didn't know), it isn't said.
+    pub fn with_commit(self, commit: Option<&'static str>) -> Self {
+        if let Some(commit) = commit {
+            let _ = self.state.commit.set(commit);
+        }
+        self
     }
 
     /// Takes Radarr's and Sonarr's webhooks into `hooks`, and makes their
@@ -1560,12 +1572,16 @@ struct ServerInfo {
     language: Option<String>,
     /// The server's version.
     version: &'static str,
+    /// The commit it was built from, shortened; left out when the build
+    /// didn't know it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    commit: Option<&'static str>,
     /// The API versions it answers.
     api_versions: &'static [&'static str],
 }
 
-/// What the server is: its name, language, version and the API versions
-/// it answers.
+/// What the server is: its name, language, version, build and the API
+/// versions it answers.
 #[utoipa::path(
     get,
     path = "/server",
@@ -1587,7 +1603,13 @@ async fn server(State(state): State<AppState>) -> Json<ServerInfo> {
             None
         }
     };
-    Json(ServerInfo { name, language, version: env!("CARGO_PKG_VERSION"), api_versions: API_VERSIONS })
+    Json(ServerInfo {
+        name,
+        language,
+        version: env!("CARGO_PKG_VERSION"),
+        commit: state.commit.get().copied(),
+        api_versions: API_VERSIONS,
+    })
 }
 
 /// This document.

@@ -152,6 +152,11 @@ fn the_server_answers_on_its_address() {
     child.wait().unwrap();
     assert!(ready.starts_with("HTTP/1.1 200"), "{ready}");
     assert!(server.starts_with("HTTP/1.1 200") && server.contains("\"api_versions\":[\"v1\"]"), "{server}");
+    // As the build found it: none without git or `BOSH_COMMIT`.
+    match env!("BOSH_BUILT_FROM") {
+        "" => assert!(!server.contains("\"commit\""), "{server}"),
+        commit => assert!(server.contains(&format!("\"commit\":\"{commit}\"")), "{server}"),
+    }
 }
 
 /// Windows gives a program's main thread 1 MiB of stack, against 8 on

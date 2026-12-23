@@ -31,6 +31,8 @@ pub struct KeysGate {
     data: std::path::PathBuf,
     checked: Checked,
     gate: Gate,
+    /// The commit the server was built from, if the build knew it.
+    commit: Option<&'static str>,
     /// Sent `true` once the keys are dealt with: the program starts.
     done: watch::Sender<bool>,
     /// Held while an answer is checked, so two can't both go on.
@@ -39,10 +41,17 @@ pub struct KeysGate {
 
 impl KeysGate {
     /// The wait for the keys of the backup `checked`, in the data folder
-    /// `data`, with `gate`'s setup code; `done` is sent `true` once it's
+    /// `data`, with `gate`'s setup code; `commit` is the server's build, as
+    /// [`crate::Api::with_commit`] takes it; `done` is sent `true` once it's
     /// over.
-    pub fn new(data: std::path::PathBuf, checked: Checked, gate: Gate, done: watch::Sender<bool>) -> Self {
-        Self { data, checked, gate, done, unlocking: tokio::sync::Mutex::new(()) }
+    pub fn new(
+        data: std::path::PathBuf,
+        checked: Checked,
+        gate: Gate,
+        commit: Option<&'static str>,
+        done: watch::Sender<bool>,
+    ) -> Self {
+        Self { data, checked, gate, commit, done, unlocking: tokio::sync::Mutex::new(()) }
     }
 }
 
@@ -154,6 +163,8 @@ async fn gate_unlock(State(gate): State<Arc<KeysGate>>, request: Result<Json<Key
 struct GateServer {
     name: Option<String>,
     version: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    commit: Option<&'static str>,
     api_versions: &'static [&'static str],
 }
 
@@ -161,6 +172,7 @@ async fn gate_server(State(gate): State<Arc<KeysGate>>) -> Json<GateServer> {
     Json(GateServer {
         name: gate.checked.info.server_name.clone(),
         version: env!("CARGO_PKG_VERSION"),
+        commit: gate.commit,
         api_versions: API_VERSIONS,
     })
 }
