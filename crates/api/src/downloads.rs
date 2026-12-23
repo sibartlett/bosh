@@ -864,25 +864,18 @@ pub(crate) async fn change_device(
             Err(err) => return unreadable(err),
         }
     }
-    let renaming = body.name.is_some();
     let change = DeviceChange { name: body.name, remove_watched: body.remove_watched };
-    // Its players are listed by the name stored, in the order stored.
-    let naming = NAMING.lock().await;
-    let device = match downloads.change_device(viewer.account, id, change).await {
-        Ok(device) => device,
+    let (device, naming) = match downloads.change_device(viewer.account, id, change).await {
+        Ok(changed) => changed,
         Err(err) => return failed(&err),
     };
-    if renaming {
-        let chosen = (device.name != device.own_name).then(|| device.name.clone());
-        state.targets.name_browser(browser, chosen);
+    if let Some(naming) = naming {
+        // Its players, and an app's sign-ins there, are listed by it.
+        let named_as = if device.app.is_some() { id } else { browser };
+        state.targets.name_device(named_as, naming.chosen, naming.version);
     }
-    drop(naming);
     device_view(downloads, &viewer, &effective, device).await
 }
-
-/// One naming of a browser at a time, so the names listed follow the
-/// stored ones in the order they were stored.
-static NAMING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Removes one of the account's devices: its downloads end, those under
 /// way canceled and those on it removed when it next checks in, where it's
@@ -911,14 +904,14 @@ pub(crate) async fn remove_device(
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
     let downloads = take!(downloads_of(&state));
     take!(may_manage(&state, &viewer).await);
-    let naming = NAMING.lock().await;
     let removed = match downloads.remove_device(viewer.account, id).await {
         Ok(removed) => removed,
         Err(err) => return failed(&err),
     };
     // Its name goes with it: should it connect again, it's new.
-    state.targets.name_browser(crate::remote::browser_id(viewer.account, id), None);
-    drop(naming);
+    let app = removed.app_device_id.is_some();
+    let named_as = if app { id } else { crate::remote::browser_id(viewer.account, id) };
+    state.targets.name_device(named_as, None, removed.version);
     unchoose(&state, viewer.account, id).await;
     // An app's device signs the app out there, as ending it in Apps and
     // devices does (jellyfin.md#downloads).

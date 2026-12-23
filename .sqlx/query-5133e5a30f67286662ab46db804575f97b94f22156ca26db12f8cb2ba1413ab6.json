@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: Uuid\", chosen AS \"chosen!: String\" FROM account_devices\n               WHERE account_id = ?1 AND chosen IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "account_devices",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "chosen!: String",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "account_devices",
+            "name": "chosen"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "5133e5a30f67286662ab46db804575f97b94f22156ca26db12f8cb2ba1413ab6"
+}

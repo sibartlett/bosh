@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT d.chosen, IFNULL(d.version, n.version) AS \"version!: i64\"\n               FROM account_device_names n LEFT JOIN account_devices d ON d.account_id = ?1 AND d.id = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "chosen",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "account_devices",
+            "name": "chosen"
+          }
+        }
+      },
+      {
+        "name": "version!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "1e085c591952a3b4c3e1579fbe6bd79a6e795a457cd8f5b893bed5b95c3cd9ff"
+}

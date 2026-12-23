@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM account_devices WHERE account_id = ?1 AND id IN (\n             SELECT a.id FROM account_devices a\n             WHERE a.account_id = ?1 AND a.app IS NULL AND a.keeps = 0 AND a.chosen IS NULL\n               AND a.remove_watched = 0\n               AND hex(a.account_id) || hex(a.id) NOT IN (SELECT value FROM json_each(?2))\n               AND NOT EXISTS (SELECT 1 FROM downloads d WHERE d.account_id = ?1 AND d.device_id = a.id)\n             ORDER BY a.seen, a.id LIMIT ?3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "2fcfe32005e55be072e9c62c83c76b5ce35b0eb6d4abdbd191aac955818973ab"
+}

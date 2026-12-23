@@ -1931,6 +1931,43 @@ async fn browsers_only_connected_make_room_for_one_that_keeps_downloads() {
     }
 }
 
+/// At the most browsers, and once long unseen, one with a tab open keeps
+/// its record however long it's idle (playback.md#an-accounts-devices).
+#[tokio::test]
+async fn a_browser_with_a_tab_open_keeps_its_record_while_others_make_way() {
+    let s = server().await;
+    let id = |n: u128| Uuid::from_u128(0x100 + n);
+    let recorded = async |n| s.downloads.device(SAM.account, id(n)).await.unwrap().is_some();
+    let connect = async |n| {
+        s.clock.advance(Duration::from_secs(1));
+        s.downloads.browser_connected(SAM.account, id(n), "Firefox on Linux").await.unwrap()
+    };
+    let most = playback::downloads::DEVICES_AT_MOST as u128;
+    let tabs = [s.downloads.browser_open(SAM.account, id(0)), s.downloads.browser_open(SAM.account, id(0))];
+    // Another account's tab on a browser with the same id is no matter.
+    let _alexs = s.downloads.browser_open(Uuid::from_u128(0xa1), id(1));
+    for n in 0..most {
+        assert!(connect(n).await.is_some());
+    }
+    assert!(connect(most).await.is_some());
+    assert!(recorded(0).await, "idle the longest, but open");
+    assert!(!recorded(1).await, "the longest unseen of the others made way");
+
+    // Unseen past a month, but open: the daily clear-up leaves it too.
+    s.clock.advance(Duration::from_secs(31 * 24 * 3600));
+    s.downloads.clear_up().await.unwrap();
+    assert!(recorded(0).await);
+    assert!(!recorded(2).await);
+    // Until its last tab goes.
+    let [first, last] = tabs;
+    drop(first);
+    s.downloads.clear_up().await.unwrap();
+    assert!(recorded(0).await);
+    drop(last);
+    s.downloads.clear_up().await.unwrap();
+    assert!(!recorded(0).await);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_browser_removed_that_connects_again_says_again_it_keeps_downloads() {
     let s = server().await;

@@ -48,6 +48,7 @@ use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket, WebSocketUpgr
 use axum::http::{HeaderMap, header};
 use axum::response::{IntoResponse, Response};
 use i18n::Text;
+use playback::downloads::{Naming, OpenBrowser};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -484,6 +485,8 @@ struct SocketPlayer {
     used: AtomicI64,
     /// When remotes were last told of its use, likewise.
     used_told: AtomicI64,
+    /// Its tab, open while it's connected: its browser's record stays.
+    _open: Option<OpenBrowser>,
 }
 
 impl SocketPlayer {
@@ -1203,14 +1206,17 @@ impl Remote {
                         system: code(system).as_deref().and_then(System::of),
                         can,
                         used: 0,
-                        named: None,
+                        naming: None,
+                        open: None,
                     };
                     if self.player.is_none() {
-                        let naming = self.state.targets.naming();
+                        // Open before it's recorded, so its record stays.
+                        let open = |d: &playback::Downloads| d.browser_open(self.who.account, device);
+                        hello.open = self.state.downloads.get().map(open);
                         let record = self.connected(&hello).await;
                         let now = self.state.context.now_ms();
                         hello.used = record.as_ref().map_or(0, |r| r.seen.min(now));
-                        hello.named = Some((record.and_then(|r| r.chosen), naming));
+                        hello.naming = record.map(|r| r.naming);
                     }
                     self.hello(hello, commands)
                 }
@@ -1385,6 +1391,7 @@ impl Remote {
             focused: AtomicU64::new(0),
             used: AtomicI64::new(hello.used),
             used_told: AtomicI64::new(hello.used),
+            _open: hello.open,
         });
         let targets = &self.state.targets;
         let registration = if hello.tab.is_some() {
@@ -1394,20 +1401,18 @@ impl Remote {
                 .add_if_free(stable, player.clone())
                 .unwrap_or_else(|| targets.add(self.state.context.new_id(), player.clone()))
         };
-        if let Some((named, naming)) = hello.named
-            && !targets.name_browser_since(player.browser, named, Some(naming))
-        {
-            // Named as it read it: read again, now its tab is there.
-            let (state, account, device, browser) =
-                (self.state.clone(), self.who.account, hello.device, player.browser);
+        let (account, device, browser) = (self.who.account, hello.device, player.browser);
+        if let Some(naming) = hello.naming {
+            targets.name_device(browser, naming.chosen, naming.version);
+        }
+        // Read again now its tab is there: a naming since the first read,
+        // while it had none, was told to no one.
+        if let Some(downloads) = self.state.downloads.get() {
+            let (downloads, targets) = (downloads.clone(), targets.clone());
             tokio::spawn(async move {
-                let Some(downloads) = state.downloads.get() else { return };
-                for _ in 0..3 {
-                    let naming = state.targets.naming();
-                    let Ok(named) = downloads.chosen_name(account, device).await else { return };
-                    if state.targets.name_browser_since(browser, named, Some(naming)) {
-                        return;
-                    }
+                match downloads.naming(account, device).await {
+                    Ok(naming) => targets.name_device(browser, naming.chosen, naming.version),
+                    Err(err) => tracing::warn!("a browser's name can't be read: {err}"),
                 }
             });
         }
@@ -1463,9 +1468,10 @@ struct Hello {
     /// When its browser was last used, in milliseconds since 1970, as its
     /// record says; 0 for unknown.
     used: i64,
-    /// The name the person gave its browser, if they gave one, as read when
-    /// [`targets::Targets::naming`] was the number beside.
-    named: Option<(Option<String>, u64)>,
+    /// The name the person gave its browser, as its record said.
+    naming: Option<Naming>,
+    /// Its tab, open for its browser's record; kept with its player.
+    open: Option<OpenBrowser>,
 }
 
 /// A browser's id, which its tabs are listed and reached by: the same for
@@ -1525,6 +1531,7 @@ mod tests {
                 system: None,
                 app: None,
             },
+            named: false,
             state: TargetState { problem: Some(Text::new("remote.notCastable")), ..TargetState::default() },
             reachable: true,
             used: None,
@@ -1680,6 +1687,7 @@ mod tests {
             focused: AtomicU64::new(0),
             used: AtomicI64::new(0),
             used_told: AtomicI64::new(0),
+            _open: None,
         };
         (Arc::new(player), for_me, clock)
     }

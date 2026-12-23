@@ -1551,6 +1551,7 @@ pub(crate) async fn session_list(
         let listed = targets::Listed {
             id: own,
             description: targets::Target::describe(&*app),
+            named: false,
             state: TargetState::default(),
             reachable: false,
             used: None,

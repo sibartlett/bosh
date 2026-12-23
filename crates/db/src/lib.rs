@@ -683,6 +683,52 @@ mod tests {
         db.close().await;
     }
 
+    /// A server (or a backup) from before DV1 keeps its devices and the
+    /// names given them, which the next naming comes after.
+    #[tokio::test]
+    async fn a_server_from_before_keeps_its_devices_names_older_than_any_since() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bosh.db");
+        let older = before(&dir.path().join("older"), 20_270_642_000_000).await;
+        let db = Db::open_with(&path, 2, older).await.unwrap();
+        db.migrate().await.unwrap();
+        let mut tx = db.write().await.unwrap();
+        for sql in [
+            "INSERT INTO accounts (id, name, created) VALUES (X'01', 'sam', 0)",
+            "INSERT INTO account_devices (account_id, id, name, keeps, seen, chosen, remove_watched)
+             VALUES (X'01', X'0A', 'Mac · Chrome', 1, 5, 'Studio', 1)",
+            "INSERT INTO account_devices (account_id, id, name, keeps, seen, app, app_device_id)
+             VALUES (X'01', X'0B', 'Swiftfin · iPad', 0, 6, 'Swiftfin', 'ipad-1')",
+        ] {
+            sqlx::query(sql).execute(&mut *tx).await.unwrap();
+        }
+        tx.commit().await.unwrap();
+        db.close().await;
+
+        let db = open(&dir).await;
+        db.migrate().await.unwrap();
+        type Row = (Vec<u8>, String, bool, i64, Option<String>, bool, Option<String>, Option<String>, i64);
+        let rows: Vec<Row> = sqlx::query_as(
+            "SELECT id, name, keeps, seen, chosen, remove_watched, app, app_device_id, version
+             FROM account_devices ORDER BY id",
+        )
+        .fetch_all(db.read())
+        .await
+        .unwrap();
+        let some = |text: &str| Some(text.to_owned());
+        assert_eq!(
+            rows,
+            [
+                (vec![0x0A], "Mac · Chrome".into(), true, 5, some("Studio"), true, None, None, 0),
+                (vec![0x0B], "Swiftfin · iPad".into(), false, 6, None, false, some("Swiftfin"), some("ipad-1"), 0),
+            ]
+        );
+        let version: i64 =
+            sqlx::query_scalar("SELECT version FROM account_device_names").fetch_one(db.read()).await.unwrap();
+        assert_eq!(version, 0, "the next naming is 1");
+        db.close().await;
+    }
+
     /// Search needs FTS5, with its trigram tokenizer for Chinese and
     /// Japanese (catalog.md#search), in the SQLite sqlx builds in.
     #[tokio::test]

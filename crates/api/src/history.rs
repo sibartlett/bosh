@@ -418,11 +418,11 @@ pub(crate) async fn chosen_name(state: &AppState, account: Uuid, device: Uuid) -
     state
         .downloads
         .get()?
-        .chosen_name(account, device)
+        .naming(account, device)
         .await
         .inspect_err(|err| tracing::warn!("a device's name can't be read: {err}"))
-        .ok()
-        .flatten()
+        .ok()?
+        .chosen
 }
 
 /// The name of the device a queue's entry is added from: the one the
