@@ -12,6 +12,7 @@
 //!   `GET`, `POST` and `DELETE /Playlists/{id}/Items`, `POST
 //!   /Playlists/{id}/Items/{entry}/Move/{index}`, and `/Playlists/{id}/Users`
 //!   answering that only its profile has it.
+//! - `GET /Items/{id}/Collections`: those a title is in.
 //!
 //! Built-in collections (Recently Added and the rest) stay off the
 //! Collections view: apps have their own rows for those.
@@ -47,6 +48,7 @@ pub(crate) fn routes() -> Router<Jellyfin> {
     Router::new()
         .route("/collections", post(create_collection))
         .route("/collections/{id}/items", post(add_to_collection).delete(remove_from_collection))
+        .route("/items/{id}/collections", get(holding))
         .route("/playlists", post(create_playlist))
         .route("/playlists/{id}", get(get_playlist).post(update_playlist))
         .route("/playlists/{id}/items", get(playlist_items).post(add_to_playlist).delete(remove_from_playlist))
@@ -72,6 +74,21 @@ async fn box_sets(
         }
         collections.extend(catalog.library_collections(seen.id).await?.into_iter().filter(|c| c.builtin.is_none()));
     }
+    let mut found = shown(jellyfin, caller, collections).await?;
+    found.sort_by(|a, b| {
+        catalog::sort_title(&a.0.title).cmp(&catalog::sort_title(&b.0.title)).then(a.0.id.cmp(&b.0.id))
+    });
+    Ok(found)
+}
+
+/// Those of `collections`, all in libraries the caller sees, that it's
+/// shown, each as it sees it.
+async fn shown(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    collections: Vec<Collection>,
+) -> JfResult<Vec<(Collection, CollectionLook)>> {
+    let catalog = &jellyfin.inner.catalog;
     let access = &caller.limits.access;
     let mut looks = catalog.collection_looks(access, caller.token.profile, &collections).await?;
     let admin = caller.token.role.is_admin();
@@ -83,9 +100,6 @@ async fn box_sets(
         }
         found.push((collection, look));
     }
-    found.sort_by(|a, b| {
-        catalog::sort_title(&a.0.title).cmp(&catalog::sort_title(&b.0.title)).then(a.0.id.cmp(&b.0.id))
-    });
     Ok(found)
 }
 
@@ -122,17 +136,7 @@ async fn box_set(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<Opt
     if !seen || collection.builtin.is_some() {
         return Ok(None);
     }
-    let access = &caller.limits.access;
-    let look = catalog
-        .collection_looks(access, caller.token.profile, std::slice::from_ref(&collection))
-        .await?
-        .remove(&id)
-        .unwrap_or_default();
-    let admin = caller.token.role.is_admin();
-    if !catalog.collection_shown(access, caller.token.profile, &collection, look.count, admin).await? {
-        return Ok(None);
-    }
-    Ok(Some((collection, look)))
+    Ok(shown(jellyfin, caller, vec![collection]).await?.pop())
 }
 
 /// A collection or a box set a picture is asked of without a token.
@@ -219,6 +223,38 @@ fn box_set_item(jellyfin: &Jellyfin, collection: &Collection, look: &CollectionL
     .item(jellyfin);
     item.backdrop_image_tags = look.backdrop.iter().map(|b| cover_tag(jellyfin, collection.id, b)).collect();
     item
+}
+
+/// `/Items/{id}/Collections`: the collections put together by hand that hold
+/// a title, by title, then the box set it's in, as the caller sees each;
+/// none for anything but a title it sees.
+async fn holding(
+    State(jellyfin): State<Jellyfin>,
+    caller: Caller,
+    Path(id): Path<String>,
+    q: Q,
+) -> JfResult<Json<QueryResult<Item>>> {
+    if let Some(user) = q.get("userId") {
+        check_user(&caller, user)?;
+    }
+    let work = jellyfin.item_named(caller.token.id, &id).ok_or(JfError::NotFound)?.id;
+    let catalog = &jellyfin.inner.catalog;
+    let access = &caller.limits.access;
+    if !catalog.sees(access, work).await? {
+        return Ok(Json(QueryResult::all(Vec::new())));
+    }
+    let mut collections = Vec::new();
+    for id in catalog.collections_of_work(access, work).await? {
+        collections.extend(catalog.collection(id).await?);
+    }
+    let found = shown(&jellyfin, &caller, collections).await?;
+    // Listed where the Box sets view lists it.
+    let set = catalog.work_box_set(access, work).await?.filter(|v| v.have >= BOX_SET_LISTED_FROM);
+    let covers = found.iter().filter_map(|(_, look)| look.poster.as_ref());
+    remember(&jellyfin, covers.chain(set.iter().filter_map(|v| v.cover.as_ref()))).await?;
+    let items = found.iter().map(|(collection, look)| box_set_item(&jellyfin, collection, look));
+    let items = items.chain(set.iter().map(|v| tmdb_box_set_item(&jellyfin, v))).collect();
+    Ok(paged(items, &q))
 }
 
 /// The box sets (TMDB's film series) the caller sees in the Box sets view:
@@ -577,9 +613,7 @@ async fn playlist_items_of(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<Vec
 }
 
 fn paged(items: Vec<Item>, q: &Q) -> Json<QueryResult<Item>> {
-    let total = items.len();
-    let start = usize::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0).min(total);
-    Json(QueryResult::new(items.into_iter().skip(start).take(page_limit(q)).collect(), total, start))
+    Json(crate::items::paged(items, q))
 }
 
 /// Works in order, a page of them, each with its playlist entry's id

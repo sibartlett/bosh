@@ -301,6 +301,32 @@ to pick. The server can list profiles there, Plex-style:
 - Listing profiles gives no access to them: the same attempt limits apply
   as to any password sign-in, per listed name and per address.
 
+### Settings apps save
+
+`POST /Users/{id}/Configuration` and `POST /Users/Configuration` take the
+whole `UserConfiguration`, which jellyfin-web sends back for any change to
+its settings. One thing in it is saved:
+
+- **`OrderedViews`**: the order of the libraries, as the profile's own
+  ([catalog.md](catalog.md#peoples-data)), so the web client has it too.
+  The libraries it names swap places among themselves and the rest keep
+  theirs, one the profile doesn't see included. The Collections, Box sets,
+  Playlists and Live TV views stay after the libraries. An empty list, or
+  the order there is, changes nothing. It's read back empty while the
+  profile follows the shared order, so saving another setting doesn't make
+  that order its own.
+
+The rest is accepted and not kept: languages and subtitles are chosen in
+the web client. `MyMediaExcludes` is among it, and always reads empty.
+jellyfin-web's page has no box for a library in it, only for collections
+and the like, so it always sends every library as shown, and saving that
+would show the ones the profile hides. `POST /DisplayPreferences` is
+accepted and not kept too.
+
+jellyfin-web reads `/System/Configuration/encoding` before it draws ASS
+subtitles. It's told there is no fallback font; every other part of the
+server's configuration is `404`.
+
 ## Ids
 
 - **Works, collections, playlists, people, channels and programs**: the
@@ -355,7 +381,7 @@ to pick. The server can list profiles there, Plex-style:
 | Continue Watching, Next Up | `/UserItems/Resume`, `/Shows/NextUp` |
 | Home's Coming soon, then the calendar's coming episodes | `/Shows/Upcoming` ([Home's rows](#homes-rows)) |
 | Home's Because you watched | `/Movies/Recommendations` ([Home's rows](#homes-rows)) |
-| A profile's library order, libraries hidden | `UserConfiguration.OrderedViews`, `MyMediaExcludes` (read, and saved when an app changes them) |
+| A profile's library order | `UserConfiguration.OrderedViews` (read, and saved when an app changes it), and the order of `/UserViews` ([Settings apps save](#settings-apps-save)) |
 | Credits | `People`, and `Person` items |
 | Intro and credits markers | `/MediaSegments/{id}`: `Intro`, `Outro` |
 | Ad breaks (under consideration) | `/MediaSegments/{id}`: `Commercial` |
@@ -364,8 +390,8 @@ to pick. The server can list profiles there, Plex-style:
 | Recording rule | `SeriesTimer`; a single recording, `Timer` |
 
 Browsing, search and listings (`/Items` with its filters and sorts,
-`/Items/Latest`, `/Shows/{id}/Episodes`, `/Search/Hints`, `/Genres`,
-`/Persons` and the rest Pley answers) run on the catalog's listings and
+`/Items/Latest`, `/Shows/{id}/Episodes`, `/Genres`, `/Studios`,
+`/Persons` and the rest Pley answers, but not `/Search/Hints`) run on the catalog's listings and
 their indexes, paged by `StartIndex` and `Limit` over the catalog's keyset
 pages.
 
@@ -482,8 +508,9 @@ Tools that offer a choice of libraries (LatestArr) read
 `GET /Library/MediaFolders`. Jellyfin lists every library there to its
 administrators; a token here is one profile's, so it lists the libraries
 that profile may open, as `/UserViews` does, as `CollectionFolder`s
-sorted by name, with no folders on disk. No library is hidden, so
-`isHidden=true` finds none.
+sorted by name, with no folders on disk. Libraries a profile hides from
+its Home are listed too, here and in `/UserViews`, so `isHidden=true`
+finds none.
 
 - **Filters**: `Genres`, `GenreIds`, `Studios`, `StudioIds`, `Tags`,
   `Years`, `OfficialRatings` (an episode's, else its show's),
@@ -531,6 +558,21 @@ sorted by name, with no folders on disk. No library is hidden, so
 - **Fields**: `Genres` and `GenreItems`, `Studios`, `People` (with their
   ids, roles and photos' tags), `Taglines`, `OfficialRating` and
   `CommunityRating`, as `Fields` asks; an item opened by id has them all.
+- **Genres and studios**: `/Genres` and `/Studios` list those of what the
+  profile sees within the `ParentId` (a library, or every one) and
+  `IncludeItemTypes`, by name, each once whatever its case, narrowed by
+  `SearchTerm`, `NameStartsWith`, `NameStartsWithOrGreater` and
+  `NameLessThan`. An episode's are its show's. One opens by its id as a
+  `Genre` or `Studio` item, as jellyfin-web opens it to name the page of
+  its titles, and one in nothing the profile sees isn't there. None are
+  favorites. `/Artists` and `/Artists/AlbumArtists` list nothing until
+  music.
+- **Where a title is**: `/Items/{id}/Ancestors` gives an episode's season
+  and show, or a season's show, then the library: the first in the
+  profile's order that holds it and that it sees.
+  `/Items/{id}/Collections` gives the collections put together by hand and
+  the box set a title is in, as the profile sees them. Both are empty for
+  anything but a title the profile sees.
 - **People**: `/Persons?searchTerm=` finds the people credited in works
   the profile sees; a person opens as a `Person` item, with their photo,
   and `PersonIds` lists their films and shows. A person in nothing the
@@ -1441,8 +1483,7 @@ collection view:
 - **The view**: a `CollectionFolder` named "Box sets" (in the profile's
   language), `CollectionType` `boxsets`, listed after Collections and
   before Playlists, and only where it holds something for the profile.
-  Its own id, fixed per server, so an app's `OrderedViews` and
-  `MyMediaExcludes` keep it apart from Collections.
+  Its own id, fixed per server, keeps it apart from Collections.
 - **Its items**: each box set the profile sees, as a `BoxSet` with its
   name (TMDB's, as given), summary, `Primary` picture (its cover as the
   web client shows it, [catalog.md](catalog.md#box-sets): its chosen
@@ -1550,6 +1591,8 @@ so people get it without installing anything:
 
 ## SyncPlay
 
+Not built yet: until it is, `GET /SyncPlay/List` lists no groups.
+
 Jellyfin's SyncPlay is the server's watching together
 ([playback.md](playback.md#watching-together)), from phase 1e: a group made
 in a Jellyfin app is the same group the web client sees, and either can
@@ -1575,13 +1618,16 @@ join the other's.
 
 - Administration: the dashboard, changing users and libraries, plugins,
   scheduled tasks, logs.
-- jellyfin-web itself: the server's own web client takes its place.
+- jellyfin-web itself: the server's own web client takes its place. An app
+  that carries its own copy is answered as any other; what jellyfin-web
+  asks beyond what other apps do is mostly administration.
 - Jellyfin's Samsung (Tizen) and LG (webOS) apps. The [Tizen app](https://github.com/jellyfin/jellyfin-tizen#build-jellyfin-web)
-  bundles jellyfin-web. The [webOS app](https://github.com/jellyfin/jellyfin-webos#usage)
-  loads it from the server. Both expect more of Jellyfin's API than Bosh
-  provides. Until native apps arrive in phase 6b, people can open Bosh
-  in the TV's browser or [cast to the TV](casting.md).
-- Lyrics, instant mixes, theme songs and videos, intros before a title.
+  bundles jellyfin-web, and hasn't been tried. The [webOS app](https://github.com/jellyfin/jellyfin-webos#usage)
+  loads it from the server, which doesn't serve it. Until native apps
+  arrive in phase 6b, people can open Bosh in the TV's browser or
+  [cast to the TV](casting.md).
+- Lyrics, instant mixes, theme songs and videos, intros before a title:
+  `/Items/{id}/Intros` lists none.
 - Downloads converted for a device: `/Items/{id}/Download` hands over the
   file as it is ([Downloads](#downloads)). Converted downloads are the
   native apps', from phase 6
@@ -1699,6 +1745,9 @@ which its SDKs are generated from):
   asks: the bitrate test, `PlaybackInfo`, the HLS playlists and a segment,
   subtitles, a file by ranges, a picture, the reports, and what's closed
   to other origins;
+- Jellyfin Web's calls that other apps don't make (`jellyfin_web.rs`):
+  genres, studios and artists, a genre opened by its id, where a title is
+  and what it's in, the settings it saves, and what's answered empty;
 - Moonfin's and Swiftfin's sessions and remote control (`remote.rs`),
   discovery over real UDP sockets (`discovery.rs`), and apps behind a
   named proxy (`trusted_proxies.rs`).

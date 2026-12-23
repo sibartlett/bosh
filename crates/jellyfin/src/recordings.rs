@@ -119,8 +119,9 @@ fn refused(err: live::LiveError) -> JfError {
     }
 }
 
-/// Recordings, timers and recording rules that have no place here.
-async fn none(_caller: Caller) -> Json<QueryResult<()>> {
+/// Recordings, timers and recording rules that have no place here, and what
+/// else is listed empty.
+pub(crate) async fn none(_caller: Caller) -> Json<QueryResult<()>> {
     Json(QueryResult::new(Vec::new(), 0, 0))
 }
 

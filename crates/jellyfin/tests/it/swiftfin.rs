@@ -70,10 +70,10 @@ pub(crate) struct Server {
     clock: Arc<ManualClock>,
     pub(crate) router: Router,
     pub(crate) db: db::Db,
-    library: Uuid,
+    pub(crate) library: Uuid,
     pub(crate) bytes: Vec<u8>,
     transcoder: transcoder::Fake,
-    catalog: catalog::Catalog,
+    pub(crate) catalog: catalog::Catalog,
     previews: Arc<playback::Previews>,
     /// Pictures put in the blob store, by what they are.
     still: Vec<u8>,
@@ -397,7 +397,7 @@ pub(crate) async fn work(db: &db::Db, kind: &str, title: &str) -> Uuid {
         .unwrap()
 }
 
-async fn season(db: &db::Db, show: Uuid, number: i64) -> Uuid {
+pub(crate) async fn season(db: &db::Db, show: Uuid, number: i64) -> Uuid {
     sqlx::query_scalar("SELECT id FROM works WHERE kind = 'season' AND parent_id = ?1 AND \"index\" = ?2")
         .bind(show)
         .bind(number)
@@ -446,14 +446,14 @@ impl Server {
     }
 
     /// A GET that must answer 200 with JSON.
-    async fn get(&self, token: &str, uri: &str) -> Value {
+    pub(crate) async fn get(&self, token: &str, uri: &str) -> Value {
         let answer = self.send(Method::GET, uri, None, Some(token)).await;
         assert_eq!(answer.status(), StatusCode::OK, "{uri}");
         json(answer).await
     }
 
     /// A list's items, each checked against Jellyfin's model.
-    async fn items(&self, token: &str, uri: &str) -> Vec<Value> {
+    pub(crate) async fn items(&self, token: &str, uri: &str) -> Vec<Value> {
         let answer = self.get(token, uri).await;
         shapes::check("BaseItemDtoQueryResult", &answer);
         let items = answer["Items"].as_array().unwrap().clone();
@@ -515,14 +515,14 @@ impl Server {
 }
 
 /// An item, checked against Jellyfin's model, its watch state too.
-fn check_item(item: &Value) {
+pub(crate) fn check_item(item: &Value) {
     shapes::check("BaseItemDto", item);
     if let Some(data) = item.get("UserData") {
         shapes::check("UserItemDataDto", data);
     }
 }
 
-fn names(items: &[Value]) -> Vec<&str> {
+pub(crate) fn names(items: &[Value]) -> Vec<&str> {
     items.iter().map(|i| i["Name"].as_str().unwrap()).collect()
 }
 
@@ -1196,7 +1196,7 @@ async fn swiftfin_plays_with_subtitles_after_its_bitrate_test() {
 }
 
 /// Runs `sql` on the server's database, binding `id`.
-async fn run(db: &db::Db, sql: &'static str, id: Uuid) {
+pub(crate) async fn run(db: &db::Db, sql: &'static str, id: Uuid) {
     let mut tx = db.write().await.unwrap();
     sqlx::query(sql).bind(id).execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
@@ -1598,7 +1598,7 @@ async fn what_swiftfin_is_sent_counts_for_its_profile_and_device() {
 }
 
 /// Makes Sam a member under `limits`.
-async fn limit(s: &Server, user: &str, limits: limits::Limits) {
+pub(crate) async fn limit(s: &Server, user: &str, limits: limits::Limits) {
     let profile = Uuid::parse_str(user).unwrap();
     let mut tx = s.db.write().await.unwrap();
     sqlx::query("UPDATE profiles SET role = 3 WHERE id = ?1").bind(profile).execute(&mut *tx).await.unwrap();
@@ -1606,7 +1606,7 @@ async fn limit(s: &Server, user: &str, limits: limits::Limits) {
     s.limits.set(profile, limits).await.unwrap();
 }
 
-fn hiding(label: &str) -> limits::Limits {
+pub(crate) fn hiding(label: &str) -> limits::Limits {
     limits::Limits { hidden: vec![label.to_owned()], ..limits::Limits::default() }
 }
 
@@ -2175,7 +2175,7 @@ async fn poster_of(s: &Server, work: Uuid) -> String {
 }
 
 /// A film in the library, as the catalog keeps it: its id.
-async fn film(s: &Server, n: u128, title: &str, year: i64) -> Uuid {
+pub(crate) async fn film(s: &Server, n: u128, title: &str, year: i64) -> Uuid {
     let id = Uuid::from_u128(n);
     let mut tx = s.db.write().await.unwrap();
     sqlx::query(
@@ -2203,7 +2203,7 @@ async fn film(s: &Server, n: u128, title: &str, year: i64) -> Uuid {
 }
 
 /// A box set of `films`, by the id `n`.
-async fn box_set_of(s: &Server, n: u128, films: &[Uuid]) {
+pub(crate) async fn box_set_of(s: &Server, n: u128, films: &[Uuid]) {
     run(
         &s.db,
         "INSERT INTO box_sets (id, provider, provider_id, name, sort_name, created, seq)

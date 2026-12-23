@@ -33,6 +33,44 @@ pub struct ProfileLibrary {
     pub placed: bool,
 }
 
+/// Every library in `profile`'s order ([`Catalog::profile_libraries`]).
+async fn in_order(db: impl sqlx::SqliteExecutor<'_>, profile: Uuid) -> Result<Vec<ProfileLibrary>, CatalogError> {
+    let rows = sqlx::query!(
+        r#"SELECT b.id AS "id!: Uuid", b.name, b.kind, COALESCE(pl.hidden, 0) AS "hidden!: bool",
+                  pl.position IS NOT NULL AS "placed!: bool"
+           FROM libraries b LEFT JOIN profile_libraries pl ON pl.library_id = b.id AND pl.profile_id = ?1
+           ORDER BY pl.position IS NULL, pl.position, b.position, b.name"#,
+        profile
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| ProfileLibrary {
+            library: Library { id: row.id, name: row.name, kind: row.kind },
+            hidden: row.hidden,
+            placed: row.placed,
+        })
+        .collect())
+}
+
+/// `listed` with those `named` in that order among the places they have;
+/// `None` when that's the order they are in.
+fn reordered(listed: &[ProfileLibrary], named: &[Uuid]) -> Option<Vec<Uuid>> {
+    let listed: Vec<Uuid> = listed.iter().map(|l| l.library.id).collect();
+    let mut moved: Vec<Uuid> = Vec::new();
+    for id in named {
+        if listed.contains(id) && !moved.contains(id) {
+            moved.push(*id);
+        }
+    }
+    let mut order = listed.clone();
+    for (place, id) in order.iter_mut().filter(|id| moved.contains(id)).zip(&moved) {
+        *place = *id;
+    }
+    (order != listed).then_some(order)
+}
+
 impl Catalog {
     /// Which visible libraries contain one of Home's resume cards. When the
     /// row is full, absence from this sample says nothing about a library.
@@ -91,23 +129,7 @@ impl Catalog {
     /// placed them, then the rest (added since, or all of them, with no
     /// order of its own) in the shared order.
     pub async fn profile_libraries(&self, profile: Uuid) -> Result<Vec<ProfileLibrary>, CatalogError> {
-        let rows = sqlx::query!(
-            r#"SELECT b.id AS "id!: Uuid", b.name, b.kind, COALESCE(pl.hidden, 0) AS "hidden!: bool",
-                      pl.position IS NOT NULL AS "placed!: bool"
-               FROM libraries b LEFT JOIN profile_libraries pl ON pl.library_id = b.id AND pl.profile_id = ?1
-               ORDER BY pl.position IS NULL, pl.position, b.position, b.name"#,
-            profile
-        )
-        .fetch_all(self.db.read())
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|row| ProfileLibrary {
-                library: Library { id: row.id, name: row.name, kind: row.kind },
-                hidden: row.hidden,
-                placed: row.placed,
-            })
-            .collect())
+        in_order(self.db.read(), profile).await
     }
 
     /// How many works each of `libraries` has that `access` sees, counted
@@ -178,6 +200,41 @@ impl Catalog {
                 id,
                 position,
                 hide
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Puts the libraries `named` in that order for `profile`, among the
+    /// places they have in its list now ([`Catalog::profile_libraries`]):
+    /// every other library keeps its place, and what's hidden stays so. For
+    /// a client that lists only some of them. Nothing is written when they
+    /// are in that order already, so a profile that follows the shared
+    /// order still does. An id that's no library `access` sees, or named
+    /// again, is passed over.
+    pub async fn reorder_profile_libraries(
+        &self,
+        profile: Uuid,
+        access: &Access,
+        named: &[Uuid],
+    ) -> Result<(), CatalogError> {
+        let named: Vec<Uuid> = named.iter().copied().filter(|id| access.sees_library(*id)).collect();
+        // Mostly nothing moves, which needs no turn at writing.
+        if reordered(&self.profile_libraries(profile).await?, &named).is_none() {
+            return Ok(());
+        }
+        let mut tx = self.db.write().await?;
+        let Some(order) = reordered(&in_order(&mut *tx, profile).await?, &named) else { return Ok(()) };
+        for (position, id) in (1_i64..).zip(order) {
+            sqlx::query!(
+                "INSERT INTO profile_libraries (profile_id, library_id, position, hidden) VALUES (?1, ?2, ?3, 0)
+                 ON CONFLICT (profile_id, library_id) DO UPDATE SET position = ?3",
+                profile,
+                id,
+                position
             )
             .execute(&mut *tx)
             .await?;

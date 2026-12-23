@@ -99,6 +99,10 @@ pub(crate) fn routes() -> Router<Jellyfin> {
         .route("/items/{id}/localtrailers", get(empty_array))
         .route("/users/{user}/items/{id}/localtrailers", get(empty_array))
         .route("/items/{id}/thememedia", get(empty_array))
+        // Nothing plays before a title.
+        .route("/items/{id}/intros", get(crate::recordings::none))
+        .route("/users/{user}/items/{id}/intros", get(crate::recordings::none))
+        .route("/items/{id}/ancestors", get(ancestors))
         .route("/items/{id}/images/{kind}", get(image).head(image))
         .route("/items/{id}/images/{kind}/{index}", get(image_at).head(image_at))
         .route("/persons/{name}/images/{kind}", get(named_image).head(named_image))
@@ -117,6 +121,11 @@ pub(crate) struct QueryResult<T> {
 impl<T> QueryResult<T> {
     pub(crate) fn new(items: Vec<T>, total_record_count: usize, start_index: usize) -> Self {
         Self { items, total_record_count, start_index }
+    }
+
+    /// The same page, of what `to` makes of each item.
+    pub(crate) fn map<U>(self, to: impl FnMut(T) -> U) -> QueryResult<U> {
+        QueryResult::new(self.items.into_iter().map(to).collect(), self.total_record_count, self.start_index)
     }
 
     pub(crate) fn all(items: Vec<T>) -> Self {
@@ -610,6 +619,16 @@ pub(crate) async fn libraries(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<
     Ok(seen.into_iter().filter(|l| collection_type(&l.kind).is_some()).collect())
 }
 
+/// [`libraries`], in the profile's order: its own, else the shared one.
+pub(crate) async fn libraries_in_order(
+    jellyfin: &Jellyfin,
+    profile: Uuid,
+    access: &catalog::Access,
+) -> JfResult<Vec<catalog::ProfileLibrary>> {
+    let listed = jellyfin.inner.catalog.profile_libraries(profile).await?.into_iter();
+    Ok(listed.filter(|l| access.sees_library(l.library.id) && collection_type(&l.library.kind).is_some()).collect())
+}
+
 /// [`libraries`], sorted by name.
 async fn libraries_by_name(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<Vec<Library>> {
     let mut libraries = libraries(jellyfin, caller).await?;
@@ -639,12 +658,13 @@ pub(crate) fn check_user(caller: &Caller, user: &str) -> JfResult<()> {
     if parse(user) == Some(caller.token.profile) { Ok(()) } else { Err(JfError::NotFound) }
 }
 
-/// `/UserViews`: the profile's libraries.
+/// `/UserViews`: the profile's libraries, in its order, then the views.
 async fn views(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Json<QueryResult<Item>>> {
     if let Some(user) = q.get("userId") {
         check_user(&caller, user)?;
     }
-    let mut items: Vec<Item> = libraries(&jellyfin, &caller).await?.iter().map(|l| view(&jellyfin, l)).collect();
+    let libraries = libraries_in_order(&jellyfin, caller.token.profile, &caller.limits.access).await?;
+    let mut items: Vec<Item> = libraries.iter().map(|l| view(&jellyfin, &l.library)).collect();
     items.extend(crate::lists::views(&jellyfin, &caller).await?);
     // Live TV's trouble (said by `has_live`) leaves the libraries listed.
     if crate::live_tv::has_live(&jellyfin, &caller).await.unwrap_or(false) {
@@ -1277,6 +1297,11 @@ impl Traits {
         }
     }
 
+    /// Whether they ask for favorites or likes, which only titles are.
+    pub(crate) fn favorites_only(self) -> bool {
+        self.favorite == Some(true) || self.likes || self.favorite_or_likes
+    }
+
     /// Whether they keep anything out.
     pub(crate) fn any(self) -> bool {
         self.played.is_some()
@@ -1354,6 +1379,13 @@ pub(crate) fn page_limit(q: &Q) -> usize {
     q.number("Limit").and_then(|n| usize::try_from(n).ok()).unwrap_or(LIMIT_AT_MOST).min(LIMIT_AT_MOST)
 }
 
+/// The page of `items` that `StartIndex` and `Limit` ask for.
+pub(crate) fn paged<T>(items: Vec<T>, q: &Q) -> QueryResult<T> {
+    let total = items.len();
+    let start = usize::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0).min(total);
+    QueryResult::new(items.into_iter().skip(start).take(page_limit(q)).collect(), total, start)
+}
+
 async fn user_items(
     State(jellyfin): State<Jellyfin>,
     caller: Caller,
@@ -1365,8 +1397,8 @@ async fn user_items(
 }
 
 /// `/Items/{id}`: a movie or an episode with its media sources (by one of
-/// theirs, as that version), a show, a season, a view, a person, or Live
-/// TV's channel, program or view.
+/// theirs, as that version), a show, a season, a view, a person, Live TV's
+/// channel, program or view, or a genre or studio.
 async fn item(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<String>, q: Q) -> JfResult<Response> {
     if let Some(user) = q.get("userId") {
         check_user(&caller, user)?;
@@ -1393,7 +1425,38 @@ async fn item(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
     if id == crate::live_tv::view_id(&jellyfin) && crate::live_tv::has_live(&jellyfin, &caller).await? {
         return Ok(Json(live_view(&jellyfin).await).into_response());
     }
-    crate::live_tv::item(&jellyfin, &caller, id).await?.ok_or(JfError::NotFound)
+    if let Some(live) = crate::live_tv::item(&jellyfin, &caller, id).await? {
+        return Ok(live);
+    }
+    let named = browse::genre_or_studio(&jellyfin, &caller, id).await?.ok_or(JfError::NotFound)?;
+    Ok(Json(named).into_response())
+}
+
+/// `/Items/{id}/Ancestors`: what a work is in, the nearest first: an
+/// episode's season and show, a season's show, then the first library in
+/// the profile's order that holds it. Anything else is in nothing here.
+async fn ancestors(
+    State(jellyfin): State<Jellyfin>,
+    caller: Caller,
+    Path(id): Path<String>,
+    q: Q,
+) -> JfResult<Json<Vec<Item>>> {
+    if let Some(user) = q.get("userId") {
+        check_user(&caller, user)?;
+    }
+    let id = jellyfin.item_named(caller.token.id, &id).ok_or(JfError::NotFound)?.id;
+    let (parent, show) = jellyfin.inner.catalog.parents(&[id]).await?.remove(&id).unwrap_or((id, id));
+    // Itself first, for whether it's seen; a parent that's the show, once.
+    let mut above = named(&jellyfin, &caller, &[id, parent, show]).await?;
+    if above.first().is_none_or(|work| work.id != id) {
+        return Ok(Json(Vec::new()));
+    }
+    above.remove(0);
+    let mut items = build(&jellyfin, &caller, above, Fields::of(&q)).await?;
+    let holding = jellyfin.inner.catalog.libraries_holding(&[show]).await?.libraries;
+    let libraries = libraries_in_order(&jellyfin, caller.token.profile, &caller.limits.access).await?;
+    items.extend(libraries.iter().find(|l| holding.contains(&l.library.id)).map(|l| view(&jellyfin, &l.library)));
+    Ok(Json(items))
 }
 
 /// `DELETE /Items/{id}`: only a finished recording the caller sees, which
@@ -1908,6 +1971,20 @@ pub(crate) fn person_item(jellyfin: &Jellyfin, person: &PersonDetail) -> Item {
     insert(&mut item.image_tags, "Primary", person.photo.as_ref().map(|p| tag(&p.hash)));
     item.primary_image_aspect_ratio = aspect(person.photo.as_ref());
     item
+}
+
+/// A genre or a studio (`kind`) as an item: its name and id.
+pub(crate) fn name_item(jellyfin: &Jellyfin, kind: &str, name: &str) -> Item {
+    Item {
+        name: name.to_owned(),
+        server_id: jellyfin.server_id(),
+        id: jellyfin.name_id(kind, name),
+        sort_name: Some(catalog::alike(name)),
+        kind: if kind == "genre" { "Genre" } else { "Studio" },
+        media_type: "Unknown",
+        location_type: Some("FileSystem"),
+        ..Item::default()
+    }
 }
 
 fn insert(tags: &mut BTreeMap<&'static str, String>, kind: &'static str, tag: Option<String>) {

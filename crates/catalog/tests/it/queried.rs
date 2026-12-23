@@ -223,6 +223,16 @@ async fn a_profiles_limits_hold_in_every_filter_and_in_the_filters_listed() {
     assert_eq!(filters.genres, ["Action", "Animation", "Family", "Science Fiction"]);
     assert_eq!(filters.labels, ["Favourites"]);
     assert_eq!(f.catalog.tag_names(&kids, "genre").await.unwrap(), ["Animation", "Family"]);
+    let tags = async |access: &Access, kinds: &[&str], library| {
+        let kinds: Vec<String> = kinds.iter().map(|k| (*k).to_owned()).collect();
+        f.catalog.tag_names_of(access, "genre", Some(&kinds), library).await.unwrap()
+    };
+    let all = Access::everything();
+    assert_eq!(tags(&all, &["movie"], None).await, ["Action", "Animation", "Crime", "Family", "Science Fiction"]);
+    assert_eq!(tags(&all, &["movie"], Some(OTHER)).await, ["Crime"]);
+    assert!(tags(&all, &["show", "episode"], None).await.is_empty());
+    assert_eq!(tags(&kids, &["movie", "show"], None).await, ["Animation", "Family"]);
+    assert!(tags(&kids, &["movie"], Some(OTHER)).await.is_empty(), "a library it isn't given");
 
     // More like it: by the same person and genre, and none of what's
     // hidden, nor for what's hidden.

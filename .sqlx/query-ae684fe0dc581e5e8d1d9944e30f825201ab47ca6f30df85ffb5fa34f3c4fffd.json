@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT n.value AS \"value!: String\" FROM (SELECT DISTINCT value FROM work_tags WHERE kind = ?1) n\n               WHERE EXISTS (SELECT 1 FROM work_tags g JOIN works w ON w.id = g.work_id\n               WHERE g.kind = ?1 AND g.value = n.value AND (?4 IS NULL OR w.kind IN (SELECT value FROM json_each(?4)))\n                 AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id\n                             AND (?5 IS NULL OR v.library_id = ?5)\n                             AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))\n                 AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (\n    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'\n                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))\n    AND ((json_extract(r.value, '$.only') = 0\n          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')\n               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))\n         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'\n                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))\n               ORDER BY 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "value!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "work_tags",
+            "name": "value"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ae684fe0dc581e5e8d1d9944e30f825201ab47ca6f30df85ffb5fa34f3c4fffd"
+}
