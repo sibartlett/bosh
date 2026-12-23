@@ -335,8 +335,6 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
   const { t } = useTranslation("settings");
   const client = useQueryClient();
   const say = useSay();
-  const [forgetting, setForgetting] = useState(false);
-  const [forgettingMissing, setForgettingMissing] = useState(false);
   const missing = t("libraries.files", { count: folder.missing, shown: count(folder.missing) });
   const finds = folder.watched
     ? t("libraries.watching")
@@ -359,33 +357,31 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
   const { reset } = check;
   useEffect(() => reset(), [ended, folder, reset]);
   const checking = check.isSuccess || folder.scan_queued;
-  const forget = useMutation({
-    mutationFn: () => call(api.POST("/api/v1/libraries/{id}/locations/{location}/forget", { params: { path } })),
-    onSuccess: (answer) => {
-      setForgetting(false);
-      refresh();
-      void client.invalidateQueries({ queryKey: ["home"] });
-      say(
-        t("libraries.forgotSaid", {
-          files: t("libraries.files", { count: answer.files, shown: count(answer.files) }),
-          name: library.name,
-        }),
-      );
-    },
+  const offline = useForget({
+    library,
+    folder,
+    title: t("libraries.forget.title", { count: folder.files, shown: count(folder.files), name: library.name }),
+    files,
+    more: "libraries.forget.more",
+    forget: () => call(api.POST("/api/v1/libraries/{id}/locations/{location}/forget", { params: { path } })),
+    changes: ["home"],
+    said: (forgotten) => t("libraries.forgotSaid", { files: forgotten, name: library.name }),
+    refresh,
   });
-  const forgetMissing = useMutation({
-    mutationFn: () =>
-      call(api.POST("/api/v1/libraries/{id}/locations/{location}/forget-missing", { params: { path } })),
-    onSuccess: (answer) => {
-      setForgettingMissing(false);
-      refresh();
-      void client.invalidateQueries({ queryKey: ["home"] });
-      void client.invalidateQueries({ queryKey: ["work"] });
-      void client.invalidateQueries({ queryKey: ["show"] });
-      say(
-        t("libraries.held.said", { files: t("libraries.files", { count: answer.files, shown: count(answer.files) }) }),
-      );
-    },
+  const held = useForget({
+    library,
+    folder,
+    title: t("libraries.held.forgetTitle", {
+      count: folder.missing,
+      shown: count(folder.missing),
+      name: library.name,
+    }),
+    files: missing,
+    more: "libraries.held.more",
+    forget: () => call(api.POST("/api/v1/libraries/{id}/locations/{location}/forget-missing", { params: { path } })),
+    changes: ["home", "work", "show"],
+    said: (forgotten) => t("libraries.held.said", { files: forgotten }),
+    refresh,
   });
   return (
     <li className="flex flex-col gap-2 rounded-sm bg-sunken px-3 py-2">
@@ -421,7 +417,7 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
                 {checking ? t("libraries.checking") : t("libraries.checkAgain")}
               </Button>
               {folder.files > 0 && (
-                <Button kind="quiet" className="text-danger hover:text-danger" onClick={() => setForgetting(true)}>
+                <Button kind="quiet" className="text-danger hover:text-danger" onClick={offline.ask}>
                   {t("libraries.gone")}
                 </Button>
               )}
@@ -439,7 +435,7 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
           live={false}
           title={t("libraries.held.title", { files: missing })}
           action={
-            <Button kind="quiet" className="text-danger hover:text-danger" onClick={() => setForgettingMissing(true)}>
+            <Button kind="quiet" className="text-danger hover:text-danger" onClick={held.ask}>
               {t("libraries.gone")}
             </Button>
           }
@@ -447,56 +443,68 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
           <p>{t("libraries.held.body")}</p>
         </Notice>
       )}
-      {forgettingMissing && (
-        <AskFirst
-          title={t("libraries.held.forgetTitle", {
-            count: folder.missing,
-            shown: count(folder.missing),
-            name: library.name,
-          })}
-          confirm={t("libraries.forget.confirm", { files: missing })}
-          busy={forgetMissing.isPending && t("libraries.forget.forgetting")}
-          error={forgetMissing.error}
-          onConfirm={() => forgetMissing.mutate()}
-          onCancel={() => {
-            setForgettingMissing(false);
-            forgetMissing.reset();
-          }}
-        >
-          <p>{t("libraries.onlyReads")}</p>
-          <p>
-            <Trans
-              t={t}
-              i18nKey="libraries.held.more"
-              components={{ root: <span className="font-mono">{folder.root}</span>, name: <bdi>{library.name}</bdi> }}
-            />
-          </p>
-        </AskFirst>
-      )}
-      {forgetting && (
-        <AskFirst
-          title={t("libraries.forget.title", { count: folder.files, shown: count(folder.files), name: library.name })}
-          confirm={t("libraries.forget.confirm", { files })}
-          busy={forget.isPending && t("libraries.forget.forgetting")}
-          error={forget.error}
-          onConfirm={() => forget.mutate()}
-          onCancel={() => {
-            setForgetting(false);
-            forget.reset();
-          }}
-        >
-          <p>{t("libraries.onlyReads")}</p>
-          <p>
-            <Trans
-              t={t}
-              i18nKey="libraries.forget.more"
-              components={{ root: <span className="font-mono">{folder.root}</span>, name: <bdi>{library.name}</bdi> }}
-            />
-          </p>
-        </AskFirst>
-      )}
+      {held.dialog}
+      {offline.dialog}
     </li>
   );
+}
+
+/**
+ * Forgetting a folder's files, asked first: `ask` opens the question,
+ * `dialog` is it while open. Forgotten, the folder is read again with
+ * what `changes` names, and `said` says it.
+ */
+function useForget(props: {
+  library: Library;
+  folder: Folder;
+  title: string;
+  /** The files that go: "120 files". */
+  files: string;
+  /** The words for what becomes of them. */
+  more: "libraries.forget.more" | "libraries.held.more";
+  forget: () => Promise<{ files: number }>;
+  changes: string[];
+  said: (files: string) => string;
+  /** Reads the folder again. */
+  refresh: () => void;
+}): { ask: () => void; dialog: ReactNode } {
+  const { t } = useTranslation("settings");
+  const client = useQueryClient();
+  const say = useSay();
+  const [asking, setAsking] = useState(false);
+  const { library, folder } = props;
+  const forget = useMutation({
+    mutationFn: props.forget,
+    onSuccess: (answer) => {
+      setAsking(false);
+      props.refresh();
+      for (const first of props.changes) void client.invalidateQueries({ queryKey: [first] });
+      say(props.said(t("libraries.files", { count: answer.files, shown: count(answer.files) })));
+    },
+  });
+  const dialog = asking && (
+    <AskFirst
+      title={props.title}
+      confirm={t("libraries.forget.confirm", { files: props.files })}
+      busy={forget.isPending && t("libraries.forget.forgetting")}
+      error={forget.error}
+      onConfirm={() => forget.mutate()}
+      onCancel={() => {
+        setAsking(false);
+        forget.reset();
+      }}
+    >
+      <p>{t("libraries.onlyReads")}</p>
+      <p>
+        <Trans
+          t={t}
+          i18nKey={props.more}
+          components={{ root: <span className="font-mono">{folder.root}</span>, name: <bdi>{library.name}</bdi> }}
+        />
+      </p>
+    </AskFirst>
+  );
+  return { ask: () => setAsking(true), dialog };
 }
 
 /** A folder's icon: a disk for one on a share, a folder for one on this computer (mockups/web/admin.js). */
