@@ -2317,6 +2317,113 @@ async fn a_picture_gone_from_the_blob_store_is_fetched_again() {
     assert_eq!(*noted.0.lock().unwrap(), [hash]);
 }
 
+/// Gives the person `id` the photo `bytes`; its tag.
+async fn photograph(s: &Server, id: Uuid, bytes: Vec<u8>) -> String {
+    let hash = s.blobs.put(bytes).await.unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE people SET photo = ?2 WHERE id = ?1")
+        .bind(id)
+        .bind(format!("blob:{hash}"))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    hash.chars().take(32).collect()
+}
+
+/// `/Persons/{name}/Images/Primary`: the photo of someone credited in what
+/// the profile sees. Everything else is the same answer, so a name guessed
+/// finds out nothing.
+#[tokio::test]
+async fn a_persons_photo_is_found_by_name_by_those_who_see_them() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let person = async |name: &'static str| -> Uuid {
+        sqlx::query_scalar("SELECT id FROM people WHERE name = ?1").bind(name).fetch_one(s.db.read()).await.unwrap()
+    };
+    let (adam, dave) = (person("Adam Scott").await, person("Dave McCormack").await);
+    let (adams, daves, others) = (jpeg(200, 300), jpeg(210, 300), jpeg(220, 300));
+    let tag = photograph(&s, adam, adams.clone()).await;
+    photograph(&s, dave, daves.clone()).await;
+    // Another of the name, in more titles, all of them Severance's.
+    let other = Uuid::from_u128(0xda5e);
+    let titles = [work(&s.db, "show", "Severance").await, work(&s.db, "episode", "Half Loop").await];
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO people (id, name, sort_name, language, seq, folded)
+         SELECT ?1, name, sort_name, language, seq, folded FROM people WHERE id = ?2",
+    )
+    .bind(other)
+    .bind(dave)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    for title in titles {
+        sqlx::query(
+            "INSERT INTO credits (work_id, person_id, role, character, position, source)
+             VALUES (?1, ?2, 'actor', 'Guest', 9, 'provider')",
+        )
+        .bind(title)
+        .bind(other)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    photograph(&s, other, others.clone()).await;
+
+    for (uri, photo) in [
+        ("/Persons/Adam%20Scott/Images/Primary", &adams),
+        ("/Persons/Adam%20Scott/Images/Primary/0", &adams),
+        ("/persons/Adam%20Scott/images/primary", &adams),
+        ("/Persons/Dave%20McCormack/Images/Primary", &others),
+    ] {
+        let answer = s.send(Method::GET, uri, None, Some(&token)).await;
+        assert_eq!(answer.status(), StatusCode::OK, "{uri}");
+        assert_eq!(answer.headers()["cache-control"], "private, no-cache", "{uri}");
+        assert_eq!(&bytes(answer).await, photo, "{uri}");
+    }
+    let tagged = format!("/Persons/Adam%20Scott/Images/Primary?tag={tag}");
+    let answer = s.send(Method::GET, &tagged, None, Some(&token)).await;
+    assert_eq!(answer.headers()["cache-control"], "private, max-age=31536000, immutable");
+
+    // Nobody by the name, someone with no photo, a picture people don't
+    // have, and genres and studios, which have none.
+    let missing = async |uri: &str, token: Option<&str>| {
+        let answer = s.send(Method::GET, uri, None, token).await;
+        assert_eq!(answer.status(), StatusCode::NOT_FOUND, "{uri}");
+        bytes(answer).await
+    };
+    let nobody = missing("/Persons/Nobody/Images/Primary", Some(&token)).await;
+    for uri in [
+        "/Persons/Britt%20Lower/Images/Primary",
+        "/Persons/Adam/Images/Primary",
+        "/Persons/%21/Images/Primary",
+        "/Persons/adam%20scott/Images/Primary",
+        "/Persons//Images/Primary",
+        "/Persons/Adam%20Scott/Images/Backdrop",
+        "/Persons/Adam%20Scott/Images/Primary/1",
+        "/Genres/Drama/Images/Primary",
+        "/Studios/Apple%20TV%2B/Images/Thumb",
+    ] {
+        assert_eq!(missing(uri, Some(&token)).await, nobody, "{uri}");
+    }
+    // Without a token, not even by the photo's own tag.
+    for uri in ["/Persons/Adam%20Scott/Images/Primary", &tagged, "/Persons/Nobody/Images/Primary"] {
+        assert_eq!(missing(uri, None).await, nobody, "{uri}");
+    }
+
+    // An age limit hides Severance, and so Adam and the other Dave.
+    let profile = Uuid::parse_str(&user).unwrap();
+    run(&s.db, "UPDATE profiles SET role = 3, main = 0 WHERE id = ?1", profile).await;
+    let kids = limits::Limits { age: Some(limits::AgeLimit::Age { age: 12 }), ..limits::Limits::default() };
+    s.limits.set(profile, kids).await.unwrap();
+    assert_eq!(missing(&tagged, Some(&token)).await, nobody);
+    let answer = s.send(Method::GET, "/Persons/Dave%20McCormack/Images/Primary", None, Some(&token)).await;
+    assert_eq!(answer.status(), StatusCode::OK);
+    assert_eq!(bytes(answer).await, daves, "the one in Bluey");
+}
+
 /// The size of a picture's bytes, as its header says.
 fn size_of(bytes: &[u8]) -> (u32, u32) {
     let (_, width, height) = metadata::picture::read(bytes).unwrap();

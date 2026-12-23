@@ -318,7 +318,8 @@ to pick. The server can list profiles there, Plex-style:
 - **HLS streams** are reached by their session's id (128 random bits),
   while the token that started them works.
 - **Pictures** answer without a token for an id the server gave out, and
-  with a token only for what its profile may see.
+  with a token only for what its profile may see. By a person's name,
+  which anyone can guess, they need a token.
 - Files are shown by name alone (`Path: "/Heat (1995).mkv"`), never where
   they are.
 
@@ -543,11 +544,11 @@ sorted by name, with no folders on disk. No library is hidden, so
 ## Pictures
 
 `/Items/{id}/Images/{type}` and `/Items/{id}/Images/{type}/0` (a work's,
-a person's, a channel's logo), `/UserImage` and `/Users/{id}/Images/Primary`
-come at the size asked for, resized by the server
-([practices.md](practices.md#rust), `metadata::resize`), as Jellyfin's
-apps ask for them a screen's worth at a time and full-size pictures are
-slow on an Apple TV.
+a person's, a channel's logo), `/Persons/{name}/Images/Primary`,
+`/UserImage` and `/Users/{id}/Images/Primary` come at the size asked
+for, resized by the server ([practices.md](practices.md#rust),
+`metadata::resize`), as Jellyfin's apps ask for them a screen's worth at
+a time and full-size pictures are slow on an Apple TV.
 
 - **Sizes are bounds**: `maxWidth`, `maxHeight`, `width` and `height`
   each bound the picture; `fillWidth` and `fillHeight` make it large
@@ -591,9 +592,14 @@ slow on an Apple TV.
   shared with the server's own API (`?width=` on its picture addresses),
   and a poster's or still's card widths are made there as it's fetched
   ([catalog.md](catalog.md#artwork)).
-- **Not yet**: `/Persons/{name}/Images`, `/Genres/{name}/Images`,
-  `/Studios/{name}/Images` and the like by name: people's photos are
-  reached by their ids, and genres and studios have no pictures.
+- **By name**: `/Persons/{name}/Images/Primary` (and `/Primary/0`) is the
+  photo of someone credited in something the profile sees, by their name
+  exactly as Bosh gives it. Of several people with the name, it's the one
+  with a photo in the most such titles. A name nobody has, someone credited only in what the profile
+  can't see, someone without a photo and any request without a token are
+  all the same `404`, so guessing names finds out nothing.
+  `/Genres/{name}/Images`, `/Studios/{name}/Images` and the like are `404`
+  too: genres and studios have no pictures.
 
 ## Playing
 
