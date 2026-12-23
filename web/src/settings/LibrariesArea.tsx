@@ -366,7 +366,6 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
     more: "libraries.forget.more",
     forget: () => call(api.POST("/api/v1/libraries/{id}/locations/{location}/forget", { params: { path } })),
     said: (forgotten) => t("libraries.forgotSaid", { files: forgotten, name: library.name }),
-    refresh,
   });
   const held = useForget({
     library,
@@ -380,7 +379,6 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
     more: "libraries.held.more",
     forget: () => call(api.POST("/api/v1/libraries/{id}/locations/{location}/forget-missing", { params: { path } })),
     said: (forgotten) => t("libraries.held.said", { files: forgotten }),
-    refresh,
   });
   return (
     <li className="flex flex-col gap-2 rounded-sm bg-sunken px-3 py-2">
@@ -463,8 +461,6 @@ function useForget(props: {
   more: "libraries.forget.more" | "libraries.held.more";
   forget: () => Promise<{ files: number }>;
   said: (files: string) => string;
-  /** Reads the folder again. */
-  refresh: () => void;
 }): { ask: () => void; dialog: ReactNode } {
   const { t } = useTranslation("settings");
   const client = useQueryClient();
@@ -475,7 +471,6 @@ function useForget(props: {
     mutationFn: props.forget,
     onSuccess: (answer) => {
       setAsking(false);
-      props.refresh();
       refreshForgotten(client);
       say(props.said(t("libraries.files", { count: answer.files, shown: count(answer.files) })));
     },

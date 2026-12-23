@@ -24,9 +24,10 @@ export function useUnplayable(work: string, admin: boolean) {
   return { missing: data?.missing ?? 0, offline: data?.offline ?? 0, playable: data?.playable ?? 0 };
 }
 
-/** Files were forgotten, here or in Settings: the titles that had them, their shows' seasons and Home are read again. */
+/** Files were forgotten, here or in Settings: the titles that had them, Home and the libraries' folders are read again. */
 export function refreshForgotten(client: QueryClient) {
-  for (const first of ["work", "show", "season", "home"]) void client.invalidateQueries({ queryKey: [first] });
+  for (const key of [["work"], ["show"], ["season"], ["home"], ["settings", "library"]])
+    void client.invalidateQueries({ queryKey: key });
 }
 
 /** Asks before forgetting `work`'s files that can't play; `onDone` says what happened. */
@@ -45,7 +46,6 @@ export function ForgetFiles(props: {
     mutationFn: () => call(api.POST("/api/v1/works/{id}/forget", { params: { path: { id: props.work } } })),
     onSuccess: (answer) => {
       refreshForgotten(client);
-      void client.invalidateQueries({ queryKey: ["settings", "library"] });
       props.onDone(t("forget.said", { files: t("forget.files", { count: answer.files, shown: count(answer.files) }) }));
     },
   });
