@@ -264,3 +264,45 @@ jobs:
       - name: Disk left
         if: ${{ !cancelled() && runner.os != 'Windows' }}
         run: df -h . && du -sh target
+
+  # Each push to main saves about 16 GB of mbx's incremental build state,
+  # and a change to a dependency or a manifest another 12 GB. Left alone,
+  # they push the package builds' caches out of the repository's limit.
+  old-caches:
+    name: Delete replaced build caches
+    needs: [lint, test]
+    # Also after a failed job: the others have saved theirs.
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # A cache is <system>-mbx-<job>-target-rust-<toolchain>-deps-<digest>,
+          # with "-source-times" or "-incremental-<commit>" for its other parts.
+          # Each job keeps the snapshot of the newest commit, not the newest
+          # snapshot, which can be from an older commit run again. The other
+          # parts go only when older than the ones that snapshot needs, and
+          # only if those were saved.
+          commits=$(gh api "repos/$GH_REPO/commits?sha=main&per_page=100" --jq 'map(.sha)')
+          gh cache list --ref refs/heads/main --limit 1000 --json id,key,createdAt > caches.json
+          jq -r --argjson commits "$commits" '
+            group_by(.key | split("-target-rust-")[0])[]
+            | (map(select(.key | contains("-incremental-")))
+              | min_by(.key | split("-incremental-")[1] as $commit | $commits | index($commit) // length)) as $kept
+            | select($kept)
+            | (map(select(.key == ($kept.key | split("-incremental-")[0])))[0].createdAt) as $base
+            | .[]
+            | select(if .key | contains("-incremental-") then .id != $kept.id else $base and .createdAt < $base end)
+            | "\(.id) \(.key)"
+          ' caches.json > old.txt
+          while read -r id key; do
+            echo "Deleting $key"
+            # Another run, or GitHub, may have deleted it first.
+            gh cache delete "$id" || echo "::warning::Couldn't delete $key"
+          done < old.txt

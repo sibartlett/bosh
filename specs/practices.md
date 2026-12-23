@@ -299,6 +299,12 @@ Checked by hand, in two tiers:
   `rust-cache` keeps the SQLx CLI with SQLite support and compiled
   dependencies. The job always migrates a new database and checks the
   workspace against it.
+- The caches share a limit of 65 GB, set in the repository's Actions
+  settings. After a push to `main`, the Server workflow deletes the
+  replaced mbx caches of the jobs that keep incremental state (the server
+  tests, Clippy and the sign-in providers), which leaves room for the
+  package builds'. A pull request on older dependencies then restores the
+  newest cache and compiles what differs.
 - Before a release, and nightly once that is built: everything above, plus the Docker
   images for x86-64 and ARM64, the Synology package, the Windows
   installers, the other tools' tests and the benchmarks.
