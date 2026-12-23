@@ -790,7 +790,7 @@ impl Attempt<'_> {
             .to_owned(),
             version: String::new(),
         };
-        if let Err(err) = playback.describe_device(who.device, &about).await {
+        if let Err(err) = playback.describe_device(who, &about).await {
             tracing::warn!("a cast device can't be named for History: {err}");
         }
         let played = match playback.play(who, request.clone()).await {

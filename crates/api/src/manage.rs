@@ -221,7 +221,7 @@ fn poster_file_ok(file: &str) -> bool {
         (status = 422, description = "The title, year, provider or id can't be used, or the provider has no work with that id; `details.fields` says which", body = ApiError),
         (status = 503, description = "There's no provider to ask, or it can't be reached", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn candidates(
     State(state): State<AppState>,
@@ -320,7 +320,7 @@ fn not_found_by_id(provider: &str, wanted: metadata::fix::Wanted) -> Response {
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 404, description = "There's no such poster, or it can't be fetched now", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn candidate_poster(
     State(state): State<AppState>,
@@ -456,7 +456,7 @@ pub(crate) struct MatchResult {
         (status = 422, description = "The provider has no work with that id; `details.fields` says so", body = ApiError),
         (status = 503, description = "There's no provider to ask, or it can't be reached", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn match_work(
     State(state): State<AppState>,
@@ -686,7 +686,7 @@ async fn provider_of(state: &AppState, work: Uuid) -> Result<Option<String>, Cat
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 404, description = "There's no such work", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn get_fields(
     State(state): State<AppState>,
@@ -740,7 +740,7 @@ pub(crate) struct FieldsChange {
         (status = 404, description = "There's no such work", body = ApiError),
         (status = 422, description = "A field can't be used; `details.fields` says which", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn change_fields(
     State(state): State<AppState>,
@@ -840,7 +840,7 @@ pub(crate) struct ArtworkOptionInfo {
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 404, description = "There's no such work", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn artwork(
     State(state): State<AppState>,
@@ -912,7 +912,7 @@ pub(crate) async fn artwork(
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 404, description = "There's no such picture, or it can't be fetched now", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn artwork_option(
     State(state): State<AppState>,
@@ -981,7 +981,7 @@ pub(crate) struct ArtworkChoice {
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 404, description = "There's no such work, kind or picture", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn choose_artwork(
     State(state): State<AppState>,
@@ -1057,7 +1057,7 @@ impl ArtworkChange {
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 404, description = "There's no such work, kind or picture; nothing is chosen", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn choose_artworks(
     State(state): State<AppState>,
@@ -1110,7 +1110,7 @@ pub(crate) async fn choose_artworks(
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 404, description = "There's no such work, or it has no files", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn scan(
     State(state): State<AppState>,
@@ -1168,7 +1168,7 @@ pub(crate) struct UnplayableInfo {
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 404, description = "There's no such work", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn unplayable(
     State(state): State<AppState>,
@@ -1205,7 +1205,7 @@ pub(crate) async fn unplayable(
         (status = 404, description = "There's no such work", body = ApiError),
         (status = 409, description = "A folder its files are in is being scanned", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn forget(
     State(state): State<AppState>,

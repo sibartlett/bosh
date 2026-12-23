@@ -90,7 +90,7 @@ pub(crate) struct ProblemsQuery {
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn list(
     State(state): State<AppState>,
@@ -161,7 +161,7 @@ pub(crate) async fn list(
         (status = 404, description = "The file has no problem now, or isn't there", body = ApiError),
         (status = 409, description = "Its folder is offline", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn retry(
     State(state): State<AppState>,

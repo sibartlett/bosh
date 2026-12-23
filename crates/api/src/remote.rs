@@ -48,7 +48,7 @@ use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket, WebSocketUpgr
 use axum::http::{HeaderMap, header};
 use axum::response::{IntoResponse, Response};
 use i18n::Text;
-use playback::downloads::{Naming, OpenBrowser};
+use playback::downloads::{Naming, OpenDevice};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -488,7 +488,7 @@ struct SocketPlayer {
     /// When remotes were last told of its use, likewise.
     used_told: AtomicI64,
     /// Its tab, open while it's connected: its browser's record stays.
-    _open: Option<OpenBrowser>,
+    _open: Option<OpenDevice>,
 }
 
 impl SocketPlayer {
@@ -1217,7 +1217,7 @@ impl Remote {
                     };
                     if self.player.is_none() {
                         // Open before it's recorded, so its record stays.
-                        let open = |d: &playback::Downloads| d.browser_open(self.who.account, device);
+                        let open = |d: &playback::Downloads| d.device_open(self.who.account, device);
                         hello.open = self.state.downloads.get().map(open);
                         let record = self.connected(&hello).await;
                         let now = self.state.context.now_ms();
@@ -1478,7 +1478,7 @@ struct Hello {
     /// The name the person gave its browser, as its record said.
     naming: Option<Naming>,
     /// Its tab, open for its browser's record; kept with its player.
-    open: Option<OpenBrowser>,
+    open: Option<OpenDevice>,
 }
 
 /// A browser's id, which its tabs are listed and reached by: the same for

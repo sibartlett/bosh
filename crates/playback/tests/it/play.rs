@@ -2746,7 +2746,7 @@ async fn a_play_is_written_once_it_plays_kept_up_to_date_and_closed_as_it_ends()
         app: "Swiftfin".into(),
         version: "1.3".into(),
     };
-    s.playback.describe_device(TV, &about).await.unwrap();
+    s.playback.describe_device(sam_on(TV), &about).await.unwrap();
     let played = s.play(sam_on(TV), plays_it_all()).await.unwrap();
     s.playback.tick().await;
     assert!(history_rows(&s).await.is_empty(), "asked for, never played: no play");
@@ -2774,6 +2774,35 @@ async fn a_play_is_written_once_it_plays_kept_up_to_date_and_closed_as_it_ends()
     assert_eq!((play.profile_name.as_str(), play.app.as_str(), play.app_version.as_str()), ("Sam", "Swiftfin", "1.3"));
     assert_eq!((play.device_kind.as_str(), play.library.as_ref().map(|l| l.1.as_str())), ("jellyfin", Some("Movies")));
     assert_eq!(play.position_ms, Some(15_000));
+}
+
+#[tokio::test]
+async fn two_peoples_devices_of_one_id_are_each_named_as_their_own() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let (owner, jordan) = household(&s).await;
+    let whose = [(sam_on(TV), "Firefox on Windows"), (Who { profile: jordan, device: TV }, "Safari on iPhone")];
+    let mut played = Vec::new();
+    for (who, name) in whose {
+        let about = playback::DeviceAbout {
+            kind: playback::DeviceKind::Browser,
+            name: name.into(),
+            app: "Bosh".into(),
+            version: String::new(),
+        };
+        s.playback.describe_device(who, &about).await.unwrap();
+        played.push(s.play(who, plays_it_all()).await.unwrap());
+    }
+    // Written as each plays, both described by then.
+    for ((who, _), played) in whose.iter().zip(&played) {
+        s.report(*who, played, 0, PlayState::Playing).await.unwrap();
+        s.later(10);
+        s.report(*who, played, 10_000, PlayState::Playing).await.unwrap();
+    }
+    s.playback.tick().await;
+    let page = s.playback.history(owner, &playback::HistoryFilter::default()).await.unwrap();
+    let mut named: Vec<_> = page.plays.iter().map(|p| (p.profile_name.as_str(), p.device_name.as_str())).collect();
+    named.sort_unstable();
+    assert_eq!(named, [("Jordan", "Safari on iPhone"), ("Sam", "Firefox on Windows")]);
 }
 
 #[tokio::test]

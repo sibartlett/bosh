@@ -21,7 +21,7 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["rt", "sync"] }
 tracing.workspace = true
 unicode-normalization.workspace = true
-uuid.workspace = true
+uuid = { workspace = true, features = ["serde"] }
 
 [features]
 # Sending changes to people's data as if made, for other crates' tests (as

@@ -333,8 +333,9 @@ pub struct BusyViewer {
     pub profile: Uuid,
     pub name: String,
     pub admin: bool,
-    /// The device, as its app names it.
-    pub device: String,
+    /// What it's watched on, as it was named when it started: a device of
+    /// the account's own has the name it has now in its record.
+    pub client: playback::Client,
     pub small: bool,
 }
 
@@ -2305,7 +2306,7 @@ impl Inner {
                 profile: s.viewer.profile,
                 name: s.viewer.name.clone(),
                 admin: s.viewer.admin,
-                device: s.client.device.clone(),
+                client: s.client.clone(),
                 small: s.small,
             })
             .collect();

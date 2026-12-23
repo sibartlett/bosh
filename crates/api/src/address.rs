@@ -318,7 +318,7 @@ fn away_error(err: AwayError) -> Response {
     (status = 401, description = "Not signed in", body = ApiError),
     (status = 403, description = "Not the owner", body = ApiError),
     (status = 503, description = "Address unavailable", body = ApiError)),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn offer_address(
     State(state): State<AppState>,

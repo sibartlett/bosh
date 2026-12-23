@@ -822,8 +822,9 @@ pub(crate) async fn play(
             app: false,
         },
     };
-    crate::history::describe_browser(&state, &headers, body.device, named).await;
-    match playback.play(Who { profile: viewer.profile, device: body.device }, request).await {
+    let who = Who { profile: viewer.profile, device: body.device };
+    crate::history::describe_browser(&state, &headers, who, named).await;
+    match playback.play(who, request).await {
         Ok(played) => {
             // One thing plays on a device: the channel it watched ends.
             if let Some(tuning) = state.tuning.get() {

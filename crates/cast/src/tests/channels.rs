@@ -461,7 +461,7 @@ async fn a_cast_whose_connection_is_taken_over_stops_and_its_caster_is_told_who(
     let started = s.cast(&alex(), &tv, seven).await.unwrap();
     next(&mut sent, "LOAD").await;
     let Err(TuneError::NoConnectionFree(busy)) = s.watch_here(&sam(), nine, None).await else { panic!("Alex's cast") };
-    assert_eq!(busy[0].viewers[0].device, "Kitchen TV", "listed by the device");
+    assert_eq!(busy[0].viewers[0].client.device, "Kitchen TV", "listed by the device");
     s.watch_here(&sam(), nine, Some(busy[0].connection)).await.unwrap();
     let stop = stopped(&mut told).await;
     assert_eq!((stop.profile, stop.session, stop.device_name.as_str()), (ALEX.profile, started.session, "Kitchen TV"));

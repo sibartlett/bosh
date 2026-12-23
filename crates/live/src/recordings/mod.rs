@@ -106,6 +106,9 @@ impl RuleKind {
     }
 }
 
+/// How soon a schedule that couldn't be worked out is tried again.
+const SCHEDULE_AGAIN: Duration = Duration::from_secs(10);
+
 /// How a rule's recordings are kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -487,8 +490,9 @@ pub(crate) struct Inner {
     /// The schedule wants working out again.
     dirty: AtomicBool,
     woken: Notify,
-    /// When the schedule was last worked out, by the clock's elapsed time.
-    scheduled_at: Mutex<Option<Duration>>,
+    /// When the schedule is next worked out, whatever changes meanwhile, by
+    /// the clock's elapsed time.
+    schedule_due: Mutex<Option<Duration>>,
     /// The guide refreshes it was worked out after.
     guides_read: std::sync::atomic::AtomicU64,
     /// How many times a recording was recorded or deleted, in all and
@@ -567,7 +571,7 @@ impl Recordings {
             final_writes: tokio::sync::RwLock::new(()),
             dirty: AtomicBool::new(true),
             woken: Notify::new(),
-            scheduled_at: Mutex::new(None),
+            schedule_due: Mutex::new(None),
             guides_read: std::sync::atomic::AtomicU64::new(0),
             generations: Mutex::new(Generations::default()),
         }))
@@ -705,9 +709,13 @@ impl Recordings {
 
     /// [`Recordings::add_rule`], but a spent rule for the program isn't
     /// taken up: refused as any rule the profile has. For rules brought
-    /// from elsewhere, which change none of the profile's own.
-    pub async fn add_new_rule(&self, asker: &Asker, new: NewRule) -> Result<Rule, LiveError> {
-        self.add(asker, new, &[], false).await
+    /// from elsewhere, which change none of the profile's own. Its id: the
+    /// schedule is worked out again soon after, so once this answers, all
+    /// that's left is for the caller to keep it.
+    pub async fn add_new_rule(&self, asker: &Asker, new: NewRule) -> Result<Uuid, LiveError> {
+        let id = self.add(asker, new, &[], false).await?;
+        self.reschedule_soon();
+        Ok(id)
     }
 
     /// [`Recordings::add_rule`], removing `replacing` (rules of `asker`'s
@@ -718,10 +726,25 @@ impl Recordings {
     /// this airing, a repeat, with the settings asked for, and is the one
     /// answered.
     pub async fn add_rule_replacing(&self, asker: &Asker, new: NewRule, replacing: &[Uuid]) -> Result<Rule, LiveError> {
-        self.add(asker, new, replacing, true).await
+        let id = self.add(asker, new, replacing, true).await?;
+        self.schedule_or_soon("a rule was made").await;
+        self.rule(asker, id).await
     }
 
-    async fn add(&self, asker: &Asker, new: NewRule, replacing: &[Uuid], pick_up: bool) -> Result<Rule, LiveError> {
+    /// Works the schedule out after a change that's saved whether it can be
+    /// or not (`after` says which): where it can't now, it's tried again at
+    /// the next tick, then every [`SCHEDULE_AGAIN`], and this answers
+    /// `false`.
+    async fn schedule_or_soon(&self, after: &str) -> bool {
+        let Err(err) = self.schedule().await else { return true };
+        tracing::warn!("the schedule can't be worked out after {after}: {err}");
+        self.reschedule_soon();
+        false
+    }
+
+    /// Saves a rule, and drops those it replaces: the one it made or took
+    /// up. The schedule is the caller's to work out again.
+    async fn add(&self, asker: &Asker, new: NewRule, replacing: &[Uuid], pick_up: bool) -> Result<Uuid, LiveError> {
         let inner = &self.0;
         check_padding(new.padding_before, new.padding_after)?;
         let keep = new.keep.unwrap_or(Keep::All);
@@ -870,8 +893,7 @@ impl Recordings {
                 tracing::warn!("a replaced rule's want can't be dropped: {err}");
             }
         }
-        self.schedule().await?;
-        self.rule(asker, id).await
+        Ok(id)
     }
 
     /// The rule of `profile` for what a rule of `kind`, made from the
@@ -977,9 +999,12 @@ impl Recordings {
             .await?;
         }
         tx.commit().await?;
-        self.schedule().await?;
+        self.schedule_or_soon("a rule was changed").await;
         if keep != rule.keep || keep_latest != rule.keep_latest {
-            inner.keep(id).await?;
+            // Tried again at the next round.
+            if let Err(err) = inner.keep(id).await {
+                tracing::warn!("what a changed rule no longer keeps can't be deleted: {err}");
+            }
         }
         self.rule(asker, id).await
     }
@@ -1025,7 +1050,8 @@ impl Recordings {
                 tracing::warn!("a removed rule's want can't be dropped: {err}");
             }
         }
-        self.schedule().await
+        self.schedule_or_soon("a rule was removed").await;
+        Ok(())
     }
 
     /// The schedule `asker` sees, from `from` to `to` (ms since 1970):
@@ -1143,7 +1169,7 @@ impl Recordings {
                     let _ = inner.catalog.drop_want(want).await;
                 }
                 inner.changed(id, view.profile, RecordingState::Canceled);
-                self.schedule().await?;
+                self.schedule_or_soon("a recording was skipped").await;
             }
             RecordingState::Recording => {
                 // Written at once, so an import finishing meanwhile can't
@@ -1227,11 +1253,7 @@ impl Recordings {
             return Err(not_skipped());
         }
         inner.changed(id, view.profile, RecordingState::Deleted);
-        // The skip is gone either way: a schedule that can't be worked out
-        // now is worked out at the next tick, not refused.
-        if let Err(err) = self.schedule().await {
-            tracing::warn!("the schedule can't be worked out after a recording was put back: {err}");
-            self.reschedule_soon();
+        if !self.schedule_or_soon("a recording was put back").await {
             return Ok(None);
         }
         let again = sqlx::query_scalar!(
@@ -1256,8 +1278,12 @@ impl Recordings {
         tokio::spawn(async move {
             this.0.dirty.store(false, Ordering::SeqCst);
             let result = this.0.plan().await;
-            *this.0.scheduled_at.lock().unwrap_or_else(PoisonError::into_inner) =
-                Some(this.0.live.0.context.clock().elapsed());
+            // One that failed is soon tried again, but not at every tick:
+            // what's scheduled already has to start meanwhile.
+            let every = this.0.timings.reschedule;
+            let wait = if result.is_ok() { every } else { every.min(SCHEDULE_AGAIN) };
+            *this.0.schedule_due.lock().unwrap_or_else(PoisonError::into_inner) =
+                Some(this.0.live.0.context.clock().elapsed() + wait);
             result
         })
         .await
@@ -1271,11 +1297,7 @@ impl Recordings {
     pub async fn tick(&self) -> Result<(), LiveError> {
         let inner = &self.0;
         let elapsed = inner.live.0.context.clock().elapsed();
-        let due = inner
-            .scheduled_at
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_none_or(|at| elapsed.saturating_sub(at) >= inner.timings.reschedule);
+        let due = inner.schedule_due.lock().unwrap_or_else(PoisonError::into_inner).is_none_or(|due| elapsed >= due);
         // A guide read again shows what's new, and what moved.
         let read = inner.live.0.guides_read.load(Ordering::SeqCst);
         let guides = inner.guides_read.swap(read, Ordering::SeqCst) != read;
@@ -1283,7 +1305,7 @@ impl Recordings {
             self.schedule().await?;
         }
         if due {
-            inner.keep_watched().await?;
+            inner.keep_every().await?;
         }
         inner.pass_missed().await?;
         if due {

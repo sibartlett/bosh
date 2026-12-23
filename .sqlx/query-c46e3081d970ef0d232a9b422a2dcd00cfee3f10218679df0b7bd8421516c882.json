@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT d.id AS \"drive!: Uuid\", f.path, f.size, f.missing_since AS \"missing_since!\"\n               FROM location_drives d CROSS JOIN files f ON f.id IN (\n                   SELECT g.id FROM files g WHERE g.drive_id = d.id AND g.missing_since IS NOT NULL\n                   ORDER BY g.path LIMIT 5)\n               WHERE d.location_id = ?1 AND d.present = 0\n               ORDER BY d.id, f.path",
+  "describe": {
+    "columns": [
+      {
+        "name": "drive!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "location_drives",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "path",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "name": "size",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "size"
+          }
+        }
+      },
+      {
+        "name": "missing_since!",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "missing_since"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "c46e3081d970ef0d232a9b422a2dcd00cfee3f10218679df0b7bd8421516c882"
+}

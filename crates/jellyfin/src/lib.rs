@@ -605,6 +605,12 @@ impl Jellyfin {
             .ok()
     }
 
+    /// `token`'s app is connected, until what's given back is dropped: its
+    /// device's record doesn't make way for another's.
+    pub(crate) fn app_device_open(&self, token: &TokenViewer) -> Option<playback::downloads::OpenDevice> {
+        self.inner.downloads.get().map(|d| d.device_open(token.account, self.app_device(token)))
+    }
+
     /// Says `token`'s app's device was heard from, at most every
     /// [`APP_DEVICE_SEEN_EVERY`]; one the app gives no id for isn't kept.
     async fn app_device_seen(&self, token: &TokenViewer, device: uuid::Uuid) {

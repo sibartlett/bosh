@@ -20,8 +20,8 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use playback::downloads::{
-    Action, Ask, Asker, CheckIn, Collect, Device, DeviceChange, Download, DownloadError, Downloads, Holder, Keyed,
-    Naming, OnDevice, PlayedOffline, Reported, Size, State as Kept,
+    Action, Ask, Asker, CheckIn, Collect, Device, DeviceChange, DeviceRemoved, Download, DownloadError, Downloads,
+    Holder, Keyed, Naming, OnDevice, PlayedOffline, Reported, Size, State as Kept,
 };
 use serde::{Deserialize, Serialize};
 use targets::{AccountDevice, Who};
@@ -911,22 +911,39 @@ pub(crate) async fn remove_device(
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
     let downloads = take!(downloads_of(&state));
     take!(may_manage(&state, &viewer).await);
-    let removed = match downloads.remove_device(viewer.account, id).await {
+    let removed = match remove_and_sign_out(&state, downloads, viewer.account, id).await {
         Ok(removed) => removed,
-        Err(err) => return failed(&err),
+        Err(answer) => return *answer,
     };
     // Its name goes with it: should it connect again, it's new.
     let gone = AccountDevice { account: viewer.account, id, app: removed.app_device_id.is_some() };
-    renamed(&state, gone, removed.naming).await;
+    renamed(&state, gone, removed.naming.clone()).await;
     unchoose(&state, viewer.account, id).await;
-    // An app's device signs the app out there, as ending it in Apps and
-    // devices does (jellyfin.md#downloads).
-    if let Some(device_id) = removed.app_device_id
-        && let Err(err) = state.accounts.end_jellyfin_device(viewer.account, &device_id).await
-    {
-        tracing::warn!("a removed app's device can't be signed out: {err}");
-    }
+    downloads.device_removed(removed).await;
     StatusCode::NO_CONTENT.into_response()
+}
+
+/// Removes `account`'s device `id`, and signs an app out there, as ending
+/// it in Apps and devices does (jellyfin.md#downloads): both or neither, so
+/// one that fails can be asked again.
+async fn remove_and_sign_out(
+    state: &AppState,
+    downloads: &Downloads,
+    account: Uuid,
+    id: Uuid,
+) -> Result<DeviceRemoved, Box<Response>> {
+    let write = |err: db::DbError| Box::new(failed(&DownloadError::Db(err)));
+    let mut tx = state.db.write().await.map_err(write)?;
+    let removed = downloads.remove_device(&mut tx, account, id).await.map_err(|err| Box::new(failed(&err)))?;
+    if let Some(device_id) = &removed.app_device_id {
+        let ended = state.accounts.end_jellyfin_device(&mut tx, account, device_id).await;
+        ended.map_err(|err| Box::new(crate::auth::error(err)))?;
+    }
+    tx.commit().await.map_err(|err| write(err.into()))?;
+    if removed.app_device_id.is_some() {
+        state.accounts.sign_ins_may_have_ended();
+    }
+    Ok(removed)
 }
 
 /// Takes a removed device out of each of the account's profiles' chosen
@@ -1451,6 +1468,11 @@ pub(crate) async fn played(
         .iter()
         .map(|p| PlayedOffline { work: p.work, copy: p.copy, position: p.position_ms, played: p.played_ms, at: p.at })
         .collect();
+    if !plays.is_empty() {
+        let named = crate::history::chosen_name(&state, viewer.account, device).await;
+        let who = playback::Who { profile: viewer.profile, device };
+        crate::history::describe_browser(&state, &headers, who, named).await;
+    }
     match downloads.played_offline(viewer.profile, device, &effective.access, &plays).await {
         Ok(kept) => Json(OfflinePlaysView { kept }).into_response(),
         Err(err) => failed(&err),

@@ -369,26 +369,38 @@ impl Catalog {
     /// Whether it changed anything: false for a work gone, or one whose
     /// rating was given in that country already.
     pub async fn set_rating_country(&self, work: Uuid, country: &str) -> Result<bool, CatalogError> {
-        let country = country.to_ascii_uppercase();
         let mut tx = self.db.write().await?;
-        let seq = next_seq(&mut tx).await?;
-        let changed = sqlx::query!(
-            "UPDATE works SET rating_country = ?2, revision = revision + 1, seq = ?3
-             WHERE id = ?1 AND rating_country IS NOT ?2",
-            work,
-            country,
-            seq
-        )
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
-        if changed == 0 {
-            return Ok(false);
+        let changed = set_rating_country(&mut tx, work, country).await?;
+        if changed {
+            tx.commit().await?;
         }
-        rate(&mut tx, work).await?;
-        tx.commit().await?;
-        Ok(true)
+        Ok(changed)
     }
+}
+
+/// [`Catalog::set_rating_country`] in the caller's transaction.
+pub(crate) async fn set_rating_country(
+    tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
+    work: Uuid,
+    country: &str,
+) -> Result<bool, CatalogError> {
+    let country = country.to_ascii_uppercase();
+    let seq = next_seq(tx).await?;
+    let changed = sqlx::query!(
+        "UPDATE works SET rating_country = ?2, revision = revision + 1, seq = ?3
+             WHERE id = ?1 AND rating_country IS NOT ?2",
+        work,
+        country,
+        seq
+    )
+    .execute(&mut **tx)
+    .await?
+    .rows_affected();
+    if changed == 0 {
+        return Ok(false);
+    }
+    rate(tx, work).await?;
+    Ok(true)
 }
 
 /// Works out `work`'s age from its rating, and its children's, which take

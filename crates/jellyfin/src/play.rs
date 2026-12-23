@@ -142,8 +142,13 @@ pub(crate) struct Play {
     /// Where the last report put it.
     position_ms: i64,
     paused: bool,
+    /// When it was asked for, in milliseconds since 1970.
+    asked: i64,
     /// No report yet.
     unreported: bool,
+    /// A report named its own version, so the app says which it plays:
+    /// some name the first listed, whichever they were given.
+    told_version: bool,
     /// The app reported it stopped: a play asked for after is a new one.
     stopped: bool,
     /// Marked watched (or being marked) by a report written with no
@@ -215,6 +220,51 @@ impl Plays {
             .filter_map(|id| self.plays.get(id))
             .find(|p| p.token == token && p.work == work && copy.is_none_or(|c| c == p.copy) && (!direct || p.direct))
             .cloned()
+    }
+
+    /// The play of `item` a report naming no play is of, and whether it came
+    /// late, with another version playing now. By the item's own id it's of
+    /// the title's latest play, unless its media source, `source`, is of
+    /// another version it played, and the latest is one the app names
+    /// rightly, or was asked for just now (in [`MOVING_ON_MS`] of `now`) and
+    /// hasn't begun (`started` says it does with this).
+    fn reported_on(
+        &self,
+        token: Uuid,
+        item: Named,
+        source: Option<&str>,
+        started: bool,
+        now: i64,
+    ) -> (Option<Play>, bool) {
+        let latest = self.latest(token, item.id, None, false);
+        let of_version =
+            self.version_of(token, item, source).and_then(|copy| self.latest(token, item.id, Some(copy), false));
+        let play = match (&latest, of_version) {
+            // Asked by a version's id, a play of that version: a place in one
+            // isn't counted against another's length.
+            (_, of_version) if item.copy.is_some() => of_version,
+            (Some(latest), Some(play)) => {
+                let moving_on = latest.unreported && !started && now - latest.asked < MOVING_ON_MS && !play.stopped;
+                Some(if latest.told_version || moving_on { play } else { latest.clone() })
+            }
+            _ => latest.clone(),
+        };
+        let late = play.as_ref().zip(latest).is_some_and(|(p, l)| p.id != l.id && l.told_version && !l.stopped);
+        (play, late)
+    }
+
+    /// The version a report names, of those this sign-in was given: its
+    /// media source's, else the one its item's id is.
+    fn version_of(&self, token: Uuid, item: Named, source: Option<&str>) -> Option<Uuid> {
+        let given = source.and_then(|id| self.source(id)).filter(|g| g.token == token && g.work == item.id);
+        given.map(|g| g.copy).or(item.copy)
+    }
+
+    /// Notes that a report of the play `id` named `version`.
+    fn told(&mut self, id: &str, version: Option<Uuid>) {
+        if let Some(play) = self.plays.get_mut(id).filter(|p| Some(p.copy) == version) {
+            play.told_version = true;
+        }
     }
 
     /// The token's latest play of `work` (in `copy`, if named) whose
@@ -375,10 +425,11 @@ async fn start(
         app: token.app.clone(),
         version: token.version.clone(),
     };
-    if let Err(err) = jellyfin.inner.playback.describe_device(device, &about).await {
+    let who = Who { profile: token.profile, device };
+    if let Err(err) = jellyfin.inner.playback.describe_device(who, &about).await {
         tracing::warn!("a Jellyfin app's device can't be named for History: {err}");
     }
-    let played = jellyfin.inner.playback.play(Who { profile: token.profile, device }, request).await?;
+    let played = jellyfin.inner.playback.play(who, request).await?;
     // One thing plays on a device: its channel ends.
     jellyfin.end_live_on(token.profile, device);
     let play = Play {
@@ -406,7 +457,9 @@ async fn start(
         start_ms: played.start_ms,
         position_ms: played.start_ms,
         paused: false,
+        asked: jellyfin.inner.context.now_ms(),
         unreported: continues.is_none(),
+        told_version: continues.is_some_and(|c| c.told_version && c.copy == played.copy),
         stopped: false,
         watched: continues.is_some_and(|p| p.watched),
     };
@@ -1231,13 +1284,20 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
     // Only a play it named orders its report: the latest of a work may be
     // another viewing.
     let order = named.as_ref().map(|p| p.number);
-    let play = match (named, item) {
-        (Some(play), _) => Some(play),
-        // Asked by a version's id, a play of that version: a place in one
-        // isn't counted against another's length.
-        (None, Some(item)) => jellyfin.plays().latest(token.id, item.id, item.copy, false),
-        (None, None) => None,
+    let source = body.str("MediaSourceId");
+    let (play, late) = match (named, item) {
+        (Some(play), _) => (Some(play), false),
+        (None, Some(item)) => {
+            let now = jellyfin.inner.context.now_ms();
+            jellyfin.plays().reported_on(token.id, item, source, reported == Reported::Started, now)
+        }
+        (None, None) => (None, false),
     };
+    if let (Some(play), Some(item)) = (&play, item) {
+        let mut plays = jellyfin.plays();
+        let version = plays.version_of(token.id, item, source);
+        plays.told(&play.id, version);
+    }
     let given = body.number("PositionTicks").map(|t| (t / TICKS_PER_MS).max(0));
     let paused = body.flag("IsPaused").unwrap_or(false);
     let Some(work) = work.or(play.as_ref().map(|p| p.work)) else { return Ok(StatusCode::NO_CONTENT) };
@@ -1265,8 +1325,9 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
         _ if paused => PlayState::Paused,
         _ => PlayState::Playing,
     };
-    // The app's state as a target, for the remotes controlling it.
-    if reported != Reported::Ping {
+    // The app's state as a target, for the remotes controlling it: what
+    // plays now, whatever comes late of what did before.
+    if reported != Reported::Ping && !late {
         let copy = play.as_ref().map(|p| p.copy);
         let paused = state == PlayState::Paused;
         let app = match reported {
@@ -1277,10 +1338,10 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
         jellyfin.app_reported(caller, copy, order, app).await;
     }
     let report = Report { position_ms: position, state, measures: playback::Measures::default(), touched: false };
-    // Only the play named (or, unnamed, the latest): a report for an old
-    // play never reaches a newer one, which may be another viewing. A
-    // stream opened again after a session ended goes on under the play's
-    // id.
+    // Only the play named (or, unnamed, its version's or the latest): a
+    // report for an old play never reaches a newer one, which may be another
+    // viewing. A stream opened again after a session ended goes on under the
+    // play's id.
     if let Some(live) = &play {
         // The app's own queue, shown read only: it keeps it itself.
         if let Some(serde_json::Value::Array(queue)) = body.get("NowPlayingQueue") {
@@ -1315,8 +1376,11 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
     // it. No session is started for it, as one would end whatever the
     // device plays now.
     let item = item.unwrap_or(Named { id: work, copy: None });
-    let named = version_named(jellyfin, token, item, body.str("MediaSourceId")).await?;
-    let copy = named.or(play.as_ref().map(|p| p.copy));
+    // Of the play's version, which the app may name wrongly.
+    let copy = match &play {
+        Some(play) => Some(play.copy),
+        None => version_named(jellyfin, token, item, source).await?,
+    };
     match keep(jellyfin, &caller.limits.access, token.profile, work, copy, position, play.as_ref()).await {
         // Written: the play is where it was written to.
         Ok(true) => {
@@ -1347,6 +1411,10 @@ async fn version_named(
     };
     Ok(named.or(item.copy))
 }
+
+/// How long after a version is asked for the app may still report on the one
+/// it leaves, the new one's start not come.
+const MOVING_ON_MS: i64 = 30_000;
 
 /// How long a work marked watched stays so for a report past 90 % with no
 /// play to say otherwise: the same viewing, not another.
@@ -1818,10 +1886,66 @@ mod tests {
             start_ms: 0,
             position_ms: 0,
             paused: false,
+            asked: 0,
             unreported: true,
+            told_version: false,
             stopped: false,
             watched: false,
         }
+    }
+
+    /// Two versions of a title, the first asked for at 0 and the second at
+    /// 100 seconds, with their sources' ids `aa…` and `bb…`.
+    fn two_versions() -> (Plays, String, String) {
+        let mut plays = Plays::default();
+        let (a, b) = ("a".repeat(32), "b".repeat(32));
+        for (id, source, copy, asked) in [("a", &a, 7, 0), ("b", &b, 8, 100_000)] {
+            plays.source_given(source, Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(copy));
+            plays.insert(Play { copy: Uuid::from_u128(copy), asked, ..play(id, 1, 2, true) });
+        }
+        (plays, a, b)
+    }
+
+    /// The play a report naming `source` is of, `copy` if its item's id is a
+    /// version's, and whether it's late.
+    fn of(plays: &Plays, copy: Option<u128>, source: &str, started: bool, now: i64) -> (String, bool) {
+        let item = Named { id: Uuid::from_u128(2), copy: copy.map(Uuid::from_u128) };
+        let (play, late) = plays.reported_on(Uuid::from_u128(1), item, Some(source), started, now);
+        (play.unwrap().id, late)
+    }
+
+    #[test]
+    fn a_report_is_of_the_version_left_only_as_the_app_moves_on() {
+        let (mut plays, a, _) = two_versions();
+        assert_eq!(of(&plays, None, &a, false, 110_000), ("a".into(), false));
+        assert_eq!(of(&plays, None, &a, true, 110_000), ("b".into(), false), "its start is the latest's");
+        // Its start never came: what's reported for so long is of the latest.
+        assert_eq!(of(&plays, None, &a, false, 100_000 + MOVING_ON_MS), ("b".into(), false));
+        plays.stopped("a");
+        assert_eq!(of(&plays, None, &a, false, 110_000), ("b".into(), false), "stopped already");
+    }
+
+    #[test]
+    fn an_app_that_names_the_latest_rightly_is_taken_at_its_word() {
+        let (mut plays, a, b) = two_versions();
+        plays.reported("b", 0, false);
+        plays.told("b", Some(Uuid::from_u128(7)));
+        assert_eq!(of(&plays, None, &a, false, 110_000), ("b".into(), false), "named by another's");
+        plays.told("b", Some(Uuid::from_u128(8)));
+        assert_eq!(of(&plays, None, &a, false, 900_000), ("a".into(), true));
+        assert_eq!(of(&plays, None, &b, false, 900_000), ("b".into(), false));
+        // Said again once it stopped, too.
+        plays.stopped("a");
+        assert_eq!(of(&plays, None, &a, false, 900_000), ("a".into(), true));
+        assert_eq!(of(&plays, Some(7), &a, false, 900_000), ("a".into(), true), "by the version's id as the item's");
+        plays.stopped("b");
+        assert_eq!(of(&plays, None, &a, false, 900_000), ("a".into(), false), "nothing plays now");
+    }
+
+    #[test]
+    fn a_media_source_says_the_version_over_the_items_id() {
+        let (plays, _, b) = two_versions();
+        assert_eq!(of(&plays, Some(7), &b, false, 110_000), ("b".into(), false));
     }
 
     #[test]

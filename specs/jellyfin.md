@@ -352,6 +352,14 @@ server's configuration is `404`.
   title's own id. The last 65,536 ids given out are known, until the server
   restarts; past that, such a request answers 404 until the app lists the
   title again.
+- **A play report naming the title's own id** and no play counts against
+  the app's latest play of the title, whatever its `MediaSourceId`: some
+  apps name the first version listed whichever they play. But one whose
+  `MediaSourceId` names another version the app played is of that play, and
+  counts against its length, once the app has named the latest by its own
+  version; and, that play never stopped, in the 30 seconds after the latest
+  is asked for, until it begins. Late with the latest playing, it changes
+  nothing remotes are shown.
 - **HLS streams** are reached by their session's id (128 random bits),
   while the token that started them works.
 - **Pictures** answer without a token for an id the server gave out, and
@@ -836,9 +844,10 @@ Decided by the owner (#567).
   `DeviceId` is kept with the device for that alone. Managers rename it
   like any other. An account
   holds at most as many apps' devices as it does devices that keep
-  downloads; past that, the longest unseen not renamed makes way (an app
+  downloads; past that, the longest unseen not renamed and not connected
+  makes way (an app
   reinstalled, or jellyfin-web in a cleared browser, is a new device
-  each time), and with every one renamed a new one isn't recorded, so
+  each time), and with every one renamed or connected a new one isn't recorded, so
   downloads there go only to profiles allowed any device. A browser never
   takes an app's device over or checks in as it.
 

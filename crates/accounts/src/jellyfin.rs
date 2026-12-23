@@ -263,6 +263,7 @@ impl Accounts {
         .remember(tx, account, &marker, false)
         .await?;
         // Every account's ended tokens go, not only this one's.
+        self.write_uses_pending(tx).await?;
         sqlx::query!("DELETE FROM jellyfin_tokens WHERE last_used < ?1", idle_since).execute(&mut **tx).await?;
         // The profile's least recently used, past the most it may hold.
         let past = sqlx::query!(
@@ -450,24 +451,25 @@ impl Accounts {
 
     /// Ends every Jellyfin token of `account` signed in from the app's
     /// device `device_id` (as the app names it): its device removed from
-    /// the account's (jellyfin.md#downloads). How many ended.
-    pub async fn end_jellyfin_device(&self, account: Uuid, device_id: &str) -> Result<u64, AccountsError> {
-        let mut tx = self.inner.db.write().await?;
+    /// the account's (jellyfin.md#downloads). The caller removes the device
+    /// in the same transaction, then tells of it
+    /// ([`Accounts::sign_ins_may_have_ended`]).
+    pub async fn end_jellyfin_device(
+        &self,
+        tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
+        account: Uuid,
+        device_id: &str,
+    ) -> Result<(), AccountsError> {
         let devices = sqlx::query_scalar!(
             "DELETE FROM jellyfin_tokens WHERE account_id = ?1 AND device_id = ?2 COLLATE NOCASE
              RETURNING sign_in_device",
             account,
             device_id
         )
-        .fetch_all(&mut *tx)
+        .fetch_all(&mut **tx)
         .await?;
-        let ended = devices.len() as u64;
-        crate::alerts::forget_devices(&mut tx, account, devices).await?;
-        tx.commit().await?;
-        if ended > 0 {
-            self.sign_ins_may_have_ended();
-        }
-        Ok(ended)
+        crate::alerts::forget_devices(tx, account, devices).await?;
+        Ok(())
     }
 
     /// Ends the Jellyfin token with id `id`, if there is one.

@@ -582,7 +582,7 @@ pub(crate) struct NewCollectionRequest {
         (status = 404, description = "There's no such library", body = ApiError),
         (status = 422, description = "A field or the rule can't be used; `details` says where", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn add(
     State(state): State<AppState>,
@@ -772,7 +772,7 @@ pub(crate) fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
         (status = 404, description = "There's no such collection", body = ApiError),
         (status = 422, description = "A field or the rule can't be used; `details` says where", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn change(
     State(state): State<AppState>,
@@ -843,7 +843,7 @@ pub(crate) async fn change(
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 404, description = "There's no such collection", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn remove(
     State(state): State<AppState>,
@@ -901,7 +901,7 @@ pub(crate) struct Added {
         (status = 404, description = "There's no such collection", body = ApiError),
         (status = 422, description = "It's smart or a box set, or a work isn't in its library", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn add_works(
     State(state): State<AppState>,
@@ -942,7 +942,7 @@ pub(crate) async fn add_works(
         (status = 404, description = "There's no such collection, or the work isn't in it", body = ApiError),
         (status = 422, description = "It's smart or a box set", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn remove_work(
     State(state): State<AppState>,
@@ -1005,7 +1005,7 @@ impl MoveRequest {
         (status = 404, description = "There's no such collection, or the work isn't in it", body = ApiError),
         (status = 422, description = "It's smart or a box set", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn move_work(
     State(state): State<AppState>,
@@ -1277,7 +1277,7 @@ async fn set_rows_of(
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn home_rows(State(state): State<AppState>, language: Lang, headers: HeaderMap) -> Response {
     match manager(&state, &headers).await {
@@ -1301,7 +1301,7 @@ pub(crate) async fn home_rows(State(state): State<AppState>, language: Lang, hea
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 422, description = "A collection isn't there, or is there twice", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn set_home_rows(
     State(state): State<AppState>,
@@ -1329,7 +1329,7 @@ pub(crate) async fn set_home_rows(
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 404, description = "There's no such library", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn library_rows(
     State(state): State<AppState>,
@@ -1363,7 +1363,7 @@ pub(crate) async fn library_rows(
         (status = 404, description = "There's no such library", body = ApiError),
         (status = 422, description = "A collection isn't the library's, or is there twice", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn set_library_rows(
     State(state): State<AppState>,
@@ -1501,7 +1501,7 @@ pub(crate) struct CollectionArtwork {
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 404, description = "There's no such collection", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn artwork_choices(
     State(state): State<AppState>,
@@ -1608,7 +1608,7 @@ pub(crate) struct CollectionArtworkChange {
         (status = 404, description = "There's no such collection", body = ApiError),
         (status = 422, description = "A choice isn't one of the collection's; nothing is chosen", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn choose_artwork(
     State(state): State<AppState>,

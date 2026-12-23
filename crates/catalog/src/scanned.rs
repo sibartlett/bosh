@@ -84,6 +84,17 @@ pub struct KnownDrive {
     pub identity: Option<String>,
 }
 
+/// A file last seen on a drive that's away
+/// ([`Catalog::files_of_drives_away`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DriveFile {
+    pub drive: Uuid,
+    pub path: String,
+    pub size: i64,
+    /// When a scan first found it gone, in milliseconds since 1970.
+    pub missing_since: i64,
+}
+
 /// A file of a [`Group`], as the scanner found it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GroupFile {
@@ -244,6 +255,24 @@ impl Catalog {
         Ok(sqlx::query_as!(
             KnownDrive,
             r#"SELECT id AS "id!: Uuid", path, identity FROM location_drives WHERE location_id = ?1 ORDER BY path, id"#,
+            location
+        )
+        .fetch_all(self.db.read())
+        .await?)
+    }
+
+    /// A few files of each drive away from `location`, by drive: any of
+    /// them found where it was says the drive may be back. The cross join
+    /// has the few picked once a drive, not for each of its files.
+    pub async fn files_of_drives_away(&self, location: Uuid) -> Result<Vec<DriveFile>, CatalogError> {
+        Ok(sqlx::query_as!(
+            DriveFile,
+            r#"SELECT d.id AS "drive!: Uuid", f.path, f.size, f.missing_since AS "missing_since!"
+               FROM location_drives d CROSS JOIN files f ON f.id IN (
+                   SELECT g.id FROM files g WHERE g.drive_id = d.id AND g.missing_since IS NOT NULL
+                   ORDER BY g.path LIMIT 5)
+               WHERE d.location_id = ?1 AND d.present = 0
+               ORDER BY d.id, f.path"#,
             location
         )
         .fetch_all(self.db.read())

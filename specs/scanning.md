@@ -252,8 +252,12 @@ Each location finds changes by what its backend can do
   - Several drives can take turns at one folder, each with its own files. A
     drive mounted at another folder of the location brings its files back
     as moves.
-  - Held files don't count toward the location's own fifth. The next scan
-    after a drive returns brings them back: its schedule's, or Scan now.
+  - Held files don't count toward the location's own fifth. While a drive
+    is away, a few of its files are looked for every 10 minutes, as an
+    offline location is; one found where it was and as large queues a
+    scan, which brings them back. A drive back at another folder, or
+    without the files looked for, waits for the next scan: its schedule's,
+    or Scan now.
   - A drive is known from the first scan that finds it. Links to folders
     aren't followed ([Limits](#limits)), so a linked drive has no files
     here to lose, and neither has one mounted at a folder on Windows,

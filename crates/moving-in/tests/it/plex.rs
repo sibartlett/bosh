@@ -1362,7 +1362,10 @@ async fn a_move_brings_the_librarys_care_once() {
     assert_eq!(report["care"]["artwork"]["pictures"], 3);
     let changed: Vec<_> = std::iter::from_fn(|| changes.try_recv().ok()).collect();
     assert!(changed.contains(&show) && changed.contains(&season), "pictures");
-    assert!(changed.iter().filter(|w| **w == s.arrival).count() >= 5, "fields, rating country, labels and poster");
+    assert!(
+        changed.iter().filter(|w| **w == s.arrival).count() >= 4,
+        "fields, a rating with its country, labels and poster"
+    );
 
     // Markers: intros and credits, not commercials.
     assert_eq!(s.count("SELECT COUNT(*) FROM markers WHERE source = 'plex'").await, 3);
@@ -2920,6 +2923,81 @@ async fn a_picture_whose_record_fails_is_brought_on_the_retry() {
     let report = s.moving_in.report().await.unwrap().unwrap();
     assert_eq!(report["care"]["artwork"]["pictures"], 1);
     assert_eq!(report["care"]["artwork"]["kept_here"], 0);
+}
+
+/// So is a field, a rating with the country it was given in: one here with
+/// no record would read as edited here.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_field_whose_record_fails_is_brought_on_the_retry() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let lock = serde_json::json!({ "name": "contentRating", "locked": true });
+    fake.set_extra("101", serde_json::json!({ "Field": [lock], "contentRating": "gb/15" }));
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.execute(
+        "CREATE TRIGGER refuse_edit BEFORE INSERT ON moving_in_brought WHEN NEW.kind = 'edit'
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    )
+    .await;
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    s.refused().await;
+    assert_ne!(s.field(s.arrival, "content_rating").await.1, "owner", "not without its record");
+    s.execute("DROP TRIGGER refuse_edit").await;
+    s.until(MoveStateName::Finished).await;
+    assert_eq!(s.rating(s.arrival).await, (Some("15".to_owned()), Some(15)));
+    let report = s.moving_in.report().await.unwrap().unwrap();
+    assert_eq!(report["care"]["edits"]["fields"], 1);
+    assert_eq!(report["care"]["edits"]["kept_here"], 0);
+}
+
+/// What a person watched is brought with its record too, so a move halted
+/// there doesn't bring it again over what changed here since.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_watch_state_whose_record_fails_is_brought_on_the_retry() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    let kept = "SELECT (SELECT COUNT(*) FROM work_states) + (SELECT COUNT(*) FROM progress)";
+    assert_eq!(s.count(kept).await, 0);
+    s.execute(
+        "CREATE TRIGGER refuse_state BEFORE UPDATE OF brought ON moving_in_states
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    )
+    .await;
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    s.refused().await;
+    assert_eq!(s.count(kept).await, 0, "not without its record");
+    s.execute("DROP TRIGGER refuse_state").await;
+    s.until(MoveStateName::Finished).await;
+    assert!(s.count(kept).await > 0);
+}
+
+/// A recording rule saved is made, though the schedule can't be worked out
+/// just after.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_rule_made_though_the_schedule_fails_is_said_made() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    care(&fake);
+    let s = server(&fake).await;
+    s.channel().await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.execute(
+        "CREATE TRIGGER refuse_recording BEFORE INSERT ON live_recordings
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    )
+    .await;
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    s.until(MoveStateName::Finished).await;
+    let report = s.moving_in.report().await.unwrap().unwrap();
+    let rules = report["care"]["recording_rules"].as_array().unwrap();
+    let rule = rules.iter().find(|r| r["plex_key"] == "701").unwrap();
+    assert_eq!((&rule["made"], &rule["why"]), (&serde_json::json!(true), &serde_json::Value::Null), "{rule}");
 }
 
 /// A field that already has Plex's value is kept as brought with that

@@ -26,7 +26,7 @@ pub(crate) struct Setup {
     pub(crate) catalog: Catalog,
     pub(crate) scanner: Arc<Scanner>,
     pub(crate) context: Context,
-    connections: integrations::Connections,
+    pub(crate) connections: integrations::Connections,
     pub(crate) library: Uuid,
     pub(crate) location: Uuid,
 }

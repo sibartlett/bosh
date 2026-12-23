@@ -252,7 +252,8 @@ pub(crate) async fn sessions(State(state): State<AppState>, headers: HeaderMap) 
     };
     add_live_totals(&mut totals, &watching, &home);
     let whose = live.iter().map(|s| s.profile).chain(watching.iter().map(|s| s.profile));
-    let names = Names::read(&state, viewer.account, &profiles, whose).await;
+    let accounts = whose.filter_map(|id| account_of(&profiles, id)).collect();
+    let names = Names::read(&state, viewer.account, accounts).await;
     let mut items: Vec<(i64, ActivitySession)> = live
         .into_iter()
         .map(|s| (s.started_ms, view(&state, s, &profiles, &works, &pictures, &home, &names)))
@@ -364,7 +365,8 @@ pub(crate) async fn sending(State(state): State<AppState>, headers: HeaderMap) -
     let sending = state.machine.get().map(playback::Machine::sending).unwrap_or_default();
     let home = crate::places::home(&state);
     let named = sending.iter().filter(|s| s.client.device.as_ref().is_some_and(|d| d.account_device.is_some()));
-    let names = Names::read(&state, viewer.account, &profiles, named.filter_map(|s| s.client.profile)).await;
+    let accounts = named.filter_map(|s| account_of(&profiles, s.client.profile?)).collect();
+    let names = Names::read(&state, viewer.account, accounts).await;
     let all: Vec<SendingTo> = sending
         .into_iter()
         .filter_map(|s| {
@@ -380,7 +382,7 @@ pub(crate) async fn sending(State(state): State<AppState>, headers: HeaderMap) -
                 home: counts_home(s.client.path_home, s.client.address, &home),
                 device: s.client.device.map(|d| ActivityDevice {
                     kind: device_kind(d.kind),
-                    name: names.of(whose, d.kind, d.account_device, d.name),
+                    name: names.of(whose.and_then(|id| account_of(&profiles, id)), d.kind, d.account_device, d.name),
                     app: d.app,
                     user_agent: d.user_agent,
                     cast_by: None,
@@ -573,40 +575,39 @@ fn device_kind(kind: ClientKind) -> DeviceKind {
 
 /// The names people gave the devices that play, as they are now
 /// (playback.md#an-accounts-devices).
-struct Names<'a> {
-    /// The account Activity is shown to.
+pub(crate) struct Names {
+    /// The account they're shown to.
     viewer: Uuid,
-    profiles: &'a HashMap<Uuid, Profile>,
     /// Each account's, by the device's id and whether it's an app's: a
     /// browser saying an app's id never goes by its name.
     /// None for an account whose devices can't be read now.
     chosen: HashMap<Uuid, HashMap<(Uuid, bool), String>>,
 }
 
-impl<'a> Names<'a> {
-    /// Those of the accounts of `whose`, each one of `profiles`.
-    async fn read(
-        state: &AppState,
-        viewer: Uuid,
-        profiles: &'a HashMap<Uuid, Profile>,
-        whose: impl Iterator<Item = Uuid>,
-    ) -> Self {
-        let mut names = Self { viewer, profiles, chosen: HashMap::new() };
+impl Names {
+    /// Those of `accounts`, to show to `viewer`'s.
+    pub(crate) async fn read(state: &AppState, viewer: Uuid, accounts: HashSet<Uuid>) -> Self {
+        let mut names = Self { viewer, chosen: HashMap::new() };
         let Some(downloads) = state.downloads.get() else { return names };
-        for account in whose.filter_map(|id| Some(profiles.get(&id)?.account)).collect::<HashSet<_>>() {
+        for account in accounts {
             match downloads.chosen_names(account).await {
                 Ok(chosen) => drop(names.chosen.insert(account, chosen)),
-                Err(err) => tracing::warn!("Activity can't read an account's devices' names: {err}"),
+                Err(err) => tracing::warn!("an account's devices' names can't be read: {err}"),
             }
         }
         names
     }
 
-    /// What `profile`'s `device` is called: the name the person gave it, as
+    /// What `account`'s `device` is called: the name the person gave it, as
     /// it is now, else `said`, its own; none for a browser not named. The
     /// name given an app's device is its account's alone to see.
-    fn of(&self, profile: Option<Uuid>, kind: ClientKind, device: Option<Uuid>, said: String) -> Option<String> {
-        let account = profile.and_then(|id| Some(self.profiles.get(&id)?.account));
+    pub(crate) fn of(
+        &self,
+        account: Option<Uuid>,
+        kind: ClientKind,
+        device: Option<Uuid>,
+        said: String,
+    ) -> Option<String> {
         let account = account.filter(|account| kind == ClientKind::Browser || *account == self.viewer);
         let read = account.and_then(|account| self.chosen.get(&account)).zip(device);
         let name = match read.map(|(chosen, device)| chosen.get(&(device, kind != ClientKind::Browser))) {
@@ -617,6 +618,11 @@ impl<'a> Names<'a> {
         };
         Some(name).filter(|n| !n.is_empty())
     }
+}
+
+/// The account `profile`, one of `profiles`, is of.
+fn account_of(profiles: &HashMap<Uuid, Profile>, profile: Uuid) -> Option<Uuid> {
+    profiles.get(&profile).map(|p| p.account)
 }
 
 fn by_id(profiles: Vec<Profile>) -> HashMap<Uuid, Profile> {
@@ -709,7 +715,7 @@ fn live_view(
     s: LiveSession,
     profiles: &HashMap<Uuid, Profile>,
     home: &places::Home,
-    names: &Names<'_>,
+    names: &Names,
 ) -> ActivitySession {
     let profile = profiles
         .get(&s.profile)
@@ -727,7 +733,7 @@ fn live_view(
         profile,
         device: ActivityDevice {
             kind: device_kind(client.kind),
-            name: names.of(Some(s.profile), client.kind, client.account_device, client.device),
+            name: names.of(account_of(profiles, s.profile), client.kind, client.account_device, client.device),
             app: client.app,
             user_agent: client.user_agent,
             cast_by: client.cast_by.and_then(|id| profiles.get(&id)).map(profile_view),
@@ -781,7 +787,7 @@ fn view(
     works: &HashMap<Uuid, ActivityWork>,
     pictures: &HashMap<Uuid, String>,
     home: &places::Home,
-    names: &Names<'_>,
+    names: &Names,
 ) -> ActivitySession {
     let profile = profiles
         .get(&s.profile)
@@ -794,7 +800,7 @@ fn view(
         profile,
         device: ActivityDevice {
             kind: device_kind(client.kind),
-            name: names.of(Some(s.profile), client.kind, client.account_device, client.device),
+            name: names.of(account_of(profiles, s.profile), client.kind, client.account_device, client.device),
             app: client.app,
             user_agent: client.user_agent,
             cast_by: client.cast_by.and_then(|id| profiles.get(&id)).map(profile_view),

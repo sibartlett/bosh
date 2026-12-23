@@ -916,7 +916,7 @@ pub(crate) struct LibraryOrderRequest {
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn shared_order(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if let Err(response) = manager(&state, &headers).await {

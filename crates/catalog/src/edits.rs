@@ -103,25 +103,27 @@ impl Catalog {
         work: Uuid,
         edits: &[(String, Edit)],
     ) -> Result<Option<Vec<FieldValue>>, CatalogError> {
-        // A value refused is said of its field.
-        let checked = edits
-            .iter()
-            .map(|(field, edit)| {
-                check(field, edit).map_err(|err| match (err, EDITABLE.iter().find(|f| **f == field.as_str())) {
-                    (CatalogError::Invalid { field: "value", why }, Some(named)) => {
-                        CatalogError::Invalid { field: named, why }
-                    }
-                    (err, _) => err,
-                })
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let now = self.context.now_ms();
+        let edits = checked(edits)?;
         let mut tx = self.db.write().await?;
-        let Some(fields) = fields_of(&mut tx, work).await? else {
+        let Some(fields) = self.write_edits(&mut tx, work, edits).await? else { return Ok(None) };
+        tx.commit().await?;
+        Ok(Some(fields))
+    }
+
+    /// [`Catalog::edit_work`] in the caller's transaction, its edits
+    /// [`checked`] already.
+    pub(crate) async fn write_edits(
+        &self,
+        tx: &mut Transaction<'static, Sqlite>,
+        work: Uuid,
+        edits: Vec<(&'static str, Edit)>,
+    ) -> Result<Option<Vec<FieldValue>>, CatalogError> {
+        let now = self.context.now_ms();
+        let Some(fields) = fields_of(tx, work).await? else {
             return Ok(None);
         };
         let row = sqlx::query!("SELECT field_sources, details, rating_country FROM works WHERE id = ?1", work)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await?;
         let mut sources = object(&row.field_sources);
         let mut details = object(&row.details);
@@ -132,7 +134,7 @@ impl Catalog {
         // A sort title cleared or taken back follows the title again,
         // as the title is once every edit is written.
         let mut sort_follows = false;
-        for (field, edit) in checked {
+        for (field, edit) in edits {
             let Some(current) = fields.iter().find(|f| f.field == field) else { continue };
             // The country a rating written is read by: none for one the
             // owner types, which is read as the server's country's
@@ -220,29 +222,23 @@ impl Catalog {
             };
             if let Some(country) = rating_country {
                 sqlx::query!("UPDATE works SET rating_country = ?2 WHERE id = ?1", work, country)
-                    .execute(&mut *tx)
+                    .execute(&mut **tx)
                     .await?;
             }
-            write_field(
-                &mut tx,
-                work,
-                field,
-                &value,
-                sources.get("sort_title").and_then(Value::as_str) == Some("owner"),
-            )
-            .await?;
+            write_field(tx, work, field, &value, sources.get("sort_title").and_then(Value::as_str) == Some("owner"))
+                .await?;
         }
         if sort_follows && sources.get("sort_title").and_then(Value::as_str) != Some("owner") {
-            let title = sqlx::query_scalar!("SELECT title FROM works WHERE id = ?1", work).fetch_one(&mut *tx).await?;
+            let title = sqlx::query_scalar!("SELECT title FROM works WHERE id = ?1", work).fetch_one(&mut **tx).await?;
             let sort = sort_title(&title);
-            sqlx::query!("UPDATE works SET sort_title = ?2 WHERE id = ?1", work, sort).execute(&mut *tx).await?;
+            sqlx::query!("UPDATE works SET sort_title = ?2 WHERE id = ?1", work, sort).execute(&mut **tx).await?;
         }
         if !replaced.is_empty() {
             details.insert("replaced".into(), Value::Object(replaced));
         }
         let field_sources = Value::Object(sources).to_string();
         let details = Value::Object(details).to_string();
-        let seq = next_seq(&mut tx).await?;
+        let seq = next_seq(tx).await?;
         sqlx::query!(
             "UPDATE works SET field_sources = ?2, details = ?3, revision = revision + 1, seq = ?4 WHERE id = ?1",
             work,
@@ -250,11 +246,9 @@ impl Catalog {
             details,
             seq
         )
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
-        let fields = fields_of(&mut tx, work).await?;
-        tx.commit().await?;
-        Ok(fields)
+        fields_of(tx, work).await
     }
 
     /// `work`'s pictures of `kinds`, to choose from: each kind's in the
@@ -543,6 +537,21 @@ fn object(json: &str) -> Map<String, Value> {
         Ok(Value::Object(map)) => map,
         _ => Map::new(),
     }
+}
+
+/// `edits`, each as [`check`] has it; a value refused is said of its field.
+pub(crate) fn checked(edits: &[(String, Edit)]) -> Result<Vec<(&'static str, Edit)>, CatalogError> {
+    edits
+        .iter()
+        .map(|(field, edit)| {
+            check(field, edit).map_err(|err| match (err, EDITABLE.iter().find(|f| **f == field.as_str())) {
+                (CatalogError::Invalid { field: "value", why }, Some(named)) => {
+                    CatalogError::Invalid { field: named, why }
+                }
+                (err, _) => err,
+            })
+        })
+        .collect()
 }
 
 /// `edit` of `field`, checked: its field's name as [`EDITABLE`] has it, and

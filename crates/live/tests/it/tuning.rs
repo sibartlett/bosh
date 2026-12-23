@@ -472,7 +472,7 @@ async fn no_connection_free_says_what_holds_them_and_who_may_take_one_over() {
     assert_eq!(busy.len(), 1);
     assert_eq!(busy[0].channel.name, "News");
     assert_eq!(busy[0].viewers.iter().map(|v| v.name.as_str()).collect::<Vec<_>>(), ["Sam"]);
-    assert_eq!(busy[0].viewers[0].device, "Device 1");
+    assert_eq!(busy[0].viewers[0].client.device, "Device 1");
     assert!(!busy[0].can_take_over && !busy[0].recording);
     let mut asking = watch(&kid, films, 2);
     asking.take_over = Some(busy[0].connection);

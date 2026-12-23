@@ -38,13 +38,11 @@ struct Server {
     member: Who,
 }
 
-/// What a route answered: its status, and its error's code, reason and
-/// message.
+/// What a route answered: its status, and its error's code and message.
 #[derive(Debug, Clone, Default)]
 struct Answer {
     status: StatusCode,
     code: String,
-    reason: String,
     message: String,
 }
 
@@ -61,11 +59,19 @@ impl Answer {
     fn confirm_first(&self) -> bool {
         self.code == "confirmation_required"
     }
+
+    /// Refused for not being an administrator.
+    fn admins_only(&self) -> bool {
+        self.code == "forbidden" && self.message == ADMINS_ONLY
+    }
 }
 
 /// What a route says to no one, where signing in would help; other `401`s
 /// are about the sign-in itself (a wrong password).
 const SIGN_IN_FIRST: &str = "Sign in first.";
+
+/// What a route only administrators may ask says to anyone else.
+const ADMINS_ONLY: &str = "Only administrators can do that.";
 
 async fn server() -> Server {
     let dir = tempfile::tempdir().unwrap();
@@ -148,12 +154,7 @@ impl Server {
         let body = answer.into_body().collect().await.unwrap().to_bytes();
         let body: Value = serde_json::from_slice(&body).unwrap_or_default();
         let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
-        Answer {
-            status,
-            code: text(&body["code"]),
-            reason: text(&body["details"]["reason"]),
-            message: text(&body["message"]),
-        }
+        Answer { status, code: text(&body["code"]), message: text(&body["message"]) }
     }
 }
 
@@ -284,7 +285,7 @@ fn drift(route: &Route, nobody: &Answer, member: &[Answer; 2], admin: &[Answer; 
         "public" | "key" => {
             for answer in signed_in().chain([nobody]) {
                 check(!answer.sign_in_first(), "asks for a sign-in", answer);
-                check(answer.reason != "admins_only" && !answer.confirm_first(), "asks for an administrator", answer);
+                check(!answer.admins_only() && !answer.confirm_first(), "asks for an administrator", answer);
                 check(route.access == "public" || !answer.succeeded(), "opens without its key", answer);
             }
         }
@@ -295,17 +296,38 @@ fn drift(route: &Route, nobody: &Answer, member: &[Answer; 2], admin: &[Answer; 
             for answer in signed_in() {
                 check(!answer.sign_in_first(), "refuses a session", answer);
             }
-            // About themselves. What asks a member to confirm it's them asks
-            // an administrator too, which isn't administration.
-            let [own, others] = admin;
-            check(!own.confirm_first() || member[0].confirm_first(), "needs administration confirmed", own);
-            // About someone else, administration it is.
-            if route.uri.contains(ACCOUNT) {
-                check(others.confirm_first(), "opens another's without administration confirmed", others);
+            // What asks a member to confirm it's them asks an administrator
+            // too, which isn't administration.
+            for answer in admin {
+                check(!answer.confirm_first() || member[0].confirm_first(), "needs administration confirmed", answer);
             }
-            if route.uri.contains(ACCOUNT) || route.uri.contains(PROFILE) {
+            check(!member.iter().all(Answer::admins_only), "opens to no member (manager_session)", &member[0]);
+            // What's about any account is administration, of someone else's.
+            check(!route.uri.contains(ACCOUNT), "is about an account (own_or_admin_session)", &admin[1]);
+            if route.uri.contains(PROFILE) {
                 check(!member[1].succeeded(), "opens another's to a member", &member[1]);
             }
+        }
+        "manager_session" => {
+            check(nobody.sign_in_first(), "doesn't ask for a sign-in", nobody);
+            for answer in member {
+                check(answer.admins_only(), "opens to a member", answer);
+            }
+            for answer in admin {
+                check(!answer.sign_in_first() && !answer.admins_only(), "refuses an administrator", answer);
+                check(!answer.confirm_first(), "needs administration confirmed", answer);
+            }
+        }
+        "own_or_admin_session" => {
+            check(nobody.sign_in_first(), "doesn't ask for a sign-in", nobody);
+            for (answers, who) in [(member, "a member"), (admin, "an administrator")] {
+                let own = &answers[0];
+                let refused = own.sign_in_first() || own.admins_only() || own.confirm_first();
+                check(!refused, &format!("refuses {who} their own"), own);
+            }
+            // Another's account isn't there for a member.
+            check(member[1].code == "not_found", "opens another's to a member", &member[1]);
+            check(admin[1].confirm_first(), "opens another's without administration confirmed", &admin[1]);
         }
         "admin_session" => {
             check(nobody.sign_in_first(), "doesn't ask for a sign-in", nobody);

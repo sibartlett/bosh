@@ -76,7 +76,7 @@ pub use box_sets::{
     BoxSetEntry, BoxSetInfo, BoxSetPart, BoxSetPartInfo, BoxSetPictures, BoxSetPoster, BoxSetToFetch, BoxSetView,
     BoxSetsPage,
 };
-pub use brought::{Brought, BroughtCounts, BroughtPlay, FoundWork};
+pub use brought::{Brought, BroughtChanges, BroughtCounts, BroughtPlay, FoundWork};
 pub use browse::{HomeArrival, LibraryChanges};
 pub use close_calls::{CLOSE_CALLS_AT_MOST, CloseCallList, CloseCallOf, Closed, Rechecked, Revisit};
 pub use collections::{
@@ -152,8 +152,8 @@ pub use rules::{
     RulePlace, RuleProblem, RuleScope, SHOW_FIELDS, SmartRule, UNITS, rule_fields,
 };
 pub use scanned::{
-    FileFacts, Group, GroupFile, GroupPart, Guess, KnownDrive, KnownFile, MISSING_FOR, NewPart, Regrouped, ScanTarget,
-    WatchTarget, WorkSummary, WorksPage, edition_key, sort_title,
+    DriveFile, FileFacts, Group, GroupFile, GroupPart, Guess, KnownDrive, KnownFile, MISSING_FOR, NewPart, Regrouped,
+    ScanTarget, WatchTarget, WorkSummary, WorksPage, edition_key, sort_title,
 };
 pub use search::{BUILD_EVERY, Found, QUERY_AT_MOST, RESULTS, RESULTS_AT_MOST, Search, fold};
 pub use show_pages::{EpisodeListed, EpisodePlace, SeasonListed, ShowOwnFacts};

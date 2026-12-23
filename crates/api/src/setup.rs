@@ -152,7 +152,7 @@ fn parse(sent: &SetupProgressChange) -> Result<(SetupProgress, Option<Vec<SetupS
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn get_progress(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if let Err(response) = manager(&state, &headers).await {
@@ -182,7 +182,7 @@ pub(crate) async fn get_progress(State(state): State<AppState>, headers: HeaderM
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 422, description = "A step isn't one of setup's; `details.fields` says which", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn set_progress(
     State(state): State<AppState>,

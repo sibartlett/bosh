@@ -455,7 +455,8 @@ A Synology shared folder, mounted over SMB and over NFS, on the Linux VM
   mounts made on the host reach the container.
 - Do: unmount both, press Scan now, and move the server's clock on two
   days (or leave it that long) before scanning again. Mount them again
-  with one movie deleted from the disk, and press Scan now.
+  with one movie deleted from the disk, and wait 10 minutes without
+  pressing Scan now.
 - Pass: while they're away, their movies show as missing and none is
   hidden or removed; Settings → Libraries counts them. Once back, they
   play from where they were left, and only the deleted movie is hidden.

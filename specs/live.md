@@ -627,7 +627,9 @@ The rules that follow from that order:
 ### Taking over, among local viewers
 
 As in Pley: when every connection is held by local viewers, the server says
-which channels hold them and who watches (names only to administrators). A
+which channels hold them and who watches (names only to administrators),
+on which device by the name it has now
+([playback.md](playback.md#an-accounts-devices)). A
 viewer may take over a connection only they watch; an administrator may take
 one no other administrator watches. Everyone ended by a take-over is told,
 in words that name the taker only to people in the same home. A recording
@@ -983,6 +985,8 @@ the routes in `crates/api/src/live_recordings.rs`.
   requests are left out.
 - **The schedule** (`/live/schedule`, at most 15 days at a time) is worked
   out when a rule changes, after each guide refresh, and every 5 minutes.
+  Where it can't be (the database busy), what changed is kept all the same,
+  and it's tried again at once, then every 10 seconds.
   Each rule's airings in the guide ahead are its candidates (the airing it
   was made from first); a program already recorded, canceled, or (for a
   series or movie) already in the library is skipped. Two rules recording

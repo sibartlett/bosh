@@ -262,6 +262,12 @@ impl Setup {
         }
     }
 
+    async fn execute(&self, sql: &'static str) {
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::query(sql).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+
     async fn schedule(&self, asker: &Asker) -> Vec<RecordingView> {
         self.recordings.schedule_of(asker, T0 - 600 * MINUTE, T0 + 7 * 1440 * MINUTE).await.unwrap()
     }
@@ -741,6 +747,39 @@ async fn a_rule_keeps_its_latest_or_what_its_profile_has_not_watched() {
     s.recordings.tick().await.unwrap();
     assert_eq!(s.state_of(planned[1]).await, RecordingState::Deleted);
     assert_eq!(s.state_of(planned[2]).await, RecordingState::Recorded);
+}
+
+/// A rule told to keep fewer is changed, though what goes can't yet: it
+/// goes at a later round.
+#[tokio::test]
+async fn what_a_changed_rule_no_longer_keeps_goes_later_where_it_cant_now() {
+    let s = setup().await;
+    s.provider("a", &[("One", "one.uk")], 1).await;
+    let ep = |n: u32| format!("<episode-num system=\"xmltv_ns\">0.{}.</episode-num>", n - 1);
+    let (e1, e2) = (ep(1), ep(2));
+    s.guide(&[P("one.uk", 10, 10, "Quiz", &e1), P("one.uk", 30, 10, "Quiz", &e2)]).await;
+    let one = s.channel("One").await;
+    let rule = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Series, one, 10, s.shows)).await.unwrap();
+    let planned: Vec<Uuid> = s.schedule(&sam()).await.iter().map(|r| r.id).collect();
+    for &id in &planned {
+        s.record_through(id).await;
+    }
+    s.execute(
+        "CREATE TRIGGER refuse_deleting BEFORE UPDATE OF state ON live_recordings WHEN new.state = 'deleted'
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    )
+    .await;
+    let change = RuleChange { keep: Some(Keep::Latest), keep_latest: Some(1), ..RuleChange::default() };
+    let changed = s.recordings.change_rule(&sam(), rule.id, change).await.unwrap();
+    assert_eq!((changed.keep, changed.keep_latest), (Keep::Latest, Some(1)));
+    assert_eq!(s.state_of(planned[0]).await, RecordingState::Recorded, "refused");
+    s.clock.advance(Duration::from_secs(600));
+    s.recordings.tick().await.expect("the round goes on");
+    s.execute("DROP TRIGGER refuse_deleting").await;
+    s.clock.advance(Duration::from_secs(600));
+    s.recordings.tick().await.unwrap();
+    assert_eq!(s.state_of(planned[0]).await, RecordingState::Deleted);
+    assert_eq!(s.state_of(planned[1]).await, RecordingState::Recorded);
 }
 
 #[tokio::test]
@@ -1261,6 +1300,70 @@ async fn a_recordings_feed_that_stops_playing_leaves_later_airings_and_other_pro
     let next = all.iter().find(|r| start_of(r) == 120).unwrap();
     assert_eq!((next.state, next.reason.as_deref()), (RecordingState::Scheduled, None));
     s.recordings.pause_all().await;
+}
+
+/// A rule saved is made, though the schedule can't be worked out just
+/// after: what it records comes at the next round.
+#[tokio::test]
+async fn a_rule_is_made_though_the_schedule_fails_after_it() {
+    let s = setup().await;
+    s.provider("a", &[("News", "news.uk"), ("Two", "two.uk")], 2).await;
+    s.guide(&[
+        P("news.uk", 10, 30, "Big Match", "<sub-title>Final</sub-title>"),
+        P("two.uk", 300, 30, "Small Match", "<sub-title>Final</sub-title>"),
+    ])
+    .await;
+    let (news, two) = (s.channel("News").await, s.channel("Two").await);
+    s.execute(
+        "CREATE TRIGGER refuse_recording BEFORE INSERT ON live_recordings BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    )
+    .await;
+    let made = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, news, 10, s.shows)).await.unwrap();
+    let brought = s.recordings.add_new_rule(&sam(), Setup::rule(RuleKind::Program, two, 300, s.shows)).await.unwrap();
+    // Tried at the next tick, then again soon after, not in 5 minutes.
+    assert!(s.recordings.tick().await.is_err(), "refused still");
+    s.execute("DROP TRIGGER refuse_recording").await;
+    s.recordings.tick().await.unwrap();
+    assert!(s.schedule(&sam()).await.is_empty(), "not at every tick");
+    s.clock.advance(Duration::from_secs(10));
+    s.recordings.tick().await.unwrap();
+    let mut rules: Vec<_> = s.schedule(&sam()).await.into_iter().filter_map(|r| r.rule).collect();
+    rules.sort();
+    let mut expected = vec![made.id, brought];
+    expected.sort();
+    assert_eq!(rules, expected);
+}
+
+/// So is a change saved to one, a rule removed, and a recording skipped.
+#[tokio::test]
+async fn whats_saved_is_done_though_the_schedule_fails_after_it() {
+    let s = setup().await;
+    s.provider("a", &[("News", "news.uk"), ("Two", "two.uk")], 2).await;
+    s.guide(&[
+        P("news.uk", 100, 30, "Big Match", "<sub-title>Final</sub-title>"),
+        P("two.uk", 300, 30, "Small Match", "<sub-title>Final</sub-title>"),
+        P("two.uk", 500, 30, "Late Match", "<sub-title>Final</sub-title>"),
+    ])
+    .await;
+    let (news, two) = (s.channel("News").await, s.channel("Two").await);
+    let big = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, news, 100, s.shows)).await.unwrap();
+    let small = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, two, 300, s.shows)).await.unwrap();
+    let skipped = s.schedule(&sam()).await.into_iter().find(|r| r.rule == Some(big.id)).unwrap().id;
+    // One more to schedule, which can't be: every plan fails.
+    s.execute(
+        "CREATE TRIGGER refuse_recording BEFORE INSERT ON live_recordings BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    )
+    .await;
+    s.recordings.add_new_rule(&sam(), Setup::rule(RuleKind::Program, two, 500, s.shows)).await.unwrap();
+    assert!(s.recordings.schedule().await.is_err());
+
+    let change = RuleChange { priority: Some(Priority::High), ..RuleChange::default() };
+    assert_eq!(s.recordings.change_rule(&sam(), small.id, change).await.unwrap().priority, Priority::High);
+    s.recordings.remove_rule(&sam(), small.id).await.unwrap();
+    s.recordings.remove_recording(&sam(), skipped).await.unwrap();
+    // Asked again, it would be deleted for good.
+    s.execute("DROP TRIGGER refuse_recording").await;
+    assert!(s.recordings.restore_recording(&sam(), skipped).await.unwrap().is_some(), "a skip can be undone");
 }
 
 #[tokio::test]

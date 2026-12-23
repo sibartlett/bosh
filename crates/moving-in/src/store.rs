@@ -745,16 +745,15 @@ impl Store {
     }
 
     /// Marks a person's `items` brought and saves the run's `step` and
-    /// `progress`, which count them, as one.
-    pub async fn brought(
-        &self,
+    /// `progress`, which count them, in the transaction that brings them.
+    pub async fn set_states_brought_in(
+        tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
         run: Uuid,
         items: &[(String, String)],
         step: &str,
         progress: &Progress,
     ) -> Result<(), db::DbError> {
-        let mut tx = self.db.write().await?;
-        Self::save_progress_in(&mut tx, run, step, progress).await?;
+        Self::save_progress_in(tx, run, step, progress).await?;
         for (rating_key, person) in items {
             sqlx::query!(
                 "UPDATE moving_in_states SET brought = 1 WHERE run_id = ?1 AND rating_key = ?2 AND person = ?3",
@@ -762,10 +761,9 @@ impl Store {
                 rating_key,
                 person
             )
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
         }
-        tx.commit().await?;
         Ok(())
     }
 

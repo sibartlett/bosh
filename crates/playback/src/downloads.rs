@@ -66,7 +66,7 @@ use crate::subtitles::Wanted;
 pub use clear::Cleared;
 pub use devices::{
     CHOSEN_NAME_AT_MOST, Connected, DEVICES_AT_MOST, Device, DeviceChange, DeviceRemoved, NAME_AT_MOST, Naming,
-    OnDevice, OpenBrowser,
+    OnDevice, OpenDevice,
 };
 
 /// The job that converts a file; its subject is the file's id.
@@ -619,8 +619,11 @@ struct Inner {
     /// replaced.
     disk: RwLock<DiskSpace>,
     changes: Listeners<Changed>,
-    /// How many tabs of each browser are open now, by its account and id.
-    open: devices::OpenBrowsers,
+    /// How many connections each device has open now, by its account and id.
+    open: devices::OpenDevices,
+    /// Held to forget devices ([`devices::Forgetting`]), and shared to read
+    /// the record of one that connects.
+    forgetting: tokio::sync::RwLock<()>,
 }
 
 /// A disk's free space and size, in bytes, for a path on it; `None` where
@@ -647,7 +650,8 @@ impl Downloads {
                 jobs: OnceLock::new(),
                 disk: RwLock::new(Arc::new(crate::machine::free_and_total)),
                 changes: Listeners::default(),
-                open: devices::OpenBrowsers::default(),
+                open: devices::OpenDevices::default(),
+                forgetting: tokio::sync::RwLock::default(),
             }),
         }
     }

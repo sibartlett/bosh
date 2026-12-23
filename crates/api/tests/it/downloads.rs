@@ -298,6 +298,12 @@ pub(crate) async fn server() -> Server {
 }
 
 impl Server {
+    async fn execute(&self, sql: &'static str) {
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::raw_sql(sql).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+
     pub(crate) async fn send(
         &self,
         who: &str,
@@ -718,6 +724,10 @@ async fn what_was_played_offline_is_kept_only_where_its_newer() {
     assert_eq!(watched["kept"], 1);
     let work = json(s.send("sam", Method::GET, &format!("/api/v1/works/{}", s.work), None, None).await).await;
     assert_eq!(work["watched"], true, "{work}");
+    let named = sqlx::query_scalar::<_, String>("SELECT device FROM history");
+    let named = named.fetch_all(s.db.read()).await.unwrap();
+    assert_eq!(named.len(), 1);
+    assert!(!named[0].is_empty(), "named, though it never streamed");
     // Too many at once is refused.
     let many: Vec<Value> =
         (0..501).map(|_| json!({ "work": s.work, "copy": s.copy, "position_ms": 1, "at": now })).collect();
@@ -1459,6 +1469,78 @@ async fn past_the_most_apps_devices_the_longest_unseen_not_renamed_makes_way() {
     assert!(!ids.contains(&Uuid::from_u128(0x1001).to_string()));
 }
 
+/// One that's connected keeps its record, however long unseen; with none
+/// to make way, a new one isn't kept.
+#[tokio::test]
+async fn past_the_most_apps_devices_one_connected_never_makes_way() {
+    let s = server().await;
+    let account = SAM.account;
+    let most = u128::try_from(playback::downloads::DEVICES_AT_MOST).unwrap();
+    let id = |n: u128| Uuid::from_u128(0x1000 + n);
+    let heard = |n| s.downloads.app_device(account, id(n), "Swiftfin", "iPad", "swiftfin-ipad");
+    let kept = async |n| s.downloads.device(account, id(n)).await.unwrap().is_some();
+    for n in 0..most {
+        heard(n).await.unwrap();
+        s.clock.advance(Duration::from_secs(1));
+    }
+    let oldest = s.downloads.device_open(account, id(0));
+    heard(most).await.unwrap();
+    assert!(kept(0).await && !kept(1).await && kept(most).await);
+
+    let _rest: Vec<_> = (2..=most).map(|n| s.downloads.device_open(account, id(n))).collect();
+    let refused = heard(1).await;
+    assert!(matches!(refused, Err(playback::downloads::DownloadError::TooManyDevices)), "{refused:?}");
+    drop(oldest);
+    heard(1).await.unwrap();
+    assert!(!kept(0).await);
+}
+
+/// Removing an app's device and signing the app out are one change: where
+/// one can't be written neither is, and removing it again does both.
+#[tokio::test]
+async fn an_apps_device_is_never_removed_with_its_app_left_signed_in() {
+    let s = server().await;
+    let tv = Uuid::from_u128(0x7e);
+    s.downloads.app_device(SAM.account, tv, "Infuse", "Apple TV", "infuse-tv").await.unwrap();
+    s.execute(
+        "INSERT INTO jellyfin_tokens (id, token_hash, account_id, profile_id, app, device_id, created, last_used)
+             SELECT X'01', X'02', account_id, id, 'Infuse', 'infuse-tv', 0, 0 FROM profiles WHERE name = 'sam';
+         CREATE TRIGGER refuse_sign_out BEFORE DELETE ON jellyfin_tokens BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+    )
+    .await;
+    let remove = || s.send("sam", Method::DELETE, "/api/v1/devices/00000000-0000-0000-0000-00000000007e", None, None);
+    let signed_in = async || {
+        let count = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM jellyfin_tokens");
+        count.fetch_one(s.db.read()).await.unwrap()
+    };
+    assert_eq!(remove().await.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert!(s.downloads.device(SAM.account, tv).await.unwrap().is_some(), "still there to remove");
+    assert_eq!(signed_in().await, 1);
+
+    s.execute("DROP TRIGGER refuse_sign_out").await;
+    assert_eq!(remove().await.status(), StatusCode::NO_CONTENT);
+    assert!(s.downloads.device(SAM.account, tv).await.unwrap().is_none());
+    assert_eq!(signed_in().await, 0);
+}
+
+/// A device removed is removed, though its downloads' work can't be
+/// ended just after.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_is_removed_though_its_downloads_files_cant_go_yet() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    assert_eq!(s.ask("sam", SAMS_PHONE).await.status(), StatusCode::CREATED);
+    s.execute(
+        "CREATE TRIGGER refuse_keeping BEFORE UPDATE OF kept ON download_files
+         BEGIN SELECT RAISE(ABORT, 'refused'); END;
+         CREATE TRIGGER refuse_going BEFORE DELETE ON download_files BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+    )
+    .await;
+    let uri = format!("/api/v1/devices/{SAMS_PHONE}");
+    assert_eq!(s.send("sam", Method::DELETE, &uri, None, None).await.status(), StatusCode::NO_CONTENT);
+    assert!(s.downloads.device(SAM.account, SAMS_PHONE).await.unwrap().is_none());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_manager_is_told_who_downloads_only_on_chosen_devices() {
     let s = server().await;
@@ -1943,9 +2025,9 @@ async fn a_browser_with_a_tab_open_keeps_its_record_while_others_make_way() {
         s.downloads.browser_connected(SAM.account, id(n), "Firefox on Linux").await.unwrap()
     };
     let most = playback::downloads::DEVICES_AT_MOST as u128;
-    let tabs = [s.downloads.browser_open(SAM.account, id(0)), s.downloads.browser_open(SAM.account, id(0))];
+    let tabs = [s.downloads.device_open(SAM.account, id(0)), s.downloads.device_open(SAM.account, id(0))];
     // Another account's tab on a browser with the same id is no matter.
-    let _alexs = s.downloads.browser_open(Uuid::from_u128(0xa1), id(1));
+    let _alexs = s.downloads.device_open(Uuid::from_u128(0xa1), id(1));
     for n in 0..most {
         assert!(connect(n).await.is_some());
     }

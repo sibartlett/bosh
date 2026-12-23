@@ -1,6 +1,7 @@
 // Administration reads, and the pages that use them
 // (specs/accounts.md#confirming-for-administration): every read whose
-// route is an administration one (`x-access` `admin` or `admin_session`),
+// route is an administration one (`x-access` `admin` or `admin_session`)
+// or is one about another account (`own_or_admin_session`),
 // and every file outside the administration pages that makes one or
 // imports one. Such a read, made while the confirmation has lapsed, is
 // refused, and away from administration it asks for the password only
@@ -52,10 +53,13 @@ const CHECKED: Record<string, string> = {
   // Asked for by the person (`ASKS`), so a lapsed confirmation asks.
   "collections/Editor.tsx": "See as",
   "ui/FolderPicker.tsx": "choosing a folder",
+  // A profile of the person's own account, which is no administration.
+  "account/AppearancePart.tsx": "Account's own profiles",
+  "account/PinPart.tsx": "Account's own profiles",
+  "account/ProfileArea.tsx": "Account's own profiles",
+  "account/ProfilesArea.tsx": "Account's own profiles",
+  "account/data.ts": "Account's own profiles",
 };
-
-/** An account's own main profile makes these about itself; of another account, they're administration reads. */
-const ACCOUNT = ["/api/v1/accounts/{id}", "/api/v1/accounts/{id}/sessions"];
 
 /** `path` relative to `src`, with `/` between its parts. */
 const within = (path: string) => path.replace(/\\/g, "/");
@@ -72,7 +76,7 @@ function joined(folder: string, from: string): string {
 test("administration reads are used only by administration pages, and the files checked", () => {
   const administration = new Set(
     Object.entries(document.paths)
-      .filter(([path, operations]) => /^admin/.test(operations.get?.["x-access"] ?? "") || ACCOUNT.includes(path))
+      .filter(([, operations]) => /^(admin|own_or_admin_session$)/.test(operations.get?.["x-access"] ?? ""))
       .map(([path]) => path),
   );
   // Settings' own reads, which the server refuses until confirmed, say so.

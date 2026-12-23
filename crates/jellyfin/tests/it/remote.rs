@@ -54,6 +54,8 @@ struct Server {
     catalog: catalog::Catalog,
 }
 
+const FILM: &str = "Heat (1995).mp4";
+
 /// A server with two accounts and one movie, whose app sockets check their
 /// sign-in every second, serving on a port of its own.
 async fn server() -> Server {
@@ -62,13 +64,13 @@ async fn server() -> Server {
 
 /// The server, its sockets checking their sign-ins every `check`.
 async fn server_checking_every(check: Duration) -> Server {
-    server_with(check, None).await
+    server_with(check, None, &[FILM]).await
 }
 
 /// The server, its sockets checking their sign-ins every `check`, and the
 /// web client's players given `answer_within` to answer, if said, rather
-/// than five seconds.
-async fn server_with(check: Duration, answer_within: Option<Duration>) -> Server {
+/// than five seconds. Its movie's versions are `films`.
+async fn server_with(check: Duration, answer_within: Option<Duration>, films: &[&str]) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
     let kept_db = db.clone();
@@ -92,10 +94,13 @@ async fn server_with(check: Duration, answer_within: Option<Duration>) -> Server
     let sam = format!("{SESSION_COOKIE}={}", signed_in.token.expose());
     let catalog = catalog::Catalog::new(context.clone(), db.clone());
     let media = tempfile::tempdir().unwrap();
-    let film = media.path().join("Heat (1995).mp4");
-    std::fs::write(&film, vec![7u8; 4096]).unwrap();
-    let file = std::fs::File::options().write(true).open(&film).unwrap();
-    file.set_modified(UNIX_EPOCH + Duration::from_secs(1_700_000_000)).unwrap();
+    for (n, name) in (7u8..).zip(films) {
+        let film = media.path().join(name);
+        std::fs::create_dir_all(film.parent().unwrap()).unwrap();
+        std::fs::write(&film, vec![n; 4096]).unwrap();
+        let file = std::fs::File::options().write(true).open(&film).unwrap();
+        file.set_modified(UNIX_EPOCH + Duration::from_secs(1_700_000_000)).unwrap();
+    }
     let library = catalog
         .add_library(NewLibrary {
             name: "Movies".into(),
@@ -370,6 +375,70 @@ async fn moonfin(s: &Server) -> (String, Socket, String) {
     let sessions = json(s.app(MOONFIN, &token, Method::GET, "/Sessions?DeviceId=pixel-1", None).await).await;
     let id = sessions[0]["Id"].as_str().unwrap().to_owned();
     (token, socket, as_target(&id))
+}
+
+/// An app connected keeps its device's record, however long unseen, as
+/// others' come past the most an account keeps.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_connected_apps_device_never_makes_way_for_another() {
+    let s = server().await;
+    let device = |id: &str| format!(r#"MediaBrowser Client="Swiftfin", Device="iPad", DeviceId="{id}", Version="1.3""#);
+    let kept = async || {
+        let ids = sqlx::query_scalar::<_, String>("SELECT app_device_id FROM account_devices WHERE app IS NOT NULL");
+        ids.fetch_all(s.db.read()).await.unwrap()
+    };
+    let heard = async |id: &str| {
+        // All of them within a minute: past that, a socket that says nothing
+        // is lost.
+        s.clock.advance(Duration::from_millis(100));
+        let (token, _) = s.sign_in(&device(id), "sam").await;
+        let asked = s.app(&device(id), &token, Method::GET, "/System/Info", None).await;
+        assert_eq!(asked.status(), StatusCode::OK);
+        token
+    };
+    let first = heard("ipad-0").await;
+    let mut socket = app_socket(&s, &first).await;
+    next_of(&mut socket, "ForceKeepAlive").await;
+    for n in 1..=playback::downloads::DEVICES_AT_MOST {
+        heard(&format!("ipad-{n}")).await;
+    }
+    let kept = kept().await;
+    assert_eq!(kept.len(), usize::try_from(playback::downloads::DEVICES_AT_MOST).unwrap());
+    assert!(kept.iter().any(|id| id == "ipad-0"), "connected");
+    assert!(!kept.iter().any(|id| id == "ipad-1"), "the longest unseen of the rest");
+}
+
+/// A stop come late for a version the app left leaves the one it plays now
+/// shown to remotes.
+#[tokio::test]
+async fn a_late_stop_of_another_version_leaves_what_plays() {
+    let versions = ["Heat (1995)/Heat (1995) - 1080p.mp4", "Heat (1995)/Heat (1995) - 2160p.mp4"];
+    let s = server_with(Duration::from_secs(1), None, &versions).await;
+    let (token, _socket, id) = moonfin(&s).await;
+    let mut web = web_socket(&s, &s.sam).await;
+    target(&mut web, &id).await;
+    let uri = format!("/Items/{}", s.id());
+    let opened = json(s.app(MOONFIN, &token, Method::GET, &uri, None).await).await;
+    let report = |version: usize| {
+        let version = &opened["MediaSources"][version]["Id"];
+        assert!(version.is_string(), "{opened}");
+        json!({ "ItemId": s.id(), "MediaSourceId": version, "PositionTicks": 60_000 * TICKS_PER_MS, "IsPaused": false })
+    };
+    for version in [1, 0] {
+        let asked = json!({ "MediaSourceId": opened["MediaSources"][version]["Id"] });
+        s.app(MOONFIN, &token, Method::POST, &format!("{uri}/PlaybackInfo"), Some(asked)).await;
+        s.clock.advance(Duration::from_secs(10));
+        s.app(MOONFIN, &token, Method::POST, "/Sessions/Playing", Some(report(version))).await;
+    }
+    until(&mut web, |m| m["type"] == "target" && m["target"]["state"]["playing"] == "playing").await;
+    let playing = async || {
+        let sessions = json(s.app(MOONFIN, &token, Method::GET, "/Sessions?DeviceId=pixel-1", None).await).await;
+        sessions[0]["NowPlayingItem"]["Id"] == s.id()
+    };
+    s.app(MOONFIN, &token, Method::POST, "/Sessions/Playing/Stopped", Some(report(1))).await;
+    assert!(playing().await, "the other version goes on");
+    s.app(MOONFIN, &token, Method::POST, "/Sessions/Playing/Stopped", Some(report(0))).await;
+    assert!(!playing().await);
 }
 
 #[tokio::test]
@@ -1445,7 +1514,7 @@ async fn a_queued_title_the_profile_no_longer_sees_isnt_listed_in_its_session() 
 async fn a_play_the_player_refuses_leaves_its_queue_as_it_was() {
     // A short answer window, so the player that doesn't answer isn't
     // waited on for long.
-    let s = server_with(Duration::from_secs(1), Some(Duration::from_millis(1500))).await;
+    let s = server_with(Duration::from_secs(1), Some(Duration::from_millis(1500)), &[FILM]).await;
     let (token, _moonfin, _) = moonfin(&s).await;
     let mut player = web_socket(&s, &s.sam).await;
     let device = Uuid::from_u128(9);

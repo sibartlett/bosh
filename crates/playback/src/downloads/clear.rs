@@ -125,7 +125,8 @@ impl Downloads {
         files += self.make_room(0).await?.1;
         files += self.room_for(0, Room::Enough).await?.1;
         let mut tx = self.db().write().await?;
-        let (devices, forgotten) = devices::forget_devices(&mut tx, None, &self.open_browsers(None), now).await?;
+        let forgetting = self.forgetting(None).await;
+        let (devices, forgotten) = devices::forget_devices(&mut tx, None, &forgetting, now).await?;
         // A removed device's downloads, still to be told to go, go once it
         // has been away as long as an unseen device is kept.
         let canceled = sqlx::query!(
@@ -145,6 +146,7 @@ impl Downloads {
         .fetch_all(&mut *tx)
         .await?;
         tx.commit().await?;
+        drop(forgetting);
         self.tell(canceled.into_iter().map(|r| (r.profile, r.id)).chain(forgotten));
         // Rows no download needs any more: those pruned, those of devices
         // forgotten, and any a failure left. Those made are kept.

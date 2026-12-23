@@ -166,7 +166,7 @@ fn info(state: &AppState, waiting: Waiting, waiting_for: Option<&'static str>) -
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn list(
     State(state): State<AppState>,
@@ -285,7 +285,7 @@ fn close_info(state: &AppState, closed: Closed) -> CloseCallInfo {
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn close_calls(
     State(state): State<AppState>,
@@ -326,7 +326,7 @@ pub(crate) async fn close_calls(
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 404, description = "There's no such close call", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn close_call_right(
     State(state): State<AppState>,
@@ -387,7 +387,7 @@ pub(crate) struct CloseCallChoice {
         (status = 422, description = "The provider has no work with that id; `details.fields` says so", body = ApiError),
         (status = 503, description = "There's no provider to ask, or it can't be reached", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn close_call_match(
     State(state): State<AppState>,
@@ -443,7 +443,7 @@ async fn waiting(state: &AppState, work: Result<Path<Uuid>, PathRejection>) -> R
         (status = 404, description = "The work isn't waiting for a match", body = ApiError),
         (status = 409, description = "It changed meanwhile", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn own(
     State(state): State<AppState>,
