@@ -38,6 +38,26 @@ struct Server {
     api: Api,
 }
 
+/// Casting that finds no device.
+pub(crate) fn casting(
+    context: &Context,
+    db: &db::Db,
+    catalog: &catalog::Catalog,
+    playback: &playback::Playback,
+) -> cast::Casting {
+    let options = cast::Options {
+        listening: cast::Listening { address: "127.0.0.1:8096".parse().unwrap(), loopback: false },
+        setup_port: 9,
+        look: Box::new(cast::Mdns),
+        docker_bridge: true,
+        cast_within: cast::CAST_WITHIN,
+        sees: None,
+        seer: None,
+        live_rules: None,
+    };
+    cast::Casting::new(context.clone(), db.clone(), catalog.clone(), playback.clone(), &[3; 32], options)
+}
+
 /// A server listening on its own computer only, casting or not.
 async fn server(viewer: Option<Viewer>, casting: bool) -> Server {
     let dir = tempfile::tempdir().unwrap();
@@ -83,18 +103,7 @@ async fn server(viewer: Option<Viewer>, casting: bool) -> Server {
     let mut api =
         Api::new(context.clone(), db.clone(), accounts, catalog.clone(), connections, jobs, Arc::new(Signed(viewer)));
     if casting {
-        let listening = cast::Listening { address: "127.0.0.1:8096".parse().unwrap(), loopback: false };
-        let options = cast::Options {
-            listening,
-            setup_port: 9,
-            look: Box::new(cast::Mdns),
-            docker_bridge: true,
-            cast_within: cast::CAST_WITHIN,
-            sees: None,
-            seer: None,
-            live_rules: None,
-        };
-        let casting = cast::Casting::new(context, db, catalog, playback, &[3; 32], options);
+        let casting = self::casting(&context, &db, &catalog, &playback);
         casting.load().await.unwrap();
         api = api.with_casting(casting);
     }

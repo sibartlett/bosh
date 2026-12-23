@@ -279,7 +279,7 @@ async fn an_ipv6_address_alone_is_not_listened_for() {
 }
 
 /// Runs `sql` on the server's database.
-async fn run(db: &db::Db, sql: &'static str) {
+pub(crate) async fn run(db: &db::Db, sql: &'static str) {
     let mut tx = db.write().await.unwrap();
     sqlx::query(sql).execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();

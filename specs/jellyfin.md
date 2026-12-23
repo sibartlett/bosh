@@ -828,9 +828,9 @@ Decided by the owner (#567).
   Jellyfin-compatible app signs in from (its `DeviceId` and `Device`
   from the `Authorization` header) is recorded among the account's
   devices, named for the app and the device ("Infuse · Apple TV"), when
-  it's first seen and at most hourly after. Signing in again records it
-  at once, removed since or not, and so does its socket connecting where
-  its record made way for another's. It is marked as an app's:
+  it's first seen and at most hourly after. One no longer recorded
+  (removed, or made way for another) is recorded again as the app signs
+  in again or its socket connects. It is marked as an app's:
   it never checks in, collects a converted download or is sent one, and
   isn't pushed to. Its id is the app's `DeviceId` hashed with the
   account, so two accounts' apps never share one.
@@ -853,7 +853,7 @@ Decided by the owner (#567).
   reinstalled, or jellyfin-web in a cleared browser, is a new device
   each time), and with every one renamed or connected a new one isn't recorded, so
   downloads there go only to profiles allowed any device. It's tried again
-  an hour later, or as the app signs in again. A browser never
+  an hour later, or as the app signs in again or connects. A browser never
   takes an app's device over or checks in as it.
 
 ### Trickplay

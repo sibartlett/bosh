@@ -163,23 +163,7 @@ async fn server() -> Server {
         dir.path().join("recordings"),
         live::recordings::RecordTimings::default(),
     );
-    let casting = cast::Casting::new(
-        context.clone(),
-        db.clone(),
-        catalog.clone(),
-        playback.clone(),
-        &[3; 32],
-        cast::Options {
-            listening: cast::Listening { address: "127.0.0.1:8096".parse().unwrap(), loopback: false },
-            setup_port: 9,
-            look: Box::new(cast::Mdns),
-            docker_bridge: true,
-            cast_within: cast::CAST_WITHIN,
-            sees: None,
-            seer: None,
-            live_rules: None,
-        },
-    );
+    let casting = crate::cast::casting(&context, &db, &catalog, &playback);
     let (_, push) = crate::push::fake(&db, context.clone());
     let api = Api::new(context.clone(), db.clone(), accounts, catalog, connections, jobs, auth)
         .with_playback(playback)
@@ -284,7 +268,8 @@ fn there(path: &str, name: &str) -> Option<&'static str> {
     Some(match name {
         "id" if path.starts_with("/api/v1/accounts/{id}") => ACCOUNT,
         "id" if path.starts_with("/api/v1/profiles/{id}") => PROFILE,
-        "id" | "session" if path.starts_with(&format!("/api/v1/playback/{{{name}}}")) => PLAYING,
+        "id" if path.starts_with("/api/v1/playback/{id}") => PLAYING,
+        "session" if path.starts_with("/api/v1/playback/{session}") => PLAYING,
         "session" => SESSION,
         _ => return None,
     })
@@ -388,12 +373,14 @@ fn routes(document: &Value) -> Vec<Route> {
     routes
 }
 
-/// Routes whose handlers answer `unavailable` here, for want of a part of
-/// the server this one hasn't: only what they check before it is checked.
+/// Routes whose handlers answer `unavailable` here, as this server hasn't
+/// the part they need: what they check after that isn't seen.
 const UNREACHED: [&str; 9] = [
-    // The server's address, but for one: its secret key.
+    // The server's address.
     "GET /.well-known/away-check",
+    // Its secret key.
     "POST /api/v1/account/two-step/app",
+    // Its address.
     "POST /api/v1/away-check/start",
     "GET /api/v1/away-check/{id}/download",
     "POST /api/v1/away-check/{id}/report",
@@ -414,6 +401,11 @@ fn drift(route: &Route, nobody: &Answer, member: &[Answer; 2], admin: &[Answer; 
         }
     };
     let signed_in = || member.iter().chain(admin);
+    if route.uri.contains(PLAYING) {
+        for [own, _] in [member, admin] {
+            check(own.code != "not_found", "doesn't find what they play", own);
+        }
+    }
     match route.access.as_str() {
         "public" | "key" => {
             for answer in signed_in().chain([nobody]) {
@@ -441,8 +433,7 @@ fn drift(route: &Route, nobody: &Answer, member: &[Answer; 2], admin: &[Answer; 
                 check(!member[1].succeeded(), "opens another's to a member", &member[1]);
             }
             if route.uri.contains(PLAYING) {
-                for [own, others] in [member, admin] {
-                    check(own.code != "not_found", "doesn't find their own", own);
+                for [_, others] in [member, admin] {
                     check(!others.succeeded(), "opens another's", others);
                 }
             }
@@ -463,8 +454,6 @@ fn drift(route: &Route, nobody: &Answer, member: &[Answer; 2], admin: &[Answer; 
                 let own = &answers[0];
                 let refused = own.sign_in_first() || own.admins_only() || own.confirm_first();
                 check(!refused, &format!("refuses {who} their own"), own);
-                let found = own.code != "not_found" || !route.uri.contains(PLAYING);
-                check(found, &format!("doesn't find {who}'s own"), own);
             }
             // Another's account isn't there for a member.
             check(member[1].code == "not_found", "opens another's to a member", &member[1]);

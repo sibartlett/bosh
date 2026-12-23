@@ -471,8 +471,8 @@ pub struct UnsavedRule<'a> {
     /// The wants of the replaced rules' recordings.
     wants: Vec<Uuid>,
     recordings: &'a Recordings,
-    /// Let go of after the write.
-    _planning: tokio::sync::MutexGuard<'a, ()>,
+    /// The schedule isn't worked out until it's saved.
+    planning: tokio::sync::MutexGuard<'a, ()>,
 }
 
 impl UnsavedRule<'_> {
@@ -497,7 +497,7 @@ impl UnsavedRule<'_> {
 
     /// [`Self::save`], the schedule the caller's to work out again.
     async fn commit(self) -> Result<Uuid, LiveError> {
-        let Self { id, tx, wants, recordings, _planning: planning } = self;
+        let Self { id, tx, wants, recordings, planning } = self;
         tx.commit().await?;
         drop(planning);
         for want in wants {
@@ -938,7 +938,7 @@ impl Recordings {
             // Else, nothing replaced either: the write is dropped whole.
             picked.ok_or_else(|| invalid("kind", RULE_EXISTS))?
         };
-        Ok(UnsavedRule { id, tx, wants, recordings: self, _planning: planning })
+        Ok(UnsavedRule { id, tx, wants, recordings: self, planning })
     }
 
     /// The rule of `profile` for what a rule of `kind`, made from the

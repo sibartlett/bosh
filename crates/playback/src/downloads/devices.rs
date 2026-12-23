@@ -303,9 +303,9 @@ impl Downloads {
         .await?)
     }
 
-    /// Whether `account`'s `device` is recorded. Of one open already
-    /// ([`Downloads::device_open`]) that is, it stays so: records going
-    /// meanwhile are waited for.
+    /// Whether `account`'s `device` is recorded, once any records going now
+    /// have gone: that of a device open already
+    /// ([`Downloads::device_open`]) then stays.
     pub async fn recorded(&self, account: Uuid, device: Uuid) -> Result<bool, DbError> {
         let _settled = self.inner.forgetting.read().await;
         Ok(self.device(account, device).await?.is_some())
