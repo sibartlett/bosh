@@ -4,7 +4,7 @@ import { fillEvery, Shelf, useResumeLayout } from "./browse";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { reopenAfter, reopenAtMost } from "./shell";
-import { at, events, me, serve, start, type Route } from "./testing";
+import { at, events, me, serve, settled, start, type Route } from "./testing";
 
 // The player's own work isn't tested here: it's asked to play, and fails.
 vi.mock("hls.js", () => ({ default: class {} }));
@@ -2320,7 +2320,7 @@ test("after a jump, earlier titles wait for the way up and leave the page where 
     const down = this.matches(".poster-grid li") && this.previousElementSibling ? 400 : 100;
     return new DOMRect(0, down - y, 100, 40);
   });
-  start("/libraries/l1");
+  const { client } = start("/libraries/l1");
   const bar = await screen.findByRole("group", { name: "Jump to a title" });
   expect(within(bar).getByRole("button", { name: "Numbers and other scripts" }).textContent).toBe("#");
   await userEvent.click(within(bar).getByRole("button", { name: "T" }));
@@ -2332,7 +2332,7 @@ test("after a jump, earlier titles wait for the way up and leave the page where 
   // Under a bar above the posters, the way up leads back to the bar.
   scroll(300);
   scroll(200);
-  await act(() => new Promise((done) => setTimeout(done, 20)));
+  await settled(client);
   expect(requests.some((r) => r.includes("before="))).toBe(false);
   // Beside the desktop alphabet, it loads what's before.
   const beside = document.createElement("style");
@@ -2412,6 +2412,8 @@ test("on a TV, earlier titles coming keep the focused one in the middle, unless 
 test("earlier titles asked for as the library changes still come, once it's been read again", async () => {
   const stream = events();
   const requests: string[] = [];
+  let answer = () => {};
+  const waits = new Promise<void>((resolve) => (answer = resolve));
   signedIn({
     "GET /api/v1/libraries/l1/letters": () => ({
       status: 200,
@@ -2422,7 +2424,7 @@ test("earlier titles asked for as the library changes still come, once it's been
     }),
     "GET /api/v1/libraries/l1/works": async (_, url) => {
       requests.push(url.search);
-      if (url.searchParams.has("before")) await new Promise((done) => setTimeout(done, 50));
+      if (url.searchParams.has("before")) await waits;
       return {
         status: 200,
         body: url.searchParams.has("from")
@@ -2436,7 +2438,10 @@ test("earlier titles asked for as the library changes still come, once it's been
   const target = await screen.findByRole("link", { name: "Tenet, 2020" });
   await waitFor(() => expect(document.activeElement).toBe(target));
   await userEvent.click(await screen.findByRole("button", { name: "Show earlier titles" }));
+  // The library changes while they're on their way.
+  await waitFor(() => expect(requests.at(-1)).toContain("before="));
   stream.send("works_changed", { libraries: ["l1"] });
+  answer();
   const came = await screen.findByRole("link", { name: /Heat, 1995/ });
   await waitFor(() => expect(document.activeElement).toBe(came));
   expect(requests.slice(-3).map((r) => r.includes("before="))).toEqual([true, false, true]);
@@ -2445,6 +2450,8 @@ test("earlier titles asked for as the library changes still come, once it's been
 test("earlier titles asked for as the library changes leave a failed refresh in sight", async () => {
   const stream = events();
   const requests: string[] = [];
+  let answer = () => {};
+  const waits = new Promise<void>((resolve) => (answer = resolve));
   signedIn({
     "GET /api/v1/libraries/l1/letters": () => ({
       status: 200,
@@ -2457,7 +2464,7 @@ test("earlier titles asked for as the library changes leave a failed refresh in 
       requests.push(url.search);
       if (url.searchParams.has("from") && requests.some((r) => r.includes("before=")))
         return { status: 400, body: { code: "invalid", message: "The refresh broke." } };
-      if (url.searchParams.has("before")) await new Promise((done) => setTimeout(done, 50));
+      if (url.searchParams.has("before")) await waits;
       return {
         status: 200,
         body: url.searchParams.has("from")
@@ -2466,14 +2473,17 @@ test("earlier titles asked for as the library changes leave a failed refresh in 
       };
     },
   });
-  start("/libraries/l1");
+  const { client } = start("/libraries/l1");
   await userEvent.click(await screen.findByRole("button", { name: "T" }));
   const target = await screen.findByRole("link", { name: "Tenet, 2020" });
   await waitFor(() => expect(document.activeElement).toBe(target));
   await userEvent.click(await screen.findByRole("button", { name: "Show earlier titles" }));
+  // The library changes while they're on their way.
+  await waitFor(() => expect(requests.at(-1)).toContain("before="));
   stream.send("works_changed", { libraries: ["l1"] });
+  answer();
   await screen.findByText("The refresh broke.", { exact: false });
-  await act(() => new Promise((done) => setTimeout(done, 100)));
+  await settled(client);
   expect(screen.getByText("The refresh broke.", { exact: false })).toBeTruthy();
   expect(requests.filter((r) => r.includes("before=")).length).toBe(1);
 });
@@ -2501,8 +2511,8 @@ test("earlier titles that failed don't stop the ones after from loading by thems
     }),
     "GET /api/v1/libraries/l1/works": async (_, url) => {
       requests.push(url.search);
-      // Long enough that the page shows it loading.
-      await new Promise((done) => setTimeout(done, 50));
+      // Not before the page shows it loading.
+      if (url.searchParams.has("after")) await screen.findByRole("button", { name: "Loading more…" });
       if (url.searchParams.has("before"))
         return { status: 500, body: { code: "internal", message: "The earlier page broke." } };
       const after = url.searchParams.get("after");
