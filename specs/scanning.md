@@ -695,7 +695,12 @@ and its first year, scored as movies are without runtimes (a show's files
 don't tell it apart), with close calls kept. A match fetches the show,
 then its seasons (at most 100, with at most 500 episodes each and 20
 guest stars an episode), twenty a request appended to the show's own
-answer, in the library's language, and writes them: each
+answer, in the library's language, and writes them. TMDB gives an episode
+nobody has translated no summary, and a name made of its number ("Épisode
+2"), so a season with one is asked for once more in English, which fills
+only the empty summaries, the season's own among them, and those names; an
+English name made of its number too changes nothing. A library in English
+asks once. What's written: each
 season and episode found by its number or made, so the show lists the
 episodes not here yet, each with its title, summary, air date, runtime,
 rating, still, guest stars, director and writer; its aired and absolute

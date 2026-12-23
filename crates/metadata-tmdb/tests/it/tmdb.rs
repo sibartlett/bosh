@@ -185,6 +185,59 @@ async fn a_shows_seasons_come_twenty_a_request() {
 }
 
 #[tokio::test]
+async fn episodes_nobody_has_translated_take_their_english_words() {
+    let fake = FakeTmdb::start(KEY, Vec::new()).await;
+    let episode = |number, name, overview, french| FakeEpisode {
+        overview,
+        translations: french,
+        ..FakeEpisode::new(number, name, "2026-01-01")
+    };
+    let seasons = vec![
+        FakeSeason { number: 1, episodes: vec![episode(1, "Pilot", "Begins.", &[("fr", "Pilote", "Ça commence.")])] },
+        FakeSeason {
+            number: 2,
+            episodes: vec![
+                episode(1, "Collide", "A collision.", &[("fr", "Collision", "Une collision.")]),
+                episode(2, "Adrift", "Lost at sea.", &[("fr", "", "")]),
+                episode(3, "Ashore", "Found.", &[("fr", "Le Rivage", "")]),
+                episode(4, "Episode 4", "", &[("fr", "", "")]),
+            ],
+        },
+    ];
+    fake.add_show(FakeShow { seasons, ..FakeShow::new(100, "Seaward", "2025-01-01") });
+    let setup = setup(&fake).await;
+    let tmdb = setup.provider(setup.add(serde_json::json!({ "api_key": KEY })).await).await;
+    let words = |season: &metadata_api::Season| -> Vec<(String, String)> {
+        season.episodes.iter().map(|e| (e.title.clone().unwrap(), e.summary.clone().unwrap_or_default())).collect()
+    };
+    let expected = [
+        ("Collision", "Une collision."),
+        ("Adrift", "Lost at sea."),
+        ("Le Rivage", "Found."),
+        // English has no name for it either.
+        ("Épisode 4", ""),
+    ]
+    .map(|(title, summary)| (title.to_owned(), summary.to_owned()));
+
+    let before = fake.paths().len();
+    let found = tmdb.seasons("100", &[1, 2], "fr-FR").await.unwrap();
+    assert_eq!(words(&found[0]), [("Pilote".to_owned(), "Ça commence.".to_owned())]);
+    assert_eq!(words(&found[1]), expected);
+    assert_eq!(fake.paths().len() - before, 2, "once more, in English");
+    let asked = fake.queries("/3/tv/100").pop().unwrap();
+    assert!(asked.contains("language=en-US") && !asked.contains("season%2F1"), "only the season that lacks: {asked}");
+    let alone = tmdb.season("100", 2, "fr-FR").await.unwrap().unwrap();
+    assert_eq!(words(&alone), expected);
+
+    // Nothing lacking, and a library in English: asked once.
+    for (numbers, language) in [(&[1][..], "fr-FR"), (&[1, 2], "en-GB")] {
+        let before = fake.paths().len();
+        tmdb.seasons("100", numbers, language).await.unwrap();
+        assert_eq!(fake.paths().len() - before, 1, "{language}");
+    }
+}
+
+#[tokio::test]
 async fn search_everywhere_finds_movies_and_shows_in_one_request_and_no_people() {
     let fake = FakeTmdb::start(
         KEY,
