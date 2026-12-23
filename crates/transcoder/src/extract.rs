@@ -646,7 +646,7 @@ impl Extractor {
                 wait,
                 &aside,
             );
-            (written, false)
+            (written, budget.read_failed())
         })
         .await
         .unwrap_or_else(|e| (Err(format!("the read through the cues failed: {e}")), false));
@@ -952,7 +952,7 @@ impl Extractor {
         let (read, read_failed) = tokio::task::spawn_blocking(move || {
             let _permit = permit;
             let budget = matroska::Budget::new(CUE_READ_BYTES, CUE_READ_TIME);
-            (read_through_cues(&file, &media, index, &target, &budget), false)
+            (read_through_cues(&file, &media, index, &target, &budget), budget.read_failed())
         })
         .await
         .unwrap_or_else(|e| (Err(format!("the read through the cues failed: {e}")), false));
@@ -2679,6 +2679,36 @@ Hi
         assert!(extractor.subtitle(&name, Some(2), Waits::Player).await.is_err());
         assert_eq!(ffmpeg_runs(dir.path()).len(), 4);
         assert!(extractor.failed_pass(&track).is_some());
+    }
+
+    /// A share that drops as a track is read through the Cues says nothing of
+    /// them: once it is back, the track is read through them, not by a pass
+    /// over the whole file.
+    #[tokio::test]
+    async fn a_read_error_does_not_keep_a_track_from_its_cues() {
+        let dir = tempfile::tempdir().unwrap();
+        let (extractor, name, key) = with_movie(dir.path());
+        let (movie, away) = (PathBuf::from(&name), dir.path().join("away.mkv"));
+        let media = Arc::new(matroska::tests::movie_media());
+        let pictures = || PictureStart { media: Some(media.clone()), ..PictureStart::default() };
+
+        std::fs::rename(&movie, &away).unwrap();
+        assert!(extractor.through_cues(&movie, &key, &media, 2).await.unwrap().is_none());
+        let track = format!("{key}_3");
+        assert!(extractor.picture_extraction(&movie, &track, Some(3), pictures()).result.await.is_err());
+        assert!(extractor.unreadable.lock().is_empty());
+
+        // FFmpeg isn't here to read them.
+        std::fs::rename(&away, &movie).unwrap();
+        extractor.failed_passes.lock().clear();
+        let text = extractor.through_cues(&movie, &key, &media, 2).await.unwrap();
+        assert!(text.is_some_and(|text| text.contains("Hello")));
+        extractor.picture_extraction(&movie, &track, Some(3), pictures()).result.await.unwrap();
+
+        // Cues that say nothing of where the blocks are never do.
+        let (name, key) = movie_in(&extractor, dir.path(), &unplaced_movie());
+        assert!(extractor.through_cues(Path::new(&name), &key, &media, 2).await.unwrap().is_none());
+        assert_eq!(*extractor.unreadable.lock(), [format!("{key}_2")]);
     }
 
     /// FFmpeg fails the same way on a damaged file and on one whose share

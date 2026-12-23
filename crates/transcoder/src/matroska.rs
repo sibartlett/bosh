@@ -381,6 +381,38 @@ fn font(entry: &[u8]) -> Option<Font> {
 
 // ------------------------------------------------------------------ text subtitles
 
+/// A file whose failed reads its read's budget notes: what reads its elements
+/// makes no difference between one that can't be read and one that isn't there.
+struct Noting<'a, R> {
+    inner: R,
+    budget: &'a Budget,
+}
+
+impl<R> Noting<'_, R> {
+    fn note<T>(&self, done: std::io::Result<T>) -> std::io::Result<T> {
+        use std::io::ErrorKind::{Interrupted, InvalidData};
+        // An address that can't be read this way never can
+        // ([`crate::source`]).
+        if done.as_ref().is_err_and(|err| !matches!(err.kind(), Interrupted | InvalidData)) {
+            self.budget.read_failed.store(true, Ordering::Relaxed);
+        }
+        done
+    }
+}
+
+impl<R: Read> Read for Noting<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.inner.read(buf);
+        self.note(read)
+    }
+}
+
+impl<R: Seek> Seek for Noting<'_, R> {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        self.inner.seek(to)
+    }
+}
+
 /// What a read through the Cues may spend: time, and memory for what it
 /// keeps: the file's metadata elements it reads (seek heads, info, tracks,
 /// Cues, tags), the records of each block the Cues list for the tracks it
@@ -392,6 +424,8 @@ pub struct Budget {
     started: Instant,
     /// The time it may take, in milliseconds from `started`.
     time_ms: AtomicU64,
+    /// Set by a read of the file that fails ([`Noting`]).
+    read_failed: AtomicBool,
 }
 
 /// The error of a read through the Cues past its time: a busy disk most
@@ -400,7 +434,25 @@ pub const TOOK_TOO_LONG: &str = "reading through the cues took too long";
 
 impl Budget {
     pub fn new(bytes: u64, time: Duration) -> Self {
-        Self { bytes: AtomicU64::new(bytes), started: Instant::now(), time_ms: AtomicU64::new(time.as_millis() as u64) }
+        Self {
+            bytes: AtomicU64::new(bytes),
+            started: Instant::now(),
+            time_ms: AtomicU64::new(time.as_millis() as u64),
+            read_failed: AtomicBool::new(false),
+        }
+    }
+
+    /// Whether the file couldn't be opened, or a read of it failed (its share
+    /// dropped, a bad sector): what stopped the read then says nothing of the
+    /// file, and another may go through.
+    pub fn read_failed(&self) -> bool {
+        self.read_failed.load(Ordering::Relaxed)
+    }
+
+    /// The file or address at `path`, whose failed reads are noted.
+    fn open(&self, path: &Path) -> std::io::Result<Noting<'_, Source>> {
+        let opened = Noting { inner: (), budget: self }.note(Source::open(path));
+        opened.map(|inner| Noting { inner, budget: self })
     }
 
     /// Whether the read has time left.
@@ -765,7 +817,7 @@ fn subtitle_tracks<C: Copy>(
     step_aside: StepAside,
     mut got: impl FnMut(SubtitleTracks<C>) -> Result<(), String>,
 ) -> Result<(), String> {
-    let mut file = BufReader::with_capacity(64 * 1024, Source::open(path).map_err(|e| e.to_string())?);
+    let mut file = BufReader::with_capacity(64 * 1024, budget.open(path).map_err(|e| e.to_string())?);
     // mkvmerge and FFmpeg list the Cues in the seek head, or put them before
     // the clusters: another file's aren't looked for cluster by cluster,
     // which would take as long as reading it.
@@ -1181,7 +1233,7 @@ impl Readers<'_> {
     /// (before the next one starts) and after the one before it, as a
     /// file's blocks are.
     fn read(&self, first: usize, step: usize) -> Result<ReaderBlocks, ReadError> {
-        let file = Source::open(self.path).map_err(|e| ReadError::Failed(e.to_string()))?;
+        let file = self.budget.open(self.path).map_err(|e| ReadError::Failed(e.to_string()))?;
         let mut reader = Window::new(file, self.block_read);
         let mine = || self.stretch.clone().skip(first).step_by(step);
         // A block for each entry, or none at all: room for them all at once.
@@ -2752,6 +2804,23 @@ pub(crate) mod tests {
         // Out of time: an error of its own, which reads at seeks try again.
         let late = Budget::new(u64::MAX, Duration::ZERO);
         assert_eq!(text_tracks(&path, &media, &[1], &late).unwrap_err(), TOOK_TOO_LONG);
+    }
+
+    /// What a read that fails says of the file, only the file itself can.
+    #[test]
+    fn a_file_that_cannot_be_read_is_told_from_one_that_is_cut_short() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = long_film().write(dir.path());
+        let failed = |path: &Path| {
+            let budget = plenty();
+            text_tracks(path, &long_film_media(), &[1], &budget).unwrap_err();
+            budget.read_failed()
+        };
+        // A folder opens on some systems, but can't be read.
+        assert!(failed(dir.path()) && failed(&dir.path().join("missing.mkv")));
+        let bytes = std::fs::read(&path).unwrap();
+        std::fs::write(&path, &bytes[..bytes.len() / 2]).unwrap();
+        assert!(!failed(&path));
     }
 
     #[test]

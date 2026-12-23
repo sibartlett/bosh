@@ -2199,7 +2199,9 @@ tracks, laced blocks, a track's own timestamp scale, cues out of order or
 pointing at the wrong block, mkvmerge's `S_TEXT/WEBVTT`, and the other cases
 `src/matroska.rs` checks. A track the Cues couldn't give goes straight to
 FFmpeg next time, unless it is a picture track whose read failed past the
-blocks around the player (a busy disk can run it out of time).
+blocks around the player (a busy disk can run it out of time). Nor does a track
+whose read failed because the file couldn't be read (its share dropped, a bad
+sector): its Cues are tried again once a failed pass is forgotten.
 
 - Every text track comes out in one pass over the file, with a time limit of
   20 minutes or the time to read the file at 10 MB/s, whichever is longer. A
