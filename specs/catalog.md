@@ -563,7 +563,9 @@ the administrator turns it off.
   beside files read again by a scan of their locations (their walks made
   due, should the scan not be queued at once). One whose bytes aren't its
   hash is removed from the store, so a composed cover made of it is made again when it's
-  next asked for. Each such blob is reported
+  next asked for. Damage is noticed when the picture is next read, not
+  while copies made of it before are served
+  ([jellyfin.md](jellyfin.md#pictures)): they're still right. Each such blob is reported
   once until it's stored again; a report that fails (the database busy)
   is tried again a minute later, not at each request.
 - **Removed only when nothing names it**: nothing drops a picture as it

@@ -668,7 +668,9 @@ a time and full-size pictures are slow on an Apple TV.
 - **Bounded work**: at most two pictures are resized at once, on the
   processor pool. A picture's size is read from its header first, not
   behind the pool's work, so a copy already made doesn't wait for other
-  pictures' resizes. A picture
+  pictures' resizes. After the server starts, that reads and checks the
+  whole picture once. A copy already made and asked for by width alone
+  (`maxWidth`, `width`, `fillWidth`) is served without it. A picture
   over 24 million pixels (or 16,384 on a side) is served as it's stored,
   never decoded; one that can't be decoded, or whose decoder fails on it,
   is served as stored too, and isn't tried again at that size until the

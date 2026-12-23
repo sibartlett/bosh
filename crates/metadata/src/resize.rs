@@ -23,6 +23,9 @@
 //!   or makes its decoder panic) isn't tried again, nor logged again, until
 //!   the next start (or [`FAILED_KEPT`] others can't be): the picture is
 //!   served as it's stored.
+//! - **After a start** no picture's size is known, and reading it reads and
+//!   hashes the whole picture. A copy asked for by width alone is found
+//!   without it ([`plan_by_width`]).
 //! - **Card copies made ahead**: a poster or still fetched is made at
 //!   [`CARD_WIDTHS`] beside the requests ([`Resizer::prepare`]), one at a
 //!   time, so a grid's first screen is served from the cache rather than
@@ -258,6 +261,19 @@ fn plan(width: u32, height: u32, ask: &Ask) -> Option<Plan> {
     Some(Plan { width: snapped, quality, blur, want: ask.format })
 }
 
+/// The plan for `ask` when only widths bound it, for a picture wide enough
+/// that they make it smaller: its size isn't needed to know it. A variant
+/// kept under this plan's name is what [`plan`] gives for the picture's real
+/// size: one is only named by one of [`WIDTHS`] when its picture is at least
+/// that wide. With a height asked for, the picture's shape decides, so
+/// there's none.
+fn plan_by_width(ask: &Ask) -> Option<Plan> {
+    if [ask.height, ask.max_height, ask.fill_height].iter().any(|v| v.is_some_and(|v| v > 0)) {
+        return None;
+    }
+    plan(u32::MAX, u32::MAX, ask).filter(|plan| WIDTHS.contains(&plan.width))
+}
+
 /// A picture to serve.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Made {
@@ -439,6 +455,11 @@ impl Resizer {
         let (width, height) = match known {
             Some(size) => size,
             None => {
+                if let Some(plan) = plan_by_width(ask)
+                    && let Some(made) = self.kept(&format!("{hash}-{}", plan.name())).await
+                {
+                    return Ok(Some(made));
+                }
                 let Some(bytes) = source.get().await? else { return Ok(None) };
                 // Its header's: quick, and a copy already made waits for it.
                 let Some(size) = self.run_soon(move || seen_size(&bytes)).await? else {
@@ -1233,7 +1254,8 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let poster = jpeg_of(1000, 1500);
         let hash = hash_of(&poster);
-        let ask = ask(300);
+        // By height, so its size has to be read (`plan_by_width`).
+        let ask = Ask { max_height: Some(450), ..Ask::default() };
         let before = Resizer::new(context(), dir.path(), CpuPool::new(1));
         let made = before.made(&hash, &ask, async { Ok(Some(poster.clone())) }).await.unwrap();
 
@@ -1256,6 +1278,61 @@ pub(crate) mod tests {
         assert_eq!(served.unwrap(), made);
         assert!(made.is_some_and(|made| made.variant.is_some()));
         drop(release);
+    }
+
+    #[test]
+    fn a_width_alone_names_the_copy_whatever_the_pictures_size() {
+        let some = [None, Some(0), Some(90), Some(300), Some(480), Some(481), Some(3840), Some(5000)];
+        let mut asks = Vec::new();
+        for width in some {
+            for max_width in some {
+                for fill_width in some {
+                    for blur in [None, Some(20)] {
+                        asks.push(Ask { width, max_width, fill_width, blur, ..Ask::default() });
+                    }
+                }
+            }
+        }
+        let mut known = 0;
+        for (width, height) in [(80, 120), (300, 450), (480, 720), (481, 100), (700, 700), (3840, 2160), (6000, 4000)] {
+            let made: Vec<Plan> = asks.iter().filter_map(|ask| plan(width, height, ask)).collect();
+            for ask in &asks {
+                // One that may be kept is what's served, had the size been read.
+                if let Some(by_width) = plan_by_width(ask)
+                    && made.contains(&by_width)
+                {
+                    assert_eq!(plan(width, height, ask), Some(by_width), "{ask:?} of {width}x{height}");
+                    known += 1;
+                }
+            }
+        }
+        assert!(known > 100, "{known}");
+        // Its shape decides, or it's as it's stored.
+        let high = |height| Ask { max_height: height, ..ask(300) };
+        assert_eq!(plan_by_width(&high(Some(300))), None);
+        assert_eq!(plan_by_width(&high(Some(0))).map(|p| p.width), Some(320));
+        assert_eq!(plan_by_width(&Ask { height: Some(300), ..ask(300) }), None);
+        assert_eq!(plan_by_width(&Ask { fill_height: Some(300), ..ask(300) }), None);
+        assert_eq!(plan_by_width(&Ask::default()), None);
+        assert_eq!(plan_by_width(&Ask { blur: Some(20), ..Ask::default() }), None);
+    }
+
+    #[tokio::test]
+    async fn after_a_start_a_copy_asked_for_by_width_is_served_without_its_picture() {
+        let dir = tempfile::tempdir().unwrap();
+        let poster = jpeg_of(1000, 1500);
+        let hash = hash_of(&poster);
+        let before = Resizer::new(context(), dir.path(), CpuPool::new(1));
+        let made = before.made(&hash, &ask(300), async { Ok(Some(poster.clone())) }).await.unwrap();
+        let after = Resizer::new(context(), dir.path(), CpuPool::new(1));
+        let unread = async { Err(io::Error::other("read")) };
+        assert_eq!(after.made(&hash, &ask(300), unread).await.unwrap(), made);
+        // At a width with no copy yet, it's read.
+        let unread = async { Err(io::Error::other("read")) };
+        assert!(after.made(&hash, &ask(600), unread).await.is_err());
+        // Asked for by height, its size is read first.
+        let high = Ask { max_height: Some(480), ..Ask::default() };
+        assert_eq!(after.made(&hash, &high, async { Ok(Some(poster)) }).await.unwrap(), made);
     }
 
     #[tokio::test]
