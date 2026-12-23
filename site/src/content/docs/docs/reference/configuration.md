@@ -117,6 +117,11 @@ follow those steps before turning delivery back on.
 - If ntfy or Discord is already connected, open **Settings →
   Notifications** to manage it or add the other service.
 
+Before restricting access to ntfy or Discord, check who uses it.
+Bosh keeps saved destinations but cancels pending deliveries for
+profiles that lose access. Turning the service off also cancels
+pending deliveries to the shared administrator destination.
+
 Under **Available to**, choose **Administrators only** or **Everyone**
 to turn on delivery. The default is **Off**. When adding ntfy, enter
 the server’s HTTPS address without a topic. Choose **Add** for a new
@@ -128,7 +133,6 @@ can read. [Set up a private ntfy topic](/docs/integrations/ntfy/) or
 [create a Discord webhook and test delivery](/docs/integrations/discord/).
 Account security alerts never go to either service.
 
-Turning a service off pauses delivery and keeps saved destinations.
 Changing the ntfy server removes all saved topics and access tokens.
 Everyone who used ntfy will need to set it up again.
 

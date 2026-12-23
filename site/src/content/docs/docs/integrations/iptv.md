@@ -67,9 +67,12 @@ current program and the start time of the next one. Xtream has its
 own guide, and an M3U playlist can include a link to XMLTV listings.
 You can watch without listings, but you need them to schedule a program.
 
-- **No schedule or too few days?** Check **Settings → Live TV → Guides**
-  for an existing guide and choose **Fetch now** to update it. If you
-  need another source, [add an XMLTV file or address](/docs/managing-your-server/live-tv/#fill-in-the-program-guide).
+- **No schedule or too few days?** In **Settings → Live TV → Guides**,
+  check **Days kept ahead**. Bosh keeps 7 days by default and up to
+  14 days. Increase the setting if needed, then choose **Fetch now**
+  for your guide. The web guide’s date picker still covers today and
+  the next 6 days. If your provider has no listings for those dates,
+  [add an XMLTV file or address](/docs/managing-your-server/live-tv/#fill-in-the-program-guide).
 - **Wrong station or one empty row?** Bosh uses the M3U channel’s
   `tvg-id` or the Xtream guide ID to find listings. If your provider
   supplies the guide automatically, ask for the station’s ID in that
@@ -98,11 +101,6 @@ With one connection, you can only record one channel at a time.
 Even back-to-back programs on different channels can overlap if a
 recording starts early or ends late.
 
-Choose **Change the rule** to check **Start early** and **End late**.
-If you need both programs in full, look for another airing. Otherwise,
-choose **Skip this one** for a competing series episode. Look for
-**Scheduled** beside the recording you want.
-
 If the limit looks wrong, confirm it with your provider. Open
 **Settings → Live TV → Providers** and choose **Edit** for that provider.
 
@@ -111,4 +109,11 @@ If the limit looks wrong, confirm it with your provider. Open
   one connection. To enter the confirmed limit yourself, clear
   **Use the account’s limit** and set **Connections at once**.
 
-Choose **Save**, then check **Recordings → Coming up** again.
+After changing the limit, choose **Save**. Allow about five minutes
+for Bosh to update the schedule, then check **Recordings → Coming up**
+again. Look for **Scheduled** beside the recording you want.
+
+If the programs still conflict, choose **Change the rule** to check
+**Start early** and **End late**. If you need both programs in full,
+look for another airing. Otherwise, choose **Skip this one** for a
+competing series episode and check the schedule again.

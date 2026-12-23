@@ -27,6 +27,17 @@ administrator about access.
 
 ## Make Discord available in Bosh
 
+If **Available to** is already set to **Everyone**, you can leave it
+there and [create a webhook for the administrators’ channel](#create-a-webhook).
+**Everyone** lets each profile set up a personal webhook. It doesn’t
+subscribe anyone to server alerts or change who can read the channel
+in Discord.
+
+Changing **Everyone** to **Administrators only** takes effect immediately.
+Bosh keeps the saved webhooks for profiles that lose access but cancels
+their pending Discord deliveries. If you restore access, those profiles
+will receive only future alerts.
+
 1. Sign in as an administrator. If this is your first
    [notification service](/docs/reference/configuration/#notifications)
    for ntfy or Discord, choose **Settings → Connections → Add Discord**.
@@ -34,10 +45,6 @@ administrator about access.
    **Add Discord** or the existing **Discord** section.
 2. Under **Available to**, choose **Administrators only** or **Everyone**.
    For a new connection, choose **Add**.
-
-**Everyone** lets each profile set up its own webhook. It doesn’t
-subscribe anyone to server alerts or change who can read a channel
-in Discord.
 
 Bosh never sends your [personal sign-in and security alerts](/docs/using-bosh/manage-notifications/#check-security-alerts)
 to Discord. Administrators can receive a separate warning about
