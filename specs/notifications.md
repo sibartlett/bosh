@@ -1,9 +1,12 @@
 # Notifications
 
 Status: **draft**. The server keeps profile history and choices and sends
-web push for new episodes of followed shows, requests ready to watch,
-new sign-ins and repeated sign-in failures. The web client has the bell, Follow and notification settings.
+web push for new episodes of followed shows, My List titles that become
+available, requests ready to watch, downloads and account security, and to
+administrators for backups, disks, libraries, connections, playback, Bosh's
+address, accounts and updates. The web client has the bell, Follow and notification settings.
 Email, ntfy and Discord are available when an administrator enables them.
+Kinds for recordings, Live TV and other servers come later ([Phases](#phases)).
 Meets NOTE-1 to NOTE-4 in the [overview](overview.md#notifications-note).
 
 What the server tells people, and how: new episodes and recordings for
@@ -42,7 +45,7 @@ Each profile turns these on or off for itself:
 | `recording_done` | A recording the profile scheduled finished, finished cut short, failed or was missed, with why ([live.md](live.md#recordings)) | On |
 | `recording_at_risk` | A recording the profile scheduled can't get a provider connection: a day ahead, and again an hour before | On |
 | `requests` | A request ready to watch ([automation.md](automation.md#phase-7-requests-through-radarr-and-sonarr)), and from phase 8 approved or declined; ready to watch takes the place of `list_available` for the same work, unless the profile has `requests` off on every channel | On |
-| `download_ready` | A converted download the profile asked for, in the web client or a native app, is ready, or failed, with why ([playback.md](playback.md#converted-downloads)); its device is told, and nudged when it's ready or stalled, by web push ([Downloads by web push](#downloads-by-web-push), built ahead) | On |
+| `download_ready` | A converted download the profile asked for, in the web client or a native app, is ready, or failed, with why ([playback.md](playback.md#converted-downloads)); its device is told, and nudged when it's ready or stalled, by web push ([Downloads by web push](#downloads-by-web-push)) | On |
 
 - What the profile's limits hide never causes a notification: a new
   episode of a show above its age limit, or in a library it can't see,
@@ -195,7 +198,7 @@ Later arrivals stay unread. Leave the current surface open.
 | Channel | What | Phase |
 |---|---|---|
 | **The web client** | A bell with a preview and [history](#notification-history), always on | 1d |
-| **Web push** | To browsers and installed web apps (phones once the web app is on the home screen), by the Web Push standard with VAPID keys the server makes | 1d; built ahead for downloads' kinds ([Downloads by web push](#downloads-by-web-push)) |
+| **Web push** | To browsers and installed web apps (phones once the web app is on the home screen), by the Web Push standard with VAPID keys the server makes. Downloads have [rules of their own](#downloads-by-web-push) | 1d |
 | **Email** | Off by default. Uses the mail server and the account's verified address when available to this profile | 1d |
 | **ntfy**, **Discord** | Off by default. Each has its own audience and optional shared administrator destination | 1d |
 | Telegram, Pushover, Gotify, webhooks | Notifier connections | With extensions (under consideration) |
@@ -290,12 +293,13 @@ Later arrivals stay unread. Leave the current surface open.
 
 ## Downloads by web push
 
-Brought forward from phase 1d for the download kinds alone (DL5): a
-browser can't download in the background everywhere (an iPhone never
-does), so the server tells the device its downloads wait for
-([playback.md](playback.md#converted-downloads)), and a tap opens the web
-client at Downloads, which collects; on Android, that check-in hands
-the files to Background Fetch, so the app can be closed again at once.
+Web push carries the other kinds too ([Channels](#channels)); these are
+the rules for downloads alone. A browser can't download in the background
+everywhere (an iPhone never does), so the server tells the device its
+downloads wait for ([playback.md](playback.md#converted-downloads)), and a
+tap opens the web client at Downloads, which collects; on Android, that
+check-in hands the files to Background Fetch, so the app can be closed
+again at once.
 The message's shape is in [api.md](api.md#web-push-messages).
 
 - **Ready** (`download_ready`): downloads became ready since the device
@@ -537,19 +541,22 @@ server even if a client omits the corresponding controls.
 
 ## Phases
 
-- **Built ahead**: web push, for the download kinds alone
-  ([Downloads by web push](#downloads-by-web-push)).
-- **Phase 1d**: every channel (the web client, web push, email, ntfy and
-  Discord); the everyday kinds of the library, security, and
-  administrators' kinds for backups, disks, libraries (`move_finished`
-  among them), connections, playback, accounts and updates. The bell opens the report in a dialog over Moving in.
+- **Phase 1d**, built: every channel (the web client, web push, email, ntfy
+  and Discord); the everyday kinds of the library, downloads among them;
+  security, except for a new tool token, as tool tokens
+  [aren't built](accounts.md#apps-and-tools); and administrators' kinds for
+  backups, disks, libraries (`move_finished` among them), connections,
+  playback, Bosh's address (`away_unreachable`), accounts and updates. The
+  bell opens the report in a dialog over Moving in.
   A stopped move opens its progress and the reason it stopped.
 - **Phase 2**: servers' kinds, for your own servers.
 - **Phase 3**: recordings and Live TV kinds, and `subscription_expiring`.
 - **Phase 4**: the kinds for friends' servers.
-- **Requests**: ready to watch, for phase 7's requests; approved and
+- **Requests**: ready to watch, for phase 7's requests, built; approved and
   declined come with phase 8 ([automation.md](automation.md#phase-8-approvals)).
-- **Under consideration**: more notifiers and webhooks as extensions.
+- **Under consideration**: more notifiers and webhooks as extensions, and
+  the [away relay](considered/away-relay.md)'s notices
+  (`away_certificate_unexpected`, and the relay suspending the address).
 
 ## Errors
 

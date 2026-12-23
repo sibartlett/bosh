@@ -31,7 +31,10 @@ Settled with the owner:
   administrator makes an account. Bosh signs in as that user and reads
   what it's allowed, so each is a connection with an account, like
   `debrid`, not an agreement between two servers with grants
-  ([pairing.md](../pairing.md)). The source layer already keeps the kind
+  ([pairing.md](../pairing.md)). Plex is the exception: as decided below,
+  Bosh signs in only as the owner of the household's own server, and
+  whether it may use an account a friend shares with is still open
+  ([Open questions](#open-questions)). The source layer already keeps the kind
   of source away from the scanner, playback and the transcoder
   ([sources.md](../sources.md#rules-for-the-rest-of-the-server)), so
   adding one is adding backends, not changing them.
