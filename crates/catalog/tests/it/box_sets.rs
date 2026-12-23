@@ -253,16 +253,12 @@ async fn a_films_poster_chosen_for_the_set_is_shown_only_to_who_may_see_the_film
     // of the films it may see, never that one.
     let limited = Access::new(None, vec![adults_only_up_to(12)]);
     let seen = f.catalog.box_set(&limited, SET, false).await.unwrap().unwrap();
-    assert!(
-        matches!(seen.cover, Some(Cover::Composed(ref c)) if c.works == [first] && c.posters == ["h1"]),
-        "{:?}",
-        seen.cover
-    );
+    assert!(matches!(seen.cover, Some(Cover::Composed(ref c)) if c.posters == ["h1"]), "{:?}", seen.cover);
     // Back to automatic: composed from its films for everyone, without a
     // poster of its own.
     assert!(f.catalog.set_box_set_art(SET, "poster", BoxSetArt::Automatic).await.unwrap());
     let all = f.catalog.box_set(&Access::everything(), SET, false).await.unwrap().unwrap();
-    assert!(matches!(all.cover, Some(Cover::Composed(ref c)) if c.works == [first, third]), "{:?}", all.cover);
+    assert!(matches!(all.cover, Some(Cover::Composed(ref c)) if c.posters == ["h1", "h9"]), "{:?}", all.cover);
     // A film's poster isn't a backdrop, nor None a poster.
     assert!(!f.catalog.set_box_set_art(SET, "backdrop", BoxSetArt::Film(first)).await.unwrap());
     assert!(!f.catalog.set_box_set_art(SET, "poster", BoxSetArt::None).await.unwrap());

@@ -2111,46 +2111,8 @@ async fn box_sets_are_a_view_of_their_own() {
     let s = server().await;
     let (token, user) = s.sign_in().await;
     // Two films of a series, put in the library as the catalog keeps them.
-    let mut tx = s.db.write().await.unwrap();
-    for (n, title, year) in [(91_u128, "Second", 2005), (90, "First", 2001)] {
-        let id = Uuid::from_u128(n);
-        sqlx::query(
-            "INSERT INTO works (id, kind, root_id, language, title, sort_title, year, date, origin, seq)
-             VALUES (?1, 'movie', ?1, 'en', ?2, ?3, ?4, ?4 || '-06-01', 'provider', 0)",
-        )
-        .bind(id)
-        .bind(title)
-        .bind(title.to_lowercase())
-        .bind(year)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-        sqlx::query(
-            "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable, added)
-             VALUES (?1, ?2, ?2, 'movie', 1, 1, 0)",
-        )
-        .bind(s.library)
-        .bind(id)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-        sqlx::query(
-            "INSERT INTO work_box_sets (work_id, provider, value, title) VALUES (?1, 'tmdb', '10', 'The Films')",
-        )
-        .bind(id)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    }
-    sqlx::query(
-        "INSERT INTO box_sets (id, provider, provider_id, name, sort_name, created, seq)
-         VALUES (?1, 'tmdb', '10', 'The Films', 'films', 0, 0)",
-    )
-    .bind(Uuid::from_u128(77))
-    .execute(&mut *tx)
-    .await
-    .unwrap();
-    tx.commit().await.unwrap();
+    let films = [film(&s, 91, "Second", 2005).await, film(&s, 90, "First", 2001).await];
+    box_set_of(&s, 77, &films).await;
 
     let views = s.items(&token, &format!("/UserViews?userId={user}")).await;
     assert!(!names(&views).contains(&"Collections"), "a box set isn't a collection");
@@ -2210,6 +2172,49 @@ async fn poster_of(s: &Server, work: Uuid) -> String {
             .await
             .unwrap();
     blob.trim_start_matches("blob:").to_owned()
+}
+
+/// A film in the library, as the catalog keeps it: its id.
+async fn film(s: &Server, n: u128, title: &str, year: i64) -> Uuid {
+    let id = Uuid::from_u128(n);
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO works (id, kind, root_id, language, title, sort_title, year, date, origin, seq)
+         VALUES (?1, 'movie', ?1, 'en', ?2, ?3, ?4, ?4 || '-06-01', 'provider', 0)",
+    )
+    .bind(id)
+    .bind(title)
+    .bind(title.to_lowercase())
+    .bind(year)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable, added)
+         VALUES (?1, ?2, ?2, 'movie', 1, 1, 0)",
+    )
+    .bind(s.library)
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    id
+}
+
+/// A box set of `films`, by the id `n`.
+async fn box_set_of(s: &Server, n: u128, films: &[Uuid]) {
+    run(
+        &s.db,
+        "INSERT INTO box_sets (id, provider, provider_id, name, sort_name, created, seq)
+         VALUES (?1, 'tmdb', '10', 'The Films', 'films', 0, 0)",
+        Uuid::from_u128(n),
+    )
+    .await;
+    for film in films {
+        let sql = "INSERT INTO work_box_sets (work_id, provider, value, title) VALUES (?1, 'tmdb', '10', 'The Films')";
+        run(&s.db, sql, *film).await;
+    }
 }
 
 /// Another profile of Sam's account, a member under `limits`: its id.
@@ -2284,52 +2289,50 @@ async fn a_cover_without_a_token_goes_by_who_is_shown_the_collection() {
     assert_eq!(shown_without_a_token(&s, &grown_up).await, Some(vec![dark]));
 }
 
+/// A collection's own poster and backdrop are the same without a token, even
+/// where no profile is shown it; it has no other picture.
+#[tokio::test]
+async fn a_collections_own_pictures_need_no_token() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let bluey = work(&s.db, "show", "Bluey").await;
+    let uri = format!("/Collections?name=Mine&ids={}", hex(bluey));
+    let made = json(s.send(Method::POST, &uri, None, Some(&token)).await).await;
+    let id = made["Id"].as_str().unwrap();
+    let (poster, backdrop) = (jpeg(220, 330), jpeg(320, 180));
+    let mut choices = Vec::new();
+    for picture in [&poster, &backdrop] {
+        let hash = s.blobs.put(picture.clone()).await.unwrap();
+        choices.push(json!({ "source": "upload", "blob": format!("blob:{hash}") }).to_string());
+    }
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE collections SET poster_choice = ?2, backdrop_choice = ?3 WHERE id = ?1")
+        .bind(Uuid::parse_str(id).unwrap())
+        .bind(&choices[0])
+        .bind(&choices[1])
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let elsewhere = limits::Limits { libraries: Some(Vec::new()), ..limits::Limits::default() };
+    limit(&s, &user, elsewhere).await;
+    for (kind, picture) in [("Primary", Some(&poster)), ("Backdrop", Some(&backdrop)), ("Logo", None)] {
+        let answer = s.send(Method::GET, &format!("/Items/{id}/Images/{kind}"), None, None).await;
+        match picture {
+            Some(picture) => assert_eq!(&bytes(answer).await, picture, "{kind}"),
+            None => assert_eq!(answer.status(), StatusCode::NOT_FOUND, "{kind}"),
+        }
+    }
+}
+
 /// The same, of a box set.
 #[tokio::test]
 async fn a_box_sets_cover_without_a_token_goes_by_who_is_shown_it() {
     let s = server().await;
-    let films = [Uuid::from_u128(90), Uuid::from_u128(91)];
-    let mut tx = s.db.write().await.unwrap();
-    for (film, label) in films.into_iter().zip(["Gore", "Calm"]) {
-        sqlx::query(
-            "INSERT INTO works (id, kind, root_id, language, title, sort_title, year, origin, seq)
-             VALUES (?1, 'movie', ?1, 'en', ?2, ?2, 2001, 'provider', 0)",
-        )
-        .bind(film)
-        .bind(label)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-        sqlx::query(
-            "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable, added)
-             VALUES (?1, ?2, ?2, 'movie', 1, 1, 0)",
-        )
-        .bind(s.library)
-        .bind(film)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-        sqlx::query("INSERT INTO work_box_sets (work_id, provider, value, title) VALUES (?1, 'tmdb', '10', 'F')")
-            .bind(film)
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-        sqlx::query("INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', ?2)")
-            .bind(film)
-            .bind(label)
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-    }
-    sqlx::query(
-        "INSERT INTO box_sets (id, provider, provider_id, name, sort_name, created, seq)
-         VALUES (?1, 'tmdb', '10', 'F', 'f', 0, 0)",
-    )
-    .bind(Uuid::from_u128(77))
-    .execute(&mut *tx)
-    .await
-    .unwrap();
-    tx.commit().await.unwrap();
+    let films = [film(&s, 90, "Loud", 2001).await, film(&s, 91, "Quiet", 2005).await];
+    box_set_of(&s, 77, &films).await;
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')", films[0]).await;
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Calm')", films[1]).await;
     choose(&s.db, &s.blobs, films[0], "poster", jpeg(200, 300), 0xc000).await;
     choose(&s.db, &s.blobs, films[1], "poster", jpeg(210, 300), 0xc001).await;
     let calm = poster_of(&s, films[1]).await;
@@ -2353,21 +2356,7 @@ async fn a_playlists_cover_is_a_square_of_its_first_four_posters() {
     choose(&s.db, &s.blobs, severance, "poster", jpeg(210, 300), 0xc001).await;
     choose(&s.db, &s.blobs, bluey, "poster", jpeg(200, 300), 0xc000).await;
     for n in 0..2_u32 {
-        let film = Uuid::from_u128(0x90 + u128::from(n));
-        run(
-            &s.db,
-            "INSERT INTO works (id, kind, root_id, language, title, sort_title, year, origin, seq)
-             VALUES (?1, 'movie', ?1, 'en', 'Film', 'film', 2001, 'provider', 0)",
-            film,
-        )
-        .await;
-        run(
-            &s.db,
-            "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable, added)
-             SELECT id, ?1, ?1, 'movie', 1, 1, 0 FROM libraries",
-            film,
-        )
-        .await;
+        let film = film(&s, 0x90 + u128::from(n), "Film", 2001).await;
         choose(&s.db, &s.blobs, film, "poster", jpeg(220 + n * 10, 300), 0xd000 + u128::from(n)).await;
         works.push(film);
     }

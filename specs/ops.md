@@ -878,9 +878,8 @@ planned.
 
 - Pictures nothing uses any more are removed by a daily look at the whole
   blob store (`metadata.pictures_clear_up`), once nothing has used them for
-  7 days. Composed covers no longer asked for, old posters of titles that
-  aren't here and pictures found damaged go sooner
-  ([catalog.md](catalog.md#artwork)).
+  7 days ([catalog.md](catalog.md#artwork)). One found damaged goes at
+  once.
 - Generated files nothing uses any more are removed by the planned
   pass, never younger than an hour, nor any handed out in the last hour.
   Built so far: seek previews no file uses.

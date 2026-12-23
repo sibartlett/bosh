@@ -565,23 +565,21 @@ the administrator turns it off.
   next asked for. Each such blob is reported
   once until it's stored again; a report that fails (the database busy)
   is tried again a minute later, not at each request.
-- **Removed only when nothing names it**: a picture that goes (an old
-  poster of a title that isn't here, a composed cover forgotten) leaves the blob store
-  only if nothing else names the same bytes. One stored again in the
-  last 10 minutes stays though nothing names it yet: what stored it is
-  about to, and removing it would leave that picture gone. The file's
-  modified time records when it was stored (stored again, once 5
-  minutes have passed, so it isn't written to each time), so a restart
-  keeps this: by that time, one modified in the last 15 minutes stays,
-  as does one modified less than a day ahead of now (the clock set back
-  since).
-- **The rest are cleared daily**: a poster replaced, a photo of someone no
-  longer in a library, a picture added to choose from and never chosen.
-  The server looks at the whole blob store once a day and only notes what
-  nothing names (`pictures_waiting`). A picture goes once every look for 7
-  days has found the same, and the catalog, asked again as it's let go,
-  agrees. A look cut short, or one that couldn't read something, removes
-  nothing.
+- **Removed only when nothing names it**: nothing drops a picture as it
+  stops using it (a poster replaced, a photo of someone no longer in a
+  library, a composed cover forgotten, a picture added to choose from and
+  never chosen). The server looks at the whole blob store once a day and
+  notes what nothing names (`pictures_waiting`). A picture goes once every
+  look for 7 days has found the same, and the catalog, asked again as it's
+  let go, agrees. A look cut short, or one that couldn't read something,
+  removes nothing. Only a damaged picture goes at once (above).
+  - **One stored or chosen just now stays**, for 10 minutes: what stored it
+    is about to name it, and removing it would leave that picture gone. The
+    file's modified time records when it was stored (stored again, once 5
+    minutes have passed, so it isn't written to each time), so a restart
+    keeps this: by that time, one modified in the last 15 minutes stays,
+    as does one modified less than a day ahead of now (the clock set back
+    since).
   - **What counts as naming one**: a work's pictures and the posters
     offered for it, a person's photo, a channel's logo, a poster of a
     title that isn't here, a composed cover and the posters it was made
@@ -590,11 +588,11 @@ the administrator turns it off.
     playlist's poster, the pictures a scan found beside files, and what a
     move brought. Where one of these holds more than a hash, any hash found
     in its text counts, whether or not it can be read. One place in the
-    code answers this for everything that removes a picture, and a test
-    fails for a column that names pictures and isn't in it.
+    code answers this, and a test fails for a column that names pictures and
+    isn't in it.
   - **A picture an administrator added** and hasn't chosen is kept for 7
-    days from when it was last added or picked, so nothing that goes
-    meanwhile takes it along because it holds the same bytes.
+    days from when it was last added or picked, though it holds the same
+    bytes as a picture that has waited since before.
 - Each work has pictures by kind: `poster`, `backdrop`, `logo`, `thumb`
   (an episode's still), `banner`, `disc`, `square` (album and podcast
   covers), each with its source and language.
@@ -971,7 +969,7 @@ client still draws the same one itself, from the posters its listing gives.
   posters or the layout changes. Each key records when a listing last
   named it or a request was served it, to the day; when a cover is made,
   keys neither has touched for 30 days are forgotten, and their pictures leave the blob store
-  unless something else names the same blob.
+  as any picture nothing names ([Artwork](#artwork)).
 - **Derived, so not backed up**: a composed cover is made from what the
   server has, like a resized copy, so it isn't kept. Its key records live
   in their own table (`composed_covers`: key, the posters' hashes, the
@@ -992,7 +990,7 @@ client still draws the same one itself, from the posters its listing gives.
 - **Safe to clear**: emptying `composed_covers` and removing the blobs
   nothing else names loses nothing: every cover is made again when next
   asked for. A blob that's also another picture (the same bytes) stays,
-  as forgetting a cover removes only what nothing else names. A "clear
+  as only what nothing names is removed. A "clear
   the cache" action (none in the interface yet), a layout version bump
   and a restore all rely on this.
 - **Served as any picture**: at the collection's poster address, by hash

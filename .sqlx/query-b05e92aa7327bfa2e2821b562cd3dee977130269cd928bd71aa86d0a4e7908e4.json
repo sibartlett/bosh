@@ -1,10 +1,10 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT hash FROM pictures_waiting WHERE unnamed <= ?1 AND (added IS NULL OR added <= ?1)",
+  "query": "DELETE FROM pictures_waiting WHERE unnamed <= ?1 AND (added IS NULL OR added <= ?1)\n               RETURNING hash AS \"hash!: String\"",
   "describe": {
     "columns": [
       {
-        "name": "hash",
+        "name": "hash!: String",
         "ordinal": 0,
         "type_info": "Text",
         "origin": {
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "d1e720a48282088a702f9480af6ae9e59ab6729f60b3e665cfbcd1e72dd77be1"
+  "hash": "b05e92aa7327bfa2e2821b562cd3dee977130269cd928bd71aa86d0a4e7908e4"
 }

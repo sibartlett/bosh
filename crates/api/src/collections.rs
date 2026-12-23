@@ -21,7 +21,6 @@ use catalog::{
     Access, CatalogError, Collection, CollectionChange, CollectionOrder, CollectionPlace, CollectionsAfter, MoveTo,
     NewCollection, RowPlace, RulePlace, SmartRule, SortKey, WorksAfter,
 };
-use futures_util::{StreamExt as _, TryStreamExt as _};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -1382,10 +1381,6 @@ pub(crate) async fn set_library_rows(
     }
 }
 
-/// How many of a page's collections are read at once. More gained nothing,
-/// and would leave other requests fewer of the database's readers.
-const ROWS_AT_ONCE: usize = 3;
-
 /// Each collection's first works for a row, as `access` sees them: by
 /// collection.
 pub(crate) async fn row_works(
@@ -1395,14 +1390,8 @@ pub(crate) async fn row_works(
     collections: &[Collection],
     at_most: u32,
 ) -> Result<HashMap<Uuid, Vec<Uuid>>, CatalogError> {
-    let each: Vec<_> = collections
-        .iter()
-        .map(|collection| async move {
-            let (works, _) = state.catalog.collection_works(access, profile, collection, None, 0, at_most).await?;
-            Ok((collection.id, works))
-        })
-        .collect();
-    futures_util::stream::iter(each).buffer_unordered(ROWS_AT_ONCE).try_collect().await
+    let counts = state.catalog.collection_counts(access, profile, collections, at_most).await?;
+    Ok(counts.into_iter().map(|(id, (_, works))| (id, works)).collect())
 }
 
 // ---- Its artwork ------------------------------------------------------------

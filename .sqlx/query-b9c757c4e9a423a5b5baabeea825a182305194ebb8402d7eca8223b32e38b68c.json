@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO composed_covers (key, shape, posters, blob, seen) VALUES (?1, ?2, ?3, ?4, ?5)\n             ON CONFLICT (key) DO UPDATE SET blob = excluded.blob, seen = excluded.seen",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "b9c757c4e9a423a5b5baabeea825a182305194ebb8402d7eca8223b32e38b68c"
+}

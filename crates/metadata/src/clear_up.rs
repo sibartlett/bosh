@@ -10,6 +10,7 @@
 //! A look cut short, or one that couldn't read something, removes nothing.
 //! One stored again meanwhile is left ([`Blobs::remove`]).
 
+use std::collections::HashSet;
 use std::io;
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,10 +24,6 @@ use crate::blobs::Blobs;
 pub const CLEAR_UP: &str = "metadata.pictures_clear_up";
 /// How often the store is looked at.
 pub const CLEAR_UP_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
-/// About how many pictures the catalog is asked of at a time: each asking
-/// reads what every file's pictures were, so few askings, each of a size
-/// that stays small in memory.
-const ASKED_AT_ONCE: usize = 10_000;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ClearUpError {
@@ -74,24 +71,23 @@ impl ClearUp {
     /// has named for long enough. Any error, or `stop`, ends it before
     /// anything goes.
     pub async fn run(&self, stop: impl Fn() -> bool) -> Result<Cleared, ClearUpError> {
-        let mut cleared = Cleared::default();
-        let mut asked = Vec::new();
+        let mut stored = HashSet::new();
         for first in 0..=u8::MAX {
             if stop() {
-                cleared.stopped = true;
-                return Ok(cleared);
+                return Ok(Cleared { stopped: true, ..Cleared::default() });
             }
-            asked.extend(self.blobs.listed(first).await?);
-            if asked.len() >= ASKED_AT_ONCE || first == u8::MAX {
-                self.catalog.look_at_pictures(&asked).await?;
-                cleared.looked += asked.len();
-                asked.clear();
+            stored.extend(self.blobs.listed(first).await?);
+        }
+        let looked = stored.len();
+        self.catalog.look_at_pictures(stored).await?;
+        let gone = self.catalog.pictures_let_go().await?;
+        for hash in &gone {
+            // Only tidying, left for another time.
+            if let Err(err) = self.blobs.remove(hash).await {
+                tracing::warn!("a picture nothing uses can't be removed: {err}");
             }
         }
-        let gone = self.catalog.pictures_let_go().await?;
-        self.blobs.remove_all(&gone, "a picture nothing uses").await;
-        cleared.gone = gone.len();
-        Ok(cleared)
+        Ok(Cleared { looked, gone: gone.len(), stopped: false })
     }
 }
 

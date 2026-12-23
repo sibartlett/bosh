@@ -15,7 +15,7 @@
 //!   work's the viewer sees, of its first eight, in its own order.
 //!
 //! - **A playlist's** is square, composed of its first works' posters
-//!   ([`Catalog::playlist_cover`]): the web client draws the same itself.
+//!   ([`Catalog::playlist_covers`]): the web client draws the same itself.
 //!
 //! A composed cover is kept in `composed_covers` under its key (its shape,
 //! the layout's version and its posters' hashes in order), with the posters
@@ -58,6 +58,14 @@ pub enum CoverShape {
 }
 
 impl CoverShape {
+    /// As it's kept.
+    fn code(self) -> &'static str {
+        match self {
+            Self::Poster => "poster",
+            Self::Square => "square",
+        }
+    }
+
     /// The key a cover composed of posters `hashes` (in order) is kept
     /// under: the shape, its layout's version and the hashes, hashed, as 64
     /// hex characters.
@@ -129,25 +137,14 @@ pub struct ComposedCover {
     pub key: String,
     /// The posters' hashes, in order: one to [`COVER_WORKS`].
     pub posters: Vec<String>,
-    /// The works they're of.
-    pub works: Vec<Uuid>,
 }
 
 impl ComposedCover {
-    /// The cover of `works`, from their `posters`' hashes.
-    pub fn new(shape: CoverShape, posters: Vec<String>, works: Vec<Uuid>) -> Self {
-        Self { shape, key: shape.key(&posters), posters, works }
-    }
-
-    /// The cover kept under `key`, made from `posters`: its key says its
-    /// shape.
-    fn kept(key: &str, posters: Vec<String>) -> Self {
-        let square = CoverShape::Square.key(&posters) == key;
-        let shape = if square { CoverShape::Square } else { CoverShape::Poster };
-        Self { shape, key: key.to_owned(), posters, works: Vec::new() }
+    /// The cover made of `posters`, by their hashes.
+    pub fn new(shape: CoverShape, posters: Vec<String>) -> Self {
+        Self { shape, key: shape.key(&posters), posters }
     }
 }
-
 /// A collection's, a box set's or a playlist's poster or backdrop, as a
 /// viewer sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -287,12 +284,12 @@ pub(crate) fn pick(firsts: &[(Uuid, Vec<Uuid>)]) -> HashMap<Uuid, Vec<Uuid>> {
 }
 
 /// The composed cover of `works`, from their `posters`; none without any.
-pub(crate) fn composed(works: Vec<Uuid>, posters: &HashMap<Uuid, Picture>) -> Option<Cover> {
+pub(crate) fn composed(works: &[Uuid], posters: &HashMap<Uuid, Picture>) -> Option<Cover> {
     let hashes: Vec<String> = works.iter().filter_map(|w| posters.get(w).map(|p| p.hash.clone())).collect();
     if hashes.is_empty() {
         return None;
     }
-    Some(Cover::Composed(ComposedCover::new(CoverShape::Poster, hashes, works)))
+    Some(Cover::Composed(ComposedCover::new(CoverShape::Poster, hashes)))
 }
 
 /// The works a playlist's cover is made from: the first [`COVER_WORKS`] of
@@ -561,7 +558,7 @@ impl Catalog {
                 _ => {
                     let picked = picks.get(&collection.library).and_then(|p| p.get(&collection.id));
                     let works = cover_works(picked.map_or(&[][..], Vec::as_slice), &first, |w| posters.contains_key(w));
-                    composed(works, &posters)
+                    composed(&works, &posters)
                 }
             };
             let backdrop = match art.backdrop {
@@ -593,49 +590,54 @@ impl Catalog {
         let posters = self.chosen_pictures(&first, "poster").await?;
         let picked = picks.get(&collection.id).map_or(&[][..], Vec::as_slice);
         let works = cover_works(picked, &first, |w| posters.contains_key(w));
-        Ok(match composed(works, &posters) {
+        Ok(match composed(&works, &posters) {
             Some(Cover::Composed(cover)) => Some(cover),
             _ => None,
         })
     }
 
-    /// The cover of a playlist holding `entries`, those the viewer sees
-    /// through `access`: the posters of its first works ([`first_works`]),
-    /// an episode's being its show's. Four make a 2×2; with fewer, the
-    /// first is the cover; without any there's none.
-    pub async fn playlist_cover(
+    /// The covers of playlists (by id, each with its entries the viewer
+    /// sees through `access`): the posters of its first works
+    /// ([`first_works`]), an episode's being its show's. Four make a 2×2;
+    /// with fewer, the first is the cover; without any there's none.
+    pub async fn playlist_covers(
         &self,
         access: &Access,
-        entries: &[PlaylistEntry],
-    ) -> Result<Option<ComposedCover>, CatalogError> {
-        let works = first_works(entries);
+        playlists: &[(Uuid, Vec<PlaylistEntry>)],
+    ) -> Result<HashMap<Uuid, ComposedCover>, CatalogError> {
+        let firsts: Vec<(Uuid, Vec<Uuid>)> =
+            playlists.iter().map(|(id, entries)| (*id, first_works(entries))).collect();
+        let works: Vec<Uuid> = firsts.iter().flat_map(|(_, works)| works).copied().collect();
         if works.is_empty() {
-            return Ok(None);
+            return Ok(HashMap::new());
         }
         let shows = self.episode_places(access, &works).await?;
-        let pictured: Vec<Uuid> = works.iter().map(|w| shows.get(w).map_or(*w, |place| place.show)).collect();
-        let posters = self.chosen_pictures(&pictured, "poster").await?;
-        let (mut works, mut hashes): (Vec<Uuid>, Vec<String>) =
-            works.into_iter().zip(&pictured).filter_map(|(w, of)| Some((w, posters.get(of)?.hash.clone()))).unzip();
-        if hashes.is_empty() {
-            return Ok(None);
-        }
-        if hashes.len() < COVER_WORKS {
-            works.truncate(1);
-            hashes.truncate(1);
-        }
-        Ok(Some(ComposedCover::new(CoverShape::Square, hashes, works)))
+        let pictured = |work: &Uuid| shows.get(work).map_or(*work, |place| place.show);
+        let posters = self.chosen_pictures(&works.iter().map(pictured).collect::<Vec<_>>(), "poster").await?;
+        Ok(firsts
+            .into_iter()
+            .filter_map(|(id, works)| {
+                let mut hashes: Vec<String> =
+                    works.iter().filter_map(|w| Some(posters.get(&pictured(w))?.hash.clone())).collect();
+                if hashes.len() < COVER_WORKS {
+                    hashes.truncate(1);
+                }
+                (!hashes.is_empty()).then(|| (id, ComposedCover::new(CoverShape::Square, hashes)))
+            })
+            .collect())
     }
 
     /// The composed cover kept under `key`, and the picture made of it if
     /// it's been made.
     pub async fn composed_cover(&self, key: &str) -> Result<Option<(ComposedCover, Option<String>)>, CatalogError> {
-        let row = sqlx::query!("SELECT posters, blob FROM composed_covers WHERE key = ?1", key)
+        let row = sqlx::query!("SELECT shape, posters, blob FROM composed_covers WHERE key = ?1", key)
             .fetch_optional(self.db.read())
             .await?;
         Ok(row.map(|r| {
+            let shape = if r.shape == CoverShape::Square.code() { CoverShape::Square } else { CoverShape::Poster };
             let posters: Vec<String> = serde_json::from_str(&r.posters).unwrap_or_default();
-            (ComposedCover::kept(key, posters), r.blob.as_deref().and_then(hash_of).map(str::to_owned))
+            let cover = ComposedCover { shape, key: key.to_owned(), posters };
+            (cover, r.blob.as_deref().and_then(hash_of).map(str::to_owned))
         }))
     }
 
@@ -666,10 +668,12 @@ impl Catalog {
         let mut tx = self.db.write().await?;
         for cover in covers {
             let posters = serde_json::to_string(&cover.posters).unwrap_or_else(|_| "[]".to_owned());
+            let shape = cover.shape.code();
             sqlx::query!(
-                "INSERT INTO composed_covers (key, posters, seen) VALUES (?1, ?2, ?3)
-                 ON CONFLICT (key) DO UPDATE SET seen = excluded.seen WHERE seen < ?4",
+                "INSERT INTO composed_covers (key, shape, posters, seen) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT (key) DO UPDATE SET seen = excluded.seen WHERE seen < ?5",
                 cover.key,
+                shape,
                 posters,
                 now,
                 since
@@ -681,18 +685,20 @@ impl Catalog {
         Ok(())
     }
 
-    /// Keeps the picture made for cover `key` (`hash`, in the blob store),
-    /// or that it can't be made (`None`): asked again then, the next time
-    /// it's served.
-    pub async fn cover_made(&self, key: &str, posters: &[String], hash: Option<&str>) -> Result<(), CatalogError> {
-        let posters = serde_json::to_string(posters).unwrap_or_else(|_| "[]".to_owned());
+    /// Keeps the picture made for `cover` (`hash`, in the blob store), or
+    /// that it can't be made (`None`): asked again then, the next time it's
+    /// served.
+    pub async fn cover_made(&self, cover: &ComposedCover, hash: Option<&str>) -> Result<(), CatalogError> {
+        let shape = cover.shape.code();
+        let posters = serde_json::to_string(&cover.posters).unwrap_or_else(|_| "[]".to_owned());
         let blob = hash.map(blob_of);
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         sqlx::query!(
-            "INSERT INTO composed_covers (key, posters, blob, seen) VALUES (?1, ?2, ?3, ?4)
+            "INSERT INTO composed_covers (key, shape, posters, blob, seen) VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT (key) DO UPDATE SET blob = excluded.blob, seen = excluded.seen",
-            key,
+            cover.key,
+            shape,
             posters,
             blob,
             now
@@ -704,21 +710,14 @@ impl Catalog {
     }
 
     /// Forgets the covers no listing has named for 30 days (a collection's
-    /// works or their posters changed since): the hashes of their pictures,
-    /// for the blob store to drop, those nothing else keeps.
-    pub async fn forget_unseen_covers(&self) -> Result<Vec<String>, CatalogError> {
+    /// works or their posters changed since). Their pictures leave the blob
+    /// store in a clear-up ([`Self::look_at_pictures`]).
+    pub async fn forget_unseen_covers(&self) -> Result<(), CatalogError> {
         let before = self.context.now_ms() - FORGET_AFTER_MS;
         let mut tx = self.db.write().await?;
-        let blobs = sqlx::query_scalar!(
-            r#"DELETE FROM composed_covers WHERE seen < ?1 RETURNING blob AS "blob?: String""#,
-            before
-        )
-        .fetch_all(&mut *tx)
-        .await?;
-        let gone = blobs.iter().flatten().filter_map(|blob| hash_of(blob).map(str::to_owned)).collect();
-        let gone = crate::kept_pictures::unkept(&mut tx, gone).await?;
+        sqlx::query!("DELETE FROM composed_covers WHERE seen < ?1", before).execute(&mut *tx).await?;
         tx.commit().await?;
-        Ok(gone)
+        Ok(())
     }
 }
 
@@ -789,10 +788,6 @@ mod tests {
         assert_eq!(key(&[a.clone(), b.clone()]), key(&[a.clone(), b.clone()]));
         assert_ne!(key(&[a.clone(), b.clone()]), key(&[b, a.clone()]));
         assert_ne!(key(std::slice::from_ref(&a)), square(std::slice::from_ref(&a)));
-        for shape in [CoverShape::Poster, CoverShape::Square] {
-            let cover = ComposedCover::new(shape, vec![a.clone()], Vec::new());
-            assert_eq!(cover.key.len(), 64);
-            assert_eq!(ComposedCover::kept(&cover.key, cover.posters.clone()), cover);
-        }
+        assert_eq!(square(&[a]).len(), 64);
     }
 }

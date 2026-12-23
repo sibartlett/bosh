@@ -415,6 +415,9 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(kept, ["blob:shown", "[\"shown\"]", "blob:made", "candidate"]);
+        // Every cover made until then was a collection's or a box set's.
+        let shape: String = sqlx::query_scalar("SELECT shape FROM composed_covers").fetch_one(db.read()).await.unwrap();
+        assert_eq!(shape, "poster");
         let waiting: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM pictures_waiting").fetch_one(db.read()).await.unwrap();
         assert_eq!(waiting, 0);

@@ -623,7 +623,12 @@ impl Jellyfin {
 
     /// What applies to `token`'s profile now.
     pub(crate) async fn limits_of(&self, token: &TokenViewer) -> JfResult<limits::Effective> {
-        self.inner.seer.effective(token.profile, token.role.is_admin()).await.map_err(|err| {
+        self.effective(token.profile, token.role.is_admin()).await
+    }
+
+    /// What applies to `profile` now, an administrator's if `admin`.
+    pub(crate) async fn effective(&self, profile: uuid::Uuid, admin: bool) -> JfResult<limits::Effective> {
+        self.inner.seer.effective(profile, admin).await.map_err(|err| {
             tracing::error!("the Jellyfin-compatible API can't read a profile's limits: {err}");
             JfError::Internal
         })

@@ -541,12 +541,12 @@ async fn choices(state: &AppState, id: Uuid) -> Result<Option<BoxSetArtwork>, Ca
         let summaries = catalog.work_summaries(&access, &works).await?;
         let automatic = if kind == "poster" {
             let posters: std::collections::HashMap<Uuid, catalog::Picture> = pictures.films.iter().cloned().collect();
-            let first: Vec<Uuid> = works.iter().take(catalog::COVER_WORKS).copied().collect();
-            let hashes: Vec<String> = first.iter().filter_map(|w| posters.get(w).map(|p| p.hash.clone())).collect();
+            let first = works.iter().take(catalog::COVER_WORKS);
+            let hashes: Vec<String> = first.filter_map(|w| posters.get(w).map(|p| p.hash.clone())).collect();
             if hashes.is_empty() {
                 None
             } else {
-                let composed = catalog::ComposedCover::new(catalog::CoverShape::Poster, hashes, first);
+                let composed = catalog::ComposedCover::new(catalog::CoverShape::Poster, hashes);
                 catalog.remember_covers(&[&composed]).await?;
                 Some(crate::pictures::cover_admin_info(&composed, kind))
             }

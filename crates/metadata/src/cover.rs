@@ -53,9 +53,8 @@ const SEAM: Rgb<u8> = Rgb([0x0c, 0x1f, 0x19]);
 const CELL: (u32, u32) = (479, 719);
 /// Where the second column and row start.
 const SECOND: (u32, u32) = (WIDTH - CELL.0, HEIGHT - CELL.1);
-/// A cell of a square cover's 2×2, and where the second ones start.
+/// A cell of a square cover's 2×2.
 const SQUARE_CELL: u32 = 719;
-const SQUARE_SECOND: u32 = SQUARE - SQUARE_CELL;
 /// A lone poster's width (76 % of the cover's), and its height at 2:3.
 const LONE: (u32, u32) = (730, 1095);
 /// How wide a lone poster's field is made before it's scaled back up.
@@ -112,19 +111,24 @@ fn draw(shape: CoverShape, posters: &[Vec<u8>]) -> Option<Vec<u8>> {
 
 /// A playlist's: four in a 2×2, or the one alone.
 fn square(pictures: &[RgbImage]) -> Option<RgbImage> {
-    let cell = |picture, side| fit(picture, side, side, 0.5, fir::FilterType::Lanczos3);
     match pictures {
-        [one] => cell(one, SQUARE),
+        [one] => fit(one, SQUARE, SQUARE, 0.5, fir::FilterType::Lanczos3),
         [_, _, _, _] => {
             let mut cover = RgbImage::from_pixel(SQUARE, SQUARE, SEAM);
-            let second = SQUARE_SECOND;
-            for (picture, (x, y)) in pictures.iter().zip([(0, 0), (second, 0), (0, second), (second, second)]) {
-                place(&mut cover, &cell(picture, SQUARE_CELL)?, x, y);
-            }
+            quarters(&mut cover, pictures, (SQUARE_CELL, SQUARE_CELL))?;
             Some(cover)
         }
         _ => None,
     }
+}
+
+/// Lays four `pictures` in `cover`'s corners, each cropped to a `cell`.
+fn quarters(cover: &mut RgbImage, pictures: &[RgbImage], cell: (u32, u32)) -> Option<()> {
+    let (x, y) = (cover.width() - cell.0, cover.height() - cell.1);
+    for (picture, (x, y)) in pictures.iter().zip([(0, 0), (x, 0), (0, y), (x, y)]) {
+        place(cover, &fit(picture, cell.0, cell.1, 0.5, fir::FilterType::Lanczos3)?, x, y);
+    }
+    Some(())
 }
 
 /// A collection's or a box set's: a 2×2, three, two, or one on its own field.
@@ -154,11 +158,7 @@ fn poster(pictures: &[RgbImage]) -> Option<RgbImage> {
             place(&mut cover, &fit(second, CELL.0, CELL.1, 0.5, fir::FilterType::Lanczos3)?, SECOND.0, 0);
             place(&mut cover, &fit(third, WIDTH, CELL.1, 0.4, fir::FilterType::Lanczos3)?, 0, SECOND.1);
         }
-        [a, b, c, d] => {
-            for (picture, (x, y)) in [a, b, c, d].into_iter().zip([(0, 0), (SECOND.0, 0), (0, SECOND.1), SECOND]) {
-                place(&mut cover, &fit(picture, CELL.0, CELL.1, 0.5, fir::FilterType::Lanczos3)?, x, y);
-            }
-        }
+        [_, _, _, _] => quarters(&mut cover, pictures, CELL)?,
         _ => return None,
     }
     Some(cover)
@@ -257,12 +257,11 @@ async fn picture(catalog: &Catalog, blobs: &Blobs, cover: &ComposedCover) -> io:
         }
     }
     let Some(hash) = compose(blobs, cover.shape, &cover.posters).await? else { return Ok(None) };
-    catalog.cover_made(&cover.key, &cover.posters, Some(&hash)).await.map_err(io::Error::other)?;
+    catalog.cover_made(cover, Some(&hash)).await.map_err(io::Error::other)?;
     // A new cover is when old ones pile up: those no listing has named for
-    // a month go, pictures and all.
-    match catalog.forget_unseen_covers().await {
-        Ok(gone) => blobs.remove_all(&gone, "an old cover's picture").await,
-        Err(err) => tracing::warn!("old covers can't be forgotten: {err}"),
+    // a month go.
+    if let Err(err) = catalog.forget_unseen_covers().await {
+        tracing::warn!("old covers can't be forgotten: {err}");
     }
     Ok(Some(hash))
 }

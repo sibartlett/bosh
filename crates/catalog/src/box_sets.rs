@@ -951,7 +951,7 @@ impl Catalog {
                 .or_else(|| {
                     let works: Vec<Uuid> =
                         films.iter().filter(|w| posters.contains_key(w)).take(COVER_WORKS).copied().collect();
-                    crate::covers::composed(works, &posters)
+                    crate::covers::composed(&works, &posters)
                 });
             let own = backdrops_of.remove(&view.set.id).unwrap_or_default();
             view.backdrop = match own.choice.as_deref() {

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM composed_covers WHERE seen < ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "b4dd4e8d224016e0062b4ccb23b87637cc883345ff6d4ade6544a5aa679aff37"
+}

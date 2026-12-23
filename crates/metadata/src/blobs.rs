@@ -420,17 +420,6 @@ impl Blobs {
             .map_err(io::Error::other)?
     }
 
-    /// Removes each of `gone` ([`Blobs::remove`]), what they are (`what`)
-    /// in a warning for one that can't be: only tidying, left for the next
-    /// time.
-    pub async fn remove_all(&self, gone: &[String], what: &str) {
-        for hash in gone {
-            if let Err(err) = self.remove(hash).await {
-                tracing::warn!("{what} can't be removed: {err}");
-            }
-        }
-    }
-
     /// Keeps the blob `hash` from removal for a while, as storing it again
     /// would: said before a picture already there is read to be named by
     /// something new, so it's either found gone or stays.

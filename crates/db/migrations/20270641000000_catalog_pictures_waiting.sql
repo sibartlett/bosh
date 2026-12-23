@@ -13,3 +13,7 @@ CREATE TABLE pictures_waiting (
     -- one found something, or none has looked yet.
     unnamed INTEGER
 ) STRICT, WITHOUT ROWID;
+
+-- How a composed cover is laid out: `poster` (2:3, a collection's or a box
+-- set's) or `square` (a playlist's).
+ALTER TABLE composed_covers ADD COLUMN shape TEXT NOT NULL DEFAULT 'poster';
