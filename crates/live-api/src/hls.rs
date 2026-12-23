@@ -344,14 +344,14 @@ async fn read_segment(
     // The transcoder decides from the first moment whether the channel has
     // sound: the first segment waits a little for its own, unless it has
     // sound of its own.
+    let starts = audio::picture_starts(&video);
     if rendition.is_first(&video) {
         let by = started + audio::FIRST_SOUND_WAIT;
-        let starts = audio::picture_starts(&video);
         // Sound from before the picture is passed over, but there if no
         // other comes in time.
         let mut early = None;
         loop {
-            let passed = rendition.pass_over(&mut heard, starts);
+            let passed = rendition.line_up(&mut heard, starts, segment.duration);
             // There may be more listed already after what was passed over.
             let more = passed.is_some();
             early = passed.or(early);
@@ -365,10 +365,15 @@ async fn read_segment(
             heard = rendition.take(fetch, segment.sequence, behind, 0.0, by).await;
         }
         if heard.is_empty() {
+            rendition.waited(fetch.now());
             heard.extend(early);
         }
+    } else {
+        // Picked up again, the sound starts with the picture too, which goes
+        // on meanwhile.
+        rendition.line_up_again(&mut heard, starts, segment.duration);
     }
-    Ok(Some(rendition.join(&video, &heard)))
+    Ok(Some(rendition.join(&video, starts, segment.duration, &heard)))
 }
 
 /// Reads an audio rendition's playlist again, if there is one.
@@ -580,8 +585,11 @@ mod tests {
     }
 
     pub(super) fn client() -> OutsideClient {
-        let context = Context::system();
-        let budget = Budget::new(context.clone(), Limits::default());
+        client_with(Context::system(), Limits::default())
+    }
+
+    pub(super) fn client_with(context: Context, limits: Limits) -> OutsideClient {
+        let budget = Budget::new(context.clone(), limits);
         OutsideClient::new(context, Reach::Local, budget, Redactor::default()).unwrap()
     }
 
