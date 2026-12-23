@@ -195,13 +195,30 @@ struct Inner {
     /// Converted downloads' devices, where apps' devices are kept
     /// ([`Jellyfin::with_downloads`]); none without them.
     downloads: OnceLock<playback::Downloads>,
-    /// When each app's device was last said to be heard from, so it's
-    /// written at most every [`APP_DEVICE_SEEN_EVERY`].
-    app_devices_seen: Mutex<std::collections::HashMap<uuid::Uuid, i64>>,
+    /// When each sign-in's app's device was last said to be heard from, so
+    /// it's written at most every [`APP_DEVICE_SEEN_EVERY`]. By the token:
+    /// signing in again says it anew, the device removed since or not.
+    app_devices_seen: Mutex<std::collections::HashMap<uuid::Uuid, AppDeviceSeen>>,
 }
 
 /// How often an app's device is said to be heard from, at most.
 const APP_DEVICE_SEEN_EVERY: Duration = Duration::from_secs(60 * 60);
+
+/// An app's device said to be heard from.
+#[derive(Clone, Copy)]
+struct AppDeviceSeen {
+    at: i64,
+    /// The account had no room for it: not asked again until
+    /// [`APP_DEVICE_SEEN_EVERY`] has passed, connected or not.
+    refused: bool,
+}
+
+impl AppDeviceSeen {
+    /// Within [`APP_DEVICE_SEEN_EVERY`] of `now`.
+    fn lately(self, now: i64) -> bool {
+        now - self.at < i64::try_from(APP_DEVICE_SEEN_EVERY.as_millis()).unwrap_or(i64::MAX)
+    }
+}
 
 impl Jellyfin {
     /// The API over the server's parts. Its ids are keyed with a key
@@ -611,6 +628,17 @@ impl Jellyfin {
         self.inner.downloads.get().map(|d| d.device_open(token.account, self.app_device(token)))
     }
 
+    /// When `token`'s app's device was last said to be heard from, if that
+    /// was within [`APP_DEVICE_SEEN_EVERY`].
+    fn app_device_last_seen(&self, token: &TokenViewer) -> Option<AppDeviceSeen> {
+        let now = self.inner.context.now_ms();
+        self.app_devices_seen().get(&token.id).filter(|seen| seen.lately(now)).copied()
+    }
+
+    fn app_devices_seen(&self) -> MutexGuard<'_, std::collections::HashMap<uuid::Uuid, AppDeviceSeen>> {
+        self.inner.app_devices_seen.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Says `token`'s app's device was heard from, at most every
     /// [`APP_DEVICE_SEEN_EVERY`]; one the app gives no id for isn't kept.
     async fn app_device_seen(&self, token: &TokenViewer, device: uuid::Uuid) {
@@ -619,24 +647,50 @@ impl Jellyfin {
             return;
         }
         let now = self.inner.context.now_ms();
-        let every = i64::try_from(APP_DEVICE_SEEN_EVERY.as_millis()).unwrap_or(i64::MAX);
         {
-            let mut seen = self.inner.app_devices_seen.lock().unwrap_or_else(PoisonError::into_inner);
-            if seen.get(&device).is_some_and(|at| now - at < every) {
+            let mut seen = self.app_devices_seen();
+            if seen.get(&token.id).is_some_and(|s| s.lately(now)) {
                 return;
             }
             // Those long since are let go, so the map stays small.
-            seen.retain(|_, at| now - *at < every);
-            seen.insert(device, now);
+            seen.retain(|_, s| s.lately(now));
+            seen.insert(token.id, AppDeviceSeen { at: now, refused: false });
         }
         match downloads.app_device(token.account, device, &token.app, &token.device, &token.device_id).await {
-            Ok(()) | Err(playback::downloads::DownloadError::TooManyDevices) => {}
+            Ok(()) => {}
+            Err(playback::downloads::DownloadError::TooManyDevices) => {
+                self.app_devices_seen().insert(token.id, AppDeviceSeen { at: now, refused: true });
+            }
             Err(err) => {
                 // Tried again at its next request, not an hour on.
-                self.inner.app_devices_seen.lock().unwrap_or_else(PoisonError::into_inner).remove(&device);
+                self.app_devices_seen().remove(&token.id);
                 tracing::warn!("an app's device can't be kept: {err}");
             }
         }
+    }
+
+    /// `token`'s app connected ([`Self::app_device_open`], held already): its
+    /// device is recorded if it isn't, having made way for another's since
+    /// it was last heard from.
+    pub(crate) async fn app_device_connected(&self, token: &TokenViewer) {
+        let Some(downloads) = self.inner.downloads.get() else { return };
+        let device = self.app_device(token);
+        if let Some(seen) = self.app_device_last_seen(token) {
+            if seen.refused {
+                return;
+            }
+            match downloads.recorded(token.account, device).await {
+                Ok(true) => return,
+                Ok(false) => {
+                    self.app_devices_seen().remove(&token.id);
+                }
+                Err(err) => {
+                    tracing::warn!("whether an app's device is kept can't be read: {err}");
+                    return;
+                }
+            }
+        }
+        self.app_device_seen(token, device).await;
     }
 
     /// What applies to `token`'s profile now.

@@ -303,6 +303,14 @@ impl Downloads {
         .await?)
     }
 
+    /// Whether `account`'s `device` is recorded. Of one open already
+    /// ([`Downloads::device_open`]) that is, it stays so: records going
+    /// meanwhile are waited for.
+    pub async fn recorded(&self, account: Uuid, device: Uuid) -> Result<bool, DbError> {
+        let _settled = self.inner.forgetting.read().await;
+        Ok(self.device(account, device).await?.is_some())
+    }
+
     /// The name the person gave `account`'s device `device`, as it is now:
     /// a Jellyfin app's, for `app`, else a browser's. One that's the other
     /// has none here: a browser never goes by an app's.
