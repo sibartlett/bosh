@@ -43,7 +43,7 @@ struct Server {
 }
 
 /// A PNG's start, `width` by `height`.
-fn png(width: u32, height: u32) -> Vec<u8> {
+pub(crate) fn png(width: u32, height: u32) -> Vec<u8> {
     let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
     png.extend_from_slice(&width.to_be_bytes());
     png.extend_from_slice(&height.to_be_bytes());

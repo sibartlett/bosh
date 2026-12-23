@@ -155,14 +155,14 @@ async fn radarr(
         "INSERT INTO work_ids (provider, kind, value, work_id) VALUES ('tmdb', 'movie', '8195', ?1)",
         "INSERT INTO library_works (library_id, work_id, root_id, kind, copies) VALUES (?2, ?1, ?1, 'movie', 0)",
     ] {
-        sqlx::query(insert).bind(WANTED_ID).bind(library).execute(&mut *tx).await.unwrap();
+        sqlx::query(insert).bind(WANTED).bind(library).execute(&mut *tx).await.unwrap();
     }
     tx.commit().await.unwrap();
     fake
 }
 
 /// Pictures not fetched yet, of `film` and of a box set ([`PICTURE`],
-/// [`BOXSET`], [`COVER`]), and what fetches them: from this computer,
+/// [`BOX_SET_POSTER`]), and what fetches them: from this computer,
 /// standing in for `pictures.test`.
 async fn pictures(
     db: &db::Db,
@@ -171,9 +171,7 @@ async fn pictures(
     blobs: &metadata::Blobs,
     film: Uuid,
 ) -> Arc<metadata::Fetcher> {
-    let mut png = std::io::Cursor::new(Vec::new());
-    image::DynamicImage::new_rgb8(20, 30).write_to(&mut png, image::ImageFormat::Png).unwrap();
-    let png = png.into_inner();
+    let png = crate::artwork::png(20, 30);
     let served = axum::Router::new().fallback(move || std::future::ready(([(header::CONTENT_TYPE, "image/png")], png)));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
@@ -183,26 +181,28 @@ async fn pictures(
         "INSERT INTO box_sets (id, provider, provider_id, name, sort_name, created, seq)
          VALUES (?1, 'tmdb', '1', 'A box set', 'box set', 0, 0)",
     )
-    .bind(BOXSET_ID)
+    .bind(BOX_SET)
     .execute(&mut *tx)
     .await
     .unwrap();
-    for (id, owner, owner_id) in [(PICTURE_ID, "work_id", film), (COVER_ID, "box_set_id", BOXSET_ID)] {
-        let insert =
-            format!("INSERT INTO artwork (id, {owner}, kind, source, url) VALUES (?1, ?2, 'poster', 'provider', ?3)");
-        sqlx::query(sqlx::AssertSqlSafe(insert))
-            .bind(id)
-            .bind(owner_id)
-            .bind(PICTURE_URL)
-            .execute(&mut *tx)
-            .await
-            .unwrap();
+    for (id, work, box_set) in [(PICTURE, Some(film), None), (BOX_SET_POSTER, None, Some(BOX_SET))] {
+        sqlx::query(
+            "INSERT INTO artwork (id, work_id, box_set_id, kind, source, url)
+             VALUES (?1, ?2, ?3, 'poster', 'provider', ?4)",
+        )
+        .bind(id)
+        .bind(work)
+        .bind(box_set)
+        .bind(PICTURE_URL)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     }
     tx.commit().await.unwrap();
     let http = OutsideClient::pinned(
         context.clone(),
         integrations::Reach::Public,
-        integrations::Budget::new(context.clone(), integrations::Limits::default()),
+        integrations::Budget::new(context.clone(), metadata::artwork::PICTURE_LIMITS),
         integrations::Redactor::default(),
         &[("pictures.test", address)],
     );
@@ -308,14 +308,13 @@ async fn server() -> Server {
         .with_push(push);
     let admin = Who { account: owner.me.account, profile: owner.me.profile };
     let member = Who { account: robin.account, profile: robin.profile };
-    let router = api.router();
     Server {
         _dir: dir,
         _media: media,
         db,
         clock,
         context,
-        router,
+        router: api.router(),
         admin,
         member,
         away,
@@ -406,15 +405,7 @@ impl Server {
     /// what stands for it, `whose` where it's someone's.
     async fn filled(&self, text: &str, whose: Who) -> String {
         let mut text = text.to_owned();
-        for (stands, id) in [
-            (ACCOUNT, whose.account),
-            (PROFILE, whose.profile),
-            (FILM, self.film),
-            (PICTURE, PICTURE_ID),
-            (BOXSET, BOXSET_ID),
-            (COVER, COVER_ID),
-            (WANTED, WANTED_ID),
-        ] {
+        for (stands, id) in [(ACCOUNT, whose.account), (PROFILE, whose.profile), (FILM, self.film)] {
             text = text.replace(stands, &id.to_string());
         }
         if text.contains(SESSION) {
@@ -473,23 +464,21 @@ const SESSION: &str = "SESSION";
 /// A playback session.
 const PLAYING: &str = "PLAYING";
 
-/// The film that plays, and one of its pictures.
+/// The film that plays.
 const FILM: &str = "FILM";
-const PICTURE: &str = "PICTURE";
-const PICTURE_ID: Uuid = Uuid::from_u128(0x1001);
-/// A box set, and its poster.
-const BOXSET: &str = "BOXSET";
-const BOXSET_ID: Uuid = Uuid::from_u128(0x1002);
-const COVER: &str = "COVER";
-const COVER_ID: Uuid = Uuid::from_u128(0x1003);
-/// A film to request.
-const WANTED: &str = "WANTED";
-const WANTED_ID: Uuid = Uuid::from_u128(0x1004);
 /// A request for a film.
 const REQUEST: &str = "REQUEST";
 /// A check from away, waiting for a phone, and one with its phone.
 const WAITING: &str = "WAITING";
 const CHECKING: &str = "CHECKING";
+
+/// One of the film's pictures.
+const PICTURE: Uuid = Uuid::from_u128(0x1001);
+/// A box set, and its poster.
+const BOX_SET: Uuid = Uuid::from_u128(0x1002);
+const BOX_SET_POSTER: Uuid = Uuid::from_u128(0x1003);
+/// A film to request.
+const WANTED: Uuid = Uuid::from_u128(0x1004);
 
 /// Bosh's address, which requests are sent to, from an address elsewhere.
 const HOST: &str = "bosh.example.com";
@@ -500,8 +489,8 @@ const KEY: &str = "0123456789abcdef0123456789abcdef";
 
 /// The value of `path`'s parameter `name` where a made-up one would be
 /// answered before who asks is looked at.
-fn there(path: &str, name: &str) -> Option<&'static str> {
-    Some(match name {
+fn there(path: &str, name: &str) -> Option<String> {
+    let stands = match name {
         "id" if path.starts_with("/api/v1/accounts/{id}") => ACCOUNT,
         "id" if path.starts_with("/api/v1/profiles/{id}") => PROFILE,
         "id" if path.starts_with("/api/v1/playback/{id}") => PLAYING,
@@ -509,13 +498,14 @@ fn there(path: &str, name: &str) -> Option<&'static str> {
         "session" => SESSION,
         "id" if path == "/api/v1/works/{id}/previews" => FILM,
         "id" if path == "/api/v1/works/{id}/artwork/options/{option}" => FILM,
-        "option" if path.starts_with("/api/v1/works/{id}") => PICTURE,
-        "id" if path == "/api/v1/box-sets/{id}/posters/{option}" => BOXSET,
-        "option" if path.starts_with("/api/v1/box-sets/{id}") => COVER,
         "id" if path.starts_with("/api/v1/requests/{id}") => REQUEST,
         "id" if path.starts_with("/api/v1/away-check/{id}") => CHECKING,
+        "id" if path == "/api/v1/box-sets/{id}/posters/{option}" => return Some(BOX_SET.to_string()),
+        "option" if path == "/api/v1/box-sets/{id}/posters/{option}" => return Some(BOX_SET_POSTER.to_string()),
+        "option" if path == "/api/v1/works/{id}/artwork/options/{option}" => return Some(PICTURE.to_string()),
         _ => return None,
-    })
+    };
+    Some(stands.to_owned())
 }
 
 /// The body sent to the route `name` where a made-up one would be refused
@@ -596,7 +586,7 @@ fn routes(document: &Value) -> Vec<Route> {
             for parameter in operation["parameters"].as_array().into_iter().flatten() {
                 let name = parameter["name"].as_str().unwrap();
                 let value = match (there(path, name), example(document, &parameter["schema"], 0)) {
-                    (Some(value), _) => value.to_owned(),
+                    (Some(value), _) => value,
                     (None, Value::String(value)) => value,
                     (None, other) => other.to_string(),
                 };
@@ -657,14 +647,16 @@ const REACHED: [&str; 12] = [
 /// Why what `route` answered isn't what it declares.
 fn drift(route: &Route, nobody: &Answer, member: &[Answer; 2], admin: &[Answer; 2]) -> Vec<String> {
     let mut wrong = Vec::new();
-    let reached = !REACHED.contains(&route.name.as_str()) || admin[0].succeeded();
     let mut check = |right: bool, why: &str, answer: &Answer| {
         if !right {
             wrong.push(format!("{} ({}): {why}: {answer:?}", route.name, route.access));
         }
     };
     let signed_in = || member.iter().chain(admin);
-    check(reached, "isn't reached by an administrator here", &admin[0]);
+    check(!admin.iter().all(|a| a.code == "unavailable"), "needs a part this server hasn't", &admin[0]);
+    if REACHED.contains(&route.name.as_str()) {
+        check(admin[0].succeeded(), "isn't reached by an administrator here", &admin[0]);
+    }
     if route.uri.contains(PLAYING) {
         for [own, _] in [member, admin] {
             check(own.code != "not_found", "doesn't find what they play", own);
@@ -748,19 +740,14 @@ async fn every_handler_enforces_the_access_its_route_declares() {
     let routes = routes(&document);
     assert!(routes.len() > 400, "{} routes", routes.len());
     let mut wrong = Vec::new();
-    let mut unavailable = Vec::new();
     // One at a time: some end every session of an account.
     for route in &routes {
         let nobody = s.ask(route, None, s.member).await;
         let member = [s.ask(route, Some(s.member), s.member).await, s.ask(route, Some(s.member), s.admin).await];
         let admin = [s.ask(route, Some(s.admin), s.admin).await, s.ask(route, Some(s.admin), s.member).await];
-        if admin.iter().all(|a| a.code == "unavailable") {
-            unavailable.push(route.name.as_str());
-        }
         wrong.extend(drift(route, &nobody, &member, &admin));
     }
     assert!(wrong.is_empty(), "{} answers differ from the document:\n{}", wrong.len(), wrong.join("\n"));
-    assert!(unavailable.is_empty(), "this server hasn't the part these need: {unavailable:?}");
     let gone: Vec<_> = REACHED.into_iter().filter(|name| !routes.iter().any(|r| r.name == *name)).collect();
     assert!(gone.is_empty(), "no longer in the document: {gone:?}");
 }
