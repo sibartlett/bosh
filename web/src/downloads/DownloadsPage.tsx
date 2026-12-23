@@ -11,7 +11,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useOpened } from "../ui/useOpened";
 import { useTranslation } from "react-i18next";
-import { Link, NavLink, useLocation } from "react-router";
+import { Link, Navigate, NavLink, useLocation } from "react-router";
 import { api, call, fetchApi, usesServerTransport, workQuery } from "../api";
 import { ago, andList as andWords, orList, size as bytesWords, timeOfDay } from "../format";
 import { t as i18nOf } from "../i18n";
@@ -44,6 +44,7 @@ import {
   seen,
   shortName,
   sizeWords,
+  toThisDevice,
   whose,
   whereElse,
   type Download,
@@ -70,7 +71,8 @@ let whoseNow: Whose = "mine";
 export function DownloadsPage() {
   const { t } = useTranslation("downloads");
   const access = useAccess();
-  const other = useLocation().pathname.startsWith("/downloads/other");
+  const { pathname, state } = useLocation();
+  const other = pathname.startsWith("/downloads/other");
   const client = useQueryClient();
   usePageTitle(t("title"));
   // Leaving Downloads carries out what was removed on Other devices, Undo no longer offered.
@@ -92,13 +94,18 @@ export function DownloadsPage() {
       </div>
     );
   }
+  // The demo has sample devices to show and keeps nothing here itself: it opens on Other devices, whatever link led to it.
+  const demo = !usesServerTransport();
+  if (demo && !other && !(state as Partial<typeof toThisDevice> | null)?.thisDevice)
+    return <Navigate to="/downloads/other" replace />;
   if (access.keeps === null) return null;
   if (access.here) return other ? <OtherPage access={access} tabs /> : <Downloads online />;
   // Safari outside the Home Screen app, where the profile may download here: both tabs, This
   // device saying how to install. Elsewhere (a TV's browser, no storage, not allowed): one list.
   if (access.why === "homeScreen" && access.mayHere)
     return other ? <OtherPage access={access} tabs /> : <InstallPage access={access} />;
-  return <OtherPage access={access} tabs={false} />;
+  // The demo runs without the client's offline worker, even in a current browser: that isn't said of the browser.
+  return <OtherPage access={access} tabs={false} saysWhy={!demo || access.why !== "browser"} />;
 }
 
 /** This device, where Bosh would keep downloads once it's on the Home Screen: how to put it there. */
@@ -157,7 +164,7 @@ function Tabs() {
   const { t } = useTranslation("downloads");
   return (
     <nav className="section-links dl-tabs" aria-label={t("title")}>
-      <NavLink to="/downloads" end>
+      <NavLink to="/downloads" state={toThisDevice} end>
         {t("tabs.here")}
       </NavLink>
       <NavLink to="/downloads/other">{t("tabs.other")}</NavLink>
@@ -169,17 +176,15 @@ function Tabs() {
  * Other devices: as a tab where this device keeps downloads, or would once
  * installed; else under why it can't, and what can be done.
  */
-function OtherPage({ access, tabs }: { access: Access; tabs: boolean }) {
+function OtherPage({ access, tabs, saysWhy }: { access: Access; tabs: boolean; saysWhy?: boolean }) {
   const server = useDownloads(true);
   const [whose, setWhose] = useWhose();
   const everyone = server.mayManage && whose === "everyone";
-  // The demo runs without the client's offline worker, even in a current browser.
-  const showHere = !tabs && (access.why !== "browser" || usesServerTransport());
   return (
     <div className="dl-page is-elsewhere">
       <PageHead manages={server.mayManage} whose={whose} onWhose={setWhose} />
       {tabs && <Tabs />}
-      {showHere && <HerePanel access={access} server={server} />}
+      {saysWhy && <HerePanel access={access} server={server} />}
       <OtherDevices server={server} everyone={everyone} access={access} />
     </div>
   );

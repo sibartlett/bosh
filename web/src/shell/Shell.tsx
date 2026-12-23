@@ -46,7 +46,6 @@ import { useAccess, useCollects } from "../downloads/access";
 import { cantKeep } from "../downloads/device";
 import { startCollecting } from "../downloads/collector";
 import { keepSubscribed } from "../downloads/push";
-import { downloadsHome } from "../downloads/data";
 import { requestsListed, useRequestOptions } from "../requests/data";
 import "./sidebar.css";
 import { searchFieldId, TopBar } from "./TopBar";
@@ -685,7 +684,7 @@ const tabItem =
 function DownloadsLink({ className, children }: { className: string; children: ReactNode }) {
   const current = useMatch("/downloads/*");
   return (
-    <Link to={downloadsHome()} className={className} aria-current={current ? "page" : undefined}>
+    <Link to="/downloads" className={className} aria-current={current ? "page" : undefined}>
       {children}
     </Link>
   );
