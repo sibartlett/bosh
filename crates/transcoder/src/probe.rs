@@ -19,7 +19,7 @@ use parking_lot::Mutex;
 use serde::Deserialize;
 use tokio::sync::{AcquireError, OwnedSemaphorePermit, Semaphore};
 use transcoder_api::{
-    Chapter, DolbyVisionLayer, DynamicRange, MediaInfo, MediaStream, StreamKind, is_text_subtitle_codec,
+    Chapter, DRIVE_WAIT, DolbyVisionLayer, DynamicRange, MediaInfo, MediaStream, StreamKind, is_text_subtitle_codec,
 };
 
 use crate::error::{ApiError, ApiResult};
@@ -83,7 +83,10 @@ const URGENT_PROBES: usize = 2;
 /// are read at once at most on one drive, for players and as many again for
 /// work in the background. Both take a moment, unless the drive doesn't answer:
 /// each then holds a blocking thread for as long as that lasts.
-const ASKED_AT_ONCE: usize = 4;
+pub const ASKED_AT_ONCE: usize = 4;
+/// How much of [`DRIVE_WAIT`] a drive has to answer one last look
+/// ([`Prober::unless_silent`]): one that is only busy does.
+const LAST_LOOK: Duration = Duration::from_secs(10);
 
 /// Who waits for a probe or a look at a file: a player, or work in the
 /// background.
@@ -250,10 +253,13 @@ pub struct Found {
 
 impl Found {
     fn told(path: &Path, meta: &Metadata) -> Self {
+        let drive = Drive::told(path, meta);
+        #[cfg(test)]
+        let drive = if HungShare::has(path) { Drive(None) } else { drive };
         Self {
             path: path.to_owned(),
             key: file_key_of(path, meta),
-            drive: Drive::told(path, meta),
+            drive,
             is_file: meta.is_file(),
             len: meta.len(),
             modified: meta.modified().ok(),
@@ -289,7 +295,7 @@ impl LookUpError {
 
 /// Turns taken for each drive (or place) on its own, a few at once at most:
 /// one that doesn't answer holds its own, not those of others.
-struct Turns<K> {
+pub struct Turns<K> {
     most: usize,
     each: Mutex<HashMap<K, Arc<Semaphore>>>,
 }
@@ -299,7 +305,7 @@ impl<K: Clone + Eq + Hash> Turns<K> {
         Self { most, each: Mutex::default() }
     }
 
-    fn of(&self, drive: &K) -> Arc<Semaphore> {
+    pub fn of(&self, drive: &K) -> Arc<Semaphore> {
         let mut each = self.each.lock();
         // Those in use alone are kept: a share mounted again is another device.
         each.retain(|_, turns| Arc::strong_count(turns) > 1);
@@ -307,20 +313,30 @@ impl<K: Clone + Eq + Hash> Turns<K> {
     }
 }
 
-/// Slots for probes: so many at once in all, and half of them at most for
+/// Slots for work that reads files: so many at once in all, and fewer for
 /// files on one drive, so that one that hangs leaves the others some.
-struct Slots {
+pub struct Slots {
     all: Arc<Semaphore>,
     each: Turns<Drive>,
 }
 
+/// A slot taken ([`Slots::take`]): free again once dropped.
+pub type Slot = [OwnedSemaphorePermit; 2];
+
 impl Slots {
-    fn new(most: usize) -> Self {
-        Self { all: Arc::new(Semaphore::new(most)), each: Turns::new(most.div_ceil(2)) }
+    /// `each` at once at most for one drive, and as many again for the others:
+    /// one drive alone has all it can use.
+    pub fn for_each_drive(each: usize) -> Self {
+        Self::new(2 * each, each)
     }
 
-    /// The drive's turn comes first: one waiting for it holds no slot.
-    async fn take(&self, drive: &Drive) -> Result<[OwnedSemaphorePermit; 2], AcquireError> {
+    fn new(all: usize, each: usize) -> Self {
+        Self { all: Arc::new(Semaphore::new(all)), each: Turns::new(each) }
+    }
+
+    /// The drive's turn comes first: one waiting for it holds no slot, and
+    /// one that holds a slot waits for nothing more here.
+    pub async fn take(&self, drive: &Drive) -> Result<Slot, AcquireError> {
         let turn = self.each.of(drive).acquire_owned().await?;
         Ok([turn, self.all.clone().acquire_owned().await?])
     }
@@ -329,21 +345,57 @@ impl Slots {
 /// Turns to ask a drive (or place) something that holds a blocking thread
 /// until it answers: a few at most for each. Those a player waits for are
 /// apart, so that they don't wait behind a library scan's.
-struct Asks<K> {
+pub struct Asks<K> {
     player: Turns<K>,
     background: Turns<K>,
 }
 
 impl<K: Clone + Eq + Hash> Asks<K> {
-    fn new(player: usize, background: usize) -> Self {
+    pub fn new(player: usize, background: usize) -> Self {
         Self { player: Turns::new(player), background: Turns::new(background) }
     }
 
-    fn of(&self, drive: &K, waits: Waits) -> Arc<Semaphore> {
+    pub fn of(&self, drive: &K, waits: Waits) -> Arc<Semaphore> {
         match waits {
             Waits::Player => self.player.of(drive),
             Waits::Background => self.background.of(drive),
         }
+    }
+}
+
+/// [`Slots`] for reads that go on from a look-up that was answered: those a
+/// player waits for are apart, so that they never wait behind work in the
+/// background.
+pub struct Reads {
+    player: Slots,
+    background: Slots,
+}
+
+impl Reads {
+    /// `each` at once at most for one drive ([`Slots::for_each_drive`]).
+    pub fn new(each: usize) -> Self {
+        Self { player: Slots::for_each_drive(each), background: Slots::for_each_drive(each) }
+    }
+
+    pub async fn take(&self, drive: &Drive, waits: Waits) -> Result<Slot, AcquireError> {
+        match waits {
+            Waits::Player => self.player.take(drive).await,
+            Waits::Background => self.background.take(drive).await,
+        }
+    }
+}
+
+#[cfg(test)]
+impl Reads {
+    /// Every turn players have for the drive of the file at `path`, once free.
+    pub async fn hold(&self, path: &Path) -> OwnedSemaphorePermit {
+        let turns = self.player.each.of(&Found::now(path).drive);
+        turns.acquire_many_owned(self.player.each.most as u32).await.unwrap()
+    }
+
+    /// How many of those are free.
+    pub fn left(&self, path: &Path) -> usize {
+        self.player.each.of(&Found::now(path).drive).available_permits()
     }
 }
 
@@ -356,13 +408,13 @@ struct ProbeCache {
 impl Prober {
     pub fn new(ff: Arc<Ffmpeg>, metrics: Arc<Metrics>, concurrency: usize) -> Self {
         let concurrency = concurrency.max(1);
-        let limiter = Slots::new(concurrency);
+        let limiter = Slots::new(concurrency, concurrency.div_ceil(2));
         Self {
             ff,
             metrics,
             beside: Slots { all: limiter.all.clone(), each: Turns::new(1) },
             limiter,
-            urgent: Slots::new(URGENT_PROBES),
+            urgent: Slots::new(URGENT_PROBES, URGENT_PROBES.div_ceil(2)),
             look_ups: Asks::new(ASKED_AT_ONCE, ASKED_AT_ONCE),
             heads: Asks::new(ASKED_AT_ONCE, ASKED_AT_ONCE),
             looks: Asks::new(URGENT_PROBES, concurrency),
@@ -538,6 +590,45 @@ impl Prober {
             return Err(ApiError::Internal(unread.into()));
         }
         ran
+    }
+
+    /// What comes of `work`, for which someone waits, on the files at `paths`.
+    /// Once it has taken most of [`DRIVE_WAIT`], they are looked at: where
+    /// one's drive doesn't answer, that is the answer ([`Unread`]), before
+    /// whoever asked gives up. Work that is only slow goes on.
+    pub async fn unless_silent<T>(
+        &self,
+        paths: impl IntoIterator<Item = impl AsRef<Path>>,
+        work: impl Future<Output = ApiResult<T>>,
+    ) -> ApiResult<T> {
+        let silent = async {
+            tokio::time::sleep(DRIVE_WAIT - LAST_LOOK).await;
+            let by = tokio::time::Instant::now() + LAST_LOOK;
+            for path in paths {
+                let path = path.as_ref();
+                let unread = tokio::time::timeout_at(by, self.unanswered(path)).await;
+                if let Some(unread) = unread.unwrap_or_else(|_| Some(Unread::no_answer(path))) {
+                    return unread;
+                }
+            }
+            std::future::pending().await
+        };
+        tokio::select! {
+            biased;
+            done = work => done,
+            unread = silent => Err(ApiError::Internal(unread.into())),
+        }
+    }
+
+    /// Why the file at `path` can't be read now, where it can't: from a look
+    /// at its middle, which nothing has read yet. One that isn't there is for
+    /// the work on it to say.
+    async fn unanswered(&self, path: &Path) -> Option<Unread> {
+        match self.look_up(path, Waits::Player).await {
+            Ok(found) => look_at(path, &self.looks.of(&found.drive, Waits::Player), read_midway).await,
+            Err(LookUpError::Missing(_)) => None,
+            Err(LookUpError::Unread(unread)) => Some(unread),
+        }
     }
 
     /// The first bytes of `path`, on `drive`, to tell its format by (none when
@@ -743,7 +834,7 @@ async fn look_at(
     }
     let file = path.to_owned();
     let read = bounded(looks.clone(), FILE_LOOK, move || {
-        File::open(&file).and_then(|mut file| {
+        crate::source::open_file(&file).and_then(|mut file| {
             let size = file.metadata()?.len();
             look(&mut file, size)
         })
@@ -963,7 +1054,7 @@ impl Unread {
         Self(format!("{} couldn't be read: {why}", path.display()))
     }
 
-    fn no_answer(path: &Path) -> Self {
+    pub fn no_answer(path: &Path) -> Self {
         Self::because(path, &"no answer within a minute")
     }
 
@@ -1416,13 +1507,21 @@ fn leak_ext(ext: &str) -> &'static str {
     }
 }
 
-/// A share that hangs, for tests: the files in folders named `hung` are in a
-/// place of their own, and asking about one takes the thread that does until
-/// the share answers. It does by itself after half a minute, or once dropped,
-/// so that a test that fails ends.
+/// A share that hangs, for tests: the files in folders named `hung` are on a
+/// drive of their own, and asking about one ([`Prober::with_hung_share`]), or
+/// opening one ([`HungShare::reads`]), takes the thread that does until the
+/// share answers. It does by itself after half a minute, or once dropped, so
+/// that a test that fails ends.
 #[cfg(test)]
 #[derive(Default)]
-pub struct HungShare(Arc<(Mutex<Hung>, parking_lot::Condvar)>);
+pub struct HungShare(Arc<HungState>);
+
+#[cfg(test)]
+type HungState = (Mutex<Hung>, parking_lot::Condvar);
+
+/// The folders whose files hang as they are opened.
+#[cfg(test)]
+static HUNG_READS: Mutex<Vec<(PathBuf, std::sync::Weak<HungState>)>> = Mutex::new(Vec::new());
 
 #[cfg(test)]
 #[derive(Default)]
@@ -1436,6 +1535,36 @@ struct Hung {
 impl HungShare {
     fn has(path: &Path) -> bool {
         path.components().any(|part| part.as_os_str() == "hung")
+    }
+
+    /// The files in the folder `hung` in `dir` (made here) can be asked about,
+    /// but opening one hangs.
+    pub fn reads(dir: &Path) -> (Self, PathBuf) {
+        let (share, hung) = (Self::default(), dir.join("hung"));
+        std::fs::create_dir_all(&hung).unwrap();
+        HUNG_READS.lock().push((hung.clone(), Arc::downgrade(&share.0)));
+        (share, hung)
+    }
+
+    /// Holds this thread while the share `path` is on hangs, if it is on one
+    /// ([`Self::reads`]).
+    pub fn opening(path: &Path) {
+        let state = {
+            let hung = HUNG_READS.lock();
+            hung.iter().find(|(dir, _)| path.starts_with(dir)).and_then(|(_, state)| state.upgrade())
+        };
+        if let Some(state) = state {
+            Self::hold(&state);
+        }
+    }
+
+    fn hold(state: &HungState) {
+        let mut hung = state.0.lock();
+        hung.held += 1;
+        hung.most = hung.most.max(hung.held);
+        let timed_out = state.1.wait_while_for(&mut hung, |hung| !hung.answers, Duration::from_secs(30)).timed_out();
+        hung.answers |= timed_out;
+        hung.held -= 1;
     }
 
     /// The threads it holds.
@@ -1471,13 +1600,7 @@ impl Prober {
         self.system.place = |path| if HungShare::has(path) { Place(Some("hung".into())) } else { Place::of(path) };
         self.system.metadata = Arc::new(move |path| {
             if HungShare::has(path) {
-                let mut hung = state.0.lock();
-                hung.held += 1;
-                hung.most = hung.most.max(hung.held);
-                let timed_out =
-                    state.1.wait_while_for(&mut hung, |hung| !hung.answers, Duration::from_secs(30)).timed_out();
-                hung.answers |= timed_out;
-                hung.held -= 1;
+                HungShare::hold(&state);
             }
             std::fs::metadata(path)
         });
@@ -1566,6 +1689,67 @@ mod tests {
         let _scanning = [take(&prober.limiter, &own).unwrap(), take(&prober.limiter, &own).unwrap()];
         let _playing = take(&prober.urgent, &own).unwrap();
         assert!(tokio::time::timeout(long, prober.probe_at(&movie, Waits::Player)).await.is_ok_and(|r| r.is_err()));
+    }
+
+    /// Reads on a share that hangs hold that share's turns alone, and none of
+    /// those all drives share while they wait for one. A drive by itself has as
+    /// many as there were for all, and players don't wait behind the background.
+    #[tokio::test]
+    async fn reads_on_a_share_that_hangs_leave_other_drives_their_turns() {
+        let dir = tempfile::tempdir().unwrap();
+        let movie = dir.path().join("movie.mkv");
+        std::fs::write(&movie, b"frames").unwrap();
+        let (own, hung) = (Found::now(&movie).drive, Drive(None));
+        let (reads, mut taken) = (Reads::new(4), Vec::new());
+        for waits in [Waits::Background, Waits::Player] {
+            let take = |drive| reads.take(drive, waits).now_or_never().map(Result::unwrap);
+            let held: Vec<_> = std::iter::from_fn(|| take(&hung)).collect();
+            assert_eq!(held.len(), 4, "{waits:?}");
+            let mut waiting: Vec<_> = (0..8).map(|_| Box::pin(reads.take(&hung, waits))).collect();
+            for wait in &mut waiting {
+                assert!(wait.now_or_never().is_none());
+            }
+            let others: Vec<_> = std::iter::from_fn(|| take(&own)).collect();
+            assert_eq!(others.len(), 4, "{waits:?}");
+            // Held on: the players' come with every turn of the background's
+            // taken.
+            taken.push((held, others));
+        }
+    }
+
+    /// Whoever waits on a file whose drive doesn't answer hears so before they
+    /// give up, whichever of the work's files it is. Slow work goes on.
+    #[tokio::test]
+    async fn a_drive_that_does_not_answer_is_told_of_before_the_server_gives_up() {
+        let dir = crate::testing::tempdir();
+        let (share, hung) = HungShare::reads(dir.path());
+        let [film, away] = [dir.path().join("film.mkv"), hung.join("film.srt")];
+        for file in [&film, &away] {
+            std::fs::write(file, b"not really a movie").unwrap();
+        }
+        let prober = without_ffprobe(dir.path(), 1);
+        tokio::time::pause();
+        let asked = tokio::time::Instant::now();
+        let slow = async {
+            tokio::time::sleep(2 * transcoder_api::ANSWER_WAIT).await;
+            Ok(())
+        };
+        prober.unless_silent([&film], slow).await.unwrap();
+        assert!(asked.elapsed() >= 2 * transcoder_api::ANSWER_WAIT);
+
+        let asked = tokio::time::Instant::now();
+        let answer = prober.unless_silent([&film, &away], std::future::pending::<ApiResult<()>>());
+        tokio::pin!(answer);
+        let told = loop {
+            tokio::select! {
+                biased;
+                told = &mut answer => break told,
+                () = tokio::time::advance(Duration::from_millis(500)) => {}
+            }
+            assert!(asked.elapsed() < transcoder_api::ANSWER_WAIT);
+        };
+        assert!(matches!(told, Err(ApiError::Internal(why)) if why.is::<Unread>()));
+        drop(share);
     }
 
     /// A file that isn't told of, or whose first bytes don't come, within a

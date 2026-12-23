@@ -12,9 +12,9 @@ use reqwest::{StatusCode, Url};
 use sources_api::{Locator, Reader, SourceError, SourcePath};
 use tokio::sync::watch;
 use transcoder_api::{
-    API_VERSION, ConversionStatus, ErrorBody, HoldRequest, JobCreated, JobRequest, KeyframesRequest, LiveCreated,
-    LiveRequest, LiveStatus, MediaInfo, PrefetchRequest, Prefetched, ProbeRequest, SubtitleRequest, TranscoderInfo,
-    TrickplayInfo, TrickplayProgress, TrickplayRequest,
+    ANSWER_WAIT, API_VERSION, ConversionStatus, ErrorBody, HoldRequest, JobCreated, JobRequest, KeyframesRequest,
+    LiveCreated, LiveRequest, LiveStatus, MediaInfo, PrefetchRequest, Prefetched, ProbeRequest, SubtitleRequest,
+    TranscoderInfo, TrickplayInfo, TrickplayProgress, TrickplayRequest,
 };
 use uuid::Uuid;
 
@@ -27,14 +27,16 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// How long the transcoder's information may take.
 const INFO_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long making a job may take: it reads the file's start, and its
-/// keyframes for a remux.
-const JOB_TIMEOUT: Duration = Duration::from_secs(60);
+/// keyframes for a remux, and says so itself when the file's drive doesn't
+/// answer.
+const JOB_TIMEOUT: Duration = ANSWER_WAIT;
 /// How long a job's file may take to start coming: the transcoder waits
 /// 45 seconds for a segment before it answers `timeout`.
 const FILE_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long a text subtitle track may take to start coming: a `partial`
-/// one answers within a few seconds, with what it has.
-const SUBTITLES_TIMEOUT: Duration = Duration::from_secs(60);
+/// one answers within a few seconds, with what it has, or says that the
+/// file's drive doesn't answer.
+const SUBTITLES_TIMEOUT: Duration = ANSWER_WAIT;
 /// How long a whole text subtitle track may take to read out of its file.
 const WHOLE_SUBTITLES_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 /// A whole text subtitle track's WebVTT, at most.

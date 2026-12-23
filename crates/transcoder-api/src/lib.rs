@@ -13,11 +13,19 @@
 //! milliseconds, stream indexes are FFmpeg input stream indexes.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
 /// Protocol version spoken by this crate. Bumped on breaking changes.
 pub const API_VERSION: u32 = 1;
+
+/// The longest the transcoder waits for a drive that doesn't answer before it
+/// says so to whoever asked for a job, a conversion or a player's subtitles.
+pub const DRIVE_WAIT: Duration = Duration::from_secs(55);
+/// How long the server waits for those answers: longer, so that it hears that
+/// a file's drive doesn't answer rather than takes the transcoder for busy.
+pub const ANSWER_WAIT: Duration = Duration::from_secs(DRIVE_WAIT.as_secs() + 5);
 
 /// Environment variable carrying the shared secret: the server's managed
 /// transcoder gets it this way, and one started by hand should too (a

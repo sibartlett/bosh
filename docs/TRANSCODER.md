@@ -46,7 +46,7 @@ bosh-transcoder [OPTIONS]
 | `--max-jobs <N>` | `BOSH_TRANSCODER_MAX_JOBS` | 8 | Concurrent FFmpeg transcodes (transcode slots). |
 | `--max-hw-jobs <N>` | `BOSH_TRANSCODER_MAX_HW_JOBS` | 8 | Concurrent hardware encoder sessions. Extra jobs encode in software. |
 | `--cpu-decode <auto\|never>` | `BOSH_TRANSCODER_CPU_DECODE` | `auto` | Whether the CPU may decode jobs the GPU can't keep ahead ([Sharing the GPU](#sharing-the-gpu)). |
-| `--probe-concurrency <N>` | – | 8 | Concurrent probes and extractions. Files on one drive take half the probes at most ([Drives that don't answer](#drives-that-dont-answer)). |
+| `--probe-concurrency <N>` | – | 8 | Concurrent probes and extractions. Files on one drive take a part of them at most ([Drives that don't answer](#drives-that-dont-answer)). |
 | `--max-previews <N>` | `BOSH_TRANSCODER_MAX_PREVIEWS` | 5 (1 where runs can't be paused: macOS) | Seek-preview sets made at once, 1 to 16 ([Media](#media)). Pley's server sent no more: one for a title someone opens, four for the libraries. 1 makes them one at a time. |
 | `--announce` | – | off | Print `{"event":"listening","addr":"…"}` on stdout once ready. |
 | `--exit-with-parent` | – | off | Exit when stdin closes (managed mode). |
@@ -301,24 +301,46 @@ transcoder does at once, and files on the others go on:
 | Reading a file's first bytes, for a probe | 4, and 4 that someone waits for |
 | Trying whether a file can be read | `--probe-concurrency` (8), and 2 that someone waits for |
 | Probes | half of `--probe-concurrency`, rounded up (4), and 2 that someone waits for: one on the slots kept for those, one on the others |
+| Subtitle tracks read through the Cues | half of `--probe-concurrency`, rounded up (4), and as many that someone waits for |
+| Pictures read at a seek | the same |
+| Subtitle files and attached fonts | 4, and 4 that someone waits for |
+| A file's own index of key frames | 4, and 4 that someone waits for |
+| Key frame scans | 1 |
+| Reading ahead | 1 |
+| FFmpeg over a whole file for its subtitles | 2, and 2 that someone waits for |
+| FFmpeg's quick runs (thumbnails, cover art, subtitle files) | half of `--probe-concurrency`, rounded up (4), and as many that someone waits for |
 
 - The first three each hold a thread until the drive answers, never one that
-  answers requests: 26 at most for each drive by default.
+  answers requests: 26 at most for each drive by default. A subtitle track or
+  the pictures at a seek hold 17, reading ahead 5, and the other reads one
+  each: about 320 in all for a drive that hangs, were every turn taken. An
+  FFmpeg that hangs is stopped at its time limit.
+- From subtitle tracks on, all drives together have twice what one has: one
+  drive alone loses nothing, and one that hangs leaves the others as much.
+  Two that hang can hold all of a row.
+- What waits for a turn holds no other: the drive's comes first, then the one
+  all drives share.
 - Two shares that hang at once can take every slot for probes, until FFprobe
   is stopped after two minutes.
 - A file that isn't told of within a minute, the wait for a turn included, or
   that the system can't tell of now (its share dropped, no permission),
   answers `internal`: it may be fine, and isn't taken for missing. Seek
-  previews answer `not_found`, and reading ahead skips it after 10 seconds.
+  previews answer `not_found`, and reading ahead skips it after 10 seconds
+  (12 where the drive stops answering part way).
+- A job, a conversion or the subtitles someone waits for answer `internal`
+  within 55 seconds where the drive of a file they read doesn't answer. The
+  server waits 60 (`DRIVE_WAIT` and `ANSWER_WAIT` in `transcoder-api`), so it
+  hears of it, and plays another copy where there is one, rather than say that
+  the transcoder is busy. Work that is only slow isn't cut short: 45 seconds
+  in, the files are looked at, and have ten to answer.
 - Addresses count as on one drive.
 - A file is looked up by where its path says it is: the mount it is under on
   Linux, the folder in `/Volumes` on macOS, the drive's letter or the share on
   Windows. A path through a symbolic link counts where the link is. Once it
   is found, the system says which drive it is on.
-- Reads that follow a look-up that was answered (a file's subtitle blocks, key
-  frames, fonts and seek previews, and FFmpeg's own) have no limit for each
-  drive, only those of their kind. A share that hangs in the middle of
-  them holds their turns.
+- Seek previews, fingerprints and the key frames of credits have no limit for
+  each drive, only those of their kind, which are the processor's: a share that
+  hangs in the middle of one holds its turn until its time limit.
 
 #### Remote inputs
 
@@ -1962,8 +1984,8 @@ that went away, say), the frame is grabbed as it is.
   GPU fails there, the job's next process blends them on the CPU.
 - **Text subtitles** (SRT, ASS) are rendered by libass from an `.ass` file
   extracted into the job folder when the job is created. Extracting an
-  embedded track reads the whole file and gives up after 20 minutes (the
-  server waits 25 for the job).
+  embedded track reads the whole file, and ends with the job's request: the
+  server waits a minute for the job.
 - NVIDIA's GPU and the Mac's lay text on frames they decoded, where their
   start-up tests passed (`cuda_subtitles`, `vt_subtitles`). On NVIDIA's,
   pley-ffmpeg's `subtitles_cuda` renders with libass and uploads only the
@@ -1981,7 +2003,8 @@ that went away, say), the frame is grabbed as it is.
   file's attachments while the track is extracted and kept in
   `subtitles/<file key>.fonts/` (256 MB at most per file). Subtitle files
   next to the video use the video's fonts too. Without them libass uses a
-  system font.
+  system font. A read that fails, or takes over 30 seconds, leaves this job
+  without them, and the next one tries again.
 
 ### Audio
 
@@ -2026,8 +2049,8 @@ source's keyframes. The keyframe index comes from:
   fragments' sample flags in fragmented files. Times match FFmpeg's packet
   timestamps. Files whose tables can't be trusted, or take more than 2 s to
   walk, fall back to a packet scan.
-- **Other containers**: a packet scan in the background, one file at a time,
-  after `POST /v1/keyframes` (the server sends it when an item page opens).
+- **Other containers**: a packet scan in the background, one file at a time on
+  each drive and two in all, after `POST /v1/keyframes` (the server sends it when an item page opens).
   Until the index exists, jobs transcode. A scan a read error cuts short (a
   share that drops, a bad sector) keeps no index: FFmpeg reads the packets, as
   its log tells of one (6.1 and later) and FFprobe says nothing. A file whose
@@ -2178,7 +2201,8 @@ place in its cluster (mkvmerge and FFmpeg write them so), so the track is read
 block by block: one disk seek per subtitle instead of reading the whole file.
 
 - Sixteen reads at once. A file's tracks are read side by side (half of
-  `--probe-concurrency` in all, 4 by default).
+  `--probe-concurrency` for each drive, 4 by default:
+  [Drives that don't answer](#drives-that-dont-answer)).
 - A track's extraction runs on its own: requests wait for it (a `partial` one
   a few seconds at most), and it goes on to the cache when they stop waiting.
 - Bounded: at most 64 MiB kept, no block over 1 MiB or inflating past 10 MB,
@@ -2198,14 +2222,16 @@ tracks, laced blocks, a track's own timestamp scale, cues out of order or
 pointing at the wrong block, mkvmerge's `S_TEXT/WEBVTT`, and the other cases
 `src/matroska.rs` checks. A track the Cues couldn't give goes straight to
 FFmpeg next time, unless it is a picture track whose read failed past the
-blocks around the player (a busy disk can run it out of time). Nor does a track
-whose read failed because the file couldn't be read (its share dropped, a bad
+blocks around the player (a busy disk can run it out of time). One whose read
+ran out of time is left to FFmpeg for 10 minutes, then its Cues are tried again:
+the disk may be less busy. Nor does a track go straight to FFmpeg whose read
+failed because the file couldn't be read (its share dropped, a bad
 sector): its Cues are tried again once a failed pass is forgotten.
 
 - Every text track comes out in one pass over the file, with a time limit of
   20 minutes or the time to read the file at 10 MB/s, whichever is longer. A
   `partial` request gets the cues found so far.
-- Two such passes run at once; quick FFmpeg runs (thumbnails, cover art,
+- Two such passes run at once on each drive; quick FFmpeg runs (thumbnails, cover art,
   subtitle files) never wait for them.
 - When a pass fails, one more reads the asked track alone, unless it ran out
   of time. A track whose pass failed answers with that error for 30 minutes.
@@ -2283,8 +2309,9 @@ It reads, in this order, each byte once:
 
 - Reads go in 2 MB pieces, four at a time. The keyframe index read here is
   kept for remuxing; files with none get their head only.
-- One file at a time, one request per file (another answers `skipped`), ten
-  seconds at most.
+- One file at a time on each drive and two in all, one request per file (another
+  answers `skipped`), ten seconds at most, and two more for reads under way to
+  end.
 - None starts within 5 s of a job creation or while a playback starts
   (`skipped`). A playback that begins meanwhile, or the request going away,
   stops it (`stopped`).

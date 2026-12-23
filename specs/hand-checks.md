@@ -483,7 +483,14 @@ A Synology shared folder, mounted over SMB and over NFS, on the Linux VM
   show, as when nothing is scanned; the damaged file on the VM's own disk is
   still found out. Once the service is back, the share's files are probed
   without a restart.
-- Covers: [scanning.md: reading a file](scanning.md#reading-a-file).
+- With the share still mounted `hard`, start a film on it whose embedded text
+  track is burned in, and stop the service once its page is open or as it
+  starts. A film with a copy on the VM's own disk too plays from that copy
+  within a minute or so; one without says the transcoder can't make its stream,
+  not that it can't make streams now. Meanwhile, films on the VM's own disk start, seek and show
+  their text and picture subtitles as before.
+- Covers: [scanning.md: reading a file](scanning.md#reading-a-file),
+  [TRANSCODER.md: drives that don't answer](../docs/TRANSCODER.md#drives-that-dont-answer).
 
 ## Clients
 

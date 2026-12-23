@@ -7,9 +7,9 @@
 //! Matroska and MP4/MOV files carry an index of their own (Cues; sample
 //! tables and fragment headers), read in milliseconds when a job is created.
 //! Other files, or ones whose index can't be trusted, need every packet
-//! read: that runs in the background one file at a time, out of the
-//! way of playbacks and transcodes (see [`crate::background`]), and jobs
-//! transcode until it is done.
+//! read: that runs in the background, one file at a time on each drive and two
+//! in all, out of the way of playbacks and transcodes (see
+//! [`crate::background`]), and jobs transcode until it is done.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -25,7 +25,7 @@ use crate::extract::rescale;
 use crate::ffmpeg::Ffmpeg;
 use crate::fingerprint::{is_key, time_base};
 use crate::metrics::Metrics;
-use crate::probe::{Found, Unread};
+use crate::probe::{ASKED_AT_ONCE, Asks, Drive, Found, Slots, Unread, Waits};
 use crate::source::Source;
 use crate::util::{MEDIA_INPUT_OPTIONS, background_priority, input_arg, touch, write_atomically};
 
@@ -59,60 +59,78 @@ pub struct KeyframeStore {
     failed: Mutex<HashMap<String, Instant>>,
     /// Addresses whose own index is being read ([`Self::get_or_read`]).
     reading: Mutex<HashSet<String>>,
-    queue: mpsc::UnboundedSender<(String, PathBuf)>,
+    /// Files whose own index is read at once at most, on one drive.
+    turns: Asks<Drive>,
+    queue: mpsc::UnboundedSender<Found>,
 }
 
 impl KeyframeStore {
     pub fn new(ff: Arc<Ffmpeg>, metrics: Arc<Metrics>, background: Arc<Background>, dir: PathBuf) -> Arc<Self> {
         let _ = std::fs::create_dir_all(&dir);
-        let (tx, mut rx) = mpsc::unbounded_channel::<(String, PathBuf)>();
+        let (tx, mut rx) = mpsc::unbounded_channel::<Found>();
         let store = Arc::new(Self {
             dir,
             memory: Mutex::default(),
             pending: Mutex::default(),
             failed: Mutex::default(),
             reading: Mutex::default(),
+            turns: Asks::new(ASKED_AT_ONCE, ASKED_AT_ONCE),
             queue: tx,
         });
         let worker = Arc::downgrade(&store);
         tokio::spawn(async move {
-            while let Some((key, path)) = rx.recv().await {
-                let Some(store) = worker.upgrade() else { break };
-                background.wait().await;
-                Metrics::inc(&metrics.keyframe_scans);
-                let started = Instant::now();
-                let own = {
-                    let path = path.clone();
-                    tokio::task::spawn_blocking(move || container_index(&path, None)).await.ok().flatten()
-                };
-                let result = match own {
-                    Some((times, _)) => Ok(times),
-                    None => scan(&ff, &background, &path).await,
-                };
-                match result {
-                    Ok(times) if !times.is_empty() => {
-                        tracing::debug!(
-                            "keyframe index for {} ({} keyframes) built in {:.1}s",
-                            path.display(),
-                            times.len(),
-                            started.elapsed().as_secs_f32()
-                        );
-                        store.save(&key, times).await;
-                    }
-                    ended => {
-                        match ended {
-                            Err(err) => tracing::warn!("keyframe scan failed for {}: {err:#}", path.display()),
-                            Ok(_) => tracing::debug!("no keyframe of {} has a time", path.display()),
-                        }
-                        let mut failed = store.failed.lock();
-                        failed.retain(|_, at| at.elapsed() < SCANS_APART);
-                        failed.insert(key.clone(), Instant::now());
-                    }
-                }
-                store.pending.lock().remove(&key);
+            // One file at a time on each drive, so that one that doesn't
+            // answer leaves the others a turn.
+            let turns = Arc::new(Slots::for_each_drive(1));
+            while let Some(file) = rx.recv().await {
+                let (turns, worker) = (turns.clone(), worker.clone());
+                let (ff, background, metrics) = (ff.clone(), background.clone(), metrics.clone());
+                tokio::spawn(async move {
+                    let Ok(_turn) = turns.take(&file.drive).await else { return };
+                    background.wait().await;
+                    let Some(store) = worker.upgrade() else { return };
+                    Metrics::inc(&metrics.keyframe_scans);
+                    store.build(&ff, &background, file).await;
+                });
             }
         });
         store
+    }
+
+    /// Builds and saves the index of `file` in the background: its own, or
+    /// else by reading every packet.
+    async fn build(&self, ff: &Ffmpeg, background: &Background, file: Found) {
+        let Found { path, key, .. } = file;
+        let started = Instant::now();
+        let own = {
+            let path = path.clone();
+            tokio::task::spawn_blocking(move || container_index(&path, None)).await.ok().flatten()
+        };
+        let result = match own {
+            Some((times, _)) => Ok(times),
+            None => scan(ff, background, &path).await,
+        };
+        match result {
+            Ok(times) if !times.is_empty() => {
+                tracing::debug!(
+                    "keyframe index for {} ({} keyframes) built in {:.1}s",
+                    path.display(),
+                    times.len(),
+                    started.elapsed().as_secs_f32()
+                );
+                self.save(&key, times).await;
+            }
+            ended => {
+                match ended {
+                    Err(err) => tracing::warn!("keyframe scan failed for {}: {err:#}", path.display()),
+                    Ok(_) => tracing::debug!("no keyframe of {} has a time", path.display()),
+                }
+                let mut failed = self.failed.lock();
+                failed.retain(|_, at| at.elapsed() < SCANS_APART);
+                failed.insert(key.clone(), Instant::now());
+            }
+        }
+        self.pending.lock().remove(&key);
     }
 
     /// Cached keyframe times (ms) for `file`, if an index exists.
@@ -136,13 +154,15 @@ impl KeyframeStore {
 
     /// Like [`get`](Self::get), but without a cached index first reads the
     /// file's own (Matroska cues, MP4 sample tables), which takes
-    /// milliseconds.
-    pub async fn get_or_read(self: &Arc<Self>, found: &Found) -> Option<Arc<Vec<i64>>> {
+    /// milliseconds once the file's drive has a turn, for who `waits`.
+    pub async fn get_or_read(self: &Arc<Self>, found: &Found, waits: Waits) -> Option<Arc<Vec<i64>>> {
         if let Some(hit) = self.get(found) {
             return Some(hit);
         }
         let (path, key) = (found.path.clone(), found.key.clone());
         let remote = crate::source::is_remote(&path);
+        // An address that stops answering ends its reading by itself.
+        let turn = if remote { None } else { Some(self.turns.of(&found.drive, waits).acquire_owned().await.ok()?) };
         let budget = if remote { REMOTE_READ_BUDGET } else { READ_BUDGET };
         let deadline = Instant::now() + budget;
         // An address is read once at a time: another job waits for that
@@ -160,7 +180,11 @@ impl KeyframeStore {
         let reading = tokio::spawn(async move {
             let index = {
                 let file = file.clone();
-                tokio::task::spawn_blocking(move || container_index(&file, until)).await.ok().flatten()
+                let read = tokio::task::spawn_blocking(move || {
+                    let _turn = turn;
+                    container_index(&file, until)
+                });
+                read.await.ok().flatten()
             };
             if let Some((times, source)) = &index {
                 tracing::debug!(
@@ -196,7 +220,7 @@ impl KeyframeStore {
             return;
         }
         if self.pending.lock().insert(key.clone()) {
-            let _ = self.queue.send((key.clone(), path.clone()));
+            let _ = self.queue.send(file.clone());
         }
     }
 
@@ -334,7 +358,7 @@ mod tests {
         restarted.save(&file_key(&movie).unwrap(), vec![]).await;
         assert!(restarted.get(&Found::now(&movie)).is_none());
         // Neither Matroska nor MP4 inside: it waits for a scan.
-        assert!(restarted.get_or_read(&Found::now(&movie)).await.is_none());
+        assert!(restarted.get_or_read(&Found::now(&movie), Waits::Player).await.is_none());
         // Nothing half-written is left behind.
         let leftovers: Vec<_> = std::fs::read_dir(dir.path().join("keyframes"))
             .unwrap()
@@ -511,12 +535,45 @@ mod tests {
         let movie = dir.path().join("movie.m4v.part");
         std::fs::write(&movie, tiny_mp4()).unwrap();
         let keyframes = store(dir.path());
-        assert_eq!(keyframes.get_or_read(&Found::now(&movie)).await.as_deref(), Some(&vec![0, 1_000, 2_000]));
+        assert_eq!(
+            keyframes.get_or_read(&Found::now(&movie), Waits::Player).await.as_deref(),
+            Some(&vec![0, 1_000, 2_000])
+        );
         // Saved: a restarted transcoder has it without reading the file.
         assert_eq!(store(dir.path()).get(&Found::now(&movie)).as_deref(), Some(&vec![0, 1_000, 2_000]));
         // A damaged one is left to the background scan.
         let broken = dir.path().join("broken.mp4");
         std::fs::write(&broken, &tiny_mp4()[..60]).unwrap();
-        assert!(keyframes.get_or_read(&Found::now(&broken)).await.is_none());
+        assert!(keyframes.get_or_read(&Found::now(&broken), Waits::Player).await.is_none());
+    }
+
+    /// A share that hangs holds one scan and a few reads of files' own
+    /// indexes, and those of files on other drives go on.
+    #[tokio::test]
+    async fn a_share_that_hangs_holds_up_no_index_of_other_drives() {
+        let dir = crate::testing::tempdir();
+        let (share, _) = crate::probe::HungShare::reads(dir.path());
+        let found = |name: String| {
+            let file = dir.path().join(name);
+            std::fs::write(&file, b"neither Matroska nor MP4").unwrap();
+            Found::now(&file)
+        };
+        let keyframes = store(dir.path());
+        for n in 0..3 {
+            keyframes.request(&found(format!("hung/scanned {n}.ts")));
+        }
+        crate::testing::eventually(|| share.held() == 1).await;
+        let other = found("other.ts".into());
+        keyframes.request(&other);
+        crate::testing::eventually(|| keyframes.failed.lock().contains_key(&other.key)).await;
+
+        for n in 0..6 {
+            let (keyframes, file) = (keyframes.clone(), found(format!("hung/played {n}.ts")));
+            tokio::spawn(async move { keyframes.get_or_read(&file, Waits::Player).await });
+        }
+        crate::testing::eventually(|| share.held() == 1 + ASKED_AT_ONCE).await;
+        let read = keyframes.get_or_read(&other, Waits::Player);
+        assert_eq!(tokio::time::timeout(Duration::from_secs(10), read).await, Ok(None));
+        assert_eq!(share.most(), 1 + ASKED_AT_ONCE);
     }
 }

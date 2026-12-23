@@ -16,7 +16,6 @@
 //! back to scanning packets. Every size and count comes from an untrusted file
 //! and is bounded.
 
-use std::fs::File;
 use std::io::{BufReader, Read, Seek};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -160,7 +159,7 @@ fn index<R: Read + Seek>(inner: R, len: u64, deadline: Option<Instant>) -> Resul
 /// chunk's own offset when the sizes can't be read). A fragmented file lists
 /// no samples there: no keyframes then.
 pub fn chunk_index(path: &Path) -> Result<ContainerIndex> {
-    let file = File::open(path).map_err(|_| "cannot open the file")?;
+    let file = crate::source::open_file(path).map_err(|_| "cannot open the file")?;
     let len = file.metadata().map_err(|_| "cannot read the file's size")?.len();
     chunks(BufReader::with_capacity(16 * 1024, file), len)
 }

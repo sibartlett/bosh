@@ -365,7 +365,8 @@ async fn cover(State(state): Shared, Json(req): Json<CoverRequest>) -> ApiResult
 async fn subtitles(State(state): Shared, Json(req): Json<SubtitleRequest>) -> ApiResult<Response> {
     let waits = Waits::of(req.urgent);
     if let (true, Some(index)) = (req.partial, req.stream_index) {
-        let (text, complete) = state.extractor.subtitle_so_far(&req.path, index, Duration::from_secs(2), waits).await?;
+        let so_far = state.extractor.subtitle_so_far(&req.path, index, Duration::from_secs(2), waits);
+        let (text, complete) = state.prober.unless_silent([&req.path], so_far).await?;
         let text = past(text, req.after)?;
         let complete = if complete { "1" } else { "0" };
         return Ok((
@@ -378,7 +379,10 @@ async fn subtitles(State(state): Shared, Json(req): Json<SubtitleRequest>) -> Ap
         )
             .into_response());
     }
-    let text = state.extractor.subtitle(&req.path, req.stream_index, waits).await?;
+    let text = state.extractor.subtitle(&req.path, req.stream_index, waits);
+    // The server waits for a player's a minute, and for a download's much
+    // longer.
+    let text = if req.urgent { state.prober.unless_silent([&req.path], text).await? } else { text.await? };
     Ok(([(header::CONTENT_TYPE, "text/vtt; charset=utf-8")], text).into_response())
 }
 
@@ -473,8 +477,15 @@ async fn list_jobs(State(state): Shared) -> Json<Vec<JobStatus>> {
     Json(state.jobs.list().iter().map(|j| j.status()).collect())
 }
 
+/// The files a job reads: its input, and the subtitle file burned in.
+fn files_of(req: &JobRequest) -> Vec<String> {
+    let burned = req.subtitle.iter().filter_map(|burn| burn.external_path.clone());
+    std::iter::once(req.input.clone()).chain(burned).collect()
+}
+
 async fn create_job(State(state): Shared, Json(req): Json<JobRequest>) -> ApiResult<(StatusCode, Json<JobCreated>)> {
-    let created = state.jobs.create(req).await?;
+    let files = files_of(&req);
+    let created = state.prober.unless_silent(&files, state.jobs.create(req)).await?;
     Ok((StatusCode::CREATED, Json(created)))
 }
 
@@ -492,7 +503,8 @@ async fn delete_job(State(state): Shared, Path(id): Path<String>) -> ApiResult<S
 }
 
 async fn create_conversion(State(state): Shared, Json(req): Json<JobRequest>) -> ApiResult<Json<ConversionStatus>> {
-    Ok(Json(state.conversions.create(req).await?))
+    let files = files_of(&req);
+    Ok(Json(state.prober.unless_silent(&files, state.conversions.create(req)).await?))
 }
 
 async fn get_conversion(State(state): Shared, Path(id): Path<String>) -> ApiResult<Json<ConversionStatus>> {
@@ -696,6 +708,7 @@ mod tests {
 
     use std::net::SocketAddr;
 
+    use futures::FutureExt as _;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use transcoder_api::{Capabilities, ErrorBody, Limits};
 
@@ -740,6 +753,14 @@ mod tests {
         ff: Arc<Ffmpeg>,
         prober: Arc<Prober>,
     ) -> SocketAddr {
+        let state = state_with(dir, token, ff, prober);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, router(state)).await.unwrap() });
+        addr
+    }
+
+    fn state_with(dir: &std::path::Path, token: Option<&str>, ff: Arc<Ffmpeg>, prober: Arc<Prober>) -> Arc<AppState> {
         let metrics = Arc::new(Metrics::default());
         let background = crate::background::Background::new();
         let keyframes = KeyframeStore::new(ff.clone(), metrics.clone(), background.clone(), dir.join("keyframes"));
@@ -770,7 +791,7 @@ mod tests {
         let info = TranscoderInfo { version: "1.2.3".into(), capabilities, limits, ..Default::default() };
         let conversions =
             Conversions::new(ff.clone(), prober.clone(), jobs.slots.clone(), None, dir.join("conversions"));
-        let state = Arc::new(AppState::new(
+        Arc::new(AppState::new(
             jobs,
             conversions,
             prober,
@@ -782,11 +803,7 @@ mod tests {
             info,
             token.map(str::to_owned),
             dir.to_path_buf(),
-        ));
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move { axum::serve(listener, router(state)).await.unwrap() });
-        addr
+        ))
     }
 
     struct Answer {
@@ -1357,5 +1374,51 @@ mod tests {
         let segment = request(addr, "GET", &file("0.ts"), None, None).await;
         assert_eq!(segment.status, 200);
         assert!(segment.head.contains("content-type: video/mp2t"), "{}", segment.head);
+    }
+
+    /// The server waits as long for a job as for a conversion or a player's
+    /// subtitles: one whose file's drive stops answering after the file was
+    /// looked up says so (`internal`, for the server to try another copy)
+    /// before then.
+    #[tokio::test]
+    async fn a_share_that_hangs_in_a_read_is_told_of_before_the_server_gives_up() {
+        let dir = crate::testing::tempdir();
+        let (share, hung) = crate::probe::HungShare::reads(dir.path());
+        let film = hung.join("film.mkv").to_string_lossy().into_owned();
+        std::fs::write(&film, b"not really a movie").unwrap();
+        let caps = Capabilities { ffmpeg_available: true, ffprobe_available: true, ..Default::default() };
+        let [ffmpeg, ffprobe] = ["no-ffmpeg", "no-ffprobe"].map(|name| dir.path().join(name));
+        let ff = Arc::new(Ffmpeg { ffmpeg, ffprobe, caps, segment_times_relative: true });
+        let state = state_with(dir.path(), None, ff.clone(), Arc::new(Prober::new(ff, Arc::default(), 1)));
+        let job: JobRequest = serde_json::from_value(serde_json::json!({"input": film, "audio": {}})).unwrap();
+        let track = SubtitleRequest { path: film, stream_index: Some(2), urgent: true, ..Default::default() };
+        tokio::time::pause();
+        for ask in [
+            create_job(State(state.clone()), Json(job)).map(|made| made.map(|_| ())).boxed(),
+            subtitles(State(state.clone()), Json(track)).map(|text| text.map(|_| ())).boxed(),
+        ] {
+            let asked = tokio::time::Instant::now();
+            tokio::pin!(ask);
+            let told = loop {
+                tokio::select! {
+                    biased;
+                    told = &mut ask => break told,
+                    () = tokio::time::advance(Duration::from_millis(500)) => {}
+                }
+                assert!(asked.elapsed() < transcoder_api::ANSWER_WAIT);
+            };
+            assert!(matches!(told, Err(ApiError::Internal(_))), "{told:?}");
+        }
+        assert!(share.most() > 0);
+    }
+
+    #[test]
+    fn a_job_reads_its_input_and_the_subtitles_burned_in() {
+        let with = |subtitle| {
+            let asked = serde_json::json!({"input": "/a/film.mkv", "subtitle": subtitle});
+            files_of(&serde_json::from_value(asked).unwrap())
+        };
+        assert_eq!(with(serde_json::json!({"external_path": "/b/film.srt"})), ["/a/film.mkv", "/b/film.srt"]);
+        assert_eq!(with(serde_json::json!({"stream_index": 2})), ["/a/film.mkv"]);
     }
 }
