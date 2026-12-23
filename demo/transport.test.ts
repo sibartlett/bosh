@@ -1766,3 +1766,35 @@ test("the page is told once a requested title arrives, whenever it asks", async 
     expect(demo.moving().arrived).toBeGreaterThan(0);
   });
 });
+
+test("a library saved before limits had requests keeps Maya's off", async () => {
+  await withStorage(new Map(), async () => {
+    const { get, change, switchTo } = libraryVisit();
+    await change("/works/spring/labels", "PUT", { labels: ["Family"] });
+    const key = demoStorageKey + ":library";
+    const kept = JSON.parse(localStorage.getItem(key)!);
+    delete kept.child.wanting;
+    localStorage.setItem(key, JSON.stringify({ ...kept, child: { ...kept.child, hidden: ["Scary"] } }));
+    expect((await get("/profiles/demo-jamie/limits")).limits).toMatchObject({ wanting: false, hidden: ["Scary"] });
+    await switchTo("demo-jamie");
+    expect((await get("/requests/options")).may).toBe(false);
+  });
+});
+
+test("Requests goes once a member who may no longer ask has watched what came", async () => {
+  await timed(async (later) => {
+    const { get, change, switchTo } = libraryVisit();
+    const path = "/profiles/demo-jamie/limits";
+    const { limits: older } = await change(path, "PUT", { ...(await get(path)).limits, age: null });
+    await change(path, "PUT", { ...older, wanting: true });
+    await switchTo("demo-jamie");
+    await change("/requests", "POST", { work: requestable });
+    later(21_000);
+    await switchTo(ownerId);
+    await change(path, "PUT", { ...older, wanting: false });
+    await switchTo("demo-jamie");
+    expect(await get("/requests/options")).toMatchObject({ may: false, requests: true });
+    await change(`/works/${requestable}/watched`, "PUT", { watched: true });
+    expect(await get("/requests/options")).toMatchObject({ may: false, requests: false });
+  });
+});

@@ -201,7 +201,7 @@ export function createHousehold(
         streams: 3,
         subtitles: true,
         ...(found.id === childId
-          ? { ...lib.child, wanting: !!lib.child.wanting }
+          ? lib.child
           : { wanting: true, libraries: null, hidden: [], shown: [], show: "as_well", unrated: true }),
       },
       month,

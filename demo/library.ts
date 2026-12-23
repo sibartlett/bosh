@@ -70,7 +70,10 @@ export function loadLibrary(movies: string[], labels: LibraryState["labels"]) {
     try {
       const saved = localStorage.getItem(key);
       if (saved === last) return false;
-      Object.assign(lib, initial(), saved ? JSON.parse(saved) : {});
+      const fresh = initial();
+      const kept: Partial<LibraryState> = saved ? JSON.parse(saved) : {};
+      // A limit added since it was saved starts as it does for a new visitor.
+      Object.assign(lib, fresh, kept, { child: { ...fresh.child, ...kept.child } });
       last = saved;
       return true;
     } catch {
