@@ -49211,7 +49211,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "In a list of runs: of `done` and `failed`, the items a later run of\nthe same job named again the same night, noon to noon in the\nserver's time zone, so what a night did can count each once. Left\nout for none; counted from the items kept.",
+            "description": "In a list of runs, for seek previews: of `done` and `failed`, the\nitems a later run of the same job named again the same night, noon to\nnoon in the server's time zone, so what a night did can count each\nonce. Left out for none; counted from the items kept.",
             "minimum": 0
           },
           "ended": {

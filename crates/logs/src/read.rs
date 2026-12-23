@@ -815,6 +815,21 @@ mod tests {
     }
 
     #[test]
+    fn a_file_moved_aside_by_a_rotation_under_way_is_still_read() {
+        let (_dir, base) = log();
+        // As the logging moves it, before a new file is there.
+        let mut aside = base.as_os_str().to_owned();
+        aside.push(".rotating");
+        std::fs::rename(&base, &aside).unwrap();
+        let all = page(&base, Log::Server, &Filters::default(), None, 1000, None).unwrap();
+        assert_eq!(numbers(&all.lines), (0..100).collect::<Vec<_>>());
+        // Met under two names, it's read once.
+        std::fs::copy(&aside, sibling(&base, 3)).unwrap();
+        let all = page(&base, Log::Server, &Filters::default(), None, 1000, None).unwrap();
+        assert_eq!(numbers(&all.lines), (0..100).collect::<Vec<_>>());
+    }
+
+    #[test]
     fn only_so_many_counts_are_kept() {
         let (_dir, base) = log();
         let counted = Counted::default();
