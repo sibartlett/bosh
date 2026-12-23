@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO profile_libraries (profile_id, library_id, position, hidden) VALUES (?1, ?2, ?3, 0)\n                 ON CONFLICT (profile_id, library_id) DO UPDATE SET position = ?3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "bcc8fe0b31b7b1260562ad567d66fd1483f04ddd808e383915bd6264e64e24db"
+}

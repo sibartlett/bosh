@@ -773,11 +773,33 @@ watch AS MATERIALIZED (
     /// The names of `kind` (`genre`, `studio`) on works `access` sees, each
     /// once, by name.
     pub async fn tag_names(&self, access: &Access, kind: &str) -> Result<Vec<String>, CatalogError> {
+        self.tag_names_of(access, kind, None, None).await
+    }
+
+    /// [`Catalog::tag_names`] on works of the kinds `works` (every one for
+    /// `None`; an `episode`'s are its show's), in `library` (every one seen
+    /// for `None`).
+    pub async fn tag_names_of(
+        &self,
+        access: &Access,
+        kind: &str,
+        works: Option<&[String]>,
+        library: Option<Uuid>,
+    ) -> Result<Vec<String>, CatalogError> {
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
+        let works = works.map(|works| {
+            let works = works.iter().map(|w| if w == "episode" { "show" } else { w.as_str() });
+            serde_json::Value::from_iter(works).to_string()
+        });
+        // Each name once, by the index, then the first work seen that has
+        // it: a genre is on thousands. Written as that work has it, never
+        // as only a hidden one does.
         Ok(sqlx::query_scalar!(
-            r#"SELECT DISTINCT t.value AS "value!: String" FROM work_tags t JOIN works w ON w.id = t.work_id
-               WHERE t.kind = ?1
+            r#"WITH named AS MATERIALIZED (
+               SELECT (SELECT g.value FROM work_tags g JOIN works w ON w.id = g.work_id
+               WHERE g.kind = ?1 AND g.value = n.value AND (?4 IS NULL OR w.kind IN (SELECT value FROM json_each(?4)))
                  AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
+                             AND (?5 IS NULL OR v.library_id = ?5)
                              AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
                  AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
@@ -787,10 +809,15 @@ watch AS MATERIALIZED (
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
-               ORDER BY 1"#,
+                 LIMIT 1) AS value
+               FROM (SELECT DISTINCT value FROM work_tags WHERE kind = ?1) n)
+               SELECT value AS "value!: String" FROM named WHERE value IS NOT NULL
+               ORDER BY value COLLATE NOCASE"#,
             kind,
             libraries,
-            rules
+            rules,
+            works,
+            library
         )
         .fetch_all(self.db.read())
         .await?)

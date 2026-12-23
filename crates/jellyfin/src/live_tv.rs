@@ -444,20 +444,17 @@ pub(crate) fn has_tuning(jellyfin: &Jellyfin) -> bool {
 
 /// Whether `profile` has Live TV here (as [`has_live`] says), and whether
 /// it records, for its user's policy.
-pub(crate) async fn watches_live(jellyfin: &Jellyfin, profile: Uuid, admin: bool) -> (bool, bool) {
+pub(crate) async fn watches_live(
+    jellyfin: &Jellyfin,
+    profile: Uuid,
+    admin: bool,
+    effective: &limits::Effective,
+) -> (bool, bool) {
     if jellyfin.tuning().is_none() {
         return (false, false);
     }
-    match jellyfin.inner.seer.effective(profile, admin).await {
-        Ok(effective) => {
-            let record = crate::recordings::may_record(jellyfin, admin, &effective);
-            (lists_a_channel(jellyfin, seeing_of(profile, &effective)).await.unwrap_or(false), record)
-        }
-        Err(err) => {
-            tracing::warn!("a profile's limits can't be read for its Live TV: {err}");
-            (false, false)
-        }
-    }
+    let record = crate::recordings::may_record(jellyfin, admin, effective);
+    (lists_a_channel(jellyfin, seeing_of(profile, effective)).await.unwrap_or(false), record)
 }
 
 /// The view apps open Live TV from, when the caller has it.

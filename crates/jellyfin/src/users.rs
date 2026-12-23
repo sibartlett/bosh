@@ -29,6 +29,8 @@ pub(crate) fn routes() -> Router<Jellyfin> {
         .route("/branding/css.css", get(css))
         .route("/plugins", get(none))
         .route("/packages", get(none))
+        .route("/syncplay/list", get(none))
+        .route("/system/configuration/encoding", get(encoding_options))
         .route("/localization/cultures", get(crate::languages::cultures))
         .route("/users/public", get(public_users))
         .route("/users/me", get(me))
@@ -48,10 +50,14 @@ pub(crate) fn password_routes() -> Router<Jellyfin> {
         .route("/users/{id}/password", post(change_password_of))
 }
 
-/// The user's picture, in a builder of their own so no one
+/// The user's picture and settings, in a builder of their own so no one
 /// builder grows too large for a small stack.
 fn own_routes() -> Router<Jellyfin> {
-    Router::new().route("/userimage", get(user_image)).route("/users/{id}/images/primary", get(user_image_of))
+    Router::new()
+        .route("/userimage", get(user_image))
+        .route("/users/{id}/images/primary", get(user_image_of))
+        .route("/users/configuration", post(configure))
+        .route("/users/{id}/configuration", post(configure_user))
 }
 
 /// A time as Jellyfin writes them: ISO 8601 in UTC, seven digits of
@@ -196,10 +202,23 @@ async fn css() -> Response {
     ([(header::CONTENT_TYPE, "text/css")], "").into_response()
 }
 
-/// Lists the server has nothing in (plugins, cultures), answered empty so
-/// apps that look don't stop there.
+/// Lists the server has nothing in (plugins, SyncPlay's groups), answered
+/// empty so apps that look don't stop there.
 async fn none(_caller: Caller) -> Json<[(); 0]> {
     Json([])
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct EncodingOptions {
+    enable_fallback_font: bool,
+}
+
+/// `/System/Configuration/encoding`: only that there's no fallback font,
+/// which jellyfin-web asks before it draws ASS subtitles, and draws none
+/// without an answer. The server's other settings aren't given.
+async fn encoding_options(_caller: Caller) -> Json<EncodingOptions> {
+    Json(EncodingOptions { enable_fallback_font: false })
 }
 
 #[derive(Serialize)]
@@ -231,7 +250,9 @@ struct UserConfiguration {
     subtitle_mode: &'static str,
     display_collections_view: bool,
     enable_local_password: bool,
-    ordered_views: [(); 0],
+    /// The libraries in the profile's own order; none when it follows the
+    /// shared one.
+    ordered_views: Vec<String>,
     latest_items_excludes: [(); 0],
     my_media_excludes: [(); 0],
     hide_played_in_latest: bool,
@@ -280,8 +301,15 @@ struct UserPolicy {
 
 /// The token's profile as apps read a user, for the token `token`. Nothing
 /// administers the server through this API, whatever the profile's role.
-/// `live` is whether it watches Live TV, and whether it records.
-fn user_dto(jellyfin: &Jellyfin, token: uuid::Uuid, me: &Me, (live, record): (bool, bool)) -> UserDto {
+/// `live` is whether it watches Live TV, and whether it records;
+/// `ordered_views` its libraries ([`ordered_views`]).
+fn user_dto(
+    jellyfin: &Jellyfin,
+    token: uuid::Uuid,
+    me: &Me,
+    (live, record): (bool, bool),
+    ordered_views: Vec<String>,
+) -> UserDto {
     let now = iso(jellyfin.inner.context.now_ms());
     UserDto {
         name: user_name(me).to_owned(),
@@ -301,7 +329,7 @@ fn user_dto(jellyfin: &Jellyfin, token: uuid::Uuid, me: &Me, (live, record): (bo
             subtitle_mode: "Default",
             display_collections_view: false,
             enable_local_password: false,
-            ordered_views: [],
+            ordered_views,
             latest_items_excludes: [],
             my_media_excludes: [],
             hide_played_in_latest: false,
@@ -482,8 +510,15 @@ pub(crate) async fn signed_in_answer(
     signed_in: &JellyfinSignedIn,
 ) -> Json<AuthenticationResult> {
     let me = &signed_in.me;
-    let live = crate::live_tv::watches_live(jellyfin, me.profile, me.role.is_admin()).await;
-    let user = user_dto(jellyfin, signed_in.id, me, live);
+    // Trouble reading these, logged where it's found, doesn't stop a sign-in.
+    let (live, views) = match jellyfin.effective(me.profile, me.role.is_admin()).await {
+        Ok(limits) => (
+            crate::live_tv::watches_live(jellyfin, me.profile, me.role.is_admin(), &limits).await,
+            ordered_views(jellyfin, me.profile, &limits.access).await.unwrap_or_default(),
+        ),
+        Err(_) => ((false, false), Vec::new()),
+    };
+    let user = user_dto(jellyfin, signed_in.id, me, live, views);
     let now = iso(jellyfin.inner.context.now_ms());
     let session_info = SessionInfo {
         id: hex(jellyfin.inner.keys.app_target(signed_in.me.account, signed_in.id)),
@@ -521,12 +556,26 @@ fn is_json(headers: &HeaderMap) -> bool {
 }
 
 async fn me(State(jellyfin): State<Jellyfin>, caller: Caller) -> JfResult<Json<UserDto>> {
-    Ok(Json(user_dto(
-        &jellyfin,
-        caller.token.id,
-        &me_of(&jellyfin, &caller.token).await?,
-        live_access(&jellyfin, &caller).await,
-    )))
+    Ok(Json(caller_dto(&jellyfin, &caller).await?))
+}
+
+/// The caller's profile, as [`user_dto`] gives it.
+async fn caller_dto(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<UserDto> {
+    let me = me_of(jellyfin, &caller.token).await?;
+    let live = live_access(jellyfin, caller).await;
+    let views = ordered_views(jellyfin, caller.token.profile, &caller.limits.access).await?;
+    Ok(user_dto(jellyfin, caller.token.id, &me, live, views))
+}
+
+/// The ids of the libraries the profile sees, in the order of its own;
+/// none when it follows the shared one, so an app that sends back what it
+/// read doesn't make that the profile's own.
+async fn ordered_views(jellyfin: &Jellyfin, profile: uuid::Uuid, access: &catalog::Access) -> JfResult<Vec<String>> {
+    let libraries = crate::items::libraries_in_order(jellyfin, profile, access).await?;
+    if !libraries.iter().any(|l| l.placed) {
+        return Ok(Vec::new());
+    }
+    Ok(libraries.iter().map(|l| hex(l.library.id)).collect())
 }
 
 /// Whether the caller's profile has Live TV here (it watches it, and is
@@ -539,12 +588,7 @@ async fn live_access(jellyfin: &Jellyfin, caller: &Caller) -> (bool, bool) {
 
 /// `/Users`: the token's profile alone.
 async fn users(State(jellyfin): State<Jellyfin>, caller: Caller) -> JfResult<Json<[UserDto; 1]>> {
-    Ok(Json([user_dto(
-        &jellyfin,
-        caller.token.id,
-        &me_of(&jellyfin, &caller.token).await?,
-        live_access(&jellyfin, &caller).await,
-    )]))
+    Ok(Json([caller_dto(&jellyfin, &caller).await?]))
 }
 
 /// `/Users/Public`: no one. Profiles on the sign-in screen come with phase
@@ -558,12 +602,34 @@ async fn user(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
     if parse(&id) != Some(caller.token.profile) {
         return Err(JfError::NotFound);
     }
-    Ok(Json(user_dto(
-        &jellyfin,
-        caller.token.id,
-        &me_of(&jellyfin, &caller.token).await?,
-        live_access(&jellyfin, &caller).await,
-    )))
+    Ok(Json(caller_dto(&jellyfin, &caller).await?))
+}
+
+/// `POST /Users/Configuration?userId=`: the settings apps keep for a user,
+/// of which the order of the libraries (`OrderedViews`) is saved, as the
+/// profile's own (jellyfin.md#profiles-and-users). Apps send every setting
+/// back each time, so one that has no place here is taken and dropped.
+async fn configure(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q, body: Body) -> JfResult<StatusCode> {
+    if let Some(user) = q.get("userId") {
+        crate::items::check_user(&caller, user)?;
+    }
+    let views = body.get("OrderedViews").and_then(serde_json::Value::as_array);
+    // The Collections view and the like, no libraries, are passed over.
+    let named: Vec<uuid::Uuid> = views.into_iter().flatten().filter_map(|id| parse(id.as_str()?)).collect();
+    jellyfin.inner.catalog.reorder_profile_libraries(caller.token.profile, &caller.limits.access, &named).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /Users/{id}/Configuration`, as jellyfin-web sends it.
+async fn configure_user(
+    State(jellyfin): State<Jellyfin>,
+    caller: Caller,
+    Path(id): Path<String>,
+    q: Q,
+    body: Body,
+) -> JfResult<StatusCode> {
+    crate::items::check_user(&caller, &id)?;
+    configure(State(jellyfin), caller, q, body).await
 }
 
 /// `POST /Sessions/Logout`: the token it was sent with ends, though its

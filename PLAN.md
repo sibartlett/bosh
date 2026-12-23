@@ -239,10 +239,11 @@ the schema (redesigned for global ids, sources and every kind of media).
   apps in the emulator, and the rest only as people report them
   ([jellyfin.md](specs/jellyfin.md#apps-tested)).
   Roku may not work, and the docs must say so. Samsung and LG TVs have no
-  app until phase 6b: Jellyfin's apps for them need jellyfin-web served,
-  which the server doesn't do. Until then, people use the web client in
-  the TV's browser or cast to it; casting to DLNA TVs, under
-  consideration, would help TVs left without an app.
+  app until phase 6b: Jellyfin's app for LG needs jellyfin-web served,
+  which the server doesn't do, and its app for Samsung hasn't been tried.
+  Until then, people use the web client in the TV's browser or cast to it;
+  casting to DLNA TVs, under consideration, would help TVs left without an
+  app.
 - **Keeping Kometa working.** The Plex-compatible API follows Plex's
   published document, but Kometa relies on more than it documents, and
   Plex can change both. Kometa runs in CI against a test server

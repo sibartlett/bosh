@@ -175,6 +175,18 @@ async fn a_profile_orders_and_hides_libraries_for_itself() {
     catalog.set_profile_libraries(kid, None, &[ids[1]]).await.unwrap();
     assert_eq!(names(catalog.profile_libraries(kid).await.unwrap()), ["Movies", "Shows (hidden)", "Kids"]);
 
+    // Some put in another order, among the places they have: the rest, and
+    // what's hidden, stay as they are.
+    let all = catalog::Access::everything();
+    catalog.reorder_profile_libraries(kid, &all, &[ids[0], ids[2]]).await.unwrap();
+    assert!(catalog.profile_libraries(kid).await.unwrap().iter().all(|l| !l.placed), "in that order already");
+    let some = catalog::Access::new(Some(vec![ids[0], ids[1]]), Vec::new());
+    catalog.reorder_profile_libraries(kid, &some, &[ids[2], ids[0]]).await.unwrap();
+    assert!(catalog.profile_libraries(kid).await.unwrap().iter().all(|l| !l.placed), "one it isn't given isn't moved");
+    catalog.reorder_profile_libraries(kid, &all, &[ids[2], Uuid::from_u128(77), ids[2], ids[0]]).await.unwrap();
+    assert_eq!(names(catalog.profile_libraries(kid).await.unwrap()), ["Kids", "Shows (hidden)", "Movies"]);
+    assert_eq!(names(catalog.profile_libraries(sam).await.unwrap()), ["Movies", "Shows", "Kids"], "only its own");
+
     let twice = catalog.set_profile_libraries(kid, Some(&[ids[0], ids[0]]), &[]).await;
     assert!(matches!(twice, Err(CatalogError::Invalid { field: "libraries", .. })), "{twice:?}");
     let unknown = catalog.set_profile_libraries(kid, None, &[Uuid::from_u128(77)]).await;
