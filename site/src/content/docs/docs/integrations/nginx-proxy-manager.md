@@ -1,8 +1,6 @@
 ---
 title: Set up HTTPS with Nginx Proxy Manager
 description: Give Bosh a public address and manage HTTPS in a web browser.
-sidebar:
-  order: 4.5
 ---
 
 You’ll install Nginx Proxy Manager 2.17.1 as a new service in Bosh’s

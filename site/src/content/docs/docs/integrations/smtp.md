@@ -1,8 +1,6 @@
 ---
 title: Send email from Bosh
 description: Connect an outgoing mail server for invitations, verification links and notifications.
-sidebar:
-  order: 6.75
 ---
 
 ## Get your provider’s settings

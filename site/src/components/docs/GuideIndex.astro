@@ -2,17 +2,38 @@
 import { Icon } from "@astrojs/starlight/components";
 import Search from "./Search.astro";
 const groups = Astro.locals.starlightRoute.sidebar.filter(item => item.type === "group");
+const more: Record<string, string> = {
+  "Watching Bosh": "More ways to watch",
+  "Running Bosh": "More household guides",
+};
+const anchor = (label: string) => label.toLowerCase().replaceAll(" ", "-");
 ---
 <div class="guide-index not-content">
   <Search />
+  <nav class="shortcuts" aria-label="Quick links">
+    <a href="#running-bosh">First setup</a>
+    <a href="#troubleshooting">Troubleshooting</a>
+    <a href="/docs/integrations/">Integrations</a>
+  </nav>
   <div class="paths">
-    {groups.map(group => (
-      <section>
-        <h2>{group.label}</h2>
-        {group.entries.map(entry => entry.type === "link" && (
-          <a href={entry.href}>{entry.label}<Icon name="right-arrow" /></a>
-        ))}
-      </section>
-    ))}
+    {groups.map(group => {
+      const links = group.entries.map(entry => {
+        const href = entry.type === "link" ? entry.href : `/docs/integrations/#${anchor(entry.label)}`;
+        return <a href={href}>{entry.label}<Icon name="right-arrow" /></a>;
+      });
+      const summary = more[group.label];
+      return (
+        <section id={anchor(group.label)}>
+          <h2>{group.label}</h2>
+          {summary ? links.slice(0, 4) : links}
+          {summary && links.length > 4 && (
+            <details>
+              <summary>{summary}</summary>
+              {links.slice(4)}
+            </details>
+          )}
+        </section>
+      );
+    })}
   </div>
 </div>

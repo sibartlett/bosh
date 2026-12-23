@@ -1,8 +1,6 @@
 ---
 title: Get metadata from TMDB
 description: Match a movie with its title, release year, summary and artwork from The Movie Database (TMDB).
-sidebar:
-  order: 0.75
 ---
 
 import { Image } from "astro:assets";
@@ -102,14 +100,17 @@ remove the variable and any secret mount you added, then run
 - **One wrong title.** Check the [file name and year](/docs/managing-your-server/media-folders/#name-movies-and-episodes).
   For a remake, [correct the match](/docs/managing-your-server/libraries/#correct-a-match)
   using the release year or the number from the right movie’s TMDB page.
-- **Right title, missing poster.** Check whether TMDB has a poster for
-  that movie. If summaries appear but many posters are missing, check
-  that the server can reach `image.tmdb.org` over HTTPS.
 - **No results across the library.** Check **Settings → Connections**.
   For **No key** or a refused key, copy the full value again. If Bosh
   can’t reach TMDB, [check DNS and network access](/docs/troubleshooting/connections/#bosh-cant-find-an-outside-service)
   to `api.themoviedb.org` and check [TMDB’s status](https://status.themoviedb.org/).
   Try the lookup again once the connection works.
+
+### Missing posters
+
+If the title is right but the poster is missing, check whether TMDB
+has a poster for that movie. If summaries appear but many posters are
+missing, check that the server can reach `image.tmdb.org` over HTTPS.
 
 ## Credits
 

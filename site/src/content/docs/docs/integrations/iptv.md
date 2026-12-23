@@ -1,8 +1,6 @@
 ---
 title: Set up IPTV with M3U and Xtream
 description: Bring your TV subscription into Bosh, match a channel to its schedule and record a program.
-sidebar:
-  order: 6.5
 ---
 
 ## Choose how to connect

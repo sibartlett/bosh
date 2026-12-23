@@ -9,8 +9,17 @@ import { Icon } from "@astrojs/starlight/components";
     <input type="text" inputmode="search" placeholder="Search the docs" aria-label="Search the docs" autofocus />
     <button type="submit">Close</button>
   </form>
-  <p role="status"></p>
-  <div class="matches"></div>
+  <div class="search-results">
+    <p role="status"></p>
+    <div class="suggestions">
+      <a href="/docs/using-bosh/watch-on-tv/">Watch on a TV</a>
+      <a href="/docs/troubleshooting/playback/">Fix playback problems</a>
+      <a href="/docs/troubleshooting/sign-in/">Reset a forgotten password</a>
+      <a href="/docs/getting-started/install-bosh/">Install the Bosh server</a>
+      <a href="/docs/managing-your-server/away-from-home/">Watch away from home</a>
+    </div>
+    <div class="matches"></div>
+  </div>
   <a href="/docs/">All guides</a>
 </dialog>
 <script>
@@ -18,6 +27,8 @@ import { Icon } from "@astrojs/starlight/components";
   const dialog = document.querySelector<HTMLDialogElement>("#doc-search")!;
   const input = dialog.querySelector("input")!;
   const status = dialog.querySelector('[role="status"]')!;
+  const resultsPane = dialog.querySelector(".search-results")!;
+  const suggestions = dialog.querySelector<HTMLElement>(".suggestions")!;
   const matches = dialog.querySelector(".matches")!;
   trigger.hidden = false;
   trigger.onclick = () => {
@@ -36,7 +47,7 @@ import { Icon } from "@astrojs/starlight/components";
   input.onkeydown = (event) => {
     if (event.key === "Enter" && !event.isComposing) {
       event.preventDefault();
-      matches.querySelector("a")?.click();
+      (suggestions.hidden ? matches : suggestions).querySelector("a")?.click();
     }
   };
   dialog.addEventListener("click", event => {
@@ -47,24 +58,20 @@ import { Icon } from "@astrojs/starlight/components";
   let revision = 0;
   async function search(query: string) {
     const current = ++revision;
+    resultsPane.scrollTop = 0;
     matches.replaceChildren();
     status.textContent = query ? "Searching…" : "Suggested guides";
-    if (!query) {
-      for (const link of document.querySelectorAll('.sidebar-content a[href^="/docs/"]:not([href="/docs/"])')) {
-        const suggestion = document.createElement("a");
-        suggestion.href = link.getAttribute("href")!;
-        suggestion.textContent = link.textContent;
-        matches.append(suggestion);
-      }
-      return;
-    }
+    suggestions.hidden = Boolean(query);
+    if (!query) return;
     try {
       const path = "/pagefind/pagefind.js";
       const index = await import(/* @vite-ignore */ path);
       const { results } = await index.search(query);
       const pages = await Promise.all(results.slice(0, 10).map(result => result.data()));
       if (current !== revision) return;
-      status.textContent = pages.length ? "" : "No guides found. Try a shorter search.";
+      status.textContent = pages.length
+        ? `Showing ${pages.length} ${pages.length === 1 ? "guide" : "guides"}`
+        : "No guides found. Try a shorter search.";
       for (const page of pages) {
         const best = page.sub_results.find(section => section.title?.toLowerCase().includes(query.toLowerCase()))
           ?? page.sub_results[0];

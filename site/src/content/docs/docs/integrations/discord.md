@@ -1,8 +1,6 @@
 ---
 title: Send alerts with Discord
 description: Send episode alerts to your own Discord channel or share server alerts with other administrators.
-sidebar:
-  order: 7.5
 ---
 
 ## Choose who can read the alerts

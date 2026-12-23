@@ -1,8 +1,6 @@
 ---
 title: Set up HTTPS with Traefik
 description: Use your own domain and let Traefik renew the certificate on port 443.
-sidebar:
-  order: 3
 ---
 
 Both examples use Traefik 3 on Linux, facing viewers directly. Anyone
