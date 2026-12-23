@@ -50,3 +50,4 @@ export const episodes = series.flatMap((show) =>
 export const episodeById = (id: string) => episodes.find((e) => e.id === id);
 export const episodesOf = (id: string) => episodes.filter((e) => e.show === id);
 export const mediaOf = (id: string) => episodeById(id)?.media ?? id;
+export const artworkMedia = (id: string) => episodesOf(id)[0]?.media ?? mediaOf(id);

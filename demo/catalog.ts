@@ -109,7 +109,9 @@ export function reasonHidden(lib: LibraryState, limits: Limits | null, id: strin
   if (!limits) return;
   const { age, name, libraries, shown, show, unrated } = limits;
   const labelsOf = (work: string) => lib.labels[work] ?? [];
-  const hiding = (work: string) => limits.hidden?.filter((label) => hasLabel(labelsOf(work), label)) ?? [];
+  // A hidden movie must not reappear as an anthology episode.
+  const hiding = (work: string) =>
+    limits.hidden?.filter((label) => hasLabel(labelsOf(work), label) || hasLabel(labelsOf(mediaOf(work)), label)) ?? [];
   const labelled = (names: string[]) =>
     names.length ? `It’s labeled ${names.join(", ")}, which ${name} never sees.` : undefined;
   const episode = episodeById(id);
@@ -143,7 +145,8 @@ export function catalog(
   const sees = (id: string) => !reasonHidden(lib, limits, id);
   const movieIds = allMovieIds.filter(sees);
   const visibleShows = showIds.filter(sees);
-  const seriesTitle = (id: string) => lib.edits[id]?.fields?.title ?? seriesById(matched(id))!.title;
+  const showSource = (id: string) => seriesById(matched(id)) ?? seriesById(id)!;
+  const seriesTitle = (id: string) => lib.edits[id]?.fields?.title ?? showSource(id).title;
   const movieLibrary = { ...movies, works: movieIds.length };
   const showLibrary = { ...shows, works: visibleShows.length };
   const libraries = orderedLibraries(lib, limits, [movieLibrary, showLibrary]);
@@ -157,7 +160,7 @@ export function catalog(
     const media = mediaOf(id);
     const asset = assets[media];
     if (!asset) throw new Error(`Missing media for ${id}`);
-    const source = films.find((item) => item.id === (lib.edits[id]?.match ?? media))!;
+    const source = films.find((item) => item.id === lib.edits[id]?.match) ?? films.find((item) => item.id === media)!;
     const metadata = titleMetadata[source.id];
     if (!metadata) throw new Error(`Missing metadata for ${id}`);
     const { width, height, duration } = asset;
@@ -264,7 +267,7 @@ export function catalog(
       rating: state.ratings?.[id] ?? null,
     };
     if (visibleShows.includes(id)) {
-      const source = seriesById(matched(id))!;
+      const source = showSource(id);
       const first = episodesOf(source.id)[0]!.media;
       return {
         ...common,

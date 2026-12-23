@@ -3,6 +3,7 @@ import { expect, setSystemTime, test } from "bun:test";
 import type { components } from "../web/src/schema";
 import { createTransport } from "./transport";
 import media from "./media.json";
+import { artworkMedia } from "./series";
 import { liveLineup } from "./schedule";
 import { ownerId, profileAge } from "./household";
 import { load, save } from "./state";
@@ -1813,16 +1814,23 @@ test("the anthology plays across seasons without changing the movie or the other
   expect(play.url).toEndWith("/big-buck-bunny-720p.mp4");
   const source = (await get("/playback/" + play.session + "/queue")).source;
   expect(source.id).toBe("short-takes");
+  expect(artworkMedia(source.id)).toBe("glass-half");
+  expect(artworkMedia(next.id)).toBe("coffee-run");
+  await change("/playback/" + play.session + "/report", "POST", { state: "stopped", position_ms: 20000 });
+  expect(ids((await get("/libraries/shows/works?watch=started")).items)).toContain("short-takes");
+  expect(ids((await get("/libraries/shows/works?watch=not_started")).items)).not.toContain("short-takes");
   expect(source.next.map((e) => e.work)).toEqual([next.id, "short-takes-wing-it"]);
   await change(show + "/seasons/1/watched", "PUT", { watched: true });
   expect((await get(show)).next).toMatchObject({ id: next.id, season: 2, number: 1 });
   expect((await get("/shows/caminandes")).next.id).toBe("gran-dillama");
   expect((await get("/works/coffee-run")).resume.position_ms).toBe(47000);
+  await change("/works/glass-half/labels", "PUT", { labels: ["Hidden"] });
   await change("/works/short-takes-coffee-run/labels", "PUT", { labels: ["Hidden"] });
   await change(mayaLimits, "PUT", { ...(await get(mayaLimits)).limits, hidden: ["Hidden"] });
   await change("/auth/switch", "POST", { profile: "demo-jamie" });
   expect((await send("/play", "POST", { work: next.id })).status).toBe(404);
   expect((await get(show + "/seasons/2")).episodes[0].number).toBe(2);
+  expect((await send("/play", "POST", { work: "short-takes-glass-half" })).status).toBe(404);
 });
 
 test("following each show independently updates My List, Coming soon and episode alerts", async () => {

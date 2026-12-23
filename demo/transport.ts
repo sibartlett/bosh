@@ -672,7 +672,10 @@ export function createTransport(
         const genre = url.searchParams.get("genre");
         const works = ids.filter((id) => !genre || data.detail(id)!.genres.includes(genre)).map(data.card);
         const items = works.filter((work) => {
-          const started = !!(work.resume || work.watched_episodes);
+          const started =
+            work.resume ||
+            work.watched_episodes ||
+            (work.kind === "show" && data.inShow(work.id).some((film) => data.resume(film.id)));
           switch (url.searchParams.get("watch")) {
             case "watched":
               return work.watched;
