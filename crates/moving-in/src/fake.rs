@@ -19,8 +19,8 @@
 //! DVR rules ([`FakePlex::add_subscription`]); and the server's history,
 //! plays by the server's account ids (1 for Alex, the owner; a plex.tv
 //! id for anyone else, Pat's 4 among them: [`FakePlex::add_play`]), read
-//! only by its owner, with the devices they name. A test may hold PIN
-//! checks ([`FakePlex::hold_pins`]), give Alex's profile a PIN, have Plex
+//! only by its owner, with the devices they name. A test may hold an
+//! answer ([`FakePlex::hold_path`]), give Alex's profile a PIN, have Plex
 //! refuse a library or answer an avatar otherwise ([`FakeAvatar`]), or
 //! forget plays as its history is read. A title's edits, labels,
 //! markers and pictures are in its [`FakeTitle::extra`], as Plex gives
@@ -195,10 +195,10 @@ struct Inner {
     store: Mutex<Store>,
     /// Whether the PIN's been allowed on plex.tv's page.
     allowed: AtomicBool,
-    /// Whether asking about a PIN waits ([`FakePlex::hold_pins`]).
-    pins_held: tokio::sync::watch::Sender<bool>,
-    /// How many have asked about a PIN while held.
-    pins_waiting: AtomicU32,
+    /// The path whose answers wait ([`FakePlex::hold_path`]).
+    path_held: tokio::sync::watch::Sender<Option<String>>,
+    /// How many have asked for it while held.
+    path_waiting: AtomicU32,
     /// Whether Alex's own Plex profile has a PIN.
     owner_protected: AtomicBool,
     /// Whether the server answers.
@@ -234,8 +234,8 @@ impl FakePlex {
                 addr,
                 store: Mutex::new(Store::default()),
                 allowed: AtomicBool::new(false),
-                pins_held: tokio::sync::watch::Sender::new(false),
-                pins_waiting: AtomicU32::new(0),
+                path_held: tokio::sync::watch::Sender::new(None),
+                path_waiting: AtomicU32::new(0),
                 owner_protected: AtomicBool::new(false),
                 down: AtomicBool::new(false),
                 history_refused: AtomicBool::new(false),
@@ -269,15 +269,17 @@ impl FakePlex {
         self.inner.allowed.store(true, Ordering::SeqCst);
     }
 
-    /// Holds plex.tv's answers about a PIN until let go (`false`), so a
-    /// test says when a check gets its answer.
-    pub fn hold_pins(&self, held: bool) {
-        self.inner.pins_held.send_replace(held);
+    /// Holds the answers to what's asked at `path` (as in `library/sections`,
+    /// no slash before) until let go (`None`), so a test says when a move,
+    /// or a check of a PIN, gets its answer.
+    pub fn hold_path(&self, path: Option<&str>) {
+        self.inner.path_waiting.store(0, Ordering::SeqCst);
+        self.inner.path_held.send_replace(path.map(str::to_owned));
     }
 
-    /// How many asked about a PIN while it was held.
-    pub fn pins_waiting(&self) -> u32 {
-        self.inner.pins_waiting.load(Ordering::SeqCst)
+    /// How many asked for the path held, since it was.
+    pub fn path_waiting(&self) -> u32 {
+        self.inner.path_waiting.load(Ordering::SeqCst)
     }
 
     /// Gives Alex's own Plex profile a PIN (Plex's `protected`).
@@ -465,6 +467,11 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
         uri.query().map(|q| url::form_urlencoded::parse(q.as_bytes()).into_owned().collect()).unwrap_or_default();
     let raw_query = uri.query().unwrap_or("").to_owned();
     fake.inner.store.lock().unwrap().requests.push(format!("{method} /{path}?{raw_query}"));
+    let mut held = fake.inner.path_held.subscribe();
+    if held.borrow().as_deref() == Some(path.as_str()) {
+        fake.inner.path_waiting.fetch_add(1, Ordering::SeqCst);
+        let _ = held.wait_for(|held| held.as_deref() != Some(path.as_str())).await;
+    }
     let who = whose(&headers);
     let parts: Vec<&str> = path.split('/').collect();
     match (method.clone(), parts.as_slice()) {
@@ -474,11 +481,6 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
             json_answer(json!({ "id": id, "code": format!("code{id}"), "authToken": null }))
         }
         (Method::GET, ["api", "v2", "pins", id]) => {
-            let mut held = fake.inner.pins_held.subscribe();
-            if *held.borrow() {
-                fake.inner.pins_waiting.fetch_add(1, Ordering::SeqCst);
-                let _ = held.wait_for(|held| !held).await;
-            }
             let token = fake.inner.allowed.load(Ordering::SeqCst).then_some(FakePlex::OWNER_TOKEN);
             json_answer(json!({ "id": id.parse::<u32>().unwrap_or(0), "code": "code", "authToken": token }))
         }

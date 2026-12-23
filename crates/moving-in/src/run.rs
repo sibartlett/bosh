@@ -79,8 +79,18 @@ impl Handler for Mover {
     fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
         Box::pin(async move {
             let Ok(id) = job.subject.parse::<Uuid>() else { return Ok(Done::Finished) };
+            // Before the run is read: one picked up after is another job's.
+            let picked_up = self.0.inner.picked_up.load(Ordering::SeqCst);
             self.0.running(id);
-            self.0.run(id, &job).await
+            match self.0.run(id, &job, picked_up).await {
+                // Picked up since, the run is another job's: this one is
+                // done, whatever it stopped at.
+                Err(err) if self.0.inner.picked_up.load(Ordering::SeqCst) != picked_up => {
+                    tracing::debug!(run = %id, "a move picked up again leaves its stopped job: {err:?}");
+                    Ok(Done::Finished)
+                }
+                ended => ended,
+            }
         })
     }
 
@@ -151,15 +161,17 @@ pub(crate) fn failed(err: impl std::fmt::Display) -> JobError {
 }
 
 impl MovingIn {
-    async fn run(&self, id: Uuid, job: &JobCx) -> Result<Done, JobError> {
-        // Before the run is read: one picked up after is another job's.
-        let picked_up = self.inner.picked_up.load(Ordering::SeqCst);
+    /// Goes on with run `id`, `picked_up` being [`Inner::picked_up`] as
+    /// its job began.
+    ///
+    /// [`Inner::picked_up`]: crate::Inner::picked_up
+    async fn run(&self, id: Uuid, job: &JobCx, picked_up: u64) -> Result<Done, JobError> {
         // Where this run began, to say what it did should it end waiting.
         let mut began: Option<Mark> = None;
         let mut artwork = HashMap::new();
         loop {
             let Some(mut run) = self.inner.store.run(id).await.map_err(failed)? else { return Ok(Done::Finished) };
-            run.picked_up = picked_up;
+            run.picked_up = Some(picked_up);
             if run.state != store::RUNNING || self.picked_up_since(&run) {
                 return Ok(Done::Finished);
             }
@@ -219,7 +231,7 @@ impl MovingIn {
                         return Ok(Done::Finished);
                     }
                     if changed {
-                        self.changed(crate::state_name(&run), Some(&run.step));
+                        self.tell(&run, crate::state_name(&run)).await?;
                     }
                     // Asked to stop partway: it stopped, rather than waits.
                     if after.is_zero() && job.should_stop() {
@@ -232,10 +244,9 @@ impl MovingIn {
                     ended(&mut run, self.now());
                     run.step = STEPS[(index + 1).min(STEPS.len() - 1)].to_owned();
                     self.save(&run).await?;
-                    if self.stopped(&run).await? {
+                    if !self.tell(&run, MoveStateName::Running).await? {
                         return Ok(Done::Finished);
                     }
-                    self.changed(MoveStateName::Running, Some(&run.step));
                 }
             }
             if job.should_stop() {
@@ -255,6 +266,33 @@ impl MovingIn {
         self.inner.store.save_progress(run.id, &run.step, &run.progress).await.map_err(failed)
     }
 
+    /// Does `write`, which brings something of the run's or keeps what was
+    /// brought, unless the run was picked up since its job read it: then an
+    /// error, which ends the job. Picking up waits for a write underway, so
+    /// none lands after it. `write` takes no lock on [`Inner::ending`]
+    /// itself (as [`Self::save`] does), and asks nothing of Plex: a stop
+    /// waits for it too.
+    ///
+    /// [`Inner::ending`]: crate::Inner::ending
+    pub(crate) async fn write<F: Future>(&self, run: &Run, write: F) -> Result<F::Output, JobError> {
+        let _ending = self.inner.ending.read().await;
+        if self.picked_up_since(run) {
+            return Err(failed("it was picked up again"));
+        }
+        Ok(write.await)
+    }
+
+    /// Tells of the run being `state`, at its step, and says it goes on;
+    /// not one stopped or picked up since: who did told of that already.
+    pub(crate) async fn tell(&self, run: &Run, state: MoveStateName) -> Result<bool, JobError> {
+        let _ending = self.inner.ending.read().await;
+        let going = !self.stopped(run).await?;
+        if going {
+            self.changed(state, Some(&run.step));
+        }
+        Ok(going)
+    }
+
     /// Whether the run was stopped meanwhile, or stopped and picked up
     /// again: another job's now.
     pub(crate) async fn stopped(&self, run: &Run) -> Result<bool, JobError> {
@@ -264,7 +302,7 @@ impl MovingIn {
 
     /// Whether a stopped run was picked up since `run`'s job read it.
     pub(crate) fn picked_up_since(&self, run: &Run) -> bool {
-        self.inner.picked_up.load(Ordering::SeqCst) != run.picked_up
+        run.picked_up != Some(self.inner.picked_up.load(Ordering::SeqCst))
     }
 
     /// Keeps the backup the run made, as [`Self::save`] keeps its progress;
@@ -337,10 +375,7 @@ impl MovingIn {
                 tracing::error!(run = %run.id, "the backup before moving in couldn't be made: {err}");
                 run.progress.backup_error = Some(err.reason().code.to_owned());
                 self.save(run).await?;
-                // Stopped meanwhile: Stop said so already.
-                if self.end_stopped(run, "backup_failed").await? {
-                    self.changed(MoveStateName::Stopped, Some("backup"));
-                }
+                self.end_stopped(run, "backup_failed").await?;
                 Ok(Step::Stopped)
             }
         }
@@ -350,26 +385,24 @@ impl MovingIn {
     /// backup, and it stays stopped rather than start over.
     async fn undone(&self, run: &Run) -> Result<Step, JobError> {
         tracing::info!(run = %run.id, "a move undone by restoring its backup stays stopped");
-        if self.end_stopped(run, "undone").await? {
-            self.changed(MoveStateName::Stopped, Some("backup"));
-        }
+        self.end_stopped(run, "undone").await?;
         Ok(Step::Stopped)
     }
 
-    /// Stops `run`, saying `why`, and forgets the sign-in, as one
-    /// ([`Inner::ending`]); whether it was still running. One stopped
-    /// meanwhile, or picked up again since, is left as it was, and a
-    /// sign-in since with it.
-    async fn end_stopped(&self, run: &Run, why: &str) -> Result<bool, JobError> {
+    /// Stops `run`, saying `why`, forgets the sign-in and tells of it, as
+    /// one ([`Inner::ending`]). One stopped meanwhile (Stop told of it), or
+    /// picked up again since, is left as it was, and a sign-in since with
+    /// it.
+    async fn end_stopped(&self, run: &Run, why: &str) -> Result<(), JobError> {
         let _ending = self.inner.ending.write().await;
         if self.picked_up_since(run) {
-            return Ok(false);
+            return Ok(());
         }
-        let stopped = self.inner.store.stop_running(run.id, why, self.now()).await.map_err(failed)?;
-        if stopped {
+        if self.inner.store.stop_running(run.id, why, self.now()).await.map_err(failed)? {
             self.forget();
+            self.changed(MoveStateName::Stopped, Some(&run.step));
         }
-        Ok(stopped)
+        Ok(())
     }
 
     // libraries -----------------------------------------------------------------
@@ -444,7 +477,7 @@ impl MovingIn {
                             locations,
                         };
                         let follows = catalog::Follows { language: true, country: true };
-                        match self.inner.catalog.add_library_following(new, follows).await {
+                        match self.write(run, self.inner.catalog.add_library_following(new, follows)).await? {
                             Ok(detail) => {
                                 progress.made = true;
                                 let locations: Vec<Uuid> = detail.locations.iter().map(|l| l.id).collect();
@@ -465,7 +498,8 @@ impl MovingIn {
                 }
             };
             if let Some(id) = target {
-                self.inner.store.set_library(&run.server_id, &choice.section, id).await.map_err(failed)?;
+                let kept = self.inner.store.set_library(&run.server_id, &choice.section, id);
+                self.write(run, kept).await?.map_err(failed)?;
             }
             progress.library = target;
             run.progress.libraries.push(progress);
@@ -502,7 +536,7 @@ impl MovingIn {
         };
         if let Some(hash) = run.choices.admin_pin.clone()
             && !run.progress.people.iter().any(|p| p.becomes.is_some())
-            && let Err(err) = self.inner.accounts.set_moved_pin(run.profile, &hash).await
+            && let Err(err) = self.write(run, self.inner.accounts.set_moved_pin(run.profile, &hash)).await?
         {
             tracing::warn!("the administrator's PIN couldn't be set while moving in: {err}");
         }
@@ -542,16 +576,16 @@ impl MovingIn {
             // An account of their own takes neither Plex's limits nor its
             // PIN: it's a member with every library, signing in with a
             // password, as one made by hand.
-            let made: Result<(Uuid, Uuid, bool), String> = if choice.owner {
-                Ok((run.account, run.profile, false))
+            let made: Result<(Uuid, Uuid, Option<NewLimits>), String> = if choice.owner {
+                Ok((run.account, run.profile, None))
             } else if let Some((account, profile)) = earlier {
                 // Found again: it keeps the limits set here.
-                Ok((account, profile, false))
+                Ok((account, profile, None))
             } else {
                 match choice.becomes {
                     Becomes::Join => match choice.profile {
                         Some(profile) => match self.inner.accounts.profile_by_id(profile).await.map_err(failed)? {
-                            Some(p) if p.account == run.account => Ok((p.account, p.id, false)),
+                            Some(p) if p.account == run.account => Ok((p.account, p.id, None)),
                             _ => Err("cant_make".to_owned()),
                         },
                         None => Err("cant_make".to_owned()),
@@ -559,11 +593,12 @@ impl MovingIn {
                     Becomes::Account => {
                         let name = choice.username.clone().unwrap_or(choice.name.clone());
                         let (id, main) = self.making(run, &person_key(&choice.plex_user)).await?;
-                        match self.inner.accounts.make_moved_account(id, main, &name, &choice.name).await {
+                        let made = self.inner.accounts.make_moved_account(id, main, &name, &choice.name);
+                        match self.write(run, made).await? {
                             Ok(account) => match account.main() {
                                 Some(main) => {
                                     progress.password_needed = true;
-                                    Ok((account.id, main.id, false))
+                                    Ok((account.id, main.id, None))
                                 }
                                 None => Err("cant_make".to_owned()),
                             },
@@ -573,45 +608,46 @@ impl MovingIn {
                             }
                         }
                     }
-                    _ => match self
-                        .inner
-                        .accounts
-                        .add_moved_profile(
-                            self.making(run, &person_key(&choice.plex_user)).await?.1,
-                            run.account,
-                            &choice.name,
-                        )
-                        .await
-                    {
-                        Ok(profile) => Ok((profile.account, profile.id, true)),
-                        Err(accounts::AccountsError::Conflict(accounts::Clash::TooManyProfiles)) => {
-                            Err("too_many_profiles".to_owned())
+                    _ => {
+                        let id = self.making(run, &person_key(&choice.plex_user)).await?.1;
+                        let (limits, closed) = limits_for(&choice.limits, &libraries, &brought_sections);
+                        // As one: until its limits are set it opens
+                        // everything, and another move started in between
+                        // would leave it so.
+                        let made = async {
+                            let made = self.inner.accounts.add_moved_profile(id, run.account, &choice.name).await?;
+                            let set = match limited {
+                                true => Ok(()),
+                                false => self.inner.limits.set(made.id, limits).await.map(|_| ()),
+                            };
+                            Ok::<_, accounts::AccountsError>((made, NewLimits { closed, set }))
+                        };
+                        match self.write(run, made).await? {
+                            Ok((profile, limits)) => Ok((profile.account, profile.id, Some(limits))),
+                            Err(accounts::AccountsError::Conflict(accounts::Clash::TooManyProfiles)) => {
+                                Err("too_many_profiles".to_owned())
+                            }
+                            Err(err) => {
+                                tracing::warn!("moving in couldn't make a profile: {err}");
+                                Err("cant_make".to_owned())
+                            }
                         }
-                        Err(err) => {
-                            tracing::warn!("moving in couldn't make a profile: {err}");
-                            Err("cant_make".to_owned())
-                        }
-                    },
+                    }
                 }
             };
             match made {
                 Ok((account, profile, new)) => {
                     // Only a profile the move makes takes Plex's limits. They
                     // and its PIN come before its picture, which plex.tv may
-                    // take a while to give: until then it opens everything.
-                    if new {
+                    // take a while to give.
+                    if let Some(NewLimits { closed, set }) = new {
                         progress.not_kept.extend(choice.limits.not_kept.iter().cloned());
-                        let (limits, closed) = limits_for(&choice.limits, &libraries, &brought_sections);
                         if closed {
                             progress.not_kept.push("libraries_closed".to_owned());
                         }
                         if choice.limits.sections.is_none() {
                             progress.not_kept.push("only_libraries_brought".to_owned());
                         }
-                        let set = match limited {
-                            true => Ok(()),
-                            false => self.inner.limits.set(profile, limits).await.map(|_| ()),
-                        };
                         match set {
                             Ok(()) => {}
                             Err(err @ limits::LimitsError::Invalid(_)) => {
@@ -624,7 +660,7 @@ impl MovingIn {
                         }
                     }
                     if !choice.owner {
-                        progress.pin = self.give_pin(profile, &choice).await;
+                        progress.pin = self.give_pin(run, profile, &choice).await?;
                     }
                     if let Some(Thumbs { tv, token, thumbs, .. }) = &pictures
                         && let Some(thumb) = thumbs.get(&choice.plex_user)
@@ -633,11 +669,8 @@ impl MovingIn {
                             .await?;
                     }
                     if !choice.owner {
-                        self.inner
-                            .store
-                            .set_person(&run.server_id, &choice.plex_user, account, profile)
-                            .await
-                            .map_err(failed)?;
+                        let kept = self.inner.store.set_person(&run.server_id, &choice.plex_user, account, profile);
+                        self.write(run, kept).await?.map_err(failed)?;
                     }
                     progress.account = Some(account);
                     progress.profile = Some(profile);
@@ -751,9 +784,9 @@ impl MovingIn {
         }
         let accounts = &self.inner.accounts;
         let Some(here) = accounts.profile_by_id(profile).await.map_err(failed)? else { return Ok(()) };
-        let mark = async || store.set_brought(&run.server_id, PICTURE, plex_user, Some(profile), None).await;
+        let mark = || store.set_brought(&run.server_id, PICTURE, plex_user, Some(profile), None);
         if here.picture.is_some() {
-            return mark().await.map_err(failed);
+            return self.write(run, mark()).await?.map_err(failed);
         }
         let bytes = match tv.profile_picture(token, thumb).await {
             Ok(Some(bytes)) => bytes,
@@ -772,9 +805,9 @@ impl MovingIn {
                 return Ok(());
             }
         };
-        match accounts.keep_moved_picture(profile, &bytes).await {
+        match self.write(run, accounts.keep_moved_picture(profile, &bytes)).await? {
             // Kept, or one set here meanwhile: its own, as above.
-            Ok(()) => mark().await.map_err(failed),
+            Ok(()) => self.write(run, mark()).await?.map_err(failed),
             Err(accounts::AccountsError::Invalid { .. }) => {
                 tracing::warn!(%profile, "Plex gave a profile picture of a kind or size profiles can't keep");
                 progress.not_kept.push("picture_unsupported".to_owned());
@@ -787,20 +820,26 @@ impl MovingIn {
     /// Gives `profile` the Plex PIN typed for `choice`, where it may take
     /// one ([`accounts::Accounts::give_moved_pin`]), and says what became
     /// of it: for a protected Home user, or one whose PIN was typed.
-    async fn give_pin(&self, profile: Uuid, choice: &store::PersonChoice) -> Option<PinOutcome> {
+    async fn give_pin(
+        &self,
+        run: &Run,
+        profile: Uuid,
+        choice: &store::PersonChoice,
+    ) -> Result<Option<PinOutcome>, JobError> {
         if !choice.protected && choice.pin_hash.is_none() {
-            return None;
+            return Ok(None);
         }
-        match self.inner.accounts.give_moved_pin(profile, choice.pin_hash.as_deref()).await {
-            Ok(accounts::MovedPin::Kept) => Some(PinOutcome::Kept),
-            Ok(accounts::MovedPin::HadOne) => Some(PinOutcome::HadOne),
-            Ok(accounts::MovedPin::NotTyped) => Some(PinOutcome::NotTyped),
-            Ok(accounts::MovedPin::NotThisProfile) => Some(PinOutcome::NotThisProfile),
+        let given = self.inner.accounts.give_moved_pin(profile, choice.pin_hash.as_deref());
+        Ok(Some(match self.write(run, given).await? {
+            Ok(accounts::MovedPin::Kept) => PinOutcome::Kept,
+            Ok(accounts::MovedPin::HadOne) => PinOutcome::HadOne,
+            Ok(accounts::MovedPin::NotTyped) => PinOutcome::NotTyped,
+            Ok(accounts::MovedPin::NotThisProfile) => PinOutcome::NotThisProfile,
             Err(err) => {
                 tracing::warn!("a profile moving in brought couldn't have its PIN set: {err}");
-                Some(PinOutcome::NotTyped)
+                PinOutcome::NotTyped
             }
-        }
+        }))
     }
 
     /// The ids for what the move makes for `key`: those kept from a try
@@ -948,18 +987,18 @@ impl MovingIn {
                     return Ok(Step::Wait(ASK_AGAIN, Some("plex")));
                 }
             };
-            self.inner.store.add_titles(run.id, &titles).await.map_err(failed)?;
+            self.write(run, self.inner.store.add_titles(run.id, &titles)).await?.map_err(failed)?;
             if history
                 && owner_brought
                 && let Some(owner) = &owner
             {
-                self.inner.store.add_states(run.id, owner, &states).await.map_err(failed)?;
+                self.write(run, self.inner.store.add_states(run.id, owner, &states)).await?.map_err(failed)?;
             }
             run.progress.sections_read.push(choice.section.clone());
             run.progress.titles.read += titles.len() as u64;
             self.save(run).await?;
-            self.changed(MoveStateName::Running, Some("reading"));
-            if job.should_stop() || self.stopped(run).await? {
+            let going = self.tell(run, MoveStateName::Running).await?;
+            if job.should_stop() || !going {
                 return Ok(Step::Wait(Duration::ZERO, None));
             }
         }
@@ -998,7 +1037,7 @@ impl MovingIn {
                 && person.pin == Some(PinOutcome::NotTyped)
                 && let Some(profile) = person.profile
             {
-                run.progress.people[index].pin = self.give_pin(profile, &choice).await;
+                run.progress.people[index].pin = self.give_pin(run, profile, &choice).await?;
                 self.save(run).await?;
             }
             let theirs = match self.person_token(run, &choice, &token).await {
@@ -1024,7 +1063,7 @@ impl MovingIn {
             };
             run.progress.people[index].state = PersonState::Reading;
             self.save(run).await?;
-            self.changed(MoveStateName::Running, Some("reading"));
+            self.tell(run, MoveStateName::Running).await?;
             for (section, kind) in &sections {
                 // Only what Plex shares with them.
                 if run.progress.people[index].sections_read.contains(section)
@@ -1034,7 +1073,8 @@ impl MovingIn {
                 }
                 match read_states(&server, &theirs, section, kind).await {
                     Ok(states) => {
-                        self.inner.store.add_states(run.id, &choice.plex_user, &states).await.map_err(failed)?;
+                        let kept = self.inner.store.add_states(run.id, &choice.plex_user, &states);
+                        self.write(run, kept).await?.map_err(failed)?;
                     }
                     // A library Plex won't open for them: the rest comes,
                     // and the report says some didn't.
@@ -1178,11 +1218,8 @@ impl MovingIn {
             after = last.rating_key.clone();
             for title in &pending {
                 if let Some((work, how)) = self.find_title(title, &locations).await? {
-                    self.inner
-                        .store
-                        .found(run.id, &title.rating_key, work.work, work.copy, how)
-                        .await
-                        .map_err(failed)?;
+                    let found = self.inner.store.found(run.id, &title.rating_key, work.work, work.copy, how);
+                    self.write(run, found).await?.map_err(failed)?;
                 }
             }
             self.bring_found(run).await?;
@@ -1206,7 +1243,7 @@ impl MovingIn {
         run.progress.titles.read = read;
         run.progress.titles.found = found;
         self.save(run).await?;
-        self.changed(MoveStateName::Running, Some("finding"));
+        self.tell(run, MoveStateName::Running).await?;
         if pending > 0 && waits {
             // Still settling: look again in a while; settled since this
             // began: look once more now, at everything placed.
@@ -1219,7 +1256,7 @@ impl MovingIn {
                 return Ok(Step::Wait(Duration::ZERO, waiting));
             }
         }
-        self.inner.store.not_found_rest(run.id).await.map_err(failed)?;
+        self.write(run, self.inner.store.not_found_rest(run.id)).await?.map_err(failed)?;
         run.progress.titles.not_found = pending;
         brought(run, "found", found);
         brought(run, "not_found", pending);
@@ -1329,30 +1366,36 @@ impl MovingIn {
                 by_person.entry(item.person.clone()).or_default().push(item);
             }
             for (person, items) in by_person {
-                if let Some(profile) = profiles.get(&person) {
-                    let brought: Vec<Brought> = items
-                        .iter()
-                        .map(|i| Brought {
-                            work: i.work,
-                            copy: i.copy,
-                            views: i.views,
-                            last_viewed: i.last_viewed,
-                            position: i.position,
-                            rating: i.rating,
-                        })
-                        .collect();
-                    let counts = self.inner.catalog.bring(*profile, &brought).await.map_err(failed)?;
-                    if let Some(p) = run.progress.people.iter_mut().find(|p| p.plex_user == person) {
-                        p.watched += counts.watched;
-                        p.resume_points += counts.resume_points;
-                        p.ratings += counts.ratings;
-                    }
-                }
                 let done: Vec<(String, String)> =
                     items.iter().map(|i| (i.rating_key.clone(), person.clone())).collect();
-                self.inner.store.brought(run.id, &done).await.map_err(failed)?;
+                let mut progress = run.progress.clone();
+                // Counted as it's brought: picked up in between, what the
+                // report counts would be short of what came.
+                let bring = async {
+                    if let Some(profile) = profiles.get(&person) {
+                        let brought: Vec<Brought> = items
+                            .iter()
+                            .map(|i| Brought {
+                                work: i.work,
+                                copy: i.copy,
+                                views: i.views,
+                                last_viewed: i.last_viewed,
+                                position: i.position,
+                                rating: i.rating,
+                            })
+                            .collect();
+                        let counts = self.inner.catalog.bring(*profile, &brought).await.map_err(failed)?;
+                        if let Some(p) = progress.people.iter_mut().find(|p| p.plex_user == person) {
+                            p.watched += counts.watched;
+                            p.resume_points += counts.resume_points;
+                            p.ratings += counts.ratings;
+                        }
+                    }
+                    self.inner.store.brought(run.id, &done, &run.step, &progress).await.map_err(failed)
+                };
+                self.write(run, bring).await??;
+                run.progress = progress;
             }
-            self.save(run).await?;
         }
     }
 
@@ -1500,7 +1543,7 @@ impl MovingIn {
                             device: play.device_id.and_then(|d| devices.get(&d)).cloned().unwrap_or_default(),
                         });
                     }
-                    there += self.inner.catalog.bring_plays(profile, &bring).await.map_err(failed)?;
+                    there += self.write(run, self.inner.catalog.bring_plays(profile, &bring)).await?.map_err(failed)?;
                     // The next page: at or before this one's oldest, those
                     // of that second read again; or, a page all of one
                     // second, further into it.
@@ -1529,8 +1572,8 @@ impl MovingIn {
             person.plays_not_found = not_found;
             run.progress.plays_read.push(choice.plex_user.clone());
             self.save(run).await?;
-            self.changed(MoveStateName::Running, Some("plays"));
-            if job.should_stop() || self.stopped(run).await? {
+            let going = self.tell(run, MoveStateName::Running).await?;
+            if job.should_stop() || !going {
                 return Ok(Step::Wait(Duration::ZERO, None));
             }
         }
@@ -1545,7 +1588,7 @@ impl MovingIn {
     /// forgotten as the move ends.
     async fn write_report(&self, run: &mut Run) -> Result<(), JobError> {
         ended(run, self.now());
-        self.inner.store.prune_brought(&run.server_id).await.map_err(failed)?;
+        self.write(run, self.inner.store.prune_brought(&run.server_id)).await?.map_err(failed)?;
         let counts = self.inner.store.section_counts(run.id).await.map_err(failed)?;
         let not_found = self.inner.store.not_found(run.id, NOT_FOUND_LISTED).await.map_err(failed)?;
         let libraries: Vec<serde_json::Value> = run
@@ -1606,6 +1649,8 @@ impl MovingIn {
                 return Ok(());
             }
             self.forget();
+            // Told before another can begin.
+            self.changed(MoveStateName::Finished, Some("report"));
         }
         // What it read goes once it reads as finished, not holding
         // [`Inner::ending`]: a big move's take a while, and the move's
@@ -1614,7 +1659,6 @@ impl MovingIn {
             tracing::warn!(run = %run.id, "what a finished move read couldn't be cleared yet: {err}");
         }
         tracing::info!(run = %run.id, "moving in from Plex finished");
-        self.changed(MoveStateName::Finished, Some("report"));
         Ok(())
     }
 }
@@ -1699,6 +1743,13 @@ pub(crate) fn brought(run: &mut Run, what: &str, n: u64) {
     if let Some(step) = run.progress.steps.iter_mut().find(|s| s.step == run.step) {
         step.brought.insert(what.to_owned(), n);
     }
+}
+
+/// The limits of a profile the move made.
+struct NewLimits {
+    /// Whether a library shared with it on Plex stayed closed.
+    closed: bool,
+    set: Result<(), limits::LimitsError>,
 }
 
 /// A new profile's limits from Plex's: its libraries those shared with it
