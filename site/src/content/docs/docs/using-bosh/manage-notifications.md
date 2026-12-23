@@ -88,10 +88,12 @@ Anyone who can read the topic or channel can see your alerts. Choose
 a destination where you’re comfortable sharing the titles you follow.
 
 1. Choose **Set up ntfy** or **Set up Discord**.
-2. For ntfy, check the server address shown before entering your
-   **Topic** and optional **Access token**. For Discord, paste the
-   **Discord webhook URL** for the channel. Keep this address private. It lets
-   Bosh post messages to the channel.
+2. Tell Bosh where to send alerts.
+   - **ntfy** — Check the server address Bosh shows. In ntfy, subscribe
+     to a topic on that server. Back in Bosh, enter the same topic name
+     under **Topic** and your **Access token** if the server requires one.
+   - **Discord** — Paste the **Discord webhook URL** for the channel.
+     Keep this address private. It lets Bosh post messages to the channel.
 3. Choose **Test**. Check the topic or channel for the message, then
    choose **Save**. Look for **Connected**.
 4. Under **Your library**, check **ntfy** or **Discord** for the alerts you want.
@@ -117,6 +119,11 @@ attempts, [check your sessions and apps](/docs/managing-your-household/accounts-
 
 ## If an alert is missing
 
+You can test the bell without turning on push. In **Account → Notifications**,
+look for **Test in Bosh** under **Delivery**. If the button says **Send a test**,
+the test also goes to your connected destinations. Choose the button,
+then open the bell and look for **Notifications are working**.
+
 - **No episode alert yet?** Bosh waits 10 minutes after the last
   episode arrives so a whole season can appear in one alert. If a show
   just became available, look for a My List or request alert that
@@ -137,7 +144,10 @@ attempts, [check your sessions and apps](/docs/managing-your-household/accounts-
   **Account → Email**. If **Email** is missing from **Notifications**
   on the main profile, ask your administrator to check the mail server
   and who can receive email alerts.
-- **No ntfy or Discord message?** Choose **Replace** to correct the
-  topic, token or webhook. If you see **Paused**, ask your administrator
-  about access. You can still choose **Disconnect** to remove the
-  destination. If the ntfy server changed, set up your topic again.
+- **No ntfy or Discord message?** Before you choose **Replace** to
+  correct a topic, token or webhook, check who can read the topic or
+  channel. Bosh sends any alerts still waiting for the old destination
+  to the new one. To cancel those deliveries, choose **Disconnect**
+  first, then set up the new destination. If you see **Paused**, ask
+  your administrator about access. You can still disconnect. If the
+  ntfy server changed, set up your topic again.
