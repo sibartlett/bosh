@@ -41,7 +41,7 @@ export const topics: readonly Topic[] = [
       [
         "Search and filters",
         "implemented",
-        "Find titles, cast, crew, and box sets. Filter libraries by genre, availability, or watch status.",
+        "Find titles, cast, crew, collections, playlists, and box sets. Filter libraries by genre, availability, or watch status.",
       ],
       [
         "Beyond your libraries",
@@ -87,6 +87,24 @@ export const topics: readonly Topic[] = [
       ],
       ["Automatic and fixed quality", "implemented", "Let Bosh adjust streaming quality or choose a fixed setting."],
       ["Hardware transcoding", "implemented", "Use supported hardware to convert video when playback needs it."],
+      [
+        "Surround sound conversion",
+        "implemented",
+        "Stream movies and episodes with a soundtrack your device can’t play, such as DTS. Bosh keeps up to 5.1 channels where the device supports them, or mixes down to stereo.",
+        "/docs/reference/playback-and-transcoding/#what-can-stay-the-same",
+      ],
+      [
+        "HDR tone mapping",
+        "implemented",
+        "Adjust the brightness and colors of HDR video for a standard screen, on supported graphics hardware or the processor.",
+        "/docs/reference/playback-and-transcoding/#why-did-the-picture-change",
+      ],
+      [
+        "Subtitle burn-in",
+        "implemented",
+        "Add picture subtitles, such as those from Blu-ray discs, to the video for players that can’t display them. Supported graphics hardware can do this too.",
+        "/docs/reference/playback-and-transcoding/#why-did-the-picture-change",
+      ],
       [
         "Audio and subtitles",
         "implemented",

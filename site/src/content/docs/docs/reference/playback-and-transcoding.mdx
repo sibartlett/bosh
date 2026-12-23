@@ -35,8 +35,9 @@ as MP4 or MKV, holds the tracks together.
   the tracks without changing the picture or sound.
 - Switch to a surround soundtrack the browser can’t play. If you
   see **Direct Stream · Audio Transcoding**, Bosh can send the original
-  video and convert just the sound to a format such as AAC. Switch
-  back to the compatible track and check **Audio** again.
+  video and convert just the sound to a format such as AAC. In Safari,
+  the converted sound can keep up to 5.1 channels. Other browsers get
+  stereo. Switch back to the compatible track and check **Audio** again.
 
 See [Media formats](/docs/reference/media-formats/) for file extensions
 and subtitle formats.
@@ -66,6 +67,10 @@ resolution.
 A server can use a dedicated video encoder on its graphics hardware
 or run a software encoder on its main processor. Software conversion
 can use much more processor time, especially for several movies at once.
+
+Tone mapping and subtitle burn-in can also run on the graphics hardware
+if it, its driver and the server’s FFmpeg build support them. Otherwise,
+the main processor does that work, even when the hardware encodes the video.
 
 An administrator can check **Activity → Dashboard → The transcoder’s
 video conversions** for the share handled by hardware when available.
