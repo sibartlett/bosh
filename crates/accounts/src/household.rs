@@ -455,6 +455,7 @@ impl Accounts {
     }
 
     async fn accounts_where(&self, id: Option<Uuid>) -> Result<Vec<Account>, AccountsError> {
+        let pending = self.uses_pending();
         let now = self.now();
         let rows = sqlx::query!(
             r#"SELECT a.id AS "id: Uuid", a.name, a.home AS "home: bool", a.disabled AS "disabled: bool",
@@ -484,6 +485,7 @@ impl Accounts {
             .map(|row| {
                 let (theirs, rest) = profiles.drain(..).partition(|p| p.account == row.id);
                 profiles = rest;
+                let last_seen = pending.last_used_by(row.id, row.last_seen);
                 Account {
                     id: row.id,
                     name: row.name,
@@ -492,7 +494,7 @@ impl Accounts {
                     password_change_needed: row.password_change_needed,
                     password: row.password,
                     created: row.created,
-                    last_seen: (row.last_seen > 0).then_some(row.last_seen),
+                    last_seen: (last_seen > 0).then_some(last_seen),
                     sessions_seen: true,
                     granted_admin: row.granted_admin,
                     two_step: row.two_step,
@@ -1228,20 +1230,19 @@ impl Accounts {
         if viewer.account != account {
             sessions_seen(viewer, &self.account_row(account).await?)?;
         }
+        let pending = self.uses_pending();
         let (idle_since, began_after) = (self.now() - ms(crate::SESSION_IDLE), self.now() - ms(crate::SESSION_AT_MOST));
         let rows = sqlx::query!(
             r#"SELECT s.id AS "id: Uuid", s.profile_id AS "profile: Uuid", p.name AS profile_name, s.user_agent,
                       s.path_home AS "path_home: bool", s.address, s.created, s.last_used
                FROM sessions s JOIN profiles p ON p.id = s.profile_id
-               WHERE s.account_id = ?1 AND s.last_used >= ?2 AND s.created >= ?3
-               ORDER BY s.last_used DESC, s.id"#,
+               WHERE s.account_id = ?1 AND s.created >= ?2"#,
             account,
-            idle_since,
             began_after
         )
         .fetch_all(self.inner.db.read())
         .await?;
-        Ok(rows
+        let mut sessions: Vec<_> = rows
             .into_iter()
             .map(|row| Session {
                 id: row.id,
@@ -1251,9 +1252,12 @@ impl Accounts {
                 address: row.address,
                 path_home: row.path_home,
                 created: row.created,
-                last_used: row.last_used,
+                last_used: pending.last_used(row.id, row.last_used),
             })
-            .collect())
+            .filter(|s| s.last_used >= idle_since)
+            .collect();
+        sessions.sort_by(|a, b| b.last_used.cmp(&a.last_used).then(a.id.cmp(&b.id)));
+        Ok(sessions)
     }
 
     /// Ends one of an account's sessions: by its main profile, or an

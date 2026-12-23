@@ -201,6 +201,7 @@ impl Accounts {
     pub async fn apps(&self, viewer: &SessionViewer) -> Result<Apps, AccountsError> {
         // A profile's own alone, unless it's the main one.
         let only = (!viewer.main).then_some(viewer.profile);
+        let pending = self.uses_pending();
         let idle_since = self.now() - ms(JELLYFIN_IDLE);
         let tokens = sqlx::query!(
             r#"SELECT t.id AS "id: Uuid", t.app, t.device, t.version, t.profile_id AS "profile: Uuid",
@@ -210,15 +211,13 @@ impl Accounts {
                FROM jellyfin_tokens t JOIN profiles p ON p.id = t.profile_id
                     LEFT JOIN profiles ap ON ap.id = t.approved_by
                     LEFT JOIN app_passwords w ON w.id = t.app_password_id
-               WHERE t.account_id = ?1 AND (?2 IS NULL OR t.profile_id = ?2) AND t.last_used >= ?3
-               ORDER BY t.last_used DESC, t.id DESC"#,
+               WHERE t.account_id = ?1 AND (?2 IS NULL OR t.profile_id = ?2)"#,
             viewer.account,
-            only,
-            idle_since
+            only
         )
         .fetch_all(self.inner.db.read())
         .await?;
-        let jellyfin = tokens
+        let mut jellyfin: Vec<_> = tokens
             .into_iter()
             .map(|row| {
                 let signed_in_by = match (row.made_by.as_str(), row.app_password, row.app_password_name) {
@@ -239,36 +238,41 @@ impl Accounts {
                     address: row.address,
                     path_home: row.path_home,
                     created: row.created,
-                    last_used: row.last_used,
+                    last_used: pending.last_used(row.id, row.last_used),
                 }
             })
+            .filter(|app| app.last_used >= idle_since)
             .collect();
+        jellyfin.sort_by(|a, b| b.last_used.cmp(&a.last_used).then(b.id.cmp(&a.id)));
         let passwords = sqlx::query!(
             r#"SELECT w.id AS "id: Uuid", w.name, w.profile_id AS "profile: Uuid", p.name AS profile_name,
-                      w.created, w.last_used AS "last_used?: i64",
-                      (SELECT MAX(t.last_used) FROM jellyfin_tokens t
-                       WHERE t.app_password_id = w.id AND t.last_used >= ?3) AS "apps_used?: i64",
-                      (SELECT COUNT(*) FROM jellyfin_tokens t
-                       WHERE t.app_password_id = w.id AND t.last_used >= ?3) AS "apps!: i64"
+                      w.created, w.last_used AS "last_used?: i64"
                FROM app_passwords w JOIN profiles p ON p.id = w.profile_id
                WHERE w.account_id = ?1 AND (?2 IS NULL OR w.profile_id = ?2)
                ORDER BY w.created DESC, w.id DESC"#,
             viewer.account,
-            only,
-            idle_since
+            only
         )
         .fetch_all(self.inner.db.read())
         .await?;
         let app_passwords = passwords
             .into_iter()
-            .map(|row| AppPassword {
-                id: row.id,
-                name: row.name,
-                profile: row.profile,
-                profile_name: row.profile_name,
-                created: row.created,
-                last_used: row.last_used.max(row.apps_used),
-                apps: row.apps,
+            .map(|row| {
+                // Its apps are its profile's own, so they're all listed.
+                let signed_in = || {
+                    jellyfin
+                        .iter()
+                        .filter(|app| matches!(app.signed_in_by, SignedInBy::AppPassword { id, .. } if id == row.id))
+                };
+                AppPassword {
+                    id: row.id,
+                    name: row.name,
+                    profile: row.profile,
+                    profile_name: row.profile_name,
+                    created: row.created,
+                    last_used: row.last_used.max(signed_in().map(|app| app.last_used).max()),
+                    apps: i64::try_from(signed_in().count()).unwrap_or(i64::MAX),
+                }
             })
             .collect();
         Ok(Apps { jellyfin, app_passwords })
