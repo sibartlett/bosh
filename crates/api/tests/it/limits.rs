@@ -483,6 +483,58 @@ async fn open_pages_are_told_when_a_titles_labels_change() {
 }
 
 #[tokio::test]
+async fn files_forgotten_or_removed_tell_a_profile_only_of_the_libraries_it_sees() {
+    let s = server().await;
+    assert_eq!(s.limit_kid(json!({ "libraries": [s.kids] })).await.0, StatusCode::OK);
+    let mut kids = s.send("kid", Method::GET, "/api/v1/events", None).await.into_body();
+    let mut sams = s.send("sam", Method::GET, "/api/v1/events", None).await.into_body();
+    // Heat, in Movies alone, then Toy Story, with a copy in each library:
+    // every folder is offline.
+    let catalog = Catalog::new(s.context.clone(), s.db.clone());
+    let movies = catalog.library(s.movies).await.unwrap().unwrap().locations[0].id;
+    catalog.set_reachable(movies, false).await.unwrap();
+    for work in [s.heat, s.toy_story] {
+        let forgot = s.send("owner", Method::POST, &format!("/api/v1/works/{work}/forget"), None).await;
+        assert_eq!(forgot.status(), StatusCode::OK);
+    }
+    // Sam sees both: told of each Forget once, naming every library.
+    let told = told_until(&mut sams, "event: works_changed\n").await;
+    assert!(told.contains(&format!(r#""libraries":["{}"]"#, s.movies)), "{told}");
+    let told = told_until(&mut sams, "event: works_changed\n").await;
+    assert!(told.contains(&s.movies.to_string()) && told.contains(&s.kids.to_string()), "{told}");
+    // The kid: only of the second, and only of Kids Movies.
+    let mut told = told_until(&mut kids, "event: works_changed\n").await;
+    assert!(told.contains(&format!(r#""libraries":["{}"]"#, s.kids)), "{told}");
+    // Nor of Movies being removed; of Kids Movies, yes.
+    for library in [s.movies, s.kids] {
+        let removed = s.send("owner", Method::DELETE, &format!("/api/v1/libraries/{library}"), None).await;
+        assert_eq!(removed.status(), StatusCode::NO_CONTENT);
+    }
+    told += &told_until(&mut kids, "event: works_changed\n").await;
+    assert_eq!(told.matches("event: works_changed\n").count(), 2, "{told}");
+    for hidden in [s.movies, s.heat, s.toy_story] {
+        assert!(!told.contains(&hidden.to_string()), "neither a library it doesn't see nor a title: {told}");
+    }
+}
+
+#[tokio::test]
+async fn a_library_removed_refreshes_the_others_that_share_its_titles() {
+    let s = server().await;
+    assert_eq!(s.limit_kid(json!({ "libraries": [s.kids] })).await.0, StatusCode::OK);
+    let mut kids = s.send("kid", Method::GET, "/api/v1/events", None).await.into_body();
+    let mut sams = s.send("sam", Method::GET, "/api/v1/events", None).await.into_body();
+    // Toy Story is in Kids Movies too, where it may now be unavailable.
+    let removed = s.send("owner", Method::DELETE, &format!("/api/v1/libraries/{}", s.movies), None).await;
+    assert_eq!(removed.status(), StatusCode::NO_CONTENT);
+    let told = told_until(&mut sams, "event: works_changed\n").await;
+    let (_, works) = told.split_once("event: works_changed\n").unwrap();
+    assert!(works.contains(&s.movies.to_string()) && works.contains(&s.kids.to_string()), "{told}");
+    let told = told_until(&mut kids, "event: works_changed\n").await;
+    assert!(told.contains(&format!(r#""libraries":["{}"]"#, s.kids)), "{told}");
+    assert!(!told.contains(&s.movies.to_string()), "not a library it doesn't see: {told}");
+}
+
+#[tokio::test]
 async fn who_is_signed_in_says_when_what_their_limits_let_them_see_changes() {
     let s = server().await;
     let limits = |who: &'static str| {

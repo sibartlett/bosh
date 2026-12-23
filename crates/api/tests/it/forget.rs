@@ -21,6 +21,8 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::told::told_until;
+
 const OWNER: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: true };
 const MEMBER: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(4), admin: false };
 
@@ -380,6 +382,45 @@ async fn a_folders_held_files_show_in_settings_and_can_be_forgotten_while_its_on
     assert_eq!(s.send(Method::POST, &elsewhere).await.status(), StatusCode::NOT_FOUND);
     let wrong = format!("/api/v1/libraries/{}/locations/{}/forget-missing", s.shows, s.a);
     assert_eq!(s.send(Method::POST, &wrong).await.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn open_pages_are_told_their_titles_changed_when_files_are_forgotten_or_removed() {
+    let s = server(OWNER).await;
+    let movies = format!("/api/v1/libraries/{}", s.movies);
+    let mut stream = s.send(Method::GET, "/api/v1/events").await.into_body();
+    // Nothing of Heat's to forget: nothing told, or the first count below is off.
+    assert_eq!(s.forget(s.heat).await, json!({ "files": 0 }));
+    // A title whose files are hidden already is in no library's list, but its own page is open.
+    s.gone("Severance/Season 1/Severance S01E01.mkv").await;
+    s.gone("Severance/Season 1/Severance S01E02.mkv").await;
+    assert_eq!(s.titles(s.shows).await, Vec::<String>::new());
+    s.catalog.set_reachable(s.b, false).await.unwrap();
+    s.catalog.set_holding(s.a, true).await.unwrap();
+    s.gone("Alien (1990)/Alien (1990).mkv").await;
+    // Each leaves fewer titles than the one before.
+    for (method, uri, library, left) in [
+        (Method::POST, format!("/api/v1/works/{}/forget", s.severance), s.shows, vec!["Alien", "Brazil", "Heat"]),
+        // A title's own Forget: Brazil's folder is offline.
+        (Method::POST, format!("/api/v1/works/{}/forget", s.brazil), s.movies, vec!["Alien", "Heat"]),
+        // A folder's missing files: Alien's.
+        (Method::POST, format!("{movies}/locations/{}/forget-missing", s.a), s.movies, vec!["Heat"]),
+        // An offline folder's: Heat's copy there. The other stays.
+        (Method::POST, format!("{movies}/locations/{}/forget", s.b), s.movies, vec!["Heat"]),
+        // A folder taken out, with Heat's other copy, and a library removed.
+        (Method::DELETE, format!("{movies}/locations/{}", s.a), s.movies, vec![]),
+        (Method::DELETE, format!("/api/v1/libraries/{}", s.shows), s.shows, vec![]),
+    ] {
+        let answer = s.send(method, &uri).await;
+        assert!(answer.status().is_success(), "{uri}: {}", answer.status());
+        let told = told_until(&mut stream, "event: works_changed\n").await;
+        // The library, for its own page; and once, its titles, for theirs.
+        assert_eq!(told.matches("event: ").count(), 2, "{uri}: {told}");
+        let changed = format!("event: library_changed\ndata: {{\"files\":true,\"library\":\"{library}\"");
+        assert!(told.contains(&changed), "{uri}: {told}");
+        assert!(told.contains(&format!(r#""libraries":["{library}"],"library":"{library}""#)), "{uri}: {told}");
+        assert_eq!(s.titles(s.movies).await, left, "read again then, they're gone: {uri}");
+    }
 }
 
 #[tokio::test]

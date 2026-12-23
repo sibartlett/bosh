@@ -1217,6 +1217,11 @@ pub(crate) async fn forget(
         return ApiError::not_found().into_response();
     };
     let access = take!(crate::profile_limits::seen(&state, &viewer, work).await).access;
+    // Asked before they go: every library with the title may show it unavailable.
+    let mut shown = match state.catalog.libraries_holding(&[work]).await {
+        Ok(holding) => holding.libraries,
+        Err(err) => return internal(&err),
+    };
     // A scan running holds the files it knows: they're forgotten once it's
     // done, if they still can't play then.
     match state
@@ -1227,8 +1232,12 @@ pub(crate) async fn forget(
         .await
     {
         Ok(Some(forgot)) => {
-            for &library in &forgot.libraries {
-                publish(&state, library);
+            if !forgot.libraries.is_empty() {
+                // One its files were hidden in already, long missing, no longer has it.
+                shown.extend(&forgot.libraries);
+                shown.sort_unstable();
+                shown.dedup();
+                crate::libraries::publish_files_left(&state, &forgot.libraries, &shown);
             }
             Json(crate::libraries::Forgotten { files: forgot.files }).into_response()
         }

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT other.library_id AS \"id!: Uuid\" FROM library_works mine\n               JOIN library_works other ON other.work_id = mine.work_id\n               WHERE mine.library_id = ?1 AND mine.parent_id IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "library_works",
+            "name": "library_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d068976a3e437c4df77d0af31cf69a9207bd237914c8f1dbbc71c3786dbdf9f6"
+}

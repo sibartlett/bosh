@@ -2557,9 +2557,16 @@ test("a cached work gone since shows Nothing here once it's read again, not the 
   });
   // The work read again as the player opens comes after the stream's answer.
   const answer = globalThis.fetch;
+  let refused = false;
   vi.stubGlobal("fetch", async (request: Request) => {
-    if (new URL(request.url).pathname === "/api/v1/works/w1" && asked++ > 0) await held;
-    return answer(request);
+    const { pathname } = new URL(request.url);
+    if (pathname === "/api/v1/works/w1" && asked++ > 0) await held;
+    const response = await answer(request);
+    if (pathname === "/api/v1/play") {
+      const text = response.text.bind(response);
+      response.text = () => text().finally(() => (refused = true));
+    }
+    return response;
   });
   const user = userEvent.setup();
   start("/works/w1");
@@ -2567,7 +2574,9 @@ test("a cached work gone since shows Nothing here once it's read again, not the 
   await vi.waitFor(() => expect(document.querySelector("section.player")).toBeTruthy());
   // The stream has answered; the work hasn't yet.
   await vi.waitFor(() => expect(asked).toBe(2));
-  await new Promise((done) => setTimeout(done, 50));
+  await vi.waitFor(() => expect(refused, "the player has read the stream's answer").toBe(true));
+  // What it does with it is done before a timer set now, and drawn by `act`.
+  await act(() => new Promise((heard) => setTimeout(heard, 0)));
   expect(screen.queryByText("That copy is gone.")).toBeNull();
   release();
   const card = await screen.findByRole("alert");

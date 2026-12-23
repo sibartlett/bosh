@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import { useTranslation } from "react-i18next";
 import { api, call } from "./api";
 import { count } from "./format";
+import { removalKey } from "./queries";
 import { AskFirst } from "./ui";
 
 /** A title's files that can't play, for an administrator; nothing is asked for anyone else. */
@@ -43,6 +44,7 @@ export function ForgetFiles(props: {
   const total = missing + offline;
   const files = t("forget.files", { count: total, shown: count(total) });
   const forget = useMutation({
+    mutationKey: removalKey(),
     mutationFn: () => call(api.POST("/api/v1/works/{id}/forget", { params: { path: { id: props.work } } })),
     onSuccess: (answer) => {
       refreshForgotten(client);

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import { forgetShellShown } from "../shell/Shell";
-import { at, lineBefore, me, serve, start, type Route as Answers } from "../testing";
+import { at, events, lineBefore, me, serve, settled, start, type Route as Answers } from "../testing";
 import { useFlash } from "./common";
 import { ownLanguageName } from "./places";
 import { connectionsPolledQuery, connectionsQuery } from "./tasks";
@@ -585,6 +585,55 @@ test("libraries move in order, and removing one asks first and says so once", as
   await waitFor(() => expect(at.current).toBe("/settings/libraries"));
   expect(sent.some((s) => s.route === "DELETE /api/v1/libraries/l1")).toBe(true);
   expect(await screen.findByText(/Removed Movies. Its files on disk are untouched./)).toBeTruthy();
+});
+
+test.each([
+  ["removed", 204],
+  ["not removed after all", 500],
+])("a library being removed isn't read again before the answer, and is after: %s", async (_, status) => {
+  const stream = events();
+  let gone = false;
+  let answer = () => {};
+  const waits = new Promise<void>((resolve) => (answer = resolve));
+  const sent = signedIn({
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: gone ? [shows] : [movies, shows] } }),
+    "GET /api/v1/libraries/l1": () =>
+      gone
+        ? { status: 404, body: { code: "not_found", message: "There's no such library." } }
+        : { status: 200, body: detail(movies, "/media/Movies") },
+    "GET /api/v1/libraries/l2": () => ({ status: 200, body: detail(shows, "/media/Shows") }),
+    "DELETE /api/v1/libraries/l1": async () => {
+      gone = true;
+      await waits;
+      if (status !== 204) gone = false;
+      return status === 204 ? { status } : { status, body: { code: "internal", message: "It wasn't removed." } };
+    },
+  });
+  const { client } = start("/settings/libraries/l1");
+  await userEvent.click(await screen.findByRole("button", { name: "Remove Movies…" }));
+  await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove the library" }));
+  await waitFor(() => expect(gone).toBe(true));
+  sent.length = 0;
+  // Its scan ends with it.
+  stream.send("library_changed", { library: "l1", files: true });
+  stream.send("scan_finished", { library: "l1", location: "f1", scan: 1 });
+  stream.send("reset");
+  expect(client.isFetching()).toBe(0);
+  // Another library's are read at once.
+  stream.send("scan_queued", { library: "l2", location: "f2", queued: false });
+  await waitFor(() => expect(sentTo(sent, "GET /api/v1/libraries/l2")).toHaveLength(1));
+  expect(sentTo(sent, "GET /api/v1/libraries/l1")).toEqual([]);
+  expect(screen.getByRole("dialog", { name: "Remove Movies?" })).toBeTruthy();
+  answer();
+  if (status !== 204) {
+    expect(await screen.findByText("It wasn't removed.")).toBeTruthy();
+    await settled(client);
+    expect(sentTo(sent, "GET /api/v1/libraries/l1")).not.toEqual([]);
+    return;
+  }
+  await waitFor(() => expect(at.current).toBe("/settings/libraries"));
+  await settled(client);
+  expect(screen.getByText(/Removed Movies. Its files on disk are untouched./)).toBeTruthy();
 });
 
 test("what a page said when it sent you on is said once, not again on Back and Forward", async () => {

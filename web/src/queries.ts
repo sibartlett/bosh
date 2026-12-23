@@ -51,6 +51,34 @@ export function newQueryClient(): QueryClient {
   return client;
 }
 
+/** The key of taking something away and then saying so: `library`, a folder or files of it, or files of any library. */
+export function removalKey(library?: string): readonly string[] {
+  return library === undefined ? ["removal"] : ["removal", library];
+}
+
+/**
+ * Does `then`, which reads again what `libraries` (any, without them) hold,
+ * now or, while this page waits to hear that something of theirs is gone,
+ * once it has: the event stream says so first, and what the page asked
+ * about, read again, would go from under the question before its answer.
+ */
+export function onceRemoved(client: QueryClient, libraries: readonly string[] | undefined, then: () => void) {
+  const waiting = () =>
+    client.isMutating({
+      mutationKey: removalKey(),
+      predicate: ({ options }) => {
+        const library = options.mutationKey?.[1];
+        return typeof library !== "string" || !libraries || libraries.includes(library);
+      },
+    }) > 0;
+  if (!waiting()) return then();
+  const stop = client.getMutationCache().subscribe(() => {
+    if (waiting()) return;
+    stop();
+    then();
+  });
+}
+
 /**
  * A listing read a page at a time (specs/api.md#listings): the first page
  * asks with no `after` (`""`), each one after from where the last said the

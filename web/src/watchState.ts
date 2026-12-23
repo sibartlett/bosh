@@ -3,7 +3,7 @@
 // Home, each with Undo, which sends the state before it back. What shows
 // a work's watched mark or place is brought up to date after each, here or
 // in another tab or a Jellyfin app (the event stream's `work_changed`).
-import type { QueryClient } from "@tanstack/react-query";
+import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { api, call } from "./api";
 import { myListKey } from "./myList/myList";
 import type { components } from "./schema";
@@ -20,18 +20,20 @@ export function hideFromContinue(work: string, hidden: boolean): Promise<HiddenS
   return call(api.PUT("/api/v1/works/{id}/hidden", { params: { path: { id: work } }, body: { hidden } }));
 }
 
-/** The lists that show a work's badge and place: libraries', search, people's pages, My List, collections, playlists, box sets, More like this and Discover. */
+/** The lists of titles from any library: search, people's pages, My List, collections, playlists, box sets, More like this and Discover. */
+export const titleLists: readonly QueryKey[] = [
+  ["search"],
+  ["person"],
+  myListKey,
+  ["collection-works"],
+  ["playlists"],
+  ["box-sets"],
+  ["related"],
+];
+
+/** The lists that show a work's badge and place: libraries' and those from any library. */
 function refreshLists(client: QueryClient): Promise<unknown> {
-  return Promise.all([
-    client.invalidateQueries({ queryKey: ["works"] }),
-    client.invalidateQueries({ queryKey: ["search"] }),
-    client.invalidateQueries({ queryKey: ["person"] }),
-    client.invalidateQueries({ queryKey: myListKey }),
-    client.invalidateQueries({ queryKey: ["collection-works"] }),
-    client.invalidateQueries({ queryKey: ["playlists"] }),
-    client.invalidateQueries({ queryKey: ["box-sets"] }),
-    client.invalidateQueries({ queryKey: ["related"] }),
-  ]);
+  return Promise.all([["works"], ...titleLists].map((queryKey) => client.invalidateQueries({ queryKey })));
 }
 
 /**

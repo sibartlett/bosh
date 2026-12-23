@@ -830,7 +830,7 @@ pub(crate) async fn add_location(
     let location = take!(checked_location(&state, request).await);
     match state.catalog.add_location(id, location).await {
         Ok(Some(location)) => {
-            publish(&state, id);
+            state.hub.publish(Event::library_files_changed(id));
             let queued = scan::queue(&state.jobs, &[location.id], jobs::Class::Waiting).await;
             if let Err(err) = &queued {
                 tracing::error!(library = %id, "a new folder's first scan can't be queued: {err}");
@@ -883,9 +883,10 @@ pub(crate) async fn remove_location(
     let Ok(Path((id, location))) = ids else {
         return ApiError::not_found().into_response();
     };
+    let shown = sharing(&state, id).await;
     match state.catalog.remove_location(id, location, &scan::names(&state.context)).await {
         Ok(true) => {
-            publish(&state, id);
+            publish_files_left(&state, &[id], &shown);
             StatusCode::NO_CONTENT.into_response()
         }
         Ok(false) => ApiError::not_found().into_response(),
@@ -1018,9 +1019,10 @@ pub(crate) async fn remove(
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
     };
+    let shown = sharing(&state, id).await;
     match state.catalog.remove_library(id, &scan::names(&state.context)).await {
         Ok(true) => {
-            publish(&state, id);
+            publish_files_left(&state, &[id], &shown);
             crate::requests::release_soon(&state).await;
             StatusCode::NO_CONTENT.into_response()
         }
@@ -1322,9 +1324,10 @@ pub(crate) async fn forget_location(
     if scanning(&state, location) {
         return ApiError::new(ErrorCode::Conflict, "libraries.folderBeingChecked").into_response();
     }
+    let shown = sharing(&state, id).await;
     match state.catalog.forget_location(id, location, &scan::names(&state.context)).await {
         Ok(Some(files)) => {
-            publish(&state, id);
+            publish_files_left(&state, &[id], &shown);
             Json(Forgotten { files }).into_response()
         }
         Ok(None) => ApiError::not_found().into_response(),
@@ -1373,9 +1376,10 @@ pub(crate) async fn forget_missing(
     if scanning(&state, location) {
         return ApiError::new(ErrorCode::Conflict, "libraries.folderBeingChecked").into_response();
     }
+    let shown = sharing(&state, id).await;
     match state.catalog.forget_missing(id, location, &scan::names(&state.context)).await {
         Ok(Some(files)) => {
-            publish(&state, id);
+            publish_files_left(&state, &[id], &shown);
             Json(Forgotten { files }).into_response()
         }
         Ok(None) => ApiError::not_found().into_response(),
@@ -2047,6 +2051,29 @@ async fn queue_previews(state: &AppState) {
 /// Tells clients a library was added, changed or removed.
 pub(crate) fn publish(state: &AppState, library: Uuid) {
     state.hub.publish(Event::library_changed(library));
+}
+
+/// The libraries whose pages may show what `library` loses, asked before
+/// its files go: a title in two of them is unavailable in both once its
+/// last copy that plays goes.
+async fn sharing(state: &AppState, library: Uuid) -> Vec<Uuid> {
+    state.catalog.libraries_sharing(library).await.unwrap_or_else(|err| {
+        tracing::warn!(%library, "the libraries sharing its titles can't be read: {err}");
+        vec![library]
+    })
+}
+
+/// Tells clients that files left `libraries` for good (forgotten, or their
+/// folder or library removed): each library's files changed, and, once for
+/// all that may show their works (`shown`), so did those, which may have
+/// lost a copy or gone.
+pub(crate) fn publish_files_left(state: &AppState, libraries: &[Uuid], shown: &[Uuid]) {
+    for library in libraries {
+        state.hub.publish(Event::library_files_changed(*library));
+    }
+    if let Some(event) = Event::works_changed(shown, false) {
+        state.hub.publish(event);
+    }
 }
 
 #[cfg(test)]

@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetReads } from "./player/ahead";
-import { at, me, serve, start, type Handler, type Route } from "./testing";
+import { at, events, me, serve, settled, start, type Handler, type Route } from "./testing";
 
 // The player isn't tested here.
 vi.mock("hls.js", () => ({ default: class {} }));
@@ -1772,6 +1772,61 @@ test("Forget's dialog says nothing is left when the files are back while it's op
   const dialog = await screen.findByRole("dialog", { name: "Nothing is left to forget." });
   expect(within(dialog).getByText("Tenet has no files left that can't play.")).toBeTruthy();
   expect(within(dialog).queryByRole("button", { name: /^Forget/ })).toBeNull();
+});
+
+test("Forget's dialog stays until its answer when the event comes first, and the page is read again then", async () => {
+  const stream = events();
+  let gone = false;
+  let answer = () => {};
+  const waits = new Promise<void>((resolve) => (answer = resolve));
+  const sent = signedIn({
+    // Forgotten, there's nothing on its page the dialog could hang from.
+    "GET /api/v1/works/w1": () => ({ status: 200, body: gone ? { ...missingTenet, copies: [] } : missingTenet }),
+    "GET /api/v1/libraries/l1": () => libraryWith([location("o1", "/media/Movies", { missing: 1, holding: true })]),
+    "GET /api/v1/works/w1/unplayable": () => ({
+      status: 200,
+      body: { missing: gone ? 0 : 1, offline: 0, playable: 0 },
+    }),
+    "POST /api/v1/works/w1/forget": async () => {
+      gone = true;
+      await waits;
+      return { status: 200, body: { files: 1 } };
+    },
+  });
+  const user = userEvent.setup();
+  const { client } = start("/works/w1");
+  await user.click(await screen.findByRole("button", { name: "Forget files…" }));
+  await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Forget 1 file" }));
+  await waitFor(() => expect(gone).toBe(true));
+  sent.length = 0;
+  stream.send("library_changed", { library: "l1", files: true });
+  stream.send("works_changed", { libraries: ["l1"] });
+  expect(client.isFetching()).toBe(0);
+  expect(screen.getByRole("dialog", { name: "Forget the missing file?" })).toBeTruthy();
+  answer();
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await settled(client);
+  expect(sent.some((s) => s.route === "GET /api/v1/works/w1")).toBe(true);
+});
+
+test.each([
+  ["a scan ends", "scan_finished", { library: "l1", location: "o1", scan: 1 }],
+  ["its files are forgotten on another screen", "works_changed", { libraries: ["l1"] }],
+])("a film's open page shows its copies as they are when %s", async (_, name, data) => {
+  const stream = events();
+  let gone = false;
+  signedIn(
+    {
+      "GET /api/v1/works/w1": () => ({ status: 200, body: gone ? { ...tenet, available: false, copies: [] } : tenet }),
+    },
+    member,
+  );
+  start("/works/w1");
+  await screen.findByRole("button", { name: /^Play/ });
+  expect(screen.queryByText("Can't play right now.")).toBeNull();
+  gone = true;
+  stream.send(name, data);
+  expect(await screen.findByText("Can't play right now.")).toBeTruthy();
 });
 
 test("labels stay in the dialog until Save and use the server's spelling", async () => {

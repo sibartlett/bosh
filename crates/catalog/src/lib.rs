@@ -385,6 +385,24 @@ impl Catalog {
         Ok(Holding { libraries, elsewhere })
     }
 
+    /// The libraries that hold a title `library` does, it among them,
+    /// each once: their pages may show its files' comings and goings.
+    pub async fn libraries_sharing(&self, library: Uuid) -> Result<Vec<Uuid>, CatalogError> {
+        // Films and shows: a season or episode is in a library its show is in.
+        let mut libraries = sqlx::query_scalar!(
+            r#"SELECT DISTINCT other.library_id AS "id!: Uuid" FROM library_works mine
+               JOIN library_works other ON other.work_id = mine.work_id
+               WHERE mine.library_id = ?1 AND mine.parent_id IS NULL"#,
+            library
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        if !libraries.contains(&library) {
+            libraries.push(library);
+        }
+        Ok(libraries)
+    }
+
     /// One library, with its locations in order.
     pub async fn library(&self, id: Uuid) -> Result<Option<LibraryDetail>, CatalogError> {
         // One snapshot for both, so a library removed meanwhile isn't read

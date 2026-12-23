@@ -259,9 +259,15 @@ async fn each_librarys_works_are_counted_as_the_profile_sees_them() {
     let held = catalog.libraries_holding(&[heat, toy_story, extra]).await.unwrap();
     let mut both = vec![movies, kids];
     both.sort();
-    assert_eq!((held.libraries, held.elsewhere), (both, false));
+    assert_eq!((&held.libraries, held.elsewhere), (&both, false));
     let gone = catalog.libraries_holding(&[Uuid::from_u128(99)]).await.unwrap();
     assert_eq!((gone.libraries, gone.elsewhere), (Vec::new(), false), "a work that isn't there");
+
+    // Which libraries share a library's titles, it among them.
+    let mut sharing = catalog.libraries_sharing(kids).await.unwrap();
+    sharing.sort();
+    assert_eq!(sharing, held.libraries);
+    assert_eq!(catalog.libraries_sharing(empty).await.unwrap(), [empty]);
 
     let all = [movies, kids, empty];
     let counts = catalog.library_work_counts(&Access::everything(), &all).await.unwrap();

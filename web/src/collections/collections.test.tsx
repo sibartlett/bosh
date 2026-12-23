@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { chooseTarget } from "../remote/socket";
-import { at, me, remoteSockets, serve, start, type Handler } from "../testing";
+import { at, events, me, remoteSockets, serve, settled, start, type Handler } from "../testing";
 import { newCondition, newRule, readRule, ruleWords, writeRule, type Condition, type Group } from "./rules";
 
 vi.mock("hls.js", () => ({ default: class {} }));
@@ -437,6 +437,30 @@ test("in the editor, a choice handed back by Use these can be taken back", async
   expect(use.getAttribute("aria-disabled")).toBe("false");
   await user.click(use);
   await waitFor(() => expect(screen.queryByText("Changes when you save.")).toBeNull());
+});
+
+test.each([
+  ["collection", "/collections/c1", lateNight],
+  ["playlist", "/playlists/p1", { id: "p1", title: "Late Night", count: 1, covers: [], smart: false }],
+])("a %s being edited keeps what's typed when a scan's end reads it again and fails", async (_, path, info) => {
+  const stream = events();
+  let broken = false;
+  const sent = signedIn({
+    [`GET /api/v1${path}`]: () =>
+      broken
+        ? { status: 400, body: { code: "invalid", message: "It couldn't be read." } }
+        : { status: 200, body: info },
+  });
+  const { client } = start(`${path}/edit`);
+  const name = await screen.findByLabelText<HTMLInputElement>("Name");
+  await userEvent.type(name, " Films");
+  await settled(client);
+  broken = true;
+  sent.length = 0;
+  stream.send("scan_finished", { library: "l1", location: "f1", scan: 1 });
+  await settled(client);
+  expect(sent.some((s) => s.route === `GET /api/v1${path}`)).toBe(true);
+  expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("Late Night Films");
 });
 
 test("an empty collection's cover is the missing art alone", async () => {

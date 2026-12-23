@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { i18n, setLanguage, shipForTests } from "../i18n";
 import { forgetShellShown } from "../shell/Shell";
-import { at, lineBefore, serve, start, type Handler } from "../testing";
+import { at, lineBefore, serve, settled, start, type Handler } from "../testing";
 import { limitsServer } from "../limits/testing";
 import { browserOf } from "./data";
 import { emailLanding } from "./emailLink";
@@ -1150,13 +1150,15 @@ test("this browser is named under Apps and devices, and emptied has its own name
 });
 
 test("this browser waits to be named until the server has it", async () => {
-  signedIn({
+  const sent = signedIn({
     "GET /api/v1/account/apps": () => ({ status: 200, body: { jellyfin: [], app_passwords: [] } }),
   });
-  start("/account/apps");
+  const { client } = start("/account/apps");
   const section = await screen.findByRole("region", { name: "This browser" });
   const field = within(section).getByLabelText<HTMLInputElement>("Name");
-  await new Promise((done) => setTimeout(done, 100));
+  // Asked for, and the server has none by that id yet.
+  await waitFor(() => expect(sentTo(sent, `GET /api/v1/devices/${deviceId()}`)).toHaveLength(1));
+  await settled(client);
   expect(field.disabled).toBe(true);
   expect(within(section).queryByRole("alert")).toBeNull();
 });

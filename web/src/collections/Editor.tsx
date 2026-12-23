@@ -82,7 +82,8 @@ export function EditCollectionPage({ me }: { me: Me }) {
   const { id = "" } = useParams();
   const info = useQuery(collectionQuery(id));
   if (!isAdmin(me) || (info.error instanceof Failure && info.error.status === 404)) return <NothingHere />;
-  if (info.error) return <Problem error={info.error} retry={() => void info.refetch()} />;
+  // Read again while it's edited, a failure leaves what's typed where it is.
+  if (info.error && !info.data) return <Problem error={info.error} retry={() => void info.refetch()} />;
   if (!info.data) return <Spinner />;
   return (
     <Editor key={id} me={me} target={{ kind: "collection", library: info.data.library, id }} collection={info.data} />
@@ -98,7 +99,8 @@ export function EditPlaylistPage({ me }: { me: Me }) {
   const [search] = useSearchParams();
   const info = useQuery(playlistQuery(id));
   if (info.error instanceof Failure && info.error.status === 404) return <NothingHere />;
-  if (info.error) return <Problem error={info.error} retry={() => void info.refetch()} />;
+  // Read again while it's edited, a failure leaves what's typed where it is.
+  if (info.error && !info.data) return <Problem error={info.error} retry={() => void info.refetch()} />;
   if (!info.data) return <Spinner />;
   return (
     <Editor

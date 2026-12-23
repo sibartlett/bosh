@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { components } from "../schema";
 import { forgetShellShown } from "../shell/Shell";
-import { me, serve, start, type Handler } from "../testing";
+import { me, serve, settled, start, type Handler } from "../testing";
 
 type Kind = components["schemas"]["BackgroundKind"];
 
@@ -139,7 +139,7 @@ test("quiet hours are in Settings → Server: learned or these hours, each savin
 });
 
 test("a server without background work has no quiet hours to set", async () => {
-  signedIn({
+  const sent = signedIn({
     "GET /api/v1/server/settings": () => ({
       status: 200,
       body: {
@@ -157,9 +157,11 @@ test("a server without background work has no quiet hours to set", async () => {
       body: { code: "unavailable", message: "The server makes no background work." },
     }),
   });
-  start("/settings/server");
+  const { client } = start("/settings/server");
   expect(await screen.findByRole("heading", { name: "History" })).toBeTruthy();
-  await new Promise((r) => setTimeout(r, 200));
+  // The server has said it makes none.
+  await waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/libraries/background")).toBe(true));
+  await settled(client);
   expect(screen.queryByRole("heading", { name: "Quiet hours" })).toBeNull();
 });
 

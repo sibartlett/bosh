@@ -1341,7 +1341,10 @@ its first episode.
   (`/api/v1/works/{id}/unplayable`, `/forget`): those in an offline
   location too, as confirming there is the administrator's say, and
   never a file that plays, nor a stack's disc while another of its parts
-  plays. A copy that can't play says why (`unavailable`: `missing` or
+  plays. Files forgotten here or in Settings, or removed with their folder
+  or library, leave the pages open on other screens at once
+  ([api.md](api.md#events)).
+  A copy that can't play says why (`unavailable`: `missing` or
   `offline`), so its page words a missing file as gone, not as a folder
   out of reach. Check again, like Scan now, tries again
   the files the probe rejected. Its tabs are Needs a match and Files with

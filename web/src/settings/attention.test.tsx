@@ -4,7 +4,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
-import { at, events, me, serve, settled, start, type Handler } from "../testing";
+import { at, events, me, serve, settled, start, type Route } from "../testing";
 import { Icon, type IconName } from "../ui";
 
 /** The path an icon draws, to tell which icon a page shows. */
@@ -107,8 +107,8 @@ const rejected = {
 };
 
 /** An owner signed in, with Movies, nothing waiting, and `more`. */
-function signedIn(more: Record<string, Handler> = {}) {
-  const routes: Record<string, Handler> = {
+function signedIn(more: Record<string, Route> = {}) {
+  const routes: Record<string, Route> = {
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: me }),
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies] } }),
@@ -882,6 +882,97 @@ test("a folder holding its missing files says how many, and forgets only those w
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
+test("Settings open on another screen shows a library's folders and problems as they are now", async () => {
+  const stream = events();
+  let forgotten = false;
+  let folders = 2;
+  const other = { ...folder, id: "f2", root: "/media/More Movies" };
+  const sent = signedIn({
+    "GET /api/v1/libraries/l1": () => ({
+      status: 200,
+      body: {
+        ...detail(forgotten ? { files: 6655 } : { files: 6655, missing: 120, holding: true }),
+        locations: [{ ...folder, ...(forgotten ? {} : { missing: 120, holding: true }) }, other].slice(0, folders),
+      },
+    }),
+    "GET /api/v1/libraries/problems": () => ({
+      status: 200,
+      body: forgotten ? { items: [], total: 0 } : { items: [unreadable, rejected], total: 2 },
+    }),
+  });
+  const { client } = start("/settings/libraries");
+  expect(await screen.findByText("120 files missing.")).toBeTruthy();
+  expect(screen.getByText("/media/More Movies")).toBeTruthy();
+  const tabs = await screen.findByRole("navigation", { name: "Libraries sections" });
+  expect(await within(tabs).findByRole("link", { name: "Files with problems, 2 files" })).toBeTruthy();
+  // Its collections or its place among the libraries: neither is read for that.
+  await settled(client);
+  sent.length = 0;
+  stream.send("library_changed", { library: "l1" });
+  await settled(client);
+  expect(sentTo(sent, "GET /api/v1/libraries/l1")).toEqual([]);
+  expect(sentTo(sent, "GET /api/v1/libraries/problems")).toEqual([]);
+  // Its missing files are forgotten elsewhere.
+  forgotten = true;
+  stream.send("library_changed", { library: "l1", files: true });
+  await waitFor(() => expect(screen.queryByText("120 files missing.")).toBeNull());
+  await waitFor(() => expect(within(tabs).queryByRole("link", { name: /2 files/ })).toBeNull());
+  // Then a folder is taken away.
+  folders = 1;
+  stream.send("library_changed", { library: "l1", files: true });
+  await waitFor(() => expect(screen.queryByText("/media/More Movies")).toBeNull());
+  expect(screen.getByText("/media/Movies")).toBeTruthy();
+});
+
+test("a folder's Forget stays as it asked until its answer when the event comes first", async () => {
+  const stream = events();
+  let gone = false;
+  let answer = () => {};
+  const waits = new Promise<void>((resolve) => (answer = resolve));
+  signedIn({
+    "GET /api/v1/libraries/l1": () => ({
+      status: 200,
+      body: detail(gone ? { files: 6655 } : { files: 6655, missing: 120, holding: true }),
+    }),
+    "POST /api/v1/libraries/l1/locations/f1/forget-missing": async () => {
+      gone = true;
+      await waits;
+      return { status: 200, body: { files: 120 } };
+    },
+  });
+  const { client } = start("/settings/libraries");
+  await userEvent.click(await screen.findByRole("button", { name: "Forget files…" }));
+  await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Forget 120 files" }));
+  await waitFor(() => expect(gone).toBe(true));
+  stream.send("library_changed", { library: "l1", files: true });
+  expect(client.isFetching()).toBe(0);
+  expect(screen.getByRole("dialog", { name: "Forget the 120 missing files in Movies?" })).toBeTruthy();
+  answer();
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(screen.queryByText("120 files missing.")).toBeNull());
+});
+
+test.each([
+  ["its files are forgotten on another screen", { missing: 120, holding: true }],
+  ["it's back", { reachable: false, offline_since: "2026-11-20T08:00:00Z" }],
+])("a folder's Forget not yet answered for closes once %s", async (_, was) => {
+  const stream = events();
+  let gone = false;
+  signedIn({
+    "GET /api/v1/libraries/l1": () => ({
+      status: 200,
+      body: detail({ files: 6655, ...(gone ? {} : was) }),
+    }),
+  });
+  start("/settings/libraries");
+  await userEvent.click(await screen.findByRole("button", { name: "Forget files…" }));
+  await screen.findByRole("dialog", { name: /^Forget the .* files in Movies\?/ });
+  gone = true;
+  stream.send("library_changed", { library: "l1", files: true });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.queryByRole("button", { name: "Forget files…" })).toBeNull();
+});
+
 test.each([
   ["an offline folder", { reachable: false, offline_since: "2026-11-20T08:00:00Z" }, "forget", "Forget 1,342 files"],
   ["a folder holding its missing files", { missing: 120, holding: true }, "forget-missing", "Forget 120 files"],
@@ -905,6 +996,22 @@ test.each([
   await userEvent.click(within(dialog).getByRole("button", { name: confirm }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(stale()).toEqual(read);
+});
+
+test("a folder's question about taking it away closes once it's taken away on another screen", async () => {
+  const stream = events();
+  const other = { ...folder, id: "f2", root: "/media/More Movies" };
+  let folders = [folder, other];
+  signedIn({
+    "GET /api/v1/libraries/l1": () => ({ status: 200, body: { ...detail(), locations: folders } }),
+  });
+  start("/settings/libraries/l1");
+  await userEvent.click(await screen.findByRole("button", { name: "Take /media/More Movies away…" }));
+  await screen.findByRole("dialog");
+  folders = [folder];
+  stream.send("library_changed", { library: "l1", files: true });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.queryByText("/media/More Movies")).toBeNull();
 });
 
 test("a folder with missing files it isn't holding shows nothing of them", async () => {
