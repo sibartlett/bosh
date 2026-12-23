@@ -35,9 +35,11 @@ as MP4 or MKV, holds the tracks together.
   the tracks without changing the picture or sound.
 - Switch to a surround soundtrack the browser can’t play. If you
   see **Direct Stream · Audio Transcoding**, Bosh can send the original
-  video and convert just the sound to a format such as AAC. In Safari,
-  the converted sound can keep up to 5.1 channels. Other browsers get
-  stereo. Switch back to the compatible track and check **Audio** again.
+  video and convert just the sound to a format such as AAC. Switch
+  back to the compatible track and check **Audio** again.
+
+  Converted sound can keep up to 5.1 channels in Safari and on some TV
+  devices, such as Apple TV. Other browsers get stereo.
 
 See [Media formats](/docs/reference/media-formats/) for file extensions
 and subtitle formats.
@@ -56,6 +58,8 @@ resolution.
   highlights and deep shadows. On a screen that can only show
   standard dynamic range (SDR), Bosh can adjust the brightness and
   colors to fit. This is called tone mapping. Look for **HDR to SDR**.
+  The web player gets SDR even on an HDR screen. Bosh can keep HDR for
+  some TV devices, such as Apple TV 4K.
 - If a player can’t display picture subtitles, Bosh may need to add
   them to every frame. This is **subtitle burn-in**. Look for
   **Drawn into the video** under **Subtitles**. Try a [text track](/docs/using-bosh/playback/#change-the-audio-or-subtitles)
@@ -68,9 +72,10 @@ A server can use a dedicated video encoder on its graphics hardware
 or run a software encoder on its main processor. Software conversion
 can use much more processor time, especially for several movies at once.
 
-Tone mapping and subtitle burn-in can also run on the graphics hardware
-if it, its driver and the server’s FFmpeg build support them. Otherwise,
-the main processor does that work, even when the hardware encodes the video.
+With a supported graphics chip, driver and FFmpeg build, the graphics
+hardware can also do tone mapping and subtitle burn-in. Otherwise, the
+main processor does that work, even if the hardware encodes the video.
+Some Dolby Vision movies may then show the wrong colors.
 
 An administrator can check **Activity → Dashboard → The transcoder’s
 video conversions** for the share handled by hardware when available.
