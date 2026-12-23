@@ -247,13 +247,13 @@ function channelClock(channel: LiveChannel, clips: Map<string, Clip[]>) {
   }
 
   function programmes(from: number, to: number) {
-    const result: typeof slots = [];
+    const result: ((typeof slots)[number] & { new: boolean })[] = [];
     for (let cycle = cycleAt(from); cycle <= cycleAt(to); cycle++) {
       const origin = startOf(cycle);
       for (const slot of slots) {
         const start = origin + slot.start;
         const stop = origin + slot.stop;
-        if (start < to && stop > from) result.push({ ...slot, start, stop });
+        if (start < to && stop > from) result.push({ ...slot, start, stop, new: cycle % 3 === 0 });
       }
     }
     return result;

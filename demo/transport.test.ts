@@ -1798,3 +1798,41 @@ test("Requests goes once a member who may no longer ask has watched what came", 
     expect(await get("/requests/options")).toMatchObject({ may: false, requests: false });
   });
 });
+
+test("a recurring series can lose the sample connection, take priority, or skip just one airing", async () => {
+  const { get, change, send, switchTo } = libraryVisit();
+  const schedule = async () => (await get("/live/schedule")).items;
+  const first = (await schedule())[0];
+  const rows = (await get(`/live/guide?from=${first.start}&to=${first.stop}`)).rows;
+  const row = rows.find((row) => row.channel.id !== first.channel && row.programs.some((p) => p.start >= first.start));
+  const program = row.programs.find((p) => p.start >= first.start);
+  const rule = await change("/live/rules", "POST", {
+    kind: "series",
+    channel: row.channel.id,
+    start: program.start,
+    library: "shows",
+    only_this_channel: true,
+  });
+  const mine = async () => (await schedule()).filter((item) => item.rule === rule.id);
+  expect(await mine()).toHaveLength(3);
+  const clash = (await mine())[0];
+  expect(clash).toMatchObject({ state: "conflict", conflicts: [{ recording: first.id }] });
+  const path = "/live/recordings/" + clash.id;
+  expect((await get(path)).priority_preview).toMatchObject({ records: true, priority: "high" });
+  await change("/live/rules/" + rule.id, "PATCH", { priority: "high" });
+  expect((await mine())[0].state).toBe("scheduled");
+  expect((await get("/live/recordings/" + first.id)).state).toBe("conflict");
+  await change(path, "DELETE");
+  expect(await mine()).toHaveLength(2);
+  expect((await get("/live/recordings/" + first.id)).state).toBe("scheduled");
+  await change(path + "/restore", "POST");
+  expect(await mine()).toHaveLength(3);
+  await change("/live/rules/" + rule.id, "DELETE");
+  expect(await mine()).toEqual([]);
+  const recorded = await get("/live/recordings");
+  expect(recorded.total).toBe(3);
+  for (const { work, copy } of recorded.items) expect((await change("/play", "POST", { work, copy })).copy).toBe(copy);
+  await switchTo("demo-riley");
+  expect((await schedule()).length).toBe(0);
+  expect((await send("/live/rules/demo-recording-rule", "PATCH", { priority: "low" })).status).toBe(403);
+});

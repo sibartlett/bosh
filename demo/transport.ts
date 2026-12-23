@@ -175,9 +175,7 @@ export function createTransport(
     });
   }
   const live = liveApi(assets, liveReady, state, () => keepState());
-  const recording = demoRecordings(clock.startedAt, live.programs, assets["llama-drama"]?.duration ?? 0, () =>
-    nameOf(ownerId),
-  );
+  const recording = demoRecordings(clock.startedAt, live.programs, assets, () => nameOf(ownerId));
   const plays = activity();
   const logs = demoLogs(clock.startedAt);
   const sessions = new Map<string, DemoQueue>();

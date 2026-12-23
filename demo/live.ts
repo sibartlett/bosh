@@ -49,7 +49,6 @@ export function liveApi(assets: Assets, ready: Promise<boolean>, state: State, s
       categories: ["Animation"],
       movie: false,
       live: false,
-      new: false,
     }));
   }
 
