@@ -27,6 +27,7 @@ use crate::auth::{
 };
 use crate::error::{ApiError, ErrorCode};
 use crate::invitations::AgeLimitView;
+use crate::set_by::SetBy;
 
 /// The cookie that binds a flow to the browser that started it, over
 /// plain HTTP; over HTTPS it's the `__Host-` one, which no other site on
@@ -394,7 +395,7 @@ pub(crate) async fn start(
         None if request.purpose == SsoPurpose::Try => {
             let viewer = with_session!(state, headers);
             match state.accounts.sign_in_provider(&viewer, OIDC).await {
-                Ok(Some(p)) if p.id == request.provider => p.address,
+                Ok(Some(p)) if p.id == request.provider && !p.address.is_empty() => p.address,
                 Ok(_) => return ApiError::not_found().into_response(),
                 Err(err) => return error(err),
             }
@@ -898,9 +899,13 @@ pub(crate) struct ProviderSettingsView {
     client_id: String,
     /// A client secret is saved: "Kept with the server's keys".
     has_secret: bool,
-    /// This server's saved address.
+    /// What sets it outside Settings; none when Settings does. The sign-in
+    /// choices, and whether it's on, stay Settings' to change.
+    set_by: Option<SetBy>,
+    /// This server's saved address: Bosh's own, when the environment sets
+    /// the provider, and empty while Bosh has none.
     address: String,
-    /// The redirect address, to copy to the provider.
+    /// The redirect address, to copy to the provider; empty as `address`.
     redirect: String,
     new_accounts: NewAccountsView,
     /// People in this group are administrators while it says so.
@@ -915,6 +920,16 @@ pub(crate) struct ProviderSettingsView {
     /// The accounts linked through it with no password, by name: they sign
     /// in only through it.
     without_password: Vec<String>,
+    /// Accounts linked only through a provider that isn't used now, as the
+    /// environment sets another: their links are kept.
+    unused: UnusedLinksView,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct UnusedLinksView {
+    linked: i64,
+    /// Those with no password, by name: they can't sign in.
+    without_password: Vec<String>,
 }
 
 impl From<ProviderView> for ProviderSettingsView {
@@ -928,6 +943,7 @@ impl From<ProviderView> for ProviderSettingsView {
             name: p.name,
             enabled: p.enabled,
             has_secret: p.has_secret,
+            set_by: p.configured.then_some(SetBy::Environment),
             address: p.address,
             redirect: p.redirect,
             new_accounts: NewAccountsView {
@@ -944,6 +960,7 @@ impl From<ProviderView> for ProviderSettingsView {
             state: p.state.map(|(state, at)| ProviderStateView { state: state.name().to_owned(), at: rfc3339(at) }),
             linked: p.linked,
             without_password: p.without_password,
+            unused: UnusedLinksView { linked: p.unused.linked, without_password: p.unused.without_password },
         }
     }
 }
@@ -1013,7 +1030,7 @@ pub(crate) struct ProviderSave {
     responses(
         (status = 200, description = "Saved, and on", body = ProviderSettingsView),
         (status = 403, description = "Not the owner", body = ApiError),
-        (status = 409, description = "`issuer_change`", body = ApiError),
+        (status = 409, description = "`issuer_change`, or the server's environment sets it (`set_by_environment`)", body = ApiError),
         (status = 422, description = "A field can't be used, or the issuer doesn't answer as itself (`details.reason`: `unreachable`, `wrong_issuer`, `not_secure`)", body = ApiError),
     ),
     extensions(("x-access" = json!("admin_session"))),
@@ -1124,6 +1141,36 @@ pub(crate) async fn change_provider(
     }
 }
 
+/// Checks the provider again as it's set, whatever sets it: its issuer
+/// answers as itself. The owner's alone.
+#[utoipa::path(
+    post,
+    path = "/sign-in/providers/{kind}/check",
+    operation_id = "check_sign_in_provider",
+    tag = "users",
+    params(("kind" = String, Path, description = "`oidc`")),
+    responses(
+        (status = 200, description = "It answers", body = ProviderSettingsView),
+        (status = 403, description = "Not the owner", body = ApiError),
+        (status = 404, description = "None is set up", body = ApiError),
+        (status = 422, description = "The issuer doesn't answer as itself (`details.reason`: `unreachable`, `wrong_issuer`, `not_secure`)", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn check_provider(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(kind): Path<String>,
+) -> Response {
+    take!(only_oidc(&kind));
+    let viewer = with_session!(state, headers);
+    let id = take!(provider_id(&state, &kind).await);
+    match state.accounts.check_sign_in_provider(&viewer, id).await {
+        Ok(p) => Json(ProviderSettingsView::from(p)).into_response(),
+        Err(err) => error(err),
+    }
+}
+
 /// Removes the provider: it unlinks everyone linked through it. The
 /// owner's alone.
 #[utoipa::path(
@@ -1136,6 +1183,7 @@ pub(crate) async fn change_provider(
         (status = 204, description = "Removed"),
         (status = 403, description = "Not the owner", body = ApiError),
         (status = 404, description = "None is set up", body = ApiError),
+        (status = 409, description = "The server's environment sets it (`set_by_environment`)", body = ApiError),
     ),
     extensions(("x-access" = json!("admin_session"))),
 )]

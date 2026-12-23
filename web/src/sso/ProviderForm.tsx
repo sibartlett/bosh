@@ -25,7 +25,8 @@ export function redirectFor(address: string): string {
 export function ProviderPage({ me }: { me: Me }) {
   const { t } = useTranslation("users");
   const provider = useQuery(providerQuery);
-  if (!isOwner(me)) return <Navigate to={PAGE} replace />;
+  // Set by the server's environment, it's changed there.
+  if (!isOwner(me) || provider.data?.set_by) return <Navigate to={PAGE} replace />;
   const title = provider.data ? t("signIn.form.changeTitle") : t("signIn.form.setUpTitle");
   return (
     <div className="flex flex-col gap-section">

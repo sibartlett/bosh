@@ -111,6 +111,8 @@ enum RunError {
     Database(#[from] database::OpenError),
     #[error("notifications can't be told which mail server to use: {0}")]
     MailServer(#[source] db::DbError),
+    #[error("the sign-in provider in use can't be told: {0}")]
+    SignOn(#[source] accounts::AccountsError),
     #[error("can't start the async runtime: {0}")]
     Runtime(#[source] io::Error),
     #[error("can't listen on {0}: {1}{hint}", hint = listen_hint(.1))]
@@ -296,6 +298,11 @@ fn run_once(
         let accounts = accounts::Accounts::new(context.clone(), db.clone())
             .with_secret_key(keys.secret.bytes())
             .with_sign_in_kind(oidc);
+        // Before anyone signs in.
+        if let Err(err) = accounts.use_configured_provider(configured.sign_on.clone()).await {
+            db.close().await;
+            return Err(RunError::SignOn(err));
+        }
         // The server's time zone, before anything reads a date in it.
         if let Err(why) = database::use_server_zone(&context, &db).await {
             why.log();
@@ -643,6 +650,9 @@ fn run_once(
             {
                 tracing::warn!("passkeys didn't move to Bosh's address: {err}");
             }
+            if let Err(err) = accounts.sign_in_at(now.url()).await {
+                tracing::warn!("Bosh's address wasn't kept with the sign-in provider: {err}");
+            }
         }
         let away = opened.map(|(away, _)| away);
         // Requests and wants, sent through Radarr and Sonarr and read back
@@ -865,6 +875,8 @@ fn run_once(
             }
         });
 
+        let checking = tokio::spawn(check_sign_on(accounts.clone()));
+
         let mut restart_after = false;
         let ended = tokio::select! {
             () = &mut stop => None,
@@ -883,6 +895,7 @@ fn run_once(
                 tracing::warn!("the job queue didn't stop within {} s", JOBS_STOP_WAIT.as_secs());
             }
             opening.abort();
+            checking.abort();
             stop_watching_locations(&stop_watching, &mut watching).await;
             stop_playback_sessions(&stop_playback, &mut playing).await;
             stop_recordings(&mut recorded).await;
@@ -929,6 +942,7 @@ fn run_once(
             Err(_) => tracing::warn!("the job queue didn't stop within {} s", JOBS_STOP_WAIT.as_secs()),
         }
         opening.abort();
+        checking.abort();
         stop_watching_locations(&stop_watching, &mut watching).await;
         // Before the transcoder, whose jobs the sessions end.
         stop_playback_sessions(&stop_playback, &mut playing).await;
@@ -965,6 +979,17 @@ fn run_once(
     // here, without waiting on it.
     runtime.shutdown_timeout(Duration::from_secs(1));
     result
+}
+
+/// Checks the sign-in provider the environment sets, again for a while when
+/// it doesn't answer: Docker Compose may be starting both.
+async fn check_sign_on(accounts: accounts::Accounts) {
+    for wait in [0, 10, 30, 60, 300] {
+        tokio::time::sleep(Duration::from_secs(wait)).await;
+        if accounts.check_configured_provider().await {
+            return;
+        }
+    }
 }
 
 /// Discovery's state, as Settings → Other apps shows it.

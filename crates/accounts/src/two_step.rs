@@ -1169,7 +1169,7 @@ impl Accounts {
     async fn read_sign_in_settings(&self) -> Result<SignInSettings, AccountsError> {
         let row = sqlx::query!(
             r#"SELECT s.two_step_required AS "required!: bool", s.password_sign_in AS "password!: bool",
-                      EXISTS (SELECT 1 FROM sign_in_providers p WHERE p.kind = 'oidc' AND p.enabled = 1)
+                      EXISTS (SELECT 1 FROM sign_in_providers_on p WHERE p.kind = 'oidc')
                           AS "provider_on!: bool",
                       (SELECT COUNT(*) FROM accounts a WHERE a.password_hash IS NOT NULL) AS "with_password!: i64"
                FROM sign_in_settings s WHERE s.id = 1"#

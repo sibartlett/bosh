@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT s.two_step_required AS \"required!: bool\", s.password_sign_in AS \"password!: bool\",\n                      EXISTS (SELECT 1 FROM sign_in_providers p WHERE p.kind = 'oidc' AND p.enabled = 1)\n                          AS \"provider_on!: bool\",\n                      (SELECT COUNT(*) FROM accounts a WHERE a.password_hash IS NOT NULL) AS \"with_password!: i64\"\n               FROM sign_in_settings s WHERE s.id = 1",
+  "query": "SELECT s.two_step_required AS \"required!: bool\", s.password_sign_in AS \"password!: bool\",\n                      EXISTS (SELECT 1 FROM sign_in_providers_on p WHERE p.kind = 'oidc')\n                          AS \"provider_on!: bool\",\n                      (SELECT COUNT(*) FROM accounts a WHERE a.password_hash IS NOT NULL) AS \"with_password!: i64\"\n               FROM sign_in_settings s WHERE s.id = 1",
   "describe": {
     "columns": [
       {
@@ -48,5 +48,5 @@
       false
     ]
   },
-  "hash": "80caf9210291d36f770161b08c4984ee90f6b2be315ae9da4be0147c51603efe"
+  "hash": "9fb63325f2bc263242d8adc351c9764e7a6575c9cace7edb281a1409337ae180"
 }

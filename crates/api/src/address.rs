@@ -286,6 +286,10 @@ pub(crate) async fn set_address(
             {
                 tracing::warn!("passkeys didn't move to Bosh's address: {err}");
             }
+            // So does a sign-in provider the environment sets.
+            if let Err(err) = state.accounts.sign_in_at(address.url()).await {
+                tracing::warn!("Bosh's address wasn't kept with the sign-in provider: {err}");
+            }
         }
         Ok(false) => {}
         Err(err) => return away_error(err),

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!: Uuid\", kind, name, enabled AS \"enabled: bool\", settings, address,\n                      secret_nonce, secret_sealed, new_accounts, new_accounts_group, new_accounts_limits,\n                      admin_group, sign_out_there AS \"sign_out_there: bool\", state, state_at\n               FROM sign_in_providers WHERE ?1 IS NULL OR id = ?1 ORDER BY created, id",
+  "query": "SELECT id AS \"id!: Uuid\", kind, name, enabled AS \"enabled: bool\", settings, address,\n                      secret_nonce, secret_sealed, new_accounts, new_accounts_group, new_accounts_limits,\n                      admin_group, sign_out_there AS \"sign_out_there: bool\", state, state_at,\n                      saved AS \"saved: bool\", in_use AS \"in_use: bool\"\n               FROM sign_in_providers ORDER BY created, id",
   "describe": {
     "columns": [
       {
@@ -167,10 +167,32 @@
             "name": "state_at"
           }
         }
+      },
+      {
+        "name": "saved: bool",
+        "ordinal": 15,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sign_in_providers",
+            "name": "saved"
+          }
+        }
+      },
+      {
+        "name": "in_use: bool",
+        "ordinal": 16,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "sign_in_providers",
+            "name": "in_use"
+          }
+        }
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 0
     },
     "nullable": [
       false,
@@ -187,8 +209,10 @@
       true,
       false,
       true,
-      true
+      true,
+      false,
+      false
     ]
   },
-  "hash": "365fa20f9a050baeae3bf84e62e01c258702b46e1e017c0466103656365c40cc"
+  "hash": "d89da3fd33a05daa1e425430d342c9aa82c6f1d20cd25eada504c87274b0d9da"
 }

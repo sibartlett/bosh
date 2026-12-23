@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE sign_in_providers SET name = ?2, address = ?3, settings = ?4, enabled = 1, saved = 1, in_use = 1,\n                    state = 'working', state_at = ?5, secret_nonce = ?6, secret_sealed = ?7 WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "3c872c7f0d76de806c06ff6ac1aea77b1db44cd8bee0710d55f14fea29a59918"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE sign_in_providers SET address = ?1 WHERE saved = 0 AND address != ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "0b45b54636ad57572348041ca893a0564c4613e22dd24fd043803ab08f955600"
+}

@@ -27051,7 +27051,7 @@
             }
           },
           "409": {
-            "description": "`issuer_change`",
+            "description": "`issuer_change`, or the server's environment sets it (`set_by_environment`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -27106,6 +27106,16 @@
           },
           "404": {
             "description": "None is set up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The server's environment sets it (`set_by_environment`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -27187,6 +27197,69 @@
           },
           "422": {
             "description": "A field can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/sign-in/providers/{kind}/check": {
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Checks the provider again as it's set, whatever sets it: its issuer\nanswers as itself. The owner's alone.",
+        "operationId": "check_sign_in_provider",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "`oidc`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "It answers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderSettingsView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the owner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "None is set up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The issuer doesn't answer as itself (`details.reason`: `unreachable`, `wrong_issuer`, `not_secure`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -45801,12 +45874,13 @@
           "new_accounts",
           "sign_out_there",
           "linked",
-          "without_password"
+          "without_password",
+          "unused"
         ],
         "properties": {
           "address": {
             "type": "string",
-            "description": "This server's saved address."
+            "description": "This server's saved address: Bosh's own, when the environment sets\nthe provider, and empty while Bosh has none."
           },
           "admin_group": {
             "type": [
@@ -45850,7 +45924,18 @@
           },
           "redirect": {
             "type": "string",
-            "description": "The redirect address, to copy to the provider."
+            "description": "The redirect address, to copy to the provider; empty as `address`."
+          },
+          "set_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SetBy",
+                "description": "What sets it outside Settings; none when Settings does. The sign-in\nchoices, and whether it's on, stay Settings' to change."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "sign_out_there": {
             "type": "boolean",
@@ -45865,6 +45950,10 @@
                 "type": "null"
               }
             ]
+          },
+          "unused": {
+            "$ref": "#/components/schemas/UnusedLinksView",
+            "description": "Accounts linked only through a provider that isn't used now, as the\nenvironment sets another: their links are kept."
           },
           "without_password": {
             "type": "array",
@@ -52932,6 +53021,26 @@
             "type": "integer",
             "format": "int64",
             "description": "Its copies with a file that plays now, which Forget leaves."
+          }
+        }
+      },
+      "UnusedLinksView": {
+        "type": "object",
+        "required": [
+          "linked",
+          "without_password"
+        ],
+        "properties": {
+          "linked": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "without_password": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Those with no password, by name: they can't sign in."
           }
         }
       },

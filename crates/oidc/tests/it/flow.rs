@@ -283,6 +283,8 @@ async fn the_issuer_must_answer_as_itself() {
     let other = s.oidc.check(&json!({ "issuer": issuer, "client_id": CLIENT_ID })).await;
     assert_eq!(other.unwrap_err(), KindError::WrongIssuer);
     assert!(s.oidc.same_provider(&s.settings, &json!({ "issuer": issuer, "client_id": "another" })));
+    let slash = json!({ "issuer": format!("{issuer}/"), "client_id": CLIENT_ID });
+    assert!(s.oidc.same_provider(&s.settings, &slash), "a slash at its end aside");
     assert!(!s.oidc.same_provider(&s.settings, &json!({ "issuer": "http://another.example", "client_id": CLIENT_ID })));
 }
 

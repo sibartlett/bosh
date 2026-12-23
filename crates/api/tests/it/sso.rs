@@ -7,7 +7,9 @@
 use std::sync::{Arc, Mutex};
 
 use accounts::Accounts;
-use accounts::sso::{Ask, Callback, FlowSecrets, Kind, KindError, KindFuture, KindProvider, VerifiedIdentity};
+use accounts::sso::{
+    Ask, Callback, ConfiguredProvider, FlowSecrets, Kind, KindError, KindFuture, KindProvider, VerifiedIdentity,
+};
 use api::{Api, SessionAuth};
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
@@ -233,6 +235,47 @@ async fn the_owner_sets_a_provider_up_and_people_sign_in_through_it() {
     assert_eq!(own["password"], false);
     assert_eq!(own["links"][0]["name"], "ada");
     assert_eq!(own["links"][0]["can_unlink"], false);
+}
+
+#[tokio::test]
+async fn a_provider_from_the_environment_is_shown_checked_and_not_changed_here() {
+    let s = setup().await;
+    let (owner, saved) = s.owner_with_provider().await;
+    assert_eq!(saved["set_by"], Value::Null);
+    let configured = ConfiguredProvider {
+        kind: "oidc",
+        name: "Keycloak".into(),
+        settings: json!({ "issuer": "https://new.example", "client_id": "from-the-environment" }),
+        secret: zeroize::Zeroizing::new("hunter2".into()),
+    };
+    s.accounts.use_configured_provider(Some(configured)).await.unwrap();
+    s.accounts.sign_in_at(Some(ADDRESS.into())).await.unwrap();
+    let one = "/api/v1/sign-in/providers/oidc";
+    let shown = json(send(&s.api, Method::GET, one, &[&owner], None).await).await;
+    assert!(!shown.to_string().contains("hunter2"), "{shown}");
+    let provider = &shown["provider"];
+    assert_eq!((&provider["set_by"], &provider["name"]), (&json!("environment"), &json!("Keycloak")));
+    assert_eq!((&provider["issuer"], &provider["address"]), (&json!("https://new.example"), &json!(ADDRESS)));
+    assert_eq!(provider["unused"], json!({ "linked": 0, "without_password": [] }));
+
+    let body = json!({
+        "name": "Authelia", "address": ADDRESS, "issuer": "https://id.example", "client_id": "bosh",
+        "client_secret": "s3cret", "unlink": true
+    });
+    for (method, body) in [(Method::PUT, Some(body)), (Method::DELETE, None)] {
+        let refused = send(&s.api, method, one, &[&owner], body).await;
+        assert_eq!(refused.status(), StatusCode::CONFLICT);
+        assert_eq!(json(refused).await["details"]["reason"], "set_by_environment");
+    }
+    let change = json!({ "sign_out_there": true });
+    let changed = json(send(&s.api, Method::PATCH, one, &[&owner], Some(change)).await).await;
+    assert_eq!(changed["sign_out_there"], true, "the choices stay the owner's");
+
+    let check = "/api/v1/sign-in/providers/oidc/check";
+    assert_eq!(send(&s.api, Method::POST, check, &[], None).await.status(), StatusCode::UNAUTHORIZED);
+    let checked = send(&s.api, Method::POST, check, &[&owner], None).await;
+    assert_eq!(checked.status(), StatusCode::OK);
+    assert_eq!(json(checked).await["state"]["state"], "working");
 }
 
 #[tokio::test]

@@ -679,6 +679,7 @@ pub(crate) fn error(err: AccountsError) -> Response {
                 Clash::ProviderOff => ("sso_off", Text::new("signIn.off")),
                 // Said with the counts by the route that saves a provider.
                 Clash::IssuerChange => ("issuer_change", Text::new("signIn.issuerChange").with("linked", "")),
+                Clash::SetByEnvironment => ("set_by_environment", Text::new("signIn.setByEnvironment")),
                 Clash::AnyoneUnconfirmed => ("anyone_unconfirmed", Text::new("signIn.anyoneUnconfirmed")),
                 Clash::OnlyWayIn => ("only_way_in", Text::new("signIn.onlyWayIn")),
                 Clash::OnlyWayInWhileOff => ("only_way_in", Text::new("signIn.onlyWayInWhileOff")),

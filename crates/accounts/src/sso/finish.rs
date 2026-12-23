@@ -736,7 +736,8 @@ impl Accounts {
             r#"SELECT p.id AS "provider!: Uuid", s.id AS "session!: Uuid", s.sign_out_hint_nonce, s.sign_out_hint_sealed
                FROM sessions s
                JOIN sign_in_links l ON l.id = s.link_id JOIN sign_in_providers p ON p.id = l.provider_id
-               WHERE s.token_hash = ?1 AND p.sign_out_there = 1 AND p.enabled = 1"#,
+               JOIN sign_in_providers_on o ON o.id = p.id
+               WHERE s.token_hash = ?1 AND p.sign_out_there = 1"#,
             hash
         )
         .fetch_optional(self.inner.db.read())

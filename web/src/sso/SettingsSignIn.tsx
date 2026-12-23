@@ -12,6 +12,7 @@ import { andList, when } from "../format";
 import { ratingFor, ratingsQuery, startingCountry, useServerCountry, type RatingSystem } from "../limits/data";
 import { asError, callWithReason, fieldError, reasonOf, Section, useEdited, useSay } from "../settings/common";
 import { Choice } from "../limits/parts";
+import { SetByEnvironment } from "../settings/setBy";
 import { librariesQuery } from "../shell/Shell";
 import { AskFirst, Badge, Button, buttonClass, cx, Field, Icon, Notice, Problem, Skeleton, Switch } from "../ui";
 import { accountsQuery, isOwner, ownerName } from "../users/data";
@@ -151,8 +152,17 @@ function SingleSignOn({ provider, owner, ownersName }: { provider: Provider; own
     ],
     [t("signIn.facts.issuer"), provider.issuer, "font-mono break-all"],
     [t("signIn.facts.client"), provider.client_id, "font-mono break-all"],
-    [t("signIn.facts.secret"), provider.has_secret ? t("signIn.facts.secretKept") : t("signIn.facts.secretNone")],
-    [t("signIn.facts.redirect"), provider.redirect, "font-mono break-all"],
+    [
+      t("signIn.facts.secret"),
+      provider.set_by
+        ? t("signIn.facts.secretSet")
+        : provider.has_secret
+          ? t("signIn.facts.secretKept")
+          : t("signIn.facts.secretNone"),
+    ],
+    ...(provider.redirect
+      ? ([[t("signIn.facts.redirect"), provider.redirect, "font-mono break-all"]] as [string, ReactNode, string][])
+      : []),
     [
       t("signIn.facts.linked"),
       without.length
@@ -178,6 +188,7 @@ function SingleSignOn({ provider, owner, ownersName }: { provider: Provider; own
       }
     >
       <Trouble provider={provider} owner={owner} />
+      <UnusedLinks provider={provider} />
       <dl className="grid gap-x-6 gap-y-3 text-base sm:grid-cols-[12rem_1fr]">
         {facts.map(([term, value, look]) => (
           <div key={term} className="contents">
@@ -186,15 +197,20 @@ function SingleSignOn({ provider, owner, ownersName }: { provider: Provider; own
           </div>
         ))}
       </dl>
+      {provider.set_by && <SetByEnvironment group="BOSH_OIDC_…" />}
       {owner ? (
-        <div className="flex flex-wrap gap-3">
-          {provider.enabled && <TryButton provider={provider} onStart={() => setTried(false)} />}
-          <Link to={`${PAGE}/provider`} className={buttonClass("secondary")}>
-            {t("signIn.change")}
-          </Link>
-          <Button kind="quiet" className="text-danger hover:text-danger" onClick={() => setRemoving(true)}>
-            {t("signIn.remove")}
-          </Button>
+        <div className="flex flex-wrap gap-3 empty:hidden">
+          {provider.enabled && provider.address && <TryButton provider={provider} onStart={() => setTried(false)} />}
+          {!provider.set_by && (
+            <>
+              <Link to={`${PAGE}/provider`} className={buttonClass("secondary")}>
+                {t("signIn.change")}
+              </Link>
+              <Button kind="quiet" className="text-danger hover:text-danger" onClick={() => setRemoving(true)}>
+                {t("signIn.remove")}
+              </Button>
+            </>
+          )}
         </div>
       ) : (
         <p className="text-sm text-muted">{t("signIn.ownerChanges", { owner: ownersName })}</p>
@@ -246,6 +262,17 @@ function Trouble({ provider, owner }: { provider: Provider; owner: boolean }) {
       />
     );
   }
+  if (!provider.address)
+    return (
+      <Notice tone="trouble" icon="alert" title={t("signIn.trouble.noAddress", { name })}>
+        <p>{t("signIn.trouble.noAddressMore", { name })}</p>
+        {owner && (
+          <Link to="/settings/network/address" className={buttonClass("secondary", "mt-2 self-start")}>
+            {t("signIn.trouble.noAddressSet")}
+          </Link>
+        )}
+      </Notice>
+    );
   const at = provider.state ? when(provider.state.at) : "";
   if (provider.state?.state === "unreachable")
     return (
@@ -265,10 +292,10 @@ function Trouble({ provider, owner }: { provider: Provider; owner: boolean }) {
       <Notice tone="problem" title={t("signIn.trouble.turnedDown", { name, at })}>
         <p>{t("signIn.trouble.checkThat")}</p>
         <ul className="list-disc pl-5">
-          <li>{t("signIn.trouble.clientSecret", { name })}</li>
+          <li>{t(provider.set_by ? "signIn.trouble.clientSecretSet" : "signIn.trouble.clientSecret", { name })}</li>
           <li>{t("signIn.trouble.redirect", { name })}</li>
         </ul>
-        {owner && (
+        {owner && !provider.set_by && (
           <Link to={`${PAGE}/provider`} className={buttonClass("secondary", "mt-2 self-start")}>
             {t("signIn.change")}
           </Link>
@@ -276,6 +303,24 @@ function Trouble({ provider, owner }: { provider: Provider; owner: boolean }) {
       </Notice>
     );
   return null;
+}
+
+/** Accounts linked only through a provider that isn't used now, as the server's environment sets another. */
+function UnusedLinks({ provider }: { provider: Provider }) {
+  const { t } = useTranslation(["users", "signin"]);
+  const { linked, without_password: stuck } = provider.unused;
+  if (!linked) return null;
+  return (
+    <Notice tone="trouble" icon="alert" title={t("signIn.trouble.unused", { count: linked })}>
+      <p>{t("signIn.trouble.unusedMore", { count: linked })}</p>
+      {stuck.length > 0 && (
+        <p>
+          {t("signIn.noPasswordNames", { names: andList(stuck), count: stuck.length })}
+          {t("signIn.removeStuck", { count: stuck.length })}
+        </p>
+      )}
+    </Notice>
+  );
 }
 
 function hostOf(address: string): string {
@@ -286,24 +331,13 @@ function hostOf(address: string): string {
   }
 }
 
-/** Checks the saved settings again, as Check and save does, with the saved secret. */
+/** Checks again that the provider answers, as it's set. */
 function CheckAgain({ provider }: { provider: Provider }) {
   const { t } = useTranslation(["users", "signin"]);
   const client = useQueryClient();
   const say = useSay();
   const check = useMutation({
-    mutationFn: () =>
-      callWithReason(
-        api.PUT("/api/v1/sign-in/providers/{kind}", {
-          ...providerPath,
-          body: {
-            name: provider.name,
-            address: provider.address,
-            issuer: provider.issuer,
-            client_id: provider.client_id,
-          },
-        }),
-      ),
+    mutationFn: () => callWithReason(api.POST("/api/v1/sign-in/providers/{kind}/check", providerPath)),
     onSuccess: (answer) => {
       providerChanged(client, answer);
       say(t("signIn.answered", { name: provider.name }));

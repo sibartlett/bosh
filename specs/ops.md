@@ -237,8 +237,9 @@ Two places, each for its own kind of setting:
 A deployment (a Docker Compose file, say) can set some of what Settings
 keeps, with environment variables alone: no flag, nor a line in
 `bosh.toml`. So far that's
-[the mail server](integrations.md#the-mail-server-from-the-environment)
-and [Bosh's address](remote.md#from-the-environment).
+[the mail server](integrations.md#the-mail-server-from-the-environment),
+[Bosh's address](remote.md#from-the-environment) and
+[the single sign-on provider](accounts.md#from-the-environment).
 
 - **The environment always wins**, not only at the first start. Settings
   shows what it sets read-only, naming the variables, and the API refuses
@@ -251,8 +252,8 @@ and [Bosh's address](remote.md#from-the-environment).
   the database or a backup, and never logged.
 - **A mistake stops the start**, naming the variable but never what's in
   it: a value that can't be used, a file that can't be read, or only part
-  of what's needed. A service that can't be reached doesn't: its
-  connection is offline, as one from Settings would be. A blank variable
+  of what's needed. A service that can't be reached doesn't: Settings
+  shows it as offline, as it would its own. A blank variable
   counts as not set. Only the server reads these; `bosh health` and the
   other commands don't.
 - **The managed transcoder** is started without the server's own `BOSH_…`

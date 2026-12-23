@@ -81,6 +81,7 @@ const provider = (more: Record<string, unknown> = {}) => ({
   state: { state: "working", at: new Date().toISOString() },
   linked: 2,
   without_password: ["Priya"],
+  unused: { linked: 0, without_password: [] },
   ...more,
 });
 
@@ -662,7 +663,7 @@ test("a provider Bosh can't reach says what to check, and Check again asks it", 
   let now: unknown = provider({ state: { state: "unreachable", at: new Date().toISOString() } });
   const sent = settings(now, {
     "GET /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: { provider: now } }),
-    "PUT /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: (now = provider()) }),
+    "POST /api/v1/sign-in/providers/oidc/check": () => ({ status: 200, body: (now = provider()) }),
   });
   start("/settings/users/sign-in");
   expect(await screen.findByText("Can’t reach it")).toBeTruthy();
@@ -670,12 +671,42 @@ test("a provider Bosh can't reach says what to check, and Check again asks it", 
   expect(screen.getByText("Authentik is running;")).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Check again" }));
   expect(await screen.findByText("Working")).toBeTruthy();
-  expect(sentTo(sent, "PUT /api/v1/sign-in/providers/oidc")[0]?.body).toEqual({
-    name: "Authentik",
-    address: ORIGIN,
-    issuer: "https://auth.example.com/application/o/bosh/",
-    client_id: "bosh",
-  });
+  expect(sentTo(sent, "POST /api/v1/sign-in/providers/oidc/check")).toHaveLength(1);
+});
+
+test("a provider the server's environment sets says so, and only its choices change here", async () => {
+  settings(provider({ set_by: "environment" }));
+  start("/settings/users/sign-in");
+  expect(await screen.findByText("BOSH_OIDC_…")).toBeTruthy();
+  expect(screen.queryByText("Kept with the server's keys")).toBeNull();
+  expect(screen.getByRole("button", { name: "Try a sign-in" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Change…" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Remove…" })).toBeNull();
+  expect((screen.getByRole("switch", { name: "Sign in with Authentik" }) as HTMLButtonElement).disabled).toBe(false);
+  cleanup();
+  // Turned down, there's no form to change it in.
+  const turnedDown = { state: "turned_down", at: new Date().toISOString() };
+  settings(provider({ set_by: "environment", state: turnedDown }));
+  start("/settings/users/sign-in/provider");
+  await waitFor(() => expect(at.current).toBe("/settings/users/sign-in"));
+  expect(await screen.findByText("the client id and secret are the ones Authentik gives for Bosh;")).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Change…" })).toBeNull();
+});
+
+test("a provider from the environment waits for Bosh to have an address", async () => {
+  settings(provider({ set_by: "environment", address: "", redirect: "" }));
+  start("/settings/users/sign-in");
+  expect(await screen.findByText("Nobody can sign in with Authentik until Bosh has an address.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Set Bosh's address…" })).toBeTruthy();
+  expect(screen.queryByText("Redirect address")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Try a sign-in" })).toBeNull();
+});
+
+test("links through a provider not used now are said, with who has no password", async () => {
+  settings(provider({ unused: { linked: 2, without_password: ["leo"] } }));
+  start("/settings/users/sign-in");
+  expect(await screen.findByText("2 accounts are linked through another provider, which isn't used now.")).toBeTruthy();
+  expect(screen.getByText("leo has no password, so can't sign in until you set one on their account.")).toBeTruthy();
 });
 
 test("a provider that turned the client down says so, with Change…", async () => {

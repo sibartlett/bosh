@@ -63,6 +63,7 @@ Without `BOSH_IMAGE`, Compose builds the image from this checkout.
 | `BOSH_TAILSCALE_SOCKET` | Found by itself | Tailscale's socket in the container, when it's [mounted](#signing-in-with-tailscale) somewhere else |
 | `BOSH_VAAPI_DEVICE` | The first Intel or AMD GPU | The GPU to convert on, as `/dev/dri/renderD129`, once the container is given it |
 | `BOSH_ADDRESS`, `BOSH_ADDRESS_WAY` | Settings' address | [Bosh's address](#boshs-address), and how it's reached |
+| `BOSH_OIDC_ISSUER` and the rest | Settings' provider | The [single sign-on provider](#single-sign-on) |
 | `BOSH_SMTP_HOST` and the rest | Settings' mail server | The [mail server](#the-mail-server) |
 
 Keep them in a `.env` file beside `compose.yaml`, `BOSH_IMAGE` and
@@ -98,6 +99,35 @@ they were made at, so change it as rarely as you can. Passkeys already
 made keep the old address too: to move them, the owner opens Bosh at the
 new one and goes to **Settings → Users**. To go back to the address Settings had, take both variables out
 and run `docker compose up -d`.
+
+## Single sign-on
+
+Bosh can take its OpenID Connect provider from `.env` instead of
+**Settings → Users → Sign-in**, which then shows it, tries a sign-in and
+keeps the choices about who gets an account:
+
+| Setting | What |
+|---|---|
+| `BOSH_OIDC_ISSUER` | The provider's issuer address, as `https://auth.example.com` |
+| `BOSH_OIDC_CLIENT_ID`, `BOSH_OIDC_CLIENT_SECRET` | What the provider gave for Bosh |
+| `BOSH_OIDC_NAME` | Its name, for the button: "Sign in with Authentik" |
+
+Set all four or none: Bosh doesn't start with only some of them, and its
+log names what's missing. Sign-ins start and end at [Bosh's
+address](#boshs-address), so set that too, here or in Settings, and give the
+provider the redirect address `https://<Bosh's address>/api/v1/auth/sso/callback`.
+Register Bosh there as [the
+guide](https://bosh.media/docs/managing-your-server/single-sign-on/) says.
+
+`docker compose config` and `docker inspect` show the secret, so
+`BOSH_OIDC_CLIENT_SECRET_FILE` can name a file instead, as the [mail
+server's password](#the-mail-server) does.
+
+Another issuer is another provider. Accounts linked to the one Settings
+had, or to an issuer set here before, keep those links, but can't use
+them until that provider is back. Someone with no password can't sign in
+meanwhile, so give them one first. To go back to the provider Settings
+had, take the variables out and run `docker compose up -d`.
 
 ## The mail server
 

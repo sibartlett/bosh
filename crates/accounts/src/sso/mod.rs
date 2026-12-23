@@ -14,6 +14,7 @@
 //! allow several. There are no plugins: a kind is code in Bosh, given to
 //! the accounts as the server starts ([`Accounts::with_sign_in_kind`]).
 
+mod configured;
 mod direct;
 mod finish;
 pub(crate) mod flows;
@@ -30,13 +31,14 @@ use zeroize::Zeroizing;
 
 use crate::{Accounts, AgeLimit};
 
+pub use configured::{ConfiguredProvider, provider_name};
 pub(crate) use direct::joined;
 pub use direct::{DirectProvider, LinkedTo, TAILSCALE, another_tailnet};
 pub use finish::{Answered, Finished, Refusal};
 pub(crate) use finish::{SessionStart, effective_role, session_start_through};
 pub use flows::{Binding, Joining, Start, Started, Tried};
 pub use providers::{
-    GROUP_AT_MOST, LinkView, NewAccountsChange, OwnSignIn, ProviderChange, ProviderForm, ProviderView, Way,
+    GROUP_AT_MOST, LinkView, NewAccountsChange, OwnSignIn, ProviderChange, ProviderForm, ProviderView, Unused, Way,
 };
 
 /// A flow lasts this long from its start, and is used once
@@ -69,7 +71,7 @@ pub trait Kind: Send + Sync + 'static {
 
     /// Whether `a` and `b` are settings for the same provider: links made
     /// through one hold for the other (a new client secret keeps them; a
-    /// new issuer is another provider).
+    /// new issuer is another provider). Either may not have been checked.
     fn same_provider(&self, a: &serde_json::Value, b: &serde_json::Value) -> bool;
 
     /// The address to send the browser to, to start `flow`'s sign-in.

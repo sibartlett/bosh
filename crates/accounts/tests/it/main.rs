@@ -2,6 +2,7 @@
 //! each module is an area (specs/practices.md#testing).
 
 mod app_passwords;
+mod configured_provider;
 mod household;
 mod passkeys;
 mod quick_connect;

@@ -6,14 +6,14 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use super::{
-    KindError, NewAccounts, ProviderState, StartingLimits, audit, flows::own_account, redirect_address, saved_address,
+    KindError, NewAccounts, ProviderState, StartingLimits, audit,
+    flows::{lock, own_account},
+    redirect_address, saved_address,
 };
 use crate::{Accounts, AccountsError, Clash, Forbid, InvitationLimits, Refused, Role, SessionViewer, check_name};
 
 /// The longest group name, in characters.
 pub const GROUP_AT_MOST: usize = 256;
-
-type Tx = sqlx::Transaction<'static, sqlx::Sqlite>;
 
 /// A provider's row.
 pub(crate) struct ProviderRow {
@@ -22,8 +22,16 @@ pub(crate) struct ProviderRow {
     pub(crate) name: String,
     pub(crate) enabled: bool,
     pub(crate) settings: serde_json::Value,
+    /// This server's address, where it starts and ends; empty while the
+    /// environment sets the provider and Bosh has none.
     pub(crate) address: String,
     secret: Option<seal::Sealed>,
+    /// The client secret, when the environment sets the provider.
+    pub(crate) configured: Option<Zeroizing<String>>,
+    /// Settings saved it: not only the environment.
+    pub(super) saved: bool,
+    /// Not set aside for one the environment sets.
+    pub(super) in_use: bool,
     pub(crate) new_accounts: NewAccounts,
     pub(crate) new_accounts_group: Option<String>,
     pub(crate) starting: StartingLimits,
@@ -42,7 +50,11 @@ pub struct ProviderView {
     pub name: String,
     pub enabled: bool,
     pub settings: serde_json::Value,
-    /// This server's saved address.
+    /// The environment sets it, so Settings can't change it: only the
+    /// sign-in choices.
+    pub configured: bool,
+    /// This server's saved address; empty while the environment sets the
+    /// provider and Bosh has none.
     pub address: String,
     /// The redirect address made from it, to copy to the provider.
     pub redirect: String,
@@ -61,6 +73,16 @@ pub struct ProviderView {
     pub linked: i64,
     /// The accounts linked through it with no password, by name: they sign
     /// in only through it.
+    pub without_password: Vec<String>,
+    /// The accounts linked only through a provider that isn't in use.
+    pub unused: Unused,
+}
+
+/// Accounts whose links aren't used, as another provider is.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Unused {
+    pub linked: i64,
+    /// Those with no password, by name: they can't sign in.
     pub without_password: Vec<String>,
 }
 
@@ -146,20 +168,29 @@ fn check_group(field: &'static str, group: Option<String>) -> Result<Option<Stri
 
 impl Accounts {
     pub(crate) async fn provider_row(&self, id: Uuid) -> Result<Option<ProviderRow>, AccountsError> {
-        Ok(self.provider_rows(Some(id)).await?.into_iter().next())
+        Ok(self.provider_rows().await?.into_iter().find(|p| p.id == id))
     }
 
-    async fn provider_rows(&self, id: Option<Uuid>) -> Result<Vec<ProviderRow>, AccountsError> {
+    /// The providers in use.
+    async fn provider_rows(&self) -> Result<Vec<ProviderRow>, AccountsError> {
+        let mut rows = self.all_provider_rows().await?;
+        rows.retain(|p| p.in_use);
+        Ok(rows)
+    }
+
+    /// Every provider, those set aside too, the one the environment sets
+    /// as it sets it.
+    pub(super) async fn all_provider_rows(&self) -> Result<Vec<ProviderRow>, AccountsError> {
         let rows = sqlx::query!(
             r#"SELECT id AS "id!: Uuid", kind, name, enabled AS "enabled: bool", settings, address,
                       secret_nonce, secret_sealed, new_accounts, new_accounts_group, new_accounts_limits,
-                      admin_group, sign_out_there AS "sign_out_there: bool", state, state_at
-               FROM sign_in_providers WHERE ?1 IS NULL OR id = ?1 ORDER BY created, id"#,
-            id
+                      admin_group, sign_out_there AS "sign_out_there: bool", state, state_at,
+                      saved AS "saved: bool", in_use AS "in_use: bool"
+               FROM sign_in_providers ORDER BY created, id"#
         )
         .fetch_all(self.inner.db.read())
         .await?;
-        Ok(rows
+        let mut rows: Vec<ProviderRow> = rows
             .into_iter()
             .map(|r| ProviderRow {
                 id: r.id,
@@ -185,13 +216,21 @@ impl Accounts {
                 sign_out_there: r.sign_out_there,
                 state: r.state.as_deref().and_then(ProviderState::from_name),
                 state_at: r.state_at,
+                configured: None,
+                saved: r.saved,
+                in_use: r.in_use,
             })
-            .collect())
+            .collect();
+        if let Some(configured) = lock(&self.sso().configured).as_ref() {
+            let address = lock(&self.sso().address);
+            rows.iter_mut().for_each(|row| configured.over(row, address.as_ref()));
+        }
+        Ok(rows)
     }
 
     /// The provider of `kind` the settings show: the first set up.
     async fn provider_of_kind(&self, kind: &str) -> Result<Option<ProviderRow>, AccountsError> {
-        Ok(self.provider_rows(None).await?.into_iter().find(|p| p.kind == kind))
+        Ok(self.provider_rows().await?.into_iter().find(|p| p.kind == kind))
     }
 
     /// The id of the provider of `kind` the settings show, if one is set up:
@@ -200,14 +239,14 @@ impl Accounts {
         Ok(self.provider_of_kind(kind).await?.map(|p| p.id))
     }
 
-    /// The ways in the sign-in page offers: the providers that are on, and
-    /// whose kind this server has.
+    /// The ways in the sign-in page offers: the providers that are on, whose
+    /// kind this server has, and that have an address to come back to.
     pub async fn sign_in_ways(&self) -> Result<Vec<Way>, AccountsError> {
         Ok(self
-            .provider_rows(None)
+            .provider_rows()
             .await?
             .into_iter()
-            .filter(|p| p.enabled && self.kind(&p.kind).is_some())
+            .filter(|p| p.enabled && !p.address.is_empty() && self.kind(&p.kind).is_some())
             .map(|p| Way { provider: p.id, kind: p.kind, name: p.name, address: p.address })
             .collect())
     }
@@ -226,20 +265,22 @@ impl Accounts {
         }
     }
 
-    async fn provider_view(&self, row: ProviderRow) -> Result<ProviderView, AccountsError> {
+    pub(super) async fn provider_view(&self, row: ProviderRow) -> Result<ProviderView, AccountsError> {
         let linked = sqlx::query_scalar!("SELECT COUNT(*) FROM sign_in_links WHERE provider_id = ?1", row.id)
             .fetch_one(self.inner.db.read())
             .await?;
         let without_password = self.passwordless_linked(row.id).await?;
+        let unused = self.unused_links(&row).await?;
         Ok(ProviderView {
-            redirect: redirect_address(&row.address),
+            redirect: if row.address.is_empty() { String::new() } else { redirect_address(&row.address) },
+            configured: row.configured.is_some(),
             id: row.id,
             kind: row.kind,
             name: row.name,
             enabled: row.enabled,
             settings: row.settings,
             address: row.address,
-            has_secret: row.secret.is_some(),
+            has_secret: row.configured.is_some() || row.secret.is_some(),
             new_accounts: row.new_accounts,
             new_accounts_group: row.new_accounts_group,
             starting: row.starting,
@@ -248,6 +289,27 @@ impl Accounts {
             state: row.state.zip(row.state_at),
             linked,
             without_password,
+            unused,
+        })
+    }
+
+    /// The accounts linked through another provider of `row`'s kind, set
+    /// aside for it, and not through it.
+    async fn unused_links(&self, row: &ProviderRow) -> Result<Unused, AccountsError> {
+        let rows = sqlx::query!(
+            r#"SELECT a.name, a.password_hash IS NOT NULL AS "password!: bool" FROM accounts a
+               WHERE EXISTS (SELECT 1 FROM sign_in_links l JOIN sign_in_providers p ON p.id = l.provider_id
+                             WHERE l.account_id = a.id AND p.kind = ?2 AND p.in_use = 0)
+                 AND NOT EXISTS (SELECT 1 FROM sign_in_links l WHERE l.account_id = a.id AND l.provider_id = ?1)
+               ORDER BY a.name"#,
+            row.id,
+            row.kind
+        )
+        .fetch_all(self.inner.db.read())
+        .await?;
+        Ok(Unused {
+            linked: i64::try_from(rows.len()).unwrap_or(i64::MAX),
+            without_password: rows.into_iter().filter(|r| !r.password).map(|r| r.name).collect(),
         })
     }
 
@@ -275,6 +337,9 @@ impl Accounts {
 
     /// Opens a provider's client secret for one use.
     pub(crate) fn open_secret(&self, row: &ProviderRow) -> Result<Option<Zeroizing<String>>, AccountsError> {
+        if let Some(secret) = &row.configured {
+            return Ok(Some(secret.clone()));
+        }
         let Some(sealed) = &row.secret else { return Ok(None) };
         super::open_text(&self.sso().sealer, row.id.as_bytes(), sealed)
             // Sealed with another secret.key: it's entered again.
@@ -317,6 +382,9 @@ impl Accounts {
         form: ProviderForm,
     ) -> Result<ProviderView, AccountsError> {
         self.owner_only(viewer).await?;
+        if self.configured_kind(&form.kind) {
+            return Err(AccountsError::Conflict(Clash::SetByEnvironment));
+        }
         let kind = self.kind(&form.kind).ok_or(AccountsError::Invalid { field: "kind", why: Refused::Kind })?;
         let name = check_name("name", &form.name)?;
         let address =
@@ -334,62 +402,79 @@ impl Accounts {
             (None, None) => None,
         };
         let now = self.now();
+        let settings_json = settings.to_string();
+        // One the environment set before, with the links made then.
+        let rows = self.all_provider_rows().await?;
+        let before = rows
+            .iter()
+            .find(|row| !row.in_use && row.kind == form.kind && kind.same_provider(&row.settings, &settings))
+            .map(|row| row.id);
         let mut tx = self.inner.db.write().await?;
         let id = match &existing {
-            Some(old) if same => {
-                let settings_json = settings.to_string();
-                sqlx::query!(
-                    "UPDATE sign_in_providers SET name = ?2, address = ?3, settings = ?4, enabled = 1,
-                            state = 'working', state_at = ?5 WHERE id = ?1",
-                    old.id,
-                    name,
-                    address,
-                    settings_json,
-                    now
-                )
-                .execute(&mut *tx)
-                .await?;
-                old.id
-            }
-            Some(old) => {
-                let linked = sqlx::query_scalar!("SELECT COUNT(*) FROM sign_in_links WHERE provider_id = ?1", old.id)
-                    .fetch_one(&mut *tx)
-                    .await?;
+            Some(old) if same => old.id,
+            old => {
+                let linked = match old {
+                    Some(old) => {
+                        sqlx::query_scalar!("SELECT COUNT(*) FROM sign_in_links WHERE provider_id = ?1", old.id)
+                            .fetch_one(&mut *tx)
+                            .await?
+                    }
+                    None => 0,
+                };
                 if linked > 0 && !form.unlink {
                     return Err(AccountsError::Conflict(Clash::IssuerChange));
                 }
-                let id = self.inner.context.new_id();
-                self.insert_provider(&mut tx, id, &form.kind, &name, &address, &settings, now).await?;
-                // The sign-in choices stay the owner's, for the new issuer.
-                let (who, starting) =
-                    (old.new_accounts.name(), serde_json::to_string(&old.starting).unwrap_or_default());
-                sqlx::query!(
-                    "UPDATE sign_in_providers SET new_accounts = ?2, new_accounts_group = ?3, new_accounts_limits = ?4,
-                            admin_group = ?5, sign_out_there = ?6 WHERE id = ?1",
-                    id,
-                    who,
-                    old.new_accounts_group,
-                    starting,
-                    old.admin_group,
-                    old.sign_out_there
-                )
-                .execute(&mut *tx)
-                .await?;
-                sqlx::query!("DELETE FROM sign_in_providers WHERE id = ?1", old.id).execute(&mut *tx).await?;
-                audit(old.id, None, &format!("a new issuer replaced the provider, unlinking {linked} accounts"));
-                id
-            }
-            None => {
-                let id = self.inner.context.new_id();
-                self.insert_provider(&mut tx, id, &form.kind, &name, &address, &settings, now).await?;
+                let id = match before {
+                    Some(id) => id,
+                    None => {
+                        let id = self.inner.context.new_id();
+                        sqlx::query!(
+                            "INSERT INTO sign_in_providers (id, kind, name, settings, address, created)
+                             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                            id,
+                            form.kind,
+                            name,
+                            settings_json,
+                            address,
+                            now
+                        )
+                        .execute(&mut *tx)
+                        .await?;
+                        id
+                    }
+                };
+                if let Some(old) = old {
+                    // The sign-in choices stay the owner's, for the new issuer.
+                    let (who, starting) =
+                        (old.new_accounts.name(), serde_json::to_string(&old.starting).unwrap_or_default());
+                    sqlx::query!(
+                        "UPDATE sign_in_providers SET new_accounts = ?2, new_accounts_group = ?3,
+                                new_accounts_limits = ?4, admin_group = ?5, sign_out_there = ?6 WHERE id = ?1",
+                        id,
+                        who,
+                        old.new_accounts_group,
+                        starting,
+                        old.admin_group,
+                        old.sign_out_there
+                    )
+                    .execute(&mut *tx)
+                    .await?;
+                    sqlx::query!("DELETE FROM sign_in_providers WHERE id = ?1", old.id).execute(&mut *tx).await?;
+                    audit(old.id, None, &format!("a new issuer replaced the provider, unlinking {linked} accounts"));
+                }
                 id
             }
         };
         let sealed = secret.as_deref().map(|s| self.seal_secret(id, s)).transpose()?;
         let (nonce, sealed) = sealed.map(|s| (s.nonce, s.sealed)).unzip();
         sqlx::query!(
-            "UPDATE sign_in_providers SET secret_nonce = ?2, secret_sealed = ?3 WHERE id = ?1",
+            "UPDATE sign_in_providers SET name = ?2, address = ?3, settings = ?4, enabled = 1, saved = 1, in_use = 1,
+                    state = 'working', state_at = ?5, secret_nonce = ?6, secret_sealed = ?7 WHERE id = ?1",
             id,
+            name,
+            address,
+            settings_json,
+            now,
             nonce,
             sealed
         )
@@ -400,33 +485,6 @@ impl Accounts {
         tracing::info!(provider = %id, by = %viewer.account, "a sign-in provider was saved");
         let row = self.provider_row(id).await?.ok_or(AccountsError::NotFound)?;
         self.provider_view(row).await
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    async fn insert_provider(
-        &self,
-        tx: &mut Tx,
-        id: Uuid,
-        kind: &str,
-        name: &str,
-        address: &str,
-        settings: &serde_json::Value,
-        now: i64,
-    ) -> Result<(), AccountsError> {
-        let settings = settings.to_string();
-        sqlx::query!(
-            "INSERT INTO sign_in_providers (id, kind, name, enabled, settings, address, state, state_at, created)
-             VALUES (?1, ?2, ?3, 1, ?4, ?5, 'working', ?6, ?6)",
-            id,
-            kind,
-            name,
-            settings,
-            address,
-            now
-        )
-        .execute(&mut **tx)
-        .await?;
-        Ok(())
     }
 
     /// Changes a provider's sign-in choices: on or off, automatic
@@ -533,6 +591,10 @@ impl Accounts {
     /// administrator.
     pub async fn remove_sign_in_provider(&self, viewer: &SessionViewer, id: Uuid) -> Result<(), AccountsError> {
         self.owner_only(viewer).await?;
+        let row = self.provider_row(id).await?.ok_or(AccountsError::NotFound)?;
+        if row.configured.is_some() {
+            return Err(AccountsError::Conflict(Clash::SetByEnvironment));
+        }
         let mut tx = self.inner.db.write().await?;
         let removed = sqlx::query!("DELETE FROM sign_in_providers WHERE id = ?1", id).execute(&mut *tx).await?;
         if removed.rows_affected() == 0 {
@@ -555,7 +617,7 @@ impl Accounts {
         .await?)
     }
 
-    /// `account`'s links, as `asking` (a session, left out of the counts)
+    /// `account`'s links through providers in use, as `asking` (a session, left out of the counts)
     /// sees them.
     async fn links(&self, account: Uuid, asking: Option<Uuid>) -> Result<Vec<LinkView>, AccountsError> {
         let rows = sqlx::query!(
@@ -568,12 +630,15 @@ impl Accounts {
                           AS "password_signs_in!: bool",
                       (SELECT COUNT(*) FROM sessions s WHERE s.link_id = l.id AND (?2 IS NULL OR s.id != ?2)) AS "sessions!: i64"
                FROM sign_in_links l JOIN sign_in_providers p ON p.id = l.provider_id JOIN accounts a ON a.id = l.account_id
-               WHERE l.account_id = ?1 ORDER BY p.created, p.id"#,
+               WHERE l.account_id = ?1 AND p.in_use = 1 ORDER BY p.created, p.id"#,
             account,
             asking
         )
         .fetch_all(self.inner.db.read())
         .await?;
+        // As the environment names it, when it does.
+        let names = self.provider_rows().await?;
+        let named = |id| names.iter().find(|p| p.id == id).map(|p| p.name.clone());
         // Ways in that count: a password that signs in (password sign-in
         // is on, or it's the owner's), and links of every kind but
         // Tailscale's, which names a device, not a person.
@@ -583,7 +648,7 @@ impl Accounts {
             .map(|r| LinkView {
                 provider: r.provider,
                 kind: r.kind.clone(),
-                provider_name: r.provider_name.clone(),
+                provider_name: named(r.provider).unwrap_or_else(|| r.provider_name.clone()),
                 name: r.name.clone(),
                 created: r.created,
                 last_used: r.last_used,

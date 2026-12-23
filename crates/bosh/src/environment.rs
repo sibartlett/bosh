@@ -1,15 +1,17 @@
 //! Settings from the environment ([ops.md](../../../specs/ops.md#settings-from-the-environment)):
 //! what's kept in the database and changed in Settings, set by whoever runs
 //! the server instead. They always win over what Settings saved. Secrets are
-//! kept in memory alone; the database notes only Bosh's address, to tell when
-//! it changes. An error names the variable, never what's in it.
+//! kept in memory alone; the database notes Bosh's address, to tell when it
+//! changes, and the sign-in provider, whose links it holds. An error names the variable, never what's in it.
 
 use std::ffi::OsString;
 use std::io::{self, Read};
 
+use accounts::sso::ConfiguredProvider;
 use away::{Address, Way};
 use integrations::{Configured, SettingsError};
 use serde_json::json;
+use zeroize::Zeroizing;
 
 /// The longest value read from a `…_FILE`'s file, in bytes.
 const FILE_AT_MOST: usize = 4096;
@@ -20,6 +22,11 @@ Settings from the environment, which Settings then only shows:
   BOSH_ADDRESS, BOSH_ADDRESS_WAY
           Bosh's address, as bosh.example.com, and how it's reached: proxy,
           funnel, tailscale or home_https
+  BOSH_OIDC_ISSUER, BOSH_OIDC_CLIENT_ID, BOSH_OIDC_CLIENT_SECRET,
+  BOSH_OIDC_NAME
+          The single sign-on provider, and its name for the sign-in button.
+          BOSH_OIDC_CLIENT_SECRET_FILE names a file to read the secret from
+          instead
   BOSH_SMTP_HOST, BOSH_SMTP_PORT, BOSH_SMTP_ENCRYPTION, BOSH_SMTP_FROM,
   BOSH_SMTP_USERNAME, BOSH_SMTP_PASSWORD
           The mail server. BOSH_SMTP_USERNAME_FILE and BOSH_SMTP_PASSWORD_FILE
@@ -115,12 +122,52 @@ pub struct Settings {
     pub address: Option<Address>,
     /// Connections: the mail server.
     pub connections: Vec<Configured>,
+    /// The single sign-on provider.
+    pub sign_on: Option<ConfiguredProvider>,
 }
 
 /// What the environment sets, `var` giving its variables.
 pub fn settings(var: &dyn Fn(&str) -> Option<OsString>) -> Result<Settings, EnvironmentError> {
     let vars = Vars(var);
-    Ok(Settings { address: address(&vars)?, connections: mail_server(&vars)?.into_iter().collect() })
+    Ok(Settings {
+        address: address(&vars)?,
+        connections: mail_server(&vars)?.into_iter().collect(),
+        sign_on: sign_on(&vars)?,
+    })
+}
+
+/// All of it or none: a provider that isn't given its secret turns every
+/// sign-in down, and the button needs a name.
+fn sign_on(vars: &Vars) -> Result<Option<ConfiguredProvider>, EnvironmentError> {
+    let issuer = vars.checked("BOSH_OIDC_ISSUER", "not an address, such as https://auth.example.com", |issuer| {
+        oidc::valid_issuer(issuer).then(|| issuer.to_owned())
+    })?;
+    let client_id = vars.checked("BOSH_OIDC_CLIENT_ID", "too long, or more than one line", |id| {
+        oidc::valid_credential(id).then(|| id.to_owned())
+    })?;
+    let secret = vars.secret("BOSH_OIDC_CLIENT_SECRET", "too long, or more than one line", oidc::valid_credential)?;
+    let name = vars.checked("BOSH_OIDC_NAME", "too long, or more than one line", accounts::sso::provider_name)?;
+    let missing = missing([
+        (issuer.is_none(), "BOSH_OIDC_ISSUER"),
+        (client_id.is_none(), "BOSH_OIDC_CLIENT_ID"),
+        (secret.is_none(), "BOSH_OIDC_CLIENT_SECRET (or BOSH_OIDC_CLIENT_SECRET_FILE)"),
+        (name.is_none(), "BOSH_OIDC_NAME"),
+    ]);
+    match (issuer, client_id, secret, name) {
+        (None, None, None, None) => Ok(None),
+        (Some(issuer), Some(client_id), Some(secret), Some(name)) => Ok(Some(ConfiguredProvider {
+            kind: "oidc",
+            name,
+            settings: json!({ "issuer": issuer, "client_id": client_id }),
+            secret: Zeroizing::new(secret.trim().to_owned()),
+        })),
+        _ => Err(EnvironmentError::Part("single sign-on", missing.join(", "))),
+    }
+}
+
+/// The names of what's missing.
+fn missing<const N: usize>(parts: [(bool, &'static str); N]) -> Vec<&'static str> {
+    parts.into_iter().filter_map(|(missing, name)| missing.then_some(name)).collect()
 }
 
 /// Both variables or neither: a name can't tell how it's reached (Tailscale
@@ -155,15 +202,12 @@ fn mail_server(vars: &Vars) -> Result<Option<Configured>, EnvironmentError> {
     let (username, password) = (credential("BOSH_SMTP_USERNAME")?, credential("BOSH_SMTP_PASSWORD")?);
     let username = username.map(|name| name.trim().to_owned());
 
-    let missing: Vec<&str> = [
+    let missing = missing([
         (host.is_none(), "BOSH_SMTP_HOST"),
         (from.is_none(), "BOSH_SMTP_FROM"),
         (username.is_none(), "BOSH_SMTP_USERNAME (or BOSH_SMTP_USERNAME_FILE)"),
         (password.is_none(), "BOSH_SMTP_PASSWORD (or BOSH_SMTP_PASSWORD_FILE)"),
-    ]
-    .into_iter()
-    .filter_map(|(missing, name)| missing.then_some(name))
-    .collect();
+    ]);
     // Kubernetes sets the port to an address (`tcp://10.0.0.5:25`) for a
     // service called `bosh-smtp`: that alone sets nothing.
     let given = vars.given("BOSH_SMTP_PORT")?;
@@ -266,6 +310,43 @@ mod tests {
         ] {
             let err = address(name, way).unwrap_err();
             assert!(err.starts_with(said), "{err}");
+        }
+    }
+
+    #[test]
+    fn single_sign_on_is_whole_or_named() {
+        let set = |changes: &[(&str, &str)]| {
+            let whole = [
+                ("BOSH_OIDC_ISSUER", " https://auth.example.com "),
+                ("BOSH_OIDC_CLIENT_ID", "bosh"),
+                ("BOSH_OIDC_CLIENT_SECRET", "hunter2\n"),
+                ("BOSH_OIDC_NAME", "Authentik"),
+            ];
+            settings(&|name| {
+                changes.iter().chain(&whole).find(|(n, _)| *n == name).map(|(_, value)| OsString::from(value))
+            })
+            .map(|settings| settings.sign_on)
+            .map_err(|err| err.to_string())
+        };
+        let provider = set(&[]).unwrap().unwrap();
+        assert_eq!(provider.settings, json!({ "issuer": "https://auth.example.com", "client_id": "bosh" }));
+        assert_eq!((provider.name.as_str(), provider.secret.as_str()), ("Authentik", "hunter2"));
+        assert!(!format!("{provider:?}").contains("hunter2"));
+        let secret = set(&[("BOSH_OIDC_CLIENT_SECRET", ""), ("BOSH_OIDC_NAME", " ")]).unwrap_err();
+        assert_eq!(
+            secret,
+            "single sign-on is only partly set: set BOSH_OIDC_CLIENT_SECRET (or BOSH_OIDC_CLIENT_SECRET_FILE), \
+             BOSH_OIDC_NAME too"
+        );
+        for (name, value) in [
+            ("BOSH_OIDC_ISSUER", "auth.example.org"),
+            ("BOSH_OIDC_ISSUER", "https://sam:hunter2@auth.example.com"),
+            ("BOSH_OIDC_CLIENT_ID", "bosh\nbosh"),
+            ("BOSH_OIDC_CLIENT_SECRET", "hunter2\nhunter2"),
+            ("BOSH_OIDC_NAME", "Authentik\nAuthelia"),
+        ] {
+            let err = set(&[(name, value)]).unwrap_err();
+            assert!(err.starts_with(&format!("{name} can't be used")) && !err.contains(value), "{err}");
         }
     }
 

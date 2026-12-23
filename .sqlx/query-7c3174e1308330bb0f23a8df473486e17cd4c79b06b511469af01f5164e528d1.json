@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT p.id AS \"provider!: Uuid\", s.id AS \"session!: Uuid\", s.sign_out_hint_nonce, s.sign_out_hint_sealed\n               FROM sessions s\n               JOIN sign_in_links l ON l.id = s.link_id JOIN sign_in_providers p ON p.id = l.provider_id\n               WHERE s.token_hash = ?1 AND p.sign_out_there = 1 AND p.enabled = 1",
+  "query": "SELECT p.id AS \"provider!: Uuid\", s.id AS \"session!: Uuid\", s.sign_out_hint_nonce, s.sign_out_hint_sealed\n               FROM sessions s\n               JOIN sign_in_links l ON l.id = s.link_id JOIN sign_in_providers p ON p.id = l.provider_id\n               JOIN sign_in_providers_on o ON o.id = p.id\n               WHERE s.token_hash = ?1 AND p.sign_out_there = 1",
   "describe": {
     "columns": [
       {
@@ -58,5 +58,5 @@
       true
     ]
   },
-  "hash": "e9fa16b49b4c89ae1b58b3265d31926a22b28af7df46bc52fb0cc4261c325175"
+  "hash": "7c3174e1308330bb0f23a8df473486e17cd4c79b06b511469af01f5164e528d1"
 }

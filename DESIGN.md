@@ -3846,6 +3846,16 @@ page in the order the work is done.
     both positions, and a notice shows only when someone is shut out
     meanwhile, naming the accounts with no password and no Tailscale
     link. Counts are singular for one ("1 account").
+    **Set by the server's environment** (the mock's own select): the same
+    facts, "Set" for the secret, over the `muted` line with a lock ("Set
+    by the BOSH_OIDC_… variables in the server's environment."), as [the
+    mail server](#settings--connections--mail-server) has. Try a sign-in, the
+    switch and the sections below stay; Change… and Remove… go, and the
+    provider's form shows this page. A `trouble` notice leads when
+    accounts are linked only through a provider not used now (how many,
+    that the links are kept, and who has no password), or when Bosh has
+    no address for the provider to send people back to, with **Set Bosh's
+    address…** and no redirect address.
   - **What a try read** (`.so-tried`): a `raised` card under the
     actions, "Authentik signed in simon", the provider's id for them in
     mono, name, groups as small mono chips, second factor, and what it

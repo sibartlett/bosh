@@ -121,6 +121,18 @@ impl Settings {
     }
 }
 
+/// Whether `issuer` can be a provider's issuer: an address, not checked
+/// with the provider.
+pub fn valid_issuer(issuer: &str) -> bool {
+    Settings::read(&serde_json::json!({ "issuer": issuer, "client_id": "any" })).is_ok()
+}
+
+/// Whether `text` can be a client id, or a client secret.
+pub fn valid_credential(text: &str) -> bool {
+    let text = text.trim();
+    !text.is_empty() && text.len() <= SETTING_AT_MOST && !text.chars().any(char::is_control)
+}
+
 /// A token endpoint's answer.
 #[derive(Deserialize)]
 struct Tokens {
@@ -539,7 +551,10 @@ impl Kind for Oidc {
     }
 
     fn same_provider(&self, a: &Value, b: &Value) -> bool {
-        let issuer = |v: &Value| v.get("issuer").and_then(Value::as_str).map(str::to_owned);
+        // A slash at its end aside, as `check` settles that.
+        let issuer = |v: &Value| {
+            v.get("issuer").and_then(Value::as_str).map(|i| i.trim().strip_suffix('/').unwrap_or(i.trim()).to_owned())
+        };
         issuer(a).is_some() && issuer(a) == issuer(b)
     }
 

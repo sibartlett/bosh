@@ -1050,6 +1050,7 @@
     "linkedElsewhere": "That identity is linked to another account here.",
     "off": "Signing in through this provider is turned off.",
     "issuerChange": "A new issuer is another provider: it unlinks the {{linked}} accounts linked now. Agree to that to save it.",
+    "setByEnvironment": "The server's environment sets this provider, so it's changed there.",
     "anyoneUnconfirmed": "Confirm that the provider's own rules limit who reaches this server before making accounts for anyone it signs in.",
     "onlyWayIn": "It's the account's only way to sign in. Set a password before unlinking it.",
     "onlyWayInWhileOff": "Password sign-in is off, so it's the account's only way to sign in.",

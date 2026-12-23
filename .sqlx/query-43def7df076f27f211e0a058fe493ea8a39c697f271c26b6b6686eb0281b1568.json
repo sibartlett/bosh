@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT a.name, a.password_hash IS NOT NULL AS \"password!: bool\" FROM accounts a\n               WHERE EXISTS (SELECT 1 FROM sign_in_links l JOIN sign_in_providers p ON p.id = l.provider_id\n                             WHERE l.account_id = a.id AND p.kind = ?2 AND p.in_use = 0)\n                 AND NOT EXISTS (SELECT 1 FROM sign_in_links l WHERE l.account_id = a.id AND l.provider_id = ?1)\n               ORDER BY a.name",
+  "describe": {
+    "columns": [
+      {
+        "name": "name",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "password!: bool",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "43def7df076f27f211e0a058fe493ea8a39c697f271c26b6b6686eb0281b1568"
+}

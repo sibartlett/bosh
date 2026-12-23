@@ -36,6 +36,10 @@ impl Kind for Fake {
         Box::pin(async move {
             match settings["issuer"].as_str() {
                 Some("https://down.example") => Err(KindError::Unreachable("refused".into())),
+                // Its own issuer ends in a slash.
+                Some("https://slash.example") => {
+                    Ok(serde_json::json!({ "issuer": "https://slash.example/", "client_id": settings["client_id"] }))
+                }
                 Some(_) => Ok(settings.clone()),
                 None => Err(KindError::Setting("issuer")),
             }
@@ -43,7 +47,8 @@ impl Kind for Fake {
     }
 
     fn same_provider(&self, a: &serde_json::Value, b: &serde_json::Value) -> bool {
-        a["issuer"] == b["issuer"]
+        let issuer = |v: &serde_json::Value| v["issuer"].as_str().unwrap().trim_end_matches('/').to_owned();
+        issuer(a) == issuer(b)
     }
 
     fn start<'a>(
@@ -55,6 +60,9 @@ impl Kind for Fake {
         self.asked.lock().unwrap().push(ask);
         assert_eq!(provider.secret, Some("s3cret"), "the secret is opened for the kind");
         assert_eq!(provider.redirect, "https://bosh.example/api/v1/auth/sso/callback");
+        if provider.settings["issuer"] == "https://slash.example" {
+            return Box::pin(std::future::ready(Err(KindError::WrongIssuer)));
+        }
         Box::pin(std::future::ready(Ok(format!("https://idp.example/authorize?state={}", flow.state))))
     }
 
@@ -183,7 +191,7 @@ impl Setup {
         self.through(Start::SignIn { device: &device() }, Ok(who), None).await.0
     }
 
-    async fn new_accounts(
+    pub(crate) async fn new_accounts(
         &self,
         who: NewAccounts,
         group: Option<&str>,
@@ -201,12 +209,12 @@ impl Setup {
         self.accounts.change_sign_in_provider(&self.owner, self.provider, change).await.map(|_| ())
     }
 
-    async fn admin_group(&self, group: &str) {
+    pub(crate) async fn admin_group(&self, group: &str) {
         let change = ProviderChange { admin_group: Some(Some(group.into())), ..ProviderChange::default() };
         self.accounts.change_sign_in_provider(&self.owner, self.provider, change).await.unwrap();
     }
 
-    async fn viewer(&self, finished: &Finished) -> SessionViewer {
+    pub(crate) async fn viewer(&self, finished: &Finished) -> SessionViewer {
         let Finished::SignedIn { signed_in, .. } = finished else { panic!("not signed in: {finished:?}") };
         self.accounts.session(signed_in.token.expose()).await.unwrap().unwrap()
     }

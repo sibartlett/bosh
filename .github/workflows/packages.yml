@@ -343,6 +343,7 @@ jobs:
           BOSH_LOG_FORMAT: ""
           BOSH_TAILSCALE_SOCKET: ""
           BOSH_ADDRESS: ""
+          BOSH_OIDC_ISSUER: ""
           BOSH_SMTP_HOST: ""
         run: |
           mkdir -p config media
