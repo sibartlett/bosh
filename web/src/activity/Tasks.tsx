@@ -106,7 +106,7 @@ export function Tasks() {
                 {/* A list styled without bullets is still a list: Safari drops it otherwise. */}
                 <ul className="wl-rows" role="list">
                   {rows.map((card) => (
-                    <TaskRow key={card.id} card={card} onHistory={onHistory} />
+                    <TaskRow key={card.id} card={card} visit={shownAt} onHistory={onHistory} />
                   ))}
                 </ul>
               </section>
@@ -127,7 +127,7 @@ export function Tasks() {
 /**
  * Keeps focus in a row that moves to another group (a new list, so a new
  * row): the button that had it, found again by the row's name and its
- * action, else the row's name. Focus moved elsewhere on purpose is left be.
+ * action, else (gone, or still busy) the row's name. Focus moved elsewhere on purpose is left be.
  */
 function useKeptFocus() {
   const had = useRef<{ el: HTMLElement; name: string; action?: string } | null>(null);
@@ -146,7 +146,8 @@ function useKeptFocus() {
     }
     const name = document.getElementById(was.name);
     const target =
-      (was.action && name?.closest("li")?.querySelector<HTMLElement>(`[data-action="${was.action}"]`)) || name;
+      (was.action && name?.closest("li")?.querySelector<HTMLElement>(`[data-action="${was.action}"]:not(:disabled)`)) ||
+      name;
     target?.focus({ preventScroll: true });
     had.current = target ? { el: target, name: was.name, action: target.dataset.action } : null;
   });

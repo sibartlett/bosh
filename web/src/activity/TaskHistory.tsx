@@ -117,6 +117,12 @@ type Row =
   | { type: "night"; key: string; started: Date; ended: Date; runs: Run[] }
   | { type: "file"; key: string; started: Date; ended: Date; file: FailedFile };
 
+/** What a night's runs did, each file once, as the last run to name it had it: made, and couldn't be. */
+function nightCounts(runs: Run[]): { done: number; fails: number } {
+  const sum = (of: (run: Run) => number) => runs.reduce((n, r) => n + Math.max(0, of(r)), 0);
+  return { done: sum((r) => r.done - (r.done_again ?? 0)), fails: sum((r) => r.failed - (r.failed_again ?? 0)) };
+}
+
 /** Runs as rows: a backlog's runs of one night, on the server's clock, are one. */
 export function rowsOf(runs: Run[], zone?: string): Row[] {
   const rows: Row[] = [];
@@ -205,7 +211,11 @@ export function TaskHistory({ headRef }: { headRef: Ref<HTMLHeadingElement> }) {
         }))
     : [];
   const zone = knownZone(stats.data?.time_zone);
-  const rows = [...rowsOf(shownRuns, zone), ...fileRows].sort((a, b) => b.ended.getTime() - a.ended.getTime());
+  const rows = [
+    // Failed only: not a night whose failures a later run made.
+    ...rowsOf(shownRuns, zone).filter((r) => !failed || r.type !== "night" || nightCounts(r.runs).fails > 0),
+    ...fileRows,
+  ].sort((a, b) => b.ended.getTime() - a.ended.getTime());
   const chosenStats = kind ? statsOf(stats.data?.items ?? [], kind) : null;
   const failedCount = kind
     ? (chosenStats?.failed_runs ?? 0)
@@ -213,24 +223,30 @@ export function TaskHistory({ headRef }: { headRef: Ref<HTMLHeadingElement> }) {
   const retrying = new Set((jobs.data?.retrying ?? []).map((j) => j.id));
   const now = new Date();
   // Checks that found nothing, by day: a line at each day's foot, not with failures only.
-  const checks = new Map<string, number>();
+  const checks = new Map<string, { at: Date; found: number }>();
   if (!failed) {
     for (const k of stats.data?.items ?? []) {
       if (kind && !jobsOf(kind).includes(k.kind)) continue;
       for (const d of k.days) {
         if (!d.checks) continue;
-        const key = dayKey(new Date(d.start), zone);
-        checks.set(key, (checks.get(key) ?? 0) + d.checks);
+        const at = new Date(d.start);
+        const key = dayKey(at, zone);
+        checks.set(key, { at, found: (checks.get(key)?.found ?? 0) + d.checks });
       }
     }
   }
-  const days: { day: string; at: Date; rows: Row[] }[] = [];
+  const days = new Map<string, { day: string; at: Date; rows: Row[] }>();
   for (const row of rows) {
     const day = dayKey(row.ended, zone);
-    const last = days[days.length - 1];
-    if (last?.day === day) last.rows.push(row);
-    else days.push({ day, at: row.ended, rows: [row] });
+    const there = days.get(day);
+    if (there) there.rows.push(row);
+    else days.set(day, { day, at: row.ended, rows: [row] });
   }
+  // A day with nothing but checks shows too, once every run of it would have been read.
+  for (const [day, { at }] of checks) {
+    if (!days.has(day) && at.getTime() >= frontier) days.set(day, { day, at, rows: [] });
+  }
+  const shownDays = [...days.values()].sort((a, b) => b.day.localeCompare(a.day));
   return (
     <section className="tasks-sec tk-hist" aria-labelledby="tk-hist-h" id="tk-history">
       <h2 id="tk-hist-h" ref={headRef} tabIndex={-1}>
@@ -289,22 +305,24 @@ export function TaskHistory({ headRef }: { headRef: Ref<HTMLHeadingElement> }) {
         </p>
       ) : (
         <div aria-busy={runs.isPlaceholderData || undefined}>
-          {days.map((day) => {
-            const found = checks.get(day.day) ?? 0;
+          {shownDays.map((day) => {
+            const found = checks.get(day.day)?.found ?? 0;
             return (
               <section key={day.day} className="tk-day" aria-label={dayName(day.at, now, zone)}>
                 <h3>{dayName(day.at, now, zone)}</h3>
-                <ul className="tk-list">
-                  {day.rows.map((row) => (
-                    <HistoryRow
-                      key={row.key}
-                      row={row}
-                      zone={zone}
-                      tried={tried}
-                      retryable={row.type === "run" && (retrying.has(row.run.job) || triedJobs.has(row.run.id))}
-                    />
-                  ))}
-                </ul>
+                {day.rows.length > 0 && (
+                  <ul className="tk-list">
+                    {day.rows.map((row) => (
+                      <HistoryRow
+                        key={row.key}
+                        row={row}
+                        zone={zone}
+                        tried={tried}
+                        retryable={row.type === "run" && (retrying.has(row.run.job) || triedJobs.has(row.run.id))}
+                      />
+                    ))}
+                  </ul>
+                )}
                 {found > 0 && (
                   <p className="tk-folded">{t("tasks.history.checks", { count: found, shown: count(found) })}</p>
                 )}
@@ -334,6 +352,9 @@ function timeWords(row: Row, zone?: string): string {
   return t("activity:tasks.history.span", { from: timeOfDay(row.started, zone), to: timeOfDay(row.ended, zone) });
 }
 
+/** A row's outcome: with no action beside it, it runs on through the action's column. */
+const outClass = (acts: boolean) => (acts ? "tk-out" : "tk-out is-wide");
+
 /** Who keeps what was asked to try again. */
 type Tried = {
   /** This run's job, not a later run of it. */
@@ -346,8 +367,7 @@ function HistoryRow({ row, retryable, tried, zone }: { row: Row; retryable: bool
   const [open, setOpen] = useState(false);
   if (row.type === "file") return <FileRow row={row} zone={zone} />;
   if (row.type === "night") {
-    const done = row.runs.reduce((n, r) => n + r.done, 0);
-    const fails = row.runs.reduce((n, r) => n + r.failed, 0);
+    const { done, fails } = nightCounts(row.runs);
     const gave = row.runs.filter((r) => r.stopped_for === "playback").sort((a, b) => a.ended.localeCompare(b.ended));
     const made =
       gave.length === 0
@@ -363,12 +383,12 @@ function HistoryRow({ row, retryable, tried, zone }: { row: Row; retryable: bool
           <strong>{workName("previews")}</strong>
           <span>{t("tasks.history.videos", { count: done, shown: count(done) })}</span>
         </span>
-        <span className="tk-out">
+        <span className={outClass(done > 0)}>
           <Icon name={fails ? "alert" : "check"} className={fails ? "tk-caution" : undefined} />
           <span>{fails ? t("tasks.history.nightFails", { made, count: fails, shown: count(fails) }) : made}</span>
         </span>
-        <span className="tk-act">
-          {done > 0 && (
+        {done > 0 && (
+          <span className="tk-act">
             <Button
               kind="quiet"
               className="act-small"
@@ -379,8 +399,8 @@ function HistoryRow({ row, retryable, tried, zone }: { row: Row; retryable: bool
               {t("tasks.history.which")}
               <Icon name="down" className="chev" />
             </Button>
-          )}
-        </span>
+          </span>
+        )}
         {done > 0 && (
           <div className="tk-which" id={listId} hidden={!open}>
             {open && <ItemsList runs={row.runs} done={done} failures={false} />}
@@ -394,6 +414,7 @@ function HistoryRow({ row, retryable, tried, zone }: { row: Row; retryable: bool
   const subject = subjectWords(run.subject);
   // A run whose files failed opens to them, and can try them again.
   const which = !failed && run.failed > 0 && NAMES_ITEMS.has(run.kind);
+  const acts = which || (failed && retryable);
   const listId = `tk-${run.id}-items`;
   return (
     <li className={failed ? "tk-row is-failed" : "tk-row"}>
@@ -409,7 +430,7 @@ function HistoryRow({ row, retryable, tried, zone }: { row: Row; retryable: bool
           subject && <span>{subject}</span>
         )}
       </span>
-      <span className="tk-out">
+      <span className={outClass(acts)}>
         <Icon
           name={failed || run.failed ? "alert" : run.outcome === "waiting" ? "clock" : "check"}
           className={failed || run.failed ? "tk-caution" : undefined}
@@ -422,21 +443,23 @@ function HistoryRow({ row, retryable, tried, zone }: { row: Row; retryable: bool
               : runWords(run)}
         </span>
       </span>
-      <span className="tk-act">
-        {failed && retryable && <RetryJob job={run.job} run={run.id} what={runKindName(run.kind)} tried={tried} />}
-        {which && (
-          <Button
-            kind="quiet"
-            className="act-small"
-            aria-expanded={open}
-            aria-controls={listId}
-            onClick={() => setOpen(!open)}
-          >
-            {t("tasks.history.which")}
-            <Icon name="down" className="chev" />
-          </Button>
-        )}
-      </span>
+      {acts && (
+        <span className="tk-act">
+          {failed && <RetryJob job={run.job} run={run.id} what={runKindName(run.kind)} tried={tried} />}
+          {which && (
+            <Button
+              kind="quiet"
+              className="act-small"
+              aria-expanded={open}
+              aria-controls={listId}
+              onClick={() => setOpen(!open)}
+            >
+              {t("tasks.history.which")}
+              <Icon name="down" className="chev" />
+            </Button>
+          )}
+        </span>
+      )}
       {which && (
         <div className="tk-which" id={listId} hidden={!open}>
           {open && <ItemsList runs={[run]} done={run.failed} failures />}
@@ -490,12 +513,12 @@ function ItemsList({ runs, done, failures }: { runs: Run[]; done: number; failur
   });
   if (answers.some((a) => a.isPending)) return <Skeleton className="h-16 rounded-md" />;
   if (answers.some((a) => a.error)) return <p className="tk-folded">{t("tasks.history.whichUnread")}</p>;
+  // A file named by more than one of the runs (made again, or failed again) is listed once, as the
+  // latest run had it: as the row counts them, so the two agree.
+  const named = [...new Map(answers.flatMap((a) => a.data?.items ?? []).map((i) => [i.item, i])).values()];
+  const listed = named.filter((i) => (failures ? !!i.error : !i.error));
   // Failures never fold; the videos made show the first few.
-  const listed = answers.flatMap((a) => a.data?.items ?? []).filter((i) => (failures ? !!i.error : !i.error));
-  // A file named by more than one of the runs (made again, or failed again) is listed once, as the latest run had it.
-  const named = [...new Map(listed.map((i) => [i.item, i])).values()];
-  const items = failures ? named : named.slice(0, VIDEOS_SHOWN);
-  // Counted as the row counts them, each time made, so the two agree.
+  const items = failures ? listed : listed.slice(0, VIDEOS_SHOWN);
   const more = Math.max(0, done - items.length);
   const canRetry = failures && answers.some((a) => a.data?.retries && a.data.items.some((i) => i.error && !i.retried));
   return (
@@ -605,7 +628,7 @@ function FileRow({ row, zone }: { row: Extract<Row, { type: "file" }>; zone?: st
         <span>{file.library.name}</span>
         {!made && <small className="path">{file.path}</small>}
       </span>
-      <span className="tk-out" ref={out} tabIndex={-1}>
+      <span className={outClass(!trying && !made)} ref={out} tabIndex={-1}>
         {trying ? <Spinner /> : made ? <Icon name="check" /> : <Icon name="alert" className="tk-caution" />}
         <span>
           {trying ? (
@@ -633,8 +656,8 @@ function FileRow({ row, zone }: { row: Extract<Row, { type: "file" }>; zone?: st
           )}
         </span>
       </span>
-      <span className="tk-act">
-        {!trying && !made && (
+      {!trying && !made && (
+        <span className="tk-act">
           <Button
             kind="quiet"
             className="act-small"
@@ -644,8 +667,8 @@ function FileRow({ row, zone }: { row: Extract<Row, { type: "file" }>; zone?: st
           >
             {t("tasks.history.tryAgain")}
           </Button>
-        )}
-      </span>
+        </span>
+      )}
     </li>
   );
 }
