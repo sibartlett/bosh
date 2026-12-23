@@ -15,6 +15,7 @@ import { Link, useNavigate } from "react-router";
 import { api, call, Failure, type Library } from "../api";
 import { count, scanLeft, when } from "../format";
 import { libraryQuery } from "../folders";
+import { refreshForgotten } from "../forgetFiles";
 import { i18n, t as translate } from "../i18n";
 import { useScanStatus } from "../scanStatus";
 import type { components } from "../schema";
@@ -364,9 +365,7 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
     files,
     more: "libraries.forget.more",
     forget: () => call(api.POST("/api/v1/libraries/{id}/locations/{location}/forget", { params: { path } })),
-    changes: ["home"],
     said: (forgotten) => t("libraries.forgotSaid", { files: forgotten, name: library.name }),
-    refresh,
   });
   const held = useForget({
     library,
@@ -379,9 +378,7 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
     files: missing,
     more: "libraries.held.more",
     forget: () => call(api.POST("/api/v1/libraries/{id}/locations/{location}/forget-missing", { params: { path } })),
-    changes: ["home", "work", "show"],
     said: (forgotten) => t("libraries.held.said", { files: forgotten }),
-    refresh,
   });
   return (
     <li className="flex flex-col gap-2 rounded-sm bg-sunken px-3 py-2">
@@ -451,8 +448,8 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
 
 /**
  * Forgetting a folder's files, asked first: `ask` opens the question,
- * `dialog` is it while open. Forgotten, the folder is read again with
- * what `changes` names, and `said` says it.
+ * `dialog` is it while open. Forgotten, the folder and the titles that
+ * had its files are read again, and `said` says it.
  */
 function useForget(props: {
   library: Library;
@@ -463,10 +460,7 @@ function useForget(props: {
   /** The words for what becomes of them. */
   more: "libraries.forget.more" | "libraries.held.more";
   forget: () => Promise<{ files: number }>;
-  changes: string[];
   said: (files: string) => string;
-  /** Reads the folder again. */
-  refresh: () => void;
 }): { ask: () => void; dialog: ReactNode } {
   const { t } = useTranslation("settings");
   const client = useQueryClient();
@@ -477,8 +471,7 @@ function useForget(props: {
     mutationFn: props.forget,
     onSuccess: (answer) => {
       setAsking(false);
-      props.refresh();
-      for (const first of props.changes) void client.invalidateQueries({ queryKey: [first] });
+      refreshForgotten(client);
       say(props.said(t("libraries.files", { count: answer.files, shown: count(answer.files) })));
     },
   });

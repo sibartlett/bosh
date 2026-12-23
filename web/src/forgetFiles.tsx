@@ -3,7 +3,7 @@
 // and those in a folder that's offline, a show's episodes' too. Asked
 // first, saying how many files, that nothing on disk is touched, and what
 // becomes of the title. The same verbs as Settings → Libraries' Forget.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api, call } from "./api";
 import { count } from "./format";
@@ -24,6 +24,12 @@ export function useUnplayable(work: string, admin: boolean) {
   return { missing: data?.missing ?? 0, offline: data?.offline ?? 0, playable: data?.playable ?? 0 };
 }
 
+/** Files were forgotten, here or in Settings: the titles that had them, Home and the libraries' folders are read again. */
+export function refreshForgotten(client: QueryClient) {
+  for (const key of [["work"], ["show"], ["season"], ["home"], ["settings", "library"]])
+    void client.invalidateQueries({ queryKey: key });
+}
+
 /** Asks before forgetting `work`'s files that can't play; `onDone` says what happened. */
 export function ForgetFiles(props: {
   work: string;
@@ -39,11 +45,7 @@ export function ForgetFiles(props: {
   const forget = useMutation({
     mutationFn: () => call(api.POST("/api/v1/works/{id}/forget", { params: { path: { id: props.work } } })),
     onSuccess: (answer) => {
-      // The title, its show's rows, its library and Home change.
-      void client.invalidateQueries({ queryKey: ["work"] });
-      void client.invalidateQueries({ queryKey: ["show"] });
-      void client.invalidateQueries({ queryKey: ["home"] });
-      void client.invalidateQueries({ queryKey: ["settings", "library"] });
+      refreshForgotten(client);
       props.onDone(t("forget.said", { files: t("forget.files", { count: answer.files, shown: count(answer.files) }) }));
     },
   });

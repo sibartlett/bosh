@@ -1,7 +1,8 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { at, events, me, serve, start, type Handler } from "../testing";
+import { at, events, me, serve, settled, start, type Handler } from "../testing";
+import { forgetAnnounced } from "../ui/backOut";
 
 vi.mock("hls.js", () => ({ default: class {} }));
 
@@ -298,13 +299,14 @@ test("a film alone of its box set here has the heading only, and none without a 
   });
   expect(within(strip).queryByRole("list")).toBeNull();
   cleanup();
-  signedIn({
+  const sent = signedIn({
     "GET /api/v1/works/w2": () => ({ status: 200, body: tenet }),
     "GET /api/v1/works/w2/box-set": () => ({ status: 204 }),
   });
-  start("/works/w2");
+  const { client } = start("/works/w2");
   await screen.findByRole("heading", { level: 1, name: tenet.title });
-  await new Promise((r) => setTimeout(r, 50));
+  await waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/works/w2/box-set")).toBe(true));
+  await settled(client);
   expect(screen.queryByRole("region", { name: /Part of/ })).toBeNull();
 });
 
@@ -452,13 +454,14 @@ test("a box set's film that isn't here, once requested, keeps the focus on its s
       return { status: 201, body: made };
     },
   });
-  start("/box-sets/b1");
+  const { client } = start("/box-sets/b1");
   const request = await screen.findByRole("button", { name: "Request The Hunger Games: Catching Fire" });
-  document.getElementById("announce")?.replaceChildren();
+  forgetAnnounced();
   await userEvent.click(request);
   // Request gives way to its state, which takes the focus rather than the page.
   await waitFor(() => expect(document.activeElement?.classList.contains("rq-line")).toBe(true));
   expect(document.activeElement?.textContent).toMatch(/Requested/);
-  await new Promise((done) => setTimeout(done, 100));
-  expect(document.getElementById("announce")?.textContent ?? "", "said by the line it's on").toBe("");
+  await settled(client);
+  // The region would be there again as soon as anything was announced, its words a moment after.
+  expect(document.getElementById("announce"), "said by the line it's on").toBeNull();
 });

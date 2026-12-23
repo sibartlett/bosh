@@ -1,7 +1,7 @@
 // What the client's tests share: a server answering from a list of
 // routes, and the client started at an address.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 import { Fragment, StrictMode, useLayoutEffect } from "react";
 import { expect, vi } from "vitest";
 import { MemoryRouter, useLocation, useNavigate } from "react-router";
@@ -102,6 +102,21 @@ export function start(path = "/", { strict = false, state }: { strict?: boolean;
     </Wrap>,
   );
   return { client };
+}
+
+/**
+ * Everything `client` asked for has been answered, and the page drawn with
+ * it: what it was going to show, it shows by now. For a check that
+ * something doesn't show, once what would have shown it has been asked for.
+ */
+export async function settled(client: QueryClient) {
+  const asking = () => client.isFetching() + client.isMutating();
+  do {
+    await waitFor(() => expect(asking(), "requests still waiting for an answer").toBe(0));
+    // The page hears of an answer from a timer of no length: one set now
+    // comes after it, and `act` draws what it changed, which may ask for more.
+    await act(() => new Promise((heard) => setTimeout(heard, 0)));
+  } while (asking() > 0);
 }
 
 export const me = { account: { id: "a", name: "Sam" }, profile: { id: "p", name: "Sam", role: "owner" } };

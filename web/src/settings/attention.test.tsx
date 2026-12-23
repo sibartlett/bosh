@@ -4,7 +4,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
-import { at, events, me, serve, start, type Handler } from "../testing";
+import { at, events, me, serve, settled, start, type Handler } from "../testing";
 import { Icon, type IconName } from "../ui";
 
 /** The path an icon draws, to tell which icon a page shows. */
@@ -823,7 +823,7 @@ test("an offline folder says what that means, is checked again, and its files ca
       return { status: 200, body: { files: 1342 } };
     },
   });
-  start("/settings/libraries");
+  const { client } = start("/settings/libraries");
   expect(await screen.findByText("Offline since Nov 20.")).toBeTruthy();
   expect(screen.getByText(/Its 1,342 files show as unavailable, and nothing has been removed/)).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Check again" }));
@@ -832,7 +832,7 @@ test("an offline folder says what that means, is checked again, and its files ca
   // Another folder's scan ending isn't this one's.
   stream.send("scan_started", { library: "l1", location: "f9", scan: 9 });
   stream.send("scan_finished", { library: "l1", location: "f9", scan: 9 });
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await settled(client);
   expect(screen.getByRole("button", { name: "Checking…" })).toBeTruthy();
   // Its own ends with the folder still offline: it can be checked again.
   stream.send("scan_started", { library: "l1", location: "f1", scan: 1 });
@@ -880,6 +880,31 @@ test("a folder holding its missing files says how many, and forgets only those w
   expect(sentTo(sent, "POST /api/v1/libraries/l1/locations/f1/forget")).toHaveLength(0);
   await waitFor(() => expect(screen.queryByText("120 files missing.")).toBeNull());
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test.each([
+  ["an offline folder", { reachable: false, offline_since: "2026-11-20T08:00:00Z" }, "forget", "Forget 1,342 files"],
+  ["a folder holding its missing files", { missing: 120, holding: true }, "forget-missing", "Forget 120 files"],
+])("forgetting files of %s reads titles opened before it again", async (_, more, route, confirm) => {
+  signedIn({
+    "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail(more) }),
+    [`POST /api/v1/libraries/l1/locations/f1/${route}`]: () => ({ status: 200, body: { files: 1 } }),
+  });
+  const { client } = start("/settings/libraries");
+  // Read a moment ago, so still current: a film, a show and its season.
+  const read = [
+    ["work", "w1"],
+    ["show", "s1"],
+    ["season", "s1", 1],
+  ];
+  for (const key of read) client.setQueryData(key, {});
+  const stale = () => read.filter((key) => client.getQueryState(key)?.isInvalidated);
+  await userEvent.click(await screen.findByRole("button", { name: "Forget files…" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(stale()).toEqual([]);
+  await userEvent.click(within(dialog).getByRole("button", { name: confirm }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(stale()).toEqual(read);
 });
 
 test("a folder with missing files it isn't holding shows nothing of them", async () => {

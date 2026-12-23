@@ -1,7 +1,7 @@
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
-import { at, me, serve, start, type Route } from "../testing";
+import { at, me, serve, settled, start, type Route } from "../testing";
 
 vi.mock("hls.js", () => ({ default: class {} }));
 afterEach(() => {
@@ -272,8 +272,7 @@ test("a task stays through a refresh that fails, and goes when the server refuse
     await client.refetchQueries({ queryKey: ["settings", "connections"] });
     expect(asked()).toBeGreaterThan(before);
     expect(client.getQueryState(["settings", "connections"])?.status).toBe("error");
-    // Drawn with it.
-    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    await settled(client);
   };
   await again(500);
   expect(screen.getByRole("button", { name: /Notifications, 2 unread, 1/ })).toBeTruthy();
