@@ -114,8 +114,14 @@ playlists in Watching Bosh. Use one smart collection to show how watch
 history, viewing limits and the library change what each person sees.
 Keep the demo exercise to titles chosen by hand and their rows.
 
-**Troubleshooting and Reference.** Pair the two lists below Managing
-your server. Stack troubleshooting first on phones. Start with what a viewer
+**Integrations.** List integrations below the server guides in the same two
+columns. Use the product name in each task title and keep the shared guide
+icons. Show the choice between Serve and Funnel for Tailscale, the home
+and public certificate options for Caddy, and the redirect and group
+settings for Authentik. Link from the task where the owner makes the choice.
+
+**Troubleshooting and Reference.** Pair the two lists below
+Integrations. Stack troubleshooting first on phones. Start with what a viewer
 can check, then the administrator’s part. Put examples beside lookup tables.
 
 **Search.** The search button or slash opens a focused search field.

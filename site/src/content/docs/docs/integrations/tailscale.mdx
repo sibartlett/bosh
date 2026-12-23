@@ -1,0 +1,284 @@
+---
+title: Reach Bosh with Tailscale
+description: Watch away from home without forwarding a port on your router, even if your internet provider shares your IP address.
+sidebar:
+  order: 1
+---
+
+import { Tabs, TabItem } from "@astrojs/starlight/components";
+
+## Choose who can connect
+
+- **Serve** gives Bosh a private HTTPS address. Each viewer needs
+  Tailscale and permission to reach the server on your private network
+  (your _tailnet_). Start here, even if you plan to go public.
+- **Funnel** makes the same address public. Anyone can reach the
+  sign-in page without Tailscale. Traffic through Funnel has a
+  [bandwidth limit](https://tailscale.com/docs/features/tailscale-funnel)
+  that can affect playback.
+
+Both forward requests to Bosh. People still sign in to Bosh as usual.
+If you want to sign in with Tailscale, skip the proxy setup and [connect directly](#sign-in-with-tailscale).
+
+## Before you start
+
+1. [Install Bosh](/docs/getting-started/install-bosh/) and finish
+   setting up the owner account. Check that `http://127.0.0.1:2674`
+   opens Bosh on the server. Keep that port private.
+2. [Install Tailscale](https://tailscale.com/download) on a phone
+   and sign in. You’ll need permission to manage the tailnet.
+3. In the Tailscale admin console, open **DNS**. Enable **MagicDNS**
+   and [HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates).
+   Choose a server name you’re comfortable making public. Certificate
+   records show the full machine name, including the tailnet domain.
+
+## Allow only port 443
+
+Use a dedicated Tailscale device for Bosh if you can. With the Docker
+sidecar below, this step is essential. Even a direct connection to
+port `2674` can look like it came from `127.0.0.1`. Once Bosh trusts
+that address, someone bypassing Serve could pretend to be at home.
+
+1. In [Access controls](https://login.tailscale.com/admin/acls), merge
+   these entries into your [tailnet policy](https://tailscale.com/docs/reference/syntax/grants).
+   This example lets tailnet members reach HTTPS on machines tagged
+   `tag:bosh`. Keep other entries you need.
+
+   ```json wrap
+   {
+     "tagOwners": { "tag:bosh": ["autogroup:admin"] },
+     "grants": [
+       {
+         "src": ["autogroup:member"],
+         "dst": ["tag:bosh"],
+         "ip": ["tcp:443"]
+       }
+     ]
+   }
+   ```
+
+2. Check **all** grants and ACLs. Permissions add up. Narrow any rule
+   that also lets people reach `tag:bosh` on other ports. For example,
+   a default grant to `*` still allows port `2674`. Changing its
+   destination to `autogroup:member` excludes **all** tagged machines.
+   Check what else depends on it before saving. To include friends
+   you’ve [shared the server with](https://tailscale.com/kb/1084/sharing),
+   add `"autogroup:shared"` to the `src` list of the `tcp:443` grant for
+   `tag:bosh`.
+3. Once the server joins, check the tag under **Machines**. For a
+   dedicated host, use **Edit ACL tags** to assign `tag:bosh`.
+   Tagging replaces user ownership. On a host running other services,
+   keep their access rules and restrict Bosh’s ports separately.
+
+## Start Serve
+
+Choose one setup. The host can run Tailscale even if Bosh runs in
+Docker. A sidecar gives Bosh its own name and policy without installing
+Tailscale on the host.
+
+### Run Tailscale on the host
+
+1. Install Tailscale on the server and join the phone’s tailnet.
+   Apply the [access rules](#allow-only-port-443).
+2. Run `tailscale serve status`. If the address is already in use,
+   review the [Serve configuration](https://tailscale.com/docs/reference/tailscale-cli/serve)
+   before changing it.
+3. For an unused address, run these commands as the Tailscale operator
+   or with `sudo` on Linux. Copy the HTTPS address and
+   [check private access](#check-private-access).
+
+   ```sh wrap
+   tailscale serve --bg http://127.0.0.1:2674
+   tailscale serve status
+   ```
+
+### Run Tailscale in Docker
+
+Before starting the sidecar, [enable MagicDNS and HTTPS](#before-you-start)
+and [allow only port 443](#allow-only-port-443) for `tag:bosh`.
+
+1. In `bosh/deploy/docker`, repeat the three `export` commands from
+   [installation](/docs/getting-started/install-bosh/#docker) unless
+   you [saved them in .env](/docs/reference/configuration/#with-docker-compose).
+2. Create `compose.override.yaml` beside `compose.yaml`. Merge these
+   entries with any existing services and volumes. The sidecar shares
+   Bosh’s network and keeps its identity in `tailscale-state`.
+
+   ```yaml wrap
+   services:
+     tailscale:
+       image: tailscale/tailscale:latest
+       network_mode: service:bosh
+       restart: unless-stopped
+       environment:
+         TS_HOSTNAME: bosh
+         TS_USERSPACE: "true"
+         TS_AUTH_ONCE: "true"
+         TS_STATE_DIR: /var/lib/tailscale
+         TS_EXTRA_ARGS: --advertise-tags=tag:bosh
+       volumes:
+         - tailscale-state:/var/lib/tailscale
+
+   volumes:
+     tailscale-state:
+   ```
+
+3. Start the sidecar. Open the private sign-in link from its logs
+   as a tailnet administrator and connect **bosh**. Press **Ctrl+C**
+   to stop following the logs.
+
+   ```sh wrap
+   docker compose up -d tailscale
+   docker compose logs -f tailscale
+   ```
+
+4. Check the tag under **Machines**. Turn on Serve and copy its HTTPS address.
+
+   ```sh wrap
+   docker compose exec tailscale tailscale serve --bg http://127.0.0.1:2674
+   docker compose exec tailscale tailscale serve status
+   ```
+
+## Check private access
+
+1. With Tailscale connected on your phone, open the full HTTPS address.
+   You should see Bosh. Try `http://bosh.example.ts.net:2674` with your
+   actual machine name. If that opens Bosh, stop and
+   [fix the access rules](#allow-only-port-443) before trusting the proxy.
+2. On mobile data with Tailscale disconnected, reload the HTTPS address
+   in a new private tab. It should be unreachable. Reconnect Tailscale.
+3. As the owner, open Bosh through Serve. In **Settings → Network →
+   Reverse proxies**, [verify and trust the proxy address](/docs/managing-your-server/away-from-home/#trust-the-proxy).
+   If you want public access, [switch to Funnel](#make-the-address-public-with-funnel)
+   before setting Bosh’s address.
+
+## Make the address public with Funnel
+
+For private access, [go straight to Bosh’s address](#set-boshs-address-and-check-playback).
+For public access, [set up Serve](#before-you-start), [check private
+access](#check-private-access) and [protect your accounts](/docs/managing-your-server/away-from-home/#before-you-go-public)
+**before running the command**. The last Serve or Funnel command for
+port `443` decides who can reach it.
+
+<Tabs>
+  <TabItem label="Host">
+
+    ```sh wrap
+    tailscale funnel --bg http://127.0.0.1:2674
+    tailscale funnel status
+    ```
+
+  </TabItem>
+  <TabItem label="Docker sidecar">
+
+    ```sh wrap
+    docker compose exec tailscale tailscale funnel --bg http://127.0.0.1:2674
+    docker compose exec tailscale tailscale funnel status
+    ```
+
+  </TabItem>
+</Tabs>
+
+Follow the approval link if prompted. A `funnel` rule for
+`autogroup:member` won’t include a tagged server. For `tag:bosh`,
+merge this entry into `nodeAttrs` in your tailnet policy if needed.
+
+```json wrap
+{ "target": ["tag:bosh"], "attr": ["funnel"] }
+```
+
+Run the command again if necessary. Look for **Available on the internet**.
+Public DNS can take ten minutes to update.
+
+To go private again, repeat the `serve --bg` command for your setup,
+[check private access](#check-private-access) and update Bosh’s
+address below. Changing the setting in Bosh alone won’t close Funnel.
+
+## Set Bosh’s address and check playback
+
+1. Go to **Settings → Network → Address**. If the environment
+   sets the address, [update it in Compose](/docs/reference/configuration/#set-boshs-address-with-docker-compose)
+   and skip to step 2. Otherwise, if you already have an address,
+   choose **Change how it’s reached…**
+
+   Choose **Tailscale** for Serve or **Tailscale Funnel** for public
+   access. Check or enter the full name without `https://`. Choose
+   **Use this address**.
+
+   ![Tailscale selected in Bosh with bosh.example.ts.net in the address field.](../../../../assets/docs/tailscale.webp)
+
+   The private option sits just above **Tailscale Funnel**.
+
+2. Choose [Check from a phone](/docs/managing-your-server/away-from-home/#check-from-away).
+   On mobile data, leave Tailscale connected for Serve and disconnect
+   it for Funnel. Sign in and play a movie.
+3. Return to Wi-Fi, turn on Tailscale and run
+   [Check from this browser](/docs/managing-your-server/away-from-home/#check-from-home).
+
+## How Bosh tells home from away
+
+Bosh counts a Tailscale viewer as home only when the local Tailscale
+service confirms a direct connection on the home network. A relay,
+an unreachable service or Docker’s bridge network means **away**, even
+on home Wi-Fi. That includes the sidecar above. A device without
+Tailscale that uses Funnel goes out to the internet and back.
+
+If Bosh won’t open, compare the full name with `tailscale serve status`
+and check access to TCP port `443`. For the Docker sidecar, prefix the command
+with `docker compose exec tailscale`. See
+[connection checks for Serve and Funnel](/docs/troubleshooting/connections/#tailscale-serve-or-funnel).
+
+## Sign in with Tailscale
+
+Install Bosh and set up the owner account first. Install Tailscale on
+the server and your personal device and join both to the same tailnet.
+
+Bosh checks which Tailscale user owns the device. **Any browser on it can sign in as that user.** Avoid
+shared devices. Tagged clients, devices shared from another tailnet,
+subnet routers, exit nodes and app connectors can’t sign in this way.
+
+**Before you restart Bosh**, check how you’ll get back in. The Linux
+command below replaces `127.0.0.1` with the server’s Tailscale address.
+That stops Caddy or Serve from reaching Bosh on `127.0.0.1`. If you
+rely on that address for HTTPS, single sign-on or owner recovery,
+keep your current setup and use your usual Bosh sign-in.
+
+You’ll need password sign-in for the first visit. Passkeys won’t work
+at the direct HTTP address. If passkeys are your only second step,
+choose **Account → Sign-in → Add an authenticator app…** first. Try
+your owner password in a private window and use your [authenticator
+code](/docs/managing-your-household/two-step-sign-in/#sign-in-with-a-code)
+if asked. Keep your recovery codes handy.
+
+Save your current startup command or Compose settings. If you can’t
+sign in after the change, stop Bosh and restart it with the original
+command and data folder, or restore the Compose settings and run
+`docker compose up -d`.
+
+1. Use a direct connection to Bosh on the server’s Tailscale interface.
+   Allow TCP `2674` only from the intended devices. Never forward
+   other people’s traffic to this port through a personal device.
+   Serve, Funnel and the userspace sidecar hide the identity Bosh checks.
+2. For the [Linux installation](/docs/getting-started/install-bosh/#linux),
+   stop Bosh and restart it with the same data folder. This example
+   uses the server’s Tailscale IPv4 address.
+
+   ```sh wrap
+   ip=$(tailscale ip -4) && ./bosh --data-dir "$HOME/bosh-test" --listen "$ip:2674"
+   ```
+
+   For Docker, [share the host network and Tailscale socket folder](https://github.com/sibartlett/bosh/blob/main/deploy/docker/README.md#signing-in-with-tailscale)
+   instead. Check the firewall and restrict the listener before switching.
+
+3. On your personal device, open `http://100.101.102.103:2674` with
+   the server’s actual Tailscale address and sign in as owner. The
+   tailnet encrypts the connection, but the browser won’t offer HTTPS
+   features such as offline downloads.
+4. As owner, check the tailnet in **Settings → Users → Sign-in** and
+   turn on **Sign in with Tailscale**. If Bosh can’t reach the local
+   service, open **How to connect Tailscale** and choose **Check again**
+   after fixing the socket access.
+5. On your own device, sign in normally. In **Account → Sign-in**, check
+   the Tailscale login before linking it. In another browser on that
+   device, choose **Continue as** with your name and check your profiles.
+   Keep your password or OpenID Connect sign-in for administrative changes.

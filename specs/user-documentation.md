@@ -14,7 +14,7 @@ Someone watching should be able to solve a playback problem without knowing
 who runs the server. Someone setting up Bosh should be able to reach first
 playback without reading the developer docs. Lead with those two paths.
 Organize guides under Getting started, Using Bosh, Managing your household,
-Managing your server, Troubleshooting and Reference. Link to one canonical
+Managing your server, Integrations, Troubleshooting and Reference. Link to one canonical
 guide from every relevant path. Say when an owner or a permission is needed.
 
 Use Astro Starlight inside the existing static site and deployment. Keep
