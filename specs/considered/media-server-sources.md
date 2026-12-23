@@ -7,9 +7,11 @@ what phase 2's `server` backend builds for any remote source
 ([federation.md](../federation.md)).
 
 Libraries on a Plex, Jellyfin, Emby or Pley server, read by Bosh as a
-source: a friend's Plex that shares with you, or the household's own old
-server while it moves to Bosh a library at a time. Bosh signs in there as a
-user, reads what that user may see, and streams it as it plays.
+source: a friend's server that shares with you, or the household's own old
+server while it moves to Bosh a library at a time. Plex is only for the
+household's own server, unless friends' shares are
+[added later](#open-questions). Bosh signs in there as a user, reads what
+that user may see, and streams it as it plays.
 
 Contents: [The direction](#the-direction) · [How it fits the source
 layer](#how-it-fits-the-source-layer) · [Matching](#matching) ·
@@ -64,8 +66,16 @@ Settled with the owner:
   whether that share is for everyone or for one person, so Bosh suggests
   the careful choice, says what the other means, and leaves it to the
   administrator ([What the household sees](#what-the-household-sees)).
-  For Plex, the terms question may narrow this ([Open
-  questions](#open-questions)).
+  A friend's Plex is the exception: if it's supported at all, it goes only
+  into a library of its own ([Open questions](#open-questions)).
+- **Plex only for the household's own server, during a move** (decided
+  2026-12-20), signed in as its owner on the local network. Friends' Plex
+  shares are decided after two hand checks, PLX-2 and PLX-3
+  ([Open questions](#open-questions)).
+- **Movies and shows first** (decided 2026-12-20). Music and audiobooks
+  come once those work, since they bring their own matching (MusicBrainz).
+  Plex exempts music from its remote pass only in its own Plexamp, so that
+  doesn't help Bosh.
 - **After phase 2.** The `server` backend builds what any remote source
   needs first: reads over a slow link, the start-of-file cache
   ([sources.md](../sources.md#caching)), budgets, and a source that goes
@@ -85,7 +95,8 @@ items as files:
   ([federation.md](../federation.md#what-is-shared)), for any of these
   servers, the household's own or a friend's: into an existing Bosh
   library of the same kind, merged (a work in both is one work with
-  several copies), or into a library of its own. A library of theirs
+  several copies), or into a library of its own (the only choice for a
+  friend's Plex, if friends' shares are supported). A library of theirs
   waits, hidden and unmatched, until that's chosen, and one added later
   is offered the same way.
 - **Entries**: one per playable part (a movie's file, an episode's file,
@@ -267,8 +278,9 @@ What Bosh gives up on this path, and how it's limited:
   the nearest it will make and converts that, the double conversion said
   as a reason. It is the last choice, after a lower quality of their own.
 - **Cost to them**: it uses their processor. The connection's setting
-  "Let it convert" is on by default and can be turned off, leaving the
-  original only.
+  "Let it convert" is on by default (decided 2026-12-20), since it's what
+  makes a friend's 4K play across the internet. It can be turned off for a
+  friend who'd rather not, leaving the original only.
 
 ## Watch state
 
@@ -300,7 +312,7 @@ is a hand check.
 
 | | Jellyfin | Emby | Pley | Plex |
 |---|---|---|---|---|
-| Account | A user there | A user there | An account there | A Plex account the server is shared with, or its owner's |
+| Account | A user there | A user there | An account there | Its owner's; an account it's shared with only if friends' shares are [supported](#open-questions) |
 | Signing in | Quick Connect, or name and password | Name and password | Name and password, or a token made in Pley | Plex's PIN flow through plex.tv |
 | The original | `?static=true`, ranges, no permission checked | The same | The same (its Jellyfin-compatible API) | `/library/parts/…`, ranges; "Allow downloads" to check (PLX-2) |
 | Their conversion | `PlaybackInfo`, then a stream or HLS | The same | The same, by its own transcoder | Universal transcode |
@@ -429,7 +441,7 @@ nothing here. Pley has three APIs: its own (`/api`), a Jellyfin-compatible
 one and a Plex-compatible one for tools (its `docs/API.md` and
 `docs/COMPATIBILITY.md`, checked at upstream `89410d56`).
 
-- **Through its Jellyfin-compatible API** (recommended): Pley answers as
+- **Through its Jellyfin-compatible API** (decided 2026-12-20): Pley answers as
   `Jellyfin Server` with `/Users/AuthenticateByName`, `/UserViews`,
   `/Items` with `ProviderIds` (`Tmdb`, `Imdb`, `Tvdb`), the file with
   ranges at `/Videos/{id}/stream?static=true`, HLS from its own transcoder
@@ -458,12 +470,12 @@ one and a Plex-compatible one for tools (its `docs/API.md` and
 - **Its Plex-compatible API** is for tools, with no playback
   ([plex.md](../plex.md) is Bosh's own of the kind); not a way in.
 
-So Pley is read through the Jellyfin backend. Its own API is worth it
-later only for Live TV and audiobooks, and only once Pley lets a server
-sign in: the device-code flow opened to other publishers' servers would be
-enough ([Open questions](#open-questions)). What its Jellyfin-compatible API
-doesn't offer (Live TV, audiobook libraries, `MinDateLastSaved`) isn't
-read from Pley until then.
+So Pley is read through the Jellyfin backend, not its own API. That one is
+worth it later only for Live TV and audiobooks, and only once Pley lets a
+server sign in: the device-code flow opened to other publishers' servers
+would be enough. Ask Pley for it only when someone wants Pley's Live TV in
+Bosh. What its Jellyfin-compatible API doesn't offer (Live TV, audiobook
+libraries, `MinDateLastSaved`) isn't read from Pley until then.
 
 ### Plex
 
@@ -586,8 +598,9 @@ things a user agrees not to do bear on this:
   as above.
 
 Plex's license is also "personal (non-commercial)". Neither PLX check can
-settle the terms: that's a decision for the owner ([Open
-questions](#open-questions)).
+settle the terms. The owner decided on 2026-12-20 to read only the
+household's own Plex, during a move; friends' shares wait for a later
+decision ([Open questions](#open-questions)).
 
 ## What the household sees
 
@@ -601,7 +614,9 @@ questions](#open-questions)).
   friend's, it comes with a library of its own already chosen, and one
   short line under the choice says what merging means: "Merged, it shows
   to everyone who sees Movies." Either way the administrator may choose
-  the other.
+  the other. Setup for Plex takes only the household's own server; if
+  friends' Plex shares are added, a library of its own is their only
+  choice.
 - **A library of its own for a friend's share** is marked as one when
   it's made, and a marked library isn't part of "all" in profiles'
   libraries limit: setup asks which profiles see it, none chosen to
@@ -627,14 +642,16 @@ questions](#open-questions)).
   playback's order ranks it first (the local copy offline, or needing its
   video converted where the friend's doesn't).
 - **Labels**: a copy's details say where it is and how it plays, as for a
-  paired server ("From Sam's Plex, direct", "… converted by Sam's
-  Plex"), with the connection's name, which the administrator gives it.
-  Their server's own name is the default.
+  paired server ("From Sam's Jellyfin, direct", "… converted by Sam's
+  Jellyfin"), with the connection's name, which the administrator gives
+  it. Their server's own name is the default.
 - **Setting up** is an administrator's, in Settings → Libraries, as a
-  location on another server: choose the kind, give the address (or, for
-  Plex, sign in and choose a server shared with the account), sign in,
-  then choose where each of their libraries goes. The connection itself,
-  its health and its token show in Settings → Connections with the rest.
+  location on another server (decided 2026-12-20: it is a library's source,
+  as a folder is): choose the kind, give the address (or, for Plex, sign in
+  and choose one of the account's own servers), sign in, then choose where
+  each of their libraries goes. The connection itself, its health and its
+  token show in Settings → Connections with the rest. Servers stays for
+  Bosh pairings, whose sharing and limits are a different thing.
 - **Offline**: their server is off, unreachable, or the account was
   removed: the connection's health says so
   ([integrations.md](../integrations.md#health)), its copies show
@@ -652,8 +669,10 @@ questions](#open-questions)).
 - **Their limits**: their server limits the account (Plex's per-share
   limits and remote quality, Jellyfin's and Emby's streams at once and
   bitrate limit). Bosh can't see all of these, so a connection has its
-  own setting for streams at once (default 1), counted across every
-  profile, and a play past it tries the next copy or says the server is
+  own setting for streams at once, counted across every profile. It is 1
+  by default (decided 2026-12-20), raised by the administrator, so Bosh
+  never takes more of someone else's server than one person watching
+  would. A play past it tries the next copy or says the server is
   busy. A refusal from their server is read the same way.
 - **Speed**: Automatic measures the path to the player as for any copy,
   and the path from their server too, from the last plays' throughput, so
@@ -752,12 +771,12 @@ After phase 2, in this order, each its own pull request:
 4. **Emby**, as the dialect, once checked against a real Emby (EMB-1 in
    [Testing](#testing)). Little code once Jellyfin works; built when
    someone asks for it.
-5. **Plex**, once PLX-2 passes, PLX-3 has said what remote playback
-   needs, and the owner has decided on Plex's terms: a backend of its own (the
-   `plex` integration), reusing moving in's Plex client and sign-in
-   ([moving-in.md](../moving-in.md#the-steps)). Plex is the most asked
-   for (friends' shares are mostly Plex), and the most at risk from
-   Plex's own rules ([Plex](#plex)).
+5. **Plex**, for the household's own server during a move, once PLX-2
+   passes and PLX-3 has said what remote playback needs: a backend of its
+   own (the `plex` integration), reusing moving in's Plex client and sign-in
+   ([moving-in.md](../moving-in.md#the-steps)). Friends' shares are most of
+   what people ask of Plex, and the most at risk from Plex's own rules
+   ([Plex](#plex)), so they're [decided apart](#open-questions).
 6. **Later options**: reading their watch state once, and writing plays
    back ([Watch state](#watch-state)); music and audiobook libraries;
    Pley's own API if it lets a server sign in.
@@ -784,9 +803,12 @@ Pley needs no step of its own: step 1 covers it.
   playlist naming another host.
 - **By hand** (in [hand-checks.md](../hand-checks.md), once built): a
   friend's Jellyfin across the internet on a slow upload, choosing their
-  conversion and falling back; Plex shared from another account.
-- **PLX-2 and PLX-3** decide whether Plex is worth building, so they're
-  run before it, not after: in
+  conversion and falling back; the household's own Plex on the local
+  network, and Plex shared from another account if friends' shares are
+  supported.
+- **PLX-2 and PLX-3** decide whether Plex is worth building, and the
+  owner decides on friends' shares from their results, so they're run
+  before the backend is built: in
   [hand-checks.md](../hand-checks.md#outside-services).
 - **EMB-1** (before Emby is built): a real Emby, free and with Premiere,
   signed in as an ordinary user; the original read by ranges with and
@@ -795,40 +817,25 @@ Pley needs no step of its own: step 1 covers it.
 
 ## Open questions
 
-Each for the owner, with a recommendation. Decided before this is taken
-on.
+The owner answered these on 2026-12-20, each as recommended:
 
-- **Plex's terms.** Plex's terms bind its users not to use Plex to build
-  something that "performs substantially the same functionality", nor
-  for "the benefit of any third party", and Plex can act on the account.
-  The clauses bind the account Bosh signs in with, the household's own,
-  so the risk is to that account.
-  Recommended: build Plex only for the household's own server (its owner's
-  account, on the local network) during a move, and say plainly in the
-  setup that a friend's share uses the friend's goodwill and Plex's
-  terms. Decide once PLX-2 and PLX-3 are in; if the terms seem too much,
-  leave Plex out and keep moving in as the way off it. Clause (c) bears
-  on merging too: a friend's Plex share merged for the whole household
-  is the use it reads against, so if Plex is built for friends' shares,
-  recommended: a friend's Plex share goes only into a library of its own.
-- **Where it's set up.** In Settings → Libraries, as a location on
-  another server (recommended: it is a library's source, as a folder is),
-  or under Servers beside pairings (people may think of "Sam's Plex" as a
-  server). Recommended: Libraries, with the connection in Connections;
-  Servers stays for Bosh pairings, whose sharing and limits are a
-  different thing.
-- **Letting them convert by default.** Recommended: on, since it's what
-  makes a friend's 4K play across the internet, with the switch on the
-  connection for a friend who'd rather not.
-- **Streams at once by default.** Recommended: 1, raised by the
-  administrator, so Bosh never takes more of someone else's server than
-  one person watching would.
-- **Pley's own API.** Pley's Jellyfin-compatible API covers movies and
-  shows. Its own API would add Live TV and audiobooks, but needs Pley to
-  let another server sign in (the device-code flow open to other
-  publishers' servers). Recommended: not now; ask Pley for it only when
-  someone wants Pley's Live TV in Bosh.
-- **Kinds.** Recommended: movies and shows first; music and audiobooks
-  once those work, since they bring their own matching (MusicBrainz).
-  (Plex exempts music from the remote pass only in its own Plexamp, so
-  that doesn't help Bosh.)
+- **Plex's terms**: Plex only for the household's own server during a move.
+  Friends' shares are decided after PLX-2 and PLX-3, and then go only into a
+  library of their own ([Plex](#plex)).
+- **Where it's set up**: in Settings → Libraries, with the connection under
+  Connections ([What the household sees](#what-the-household-sees)).
+- **Letting them convert, and streams at once**: their server converts by
+  default, 1 stream at once ([Their conversion](#their-conversion),
+  [What the household sees](#what-the-household-sees)).
+- **Pley**: through its Jellyfin-compatible API, not its own
+  ([Pley](#pley)).
+- **Kinds**: movies and shows first ([The direction](#the-direction)).
+
+Still open, for the owner:
+
+- **Friends' Plex shares**, once PLX-2 and PLX-3 are in. Plex's terms bind
+  the account Bosh signs in with, the household's own, and Plex can act on
+  it. Clause (c), on "the benefit of any third party", reads against a
+  friend's share merged for the whole household, which is why one would go
+  only into a library of its own. If they're supported, setup says plainly
+  that a friend's share uses the friend's goodwill and Plex's terms.
