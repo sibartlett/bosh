@@ -2976,6 +2976,34 @@ async fn a_watch_state_whose_record_fails_is_brought_on_the_retry() {
     assert!(s.count(kept).await > 0);
 }
 
+/// So is a recording rule: one here with no record would read as one the
+/// profile had already, and the report say it wasn't made.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_rule_whose_record_fails_is_made_on_the_retry() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    care(&fake);
+    let s = server(&fake).await;
+    s.channel().await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.execute(
+        "CREATE TRIGGER refuse_rule BEFORE INSERT ON moving_in_brought WHEN NEW.kind = 'rule'
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    )
+    .await;
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    s.refused().await;
+    assert_eq!(s.count("SELECT COUNT(*) FROM live_rules").await, 0, "not without its record");
+    s.execute("DROP TRIGGER refuse_rule").await;
+    s.until(MoveStateName::Finished).await;
+    assert_eq!(s.count("SELECT COUNT(*) FROM live_rules").await, 1);
+    let report = s.moving_in.report().await.unwrap().unwrap();
+    let rules = report["care"]["recording_rules"].as_array().unwrap();
+    let rule = rules.iter().find(|r| r["plex_key"] == "701").unwrap();
+    assert_eq!((&rule["made"], &rule["why"]), (&serde_json::json!(true), &serde_json::Value::Null), "{rule}");
+}
+
 /// A recording rule saved is made, though the schedule can't be worked out
 /// just after.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
