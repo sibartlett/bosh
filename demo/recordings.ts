@@ -182,7 +182,8 @@ export function demoRecordings(
     left += endedBy(at);
     for (const item of plan()) {
       if (item.stop > at) continue;
-      if (item.state === "conflict") recorded.push({ ...item, state: "missed" });
+      // One that waited and then had its end cut short to a time gone by never started, though nothing's in its way now.
+      if (item.state !== "recording") recorded.push({ reason: "not_started", ...item, state: "missed" });
       else {
         const { blocks } = lineup.find((c) => c.id === item.channel)!;
         const work = blocks.find((block) => block.title === item.title)!.films[0]!;

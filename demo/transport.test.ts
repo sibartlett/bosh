@@ -2171,6 +2171,33 @@ test("a recording that waits for the connection gets the rest, whether or not a 
   }, atFive);
 });
 
+test("a recording that never had the connection is missed, even with nothing in its way at the end", async () => {
+  await timed(async (later) => {
+    const { get, change, record, scheduled } = recorderVisit(createDemoClock());
+    await change("/live/rules/demo-recording-rule", "DELETE");
+    const { rows } = await get(`/live/guide?from=${Date.now()}&to=${Date.now() + 4 * hour}`);
+    const airings = rows.flatMap(({ channel, programs }) =>
+      programs.filter((p) => p.start > Date.now()).map((p) => ({ ...p, channel: channel.id })),
+    );
+    // One runs on into another that comes first.
+    const [waits, wins] = airings
+      .flatMap((a) => airings.map((b) => [a, b]))
+      .find(([a, b]) => a.channel !== b.channel && a.stop < b.start && b.start < a.stop + 1_800_000);
+    const rule = await record("program", waits);
+    await change("/live/rules/" + rule.id, "PATCH", { padding_after: 3600, priority: "low" });
+    await record("program", wins);
+    const [waiting] = await scheduled(rule.id);
+    expect(waiting.state).toBe("conflict");
+    later((waits.stop + wins.start) / 2 - atFive);
+    await change("/live/rules/" + rule.id, "PATCH", { padding_after: 0 });
+    const { items } = await get("/live/recordings");
+    expect(items.find((r: { id: string }) => r.id === waiting.id)).toMatchObject({
+      state: "missed",
+      reason: "not_started",
+    });
+  }, atFive);
+});
+
 test("nothing records before the page opened, though its tab started the demo long ago", async () => {
   await timed(async () => {
     const { get } = libraryVisit({ ...createDemoClock(), startedAt: atFive - 7 * 24 * hour });
