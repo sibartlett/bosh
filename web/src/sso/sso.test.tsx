@@ -1023,7 +1023,7 @@ test("another administrator can't open the provider's form", async () => {
 /* ---------- An account's page ---------- */
 
 test("an account's page shows its link, a first password for one with none, and an administrator's unlink", async () => {
-  const sent = settings(provider(), {
+  const others: Record<string, Handler> = {
     [`GET /api/v1/accounts/${PRIYA_A}`]: () => ({ status: 200, body: priyaA }),
     [`GET /api/v1/accounts/${PRIYA_A}/sessions`]: () => ({ status: 200, body: [] }),
     [`GET /api/v1/accounts/${PRIYA_A}/links`]: () => ({
@@ -1034,7 +1034,8 @@ test("an account's page shows its link, a first password for one with none, and 
     [`GET /api/v1/accounts/a2/sessions`]: () => ({ status: 200, body: [] }),
     [`GET /api/v1/accounts/a2/links`]: () => ({ status: 200, body: [linked({ name: "jordan", sessions: 2 })] }),
     [`DELETE /api/v1/accounts/a2/links/${PROVIDER}`]: () => ({ status: 200, body: { signed_out: 2 } }),
-  });
+  };
+  settings(provider(), others);
   start(`/settings/users/a/${PRIYA_A}`);
   expect(await screen.findByText("None: signs in with Authentik")).toBeTruthy();
   expect((await screen.findAllByText("priya")).length).toBeGreaterThan(0);
@@ -1044,6 +1045,19 @@ test("an account's page shows its link, a first password for one with none, and 
   const set = await screen.findByRole("dialog", { name: "A password for Priya" });
   expect(within(set).getByText(/Priya signs in with it as well as Authentik/)).toBeTruthy();
   cleanup();
+  // Linked through another provider, which isn't used now.
+  settings(provider(), {
+    [`GET /api/v1/accounts/${PRIYA_A}`]: () => ({ status: 200, body: priyaA }),
+    [`GET /api/v1/accounts/${PRIYA_A}/sessions`]: () => ({ status: 200, body: [] }),
+    [`GET /api/v1/accounts/${PRIYA_A}/links`]: () => ({ status: 200, body: [] }),
+  });
+  start(`/settings/users/a/${PRIYA_A}`);
+  expect(await screen.findByText("None")).toBeTruthy();
+  expect(screen.queryByText(/Through Authentik/)).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Set a password…" }));
+  expect(await screen.findByText(/^Priya signs in with it, and chooses their own/)).toBeTruthy();
+  cleanup();
+  const sent = settings(provider(), others);
   start(`/settings/users/a/a2`);
   await userEvent.click(await screen.findByRole("button", { name: "Unlink Authentik from Jordan's account" }));
   const dialog = await screen.findByRole("dialog", { name: "Unlink Authentik?" });

@@ -362,7 +362,7 @@ export function serverRead(
   if (Object.hasOwn(data, path)) return data[path as keyof ReadFixtures];
   switch (path) {
     case "/api/v1/sign-in/providers/oidc":
-      return { provider: null } satisfies ReadBody<paths["/api/v1/sign-in/providers/{kind}"]>;
+      return { provider: null, stranded: [] } satisfies ReadBody<paths["/api/v1/sign-in/providers/{kind}"]>;
     case "/api/v1/live/lineup": {
       // Every channel is shown, online and on the demo guide: only Shown and All have any.
       const group = url.searchParams.get("group");

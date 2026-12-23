@@ -157,6 +157,7 @@
     "set": "{{name}} has a new password, and is signed out everywhere.",
     "firstTitle": "A password for {{name}}",
     "firstLede": "{{name}} signs in with it as well as {{provider}}, and chooses their own at their next sign-in. They're signed out everywhere until then.",
+    "firstLedeAlone": "{{name}} signs in with it, and chooses their own at their next sign-in. They're signed out everywhere until then.",
     "firstSet": "{{name}} has a password, and chooses their own at their next sign-in."
   },
   "home": {

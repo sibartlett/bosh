@@ -91,6 +91,18 @@ async fn another_issuer_leaves_the_saved_ones_links_unused_and_never_deletes_the
     assert_eq!((back.new_accounts, back.admin_group.as_deref()), (NewAccounts::Anyone, Some("admins")));
     assert!(!back.configured);
     assert_eq!(s.accounts.stranded(&s.owner, "oidc").await.unwrap(), ["leo"]);
+    // Another way in counts only while it's on.
+    s.tamper(
+        "INSERT INTO sign_in_providers (id, kind, name, settings, address, created, enabled)
+         VALUES (x'01', 'tailscale', 'Tailscale', '{}', '', 0, 0);
+         INSERT INTO sign_in_links (id, account_id, provider_id, subject, name, created)
+         SELECT x'02', id, x'01', 'leo', 'leo', 0 FROM accounts WHERE name = 'leo'",
+    )
+    .await;
+    assert_eq!(s.accounts.stranded(&s.owner, "oidc").await.unwrap(), ["leo"]);
+    s.tamper("UPDATE sign_in_providers SET enabled = 1 WHERE id = x'01'").await;
+    assert!(s.accounts.stranded(&s.owner, "oidc").await.unwrap().is_empty());
+    s.tamper("DELETE FROM sign_in_providers WHERE id = x'01'").await;
     assert_eq!(s.viewer(&s.sign_in(identity("sub-1", "mia", &[])).await).await.account, mia.account);
 
     // And with them again, the links made meanwhile are there.

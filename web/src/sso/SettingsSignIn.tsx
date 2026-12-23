@@ -52,6 +52,7 @@ export function atSaved(address: string): boolean {
 export function ProviderSections({ me }: { me: Me }) {
   const { t } = useTranslation(["users", "signin"]);
   const provider = useQuery(providerQuery);
+  const stranded = useQuery(strandedQuery).data ?? [];
   const accounts = useQuery(accountsQuery);
   const owner = isOwner(me);
   const ownersName = ownerName(accounts.data) ?? t("theOwner");
@@ -59,17 +60,21 @@ export function ProviderSections({ me }: { me: Me }) {
     <>
       {provider.isPending && <Skeleton className="h-64 w-full max-w-[44rem]" />}
       {provider.error && <Problem error={provider.error} retry={() => void provider.refetch()} />}
-      {provider.data === null && <NotSetUp owner={owner} ownersName={ownersName} />}
-      {provider.data && <ProviderParts provider={provider.data} owner={owner} ownersName={ownersName} />}
+      {provider.data === null && <NotSetUp stranded={stranded} owner={owner} ownersName={ownersName} />}
+      {provider.data && (
+        <ProviderParts provider={provider.data} stranded={stranded} owner={owner} ownersName={ownersName} />
+      )}
     </>
   );
 }
 
-function NotSetUp({ owner, ownersName }: { owner: boolean; ownersName: string }) {
+type Shown = { stranded: string[]; owner: boolean; ownersName: string };
+
+function NotSetUp({ stranded, owner, ownersName }: Shown) {
   const { t } = useTranslation(["users", "signin"]);
   return (
     <Section id="sso-h" title={t("signIn.title")}>
-      <Stranded />
+      <Stranded names={stranded} />
       <p className="text-base text-ink-soft">{t("signIn.none")}</p>
       {owner ? (
         <Link to={`${PAGE}/provider`} className={buttonClass("primary", "self-start")}>
@@ -105,10 +110,10 @@ function useChange() {
 
 type ProviderPatch = components["schemas"]["ProviderPatch"];
 
-function ProviderParts({ provider, owner, ownersName }: { provider: Provider; owner: boolean; ownersName: string }) {
+function ProviderParts({ provider, stranded, owner, ownersName }: Shown & { provider: Provider }) {
   return (
     <>
-      <SingleSignOn provider={provider} owner={owner} ownersName={ownersName} />
+      <SingleSignOn provider={provider} stranded={stranded} owner={owner} ownersName={ownersName} />
       <NewAccounts provider={provider} owner={owner} />
       <Administrators provider={provider} owner={owner} ownersName={ownersName} />
       <SigningOut provider={provider} owner={owner} />
@@ -133,7 +138,7 @@ function StatePill({ provider }: { provider: Provider }) {
   }
 }
 
-function SingleSignOn({ provider, owner, ownersName }: { provider: Provider; owner: boolean; ownersName: string }) {
+function SingleSignOn({ provider, stranded, owner, ownersName }: Shown & { provider: Provider }) {
   const { t } = useTranslation(["users", "signin"]);
   const say = useSay();
   const change = useChange();
@@ -192,7 +197,7 @@ function SingleSignOn({ provider, owner, ownersName }: { provider: Provider; own
       }
     >
       <Trouble provider={provider} owner={owner} />
-      <Stranded />
+      <Stranded names={stranded} />
       <dl className="grid gap-x-6 gap-y-3 text-base sm:grid-cols-[12rem_1fr]">
         {facts.map(([term, value, look]) => (
           <div key={term} className="contents">
@@ -317,9 +322,8 @@ function Trouble({ provider, owner }: { provider: Provider; owner: boolean }) {
 }
 
 /** Who can't sign in, as the server's environment sets, or set, another provider than theirs. */
-function Stranded() {
+function Stranded({ names }: { names: string[] }) {
   const { t } = useTranslation(["users", "signin"]);
-  const names = useQuery(strandedQuery).data ?? [];
   if (!names.length) return null;
   const said = { names: andList(names), count: names.length };
   return (
@@ -348,6 +352,8 @@ function CheckAgain({ provider }: { provider: Provider }) {
       providerChanged(client, answer);
       say(t("signIn.answered", { name: provider.name }));
     },
+    // It may be out of order in another way now.
+    onError: () => void client.invalidateQueries({ queryKey: providerQuery.queryKey }),
   });
   const failure = check.error instanceof Failure ? (check.error.fields.issuer ?? check.error.message) : undefined;
   return (

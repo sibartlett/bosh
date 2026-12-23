@@ -290,8 +290,8 @@ impl Accounts {
              WHERE a.password_hash IS NULL AND a.disabled = 0
                AND EXISTS (SELECT 1 FROM sign_in_links l JOIN sign_in_providers p ON p.id = l.provider_id
                            WHERE l.account_id = a.id AND p.kind = ?1 AND p.in_use = 0)
-               AND NOT EXISTS (SELECT 1 FROM sign_in_links l JOIN sign_in_providers p ON p.id = l.provider_id
-                               WHERE l.account_id = a.id AND p.in_use = 1)
+               AND NOT EXISTS (SELECT 1 FROM sign_in_links l JOIN sign_in_providers_on p ON p.id = l.provider_id
+                               WHERE l.account_id = a.id)
                AND NOT EXISTS (SELECT 1 FROM working_passkeys k WHERE k.account_id = a.id)
              ORDER BY a.name",
             kind

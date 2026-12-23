@@ -3932,7 +3932,8 @@ page in the order the work is done.
   Authentik ("Linked as priya") and Tailscale ("Linked to
   priya@example.com") when each is on; with no password, the Password
   row reads "None: signs in with Authentik" beside **Set a password…**
-  (`#settings/users/a/priya`). Each link has a quiet **Unlink…** (a lost
+  (`#settings/users/a/priya`), or only "None" when it isn't linked to
+  the provider in use. Each link has a quiet **Unlink…** (a lost
   phone's Tailscale user, a provider account that's gone), asking first
   in a primary confirm; the provider's link of an account with no
   password has none, while Tailscale's always does. Every unlink, here

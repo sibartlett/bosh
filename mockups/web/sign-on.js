@@ -141,9 +141,12 @@
         ? `<div class="notice trouble so-trouble">${svg("alert")}<div><p><strong>${names(stuck)} ${stuck.length === 1 ? "has" : "have"} no password</strong>, so can't sign in until it's on again, or until ${stuck.length === 1 ? "they have" : "each has"} one.</p></div></div>`
         : "",
     }[p];
+    const left = SO.env === "issuer" ? onlyThrough() : [];
     const env = {
-      issuer: `<div class="notice trouble so-trouble">${svg("alert")}<div><p><strong>Priya can't sign in: they have no password, and the provider they're linked through isn't used now.</strong></p>
-          <p>Set a password on their account, or use that provider again: their link is kept.</p></div></div>`,
+      issuer:
+        left.length &&
+        `<div class="notice trouble so-trouble">${svg("alert")}<div><p><strong>${names(left)} can't sign in: they have no password, and the provider they're linked through isn't used now.</strong></p>
+          <p>${left.length === 1 ? "Set a password on their account, or use that provider again: their link is kept." : "Set one on each of their accounts, or use that provider again: their links are kept."}</p></div></div>`,
       address: `<div class="notice trouble so-trouble">${svg("alert")}<div><p><strong>Nobody can sign in with ${esc(SO.name)} until Bosh has an address.</strong> ${esc(SO.name)} sends people back to it.</p>
           ${owner ? `<a class="btn secondary" href="#settings/network/address">Set Bosh's address…</a>` : ""}</div></div>`,
     }[SO.env];
@@ -300,10 +303,12 @@
       a.disabled || last(k)
         ? ""
         : `<button type="button" class="btn quiet small" data-admin-unlink="${a.id}:${k}" aria-label="Unlink ${esc(what)} from ${esc(mainOf(a).name)}'s account">Unlink…</button>`;
-    return `${live() ? `<div><dt>${esc(SO.name)}</dt><dd>${l.sso ? `Linked as <span class="mono">${esc(l.sso)}</span>${unlink("sso", SO.name)}` : "Not linked"}</dd></div>` : ""}
+    return `${live() ? `<div><dt>${esc(SO.name)}</dt><dd>${l.sso && SO.env !== "issuer" ? `Linked as <span class="mono">${esc(l.sso)}</span>${unlink("sso", SO.name)}` : "Not linked"}</dd></div>` : ""}
       ${SO.ts === "on" ? `<div><dt>Tailscale</dt><dd>${l.ts ? `Linked to <span class="mono">${esc(l.ts)}</span>${unlink("ts", l.ts)}` : "Not linked"}</dd></div>` : ""}`;
   }
   const hasPassword = (a) => linksOf(a.id).password;
+  // The provider signs them in with no password; not through another issuer than the one linked.
+  const through = (a) => !hasPassword(a) && live() && SO.env !== "issuer";
 
   /* ---------- Account → Sign-in ---------- */
 
@@ -430,6 +435,7 @@
     C,
     linksOf,
     hasPassword,
+    through,
     settingsPage,
     providerForm,
     accountFacts,
@@ -787,6 +793,8 @@
   };
   group.querySelector("#mock-so-env").onchange = (e) => {
     SO.env = e.target.value;
+    // Nothing to fall back on, to show who can't sign in.
+    if (SO.env === "issuer") linksOf("priya").ts = "";
     redraw();
   };
   group.querySelector("#mock-so-ts").onchange = (e) => {
