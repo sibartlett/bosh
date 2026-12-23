@@ -8,15 +8,15 @@ sidebar:
 ## Choose a certificate
 
 Caddy accepts HTTPS requests and passes them to Bosh on the same
-computer. Choose one setup before installing Caddy.
+computer. Choose a setup, then [prepare the server](#prepare-the-server).
 
-- [At home without a domain](#at-home-without-a-domain), Caddy issues
+- **At home without a domain**, Caddy issues
   its own certificate. You’ll need to install its root certificate on
   every device. Some TVs won’t let you do that.
-- [At home with your own domain](#at-home-with-your-own-domain), you
+- **At home with your own domain**, you
   get a certificate browsers already trust without opening a port on
   your router. Caddy needs access to your DNS provider for renewals.
-- [On the internet](#on-the-internet), anyone can reach your sign-in
+- **On the internet**, anyone can reach your sign-in
   page. You need a domain and a [public address you can reach](/docs/managing-your-server/away-from-home/#what-you-need).
   If you can’t forward a port, consider [Tailscale](/docs/integrations/tailscale/).
 
@@ -32,8 +32,11 @@ computer. Choose one setup before installing Caddy.
    These steps use Caddy 2 with its Linux systemd service, including
    when Bosh runs in Docker. Keep other sites in your Caddyfile.
    Replace the example names and addresses with your own.
-4. Follow just one setup below. For a public address, skip to
-   [On the internet](#on-the-internet).
+4. Choose one setup.
+
+   - [At home without a domain](#at-home-without-a-domain)
+   - [At home with your own domain](#at-home-with-your-own-domain)
+   - [On the internet](#on-the-internet)
 
 ## At home without a domain
 
@@ -49,18 +52,22 @@ computer. Choose one setup before installing Caddy.
    }
    ```
 
-3. [Load the Caddyfile](#load-the-caddyfile). Get **only the root
-   certificate** directly from your server. For the standard service,
-   it’s at the following path.
+3. [Load the Caddyfile](#load-the-caddyfile), then install the root
+   certificate on each device.
+
+### Install the root certificate
+
+1. Get **only the root certificate** directly from your server.
+   For the standard service, it’s at the following path.
 
    ```text wrap
    /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt
    ```
 
-4. Install that certificate as a trusted root on each device you
+2. Install that certificate as a trusted root on each device you
    manage. [Some browsers have their own trust store](https://caddyserver.com/docs/running#local-https-with-systemd).
    Only trust a root you control. Keep the private key on the server.
-5. Open `https://bosh.home.arpa` on Wi-Fi. If it opens without a
+3. Open `https://bosh.home.arpa` on Wi-Fi. If it opens without a
    warning, [finish in Bosh](#finish-in-bosh).
 
 ## At home with your own domain
@@ -72,7 +79,8 @@ computer. Choose one setup before installing Caddy.
 2. [Get Caddy with your DNS plugin](https://caddyserver.com/download).
    This example uses [Cloudflare’s DNS API](https://github.com/caddy-dns/cloudflare).
    Download the Linux build for your processor with
-   `dns.providers.cloudflare` selected. From the download folder,
+   `dns.providers.cloudflare` and any plugins your other sites need.
+   From the download folder,
    replace `caddy_linux_arm64_custom` with the filename you received.
    Check that the second command lists `dns.providers.cloudflare`.
 
@@ -82,7 +90,6 @@ computer. Choose one setup before installing Caddy.
    ```
 
    Keep this build up to date separately from the packaged version.
-   If Caddy already serves other sites, include their plugins too.
 3. Create an API token limited to that domain with **Zone Read** and
    **DNS Edit**. On the server, create a root-only file for it.
    If the file exists, skip the first command to keep its contents.
@@ -168,7 +175,7 @@ If validation fails, fix the reported line first.
 sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
 ```
 
-For `tls internal`, [install the root certificate](#at-home-without-a-domain)
+For `tls internal`, [install the root certificate](#install-the-root-certificate)
 before opening Bosh on another device.
 
 ## Finish in Bosh
@@ -182,9 +189,14 @@ before opening Bosh on another device.
    Caddy’s [reverse proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#defaults)
    sets `X-Forwarded-For` and ignores incoming values by default.
    With Caddy facing viewers directly, leave its `trusted_proxies` unset.
-3. In **Settings → Network → Address**, choose **HTTPS at home only**
-   or, for public access, **A reverse proxy with a domain**. Enter the
-   name without `https://` and choose **Use this address**.
+3. Go to **Settings → Network → Address**. If the environment
+   sets the address, [update it in Compose](/docs/reference/configuration/#set-boshs-address-with-docker-compose)
+   and skip to step 4. Otherwise, if you already have an address,
+   choose **Change how it’s reached…**
+
+   Choose **HTTPS at home only** or, for public access, **A reverse
+   proxy with a domain**. Enter the name without `https://` and choose
+   **Use this address**.
 
    ![HTTPS at home only selected with bosh.home.arpa as Bosh’s address.](../../../../assets/docs/caddy-home.webp)
 

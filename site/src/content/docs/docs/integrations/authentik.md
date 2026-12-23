@@ -14,16 +14,28 @@ Authentik 2026.11 and a [development build of Bosh](/docs/getting-started/instal
 
 Keep password sign-in on. Stay signed in as owner while you test in
 a second browser. Bosh uses one OpenID Connect provider at a time.
-Changing the issuer in Settings unlinks existing accounts. If you’re
-replacing a provider, give everyone who relies on it a password first.
+If you’re replacing one, give everyone who relies on it a password first.
 
 ## Copy the redirect address
 
-1. Open Bosh at the [HTTPS address](/docs/managing-your-server/https/)
-   people will use. Go to **Settings → Users → Sign-in → Set up single sign-on…**
-2. Check **This server’s address** and copy **Redirect address**. This
-   is where Authentik sends the browser back after sign-in. Leave the
-   form open.
+Open Bosh at the [HTTPS address](/docs/managing-your-server/https/)
+people will use. Go to **Settings → Users → Sign-in**.
+
+- **First provider in Settings.** Choose **Set up single sign-on…**
+- **Replacing a provider in Settings.** Changing the issuer unlinks
+  existing accounts but keeps the rules for joining and becoming an
+  administrator. A group with the same name in Authentik could get
+  access immediately. Set **New accounts** to **Nobody**, clear
+  **Administrators’ group** and press Enter. Once both changes are
+  saved, choose **Change…**
+- **Docker Compose.** [Set Bosh’s address](/docs/reference/configuration/#set-boshs-address-with-docker-compose)
+  first. Skip the form and add `/api/v1/auth/sso/callback` to that
+  HTTPS address. If the environment already sets the provider, you
+  can copy **Redirect address** from the Sign-in page.
+
+If you’re using Settings, check **This server’s address**, copy **Redirect
+address** and leave the form open. Authentik sends the browser back
+to this address after sign-in.
 
 For example, a server at `https://bosh.example.com` uses this address.
 
@@ -40,9 +52,10 @@ https://bosh.example.com/api/v1/auth/sso/callback
    Flow**, select `default-provider-authorization-explicit-consent` so
    people can see what they’re sharing.
 3. Under **Protocol settings**, keep **Confidential**. Copy **Client ID**
-   and **Client Secret** to the matching fields in Bosh. Keep the secret
-   private. Under **Grant Types**, leave only **Authorization Code**
-   checked. Bosh uses PKCE to tie the code to the sign-in it started.
+   and **Client Secret** for the Bosh form or your Compose `.env` file.
+   Keep the secret private. Under **Grant Types**, leave only
+   **Authorization Code** checked. Bosh uses PKCE to tie the code to
+   the sign-in it started.
 4. Under **Redirect URIs/Origins (RegEx)**, choose **Add entry**.
    Select **Strict** and **Authorization**. Paste the exact
    address from Bosh, including any port.
@@ -58,9 +71,9 @@ https://bosh.example.com/api/v1/auth/sso/callback
    `openid` and `profile` mappings selected. Leave **Include claims in
    id_token** on, keep the hashed user ID for **Subject Mode** and use
    the [issuer based on the application slug](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/).
-7. Choose **Next**. Under **Configure Bindings**, restrict access to the
-   users or groups you want to let through Authentik. Without a binding,
-   any Authentik user can reach the app. Bosh still decides who can join.
+7. Choose **Next**. Under **Configure Bindings**, allow only your own
+   account while you check Bosh’s access rules. Without a binding,
+   any Authentik user can reach the app.
    Choose **Next**, review the settings and choose **Create Application**.
 
 ## Connect Bosh and test
@@ -72,22 +85,40 @@ https://bosh.example.com/api/v1/auth/sso/callback
    https://auth.example.com/application/o/bosh/.well-known/openid-configuration
    ```
 
-2. Copy the value of `issuer` into **Issuer address** in Bosh. With
-   the example above, it should look like this.
+2. Copy the value of `issuer`, including the final slash. For the
+   example above, it looks like this.
 
    ```text wrap
    https://auth.example.com/application/o/bosh/
    ```
 
-3. Check **Client id** and **Client secret**, enter `Authentik` for
-   **Provider’s name** and choose **Check and save**. If Docker sets
-   the provider, [use the same values in Compose](/docs/managing-your-server/single-sign-on/#set-the-provider-with-docker-compose)
-   instead.
-4. Leave **New accounts** at **Nobody**. Choose **Try a sign-in**.
-   Sign in to Authentik and approve the request. Check the name and
-   **Groups** when you return to Bosh. The test doesn’t create or link
-   an account. A message that a first sign-in would be refused is
-   expected for an unlinked user.
+3. Save the provider where you set it up.
+
+   - **Settings.** Enter **Issuer address**, **Client id** and **Client
+     secret**. When changing issuers, fill in **New client secret**
+     even though the field says it’s optional. Enter `Authentik` for
+     **Provider’s name** and choose **Check and save**. If Bosh asks
+     to unlink accounts, check everyone has a password before choosing
+     **Change it**.
+   - **Docker Compose.** In [the `.env` file](/docs/reference/configuration/#with-docker-compose),
+     use your full issuer, client ID and secret in place of these
+     examples. Run `docker compose up -d` after saving. See
+     [single sign-on with Compose](/docs/managing-your-server/single-sign-on/#set-the-provider-with-docker-compose)
+     for how to keep the secret in a separate file.
+
+     ```sh wrap
+     BOSH_OIDC_ISSUER=https://auth.example.com/application/o/bosh/
+     BOSH_OIDC_CLIENT_ID=your-client-id
+     BOSH_OIDC_CLIENT_SECRET='your client secret'
+     BOSH_OIDC_NAME=Authentik
+     ```
+
+4. In **Settings → Users → Sign-in**, check **New accounts** is
+   **Nobody** and **Administrators’ group** is empty. Choose **Try a
+   sign-in**. Sign in to Authentik and approve the request. Check the
+   name and **Groups** when you return to Bosh. The test doesn’t create
+   or link an account. A message that a first sign-in would be refused
+   is expected for an unlinked user.
 
 ## Link an existing account
 
@@ -95,10 +126,14 @@ https://bosh.example.com/api/v1/auth/sso/callback
    especially if you used a different administrator account for setup.
 2. In Bosh, open **Account → Sign-in → Link Authentik…** Confirm it’s
    you and continue to Authentik. Look for **Linked as** when you return.
-3. In a fresh browser window with no Bosh session, open Bosh, choose
-   **Sign in with Authentik** and check that you see your usual profiles
-   and lists. Have each existing member link their own account before
-   you allow new accounts. Matching names or email addresses won’t link them.
+3. In a private window with no Bosh session, choose **Sign in with
+   Authentik** and check that you see your usual profiles and lists.
+4. In Authentik, open **Applications → Applications → Bosh → Policy /
+   Group / User Bindings**. Choose **Create or bind…**, then **Bind a user**.
+   Select the member and choose **Create**. With separate [bindings](https://docs.goauthentik.io/add-secure-apps/applications/manage_apps),
+   use **Any** for **Policy engine mode** so people need only one match.
+   Have each member link their own account before you allow new accounts.
+   Matching names or email addresses won’t link them.
 
 ## Let a group join
 
@@ -107,23 +142,32 @@ members join on their own, use the `groups` claim, the list of group
 names Authentik includes in its [default profile mapping](https://docs.goauthentik.io/add-secure-apps/providers/property-mappings/).
 
 1. In Authentik, open **Directory → Groups** and choose **New Group**.
-   Start with an empty group such as `bosh-viewers`. On the group’s **Users** tab, choose **Add
-   Existing User** and add a test user. Make sure your application
-   bindings allow that user.
-2. In a second browser, sign in as the Bosh owner. From **Settings →
-   Users → Sign-in**, choose **Try a sign-in** with the test user.
-   Under **New accounts**, choose **People in a group**. Enter the
-   exact name from **Groups** and press Enter. Review library access,
-   age limits and **Lives here** before adding anyone else to the group.
+   Start with an empty group such as `bosh-viewers`. On the group’s
+   **Users** tab, choose **Add Existing User** and add a test user
+   who has no Bosh account. Bind that user to the Bosh application
+   [as you did for existing members](#link-an-existing-account).
+2. In a second browser with no Authentik session, sign in as the Bosh
+   owner. From **Settings → Users → Sign-in**, choose **Try a sign-in**
+   and sign in to Authentik as the test user. Note the exact name
+   under **Groups**.
+3. Keep application access limited to existing members and the test user.
+   Choosing **People in a group** under **New accounts** immediately
+   reuses any saved group name. Choose it, enter the name from **Groups**
+   and press Enter. Review library access, age limits and **Lives here**.
 
    ![People in a group is selected with bosh-viewers in the Group field and Every library selected below.](../../../../assets/docs/authentik-group.webp)
 
    Here, new members get every library, including ones added later.
    Choose **Only these** to limit them.
 
-3. Test with a group member who has no Bosh account. They should be
-   able to join on first sign-in. Removing someone from the group later
-   won’t remove their account. Review access in **Settings → Users**.
+4. In a separate browser profile signed out of both services, open Bosh.
+   Choose **Sign in with Authentik** as the test user. Check that Bosh
+   creates an account with the expected libraries. In the application’s
+   bindings, choose **Create or bind…** and **Bind a group**. Select
+   `bosh-viewers`, choose **Create** and add your members to the group.
+
+Removing someone from the group later won’t remove their account.
+Review access in **Settings → Users**.
 
 Leave **Administrators’ group** empty unless you want to grant
 administration. Use a separate group for it. Bosh renews those rights
@@ -141,10 +185,13 @@ can take up to four hours to end those rights.
   and application bindings. Saving alone doesn’t test the secret.
   If groups are missing, check the `profile` mapping and try again with
   a member of the group.
-- **Authentik is unavailable.** Use your owner password. If you later
-  [turn off password sign-in](/docs/managing-your-server/single-sign-on/#turn-off-password-sign-in),
-  choose **Sign in with the owner’s password** on a second device
-  on home Wi-Fi. Bosh won’t offer it on `localhost` or through an
-  untrusted proxy. From your open owner session, turn off **Sign in
-  with Authentik** to restore password sign-in and keep the links.
-  If needed, [reset your password on the server](/docs/troubleshooting/sign-in/).
+- **Authentik is unavailable.** Use your owner password. If you
+  [turned off password sign-in](/docs/managing-your-server/single-sign-on/#turn-off-password-sign-in),
+  use **Sign in with the owner’s password** at the home address you
+  tested. Even on home Wi-Fi, Bosh won’t offer that button through
+  Tailscale Serve. If you can’t test a working home address, leave
+  password sign-in on. From an open owner session, turn off
+  **Sign in with Authentik** to restore password
+  sign-in and keep the links. [Reset a forgotten password](/docs/troubleshooting/sign-in/)
+  only if needed. A reset signs you out everywhere and leaves the home
+  network requirement in place.

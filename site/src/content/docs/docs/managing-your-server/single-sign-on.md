@@ -14,20 +14,30 @@ personal device instead, [check the Tailscale requirements](#sign-in-with-tailsc
 
 You’ll need the owner account and access to your identity provider’s
 application settings. Keep your owner password handy and stay signed in
-while you test in another browser.
+while you test in another browser. If the environment sets your
+provider, [use Docker Compose](#set-the-provider-with-docker-compose).
+
+If you’re changing the issuer in Settings, first give everyone who
+relies on the old provider a password. Bosh unlinks their accounts but
+keeps the access rules. In **Settings → Users → Sign-in**, set **New
+accounts** to **Nobody**, clear **Administrators’ group** and press
+Enter. Check both changes have saved before switching.
 
 1. Open Bosh at the [HTTPS address](/docs/managing-your-server/https/)
    everyone will use. Go to **Settings → Users → Sign-in** and choose
-   **Set up single sign-on**.
+   **Set up single sign-on…** or **Change…** for an existing provider.
 2. Check **This server’s address**. Copy the **Redirect address**.
 3. At your provider, register Bosh as an OpenID Connect web application.
    Use the authorization code flow with PKCE (S256). Paste the exact
    redirect address you copied. If you’ll use groups, have the provider
    include them in the ID token.
 4. In Bosh, enter the **Issuer address**, **Client id** and **Client secret**
-   from your provider. Use the issuer’s HTTPS address. Keep the secret private.
+   from your provider. Use the issuer’s HTTPS address. When changing
+   issuers, enter the new secret even if Bosh marks it optional.
+   Keep the secret private.
 5. Enter the **Provider’s name** people will recognize on the sign-in
-   button. Choose **Check and save**, then **Try a sign-in**.
+   button. Choose **Check and save**, confirm any change of issuer,
+   then choose **Try a sign-in**.
 
 The test shows who the provider recognized and which groups it sent.
 It leaves accounts unchanged. If the provider rejects the redirect,
@@ -35,7 +45,9 @@ compare the two addresses, including the port and path.
 
 ### Set the provider with Docker Compose
 
-You can keep the provider with the rest of your deployment instead.
+If you’re switching issuers, give everyone who relies on the old
+provider a password first. They can’t use their old links to sign in.
+
 [Set Bosh’s address](/docs/reference/configuration/#set-boshs-address-with-docker-compose)
 first, as people sign in and come back there. At your provider, register
 Bosh as in step 3 above, with this redirect address and your own host name:
@@ -62,10 +74,8 @@ doesn’t open afterwards, a value is missing or can’t be used, and
 environment sets it. Choose **Try a sign-in** there, and
 [decide who can join](#decide-who-can-join).
 
-If you use a different issuer from the one in Settings, accounts linked
-to the old one can’t use those links. Give anyone without a password one
-first. Bosh keeps the old links: take the variables out and run
-`docker compose up -d` to go back to the provider saved in Settings.
+Bosh keeps the links to the provider saved in Settings. To go back
+to that provider, remove the variables and run `docker compose up -d`.
 
 `docker compose config` prints the client secret. To keep it in a file of
 its own, use `BOSH_OIDC_CLIENT_SECRET_FILE` with
@@ -79,9 +89,8 @@ its own, use `BOSH_OIDC_CLIENT_SECRET_FILE` with
 3. In another browser, open Bosh and choose the new sign-in button.
    Check that you see your usual profiles and lists.
 
-Matching email addresses alone won’t link accounts. Before changing the
-issuer or removing the provider, make sure everyone who relies on it has
-a password. Changing the issuer breaks existing links.
+Matching email addresses alone won’t link accounts. Before removing the
+provider, make sure everyone who relies on it has a password.
 
 ## Decide who can join
 
@@ -89,9 +98,12 @@ Leave **New accounts** set to **Nobody** to keep inviting people
 [individually](/docs/managing-your-household/accounts-and-profiles/).
 People who already have accounts can still link them.
 
-To let a group join on first sign-in, choose **People in a group** and
-enter the exact group name from the test. Leaving that group won’t
-remove someone’s Bosh account. Review their access in **Settings → Users**.
+If you’ve used a group before, **People in a group** reuses its name
+immediately. Restrict access at the provider while you check the rule.
+Choose **People in a group**, enter the exact group name from the test
+and press Enter. Check the limits before letting people join. Leaving
+the group won’t remove someone’s Bosh account. Review their access in
+**Settings → Users**.
 
 The **Administrators’ group** grants extra privileges. Leave it empty
 unless everyone in that group should manage Bosh.
@@ -102,26 +114,33 @@ As the owner, you can turn off password sign-in while your single sign-on
 provider is enabled. Everyone else with an active account needs another
 way to sign in first.
 
+For owner recovery, Bosh needs to see a second device’s home network
+address. Use a local address or an HTTPS address that reaches Bosh
+over your home network through a [trusted proxy](/docs/managing-your-server/away-from-home/#trust-the-proxy).
+Bosh won’t offer the owner’s password on `localhost`, through an
+untrusted proxy or through Tailscale Serve, even when playback counts
+as home. If you have no other way to connect, leave password sign-in on.
+
 1. Open **Settings → Users → Sign-in**. Under **Password sign-in**, ask
    anyone listed to [link their provider account](#link-an-existing-account),
    [add a passkey](/docs/managing-your-household/passkeys/) or
    [link their Tailscale account](#sign-in-with-tailscale).
 2. Turn off **Sign in with a password**, then choose **Turn it off**.
-3. Stay signed in. On another device on home Wi-Fi, open Bosh in a
-   private window and try **Sign in with the owner’s password**.
-   The server’s own browser at `localhost` won’t offer it. If you
-   can’t sign in, turn password sign-in back on and
-   [check the proxy](/docs/managing-your-server/away-from-home/#trust-the-proxy).
+3. Stay signed in. On the second device on home Wi-Fi, open the home
+   address in a private window. Choose **Sign in with the owner’s
+   password** and sign in. If the button is missing or sign-in fails,
+   turn password sign-in back on from your open session.
 
 People can still sign in through your provider, with a passkey or through
 Tailscale. New members join through your provider. For Jellyfin apps, use
 [Quick Connect or an app password](/docs/reference/devices/#jellyfin-apps).
 Browsers and apps already signed in stay signed in.
 
-If your provider is down, your owner password still works on the home
-network: choose **Sign in with the owner’s password** on the sign-in page.
-If you’ve forgotten it, [reset it from the server’s computer](/docs/troubleshooting/sign-in/).
-Turning the provider off, or removing it, turns password sign-in back on.
+If your provider is down, use the home address you tested. Turning
+the provider off restores password sign-in and keeps account links.
+If you [reset a forgotten password](/docs/troubleshooting/sign-in/),
+Bosh signs you out everywhere. The reset won’t make the owner’s
+password work outside your home network while password sign-in is off.
 
 ## Sign in with Tailscale
 

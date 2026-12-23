@@ -78,10 +78,11 @@ can’t confirm a [direct connection at home](/docs/integrations/tailscale/#how-
 
 ## Tailscale Funnel
 
-[Set up Funnel](/docs/integrations/tailscale/#make-the-address-public-with-funnel)
-if someone can’t install Tailscale. Start with [private access](/docs/integrations/tailscale/)
-and [protect your accounts](#before-you-go-public) first. Funnel
-limits bandwidth, which can affect picture quality.
+If someone can’t install Tailscale, Funnel lets them reach Bosh
+in a browser. Its bandwidth limit can affect picture quality.
+[Set up private access](/docs/integrations/tailscale/) and
+[protect your accounts](#before-you-go-public) before you
+[switch to Funnel](/docs/integrations/tailscale/#make-the-address-public-with-funnel).
 
 ### At home with Funnel
 
@@ -313,8 +314,10 @@ Only the owner can set it. Other administrators can see it and run the
 checks.
 
 1. Open Bosh through its new address and go to **Settings → Network →
-   Address**.
-2. Choose how it’s reached, and type the name, such as
+   Address**. If the environment sets the address, [update it in Compose](/docs/reference/configuration/#set-boshs-address-with-docker-compose)
+   and skip to [Check that it works](#check-that-it-works). Otherwise,
+   if you already have an address, choose **Change how it’s reached…**
+2. Choose how it’s reached and type the name, such as
    `bosh.example.com`. For Tailscale, Bosh fills in the name it finds.
 3. Choose **Use this address**. For Funnel or your own domain, Bosh
    asks first, as the sign-in page goes on the internet.
@@ -348,8 +351,8 @@ at home only**, skip to [Check from home](#check-from-home).
 
 ### Check from away
 
-1. Choose **Check from a phone**. Bosh first looks the name up, and
-   says if it isn’t found.
+1. Choose **Check from a phone**. Except for private Tailscale addresses,
+   Bosh first looks up the name and says if it isn’t found.
 2. On your phone, turn off Wi-Fi and check that you have mobile data.
    For Tailscale, keep Tailscale connected. For Funnel or a reverse
    proxy with a domain, disconnect Tailscale, so you test the
@@ -374,9 +377,14 @@ checks that devices at home reach it directly, not out to the internet
 and back. It also lists devices that reached Bosh the long way this week,
 such as a TV. For your own domain, Bosh shows how to [set up access from
 home](#at-home-with-your-domain); for Funnel, it suggests Tailscale on
-the TV or the address **On this network**. If you see **Over Tailscale**,
-Bosh couldn’t confirm a [direct connection at home](#at-home-with-tailscale).
-Check that the device is on your home Wi-Fi and try again.
+the TV or the address **On this network**.
+
+**Over Tailscale** means Bosh couldn’t confirm a [direct connection at
+home](/docs/integrations/tailscale/#how-bosh-tells-home-from-away).
+If Bosh runs on Docker’s bridge network, it can’t see your home
+network. Tailscale devices always count as away, whether Tailscale
+runs on the host or in the sidecar. Otherwise, check that the device
+is on home Wi-Fi and try again. A relayed connection still counts as away.
 
 If Bosh reports an untrusted proxy, [verify its address](#trust-the-proxy)
 before choosing **Trust**. Bosh checks again.

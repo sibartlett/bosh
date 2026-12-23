@@ -28,16 +28,15 @@ devices you want to connect.
 
 ### With your own domain
 
-[Use a DNS challenge with Caddy](/docs/integrations/caddy/#at-home-with-your-own-domain)
-for a certificate browsers already trust. You’ll need a DNS provider
-with a Caddy plugin. [Prepare the server](/docs/integrations/caddy/#prepare-the-server)
-before changing DNS.
+A DNS challenge gets you a certificate browsers already trust. You’ll
+need a DNS provider with a Caddy plugin. [Prepare the server](/docs/integrations/caddy/#prepare-the-server),
+then [set up the DNS challenge](/docs/integrations/caddy/#at-home-with-your-own-domain).
 
 ### Without a domain
 
-[Use Caddy’s local certificate](/docs/integrations/caddy/#at-home-without-a-domain)
-if you can install its root certificate on each device. Start by
-[preparing the server](/docs/integrations/caddy/#prepare-the-server).
+You’ll need to install Caddy’s root certificate on each device.
+[Prepare the server](/docs/integrations/caddy/#prepare-the-server),
+then [set up a local certificate](/docs/integrations/caddy/#at-home-without-a-domain).
 
 ## Use Tailscale away from home
 
@@ -47,13 +46,15 @@ access with Funnel later.
 
 ### Run Tailscale in Docker
 
-[Add a sidecar](/docs/integrations/tailscale/#run-tailscale-in-docker)
-for a separate address just for Bosh. First, [restrict access to port 443](/docs/integrations/tailscale/#allow-only-port-443).
+A sidecar gives Bosh a separate address. [Set up the tailnet](/docs/integrations/tailscale/#before-you-start)
+and [restrict access to port 443](/docs/integrations/tailscale/#allow-only-port-443)
+before you [add the sidecar](/docs/integrations/tailscale/#run-tailscale-in-docker).
 
 ### Run Tailscale on the host
 
-[Use the server’s Tailscale address](/docs/integrations/tailscale/#run-tailscale-on-the-host)
-if it’s free, even when Bosh runs in Docker.
+You can use the server’s Tailscale address if it’s free, even when
+Bosh runs in Docker. [Set up the tailnet](/docs/integrations/tailscale/#before-you-start),
+then [run Serve on the host](/docs/integrations/tailscale/#run-tailscale-on-the-host).
 
 ### Check remote access
 

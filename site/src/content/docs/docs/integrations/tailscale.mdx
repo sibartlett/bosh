@@ -63,7 +63,8 @@ that address, someone bypassing Serve could pretend to be at home.
    destination to `autogroup:member` excludes **all** tagged machines.
    Check what else depends on it before saving. To include friends
    you’ve [shared the server with](https://tailscale.com/kb/1084/sharing),
-   add `"autogroup:shared"` to this grant’s `src` list.
+   add `"autogroup:shared"` to the `src` list of the `tcp:443` grant for
+   `tag:bosh`.
 3. Once the server joins, check the tag under **Machines**. For a
    dedicated host, use **Edit ACL tags** to assign `tag:bosh`.
    Tagging replaces user ownership. On a host running other services,
@@ -92,6 +93,9 @@ Tailscale on the host.
    ```
 
 ### Run Tailscale in Docker
+
+Before starting the sidecar, [enable MagicDNS and HTTPS](#before-you-start)
+and [allow only port 443](#allow-only-port-443) for `tag:bosh`.
 
 1. In `bosh/deploy/docker`, repeat the three `export` commands from
    [installation](/docs/getting-started/install-bosh/#docker) unless
@@ -151,7 +155,8 @@ Tailscale on the host.
 ## Make the address public with Funnel
 
 For private access, [go straight to Bosh’s address](#set-boshs-address-and-check-playback).
-For public access, [protect your accounts](/docs/managing-your-server/away-from-home/#before-you-go-public)
+For public access, [set up Serve](#before-you-start), [check private
+access](#check-private-access) and [protect your accounts](/docs/managing-your-server/away-from-home/#before-you-go-public)
 **before running the command**. The last Serve or Funnel command for
 port `443` decides who can reach it.
 
@@ -186,14 +191,19 @@ Run the command again if necessary. Look for **Available on the internet**.
 Public DNS can take ten minutes to update.
 
 To go private again, repeat the `serve --bg` command for your setup,
-[check private access](#check-private-access) and choose **Tailscale**
-in Bosh. Changing the setting in Bosh alone won’t close Funnel.
+[check private access](#check-private-access) and update Bosh’s
+address below. Changing the setting in Bosh alone won’t close Funnel.
 
 ## Set Bosh’s address and check playback
 
-1. In **Settings → Network → Address**, choose **Tailscale** for Serve
-   or **Tailscale Funnel** for public access. Check or enter the full
-   name without `https://`. Choose **Use this address**.
+1. Go to **Settings → Network → Address**. If the environment
+   sets the address, [update it in Compose](/docs/reference/configuration/#set-boshs-address-with-docker-compose)
+   and skip to step 2. Otherwise, if you already have an address,
+   choose **Change how it’s reached…**
+
+   Choose **Tailscale** for Serve or **Tailscale Funnel** for public
+   access. Check or enter the full name without `https://`. Choose
+   **Use this address**.
 
    ![Tailscale selected in Bosh with bosh.example.ts.net in the address field.](../../../../assets/docs/tailscale.webp)
 
