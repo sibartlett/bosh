@@ -12,6 +12,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use context::time::rfc3339;
 use jobs::{Bucket, KindState, KindStats, Outcome, RetryError, Run, RunFilter, StopWhy};
+use playback::previews::PREVIEWS;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -101,10 +102,10 @@ pub(crate) struct RunView {
     done: u64,
     failed: u64,
     skipped: u64,
-    /// In a list of runs: of `done` and `failed`, the items a later run of
-    /// the same job named again the same night, noon to noon in the
-    /// server's time zone, so what a night did can count each once. Left
-    /// out for none; counted from the items kept.
+    /// In a list of runs, for seek previews: of `done` and `failed`, the
+    /// items a later run of the same job named again the same night, noon to
+    /// noon in the server's time zone, so what a night did can count each
+    /// once. Left out for none; counted from the items kept.
     #[serde(skip_serializing_if = "Option::is_none")]
     done_again: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -306,7 +307,8 @@ pub(crate) async fn runs(
     let more = runs.len() > usize::try_from(limit).unwrap_or(usize::MAX);
     runs.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
     let next = runs.last().filter(|_| more).map(|r| paging::write_keys(r.id, &r.ended));
-    let again = match state.jobs.named_again(&runs).await {
+    // Only seek previews' runs are shown by the night.
+    let again = match state.jobs.named_again(runs.iter().filter(|r| r.kind == PREVIEWS)).await {
         Ok(again) => again,
         Err(err) => return internal(err),
     };

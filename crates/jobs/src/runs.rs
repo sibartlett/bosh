@@ -564,10 +564,14 @@ pub struct Again {
 
 /// What each of `runs` named that was named again the same night (noon to
 /// noon in `zone`); runs with nothing named again aren't there. Runs that
-/// failed, and those that only tried an item again, are left out: a night
-/// doesn't count them. Only the items kept ([`ITEMS_KEPT`]) are known.
-pub(crate) async fn again(db: &Db, zone: &context::Zone, runs: &[Run]) -> Result<HashMap<Uuid, Again>, DbError> {
-    let counting: Vec<&Run> = runs.iter().filter(|r| r.done + r.failed > 0).collect();
+/// failed, and those that only tried an item again, name nothing again: a
+/// night's row in Tasks doesn't count them, so their work is counted beside. Only the items kept ([`ITEMS_KEPT`]) are known.
+pub(crate) async fn again<'a>(
+    db: &Db,
+    zone: &context::Zone,
+    runs: impl IntoIterator<Item = &'a Run>,
+) -> Result<HashMap<Uuid, Again>, DbError> {
+    let counting: Vec<&Run> = runs.into_iter().filter(|r| r.done + r.failed > 0).collect();
     let nights: HashSet<(Uuid, i64)> = counting.iter().map(|r| (r.job, night_of(zone, r.started))).collect();
     let (Some(from), Some(to)) = (nights.iter().map(|n| n.1).min(), counting.iter().map(|r| r.started).max()) else {
         return Ok(HashMap::new());
@@ -707,8 +711,7 @@ fn night_of(zone: &context::Zone, at: i64) -> i64 {
 /// The starts of the last [`NIGHTS`] nights in `zone`, the one going on
 /// (or last ended, before noon) last.
 pub(crate) fn night_starts(zone: &context::Zone, now: i64) -> Vec<i64> {
-    let today = zone.date_at(now);
-    let anchor = if zone.at(today, NIGHT_STARTS_AT) <= now { today } else { today.yesterday().unwrap_or(today) };
+    let anchor = zone.date_at(night_of(zone, now));
     (0..i64::try_from(NIGHTS).unwrap_or(7))
         .rev()
         .map(|n| {
@@ -720,8 +723,9 @@ pub(crate) fn night_starts(zone: &context::Zone, now: i64) -> Vec<i64> {
 
 /// Each kind's numbers from `runs`, over the days starting at `days` (to
 /// `now`) and the nights starting at `nights`. A run counts in the bucket
-/// it started in; a night's leave out what was done `again` in it. `checks` are the kinds' checks that found nothing, by
-/// the day they were in.
+/// it started in; a night's leave out what a later run did `again` in it.
+/// `checks` are the kinds' checks that found nothing, by the day they were
+/// in.
 pub(crate) fn stats(
     runs: &[Run],
     again: &HashMap<Uuid, Again>,

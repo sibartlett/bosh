@@ -149,9 +149,6 @@ impl Disks {
     }
 }
 
-/// How long it is from `at` to `now`: forever where the clock went back,
-/// so that what was read then is read again.
-#[cfg_attr(not(any(unix, windows)), allow(dead_code))]
 /// A Btrfs volume, whose subvolumes (a Synology's shared folders) each have
 /// a device of their own in what `stat` says of their files.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -177,6 +174,9 @@ impl Btrfs {
     }
 }
 
+/// How long it is from `at` to `now`: forever where the clock went back,
+/// so that what was read then is read again.
+#[cfg_attr(not(any(unix, windows)), allow(dead_code))]
 fn since(now: SystemTime, at: SystemTime) -> Duration {
     now.duration_since(at).unwrap_or(Duration::MAX)
 }

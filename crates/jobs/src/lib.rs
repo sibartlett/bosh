@@ -1020,7 +1020,10 @@ impl Jobs {
     /// Of what each of `runs` did, and couldn't, what a later run of its
     /// job named again the same night; those with nothing named again
     /// aren't there.
-    pub async fn named_again(&self, runs: &[Run]) -> Result<HashMap<Uuid, Again>, DbError> {
+    pub async fn named_again<'a>(
+        &self,
+        runs: impl IntoIterator<Item = &'a Run>,
+    ) -> Result<HashMap<Uuid, Again>, DbError> {
         runs::again(&self.inner.db, &self.inner.context.zone(), runs).await
     }
 
@@ -1046,8 +1049,8 @@ impl Jobs {
         // find nothing, and isn't a run then.
         kept.extend(self.running_runs(now).into_iter().filter(|r| r.done + r.failed + r.skipped > 0));
         let first = nights.first().copied().unwrap_or(now);
-        let idle: Vec<Run> = kept.iter().filter(|r| r.class == Class::Idle && r.started >= first).cloned().collect();
-        let again = self.named_again(&idle).await?;
+        let idle = kept.iter().filter(|r| r.class == Class::Idle && r.started >= first);
+        let again = self.named_again(idle).await?;
         let checks = runs::check_days(&self.inner.db, days.first().copied().unwrap_or(now)).await?;
         Ok(runs::stats(&kept, &again, &checks, &days, &nights, now))
     }

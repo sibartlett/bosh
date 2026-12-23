@@ -24,10 +24,6 @@ pub const KEEP: usize = 3;
 /// The most bytes of a file's first line that name it.
 const FIRST_LINE_AT_MOST: usize = 4096;
 
-/// How often a log's files are listed again, at most, for a rotation
-/// meanwhile.
-const LISTED_AGAIN_AT_MOST: usize = 3;
-
 /// Counts kept in a [`Counted`], at most: both logs' earlier files, under
 /// the last ten or so filters asked for.
 const COUNTED_AT_MOST: usize = 64;
@@ -146,18 +142,14 @@ struct CountedKey {
 #[derive(Clone, Debug, Default)]
 struct FileCounts {
     /// By level, the ones that matter most first.
-    levels: [u64; LEVELS.len()],
+    levels: [u64; Level::Trace as usize + 1],
     /// The times of its first and last lines, by the clock.
     times: Option<(String, String)>,
 }
 
-const LEVELS: [Level; 5] = [Level::Error, Level::Warn, Level::Info, Level::Debug, Level::Trace];
-
 impl FileCounts {
     fn note(&mut self, level: Level) {
-        for (n, of) in self.levels.iter_mut().zip(LEVELS) {
-            *n += u64::from(of == level);
-        }
+        self.levels[level as usize] += 1;
     }
 
     fn note_time(&mut self, time: &str) {
@@ -176,7 +168,7 @@ impl FileCounts {
 
     /// Those of `level` and the levels that matter more.
     fn to(&self, level: Option<Level>) -> u64 {
-        self.levels.iter().zip(LEVELS).filter(|(_, of)| level.is_none_or(|level| *of <= level)).map(|(n, _)| n).sum()
+        self.levels[..=level.unwrap_or(Level::Trace) as usize].iter().sum()
     }
 }
 
@@ -200,7 +192,6 @@ impl Counted {
 
     fn keep(&self, key: CountedKey, counts: FileCounts) {
         let mut files = self.files.lock().unwrap_or_else(PoisonError::into_inner);
-        files.retain(|(k, _)| *k != key);
         if files.len() >= COUNTED_AT_MOST {
             files.pop_front();
         }
@@ -243,13 +234,9 @@ impl File {
 
     /// Its bytes from `offset` on.
     fn read_from(&self, offset: u64) -> io::Result<Vec<u8>> {
-        let len = self.len()?;
-        if offset > len {
-            return Ok(Vec::new());
-        }
         let mut file = &self.file;
         file.seek(io::SeekFrom::Start(offset))?;
-        let mut bytes = Vec::with_capacity(usize::try_from(len - offset).unwrap_or(0));
+        let mut bytes = Vec::new();
         file.read_to_end(&mut bytes)?;
         Ok(bytes)
     }
@@ -284,24 +271,21 @@ fn file_id(file: &std::fs::File) -> io::Result<u64> {
     }
 }
 
-/// The log's files, oldest first.
+/// The log's files, oldest first. They're opened in the order a rotation
+/// moves a file (aside, then from `.1` to `.3`), so that one rotated
+/// meanwhile is met further on: none is missed, and one met twice is
+/// taken once.
 fn files(base: &Path) -> Vec<File> {
-    let opened = || -> Vec<File> {
-        let mut paths: Vec<PathBuf> = (1..=KEEP).rev().map(|n| sibling(base, n)).collect();
-        paths.push(base.to_owned());
-        paths.iter().filter_map(|path| File::open(path).ok()).collect()
-    };
-    // Rotated while they were opened, one may be missing: opened again until
-    // twice alike.
-    let mut files = opened();
-    for _ in 0..LISTED_AGAIN_AT_MOST {
-        let again = opened();
-        let alike = files.iter().map(|f| f.id).eq(again.iter().map(|f| f.id));
-        files = again;
-        if alike {
-            break;
+    let mut aside = base.as_os_str().to_owned();
+    aside.push(".rotating");
+    let paths = [base.to_owned(), aside.into()].into_iter().chain((1..=KEEP).map(|n| sibling(base, n)));
+    let mut files: Vec<File> = Vec::new();
+    for file in paths.filter_map(|path| File::open(&path).ok()) {
+        if files.iter().all(|f| f.id != file.id) {
+            files.push(file);
         }
     }
+    files.reverse();
     files
 }
 
@@ -400,19 +384,16 @@ pub fn page(
         let file = &files[index];
         let newest = index + 1 == files.len();
         // An earlier file read whole is counted once, and kept.
-        let whole = counted.filter(|_| !newest && offset == u64::MAX).map(|counted| (counted, file.len()));
-        let whole = match whole {
-            Some((counted, len)) => Some((counted, filters.counted_as(log, file.id, len?))),
-            None => None,
+        let kept_as = match counted {
+            Some(counted) if !newest && offset == u64::MAX => {
+                Some((counted, filters.counted_as(log, file.id, file.len()?)))
+            }
+            _ => None,
         };
-        let known = whole.as_ref().and_then(|(counted, key)| counted.get(key)).filter(|known| known.all_in(filters));
+        let known = kept_as.as_ref().and_then(|(counted, key)| counted.get(key)).filter(|known| known.all_in(filters));
         if let Some(known) = &known {
             counts.add(known);
-            let shown = known.to(filters.level) > 0;
-            if shown && lines.len() >= limit && earlier.is_none() {
-                earlier = lines.last().map(|shown| shown.at);
-            }
-            if !shown || earlier.is_some() {
+            if earlier.is_some() || known.to(filters.level) == 0 {
                 continue;
             }
         }
@@ -458,7 +439,7 @@ pub fn page(
         if counted.is_none() && earlier.is_some() {
             break;
         }
-        if let Some((counted, key)) = whole
+        if let Some((counted, key)) = kept_as
             && count
             && its.all_in(filters)
         {
@@ -546,7 +527,11 @@ impl Tail {
 
     /// The lines added since, up to `limit`, and where it's read to.
     pub fn read(&mut self, limit: usize) -> io::Result<Vec<Shown>> {
-        let files = files(&self.base);
+        // Most often only the file being written has more.
+        let files = match File::open(&self.base) {
+            Ok(file) if file.id == self.pos.file => vec![file],
+            _ => files(&self.base),
+        };
         let Some(newest) = files.last() else { return Ok(Vec::new()) };
         let first = match files.iter().position(|f| f.id == self.pos.file) {
             Some(n) => n,

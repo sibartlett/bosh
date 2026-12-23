@@ -247,7 +247,7 @@ async fn a_run_says_how_much_of_it_the_same_nights_later_runs_named_again() {
         )
         .bind(Uuid::from_u128(run))
         .bind(Uuid::from_u128(9))
-        .bind(KIND)
+        .bind(playback::previews::PREVIEWS)
         .bind(Class::Idle.number())
         .bind(started)
         .execute(&mut *tx)

@@ -854,7 +854,7 @@ pub struct Disk {
 /// The space free on the disk `path` is on, in bytes; `None` where it
 /// can't be read. It looks at the disk, so it blocks.
 pub fn free_space(path: &Path) -> Option<u64> {
-    space(path).map(|(_, free, _)| free)
+    free_and_total(path).map(|(free, _)| free)
 }
 
 /// A disk is low below this much free, or 5 % of it where that's less
@@ -894,7 +894,10 @@ pub struct Room {
 /// Looks at the disk `path` is on; `None` where it can't be read. It
 /// blocks, for as long as a share that stopped answering does.
 pub fn room(path: &Path) -> Option<Room> {
-    space(path).map(|(key, free, total)| Room { key, free, total })
+    let (key, free, total) = space(path)?;
+    #[cfg(unix)]
+    let key = DiskKey { btrfs: disks::Btrfs::of(path), ..key };
+    Some(Room { key, free, total })
 }
 
 /// Free space, a row per disk, for folders and the [`room`] found for each:
@@ -954,7 +957,8 @@ fn same_disk(a: &DiskKey, b: &DiskKey) -> bool {
     a == b
 }
 
-/// The disk `path` is on, its free space and size.
+/// The disk `path` is on, its free space and size: its Btrfs volume, which
+/// takes a look at the mounts, is left to [`room`].
 #[cfg(unix)]
 fn space(path: &Path) -> Option<(DiskKey, u64, u64)> {
     let stat = rustix::fs::stat(path).ok()?;
@@ -962,7 +966,7 @@ fn space(path: &Path) -> Option<(DiskKey, u64, u64)> {
     let block = vfs.f_frsize.max(1);
     let key = DiskKey {
         dev: stat.st_dev as u64,
-        btrfs: disks::Btrfs::of(path),
+        btrfs: None,
         numbers: (vfs.f_blocks, vfs.f_frsize, vfs.f_files, vfs.f_bavail),
     };
     Some((key, vfs.f_bavail.saturating_mul(block), vfs.f_blocks.saturating_mul(block)))
