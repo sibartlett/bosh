@@ -6,14 +6,19 @@
 //! alongside them ([`audio`]).
 //!
 //! A connection goes on where the last one to the feed stopped ([`Place`]),
-//! so nothing it handed on comes again.
+//! so nothing it handed on comes again. Playlists that don't number their
+//! segments, or not as they move on, are followed by their addresses
+//! ([`numbering`]).
 //!
 //! Every request goes through the connection's [`OutsideClient`], so its
 //! reach, budget and credentials apply, and no address leaves the server.
 
 mod audio;
+#[cfg(test)]
+mod feed_tests;
+mod numbering;
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -22,6 +27,8 @@ use integrations::{Call, OutsideClient};
 use url::Url;
 
 use crate::{ByteStream, LiveError};
+
+use numbering::{Contents, Numbering};
 
 /// The most of a provider's HLS segment read whole.
 const SEGMENT_BYTES: usize = 64 << 20;
@@ -74,18 +81,29 @@ impl Fetch {
 /// connection to the next, so what came isn't handed on again. A new one
 /// joins a few segments behind the live edge. A feed served otherwise
 /// leaves it as it is.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct Place(Arc<Mutex<At>>);
 
-#[derive(Debug, Clone, Copy, Default)]
+impl std::fmt::Debug for Place {
+    // Without the playlist, whose addresses may hold credentials.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Place").field("came", &self.came()).finish_non_exhaustive()
+    }
+}
+
+#[derive(Clone, Default)]
 struct At {
     /// The next segment to ask for.
     next: Option<u64>,
+    /// The playlist as it was last read, by whose numbers `next` is.
+    playlist: Option<Arc<MediaPlaylist>>,
     /// It was asked for already, and hasn't come: once one after it does,
     /// it's passed over, as the provider may never have it.
     missing: bool,
     /// [`Place::came`].
     came: u64,
+    /// What the last that came held.
+    contents: Contents,
 }
 
 impl Place {
@@ -93,15 +111,11 @@ impl Place {
     /// before, when a playlist was joined again. 0 for a feed not served as
     /// HLS.
     pub fn came(&self) -> u64 {
-        self.at().came
+        self.lock().came
     }
 
-    fn at(&self) -> At {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn set(&self, at: At) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = at;
+    fn lock(&self) -> MutexGuard<'_, At> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -120,7 +134,7 @@ type Sender = tokio::sync::mpsc::Sender<Result<Sent, LiveError>>;
 /// dropped.
 pub fn follow(http: OutsideClient, url: Url, text: String, place: &Place) -> ByteStream {
     let (tx, rx) = tokio::sync::mpsc::channel(AHEAD);
-    let from = place.at();
+    let from = place.lock().clone();
     tokio::spawn(async move {
         let fetch = Fetch { http };
         // A stream dropped ends its requests with it.
@@ -138,7 +152,7 @@ pub fn follow(http: OutsideClient, url: Url, text: String, place: &Place) -> Byt
             std::future::ready(match item {
                 Ok(Sent::Bytes(bytes)) => Some(Ok(bytes)),
                 Ok(Sent::At(at)) => {
-                    place.set(at);
+                    *place.lock() = at;
                     None
                 }
                 Err(err) => Some(Err(err)),
@@ -179,10 +193,8 @@ async fn pull(fetch: &Fetch, mut url: Url, mut text: String, mut at: At, tx: &Se
         let (got, ()) = tokio::join!(fetch.text(&url, PLAYLIST_WAIT), refresh(&mut sound, fetch));
         text = got?;
     }
+    let mut numbering = Numbering::after(at.contents);
     let mut joined = false;
-    // Those up to this one may have come before: the playlist was joined
-    // again elsewhere than at `at`.
-    let mut again_to = None;
     let mut empty = 0;
     let mut wait = Duration::from_secs(1);
     // When a segment last came, and how long one lasts: an empty chunk says
@@ -197,7 +209,7 @@ async fn pull(fetch: &Fetch, mut url: Url, mut text: String, mut at: At, tx: &Se
         if tx.is_closed() {
             return Ok(());
         }
-        let playlist = match media_playlist(&text) {
+        let mut playlist = match media_playlist(&text) {
             Ok(playlist) => {
                 empty = 0;
                 playlist
@@ -216,11 +228,23 @@ async fn pull(fetch: &Fetch, mut url: Url, mut text: String, mut at: At, tx: &Se
             }
             Err(why) => return Err(why),
         };
-        let last = playlist.last_sequence();
-        if !std::mem::replace(&mut joined, true) && at.next.is_some_and(|next| !playlist.goes_on_from(next)) {
-            at = At { came: at.came, ..At::default() };
-            again_to = Some(last);
+        match (&at.playlist, at.next) {
+            (Some(before), Some(next)) if !joined => {
+                if !numbering.resumes(before, &mut playlist, next) {
+                    at = At { next: None, missing: false, ..at };
+                }
+            }
+            (Some(before), _) => {
+                if let Some(next) = numbering.goes_on(before, &mut playlist) {
+                    at = At { next: Some(next), missing: false, ..at };
+                }
+            }
+            (None, _) => {}
         }
+        joined = true;
+        let playlist = Arc::new(playlist);
+        at.playlist = Some(playlist.clone());
+        let last = playlist.last_sequence();
         // Join a few segments behind the live edge, as players do.
         let first = at.next.unwrap_or_else(|| last.saturating_sub(2));
         // The first that didn't come since the last that did, and the
@@ -233,19 +257,22 @@ async fn pull(fetch: &Fetch, mut url: Url, mut text: String, mut at: At, tx: &Se
             // again that hangs isn't waited for a third time.
             let again = at.missing;
             at = At { next: Some(if again { following } else { segment.sequence }), missing: true, ..at };
-            send(tx, Sent::At(at)).await?;
+            send(tx, Sent::At(at.clone())).await?;
             let behind = last.saturating_sub(segment.sequence);
-            match read_segment(fetch, &url, segment, (behind, lacked), &mut sound).await {
+            match read_segment(fetch, &url, segment, (behind, lacked), &mut numbering, &mut sound).await {
                 Ok(video) => {
-                    send_whole(tx, video).await?;
-                    at = At {
-                        next: Some(following),
-                        missing: false,
-                        came: at.came + u64::from(again_to.is_none_or(|to| segment.sequence > to)),
-                    };
-                    send(tx, Sent::At(at)).await?;
-                    last_new = fetch.now();
+                    at = At { next: Some(following), missing: false, contents: numbering.contents, ..at };
                     (missing, lacked) = (None, 0.0);
+                    match video {
+                        Some(video) => {
+                            send_whole(tx, video).await?;
+                            at.came += u64::from(numbering.is_new(segment));
+                            last_new = fetch.now();
+                        }
+                        // Nothing to hand on, but the provider answers.
+                        None => send(tx, Sent::Bytes(Bytes::new())).await?,
+                    }
+                    send(tx, Sent::At(at.clone())).await?;
                 }
                 // Asked for again on a new connection, whose playlist may
                 // give it another address (one that ran out).
@@ -263,7 +290,7 @@ async fn pull(fetch: &Fetch, mut url: Url, mut text: String, mut at: At, tx: &Se
         // given up on at once.
         if let Some((sequence, why)) = missing {
             at = At { next: Some(sequence), missing: true, ..at };
-            send(tx, Sent::At(at)).await?;
+            send(tx, Sent::At(at.clone())).await?;
             if playlist.ended || at.came == 0 || !alive(last_new, target) {
                 return Err(why);
             }
@@ -284,21 +311,24 @@ async fn pull(fetch: &Fetch, mut url: Url, mut text: String, mut at: At, tx: &Se
 }
 
 /// The picture's segment, and the sound of the rendition read alongside put
-/// in. The playlist has `behind` more after it, and `lacked` seconds just
-/// before it didn't come.
+/// in; `None` for one that came before. The playlist has `behind` more after
+/// it, and `lacked` seconds just before it didn't come.
 async fn read_segment(
     fetch: &Fetch,
     playlist: &Url,
     segment: &Segment,
     (behind, lacked): (u64, f64),
+    numbering: &mut Numbering,
     sound: &mut Option<audio::Rendition>,
-) -> Result<Vec<u8>, String> {
+) -> Result<Option<Vec<u8>>, String> {
     let url = playlist.join(&segment.uri).map_err(|_| BAD_ADDRESS.to_owned())?;
     let video = async {
         let video = fetch.segment(&url, SEGMENT_WAIT, SEGMENT_BYTES).await?;
         if video.is_empty() { Err("the provider's segment is empty".to_owned()) } else { Ok(video) }
     };
-    let Some(rendition) = sound.as_mut().filter(|r| r.wanted()) else { return video.await };
+    let Some(rendition) = sound.as_mut().filter(|r| r.wanted()) else {
+        return video.await.map(|video| (!numbering.came_before(segment, &video)).then_some(video));
+    };
     // The audio has about the segment's length: the picture waits for it no
     // longer.
     let started = fetch.now();
@@ -307,18 +337,38 @@ async fn read_segment(
     let (video, mut heard) =
         tokio::join!(video, rendition.take(fetch, segment.sequence, behind, lacked + segment.duration, round));
     let video = video.inspect_err(|_| rendition.go_back(read))?;
+    if numbering.came_before(segment, &video) {
+        rendition.go_back(read);
+        return Ok(None);
+    }
     // The transcoder decides from the first moment whether the channel has
     // sound: the first segment waits a little for its own, unless it has
     // sound of its own.
     if rendition.is_first(&video) {
         let by = started + audio::FIRST_SOUND_WAIT;
-        while heard.is_empty() && rendition.active(fetch.now()) && fetch.now() < by {
-            tokio::time::sleep(Duration::from_millis(500)).await;
-            rendition.refresh(fetch, by).await;
+        let starts = audio::picture_starts(&video);
+        // Sound from before the picture is passed over, but there if no
+        // other comes in time.
+        let mut early = None;
+        loop {
+            let passed = rendition.pass_over(&mut heard, starts);
+            // There may be more listed already after what was passed over.
+            let more = passed.is_some();
+            early = passed.or(early);
+            if !heard.is_empty() || !rendition.active(fetch.now()) || fetch.now() >= by {
+                break;
+            }
+            if !more {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                rendition.refresh(fetch, by).await;
+            }
             heard = rendition.take(fetch, segment.sequence, behind, 0.0, by).await;
         }
+        if heard.is_empty() {
+            heard.extend(early);
+        }
     }
-    Ok(rendition.join(&video, &heard))
+    Ok(Some(rendition.join(&video, &heard)))
 }
 
 /// Reads an audio rendition's playlist again, if there is one.
@@ -334,13 +384,14 @@ pub(crate) struct MediaPlaylist {
     target_duration: f64,
     segments: Vec<Segment>,
     ended: bool,
-    /// It says its first segment's number: else they start at 0 whatever
-    /// went before.
-    numbered: bool,
+    /// Its first segment's number, if it says: else they start at 0
+    /// whatever went before.
+    said: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Segment {
+    /// Its number: the provider's, or our own ([`numbering`]).
     sequence: u64,
     /// Its `#EXTINF`, in seconds.
     duration: f64,
@@ -348,18 +399,47 @@ pub(crate) struct Segment {
 }
 
 impl MediaPlaylist {
+    fn first_said(&self) -> u64 {
+        self.said.unwrap_or(0)
+    }
+
+    fn first_sequence(&self) -> u64 {
+        self.segments.first().map_or(0, |s| s.sequence)
+    }
+
     fn last_sequence(&self) -> u64 {
         self.segments.last().map_or(0, |s| s.sequence)
+    }
+
+    /// Whether its segments have numbers of our own, not those it says.
+    fn counted(&self) -> bool {
+        !self.segments.is_empty() && self.first_sequence() != self.first_said()
+    }
+
+    fn number_from(&mut self, first: u64) {
+        for (segment, at) in self.segments.iter_mut().zip(0..) {
+            segment.sequence = first.saturating_add(at);
+        }
+    }
+
+    /// Numbers its segments as those of `before`, which it's `by` past.
+    fn move_from(&mut self, before: &Self, by: isize) {
+        if by < 0 {
+            // From a server a little behind: what's older than the last
+            // playlist's first is long gone by.
+            self.segments.drain(..by.unsigned_abs());
+        }
+        self.number_from(before.first_sequence().saturating_add(by.max(0).unsigned_abs() as u64));
     }
 
     /// Whether a new connection goes on from segment `next`: the playlist
     /// has it, or will soon (a provider's servers may be a few segments
     /// apart). Any other number is of a stream started again, or one long
-    /// gone by; one not numbered never says where it is.
+    /// gone by.
     fn goes_on_from(&self, next: u64) -> bool {
         let soon = self.last_sequence().saturating_add(SOON);
         let Some(first) = self.segments.first() else { return true };
-        self.numbered && (first.sequence..=soon).contains(&next)
+        (first.sequence..=soon).contains(&next)
     }
 }
 
@@ -388,14 +468,14 @@ fn best_variant(text: &str) -> Option<Variant> {
 }
 
 pub(crate) fn media_playlist(text: &str) -> Result<MediaPlaylist, String> {
-    let (mut sequence, mut numbered) = (0u64, false);
+    let mut said = None;
     let mut target_duration = 6.0;
     let mut segments = Vec::new();
     let mut ended = false;
     let mut duration = None;
     for line in text.lines().map(str::trim) {
         if let Some(n) = line.strip_prefix("#EXT-X-MEDIA-SEQUENCE:") {
-            (sequence, numbered) = n.parse().map_or((0, false), |n| (n, true));
+            said = n.parse().ok();
         } else if let Some(d) = line.strip_prefix("#EXT-X-TARGETDURATION:") {
             target_duration = seconds(d).unwrap_or(6.0);
         } else if line.starts_with("#EXT-X-MAP") {
@@ -412,13 +492,15 @@ pub(crate) fn media_playlist(text: &str) -> Result<MediaPlaylist, String> {
             && !line.starts_with('#')
             && let Some(duration) = duration.take()
         {
-            segments.push(Segment { sequence: sequence + segments.len() as u64, duration, uri: line.to_owned() });
+            segments.push(Segment { sequence: 0, duration, uri: line.to_owned() });
         }
     }
     if segments.is_empty() && !ended {
         return Err(NO_SEGMENTS.into());
     }
-    Ok(MediaPlaylist { target_duration, segments, ended, numbered })
+    let mut playlist = MediaPlaylist { target_duration, segments, ended, said };
+    playlist.number_from(playlist.first_said());
+    Ok(playlist)
 }
 
 /// Why a media playlist isn't read, when it has no segments (a live one
@@ -497,7 +579,7 @@ mod tests {
         }
     }
 
-    fn client() -> OutsideClient {
+    pub(super) fn client() -> OutsideClient {
         let context = Context::system();
         let budget = Budget::new(context.clone(), Limits::default());
         OutsideClient::new(context, Reach::Local, budget, Redactor::default()).unwrap()
@@ -565,16 +647,25 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_playlist_that_doesnt_number_its_segments_is_joined_again() {
-        let (url, http, place) = (Provider::default().serve().await, client(), Place::default());
+    async fn a_playlist_that_doesnt_number_its_segments_goes_on_by_their_addresses() {
+        let provider = Provider { lacks: Arc::new([("9.ts", Lacks::Answers404)].into()), ..Provider::default() };
+        let (url, http, place) = (provider.serve().await, client(), Place::default());
         // The window moves on, its numbers don't.
-        for shown in [0..5, 4..9] {
-            let segments: String = shown.clone().map(|n| format!("#EXTINF:1,\n{n}.ts\n")).collect();
-            let text = format!("#EXTM3U\n{segments}#EXT-X-ENDLIST\n");
-            let newest: Vec<String> = (shown.end - 3..shown.end).map(|n| format!("{n}.ts")).collect();
-            assert_eq!(read(&http, &url, text, &place).await.0, newest);
+        for (shown, came, broke) in [
+            (0..5, 2..5, false),
+            (4..9, 5..9, false),
+            // One it doesn't have is passed over as another's is.
+            (5..11, 0..0, true),
+            (5..11, 10..11, false),
+            // It has gone by what's next: from its live edge.
+            (20..25, 22..25, false),
+        ] {
+            let text = playlist_of(shown.clone()).replace("#EXT-X-MEDIA-SEQUENCE", "#") + "#EXT-X-ENDLIST\n";
+            let (got, why) = read(&http, &url, text, &place).await;
+            assert_eq!(got, came.map(|n| format!("{n}.ts")).collect::<Vec<_>>(), "{shown:?}");
+            assert_eq!(why.is_some(), broke, "{shown:?}: {why:?}");
         }
-        assert_eq!(place.came(), 3, "those joined with again aren't counted");
+        assert_eq!(place.came(), 8, "but for the three joined with again");
     }
 
     #[tokio::test]

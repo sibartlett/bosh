@@ -670,14 +670,19 @@ the buffer behind it.
 Wave 2 settled these:
 
 - **Where.** The rules are `live::tuning`: sessions and tuners, who gets a
-  connection (`tuning::connections`, rules alone, tested on their own),
-  the pull and the pause buffer. `live-api` reads MPEG-TS (`ts`: the last
-  keyframe of a chunk, the tables, the PMT's codecs) and follows an HLS
-  feed segment by segment (`hls`), joining an audio rendition of its own
-  into the picture's stream, as Pley's tuner did: every provider's
-  `tune_address` takes either. The read proxy is the tuner itself: the
-  server reads the provider, writes the buffer, and players and the
-  transcoder read the buffer, so neither ever sees an address.
+  connection (`tuning::connections`, rules alone, tested on their own), the
+  pull and the pause buffer. `live-api` reads MPEG-TS (`ts`: the last
+  keyframe of a chunk, the tables, the PMT's codecs) and follows an HLS feed
+  segment by segment (`hls`), joining an audio rendition of its own into the
+  picture's stream, as Pley's tuner did: every provider's `tune_address`
+  takes either. The two playlists' numbers needn't match (RFC 8216, 6.3.2),
+  so the sound starts with the picture by their timestamps: sound that ends
+  before the picture's first segment starts is passed over, and that segment
+  waits up to 5 s for its own. If none comes by then it takes the last
+  passed over, as the transcoder decides from the first segment whether the
+  channel has sound. The read proxy is the tuner itself: the server reads
+  the provider, writes the buffer, and players and the transcoder read the
+  buffer, so neither ever sees an address.
 - **Choosing a feed.** A running tuner of the channel first. Then, among
   the channel's feeds whose provider is open: online before offline, a
   connection free before none, the quality nearest at or under the
@@ -700,21 +705,44 @@ Wave 2 settled these:
   state meanwhile. When no feed is left the channel is offline and its
   sessions end (`offline`).
 - **An HLS feed connected again** goes on from the segment after the last
-  one that came, so nothing is played twice (`live_api::Place`, kept by
-  the tuner and given to each `tune`). When the playlist has moved past
-  that segment, numbers its segments afresh or doesn't number them (no
-  `#EXT-X-MEDIA-SEQUENCE`), it joins two segments behind the last, as a
-  first connection does. A connection that brings a new segment counts as
-  having worked, however few bytes it is; those listed when a playlist is
-  joined again may have come before, and count only by the 4 MiB. A
-  connection whose playlist still stands where it did brings nothing and
-  counts as failed, so the channel moves on after 5. A segment
-  that doesn't come, or comes empty, breaks the connection and is asked for
-  again on the next, whose playlist may give it another address. It's then
-  passed over, with any others that don't come, once one after them does. A
-  provider that lists its newest segment before it can be read is asked for
-  it as the playlist is read, for two segments' length (at least 4 s), once
-  anything has come of the feed.
+  one that came, so nothing is played twice (`live_api::Place`, kept by the
+  tuner and given to each `tune`). When the playlist has moved past that
+  segment, or numbers its segments afresh, it joins two segments behind the
+  last, as a first connection does. Of those it finds there, the ones that
+  hold what one of the last 8 segments did came before under another number
+  or address, and aren't sent again: of those above 192 KiB, the size and 64
+  KiB at the start, middle and end are compared. A connection that brings a
+  new segment counts as having worked, however few bytes it is; those listed
+  when a playlist is joined again may have come before all the same, made
+  anew for the connection, and count only by the 4 MiB. A connection whose
+  playlist still stands where it did brings nothing and counts as failed, so
+  the channel moves on after 5. A segment that doesn't come, or comes empty,
+  breaks the connection and is asked for again on the next, whose playlist
+  may give it another address. It's then passed over, with any others that
+  don't come, once one after them does. A provider that lists its newest
+  segment before it can be read is asked for it as the playlist is read, for
+  two segments' length (at least 4 s), once anything has come of the feed.
+- **Which segments are new** when a playlist is read again
+  (`hls::numbering`) is what their numbers say: the first one's is
+  `#EXT-X-MEDIA-SEQUENCE`, or 0 without it ([RFC
+  8216](https://www.rfc-editor.org/rfc/rfc8216), 4.3.3.2), and the next to
+  ask for is the lowest above the last that came (6.3.5). A provider that
+  takes segments off the start must move the number on by as many (6.2.2);
+  once one has, only its numbers are read. Some send no number, or always
+  the same. The standard has a client check that each segment keeps its
+  address under its number, and stop if it doesn't (6.3.4). Bosh plays on:
+  while the number stands still, the addresses the two playlists share say
+  how far it moved, from one connection to the next too, compared whole,
+  else without their query, else by their last part, as a token may change
+  at every read. An address listed twice on purpose plays twice. When a
+  playlist without a number, or whose number was wrong before, shares none,
+  its segments are new if some address held from one read to the next:
+  they're read as far back as the ones that came can be told by what they
+  held (8 at most), and those left out. If none held, or one read turned out
+  to be a new one of a segment that came, addresses may be made anew at
+  every read, and only the numbers are followed until one holds again. A
+  playlist of one segment whose number never changes isn't followed: it
+  gives way as one that stands still.
 - **Feeds that don't play.** A feed tuned that gave nothing is offline
   (`live_feeds.unplayable_since`) until it plays, and its channel is when
   every feed is. Every 10 minutes, up to 8 of them whose provider has no
