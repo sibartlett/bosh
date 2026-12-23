@@ -830,7 +830,9 @@ times watched and last watched, and the Jellyfin-compatible API's
   in the server's time zone, or with no date) with a copy in a library
   they see, that their limits let them see. In every library they see, whichever is being browsed,
   each episode once: browsing "TV 4K" sorts and filters a show by the
-  same counts its badge shows. Episodes not yet aired, with no copy, or
+  same counts its badge shows, and a smart collection holds the same
+  shows in its rows on Home and its library's home as on its own page,
+  even when Home hides one of the show's libraries. Episodes not yet aired, with no copy, or
   hidden from the person never count, for the filter's "started" too.
 - **Its run**: the counted episodes of its own seasons, or its specials
   when none of its own are counted (a show with only specials here is
@@ -845,8 +847,8 @@ times watched and last watched, and the Jellyfin-compatible API's
 - **Kept** per profile and show (`show_watch`), with the access it was
   worked out for, so browsing a large library by what's watched doesn't
   count every episode. A reader uses a kept state with the same rules
-  and the same access to the libraries that hold that show. A library
-  home or Home hiding other libraries can therefore use it too. It
+  and the same access to the libraries that hold that show, so Home
+  hiding other libraries can use it too. It
   lasts only until an episode with a copy here airs (its first air
   date after the day it was worked out is kept with it); otherwise, or
   with none kept, the query works the show out as it reads. Triggers
@@ -1373,7 +1375,8 @@ Added row of its own meanwhile ([Pinned rows](#pinned-rows)).
   is a row of its own, "Recently Added in <library>", in the profile's
   order of the libraries ([People's data](#peoples-data)).
 - A row shows its first 30 works the viewer may see, and opens the whole
-  collection.
+  collection. A rule about what's been watched finds the same shows for
+  both ([A show's watch state](#a-shows-watch-state)).
 - Built: `GET` and `PUT /api/v1/rows/home` and
   `/api/v1/libraries/{id}/rows` (administrators; `PUT` sends every
   collection to be a row, in order), and `GET /api/v1/libraries/{id}/home`.

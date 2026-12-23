@@ -13,7 +13,7 @@ use api::{Api, Auth, Viewer};
 use axum::body::Body;
 use axum::http::{HeaderMap, Method, Request, StatusCode};
 use axum::response::Response;
-use catalog::{FileFacts, Guess, NewLibrary, NewLocation, NewPart};
+use catalog::{Access, EpisodeGuess, FileFacts, Guess, Mark, NewLibrary, NewLocation, NewPart};
 use context::{Context, ManualClock, SeededRandom};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -358,6 +358,147 @@ async fn homes_rows_are_whole_in_order_and_one_for_each_name() {
             ("By Year", names(&["Casablanca", "Alien", "Ran", "Arrival"])),
         ]
     );
+}
+
+/// Severance's `number`, as its file in either of a household's TV
+/// libraries names it.
+fn severance(number: i64) -> Guess {
+    let episode = EpisodeGuess {
+        season: Some(1),
+        numbers: vec![number],
+        show_folder: "Severance".into(),
+        folder: "Severance".into(),
+        ..EpisodeGuess::default()
+    };
+    Guess {
+        kind: "episode",
+        title: "Severance".into(),
+        year: None,
+        // Its files name it alike, so it's one show in both libraries.
+        ids: vec![("tmdb", "95396".into())],
+        edition: None,
+        episode: Some(episode),
+    }
+}
+
+/// A rule about what's been watched judges a show by the episodes the
+/// profile sees, in every library it sees (catalog.md#a-shows-watch-state),
+/// wherever it's read: a collection's own page, its rows on its library's
+/// home and on Home, a playlist, and the filter and the badge beside them.
+#[tokio::test]
+async fn a_rule_about_watching_judges_a_show_alike_wherever_its_read() {
+    let s = server().await;
+    // Severance's first two episodes in TV; those and its third in TV 4K.
+    let mut libraries = Vec::new();
+    for (n, name, episodes) in [(1_u8, "TV", 1..=2), (2, "TV 4K", 1..=3)] {
+        let library = s
+            .catalog
+            .add_library(NewLibrary {
+                name: name.into(),
+                kind: "shows".into(),
+                language: "en".into(),
+                country: "US".into(),
+                locations: vec![NewLocation { connection: Uuid::from_u128(1), root: format!("/{name}") }],
+            })
+            .await
+            .unwrap();
+        for number in episodes {
+            let file = FileFacts {
+                path: format!("/Severance/S01E0{number}.mkv"),
+                size: number,
+                modified: None,
+                version: None,
+                fingerprint: Some(vec![n, u8::try_from(number).unwrap()]),
+            };
+            let part = vec![NewPart { file, position: 0 }];
+            s.catalog.add_copy(library.locations[0].id, part, &severance(number)).await.unwrap();
+        }
+        libraries.push(library.library.id);
+    }
+    let (tv, tv_4k) = (libraries[0], libraries[1]);
+    let show: Uuid =
+        sqlx::query_scalar("SELECT id FROM works WHERE kind = 'show'").fetch_one(s.db.read()).await.unwrap();
+    let episodes: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM works WHERE kind = 'episode' ORDER BY \"index\"")
+        .fetch_all(s.db.read())
+        .await
+        .unwrap();
+    assert_eq!(episodes.len(), 3, "the same episodes in both");
+    // The third, only in TV 4K, is labeled to be hidden from Kid. Sam and
+    // Kid have each watched the first two.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Scary')")
+        .bind(episodes[2])
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    for viewer in [SAM, KID] {
+        for episode in &episodes[..2] {
+            s.catalog.mark_watched(viewer.profile, *episode, Mark::Watched).await.unwrap();
+        }
+        s.catalog.set_listed(viewer.profile, show, true).await.unwrap();
+    }
+    let limits = format!("/api/v1/profiles/{}/limits", KID.profile);
+    s.ok("sam", Method::PUT, &limits, Some(json!({ "hidden": ["Scary"] }))).await;
+
+    // A collection of TV's for each state, on Home and on TV's home, and a
+    // playlist of each profile's own.
+    let states = [("Finished", "watched", "watched"), ("Part way", "in_progress", "started")];
+    let rule = |state: &str| {
+        json!({ "version": 1, "kind": "show",
+            "match": { "all": [{ "field": "watch_state", "op": "is", "values": [state] }] } })
+    };
+    let mut collections = Vec::new();
+    for (title, state, _) in states {
+        let new = json!({ "title": title, "rule": rule(state), "on_home": true, "on_library_home": true });
+        let response = s.send("owner", Method::POST, &format!("/api/v1/libraries/{tv}/collections"), Some(new)).await;
+        assert_eq!(response.status(), StatusCode::CREATED);
+        collections.push(json(response).await["id"].as_str().unwrap().to_owned());
+    }
+    let mut playlists = Vec::new();
+    for who in ["sam", "kid"] {
+        for (title, state, _) in states {
+            let new = json!({ "title": title, "rule": rule(state) });
+            let response = s.send(who, Method::POST, "/api/v1/playlists", Some(new)).await;
+            assert_eq!(response.status(), StatusCode::CREATED);
+            playlists.push(json(response).await["id"].as_str().unwrap().to_owned());
+        }
+    }
+
+    // Sam sees the third, not yet watched, so is part way through the
+    // show, though not by TV's own episodes; Kid, who doesn't, is finished.
+    // Hiding TV 4K from Home hides its rows there, and none of the show.
+    let hidden: [&[Uuid]; 2] = [&[], &[tv_4k]];
+    for hidden in hidden {
+        for viewer in [SAM, KID] {
+            s.catalog.set_hidden_libraries(viewer.profile, &Access::everything(), hidden).await.unwrap();
+        }
+        for (who, holds, left) in [("sam", 1, 1), ("kid", 0, 0)] {
+            let home = s.ok(who, Method::GET, "/api/v1/home", None).await;
+            let my_list = home["rows"].as_array().unwrap().iter().find(|r| r["kind"] == "my_list").unwrap();
+            assert_eq!(my_list["items"][0]["left"], left, "My List's badge for {who}, with {hidden:?} hidden");
+            for (n, (title, _, filter)) in states.into_iter().enumerate() {
+                let expected = if n == holds { names(&["Severance"]) } else { vec![] };
+                let at = format!("{title} for {who}, with {hidden:?} hidden");
+                let page = s.ok(who, Method::GET, &format!("/api/v1/libraries/{tv}/works?watch={filter}"), None).await;
+                assert_eq!(Server::titles(&page), expected, "the filter: {at}");
+                let page = format!("/api/v1/collections/{}/works", collections[n]);
+                assert_eq!(Server::titles(&s.ok(who, Method::GET, &page, None).await), expected, "its page: {at}");
+                let playlist = &playlists[n + if who == "sam" { 0 } else { states.len() }];
+                let entries = s.ok(who, Method::GET, &format!("/api/v1/playlists/{playlist}/entries"), None).await;
+                assert_eq!(entries["items"].as_array().unwrap().len(), expected.len(), "a playlist: {at}");
+                for uri in ["/api/v1/home".to_owned(), format!("/api/v1/libraries/{tv}/home")] {
+                    let home = s.ok(who, Method::GET, &uri, None).await;
+                    let row = home["rows"].as_array().unwrap().iter().find(|r| r["title"] == title);
+                    assert_eq!(row.map(Server::titles).unwrap_or_default(), expected, "its row in {uri}: {at}");
+                    if let Some(row) = row {
+                        assert_eq!(row["items"][0]["id"], json!(show));
+                        assert_eq!(row["items"][0]["left"], left, "its badge in {uri}: {at}");
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[tokio::test]

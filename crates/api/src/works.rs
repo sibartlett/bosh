@@ -173,10 +173,13 @@ pub(crate) async fn home(State(state): State<AppState>, language: Lang, headers:
     };
     // Shown titles that aren't here, as its whole access says, before Home hides any library.
     let beyond = crate::not_here::shown_beside(&state, &viewer, &access).await;
-    let access = without_hidden(&libraries, access);
+    let access = RowAccess { here: without_hidden(&libraries, &access), all: access };
     // The rows' libraries, in the profile's order: those it sees and shows.
-    let shown: Vec<_> =
-        libraries.into_iter().filter(|l| !l.hidden && access.sees_library(l.library.id)).map(|l| l.library).collect();
+    let shown: Vec<_> = libraries
+        .into_iter()
+        .filter(|l| !l.hidden && access.here.sees_library(l.library.id))
+        .map(|l| l.library)
+        .collect();
     let moving_in = match state.moving_in.get() {
         Some(mi) => mi.home_line(viewer.profile, viewer.admin).await.unwrap_or_else(|err| {
             tracing::warn!("Home can't say how moving in from Plex is going: {err}");
@@ -187,7 +190,7 @@ pub(crate) async fn home(State(state): State<AppState>, language: Lang, headers:
     // The carousel's arrivals, read once beside the rows: the carousel
     // shows them, and Because you watched leaves them out.
     let arrivals = async {
-        state.catalog.home_arrivals(&access, FEATURED_AT_MOST).await.unwrap_or_else(|err| {
+        state.catalog.home_arrivals(&access.here, FEATURED_AT_MOST).await.unwrap_or_else(|err| {
             tracing::warn!("Home can't read the latest arrivals: {err}");
             Vec::new()
         })
@@ -207,12 +210,24 @@ pub(crate) async fn home(State(state): State<AppState>, language: Lang, headers:
     }
 }
 
+/// What a profile's rows are read through, on Home or a library's home.
+struct RowAccess {
+    /// The libraries whose works the rows hold: those Home doesn't hide,
+    /// or the one whose home it is.
+    here: Access,
+    /// All the profile sees. A show is judged by its episodes in every
+    /// library seen, whichever rows it's in, so a smart collection finds
+    /// what its own page does and a card says what it says elsewhere
+    /// (catalog.md#a-shows-watch-state).
+    all: Access,
+}
+
 /// `access` without the libraries the profile hides from its Home: their
 /// rows, and Continue Watching's works found only in them, leave Home,
 /// though they stay open to it (catalog.md#peoples-data).
-fn without_hidden(libraries: &[catalog::ProfileLibrary], access: Access) -> Access {
+fn without_hidden(libraries: &[catalog::ProfileLibrary], access: &Access) -> Access {
     if !libraries.iter().any(|l| l.hidden) {
-        return access;
+        return access.clone();
     }
     let shown = libraries.iter().filter(|l| !l.hidden && access.sees_library(l.library.id)).map(|l| l.library.id);
     Access::new(Some(shown.collect()), access.rules().to_vec())
@@ -221,17 +236,17 @@ fn without_hidden(libraries: &[catalog::ProfileLibrary], access: Access) -> Acce
 async fn home_features(
     state: &AppState,
     profile: Uuid,
-    access: &Access,
+    access: &RowAccess,
     arrivals: Vec<catalog::HomeArrival>,
 ) -> Result<Vec<HomeFeature>, CatalogError> {
     if arrivals.is_empty() {
         return Ok(Vec::new());
     }
     let ids: Vec<_> = arrivals.iter().map(|arrival| arrival.work).collect();
-    let mut summaries = state.catalog.work_summaries(access, &ids).await?;
+    let mut summaries = state.catalog.work_summaries(&access.here, &ids).await?;
     let works = ids.iter().filter_map(|id| summaries.remove(id)).collect();
     let mut items: HashMap<_, _> =
-        cards(state, profile, access, works, true).await?.into_iter().map(|work| (work.id, work)).collect();
+        cards(state, profile, &access.all, works, true).await?.into_iter().map(|work| (work.id, work)).collect();
     Ok(arrivals
         .into_iter()
         .filter_map(|arrival| {
@@ -248,7 +263,7 @@ async fn rows(
     state: &AppState,
     language: Lang,
     profile: Uuid,
-    access: &Access,
+    access: &RowAccess,
     libraries: Vec<catalog::Library>,
     beyond: bool,
     carousel: impl Future<Output = Vec<catalog::HomeArrival>>,
@@ -256,7 +271,7 @@ async fn rows(
     // Each row reads on its own, so they're read together, then put in
     // Home's order.
     let (continuing, because, coming, listed, pinned) = tokio::try_join!(
-        continue_watching(state, language, profile, access),
+        continue_watching(state, language, profile, &access.here),
         async {
             let carousel: HashSet<Uuid> = carousel.await.into_iter().map(|a| a.work).collect();
             because_you_watched(state, language, profile, access, &carousel).await
@@ -295,11 +310,11 @@ async fn my_list(
     state: &AppState,
     language: Lang,
     profile: Uuid,
-    access: &Access,
+    access: &RowAccess,
     beyond: bool,
 ) -> Result<Option<HomeRow>, CatalogError> {
-    let listed = state.catalog.my_list(access, profile, None, MY_LIST_ON_HOME, false).await?;
-    let items = cards(state, profile, access, listed.items, false).await?;
+    let listed = state.catalog.my_list(&access.here, profile, None, MY_LIST_ON_HOME, false).await?;
+    let items = cards(state, profile, &access.all, listed.items, false).await?;
     let room = usize::try_from(MY_LIST_ON_HOME).unwrap_or(usize::MAX).saturating_sub(items.len());
     let not_here: Vec<_> = if beyond && room > 0 {
         state.catalog.listed_titles(profile).await?.into_iter().take(room).map(crate::not_here::card).collect()
@@ -322,11 +337,13 @@ async fn because_you_watched(
     state: &AppState,
     language: Lang,
     profile: Uuid,
-    access: &Access,
+    access: &RowAccess,
     carousel: &HashSet<Uuid>,
 ) -> Result<Option<HomeRow>, CatalogError> {
-    let Some(because) = state.catalog.because_you_watched(access, profile, carousel).await? else { return Ok(None) };
-    let items = crate::collections::in_order(state, profile, access, &because.works).await?;
+    let Some(because) = state.catalog.because_you_watched(&access.here, profile, carousel).await? else {
+        return Ok(None);
+    };
+    let items = crate::collections::in_order(state, profile, &access.all, &because.works).await?;
     Ok((!items.is_empty()).then(|| HomeRow {
         kind: RowKind::BecauseYouWatched,
         title: language.t_with("rows.becauseYouWatched", &[("title", &because.title)]),
@@ -343,16 +360,16 @@ async fn coming_soon(
     state: &AppState,
     language: Lang,
     profile: Uuid,
-    access: &Access,
+    access: &RowAccess,
 ) -> Result<Option<HomeRow>, CatalogError> {
-    let coming = state.catalog.coming_soon(access, profile).await?;
+    let coming = state.catalog.coming_soon(&access.here, profile).await?;
     if coming.is_empty() {
         return Ok(None);
     }
     let shows: Vec<Uuid> = coming.iter().map(|c| c.show).collect();
     // Shows' cards with their backdrops: a card is 16:9, as Continue Watching's.
-    let summaries = state.catalog.work_summaries(access, &shows).await?.into_values().collect();
-    let shows: HashMap<Uuid, WorkInfo> = crate::libraries::cards(state, profile, access, summaries, true)
+    let summaries = state.catalog.work_summaries(&access.here, &shows).await?.into_values().collect();
+    let shows: HashMap<Uuid, WorkInfo> = crate::libraries::cards(state, profile, &access.all, summaries, true)
         .await?
         .into_iter()
         .map(|w| (w.id, w))
@@ -392,7 +409,7 @@ async fn pinned_rows(
     state: &AppState,
     language: Lang,
     profile: Uuid,
-    access: &Access,
+    access: &RowAccess,
     libraries: &[catalog::Library],
 ) -> Result<Vec<HomeRow>, CatalogError> {
     let kinds: HashMap<Uuid, &str> = libraries.iter().map(|l| (l.id, l.kind.as_str())).collect();
@@ -409,8 +426,8 @@ async fn pinned_rows(
     let with_recent = libraries.iter().filter(|l| untouched_in.contains(&l.id) || without_built_in(l));
     let others: Vec<catalog::Collection> = pinned.iter().filter(|c| !untouched(c)).cloned().collect();
     let ((mut recent, read), mut works) = tokio::try_join!(
-        recently_added(state, language, access, with_recent),
-        state.catalog.row_works(access, profile, &others, ROW_AT_MOST),
+        recently_added(state, language, &access.here, with_recent),
+        state.catalog.row_works(&access.all, profile, &others, ROW_AT_MOST),
     )?;
     let mut rows = Vec::new();
     let mut titles: HashSet<String> = HashSet::new();
@@ -486,7 +503,7 @@ async fn recently_added(
 async fn with_cards(
     state: &AppState,
     profile: Uuid,
-    access: &Access,
+    access: &RowAccess,
     rows: Vec<(HomeRow, Vec<Uuid>)>,
     mut read: HashMap<Uuid, WorkSummary>,
 ) -> Result<Vec<HomeRow>, CatalogError> {
@@ -494,12 +511,12 @@ async fn with_cards(
         rows.iter().flat_map(|(_, works)| works).copied().filter(|id| !read.contains_key(id)).collect();
     if !unread.is_empty() {
         let unread: Vec<Uuid> = unread.into_iter().collect();
-        read.extend(state.catalog.work_summaries(access, &unread).await?);
+        read.extend(state.catalog.work_summaries(&access.here, &unread).await?);
     }
     if read.is_empty() {
         return Ok(Vec::new());
     }
-    let cards = cards(state, profile, access, read.into_values().collect(), false).await?;
+    let cards = cards(state, profile, &access.all, read.into_values().collect(), false).await?;
     let cards: HashMap<Uuid, WorkInfo> = cards.into_iter().map(|card| (card.id, card)).collect();
     let filled = rows.into_iter().map(|(row, works)| {
         let items = works.iter().filter_map(|id| cards.get(id).cloned()).collect();
@@ -540,7 +557,8 @@ pub(crate) async fn library_home(
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     };
-    let access = Access::new(Some(vec![library]), effective.access.rules().to_vec());
+    let here = Access::new(Some(vec![library]), effective.access.rules().to_vec());
+    let access = RowAccess { here, all: effective.access };
     match library_rows(&state, language, viewer.profile, &access, &detail.library).await {
         Ok(rows) => Json(Home { rows, featured: Vec::new(), moving_in: None }).into_response(),
         Err(err) => internal(&err),
@@ -553,14 +571,14 @@ async fn library_rows(
     state: &AppState,
     language: Lang,
     profile: Uuid,
-    access: &Access,
+    access: &RowAccess,
     library: &catalog::Library,
 ) -> Result<Vec<HomeRow>, CatalogError> {
     let continuing = async {
         if !matches!(library.kind.as_str(), "movies" | "shows" | "videos") {
             return Ok(None);
         }
-        let row = continue_watching(state, language, profile, access).await?;
+        let row = continue_watching(state, language, profile, &access.here).await?;
         Ok(row.map(|row| HomeRow { library: Some(library.id), ..row }))
     };
     let (continuing, pinned) =
@@ -573,11 +591,11 @@ async fn library_pinned_rows(
     state: &AppState,
     language: Lang,
     profile: Uuid,
-    access: &Access,
+    access: &RowAccess,
     library: &catalog::Library,
 ) -> Result<Vec<HomeRow>, CatalogError> {
     let pinned = state.catalog.row_collections(catalog::RowPlace::Library(library.id)).await?;
-    let mut works = state.catalog.row_works(access, profile, &pinned, ROW_AT_MOST).await?;
+    let mut works = state.catalog.row_works(&access.all, profile, &pinned, ROW_AT_MOST).await?;
     let rows = pinned.iter().map(|collection| {
         let row = HomeRow {
             kind: RowKind::Collection,

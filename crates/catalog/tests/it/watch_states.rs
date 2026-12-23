@@ -3,7 +3,8 @@
 //! gone, episodes dated, aired, rated, labeled, moved to another show,
 //! seasons renumbered, a library, an episode or a profile removed, history
 //! brought in), every state a reader would use is the one worked out from
-//! nothing kept, and the filter and the counts answer as worked out.
+//! nothing kept, and the filter, the counts and smart rules answer as
+//! worked out.
 
 #![allow(clippy::unwrap_used)]
 
@@ -11,8 +12,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use catalog::{Access, Catalog, Mark, Rule, ShowWatch, SortKey, WatchStatus, WorksFilter, WorksSort};
+use catalog::{
+    Access, Catalog, Mark, Rule, RuleScope, ShowWatch, SmartRule, SortKey, WatchStatus, WorksFilter, WorksSort,
+};
 use context::{Context, ManualClock, SeededRandom};
+use serde_json::json;
 use uuid::Uuid;
 
 const L1: Uuid = Uuid::from_u128(1);
@@ -332,7 +336,63 @@ async fn check(catalog: &Catalog, access: &Access, step: usize, what: &str) -> u
             }
         }
     }
+    check_rules(catalog, access, step, what, &states).await;
     compared
+}
+
+/// Smart rules judge a show by the same state as the badge, the filter and
+/// the sorts, in a library or not: what each finds is what the state says of
+/// the shows a rule without conditions lists. One place to look at each
+/// step, in turn.
+async fn check_rules(
+    catalog: &Catalog,
+    access: &Access,
+    step: usize,
+    what: &str,
+    states: &[(Uuid, HashMap<Uuid, ShowWatch>)],
+) {
+    let scope = [RuleScope::Everywhere, RuleScope::Library(L1), RuleScope::Library(L2)][step % 3];
+    let since = context::time::day_number(&day(-20)).unwrap() * DAY * 1000;
+    type Meets<'a> = &'a dyn Fn(&ShowWatch) -> bool;
+    let last = |w: &ShowWatch| w.last_watched.max(w.last_played);
+    let conditions: [(serde_json::Value, Meets<'_>); 6] = [
+        (json!({"field": "watch_state", "op": "is", "values": ["unwatched"]}), &|w| {
+            w.status() == WatchStatus::NotStarted
+        }),
+        (json!({"field": "watch_state", "op": "is", "values": ["in_progress"]}), &|w| {
+            w.status() == WatchStatus::Started
+        }),
+        (json!({"field": "watch_state", "op": "is", "values": ["watched"]}), &|w| w.status() == WatchStatus::Watched),
+        (json!({"field": "times_watched", "op": "at_least", "values": [2]}), &|w| w.times_watched >= 2),
+        (json!({"field": "times_watched", "op": "is", "values": [0]}), &|w| w.times_watched == 0),
+        (json!({"field": "last_watched", "op": "after", "values": [day(-21)]}), &|w| {
+            last(w).is_some_and(|at| at >= since)
+        }),
+    ];
+    for (profile, state) in states {
+        let listed = found_by(catalog, access, *profile, scope, &[]).await;
+        for (condition, meets) in &conditions {
+            let found = found_by(catalog, access, *profile, scope, std::slice::from_ref(condition)).await;
+            let expected: Vec<Uuid> =
+                listed.iter().copied().filter(|show| meets(&state.get(show).copied().unwrap_or_default())).collect();
+            assert_eq!(found, expected, "step {step} ({what}): {condition} in {scope:?} for {profile} as {access:?}");
+        }
+    }
+}
+
+/// The shows a rule with `conditions` finds, by id.
+async fn found_by(
+    catalog: &Catalog,
+    access: &Access,
+    profile: Uuid,
+    scope: RuleScope,
+    conditions: &[serde_json::Value],
+) -> Vec<Uuid> {
+    let rule = SmartRule::parse(&json!({"version": 1, "kind": "show", "match": {"all": conditions}})).unwrap();
+    let found = catalog.evaluate_rule(access, profile, &rule, scope, 0, 100).await.unwrap();
+    let mut shows: Vec<Uuid> = found.items.iter().map(|w| w.id).collect();
+    shows.sort();
+    shows
 }
 
 #[tokio::test]
