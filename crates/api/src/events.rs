@@ -325,7 +325,7 @@ impl Event {
     /// library, and its location for administrators alone (locations are
     /// theirs to see), for those that see the library, as
     /// `library_changed` is. The hub numbers the scan.
-    pub fn scan(change: scan::ScanChange) -> Self {
+    pub fn scan(change: &scan::ScanChange) -> Self {
         let mut data = Map::new();
         data.insert("library".to_owned(), Value::from(change.library.to_string()));
         data.insert("location".to_owned(), Value::from(change.location.to_string()));
@@ -1323,11 +1323,12 @@ mod tests {
     }
 
     fn scan(location: u128, running: bool) -> Event {
-        Event::scan(scan::ScanChange {
+        Event::scan(&scan::ScanChange {
             library: Uuid::from_u128(7),
             location: Uuid::from_u128(location),
             running,
             nfos_told: false,
+            titles: Vec::new(),
         })
     }
 

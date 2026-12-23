@@ -1,5 +1,6 @@
 // A page open while a title leaves the server drops it at once, wherever it
-// lists it: a scan's end, or files forgotten on another screen, says so.
+// lists it, as `works_changed` says so: after a scan, or files forgotten on
+// another screen. A scan's end alone asks for none of them.
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { events, me, serve, settled, start, type Handler } from "../testing";
@@ -74,14 +75,9 @@ const pages: Record<string, Lists> = {
   "a title's related titles": ["/works/w3", (left) => ({ "/works/w3": ronin, "/works/w3/related": { items: left } })],
 };
 
-const told: [name: string, data: Record<string, unknown>][] = [
-  ["scan_finished", { library: "l1", location: "f1", scan: 1 }],
-  ["works_changed", { libraries: ["l1"] }],
-];
-
-test.each(Object.keys(pages).flatMap((page) => told.map(([name, data]) => [page, name, data] as const)))(
-  "%s drops a title that's gone on %s",
-  async (page, name, data) => {
+test.each(Object.keys(pages))(
+  "%s drops a title that's gone once its library's works changed, and asks for nothing at a scan's end alone",
+  async (page) => {
     const stream = events();
     const [path, answers] = pages[page]!;
     let left = [heat, tenet];
@@ -107,7 +103,14 @@ test.each(Object.keys(pages).flatMap((page) => told.map(([name, data]) => [page,
 
     left = [tenet];
     sent.length = 0;
-    stream.send(name, data);
+    // The scan's end first, as the server sends them: titles are read once, for what changed.
+    stream.send("scan_finished", { library: "l1", location: "f1", scan: 1 });
+    await settled(client);
+    // Only the library's folders in Settings, which an administrator's pages read.
+    const folders = ["GET /api/v1/libraries/l1", "GET /api/v1/libraries/problems"];
+    expect(sent.map((s) => s.route).filter((route) => !folders.includes(route))).toEqual([]);
+    expect(lists("Heat")).toBe(true);
+    stream.send("works_changed", { libraries: ["l1"], library: "l1" });
     await waitFor(() => expect(lists("Heat")).toBe(false));
     expect(lists("Tenet")).toBe(true);
     if (page === "a collection") await waitFor(() => expect(lists("2 movies")).toBe(false));

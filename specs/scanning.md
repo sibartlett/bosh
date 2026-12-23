@@ -1296,7 +1296,11 @@ its first episode.
 - Each library shows its scan: files found, read, grouped, identified,
   fetched, with time left once the pace can be told. The event stream
   says when each location's scan starts and ends (`scan_started`,
-  `scan_finished`; [api.md](api.md#events)); while one runs, a client asks
+  `scan_finished`; [api.md](api.md#events)), and at its end that works
+  changed, unless it finished and changed nothing (no
+  file added, changed, moved, missing, back or removed, nor an NFO,
+  picture or subtitle beside one, and the location neither went offline
+  nor came back); while one runs, a client asks
   `GET /libraries/{id}/scan` every few seconds for the counts. That also
   says whether a scan of one of its locations is queued or under way, so
   a library scanned now shows it queued until every location's scan has

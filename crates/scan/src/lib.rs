@@ -146,6 +146,22 @@ pub struct Scanned {
     pub stopped: bool,
     /// It was its location's first scan, and read it to the end.
     pub first: bool,
+    /// Files it knew were put in copies again, or what plays of them
+    /// changed without any going or coming back: its location went offline
+    /// or came back, or began or stopped holding what's missing.
+    pub shown_otherwise: bool,
+}
+
+impl Scanned {
+    /// Whether nothing a page of titles shows can have changed: only a
+    /// scan that did all it had to can say so. (What only Settings shows,
+    /// a folder that can't be read or a file still settling, isn't
+    /// counted.)
+    fn changed_nothing(&self) -> bool {
+        let files = self.added + self.changed + self.moved + self.missing + self.returned;
+        let beside = self.nfos + self.artwork + self.subtitles;
+        files + beside == 0 && self.removed == 0 && !self.shown_otherwise && !self.first && !self.stopped
+    }
 }
 
 /// A scan wrote what NFOs say (a work's rating among it), by its location
@@ -158,7 +174,7 @@ pub struct NfosWritten {
 }
 
 /// A scan starting or ending, by its location and the location's library.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScanChange {
     pub library: Uuid,
     pub location: Uuid,
@@ -168,6 +184,10 @@ pub struct ScanChange {
     /// ([`NfosWritten`]), so what follows that has been told already.
     /// Always false at its start.
     pub nfos_told: bool,
+    /// At its end: the libraries whose titles it may have changed, its own
+    /// and those that hold any of the same titles, which may have lost a
+    /// copy with it. None when it changed nothing, and at its start.
+    pub titles: Vec<Uuid>,
 }
 
 /// How far a running scan has got (scanning.md#progress): the files its
@@ -215,6 +235,9 @@ struct Running<'a> {
     progresses: &'a Progresses,
     nfos_told: &'a NfosTold,
     change: ScanChange,
+    /// What its end says of titles ([`ScanChange::titles`]): those it may
+    /// change, until it's known to have changed nothing.
+    titles: Vec<Uuid>,
 }
 
 /// The locations whose running scan has told it wrote NFOs.
@@ -246,11 +269,17 @@ impl<'a> Running<'a> {
             reading_since: None,
         };
         scanner.progresses.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(location, progress);
-        let change = ScanChange { library, location, running: true, nfos_told: false };
+        let change = ScanChange { library, location, running: true, nfos_told: false, titles: Vec::new() };
         // Left from a scan that panicked as it ended.
         scanner.nfos_told.take(location);
-        scanner.listeners.send(change);
-        Self { listeners: &scanner.listeners, progresses: &scanner.progresses, nfos_told: &scanner.nfos_told, change }
+        scanner.listeners.send(change.clone());
+        Self {
+            listeners: &scanner.listeners,
+            progresses: &scanner.progresses,
+            nfos_told: &scanner.nfos_told,
+            change,
+            titles: vec![library],
+        }
     }
 }
 
@@ -258,7 +287,8 @@ impl Drop for Running<'_> {
     fn drop(&mut self) {
         self.progresses.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&self.change.location);
         let nfos_told = self.nfos_told.take(self.change.location);
-        self.listeners.send(ScanChange { running: false, nfos_told, ..self.change });
+        let titles = std::mem::take(&mut self.titles);
+        self.listeners.send(ScanChange { running: false, nfos_told, titles, ..self.change });
     }
 }
 
@@ -492,19 +522,53 @@ impl Scanner {
             return Ok(());
         };
         let started = self.context.now_ms();
-        let _running = Running::start(self, target.library, location, started);
+        let mut running = Running::start(self, target.library, location, started);
+        // Before a title in two libraries loses its last file here, and
+        // isn't in this one any more.
+        running.titles = self.sharing(target.library).await;
+        self.read_location(&target, kind, started, job, stop, scanned).await?;
+        if scanned.changed_nothing() {
+            running.titles.clear();
+        } else {
+            // And those that share what it added.
+            running.titles.extend(self.sharing(target.library).await);
+            running.titles.sort_unstable();
+            running.titles.dedup();
+        }
+        Ok(())
+    }
+
+    /// The libraries that hold a title `library` does, it among them.
+    async fn sharing(&self, library: Uuid) -> Vec<Uuid> {
+        self.catalog.libraries_sharing(library).await.unwrap_or_else(|err| {
+            tracing::warn!(%library, "the libraries sharing its titles can't be read: {err}");
+            vec![library]
+        })
+    }
+
+    /// [`Scanner::scan_location`], said to run.
+    async fn read_location(
+        &self,
+        target: &catalog::ScanTarget,
+        kind: Kind,
+        started: i64,
+        job: Option<&JobCx>,
+        stop: impl Fn() -> bool,
+        scanned: &mut Scanned,
+    ) -> Result<(), ScanError> {
+        let location = target.location;
         // The next walk counts from this one's start, whatever it finds.
         self.catalog.set_walked(location, started).await?;
         let Some(open) = self.connections.get(target.connection) else {
             // Its works can't be played meanwhile; a retry finds it open.
-            self.catalog.set_reachable(location, false).await?;
+            scanned.shown_otherwise |= self.catalog.set_reachable(location, false).await?;
             return Err(ScanError::NotOpen);
         };
         let backend = sources_api::source_of(open.as_ref()).ok_or(ScanError::NotASource)?;
         let source = backend.at(&target.root)?;
 
         let Some(listing) = list(source.as_ref()).await? else {
-            self.catalog.set_reachable(location, false).await?;
+            scanned.shown_otherwise |= self.catalog.set_reachable(location, false).await?;
             scanned.offline = true;
             return Ok(());
         };
@@ -525,7 +589,7 @@ impl Scanner {
         // An unmounted share reads as an empty folder: a location with
         // files that lists nothing at all is offline, not emptied.
         if listing.empty && known.iter().any(|k| !k.missing) {
-            self.catalog.set_reachable(location, false).await?;
+            scanned.shown_otherwise |= self.catalog.set_reachable(location, false).await?;
             scanned.offline = true;
             return Ok(());
         }
@@ -720,7 +784,7 @@ impl Scanner {
                     .collect();
                 if !done.is_empty() {
                     if !reachable {
-                        self.catalog.set_reachable(location, true).await?;
+                        scanned.shown_otherwise |= self.catalog.set_reachable(location, true).await?;
                         reachable = true;
                     }
                     let files: Vec<ReadFile<'_>> = done.iter().filter_map(|key| batch.remove(key)).flatten().collect();
@@ -767,7 +831,7 @@ impl Scanner {
         // not.
         if !batch.is_empty() {
             if !reachable {
-                self.catalog.set_reachable(location, true).await?;
+                scanned.shown_otherwise |= self.catalog.set_reachable(location, true).await?;
             }
             let files: Vec<ReadFile<'_>> = std::mem::take(&mut batch).into_values().flatten().collect();
             self.place_new(&batching, &mut nfos, files, scanned, &mut replaced).await?;
@@ -809,7 +873,7 @@ impl Scanner {
         }
         scanned.settling += nfos.settling.len();
 
-        self.catalog.set_reachable(location, true).await?;
+        scanned.shown_otherwise |= self.catalog.set_reachable(location, true).await?;
         // Those back first, so that a hold ending doesn't hide them.
         self.catalog.files_returned(&returned).await?;
         let still_missing: HashSet<Uuid> = known.iter().filter(|k| is_absent(k)).map(|k| k.id).collect();
@@ -833,10 +897,12 @@ impl Scanner {
             .map(|k| k.id)
             .collect();
         self.catalog.let_go(&let_go).await?;
+        scanned.shown_otherwise |= !let_go.is_empty();
         let others: Vec<Uuid> = absent.iter().map(|k| k.id).filter(|id| !held.contains(id)).collect();
         let others_absent = |replaced: &HashSet<Uuid>| others.iter().filter(|id| !replaced.contains(id)).count();
         let others_known = known.len().saturating_sub(held.len());
-        self.catalog.set_holding(location, holds(others_absent(&replaced), others_known)).await?;
+        scanned.shown_otherwise |=
+            self.catalog.set_holding(location, holds(others_absent(&replaced), others_known)).await?;
         self.catalog.files_missing(&missing).await?;
         scanned.moved = moved.len();
 
@@ -863,6 +929,7 @@ impl Scanner {
                 touched.insert(kind.stack_key(&k.path));
             }
         }
+        scanned.shown_otherwise |= !touched.is_empty();
         for k in &known {
             if touched.is_empty() || moved.contains(&k.id) {
                 // Nothing to group again; or it's placed below.
@@ -1112,7 +1179,7 @@ impl Scanner {
         }
         let absent = others_absent(&replaced);
         let holding = holds(absent, others_known);
-        self.catalog.set_holding(location, holding).await?;
+        scanned.shown_otherwise |= self.catalog.set_holding(location, holding).await?;
         if holding {
             // A share half mounted, a disk going: what's there plays, what
             // isn't shows as missing, and none is removed until it's back

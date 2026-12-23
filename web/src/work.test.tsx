@@ -1809,10 +1809,7 @@ test("Forget's dialog stays until its answer when the event comes first, and the
   expect(sent.some((s) => s.route === "GET /api/v1/works/w1")).toBe(true);
 });
 
-test.each([
-  ["a scan ends", "scan_finished", { library: "l1", location: "o1", scan: 1 }],
-  ["its files are forgotten on another screen", "works_changed", { libraries: ["l1"] }],
-])("a film's open page shows its copies as they are when %s", async (_, name, data) => {
+test("a film's open page shows its copies as they are once its library's works changed", async () => {
   const stream = events();
   let gone = false;
   signedIn(
@@ -1825,7 +1822,7 @@ test.each([
   await screen.findByRole("button", { name: /^Play/ });
   expect(screen.queryByText("Can't play right now.")).toBeNull();
   gone = true;
-  stream.send(name, data);
+  stream.send("works_changed", { libraries: ["l1"] });
   expect(await screen.findByText("Can't play right now.")).toBeTruthy();
 });
 

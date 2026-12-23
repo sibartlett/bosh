@@ -1479,7 +1479,9 @@ async fn tell_jellyfin_library_changes(
 }
 
 /// Sends each scan's start and end on the event stream, to those who see
-/// its library, and tells Jellyfin apps of its library at its end.
+/// its library, and tells Jellyfin apps of its library at its end. One that
+/// may have changed titles also sends one `works_changed`, naming its
+/// library and every other that holds some of the same.
 async fn send_scan_changes(
     mut changes: tokio::sync::mpsc::UnboundedReceiver<scan::ScanChange>,
     hub: api::Hub,
@@ -1490,8 +1492,15 @@ async fn send_scan_changes(
         if !change.running {
             jellyfin.library_changed(change.library);
         }
-        hub.publish(api::Event::scan(change));
+        for event in scan_events(&change) {
+            hub.publish(event);
+        }
     }
+}
+
+/// What a scan's start or end is told by.
+fn scan_events(change: &scan::ScanChange) -> impl Iterator<Item = api::Event> {
+    std::iter::once(api::Event::scan(change)).chain(api::Event::works_changed(&change.titles, false))
 }
 
 /// When the server is told to stop: Ctrl-C, or SIGTERM on Unix (a service
@@ -1658,6 +1667,27 @@ mod tests {
         }
         assert_eq!(all, Vec::from_iter((0..300).map(uuid::Uuid::from_u128)), "each once");
         assert_eq!(times, 3, "in 30 seconds, the first lookup having failed");
+    }
+
+    /// A scan's end is always told; what shows titles is told only when it
+    /// may have changed some, once, naming every library that shows them.
+    #[test]
+    fn a_scans_end_tells_of_titles_only_when_it_may_have_changed_some() {
+        let (a, b) = (uuid::Uuid::from_u128(1), uuid::Uuid::from_u128(2));
+        let told = |running, titles| {
+            let location = uuid::Uuid::from_u128(9);
+            let change = scan::ScanChange { library: a, location, running, nfos_told: false, titles };
+            scan_events(&change).map(|e| format!("{e:?}")).collect::<Vec<_>>()
+        };
+        for (running, kind) in [(true, "ScanStarted"), (false, "ScanFinished")] {
+            let events = told(running, Vec::new());
+            assert!(events.len() == 1 && events[0].contains(kind), "{events:?}");
+        }
+        let events = told(false, vec![a, b]);
+        assert_eq!(events.len(), 2, "{events:?}");
+        assert!(events[0].contains("ScanFinished") && !events[0].contains(&b.to_string()), "{}", events[0]);
+        assert!(events[1].contains("WorksChanged") && events[1].contains("everyone: false"), "{}", events[1]);
+        assert!(events[1].contains(&a.to_string()) && events[1].contains(&b.to_string()), "{}", events[1]);
     }
 
     #[test]

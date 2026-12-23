@@ -725,13 +725,15 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
 - When a library is added, changed or removed, those who see it get
   `library_changed` with its `library`, and `files` (true) when an
   administrator added or removed a folder of its, forgot files or removed
-  the library. When works change after their
-  scan, as matching finds them, they're refreshed in their library's
+  the library, or a recording added its folder. When works change, as a
+  scan finds or loses them, matching finds them, an administrator matches
+  one or marks it as the owner's own, they're refreshed in their library's
   language ([scanning.md](scanning.md#refreshing)) or their pictures are
   fetched, as a move brings edits, labels, pictures or dates added,
   when an administrator changes a title's labels, or when files are
-  forgotten or removed with their folder or library (naming the other
-  libraries with those titles too, which may be unavailable there now),
+  forgotten or removed with their folder or library (naming, as a scan
+  does, the other libraries with those titles too, which may be
+  unavailable there now),
   one `works_changed` names every library they're in,
   `libraries`: changes that come within a second of the first are told
   together, and a picture run tells of what it fetched every few seconds
@@ -758,7 +760,11 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   `scan_started` with its `library` and `scan`, the scan's own number
   (the `seq` of its `scan_started`), and `scan_finished` with the same when
   it ends, however it ended; what it found is in the library by then
-  ([scanning.md](scanning.md#progress)). Administrators also get its
+  ([scanning.md](scanning.md#progress)). A `works_changed` follows, naming
+  its library and any other that holds some of the same titles, unless the
+  scan is sure it changed nothing: titles are read again for that, and
+  only the scan's status and the library's folders for `scan_finished`.
+  Administrators also get its
   `location`; others don't, as locations are shown only to
   administrators, and a client pairs a start with its end by `scan`. A
   stream that starts afresh (no `after`), or after `reset`, begins with a

@@ -1280,6 +1280,7 @@ test("while a library is scanned only its first page is asked again, and its end
 
   asked.length = 0;
   stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
+  stream.send("works_changed", { libraries: ["l1"], library: "l1" });
   await vi.waitFor(() => expect(asked).toEqual(["", "n1"]));
   await vi.advanceTimersByTimeAsync(20_000);
   expect(asked).toEqual(["", "n1"]);
@@ -1414,6 +1415,7 @@ test("Home asks again while a library is scanned, and stops at the scan's end", 
   await vi.advanceTimersByTimeAsync(10_000);
   expect(asked).toBeGreaterThanOrEqual(3);
   stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
+  stream.send("works_changed", { libraries: ["l1"], library: "l1" });
   await vi.waitFor(() => expect(asked).toBeGreaterThanOrEqual(4));
   const ended = asked;
   await vi.advanceTimersByTimeAsync(20_000);

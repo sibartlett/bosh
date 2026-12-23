@@ -3,9 +3,10 @@
 // moving between them keeps it. What it says refreshes what changed:
 // a library added, changed or removed; a scan joining or leaving the
 // queue, so a library's card and page say it waits without asking on a
-// timer; a scan's end, which brings what it found; works changed after it
-// (matched, their pictures fetched, refreshed in their library's language),
-// told once for every library they're in; the profile's own marks and place
+// timer; a scan's end, for its status and its folders in Settings; works
+// changed (found or lost by a scan, matched, their pictures fetched,
+// refreshed in their library's language), told once for every library
+// they're in; the profile's own marks and place
 // on a work, from another tab, a play or a Jellyfin app; Home's rows, and a
 // library's home's, arranged or their collections' works changed; and the profile's
 // theme, fonts, text size and picture, chosen on another screen; for administrators,
@@ -196,8 +197,8 @@ function named(libraries: unknown): string[] | undefined {
 function libraryChanged(client: QueryClient, library: unknown, files: boolean) {
   void client.invalidateQueries({ queryKey: ["libraries"] });
   if (typeof library === "string" && files) {
-    // Works that went with them have a `works_changed`, and those that
-    // came a scan's end, which read what shows titles.
+    // Works that went or came with them have a `works_changed`, which
+    // reads what shows titles.
     refreshFolders(client, library);
     return;
   }
@@ -337,13 +338,10 @@ export function Events({ profile, children }: { profile: string | undefined; chi
             // Administrators', who get the location.
             return typeof location === "string" ? now.set(location, (was.get(location) ?? 0) + 1) : now;
           });
-          // What it found is in the library now, and what it found gone isn't:
-          // every page loaded, once.
+          // In Settings, whatever it found: its status, its folders' last
+          // check and counts, and what it couldn't read. Titles it changed
+          // have a `works_changed` of their own.
           onceAnswered(client, [library], () => {
-            refreshTitles(client);
-            refreshLibrary(client, library);
-            // And in Settings: its status, its folders' counts, and what it
-            // couldn't read.
             void client.invalidateQueries({ queryKey: ["scan", library] });
             refreshFolders(client, library);
           });
