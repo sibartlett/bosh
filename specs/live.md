@@ -682,14 +682,15 @@ Wave 2 settled these:
   before the picture's first segment starts is passed over, and that segment
   waits up to 5 s for its own. If none comes by then it takes the last
   passed over, as the transcoder decides from the first segment whether the
-  channel has sound. Sound that comes back after an outage (three failures
-  in a row, then 30 s) starts with the picture the same way, but the picture
-  doesn't wait: what's over already is passed over until some covers it, the
-  newest listed is reached, or that went on for 15 s of the picture. The
-  next sound is due by the timestamps too, not only by the durations listed,
-  so sound cut at other places than the picture isn't late. Sound that says
-  no time, or one a minute or more from the picture's, is played as it
-  comes. A sound playlist that alone starts its numbers again is silent
+  channel has sound. Sound that starts a segment of its own or more after the
+  picture is read from further back in its playlist, as far as that lists
+  any. Sound that comes back after an outage (three failures in a row, then
+  30 s) starts with the picture the same way, but the picture doesn't wait:
+  what's over already is passed over until some covers it, the newest listed
+  is reached, or that went on for 15 s of the picture. The next sound is due
+  by the timestamps too, not only by the durations listed, so sound cut at
+  other places than the picture isn't late. Sound that says no time, or one a
+  minute or more from the picture's, is played as it comes. A sound playlist that alone starts its numbers again is silent
   until the next connection. The read proxy is the tuner itself: the server
   reads the provider, writes the buffer, and players and the transcoder read
   the buffer, so neither ever sees an address.
