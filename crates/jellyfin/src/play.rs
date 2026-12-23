@@ -365,7 +365,7 @@ async fn start(
     let names = request.profile.hls.as_ref().is_some_and(|hls| hls.subtitles);
     let request = PlayRequest {
         limits: effective.into(),
-        client: jellyfin.client_of(token.id, request.client.path_home),
+        client: jellyfin.client_of(token, request.client.path_home),
         ..request
     };
     // Named for History as the app names itself and its device.

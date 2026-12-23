@@ -153,6 +153,9 @@ async fn server_with(check: Duration, answer_within: Option<Duration>) -> Server
     )
     .with_playback(playback.clone())
     .with_session_check(check);
+    // Apps' devices are among the account's (playback.md#an-accounts-devices).
+    let downloads = playback::Downloads::new(playback.clone(), dir.path().join("conversions"));
+    let api = api.with_downloads(downloads.clone());
     let api = match answer_within {
         Some(within) => api.with_answer_window(within),
         None => api,
@@ -170,6 +173,7 @@ async fn server_with(check: Duration, answer_within: Option<Duration>) -> Server
         api.server_language(),
     )
     .with_targets(targets.clone())
+    .with_downloads(downloads)
     .with_session_check(check);
     // Stops from Activity reach the apps playing (web.md#activity).
     tokio::spawn(jellyfin.clone().tell_stops(playback_changes));
@@ -1188,6 +1192,104 @@ async fn an_apps_play_is_home_or_away_by_its_address() {
     let card = &list["items"][0];
     assert_eq!(card["address"], "203.0.113.9", "{card}");
     assert_eq!(card["home"], false, "{card}");
+}
+
+/// An app that has said nothing of itself since a restart is shown in
+/// Activity as it signed in.
+#[tokio::test]
+async fn an_app_not_heard_from_since_a_restart_plays_by_the_name_it_signed_in_with() {
+    let s = server().await;
+    let (token, _) = s.sign_in(MOONFIN, "sam").await;
+    let play = s.app(MOONFIN, &token, Method::POST, &format!("/Items/{}/PlaybackInfo", s.id()), Some(json!({}))).await;
+    assert_eq!(play.status(), StatusCode::OK);
+    let web = [("cookie", s.sam.as_str()), ("x-requested-with", "web")];
+    let list = json(s.send(Method::GET, "/api/v1/activity/sessions", None, &web).await).await;
+    let device = &list["items"][0]["device"];
+    assert_eq!((&device["name"], &device["app"]), (&json!("Pixel"), &json!("Moonfin 1.0")), "{list}");
+}
+
+/// The name the person gives an app's device is what its sessions, the cast
+/// menu and Activity call it, every sign-in there, until it's removed.
+#[tokio::test]
+async fn an_app_goes_by_the_name_the_person_gave_its_device() {
+    let s = server().await;
+    let web = [("cookie", s.sam.as_str()), ("x-requested-with", "web")];
+    let profile: Uuid =
+        sqlx::query_scalar("SELECT id FROM profiles WHERE name = 'sam'").fetch_one(s.db.read()).await.unwrap();
+    s.limits.set(profile, limits::Limits { downloads: true, ..limits::Limits::default() }).await.unwrap();
+    let (token, moonfin, id) = moonfin(&s).await;
+    let mut remote = web_socket(&s, &s.sam).await;
+    assert_eq!(target(&mut remote, &id).await["name"], "Pixel");
+    let playing = format!("/Items/{}/PlaybackInfo", s.id());
+    assert_eq!(s.app(MOONFIN, &token, Method::POST, &playing, Some(json!({}))).await.status(), StatusCode::OK);
+
+    let devices = json(s.send(Method::GET, "/api/v1/devices", None, &web).await).await;
+    let device = devices["devices"].as_array().unwrap().iter().find(|d| d["kind"] == "app").unwrap();
+    let path = format!("/api/v1/devices/{}", device["id"].as_str().unwrap());
+    let renamed = s.send(Method::PATCH, &path, Some(json!({ "name": "Kitchen phone" })), &web).await;
+    assert_eq!(renamed.status(), StatusCode::OK);
+
+    // The cast menu, told at once; its app is still its own.
+    let listed = until(&mut remote, |m| m["type"] == "target" && m["target"]["name"] == "Kitchen phone").await;
+    assert_eq!((&listed["target"]["id"], &listed["target"]["app"]), (&json!(id), &json!("Moonfin 1.0")), "{listed}");
+    // Its session, as every app of the account lists it.
+    let sessions = async |app: &str, token: &str| -> Vec<(Value, Value, Value)> {
+        let list = json(s.app(app, token, Method::GET, "/Sessions", None).await).await;
+        let named = |s: &Value| (s["DeviceId"].clone(), s["DeviceName"].clone(), s["HasCustomDeviceName"].clone());
+        list.as_array().unwrap().iter().map(named).collect()
+    };
+    let kitchen = (json!("pixel-1"), json!("Kitchen phone"), json!(true));
+    let (swiftfin, _) = s.sign_in(SWIFTFIN, "sam").await;
+    let listed = sessions(SWIFTFIN, &swiftfin).await;
+    assert!(listed.contains(&kitchen), "{listed:?}");
+    assert!(listed.contains(&(json!("iphone-1"), json!("iPhone"), json!(false))), "its own, not named: {listed:?}");
+    // Activity, what plays and who Bosh sends to.
+    let called = async || {
+        let list = json(s.send(Method::GET, "/api/v1/activity/sessions", None, &web).await).await;
+        list["items"][0]["device"]["name"].clone()
+    };
+    assert_eq!(called().await, "Kitchen phone");
+
+    // Its socket closed, it's no target: listed to itself by the name too,
+    // and by it again as it comes back.
+    drop(moonfin);
+    until(&mut remote, |m| m["type"] == "target_gone" && m["id"] == id.as_str()).await;
+    assert!(sessions(MOONFIN, &token).await.contains(&kitchen));
+    let _moonfin = app_socket(&s, &token).await;
+    until(&mut remote, |m| m["type"] == "target" && m["target"]["name"] == "Kitchen phone").await;
+
+    // Another account's app on the same device is called nothing of it.
+    let (theirs, _) = s.sign_in(MOONFIN, "alex").await;
+    assert_eq!(sessions(MOONFIN, &theirs).await, [(json!("pixel-1"), json!("Pixel"), json!(false))]);
+
+    // Given back its own name.
+    let own = s.send(Method::PATCH, &path, Some(json!({ "name": null })), &web).await;
+    assert_eq!(own.status(), StatusCode::OK);
+    until(&mut remote, |m| m["type"] == "target" && m["target"]["name"] == "Pixel").await;
+    assert_eq!(called().await, "Pixel");
+}
+
+/// The name an account gives its app's device isn't shown to another
+/// account's administrator, who sees it as the app names it.
+#[tokio::test]
+async fn the_name_given_an_apps_device_stays_in_its_account() {
+    let s = server().await;
+    let profile: Uuid =
+        sqlx::query_scalar("SELECT id FROM profiles WHERE name = 'alex'").fetch_one(s.db.read()).await.unwrap();
+    s.limits.set(profile, limits::Limits { downloads: true, ..limits::Limits::default() }).await.unwrap();
+    let (token, _) = s.sign_in(MOONFIN, "alex").await;
+    let playing = format!("/Items/{}/PlaybackInfo", s.id());
+    assert_eq!(s.app(MOONFIN, &token, Method::POST, &playing, Some(json!({}))).await.status(), StatusCode::OK);
+    let alex = [("cookie", s.alex.as_str()), ("x-requested-with", "web")];
+    let devices = json(s.send(Method::GET, "/api/v1/devices", None, &alex).await).await;
+    let device = devices["devices"].as_array().unwrap().iter().find(|d| d["kind"] == "app").unwrap();
+    let path = format!("/api/v1/devices/{}", device["id"].as_str().unwrap());
+    let renamed = s.send(Method::PATCH, &path, Some(json!({ "name": "Alex's secret phone" })), &alex).await;
+    assert_eq!(renamed.status(), StatusCode::OK);
+
+    let owner = [("cookie", s.sam.as_str()), ("x-requested-with", "web")];
+    let list = json(s.send(Method::GET, "/api/v1/activity/sessions", None, &owner).await).await;
+    assert_eq!(list["items"][0]["device"]["name"], "Pixel", "{list}");
 }
 
 #[tokio::test]

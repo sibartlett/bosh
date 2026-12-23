@@ -120,9 +120,9 @@ pub(crate) struct ActivityProfile {
 #[derive(Serialize, ToSchema)]
 pub(crate) struct ActivityDevice {
     kind: DeviceKind,
-    /// Its name, as the app or cast device says it, or the name the person
-    /// gave a browser; null for a browser not named, named from
-    /// `user_agent`.
+    /// The name the person gave a browser, or a Jellyfin app's device of the
+    /// caller's own account, as it is now, else as the app or cast device
+    /// says it; null for a browser not named, named from `user_agent`.
     name: Option<String>,
     /// A Jellyfin app's name and version ("Swiftfin 1.3").
     app: Option<String>,
@@ -245,16 +245,20 @@ pub(crate) async fn sessions(State(state): State<AppState>, headers: HeaderMap) 
     let pictures = pictures(&state, &works).await;
     let home = crate::places::home(&state);
     let mut totals = totals(&live, &home);
-    let mut items: Vec<(i64, ActivitySession)> =
-        live.into_iter().map(|s| (s.started_ms, view(&state, s, &profiles, &works, &pictures, &home))).collect();
     // Live TV's sessions among them (web.md#activity).
-    if let Some(tuning) = state.tuning.get() {
-        let watching: Vec<LiveSession> =
-            tuning.activity().await.into_iter().filter(|s| profiles.contains_key(&s.profile)).collect();
-        add_live_totals(&mut totals, &watching, &home);
-        items.extend(watching.into_iter().map(|s| (s.started_ms, live_view(&state, s, &profiles, &home))));
-        items.sort_by_key(|item| std::cmp::Reverse(item.0));
-    }
+    let watching: Vec<LiveSession> = match state.tuning.get() {
+        Some(tuning) => tuning.activity().await.into_iter().filter(|s| profiles.contains_key(&s.profile)).collect(),
+        None => Vec::new(),
+    };
+    add_live_totals(&mut totals, &watching, &home);
+    let whose = live.iter().map(|s| s.profile).chain(watching.iter().map(|s| s.profile));
+    let names = Names::read(&state, viewer.account, &profiles, whose).await;
+    let mut items: Vec<(i64, ActivitySession)> = live
+        .into_iter()
+        .map(|s| (s.started_ms, view(&state, s, &profiles, &works, &pictures, &home, &names)))
+        .chain(watching.into_iter().map(|s| (s.started_ms, live_view(&state, s, &profiles, &home, &names))))
+        .collect();
+    items.sort_by_key(|item| std::cmp::Reverse(item.0));
     let items = items.into_iter().map(|(_, item)| item).collect();
     Json(ActivitySessions { items, totals }).into_response()
 }
@@ -359,6 +363,8 @@ pub(crate) async fn sending(State(state): State<AppState>, headers: HeaderMap) -
     };
     let sending = state.machine.get().map(playback::Machine::sending).unwrap_or_default();
     let home = crate::places::home(&state);
+    let named = sending.iter().filter(|s| s.client.device.as_ref().is_some_and(|d| d.account_device.is_some()));
+    let names = Names::read(&state, viewer.account, &profiles, named.filter_map(|s| s.client.profile)).await;
     let all: Vec<SendingTo> = sending
         .into_iter()
         .filter_map(|s| {
@@ -368,12 +374,13 @@ pub(crate) async fn sending(State(state): State<AppState>, headers: HeaderMap) -
             };
             // The clients past those counted apart share one line.
             let shared = s.client == playback::traffic::Client::default();
+            let whose = s.client.profile;
             Some(SendingTo {
                 profile,
                 home: counts_home(s.client.path_home, s.client.address, &home),
                 device: s.client.device.map(|d| ActivityDevice {
                     kind: device_kind(d.kind),
-                    name: Some(d.name).filter(|n| !n.is_empty()),
+                    name: names.of(whose, d.kind, d.account_device, d.name),
                     app: d.app,
                     user_agent: d.user_agent,
                     cast_by: None,
@@ -564,6 +571,54 @@ fn device_kind(kind: ClientKind) -> DeviceKind {
     }
 }
 
+/// The names people gave the devices that play, as they are now
+/// (playback.md#an-accounts-devices).
+struct Names<'a> {
+    /// The account Activity is shown to.
+    viewer: Uuid,
+    profiles: &'a HashMap<Uuid, Profile>,
+    /// Each account's, by the device's id and whether it's an app's: a
+    /// browser saying an app's id never goes by its name.
+    /// None for an account whose devices can't be read now.
+    chosen: HashMap<Uuid, HashMap<(Uuid, bool), String>>,
+}
+
+impl<'a> Names<'a> {
+    /// Those of the accounts of `whose`, each one of `profiles`.
+    async fn read(
+        state: &AppState,
+        viewer: Uuid,
+        profiles: &'a HashMap<Uuid, Profile>,
+        whose: impl Iterator<Item = Uuid>,
+    ) -> Self {
+        let mut names = Self { viewer, profiles, chosen: HashMap::new() };
+        let Some(downloads) = state.downloads.get() else { return names };
+        for account in whose.filter_map(|id| Some(profiles.get(&id)?.account)).collect::<HashSet<_>>() {
+            match downloads.chosen_names(account).await {
+                Ok(chosen) => drop(names.chosen.insert(account, chosen)),
+                Err(err) => tracing::warn!("Activity can't read an account's devices' names: {err}"),
+            }
+        }
+        names
+    }
+
+    /// What `profile`'s `device` is called: the name the person gave it, as
+    /// it is now, else `said`, its own; none for a browser not named. The
+    /// name given an app's device is its account's alone to see.
+    fn of(&self, profile: Option<Uuid>, kind: ClientKind, device: Option<Uuid>, said: String) -> Option<String> {
+        let account = profile.and_then(|id| Some(self.profiles.get(&id)?.account));
+        let account = account.filter(|account| kind == ClientKind::Browser || *account == self.viewer);
+        let read = account.and_then(|account| self.chosen.get(&account)).zip(device);
+        let name = match read.map(|(chosen, device)| chosen.get(&(device, kind != ClientKind::Browser))) {
+            Some(Some(chosen)) => chosen.clone(),
+            // `said` is the name it had as it started.
+            Some(None) if kind == ClientKind::Browser => String::new(),
+            _ => said,
+        };
+        Some(name).filter(|n| !n.is_empty())
+    }
+}
+
 fn by_id(profiles: Vec<Profile>) -> HashMap<Uuid, Profile> {
     profiles.into_iter().map(|p| (p.id, p)).collect()
 }
@@ -654,6 +709,7 @@ fn live_view(
     s: LiveSession,
     profiles: &HashMap<Uuid, Profile>,
     home: &places::Home,
+    names: &Names<'_>,
 ) -> ActivitySession {
     let profile = profiles
         .get(&s.profile)
@@ -671,7 +727,7 @@ fn live_view(
         profile,
         device: ActivityDevice {
             kind: device_kind(client.kind),
-            name: Some(client.device).filter(|d| !d.is_empty()),
+            name: names.of(Some(s.profile), client.kind, client.account_device, client.device),
             app: client.app,
             user_agent: client.user_agent,
             cast_by: client.cast_by.and_then(|id| profiles.get(&id)).map(profile_view),
@@ -725,6 +781,7 @@ fn view(
     works: &HashMap<Uuid, ActivityWork>,
     pictures: &HashMap<Uuid, String>,
     home: &places::Home,
+    names: &Names<'_>,
 ) -> ActivitySession {
     let profile = profiles
         .get(&s.profile)
@@ -737,7 +794,7 @@ fn view(
         profile,
         device: ActivityDevice {
             kind: device_kind(client.kind),
-            name: Some(client.device).filter(|d| !d.is_empty()),
+            name: names.of(Some(s.profile), client.kind, client.account_device, client.device),
             app: client.app,
             user_agent: client.user_agent,
             cast_by: client.cast_by.and_then(|id| profiles.get(&id)).map(profile_view),
@@ -943,10 +1000,34 @@ pub(crate) async fn send_changes(
             // Skipped above: its Ended follows.
             LiveChange::Stopped { .. } => continue,
         };
-        let mut data = serde_json::Map::new();
-        data.insert("session".into(), change.session().to_string().into());
-        data.insert("change".into(), kind.into());
-        hub.publish(Event::new(EventType::ActivitySession, audience, data));
+        hub.publish(session_event(change.session(), kind, audience));
+    }
+}
+
+fn session_event(session: Uuid, change: &str, audience: Audience) -> Event {
+    let mut data = serde_json::Map::new();
+    data.insert("session".into(), session.to_string().into());
+    data.insert("change".into(), change.into());
+    Event::new(EventType::ActivitySession, audience, data)
+}
+
+/// Tells Activity that what plays on `account`'s `device`, renamed or
+/// removed, changed: it's shown by its name as it is now.
+pub(crate) async fn device_renamed(state: &AppState, account: Uuid, device: Uuid) {
+    let on_it = |client: &playback::Client| client.account_device == Some(device);
+    let mut playing: Vec<(Uuid, Uuid)> = Vec::new();
+    if let Some(playback) = state.playback.get() {
+        playing.extend(playback.live().iter().filter(|s| on_it(&s.client)).map(|s| (s.id, s.profile)));
+    }
+    if let Some(tuning) = state.tuning.get() {
+        playing.extend(tuning.activity().await.iter().filter(|s| on_it(&s.client)).map(|s| (s.id, s.profile)));
+    }
+    for (session, profile) in playing {
+        let Some(audience) = audience_of(&state.accounts, profile).await else { continue };
+        // Another account's browser can have the same id.
+        if matches!(audience, Audience::Activity { account: theirs, .. } if theirs == account) {
+            state.hub.publish(session_event(session, "changed", audience));
+        }
     }
 }
 

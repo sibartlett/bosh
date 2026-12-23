@@ -1407,7 +1407,9 @@ The web client's sign-ins:
   [playback](playback.md#automatic) tells it), and
   where it was first and last used. The person sees and ends their
   sessions in the web client (from the account's main profile);
-  administrators see and end members' accounts' sessions. The owner's and
+  administrators see and end members' accounts' sessions. A use is
+  written beside its request, and counts, and shows wherever last use
+  does, before it's written. The owner's and
   administrators' accounts' sessions are the owner's alone to see and
   end, and so are their play sessions and plays in Activity
   ([web.md](web.md#activity)): to any other administrator they answer as not there, and their

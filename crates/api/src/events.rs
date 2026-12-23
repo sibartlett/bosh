@@ -139,8 +139,8 @@ pub enum EventType {
     /// its `profile` id and its `appearance`, so its other open clients
     /// redraw in it (accounts.md#appearance).
     ProfileChanged,
-    /// A play session `started`, `changed` (paused, played on, buffered)
-    /// or `ended` (its `session` id and `change`), for administrators who
+    /// A play session `started`, `changed` (paused, played on, buffered,
+    /// its device renamed or removed) or `ended` (its `session` id and `change`), for administrators who
     /// see it in Activity (web.md#activity): the owner sees every one;
     /// another administrator, members' accounts' and their own account's.
     /// Activity asks for its sessions again.

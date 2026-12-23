@@ -411,18 +411,18 @@ pub(crate) async fn describe_browser(state: &AppState, headers: &HeaderMap, devi
     }
 }
 
-/// The name the person gave the account's `device`, if they gave one
+/// The name the person gave the account's browser `device`, if they gave one
 /// (playback.md#an-accounts-devices): what Activity, History and the
 /// queue call it. One that can't be read now is none.
 pub(crate) async fn chosen_name(state: &AppState, account: Uuid, device: Uuid) -> Option<String> {
     state
         .downloads
         .get()?
-        .chosen_name(account, device)
+        .naming(account, device, false)
         .await
         .inspect_err(|err| tracing::warn!("a device's name can't be read: {err}"))
-        .ok()
-        .flatten()
+        .ok()?
+        .chosen
 }
 
 /// The name of the device a queue's entry is added from: the one the

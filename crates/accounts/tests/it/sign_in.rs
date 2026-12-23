@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use accounts::{Accounts, AccountsError, Device, Role};
-use context::{Context, ManualClock, SeededRandom};
+use context::{Clock, Context, ManualClock, SeededRandom};
 
 struct Setup {
     _dir: tempfile::TempDir,
@@ -274,6 +274,54 @@ async fn a_sessions_use_is_recorded_without_holding_up_the_request() {
     drop(busy);
     // Written once the writer's free, the latest use kept whichever lands last.
     becomes(last_used, made + 58 * 24 * 3600 * 1000).await;
+}
+
+/// The Devices page and the accounts list say when a sign-in was last used
+/// with the uses not written yet, in the order they were used.
+#[tokio::test]
+async fn a_use_not_written_yet_shows_where_uses_are_listed() {
+    const DAY: u64 = 24 * 3600;
+    let s = setup().await;
+    let started = s.clock.now().duration_since(std::time::UNIX_EPOCH).unwrap();
+    let after = |secs: u64| i64::try_from((started + Duration::from_secs(secs)).as_millis()).unwrap();
+    let owner = with_owner(&s).await;
+    let first = owner.token.expose().to_owned();
+    let viewer = s.accounts.session(&first).await.unwrap().unwrap();
+    let password = s.accounts.make_app_password(&viewer, "Home Assistant").await.unwrap();
+    let app = |id: &str| accounts::AppDevice { device_id: id.into(), ..Default::default() };
+    let secret = password.password.expose().to_owned();
+    let tv = s.accounts.jellyfin_sign_in("Sam", &secret, &app("tv"), &device("10.0.0.9")).await.unwrap();
+    s.clock.advance(Duration::from_secs(DAY));
+    let phone = s.accounts.jellyfin_sign_in("Sam", PASSWORD, &app("phone"), &device("10.0.0.9")).await.unwrap();
+    let second = s.accounts.sign_in("Sam", PASSWORD, &device("10.0.0.9")).await.unwrap();
+    let second = s.accounts.session(second.token.expose()).await.unwrap().unwrap().session;
+
+    // The first browser and the first app are used while the writer's busy,
+    // the app the later.
+    let busy = s.db.write().await.unwrap();
+    s.clock.advance(Duration::from_secs(DAY));
+    let used = after(2 * DAY);
+    s.accounts.session(&first).await.unwrap().unwrap();
+    s.clock.advance(Duration::from_secs(3600));
+    let app_used = after(2 * DAY + 3600);
+    s.accounts.jellyfin_token(tv.token.expose()).await.unwrap().unwrap();
+
+    let sessions = s.accounts.sessions(&viewer, viewer.account).await.unwrap();
+    assert_eq!(sessions.iter().map(|s| s.id).collect::<Vec<_>>(), [viewer.session, second], "the last used first");
+    assert_eq!(sessions[0].last_used, used);
+    let apps = s.accounts.apps(&viewer).await.unwrap();
+    assert_eq!(apps.jellyfin.iter().map(|a| a.id).collect::<Vec<_>>(), [tv.id, phone.id]);
+    assert_eq!(apps.jellyfin[0].last_used, app_used);
+    let password = &apps.app_passwords[0];
+    assert_eq!((password.last_used, password.apps), (Some(app_used), 1), "as its app was");
+    let account = s.accounts.account(&viewer, viewer.account).await.unwrap();
+    assert_eq!(account.last_seen, Some(app_used), "by its latest sign-in");
+
+    // Idle too long as the database has it, but used since.
+    s.clock.advance(Duration::from_secs(29 * DAY));
+    let sessions = s.accounts.sessions(&viewer, viewer.account).await.unwrap();
+    assert_eq!(sessions.iter().map(|s| s.id).collect::<Vec<_>>(), [viewer.session]);
+    drop(busy);
 }
 
 /// Waits for what's written beside a request: until `read` finds `wanted`.

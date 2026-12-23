@@ -21,9 +21,10 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use playback::downloads::{
     Action, Ask, Asker, CheckIn, Collect, Device, DeviceChange, Download, DownloadError, Downloads, Holder, Keyed,
-    OnDevice, PlayedOffline, Reported, Size, State as Kept,
+    Naming, OnDevice, PlayedOffline, Reported, Size, State as Kept,
 };
 use serde::{Deserialize, Serialize};
+use targets::{AccountDevice, Who};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -852,7 +853,7 @@ pub(crate) async fn change_device(
     // Any profile names the browser it's using, and changes nothing else.
     let own = body.remove_watched.is_none()
         && body.name.is_some()
-        && state.targets.uses_browser(&targets::Who { account: viewer.account, profile: viewer.profile }, browser);
+        && state.targets.uses_browser(&Who { account: viewer.account, profile: viewer.profile }, browser);
     if !manage && !own {
         return forbidden("downloads.notManager", "not_manager");
     }
@@ -864,25 +865,24 @@ pub(crate) async fn change_device(
             Err(err) => return unreadable(err),
         }
     }
-    let renaming = body.name.is_some();
     let change = DeviceChange { name: body.name, remove_watched: body.remove_watched };
-    // Its players are listed by the name stored, in the order stored.
-    let naming = NAMING.lock().await;
-    let device = match downloads.change_device(viewer.account, id, change).await {
-        Ok(device) => device,
+    let (device, naming) = match downloads.change_device(viewer.account, id, change).await {
+        Ok(changed) => changed,
         Err(err) => return failed(&err),
     };
-    if renaming {
-        let chosen = (device.name != device.own_name).then(|| device.name.clone());
-        state.targets.name_browser(browser, chosen);
+    if let Some(naming) = naming {
+        let named = AccountDevice { account: viewer.account, id, app: device.app.is_some() };
+        renamed(&state, named, naming).await;
     }
-    drop(naming);
     device_view(downloads, &viewer, &effective, device).await
 }
 
-/// One naming of a browser at a time, so the names listed follow the
-/// stored ones in the order they were stored.
-static NAMING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// What's connected on `device`, and what plays there, is listed by its new
+/// name.
+async fn renamed(state: &AppState, device: AccountDevice, naming: Naming) {
+    state.targets.name_device(device, naming.chosen, naming.version);
+    crate::activity::device_renamed(state, device.account, device.id).await;
+}
 
 /// Removes one of the account's devices: its downloads end, those under
 /// way canceled and those on it removed when it next checks in, where it's
@@ -911,14 +911,13 @@ pub(crate) async fn remove_device(
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
     let downloads = take!(downloads_of(&state));
     take!(may_manage(&state, &viewer).await);
-    let naming = NAMING.lock().await;
     let removed = match downloads.remove_device(viewer.account, id).await {
         Ok(removed) => removed,
         Err(err) => return failed(&err),
     };
     // Its name goes with it: should it connect again, it's new.
-    state.targets.name_browser(crate::remote::browser_id(viewer.account, id), None);
-    drop(naming);
+    let gone = AccountDevice { account: viewer.account, id, app: removed.app_device_id.is_some() };
+    renamed(&state, gone, removed.naming).await;
     unchoose(&state, viewer.account, id).await;
     // An app's device signs the app out there, as ending it in Apps and
     // devices does (jellyfin.md#downloads).

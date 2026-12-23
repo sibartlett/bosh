@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO account_devices (account_id, id, name, keeps, seen, version)\n               SELECT ?1, ?2, ?3, 0, ?4, (SELECT version FROM account_device_names)\n               WHERE ?5 OR EXISTS (SELECT 1 FROM account_devices WHERE account_id = ?1 AND id = ?2)\n               ON CONFLICT (account_id, id) DO UPDATE SET name = IIF(name = '', excluded.name, name)\n               WHERE account_devices.app IS NULL\n               RETURNING chosen, version, seen",
+  "describe": {
+    "columns": [
+      {
+        "name": "chosen",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "account_devices",
+            "name": "chosen"
+          }
+        }
+      },
+      {
+        "name": "version",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "account_devices",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "name": "seen",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "account_devices",
+            "name": "seen"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "8205042098eb8dad44ac08f761925ed210cfe6dfa74b0babdbf650ea00622148"
+}

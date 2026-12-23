@@ -640,7 +640,7 @@ struct Inner {
     /// recording a use waits for the database's writer, which a request
     /// mustn't (a scan can hold it for seconds), so it's written beside the
     /// request, and a use counts from here meanwhile.
-    touched: Mutex<Arc<HashMap<Uuid, i64>>>,
+    touched: Mutex<Arc<UsesPending>>,
     /// Ended sessions and Jellyfin tokens being removed beside requests,
     /// each once.
     removing: Mutex<HashSet<Uuid>>,
@@ -648,6 +648,31 @@ struct Inner {
     two_step: two_step::TwoStep,
     /// Passkeys' challenges waiting for their answers.
     passkeys: passkeys::Ceremonies,
+}
+
+/// A use of a session or Jellyfin token of `account`, not written yet.
+#[derive(Clone, Copy)]
+struct Use {
+    account: Uuid,
+    at: i64,
+}
+
+/// The uses not written yet, by their session's or Jellyfin token's id.
+#[derive(Clone, Default)]
+struct UsesPending(HashMap<Uuid, Use>);
+
+impl UsesPending {
+    /// When the session or token `id` was last used, `written` being what
+    /// the database had.
+    fn last_used(&self, id: Uuid, written: i64) -> i64 {
+        self.0.get(&id).map_or(written, |used| written.max(used.at))
+    }
+
+    /// When any of `account`'s was last used, `written` being what the
+    /// database had.
+    fn last_used_by(&self, account: Uuid, written: i64) -> i64 {
+        self.0.values().filter(|used| used.account == account).map(|used| used.at).fold(written, i64::max)
+    }
 }
 
 /// The accounts. Cheap to clone.
@@ -787,30 +812,30 @@ impl Accounts {
         self.inner.setup.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn touched(&self) -> MutexGuard<'_, Arc<HashMap<Uuid, i64>>> {
+    fn touched(&self) -> MutexGuard<'_, Arc<UsesPending>> {
         self.inner.touched.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The uses not written yet. Taken before a sign-in's row is read: a
     /// use written meanwhile is then in one or the other.
-    fn uses_pending(&self) -> Arc<HashMap<Uuid, i64>> {
+    fn uses_pending(&self) -> Arc<UsesPending> {
         self.touched().clone()
     }
 
     /// Records with `write`, beside the request, that the session or
-    /// Jellyfin token `id` was used at `now`: the writer may be busy for
-    /// seconds, and a sign-in whose use can't be written now still works.
-    /// Requests sent together record one.
-    fn record_use<W>(&self, id: Uuid, now: i64, write: W)
+    /// Jellyfin token `id` of `account` was used at `now`: the writer may be
+    /// busy for seconds, and a sign-in whose use can't be written now still
+    /// works. Requests sent together record one.
+    fn record_use<W>(&self, id: Uuid, account: Uuid, now: i64, write: W)
     where
         W: Future<Output = Result<(), AccountsError>> + Send + 'static,
     {
         {
             let mut touched = self.touched();
-            if touched.get(&id).is_some_and(|at| now - at <= ms(TOUCH_EVERY)) {
+            if touched.0.get(&id).is_some_and(|used| now - used.at <= ms(TOUCH_EVERY)) {
                 return;
             }
-            Arc::make_mut(&mut touched).insert(id, now);
+            Arc::make_mut(&mut touched).0.insert(id, Use { account, at: now });
         }
         let accounts = self.clone();
         tokio::spawn(async move {
@@ -821,8 +846,8 @@ impl Accounts {
             }
             // Read from the database again, unless it was used since.
             let mut touched = accounts.touched();
-            if touched.get(&id) == Some(&now) {
-                Arc::make_mut(&mut touched).remove(&id);
+            if touched.0.get(&id).is_some_and(|used| used.at == now) {
+                Arc::make_mut(&mut touched).0.remove(&id);
             }
         });
     }
@@ -1349,7 +1374,7 @@ impl Accounts {
         .fetch_optional(self.inner.db.read())
         .await?;
         let Some(row) = row else { return Ok(None) };
-        let last_used = pending.get(&row.id).map_or(row.last_used, |at| row.last_used.max(*at));
+        let last_used = pending.last_used(row.id, row.last_used);
         let ended = now - last_used > ms(SESSION_IDLE) || now - row.created > ms(SESSION_AT_MOST);
         if ended || row.disabled {
             if ended {
@@ -1360,7 +1385,7 @@ impl Accounts {
         }
         if touch && now - last_used > ms(TOUCH_EVERY) {
             let accounts = self.clone();
-            self.record_use(row.id, now, async move { accounts.touch_session(row.id, now).await });
+            self.record_use(row.id, row.account, now, async move { accounts.touch_session(row.id, now).await });
         }
         let stored = Role::from_number(row.role);
         let role = sso::effective_role(stored, row.main, row.admin_until);

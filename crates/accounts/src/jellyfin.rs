@@ -9,14 +9,13 @@
 //! (`quick_connect.rs`); the web client lists and ends them in Apps and
 //! devices. Scopes come with tool tokens.
 
-use std::collections::HashMap;
 use std::net::IpAddr;
 use std::time::Duration;
 
 use context::ms;
 use uuid::Uuid;
 
-use crate::{Accounts, AccountsError, Device, Forbid, Me, Role, TOKEN_LEN, TOUCH_EVERY, hash_token};
+use crate::{Accounts, AccountsError, Device, Forbid, Me, Role, TOKEN_LEN, TOUCH_EVERY, UsesPending, hash_token};
 
 /// A Jellyfin token ends this long after it was last used.
 pub const JELLYFIN_IDLE: Duration = Duration::from_secs(180 * 24 * 60 * 60);
@@ -385,10 +384,10 @@ impl Accounts {
         last_used: i64,
         held: bool,
         used: bool,
-        pending: &HashMap<Uuid, i64>,
+        pending: &UsesPending,
     ) -> Option<TokenViewer> {
         let (id, now) = (viewer.id, self.now());
-        let last_used = pending.get(&id).map_or(last_used, |at| last_used.max(*at));
+        let last_used = pending.last_used(id, last_used);
         let ended = now - last_used > ms(JELLYFIN_IDLE);
         if ended {
             let accounts = self.clone();
@@ -401,7 +400,7 @@ impl Accounts {
         // people.
         if used && now - last_used > ms(TOUCH_EVERY) {
             let accounts = self.clone();
-            self.record_use(id, now, async move { accounts.touch_jellyfin_token(id, now).await });
+            self.record_use(id, viewer.account, now, async move { accounts.touch_jellyfin_token(id, now).await });
         }
         Some(viewer)
     }

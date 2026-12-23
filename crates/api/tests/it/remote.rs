@@ -81,6 +81,8 @@ struct Server {
     address: SocketAddr,
     auth: ByName,
     clock: Arc<ManualClock>,
+    /// For a server that keeps the account's devices.
+    downloads: Option<playback::Downloads>,
 }
 
 /// A server whose sockets check their sign-in and ping every second.
@@ -131,6 +133,7 @@ async fn server_made(every: Duration, devices: bool) -> Server {
         Arc::new(auth.clone()),
     )
     .with_session_check(every);
+    let mut kept = None;
     if devices {
         for (viewer, name, main) in [(SAM, "Sam", 1), (SAMS_CHILD, "Robin", 0), (ALEX, "Alex", 1)] {
             let mut tx = db.write().await.unwrap();
@@ -154,6 +157,7 @@ async fn server_made(every: Duration, devices: bool) -> Server {
         }
         let playback = playback::Playback::new(context, db, catalog, connections, playback::Transcoders::new());
         let downloads = playback::Downloads::new(playback.clone(), dir.path().join("conversions"));
+        kept = Some(downloads.clone());
         api = api.with_playback(playback).with_downloads(downloads);
         // Downloads are on for Sam's account: Sam, its main profile, manages them.
         let limits = limits::Limits { downloads: true, ..limits::Limits::default() };
@@ -162,7 +166,7 @@ async fn server_made(every: Duration, devices: bool) -> Server {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(api.serve(listener));
-    Server { _dir: dir, api, address, auth, clock }
+    Server { _dir: dir, api, address, auth, clock, downloads: kept }
 }
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
@@ -1013,4 +1017,57 @@ async fn any_profile_names_the_browser_it_uses_and_only_a_manager_others() {
     // Removed, its name goes with it.
     assert_eq!(call(&server, "sam", "DELETE", &format!("/api/v1/devices/{mine}"), None).await.0, 204);
     assert_eq!(call(&server, "sam", "GET", &format!("/api/v1/devices/{mine}"), None).await.0, 404);
+}
+
+/// Removed while a tab of it is open, a browser is listed by its own name;
+/// recorded and named again, by the new one.
+#[tokio::test]
+async fn a_browser_removed_and_named_again_is_listed_by_its_new_name() {
+    let server = server_with_devices().await;
+    let device = Uuid::from_u128(77);
+    let path = format!("/api/v1/devices/{device}");
+    let mut tab = connect(&server, "sam").await;
+    let id = tab_hello(&mut tab, 77, 1).await.parse::<Uuid>().unwrap();
+    let who = targets::Who { account: SAM.account, profile: SAM.profile };
+    let listed = || server.api.targets().find(&who, id).unwrap();
+    for name in ["Studio", "Den"] {
+        assert_eq!(call(&server, "sam", "PATCH", &path, Some(json!({ "name": name }))).await.0, 200);
+        assert_eq!((listed().description.name.as_str(), listed().named), (name, true));
+    }
+    assert_eq!(call(&server, "sam", "DELETE", &path, None).await.0, 204);
+    // Its own: worded by each client from its browser and system.
+    assert_eq!((listed().description.name.as_str(), listed().named), ("", false));
+    let downloads = server.downloads.as_ref().unwrap();
+    let again = downloads.browser_connected(SAM.account, device, "Safari on Mac").await.unwrap().unwrap();
+    // As new as its removal, which it undoes wherever that wasn't told.
+    assert_eq!(again.naming, downloads.naming(SAM.account, Uuid::from_u128(5), false).await.unwrap());
+    assert_eq!(call(&server, "sam", "PATCH", &path, Some(json!({ "name": "Hall" }))).await.0, 200);
+    assert_eq!(listed().description.name, "Hall");
+
+    // An app's device's name is never a browser's, whatever id it says.
+    let app = Uuid::from_u128(6);
+    downloads.app_device(SAM.account, app, "Swiftfin", "iPad", "ipad-1").await.unwrap();
+    let name = playback::downloads::DeviceChange { name: Some(Some("Kitchen".into())), remove_watched: None };
+    downloads.change_device(SAM.account, app, name).await.unwrap();
+    assert_eq!(downloads.naming(SAM.account, app, false).await.unwrap().chosen, None);
+    assert_eq!(downloads.naming(SAM.account, app, true).await.unwrap().chosen.as_deref(), Some("Kitchen"));
+}
+
+/// A tab open but idle keeps its browser's record at the most an account
+/// has (playback.md#an-accounts-devices).
+#[tokio::test]
+async fn an_idle_tabs_browser_isnt_the_one_to_make_way() {
+    let server = server_with_devices().await;
+    let path = format!("/api/v1/devices/{}", Uuid::from_u128(77));
+    let mut tab = connect(&server, "sam").await;
+    tab_hello(&mut tab, 77, 1).await;
+    for n in 0..playback::downloads::DEVICES_AT_MOST as u128 {
+        server.clock.advance(Duration::from_secs(1));
+        let device = Uuid::from_u128(0x1000 + n);
+        let downloads = server.downloads.as_ref().unwrap();
+        assert!(downloads.browser_connected(SAM.account, device, "Chrome on Mac").await.unwrap().is_some());
+    }
+    assert_eq!(call(&server, "sam", "GET", &path, None).await.0, 200, "still recorded");
+    let gone = format!("/api/v1/devices/{}", Uuid::from_u128(0x1000));
+    assert_eq!(call(&server, "sam", "GET", &gone, None).await.0, 404, "the longest unseen without a tab");
 }

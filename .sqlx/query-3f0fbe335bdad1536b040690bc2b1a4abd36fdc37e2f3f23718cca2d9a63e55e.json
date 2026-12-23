@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO account_devices (account_id, id, name, keeps, seen, app, app_device_id, version)\n             VALUES (?1, ?2, ?3, 0, ?4, ?5, ?6, (SELECT version FROM account_device_names))\n             ON CONFLICT (account_id, id) DO UPDATE SET name = excluded.name, seen = excluded.seen,\n                 app = excluded.app, app_device_id = excluded.app_device_id\n             WHERE account_devices.app IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "3f0fbe335bdad1536b040690bc2b1a4abd36fdc37e2f3f23718cca2d9a63e55e"
+}

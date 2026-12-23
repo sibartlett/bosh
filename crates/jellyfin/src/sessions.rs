@@ -328,6 +328,9 @@ pub(crate) struct AppTarget {
     token: Uuid,
     /// The device its plays are playback's sessions on.
     device: Uuid,
+    /// Its device among the account's devices, which every sign-in there
+    /// shares: called by the name the person gave it.
+    app_device: Uuid,
     /// Whether its profile is an administrator, as last seen: for what it
     /// may play.
     admin: AtomicBool,
@@ -455,6 +458,7 @@ impl AppTarget {
             who: sign_in.who,
             token: sign_in.token,
             device: inner.keys.device(sign_in.token, &sign_in.device_id),
+            app_device: inner.keys.app_device(sign_in.who.account, &sign_in.device_id),
             admin: AtomicBool::new(sign_in.admin),
             description: Mutex::new(Description {
                 // Until it says its name.
@@ -707,6 +711,10 @@ impl targets::Target for AppTarget {
         self.inner.upgrade()?.playback.live_session(self.who.profile, self.device)
     }
 
+    fn on(&self) -> Option<targets::AccountDevice> {
+        Some(targets::AccountDevice { account: self.who.account, id: self.app_device, app: true })
+    }
+
     fn send(&self, command: Command, from: Who) -> Sent<'_> {
         Box::pin(async move {
             let inner = self.inner.upgrade().ok_or(TargetError::Gone)?;
@@ -937,13 +945,16 @@ async fn play_message(jellyfin: &Jellyfin, app: &AppTarget, play: Play) -> Resul
 
 impl Jellyfin {
     /// What plays for `token`'s app, for Activity: its device and app as it
-    /// last said them.
-    pub(crate) fn client_of(&self, token: Uuid, path_home: Option<bool>) -> playback::Client {
-        let name = self.apps().target(token).map(|t| lock(&t.name).clone()).unwrap_or_default();
+    /// last said them, or as it signed in while it hasn't said them since a
+    /// restart.
+    pub(crate) fn client_of(&self, token: &accounts::TokenViewer, path_home: Option<bool>) -> playback::Client {
+        let name = self.apps().target(token.id).map(|t| t.app_name());
+        let name = name.unwrap_or_else(|| AppName::signed_in(token));
         playback::Client {
             kind: playback::ClientKind::Jellyfin,
             app: name.app_and_version(),
             device: name.device,
+            account_device: Some(self.app_device(token)),
             user_agent: None,
             path_home,
             cast_by: None,
@@ -986,6 +997,16 @@ impl Jellyfin {
         };
         // Dropped outside the lock: listeners are told it went.
         drop(gone);
+    }
+
+    /// The app of `token` may be a target from now: its device is called by
+    /// the name the person gave it. Read once it's there, so a naming
+    /// meanwhile isn't missed.
+    pub(crate) async fn app_device_named(&self, token: &accounts::TokenViewer) {
+        if let Some(naming) = self.app_device_naming(token).await {
+            let device = targets::AccountDevice { account: token.account, id: self.app_device(token), app: true };
+            self.targets().name_device(device, naming.chosen, naming.version);
+        }
     }
 
     /// The app of `token` is known, by the name it signed in with if it
@@ -1159,6 +1180,7 @@ async fn said(jellyfin: &Jellyfin, caller: &Caller, headers: &HeaderMap, capabil
         return StatusCode::NO_CONTENT;
     }
     jellyfin.said_capabilities(&caller.token, &client, capabilities);
+    jellyfin.app_device_named(&caller.token).await;
     let _one_at_a_time = jellyfin.inner.capabilities_written.lock().await;
     let held = jellyfin.apps().by_token.get(&caller.token.id).and_then(|a| a.capabilities.clone());
     // Written only where it changes (the write says), and apps say it as
@@ -1548,13 +1570,16 @@ pub(crate) async fn session_list(
         && !sessions.iter().any(|s| s.id == hex(own))
         && let Some(app) = app
     {
+        let chosen = jellyfin.app_device_naming(token).await.and_then(|naming| naming.chosen);
         let listed = targets::Listed {
             id: own,
             description: targets::Target::describe(&*app),
+            named: false,
             state: TargetState::default(),
             reachable: false,
             used: None,
-        };
+        }
+        .called(chosen);
         let user = user_of(&listed, who);
         let user_name = match user {
             Some(profile) => user_name_of(jellyfin, &mut names, who.account, profile).await?,
@@ -1690,7 +1715,7 @@ fn session_info(jellyfin: &Jellyfin, listed: targets::Listed, app: Option<&AppTa
             .iter()
             .map(|(entry, work)| QueueItem { work: *work, id: hex(*work), playlist_item_id: hex(*entry) })
             .collect(),
-        has_custom_device_name: false,
+        has_custom_device_name: listed.named,
         server_id: jellyfin.server_id(),
         supported_commands: commands,
     }

@@ -36,7 +36,8 @@ use db::DbError;
 use jobs::{BoxFuture, Class, Done, Handler, JobCx, JobError, Schedule};
 use uuid::Uuid;
 
-use super::{Downloads, FORGET_DEVICE_MS, KEY_LASTS_MS};
+use super::devices::{self, FORGET_DEVICE_MS};
+use super::{Downloads, KEY_LASTS_MS};
 use crate::machine;
 
 /// The job that clears up `conversions/` and ended downloads.
@@ -124,7 +125,7 @@ impl Downloads {
         files += self.make_room(0).await?.1;
         files += self.room_for(0, Room::Enough).await?.1;
         let mut tx = self.db().write().await?;
-        let (devices, forgotten) = super::forget_devices(&mut tx, None, None, now).await?;
+        let (devices, forgotten) = devices::forget_devices(&mut tx, None, &self.open_browsers(None), now).await?;
         // A removed device's downloads, still to be told to go, go once it
         // has been away as long as an unseen device is kept.
         let canceled = sqlx::query!(

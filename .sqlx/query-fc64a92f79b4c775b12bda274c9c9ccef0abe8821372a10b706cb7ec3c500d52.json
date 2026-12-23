@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT a.id AS \"id!: Uuid\" FROM account_devices a\n           WHERE a.account_id = ?1 AND a.app IS NULL AND a.keeps = 0 AND a.chosen IS NULL\n             AND a.remove_watched = 0\n             AND NOT EXISTS (SELECT 1 FROM downloads d WHERE d.account_id = ?1 AND d.device_id = a.id)\n           ORDER BY a.seen, a.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "account_devices",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "fc64a92f79b4c775b12bda274c9c9ccef0abe8821372a10b706cb7ec3c500d52"
+}

@@ -776,7 +776,7 @@ pub(crate) async fn play(
         return unavailable();
     };
     let effective = take!(crate::profile_limits::effective(&state, &viewer).await);
-    // Activity calls a browser the person named by that name.
+    // What the person named the browser, for History.
     let named = crate::history::chosen_name(&state, viewer.account, body.device).await;
     let request = PlayRequest {
         no_copy: playback::NoCopy::default(),
@@ -806,6 +806,7 @@ pub(crate) async fn play(
         client: playback::Client {
             path_home: address.path_home,
             device: named.clone().unwrap_or_default(),
+            account_device: Some(body.device),
             user_agent: headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).map(str::to_owned),
             ..playback::Client::default()
         },

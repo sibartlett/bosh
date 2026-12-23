@@ -698,7 +698,8 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   what it shows ([web.md](web.md#shape)).
 - Administrators with administration confirmed get Activity's events
   ([web.md](web.md#activity)): `activity_session` as a session starts,
-  changes (a pause, a seek, a new decision) or ends, only for the sessions
+  changes (a pause, a seek, a new decision, its device renamed or
+  removed) or ends, only for the sessions
   they may see; `activity_downloads` with the `downloads` that changed in
   the download queue, only for the profiles they may see there (with
   `progress` where only how far they've come changed); and
@@ -905,7 +906,8 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
 
 - **Targets**: one model for everything a remote plays on. A target has an
   id, a name, a kind (`player`; `google_cast` and `airplay` with casting;
-  `jellyfin_app`, a Jellyfin app, named for its device, with its `app`
+  `jellyfin_app`, a Jellyfin app, named for its device (by the name the
+  person gave it, if they gave one), with its `app`
   name and version beside; a list that grows), what it `can` be told
   (`play`, `pause`, `seek`, `next`, `previous`, `tracks`, `stop`,
   `volume`: what the profile it's

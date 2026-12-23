@@ -1423,14 +1423,21 @@ reads it. Decided by the owner (#482, 2026-12-19).
   name and its `DeviceId`.
 - **Its name**: the one the person gave it (1 to 40 characters, spaces
   run together; `null`, empty or its own name goes back to its own),
-  which the device's own word never replaces. A browser's is shown
-  wherever the browser is: the cast menu, the Downloads page, Activity (what it plays,
-  and the download queue), History's plays from then on, and the queue's
-  "Added on" (the web client names its browser with `X-Bosh-Device` on
-  each request, [api.md](api.md#headers)). A browser not named is shown
-  by its browser and system, worded for each reader. An app's is shown
-  on the Downloads page; its sessions and the cast menu still name it as
-  the app does.
+  which the device's own word never replaces. It's shown in the cast
+  menu, on the Downloads page, in Activity (what plays on it now, by the
+  name it has now, and the download queue) and to Jellyfin apps as the
+  session's `DeviceName`. In Activity the name given an app's device is
+  for its own account; other administrators see it as the app names it.
+  A browser's is also the name of History's plays
+  from then on and the queue's "Added on" (the web client names its
+  browser with `X-Bosh-Device` on each request, [api.md](api.md#headers)).
+  A browser not named is shown by its browser and system, worded for each
+  reader; an app's device, as the app names it.
+- **The latest name stands**: each naming, and each removal, takes the
+  next number of one count for the server (`account_device_names`), and
+  the device's record keeps its latest (`version`; the count as it's
+  recorded). A connected device is
+  listed by the name with the highest, whichever is read or told first.
 - **Last used**: a tab of the browser focused, shown or playing (kept at
   most once a minute), its downloads' check-in, or its saying what it is.
   The cast menu's "Used …" reads it.
@@ -1448,9 +1455,8 @@ reads it. Decided by the owner (#482, 2026-12-19).
 - **How many**: 64 browsers an account, and as many Jellyfin apps'
   devices. Past the most browsers, those longest unseen that only
   connected (never keeping downloads, so in no profile's chosen devices),
-  hold none, weren't named and don't remove downloads once watched make
-  way (one with a tab still open is recorded again as it next connects);
-  with too few, a browser
+  hold none, weren't named, don't remove downloads once watched and have
+  no tab open make way; with too few, a browser
   connecting isn't recorded (it plays and is listed as a player all the
   same, by its browser and system, with no "Used …" line), and one asking
   to keep downloads is refused. Past the most apps', the longest unseen
@@ -1459,8 +1465,9 @@ reads it. Decided by the owner (#482, 2026-12-19).
   on the server is forgotten, with what it held (its profiles told), and
   one unseen for 30 days with no downloads at all sooner, unless the
   person named it or chose for it to remove downloads once watched; an
-  app's only after a year. Clearing up does this daily, and a browser
-  recorded makes room first.
+  app's only after a year. A browser with a tab open isn't, however long
+  it's idle. Clearing up does this daily, and a browser recorded makes
+  room first.
 - **Backups** keep the records, names and all; the downloads they held,
   their files and push subscriptions are made again
   ([ops.md](ops.md#backups)).

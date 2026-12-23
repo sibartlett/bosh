@@ -36,6 +36,9 @@ pub struct Device {
     /// As the app or cast device names it; empty for a browser, which is
     /// named from `user_agent`.
     pub name: String,
+    /// A Jellyfin app's device among its account's devices, whose name is
+    /// read as it's shown.
+    pub account_device: Option<Uuid>,
     /// A Jellyfin app's name and version ("Swiftfin 1.3").
     pub app: Option<String>,
     /// A browser's user agent, cut short.
@@ -58,8 +61,11 @@ impl From<&PlayClient> for Device {
         let client = client.clone().bounded();
         // A browser's traffic is one client however it's named: its API
         // calls carry no name (auth.rs), its plays the one given it.
-        let name = if client.kind == ClientKind::Browser { String::new() } else { client.device };
-        Self { kind: client.kind, name, app: client.app, user_agent: client.user_agent }
+        let (name, account_device) = match client.kind {
+            ClientKind::Browser => (String::new(), None),
+            _ => (client.device, client.account_device),
+        };
+        Self { kind: client.kind, name, account_device, app: client.app, user_agent: client.user_agent }
     }
 }
 
@@ -347,7 +353,13 @@ mod tests {
     }
 
     fn jellyfin(name: &str) -> Device {
-        Device { kind: ClientKind::Jellyfin, name: name.into(), app: Some("Swiftfin 1.3".into()), user_agent: None }
+        Device {
+            kind: ClientKind::Jellyfin,
+            name: name.into(),
+            account_device: None,
+            app: Some("Swiftfin 1.3".into()),
+            user_agent: None,
+        }
     }
 
     #[test]

@@ -1188,12 +1188,13 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
   token its app gave it. Named as another app on another device than signed
   in, it's answered 204 and nothing it said is kept, so the app stays as it
   was, or, not heard from since a restart, is known by the name it signed
-  in with.
+  in with. So is what plays in Activity for any app not heard from since.
 - **The web client controls Jellyfin apps**: an app that said
   `SupportsMediaControl`, while its socket is open, is a target
   ([api.md](api.md#remote-control)) of kind `jellyfin_app`, a player of
-  its sign-in's account and profile, named for its device, with its app's
-  name and version, under an id made from its sign-in (the same each time
+  its sign-in's account and profile, named for its device (the name the
+  person gave it, [playback.md](playback.md#an-accounts-devices), else as
+  the app names it), with its app's name and version, under an id made from its sign-in (the same each time
   it connects, and the `SessionInfo.Id` its sign-in answered). With
   several sockets open, commands go to the newest; one closing leaves the
   others. Its state is its reports' (`/Sessions/Playing`, `/Progress`,
@@ -1220,7 +1221,9 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
 - **Jellyfin apps control other sessions** of the same account:
   `GET /Sessions` lists the targets the app's profile sees, as
   `SessionInfoDto` (the web client's players as `Bosh`, Jellyfin apps by
-  their own name and device id, and the household's cast devices); the
+  their own name and device id, and the household's cast devices; a
+  device the person named has that as its `DeviceName`, with
+  `HasCustomDeviceName`); the
   app's own session is always listed, as Jellyfin lists it, though it be
   no target (no media control, or no socket open), and never as one its
   commands reach. A session's `SupportedCommands` are only those it

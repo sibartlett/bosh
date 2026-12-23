@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "UPDATE account_devices SET\n                   -- The device's own name, chosen, is no name of its own.\n                   chosen = CASE WHEN ?3 THEN NULLIF(?4, name) ELSE chosen END,\n                   remove_watched = IFNULL(?5, remove_watched)\n               WHERE account_id = ?1 AND id = ?2\n               RETURNING id AS \"id!: Uuid\", app, IFNULL(chosen, name) AS \"name!: String\", name AS \"own_name!: String\",\n                         seen AS \"seen!: i64\", keeps AS \"keeps!: bool\", remove_watched AS \"remove_watched!: bool\"",
+  "query": "UPDATE account_devices SET\n                   -- The device's own name, chosen, is no name of its own.\n                   chosen = CASE WHEN ?3 IS NOT NULL THEN NULLIF(?4, name) ELSE chosen END,\n                   version = IFNULL(?3, version),\n                   remove_watched = IFNULL(?5, remove_watched)\n               WHERE account_id = ?1 AND id = ?2\n               RETURNING id AS \"id!: Uuid\", app, IFNULL(chosen, name) AS \"name!: String\", name AS \"own_name!: String\",\n                         seen AS \"seen!: i64\", keeps AS \"keeps!: bool\", remove_watched AS \"remove_watched!: bool\"",
   "describe": {
     "columns": [
       {
@@ -89,5 +89,5 @@
       false
     ]
   },
-  "hash": "5322a7b46682cf105f606bfbf09260ed0a86c4eb324f1e464b993c45a7596958"
+  "hash": "3cbb1659e30740a61ecbd35a2d3b67e9e02f8747b8e4c24f2917627d6bfae9b8"
 }

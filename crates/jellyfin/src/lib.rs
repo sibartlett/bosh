@@ -593,6 +593,18 @@ impl Jellyfin {
         self.inner.keys.app_device(token.account, &token.device_id)
     }
 
+    /// The name the person gave `token`'s app's device
+    /// (playback.md#an-accounts-devices), as it is now; `None` when it
+    /// can't be read.
+    pub(crate) async fn app_device_naming(&self, token: &TokenViewer) -> Option<playback::downloads::Naming> {
+        let downloads = self.inner.downloads.get()?;
+        downloads
+            .naming(token.account, self.app_device(token), true)
+            .await
+            .inspect_err(|err| tracing::warn!("an app's device's name can't be read: {err}"))
+            .ok()
+    }
+
     /// Says `token`'s app's device was heard from, at most every
     /// [`APP_DEVICE_SEEN_EVERY`]; one the app gives no id for isn't kept.
     async fn app_device_seen(&self, token: &TokenViewer, device: uuid::Uuid) {
@@ -645,7 +657,7 @@ impl FromRequestParts<Jellyfin> for Caller {
         let limits = jellyfin.limits_of(&token).await?;
         // What's sent counts for its profile and app (Activity's network).
         playback::traffic::name(token.profile, || {
-            Some(playback::traffic::Device::from(&jellyfin.client_of(token.id, None)))
+            Some(playback::traffic::Device::from(&jellyfin.client_of(&token, None)))
         });
         let app_device = jellyfin.app_device(&token);
         jellyfin.app_device_seen(&token, app_device).await;
