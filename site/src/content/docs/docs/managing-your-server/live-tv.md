@@ -25,9 +25,12 @@ You can change the selection later under **Providers**.
 
 ## Fill in the program guide
 
-Open **Live TV → Guide**. If the listings are missing, show the wrong
-station or stop too soon for your recordings, you can add an XMLTV guide.
-Otherwise, skip this step.
+Open **Live TV → Guide**. If the listings are correct and go far enough
+ahead for your recordings, skip this step.
+
+Otherwise, ask your TV provider or guide service for an XMLTV file
+or a link to one. The file lists programs and times for each channel.
+Choose a guide that covers your local stations.
 
 1. In **Settings → Live TV → Guides**, choose **Add a guide → XMLTV**.
 2. Choose **By address** and paste the guide URL, or choose **A file on
@@ -35,14 +38,25 @@ Otherwise, skip this step.
    can read inside the container. For example, if you mounted `/srv/media`
    as `/media`, enter `/media/guide.xml` for `/srv/media/guide.xml`.
    Choose **Add**.
-3. Once the schedule loads, open **Channels**. Choose **All** and
-   search by name or number. To see only channels without a guide,
-   choose **No guide**.
-4. Choose **Edit** for the channel. Under **Guide**, select the XMLTV
-   guide. In **Guide channel**, enter the channel ID from the file.
-   If the file says `<channel id="bbc1.uk">`, enter `bbc1.uk`. Choose **Save**.
-5. In **Live TV → Guide**, check the program and start time. If you
-   replaced a short schedule, look for a program beyond its old end time.
+3. Once the schedule loads, check **Live TV → Guide**. Bosh tries to
+   match channels automatically. Check the program and start time.
+   For a longer schedule, look for a program beyond the old end time.
+
+### Match a channel to XMLTV
+
+Only match a channel by hand if its listings are still missing, wrong
+or too short.
+
+1. Open the XMLTV file in a text editor. If you added it by address,
+   download a copy from that address first. Unpack it if it ends in
+   `.gz`. Search for the station’s name in a `<display-name>` entry.
+   Copy the ID from the `<channel>` tag just above it. If the tag says
+   `<channel id="bbc1.uk">`, copy `bbc1.uk`.
+2. In **Settings → Live TV → Channels**, choose **All** and search by
+   name or number. To see only channels without a guide, choose **No guide**.
+3. Choose **Edit** for the channel. Under **Guide**, select the XMLTV
+   guide. Paste the ID into **Guide channel** and choose **Save**.
+4. Check the station and program times in **Live TV → Guide**.
 
 If a whole channel is missing, check which groups you brought in and
 whether the channel is hidden.
@@ -59,9 +73,15 @@ recording may need the connection you’d use to watch a different channel.
 
 ## Let someone watch
 
-In **Settings → Users**, open the account and choose a profile. Under
-**Can do → Live TV**, choose which channels the person can watch by
-group. Allow **Record programs** if they should be able to record.
+1. In **Settings → Users**, open the account and choose a profile.
+2. Under **Can do → Live TV**, turn on **Watch Live TV** to show the
+   channel groups and recording settings.
+3. Choose **Every group** or use **Only these** to select specific
+   groups. Turn on **Record programs** if the person should be able
+   to record.
+
+If an option is unavailable, check the account’s main profile first.
+Other profiles can only use the groups and permissions it allows.
 
 Ask them to [watch a channel](/docs/using-bosh/live-tv/) on their profile.
 If they can record, have them schedule a program and play it back

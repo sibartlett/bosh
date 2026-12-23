@@ -57,8 +57,13 @@ shows the program you want to record.
 ## Find missing programs
 
 - **The channel is missing.** Check the tuner’s scan first. In
-  **Settings → Live TV → Channels**, check **Hidden**. If only one
-  viewer is missing the channel, [check their profile](/docs/managing-your-server/live-tv/#let-someone-watch).
+  **Settings → Live TV → Providers**, check **Refreshed** for your
+  tuner. If you scanned after the last refresh, wait for Bosh to read
+  the lineup again. It does this every 24 hours by default. **Fetch now**
+  under **Guides** updates program listings only.
+- **The channel is still missing after a refresh.** Check **Hidden**
+  in **Settings → Live TV → Channels**. If only one viewer is missing
+  the channel, [check their profile](/docs/managing-your-server/live-tv/#let-someone-watch).
 - **One channel has no listings or shows the wrong station.**
   [Check which guide the channel uses](#change-a-channels-guide).
 - **Several schedules stop early.** In **Settings → Live TV → Guides**,
@@ -73,7 +78,7 @@ shows the program you want to record.
 2. To undo a manual choice, set **Guide** to **As the lineup has it**.
    Bosh can then use the tuner’s guide or find a match automatically.
    To use XMLTV instead, select your XMLTV guide and enter the
-   [channel ID from the file](/docs/managing-your-server/live-tv/#fill-in-the-program-guide)
+   [channel ID from the file](/docs/managing-your-server/live-tv/#match-a-channel-to-xmltv)
    in **Guide channel**.
 3. Choose **Save**. In **Live TV → Guide**, check the station and
    the start time of the next program.
@@ -81,8 +86,8 @@ shows the program you want to record.
 ## Test a recording
 
 1. [Check the recordings folder](/docs/managing-your-server/live-tv/#prepare-for-recordings)
-   and give your test profile **Record programs**. Stop other streams
-   so a tuner is free.
+   and [turn on **Record programs** for your test profile](/docs/managing-your-server/live-tv/#let-someone-watch).
+   Stop other streams so a tuner is free.
 2. In **Live TV → Guide**, open a short upcoming program on 7.1.
    Choose [Record or Record this movie](/docs/using-bosh/live-tv/#record-a-program-or-series).
 3. Under **Recordings → Coming up**, look for **Scheduled**.
