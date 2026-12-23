@@ -14,8 +14,7 @@ use catalog::PreviewSet;
 use uuid::Uuid;
 
 use crate::client::{Client, Q, query_value};
-use crate::ids::parse;
-use crate::play::copy_named;
+use crate::play::{Named, copy_named};
 use crate::{Caller, Jellyfin, JfError, JfResult};
 
 pub(crate) fn routes() -> Router<Jellyfin> {
@@ -35,8 +34,8 @@ async fn trickplay(
     uri: Uri,
     headers: HeaderMap,
 ) -> JfResult<Response> {
-    let work = parse(&id).ok_or(JfError::NotFound)?;
-    let (source, set) = previews_of(&jellyfin, &caller, work, q.get("MediaSourceId")).await?;
+    let item = jellyfin.item_named(caller.token.id, &id).ok_or(JfError::NotFound)?;
+    let (source, set) = previews_of(&jellyfin, &caller, item, q.get("MediaSourceId")).await?;
     if width.parse::<i64>().ok() != Some(set.width) {
         return Err(JfError::NotFound);
     }
@@ -99,22 +98,23 @@ pub(crate) fn opened(jellyfin: &Jellyfin, caller: &Caller, work: Uuid) {
     });
 }
 
-/// The media source asked for (else the item's first), as its id, and its
-/// copy's previews.
+/// The media source asked for, or the version the item's id names, or, with
+/// no source asked for, the title's first: its id, and its copy's previews.
 async fn previews_of(
     jellyfin: &Jellyfin,
     caller: &Caller,
-    work: Uuid,
+    item: Named,
     source: Option<&str>,
 ) -> JfResult<(String, PreviewSet)> {
-    let found = jellyfin.inner.catalog.work_to_play(&caller.limits.access, work).await?.ok_or(JfError::NotFound)?;
+    let found = jellyfin.inner.catalog.work_to_play(&caller.limits.access, item.id).await?.ok_or(JfError::NotFound)?;
     let copy = match source {
         Some(source) => {
-            let copy = copy_named(jellyfin, &caller.token, work, source).await?.ok_or(JfError::NotFound)?;
-            found.copies.into_iter().find(|c| c.id == copy).ok_or(JfError::NotFound)?
+            let named = copy_named(jellyfin, &caller.token, item.id, source).await?;
+            Some(named.or(item.copy).ok_or(JfError::NotFound)?)
         }
-        None => found.copies.into_iter().next().ok_or(JfError::NotFound)?,
+        None => item.copy,
     };
+    let copy = found.copies.into_iter().find(|c| copy.is_none_or(|id| c.id == id)).ok_or(JfError::NotFound)?;
     // A copy of several parts has none yet.
     let [part] = copy.parts.as_slice() else { return Err(JfError::NotFound) };
     let set = jellyfin.inner.catalog.previews_of_file(part.file).await?.ok_or(JfError::NotFound)?;

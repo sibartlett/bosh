@@ -21,7 +21,6 @@ use axum::routing::post;
 use catalog::{CatalogError, Mark, RATING_LEAST, RATING_MOST};
 
 use crate::client::{Body, Q};
-use crate::ids::parse;
 use crate::items::{DISLIKE, LIKE, UserData, check_user, item_user_data};
 use crate::{Caller, Jellyfin, JfError, JfResult};
 
@@ -192,7 +191,7 @@ async fn user_get_data(
 /// Makes `change` to the work the caller sees, and answers its user data
 /// as an item of it carries.
 async fn change(jellyfin: &Jellyfin, caller: &Caller, id: &str, change: Change) -> JfResult<Json<UserData>> {
-    let work = parse(id).ok_or(JfError::NotFound)?;
+    let work = jellyfin.item_named(caller.token.id, id).ok_or(JfError::NotFound)?.id;
     let catalog = &jellyfin.inner.catalog;
     let profile = caller.token.profile;
     if !catalog.sees(&caller.limits.access, work).await? {

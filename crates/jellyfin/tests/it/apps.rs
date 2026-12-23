@@ -181,6 +181,15 @@ async fn server_of(names: &[&str]) -> Server {
 }
 
 impl Server {
+    /// Makes the profile a member under `limits`.
+    async fn limit(&self, user: &str, limits: limits::Limits) {
+        let profile = Uuid::parse_str(user).unwrap();
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::query("UPDATE profiles SET role = 3 WHERE id = ?1").bind(profile).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+        self.limits.set(profile, limits).await.unwrap();
+    }
+
     async fn send(&self, method: Method, uri: &str, body: Option<Value>, headers: &[(&str, &str)]) -> Response {
         let mut request = Request::builder().method(method).uri(uri);
         for (name, value) in headers {
@@ -380,12 +389,7 @@ async fn a_tool_lists_the_libraries_the_profile_may_open() {
     let movies: Uuid =
         sqlx::query_scalar("SELECT id FROM libraries WHERE name = 'Movies'").fetch_one(s.db.read()).await.unwrap();
     // Sam's a member here, kept out of the archive.
-    let profile = Uuid::parse_str(&user).unwrap();
-    let mut tx = s.db.write().await.unwrap();
-    sqlx::query("UPDATE profiles SET role = 3 WHERE id = ?1").bind(profile).execute(&mut *tx).await.unwrap();
-    tx.commit().await.unwrap();
-    let limited = limits::Limits { libraries: Some(vec![movies, anime]), ..limits::Limits::default() };
-    s.limits.set(profile, limited).await.unwrap();
+    s.limit(&user, limits::Limits { libraries: Some(vec![movies, anime]), ..limits::Limits::default() }).await;
 
     let folders = s.app(Method::GET, "/Library/MediaFolders", None, &token).await;
     assert_eq!(folders.status(), StatusCode::OK);
@@ -707,6 +711,187 @@ async fn a_movie_on_two_files_offers_no_one_file_to_play() {
     assert_eq!(s.send(Method::GET, &url, None, &[]).await.status(), StatusCode::NOT_FOUND);
 }
 
+/// A movie in two versions, the shorter one a cut of half its length: the
+/// media source's id of the one the app lists second, its length half the
+/// other's, and its copy.
+async fn two_versions(s: &Server, token: &str) -> (String, Uuid) {
+    let opened = json(s.app(Method::GET, &format!("/Items/{}", s.id()), None, token).await).await;
+    let sources = opened["MediaSources"].as_array().unwrap();
+    assert_eq!(sources.len(), 2, "one movie, two versions");
+    let copy = Uuid::parse_str(sources[1]["ETag"].as_str().unwrap()).unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE copies SET duration = ?1 WHERE id = ?2")
+        .bind(DURATION_MS / 2)
+        .bind(copy)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    (sources[1]["Id"].as_str().unwrap().to_owned(), copy)
+}
+
+const VERSIONS: &[&str] = &["Heat (1995)/Heat (1995) - 1080p.mp4", "Heat (1995)/Heat (1995) - 2160p.mp4"];
+
+/// Moonfin on Roku sends the picked version's media source's id as the
+/// item's (jellyfin.md#ids).
+#[tokio::test]
+async fn a_media_sources_id_as_the_items_answers_as_that_version() {
+    let s = server_of(VERSIONS).await;
+    let (token, user) = s.sign_in().await;
+    let (version, copy) = two_versions(&s, &token).await;
+    let dashed = Uuid::parse_str(&version).unwrap().hyphenated().to_string().to_uppercase();
+
+    for uri in [
+        format!("/Items/{version}"),
+        format!("/Users/{user}/Items/{version}"),
+        format!("/Items/{dashed}"),
+        format!("/Items?Ids={version}&Fields=MediaSources"),
+    ] {
+        let mut opened = json(s.app(Method::GET, &uri, None, &token).await).await;
+        if let Some(listed) = opened.get("Items") {
+            opened = listed[0].clone();
+        }
+        assert_eq!(opened["Id"], s.id(), "{uri}");
+        let sources: Vec<&str> =
+            opened["MediaSources"].as_array().unwrap().iter().map(|m| m["Id"].as_str().unwrap()).collect();
+        assert_eq!((sources.len(), sources[0]), (2, version.as_str()), "{uri}: it first");
+        assert_eq!(opened["RunTimeTicks"], DURATION_MS / 2 * TICKS_PER_MS, "{uri}: its length");
+        assert_eq!(opened["Path"], opened["MediaSources"][0]["Path"], "{uri}: its file");
+    }
+
+    // Played: that version, though `MediaSourceId` names none of its own.
+    for body in [json!({}), json!({ "MediaSourceId": s.id() })] {
+        let info = s.app(Method::POST, &format!("/Items/{version}/PlaybackInfo"), Some(body), &token).await;
+        assert_eq!(info.status(), StatusCode::OK);
+        assert_eq!(json(info).await["MediaSources"][0]["Id"], version);
+    }
+    // Its file, with a token or, as players open it, with the id alone.
+    for uri in [
+        format!("/Videos/{version}/stream?Static=true&api_key={token}"),
+        format!("/Videos/{version}/stream?Static=true&MediaSourceId={version}"),
+        format!("/Videos/{version}/stream?Static=true"),
+        format!("/Items/{version}/Download"),
+    ] {
+        let file = s.send(Method::GET, &uri, None, &[]).await;
+        assert_eq!(file.status(), StatusCode::OK, "{uri}");
+        assert_eq!(bytes(file).await, s.bytes, "{uri}");
+    }
+
+    // Its own markers, not the other version's.
+    let file: Uuid = sqlx::query_scalar("SELECT file_id FROM copy_parts WHERE copy_id = ?1")
+        .bind(copy)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    crate::swiftfin::mark(&s.db, file, "intro", 1000, 2000).await;
+    let segments = json(s.app(Method::GET, &format!("/MediaSegments/{version}"), None, &token).await).await;
+    assert_eq!(segments["TotalRecordCount"], 1);
+    assert_eq!(segments["Items"][0]["ItemId"], s.id());
+
+    // Marked and put in My List by it.
+    let marked = s.app(Method::POST, &format!("/UserPlayedItems/{version}"), None, &token).await;
+    assert_eq!(json(marked).await["Played"], true);
+    let liked = s.app(Method::POST, &format!("/UserFavoriteItems/{version}"), None, &token).await;
+    assert_eq!(json(liked).await["IsFavorite"], true);
+}
+
+/// Past 90 % of the version a report names is watched, though it's under
+/// half of the other: with its play's id, without, and with no session
+/// alive.
+#[tokio::test]
+async fn a_report_by_a_versions_id_counts_against_its_length() {
+    let near_its_end = DURATION_MS / 2 * 19 / 20 * TICKS_PER_MS;
+    for case in ["its play", "the other version playing", "no play"] {
+        let s = server_of(VERSIONS).await;
+        let (token, _) = s.sign_in().await;
+        let (version, _) = two_versions(&s, &token).await;
+        let mut report = json!({ "ItemId": version, "PositionTicks": near_its_end });
+        if case == "its play" {
+            let info = s.app(Method::POST, &format!("/Items/{version}/PlaybackInfo"), Some(json!({})), &token).await;
+            report["PlaySessionId"] = json(info).await["PlaySessionId"].clone();
+        }
+        if case == "the other version playing" {
+            let uri = format!("/Items/{}", s.id());
+            let opened = json(s.app(Method::GET, &uri, None, &token).await).await;
+            let other = json!({ "MediaSourceId": opened["MediaSources"][0]["Id"] });
+            assert_ne!(other["MediaSourceId"], version);
+            let info = s.app(Method::POST, &format!("{uri}/PlaybackInfo"), Some(other.clone()), &token).await;
+            assert_eq!(json(info).await["MediaSources"][0]["Id"], other["MediaSourceId"]);
+        }
+        s.clock.advance(Duration::from_secs(10));
+        let stopped = s.app(Method::POST, "/Sessions/Playing/Stopped", Some(report), &token).await;
+        assert_eq!(stopped.status(), StatusCode::NO_CONTENT);
+        let opened = json(s.app(Method::GET, &format!("/Items/{version}"), None, &token).await).await;
+        assert_eq!(opened["UserData"]["Played"], true, "{case}");
+    }
+}
+
+/// An app that asks by the title's id is given a version to play, and may
+/// name the one it listed in its reports: they're still its play's.
+#[tokio::test]
+async fn a_stop_naming_the_version_listed_ends_the_one_played() {
+    let s = server_of(VERSIONS).await;
+    let (token, _) = s.sign_in().await;
+    let (version, _) = two_versions(&s, &token).await;
+    let uri = format!("/Items/{}", s.id());
+    let opened = json(s.app(Method::GET, &uri, None, &token).await).await;
+    let played = json!({ "MediaSourceId": opened["MediaSources"][0]["Id"] });
+    assert_ne!(played["MediaSourceId"], version);
+    s.app(Method::POST, &format!("{uri}/PlaybackInfo"), Some(played), &token).await;
+    let count = async || json(s.web(Method::GET, "/api/v1/activity/sessions/count", None).await).await["count"].clone();
+    assert_eq!(count().await, 1);
+    s.clock.advance(Duration::from_secs(10));
+    let report = json!({ "ItemId": s.id(), "MediaSourceId": version, "PositionTicks": 100_000 * TICKS_PER_MS });
+    s.app(Method::POST, "/Sessions/Playing/Stopped", Some(report), &token).await;
+    assert_eq!(count().await, 0);
+}
+
+/// A media source's id names a title only to the sign-in it was given to,
+/// and only what its profile sees now.
+#[tokio::test]
+async fn a_media_sources_id_opens_nothing_the_profile_cant_see() {
+    let s = server_of(VERSIONS).await;
+    let (token, user) = s.sign_in().await;
+    let (version, _) = two_versions(&s, &token).await;
+    let asked = || {
+        [
+            (Method::GET, format!("/Items/{version}")),
+            (Method::POST, format!("/Items/{version}/PlaybackInfo")),
+            (Method::GET, format!("/Items/{version}/Images/Primary")),
+            (Method::POST, format!("/UserPlayedItems/{version}")),
+            (Method::POST, format!("/UserFavoriteItems/{version}")),
+            (Method::GET, format!("/Videos/{version}/stream?static=true")),
+            (Method::GET, format!("/Items/{version}/Download")),
+        ]
+    };
+    // The same person's other app.
+    let (other, _) = s.sign_in().await;
+    assert_ne!(other, token);
+    for (method, uri) in asked() {
+        let answer = s.app(method.clone(), &uri, None, &other).await;
+        assert_eq!(answer.status(), StatusCode::NOT_FOUND, "another sign-in: {method} {uri}");
+    }
+    let listed = json(s.app(Method::GET, &format!("/Items?Ids={version}"), None, &other).await).await;
+    assert_eq!(listed["Items"], json!([]), "another sign-in");
+
+    // Hidden by an age limit since it was listed.
+    s.limit(&user, limits::Limits { age: Some(limits::AgeLimit::Age { age: 12 }), ..limits::Limits::default() }).await;
+    for (method, uri) in asked() {
+        let answer = s.app(method.clone(), &uri, None, &token).await;
+        assert_eq!(answer.status(), StatusCode::NOT_FOUND, "hidden: {method} {uri}");
+        // Nor without a token.
+        let answer = s.send(method.clone(), &uri, None, &[]).await;
+        assert!(answer.status().is_client_error(), "hidden, no token: {method} {uri}: {}", answer.status());
+    }
+    let segments = json(s.app(Method::GET, &format!("/MediaSegments/{version}"), None, &token).await).await;
+    assert_eq!(segments["Items"], json!([]));
+    // A report by it writes nothing.
+    let report = json!({ "ItemId": version, "PositionTicks": 100_000 * TICKS_PER_MS });
+    s.app(Method::POST, "/Sessions/Playing/Stopped", Some(report), &token).await;
+    let kept: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM progress").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(kept, 0);
+}
+
 /// A profile whose limits hide the movie (accounts.md#limits): the app
 /// sees its library, empty, and the movie's id answers as one that isn't
 /// there, for its item, its playing, its pictures and its watch state.
@@ -716,12 +901,7 @@ async fn a_limited_profile_sees_in_an_app_only_what_its_limits_let_through() {
     let (token, user) = s.sign_in().await;
     // Sam's a member here, under an age limit of 12: the movie, unrated,
     // is hidden.
-    let profile = Uuid::parse_str(&user).unwrap();
-    let mut tx = s.db.write().await.unwrap();
-    sqlx::query("UPDATE profiles SET role = 3 WHERE id = ?1").bind(profile).execute(&mut *tx).await.unwrap();
-    tx.commit().await.unwrap();
-    let kids = limits::Limits { age: Some(limits::AgeLimit::Age { age: 12 }), ..limits::Limits::default() };
-    s.limits.set(profile, kids).await.unwrap();
+    s.limit(&user, limits::Limits { age: Some(limits::AgeLimit::Age { age: 12 }), ..limits::Limits::default() }).await;
 
     let views = json(s.app(Method::GET, &format!("/Users/{user}/Views"), None, &token).await).await;
     assert_eq!(views["TotalRecordCount"], 1, "the library, which it sees");
@@ -750,7 +930,7 @@ async fn a_limited_profile_sees_in_an_app_only_what_its_limits_let_through() {
     }
 
     // Its limits lifted, the movie is there again.
-    s.limits.set(profile, limits::Limits::default()).await.unwrap();
+    s.limits.set(Uuid::parse_str(&user).unwrap(), limits::Limits::default()).await.unwrap();
     let opened = s.app(Method::GET, &format!("/Users/{user}/Items/{}", s.id()), None, &token).await;
     assert_eq!(opened.status(), StatusCode::OK);
     // The account's main profile downloads while the account does; off,
@@ -758,7 +938,8 @@ async fn a_limited_profile_sees_in_an_app_only_what_its_limits_let_through() {
     assert_eq!(json(opened).await["CanDownload"], true);
     let download = format!("/Items/{}/Download", s.id());
     assert_eq!(s.app(Method::GET, &download, None, &token).await.status(), StatusCode::OK);
-    s.limits.set(profile, limits::Limits { downloads: false, ..limits::Limits::default() }).await.unwrap();
+    let no_downloads = limits::Limits { downloads: false, ..limits::Limits::default() };
+    s.limits.set(Uuid::parse_str(&user).unwrap(), no_downloads).await.unwrap();
     assert_eq!(s.app(Method::GET, &download, None, &token).await.status(), StatusCode::NOT_FOUND);
     let opened = s.app(Method::GET, &format!("/Users/{user}/Items/{}", s.id()), None, &token).await;
     assert_eq!(json(opened).await["CanDownload"], false);

@@ -24,6 +24,7 @@ use uuid::Uuid;
 use crate::browse;
 use crate::client::Q;
 use crate::ids::{hex, parse};
+use crate::play::Named;
 use crate::shows::{self, Episode, Season, Tree};
 use crate::users::iso;
 use crate::{Caller, Jellyfin, JfError, JfResult, MaybeCaller};
@@ -735,6 +736,9 @@ pub(crate) struct Listed {
     pub(crate) episode: Option<Episode>,
     /// A show standing for this many of its newest episodes (Latest).
     pub(crate) count: Option<i64>,
+    /// The version it was asked for as, by its media source's id: its first
+    /// source, whose length and file are the item's.
+    pub(crate) version: Option<Uuid>,
 }
 
 impl Listed {
@@ -750,6 +754,7 @@ impl Listed {
             season: None,
             episode: None,
             count: None,
+            version: None,
         }
     }
 
@@ -962,9 +967,16 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
     let mut live = HashMap::new();
     let across = ["PersonIds", "StudioIds", "GenreIds"].iter().any(|name| !q.list(name).is_empty());
     if !q.list("Ids").is_empty() {
-        ids = q.list("Ids").iter().filter_map(|id| parse(id)).take(LIMIT_AT_MOST).collect();
+        let asked = q.list("Ids").into_iter().filter_map(|id| jellyfin.item_named(caller.token.id, &id));
+        let asked: Vec<Named> = asked.take(LIMIT_AT_MOST).collect();
+        ids = asked.iter().map(|item| item.id).collect();
         // In the order asked.
         works = named(&jellyfin, &caller, &ids).await?;
+        for item in asked.iter().filter(|item| item.copy.is_some()) {
+            if let Some(work) = works.iter_mut().find(|w| w.id == item.id && w.version.is_none()) {
+                work.version = item.copy;
+            }
+        }
         // The rest may be Live TV's, if they're the kinds asked for and
         // nothing is asked of them they can't be: favorites, watch state,
         // a search, what only works have.
@@ -1350,17 +1362,19 @@ async fn user_items(
     items(State(jellyfin), caller, q).await
 }
 
-/// `/Items/{id}`: a movie or an episode with its media sources, a show, a
-/// season, a view, a person, or Live TV's channel, program or view.
+/// `/Items/{id}`: a movie or an episode with its media sources (by one of
+/// theirs, as that version), a show, a season, a view, a person, or Live
+/// TV's channel, program or view.
 async fn item(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<String>, q: Q) -> JfResult<Response> {
     if let Some(user) = q.get("userId") {
         check_user(&caller, user)?;
     }
-    let id = parse(&id).ok_or(JfError::NotFound)?;
+    let Named { id, copy } = jellyfin.item_named(caller.token.id, &id).ok_or(JfError::NotFound)?;
     if let Some(library) = libraries(&jellyfin, &caller).await?.iter().find(|l| l.id == id) {
         return Ok(Json(view(&jellyfin, library)).into_response());
     }
     if let Some(work) = named(&jellyfin, &caller, &[id]).await?.pop() {
+        let work = Listed { version: copy, ..work };
         let item =
             build(&jellyfin, &caller, vec![work], Fields::all()).await?.into_iter().next().ok_or(JfError::NotFound)?;
         if item.media_sources.is_some() {
@@ -1694,7 +1708,7 @@ pub(crate) async fn build(
     works: Vec<Listed>,
     fields: Fields,
 ) -> JfResult<Vec<Item>> {
-    let with_sources = fields.sources;
+    let with_sources = fields.sources || fields.trickplay;
     let mut tracks = None;
     let works = places(jellyfin, caller, works).await?;
     let catalog = &jellyfin.inner.catalog;
@@ -1831,8 +1845,8 @@ pub(crate) async fn build(
                 item.primary_image_aspect_ratio = aspect(pictures.thumbs.get(&work.id));
                 item.series_thumb_image_tag = pictures.thumb(row.show);
                 pictures.of_show(&mut item, row.show);
-                if (with_sources || fields.trickplay) && episode.here() {
-                    sources(jellyfin, caller, work.id, fields, &mut tracks, &ids, &mut item).await?;
+                if (with_sources || work.version.is_some()) && episode.here() {
+                    sources(jellyfin, caller, &work, fields, &mut tracks, &ids, &mut item).await?;
                 }
             }
             _ => {
@@ -1848,8 +1862,8 @@ pub(crate) async fn build(
                 insert(&mut item.image_tags, "Primary", pictures.poster(work.id));
                 item.backdrop_image_tags = pictures.backdrop(work.id).into_iter().collect();
                 item.primary_image_aspect_ratio = aspect(pictures.posters.get(&work.id));
-                if with_sources || fields.trickplay {
-                    sources(jellyfin, caller, work.id, fields, &mut tracks, &ids, &mut item).await?;
+                if with_sources || work.version.is_some() {
+                    sources(jellyfin, caller, &work, fields, &mut tracks, &ids, &mut item).await?;
                 }
             }
         }
@@ -1910,19 +1924,29 @@ struct ListingTracks {
 
 /// A movie's or an episode's copies as its media sources, the first's
 /// file and tracks as the item's, as `fields` asks; and their seek
-/// previews, by media source id. `tracks` are the listing's, read on
+/// previews, by media source id. The version it was asked for as is first,
+/// its length the item's. `tracks` are the listing's, read on
 /// first need for all its `works`.
 #[allow(clippy::too_many_arguments, reason = "a listing's state, passed down")]
 async fn sources(
     jellyfin: &Jellyfin,
     caller: &Caller,
-    work: Uuid,
+    listed: &Listed,
     fields: Fields,
     tracks: &mut Option<ListingTracks>,
     works: &[Uuid],
     item: &mut Item,
 ) -> JfResult<()> {
-    let Some(full) = jellyfin.inner.catalog.work_to_play(&caller.limits.access, work).await? else { return Ok(()) };
+    let work = listed.id;
+    let Some(mut full) = jellyfin.inner.catalog.work_to_play(&caller.limits.access, work).await? else {
+        return Ok(());
+    };
+    if let Some(at) = listed.version.and_then(|version| full.copies.iter().position(|c| c.id == version)) {
+        full.copies[..=at].rotate_right(1);
+        if let Some(duration) = full.copies[0].duration {
+            item.run_time_ticks = Some(duration * TICKS_PER_MS);
+        }
+    }
     if fields.trickplay {
         item.trickplay = trickplay(jellyfin, caller, &full.copies).await?;
     }
@@ -2299,7 +2323,14 @@ async fn picture(
     q: &Q,
     headers: &HeaderMap,
 ) -> JfResult<Response> {
-    let (Some(work), Some(kind)) = (parse(id), picture_kind(kind)) else { return Err(JfError::NotFound) };
+    let Some(kind) = picture_kind(kind) else { return Err(JfError::NotFound) };
+    // A version's media source's id opens its work's pictures: with a token
+    // it was given to, or alone while that sign-in works.
+    let work = match &caller.0 {
+        Some(caller) => jellyfin.item_named(caller.token.id, id).map(|item| item.id),
+        None => jellyfin.source_pictured(id).await?.or_else(|| parse(id)),
+    };
+    let work = work.ok_or(JfError::NotFound)?;
     // A program matched to a work has the work's pictures.
     let work = crate::live_tv::program_work(jellyfin, work).unwrap_or(work);
     // A collection's, a box set's or a playlist's cover or backdrop.
