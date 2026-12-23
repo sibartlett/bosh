@@ -3,8 +3,8 @@
 //
 // While the library is scanned, what it finds arrives as it goes: its
 // first page is asked again every few seconds, and only that, however far
-// the grid has gone. The scan's end refreshes every page loaded, once
-// (shell/events.tsx).
+// the grid has gone. Every page loaded is refreshed once after the scan's
+// end, if it changed any title (`works_changed`, shell/events.tsx).
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";

@@ -501,6 +501,28 @@ impl Catalog {
             .await?)
     }
 
+    /// The libraries that show a title with a file probed, or found not to
+    /// be readable, since `seen` (a value of [`Catalog::changes_seen`], or
+    /// what this answered last), and what to ask with next.
+    pub async fn libraries_probed_since(&self, seen: i64) -> Result<(Vec<Uuid>, i64), CatalogError> {
+        // Read before: a probe written meanwhile is found next time too.
+        let now = self.changes_seen().await?;
+        let probed = sqlx::query_scalar!(
+            r#"SELECT DISTINCT l.library_id AS "id!: Uuid" FROM files f JOIN locations l ON l.id = f.location_id
+               WHERE f.change_seq > ?1 AND f.probe_version IS NOT NULL"#,
+            seen
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        let mut libraries = Vec::new();
+        for library in probed {
+            libraries.extend(self.libraries_sharing(library).await);
+        }
+        libraries.sort_unstable();
+        libraries.dedup();
+        Ok((libraries, now))
+    }
+
     /// Brings copies' durations up to date with their parts' files: every
     /// copy's, or with `since` (a value of [`Catalog::changes_seen`]) those
     /// of copies, and copies of files, changed after it. Probing keeps them

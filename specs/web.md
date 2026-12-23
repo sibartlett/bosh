@@ -49,7 +49,7 @@ name. A failed lookup can be retried without hiding the other results.
 The event stream, for libraries changed, their
 works changed (`works_changed`: found or lost by a scan, matched, by hand
 too, their pictures fetched or refreshed in another language, or their
-files forgotten or removed, asked for again wherever they
+files probed, forgotten or removed, asked for again wherever they
 show, once for an event however many libraries it names), the profile's own marks and place on a work (`work_changed`, from
 another tab, a play or a Jellyfin app: its watched badge and place are
 asked for again wherever they show, a place moving on at most every half

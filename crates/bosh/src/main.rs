@@ -814,7 +814,21 @@ fn run_once(
         tokio::spawn(api.send_scans_queued());
         tokio::spawn(send_people_changes(people_changes, api.hub().clone()));
         tokio::spawn(send_rows_changes(rows_changes, api.hub().clone()));
-        tokio::spawn(send_works_changes(works_changes, api.hub().clone(), jellyfin.clone()));
+        let (probed, probed_changes) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(find_probed(
+            jobs.changes(playback::probe::PROBE),
+            // Unread, every probe there is counts as new: told once.
+            works_catalog.changes_seen().await.unwrap_or_default(),
+            {
+                let catalog = works_catalog.clone();
+                move |seen| {
+                    let catalog = catalog.clone();
+                    async move { catalog.libraries_probed_since(seen).await }
+                }
+            },
+            probed,
+        ));
+        tokio::spawn(send_works_changes(works_changes, probed_changes, api.hub().clone(), jellyfin.clone()));
         tokio::spawn(send_moved_works(
             moving_in.works_written(),
             move |works| {
@@ -1313,8 +1327,36 @@ impl WorksChanges {
     }
 }
 
+/// Tells `probed` the libraries whose titles' files were probed, as the
+/// queue's probes come and go: a title's page shows its files' length,
+/// picture and tracks, and the scan that found them ends before they're
+/// read. `find` answers as [`catalog::Catalog::libraries_probed_since`]
+/// does, asked first with `seen`.
+async fn find_probed<F>(
+    mut probes: tokio::sync::mpsc::UnboundedReceiver<jobs::QueueChange>,
+    mut seen: i64,
+    find: impl Fn(i64) -> F,
+    probed: tokio::sync::mpsc::UnboundedSender<Vec<uuid::Uuid>>,
+) where
+    F: Future<Output = Result<(Vec<uuid::Uuid>, i64), catalog::CatalogError>>,
+{
+    while probes.recv().await.is_some() {
+        while probes.try_recv().is_ok() {}
+        match find(seen).await {
+            Ok((libraries, now)) => {
+                seen = now;
+                if !libraries.is_empty() && probed.send(libraries).is_err() {
+                    return;
+                }
+            }
+            // Looked for again from the same place at the next.
+            Err(err) => tracing::warn!("the libraries of files just probed can't be read: {err}"),
+        }
+    }
+}
+
 /// Sends `works_changed` when works matching, a refresh in their
-/// language or pictures fetched changed after their scan, so pages showing
+/// language, pictures fetched or files probed changed after their scan, so pages showing
 /// works refresh: what comes within [`WORKS_CHANGES_GATHERED`] of the
 /// first as one, naming every library; `box_set_changed` for each box set
 /// read from the provider; and tells Jellyfin apps of each library matched
@@ -1325,15 +1367,21 @@ async fn send_works_changes(
         tokio::sync::mpsc::UnboundedReceiver<metadata::WorksChange>,
         tokio::sync::mpsc::UnboundedReceiver<metadata::WorksChange>,
     ),
+    mut probed: tokio::sync::mpsc::UnboundedReceiver<Vec<uuid::Uuid>>,
     hub: api::Hub,
     jellyfin: jellyfin::Jellyfin,
 ) {
+    // Files probed are told as pictures fetched are: open pages alone.
+    fn looks_otherwise(libraries: Vec<uuid::Uuid>) -> metadata::WorksChange {
+        metadata::WorksChange::Pictures { libraries, elsewhere: false }
+    }
     loop {
         let mut gathered = WorksChanges::default();
         let first = tokio::select! {
             Some(change) = matched.recv() => change,
             Some(change) = fetched.recv() => change,
             Some(change) = refreshed.recv() => change,
+            Some(libraries) = probed.recv() => looks_otherwise(libraries),
             else => return,
         };
         gathered.add(first);
@@ -1344,6 +1392,7 @@ async fn send_works_changes(
                 Some(change) = matched.recv() => change,
                 Some(change) = fetched.recv() => change,
                 Some(change) = refreshed.recv() => change,
+                Some(libraries) = probed.recv() => looks_otherwise(libraries),
                 // Told then, though every part has gone meanwhile.
                 () = &mut gathering => break,
             };
@@ -1667,6 +1716,40 @@ mod tests {
         }
         assert_eq!(all, Vec::from_iter((0..300).map(uuid::Uuid::from_u128)), "each once");
         assert_eq!(times, 3, "in 30 seconds, the first lookup having failed");
+    }
+
+    /// A probe ends after the scan that found its file: its libraries are
+    /// told then, once, and those a failed lookup missed at the next.
+    #[tokio::test]
+    async fn libraries_whose_files_were_probed_are_told() {
+        let library = uuid::Uuid::from_u128(1);
+        let (send, probes) = tokio::sync::mpsc::unbounded_channel();
+        let (probed, mut told) = tokio::sync::mpsc::unbounded_channel();
+        let (asked, mut asks) = tokio::sync::mpsc::unbounded_channel();
+        let lookups = std::sync::atomic::AtomicU32::new(0);
+        let finding = tokio::spawn(find_probed(
+            probes,
+            5,
+            move |seen| {
+                asked.send(seen).unwrap();
+                let fails = lookups.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0;
+                async move {
+                    if fails {
+                        return Err(catalog::CatalogError::from(sqlx::Error::PoolTimedOut));
+                    }
+                    Ok((if seen == 5 { vec![library] } else { Vec::new() }, 9))
+                }
+            },
+            probed,
+        ));
+        for seen in [5, 5, 9] {
+            send.send(jobs::QueueChange { kind: "probe".into(), subject: String::new() }).unwrap();
+            assert_eq!(asks.recv().await, Some(seen));
+        }
+        drop(send);
+        finding.await.unwrap();
+        assert_eq!(told.recv().await, Some(vec![library]));
+        assert_eq!(told.recv().await, None, "nothing probed since isn't told");
     }
 
     /// A scan's end is always told; what shows titles is told only when it

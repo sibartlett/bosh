@@ -730,6 +730,7 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   one or marks it as the owner's own, they're refreshed in their library's
   language ([scanning.md](scanning.md#refreshing)) or their pictures are
   fetched, as a move brings edits, labels, pictures or dates added,
+  as a run of probes has read files (their length, picture and tracks),
   when an administrator changes a title's labels, or when files are
   forgotten or removed with their folder or library (naming, as a scan
   does, the other libraries with those titles too, which may be
