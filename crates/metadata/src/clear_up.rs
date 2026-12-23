@@ -6,7 +6,7 @@
 //! The [`CLEAR_UP`] job looks at the whole store once a day. A picture
 //! nothing in the catalog names is only noted, and goes once every look for
 //! a week ([`catalog::PICTURES_WAIT_MS`]) has found the same and the catalog
-//! still says so as it's let go ([`catalog::Catalog::pictures_let_go`]).
+//! still says so just before it goes ([`catalog::Catalog::pictures_due`]).
 //! A look cut short, or one that couldn't read something, removes nothing.
 //! One stored again meanwhile is left ([`Blobs::remove`]).
 
@@ -38,9 +38,9 @@ pub enum ClearUpError {
 pub struct Cleared {
     /// Pictures looked at.
     pub looked: usize,
-    /// Those let go.
+    /// Those removed.
     pub gone: usize,
-    /// Asked to stop before the end: nothing was let go.
+    /// Asked to stop before the end: the rest wait for another run.
     pub stopped: bool,
 }
 
@@ -63,14 +63,18 @@ impl ClearUp {
             kind: CLEAR_UP,
             subject: String::new(),
             class: Class::Upkeep,
+            // Left out of Coming up until the web client has a name for it.
             check: true,
         }
     }
 
-    /// Looks at every picture in the store, then lets go of those nothing
-    /// has named for long enough. Any error, or `stop`, ends it before
-    /// anything goes.
+    /// Forgets the covers no listing has named for a month, looks at every
+    /// picture in the store, then removes those nothing has named for long
+    /// enough, a few at a time, each asked about just before. `stop` is
+    /// asked between; a look it or an error ends removes nothing.
     pub async fn run(&self, stop: impl Fn() -> bool) -> Result<Cleared, ClearUpError> {
+        // Before the look, so their pictures start their wait at once.
+        self.catalog.forget_unseen_covers().await?;
         let mut stored = HashSet::new();
         for first in 0..=u8::MAX {
             if stop() {
@@ -80,14 +84,21 @@ impl ClearUp {
         }
         let looked = stored.len();
         self.catalog.look_at_pictures(stored).await?;
-        let gone = self.catalog.pictures_let_go().await?;
-        for hash in &gone {
-            // Only tidying, left for another time.
-            if let Err(err) = self.blobs.remove(hash).await {
-                tracing::warn!("a picture nothing uses can't be removed: {err}");
+        let mut gone = 0;
+        while !stop() {
+            let Some(due) = self.catalog.pictures_due().await? else {
+                return Ok(Cleared { looked, gone, stopped: false });
+            };
+            for hash in &due {
+                match self.blobs.remove(hash).await {
+                    Ok(removed) => gone += usize::from(removed),
+                    // Only tidying, left for another time.
+                    Err(err) => tracing::warn!("a picture nothing uses can't be removed: {err}"),
+                }
             }
+            self.catalog.pictures_gone(&due).await?;
         }
-        Ok(Cleared { looked, gone: gone.len(), stopped: false })
+        Ok(Cleared { looked, gone, stopped: true })
     }
 }
 
@@ -107,12 +118,12 @@ impl Handler for ClearUp {
                 Ok(cleared) => cleared,
                 Err(err) => return Err(JobError::retry(err.to_string())),
             };
-            if cleared.stopped {
-                return Ok(Done::Stopped);
-            }
+            let done = if cleared.stopped { Done::Stopped } else { Done::Finished };
             if cleared.gone == 0 {
-                job.nothing_to_do();
-                return Ok(Done::Finished);
+                if !cleared.stopped {
+                    job.nothing_to_do();
+                }
+                return Ok(done);
             }
             job.done(cleared.gone as u64);
             job.summary(match cleared.gone {
@@ -120,7 +131,7 @@ impl Handler for ClearUp {
                 n => format!("Cleared {n} pictures nothing used"),
             });
             tracing::info!(looked = cleared.looked, gone = cleared.gone, "pictures nothing used were cleared");
-            Ok(Done::Finished)
+            Ok(done)
         })
     }
 }

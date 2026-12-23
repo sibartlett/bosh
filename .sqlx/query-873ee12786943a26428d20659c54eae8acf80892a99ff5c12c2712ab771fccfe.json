@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO pictures_waiting (hash, added) VALUES (?1, ?2)\n             ON CONFLICT (hash) DO UPDATE SET added = max(ifnull(added, 0), excluded.added)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "873ee12786943a26428d20659c54eae8acf80892a99ff5c12c2712ab771fccfe"
+}

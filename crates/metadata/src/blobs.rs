@@ -239,19 +239,21 @@ impl Stored {
     /// the last [`STORED_KEPT`]: checked and removed at once, so one stored
     /// meanwhile (which says so before it looks for the file) is either
     /// left or written again. Before a restart, its modified time says so.
-    fn remove_unless_lately(&self, hash: &str, path: &Path) -> io::Result<()> {
+    /// Whether it was there and is gone.
+    fn remove_unless_lately(&self, hash: &str, path: &Path) -> io::Result<bool> {
         // Looked at before the lock: a store from now on says so first.
         if self.modified_lately(path) {
-            return Ok(());
+            return Ok(false);
         }
         let now = self.context.clock().elapsed();
         let kept = self.lock();
         if kept.at.get(hash).is_some_and(|at| now.saturating_sub(*at) < STORED_KEPT) {
-            return Ok(());
+            return Ok(false);
         }
         match std::fs::remove_file(path) {
-            Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
-            _ => Ok(()),
+            Ok(()) => Ok(true),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(err) => Err(err),
         }
     }
 
@@ -409,10 +411,11 @@ impl Blobs {
     /// [`STORED_KEPT`] stays: found named by nothing between being stored
     /// again and being named, it's about to be named (one that never is
     /// goes in the daily clear-up, [`crate::clear_up`]). A damaged one
-    /// goes as it's served ([`Blobs::serve`]), checked first.
-    pub async fn remove(&self, hash: &str) -> io::Result<()> {
+    /// goes as it's served ([`Blobs::serve`]), checked first. Answers
+    /// whether it was there and is gone.
+    pub async fn remove(&self, hash: &str) -> io::Result<bool> {
         let Some(path) = path_of(&self.root, hash) else {
-            return Ok(());
+            return Ok(false);
         };
         let (stored, hash) = (self.stored.clone(), hash.to_owned());
         tokio::task::spawn_blocking(move || stored.remove_unless_lately(&hash, &path))

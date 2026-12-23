@@ -8,8 +8,8 @@
 //!
 //! Nothing drops a picture as it stops using it. The daily clear-up
 //! (`metadata::clear_up`) finds it instead: it goes once every look for
-//! [`PICTURES_WAIT_MS`] has found nothing naming it, asked once more as it's
-//! let go. So one just stored and about to be named, one an administrator
+//! [`PICTURES_WAIT_MS`] has found nothing naming it, asked once more just
+//! before it goes. So one just stored and about to be named, one an administrator
 //! added and hasn't chosen yet, and one a backup under way still lists are
 //! all left.
 
@@ -23,6 +23,11 @@ use crate::{Catalog, CatalogError};
 /// How long a picture nothing names is kept: from the first look that found
 /// it so, and from when an administrator last added it.
 pub const PICTURES_WAIT_MS: i64 = 7 * crate::covers::DAY_MS;
+
+/// The most pictures asked about and let go at once
+/// ([`Catalog::pictures_due`]): few enough to be removed well within the
+/// time the blob store keeps one stored or held just now.
+const LET_GO_AT_ONCE: i64 = 500;
 
 /// Those of `hashes` that nothing names. Everything that can name a picture
 /// is read once, as text, and every hash found in it counts, whether it's
@@ -65,13 +70,14 @@ fn hashes_in(text: &str) -> impl Iterator<Item = &str> {
 impl Catalog {
     /// Notes that an administrator added the picture `hash` to choose from,
     /// or is choosing it now: it's kept for [`PICTURES_WAIT_MS`] from now,
-    /// named or not.
+    /// named or not. One added later than now keeps that: the clock may be
+    /// behind.
     pub async fn picture_added(&self, hash: &str) -> Result<(), CatalogError> {
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         sqlx::query!(
             "INSERT INTO pictures_waiting (hash, added) VALUES (?1, ?2)
-             ON CONFLICT (hash) DO UPDATE SET added = excluded.added",
+             ON CONFLICT (hash) DO UPDATE SET added = max(ifnull(added, 0), excluded.added)",
             hash,
             now
         )
@@ -96,7 +102,9 @@ impl Catalog {
         )
         .execute(&mut *tx)
         .await?;
-        // One noted later than now was noted by a clock set wrong.
+        // One noted later than now was noted by a clock set wrong. When one was
+        // added is left as it is: the clock may be what's wrong now, and
+        // keeping it too long is the safe way to be mistaken.
         sqlx::query!(
             "INSERT INTO pictures_waiting (hash, unnamed) SELECT value, ?2 FROM json_each(?1) WHERE true
              ON CONFLICT (hash) DO UPDATE SET unnamed = excluded.unnamed
@@ -114,25 +122,58 @@ impl Catalog {
         Ok(())
     }
 
-    /// After a look, the pictures to drop from the blob store: waiting for
-    /// [`PICTURES_WAIT_MS`], and named by nothing now either. They're no
-    /// longer noted, so one still in the store at the next look waits as
-    /// long again.
+    /// After a look, the next pictures to drop from the blob store: at most
+    /// [`LET_GO_AT_ONCE`] of those that have waited for [`PICTURES_WAIT_MS`]
+    /// and that nothing names now either. `None` once none are left. Those
+    /// something names after all wait no more, so a batch can be empty with
+    /// more to come. Say when they're dropped ([`Self::pictures_gone`])
+    /// before asking for the next.
     ///
     /// One named from here on is safe too: what names a picture stores it or
     /// holds it first, and the blob store keeps one stored or held just now.
-    pub async fn pictures_let_go(&self) -> Result<HashSet<String>, CatalogError> {
+    pub async fn pictures_due(&self) -> Result<Option<HashSet<String>>, CatalogError> {
         let before = self.context.now_ms() - PICTURES_WAIT_MS;
-        let mut tx = self.db.write().await?;
         let due = sqlx::query_scalar!(
-            r#"DELETE FROM pictures_waiting WHERE unnamed <= ?1 AND (added IS NULL OR added <= ?1)
-               RETURNING hash AS "hash!: String""#,
+            r#"SELECT hash AS "hash!: String" FROM pictures_waiting
+               WHERE unnamed <= ?1 AND (added IS NULL OR added <= ?1) LIMIT ?2"#,
+            before,
+            LET_GO_AT_ONCE
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        if due.is_empty() {
+            return Ok(None);
+        }
+        let unnamed = unnamed(&self.db, due.iter().cloned().collect()).await?;
+        let named: Vec<&String> = due.iter().filter(|hash| !unnamed.contains(*hash)).collect();
+        if !named.is_empty() {
+            self.no_longer_waiting(&named, before).await?;
+        }
+        Ok(Some(unnamed))
+    }
+
+    /// `hashes`, from [`Self::pictures_due`], were dropped from the blob
+    /// store. They're no longer noted, so one it kept waits as long again
+    /// from the next look.
+    pub async fn pictures_gone(&self, hashes: &HashSet<String>) -> Result<(), CatalogError> {
+        let before = self.context.now_ms() - PICTURES_WAIT_MS;
+        self.no_longer_waiting(&hashes.iter().collect::<Vec<_>>(), before).await
+    }
+
+    /// Drops the notes of `hashes`, but for one added since `before`.
+    async fn no_longer_waiting(&self, hashes: &[&String], before: i64) -> Result<(), CatalogError> {
+        let hashes = Value::from(hashes.iter().map(|hash| hash.as_str()).collect::<Vec<_>>()).to_string();
+        let mut tx = self.db.write().await?;
+        sqlx::query!(
+            "DELETE FROM pictures_waiting
+             WHERE hash IN (SELECT value FROM json_each(?1)) AND (added IS NULL OR added <= ?2)",
+            hashes,
             before
         )
-        .fetch_all(&mut *tx)
+        .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        unnamed(&self.db, due.into_iter().collect()).await
+        Ok(())
     }
 }
 

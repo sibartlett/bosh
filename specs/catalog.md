@@ -570,8 +570,8 @@ the administrator turns it off.
   library, a composed cover forgotten, a picture added to choose from and
   never chosen). The server looks at the whole blob store once a day and
   notes what nothing names (`pictures_waiting`). A picture goes once every
-  look for 7 days has found the same, and the catalog, asked again as it's
-  let go, agrees. A look cut short, or one that couldn't read something,
+  look for 7 days has found the same, and the catalog, asked again just
+  before it goes (many go a few hundred at a time), agrees. A look cut short, or one that couldn't read something,
   removes nothing. Only a damaged picture goes at once (above).
   - **One stored or chosen just now stays**, for 10 minutes: what stored it
     is about to name it, and removing it would leave that picture gone. The
@@ -956,8 +956,9 @@ client still draws the same one itself, from the posters its listing gives.
   Otherwise the server **composes** one from the posters of its cover works
   ([Its works](#a-collections-cover), below) as the profile sees them; one the profile sees no work of has
   **no picture** ([below](#a-collections-cover)). A playlist has no chosen
-  poster: the posters of its first four works (each once, an episode as
-  its show) make a square 2×2. With fewer than four, the first fills the
+  poster: the posters of its first four works (each once; an
+  episode's is its show's, so four episodes of one show give the same
+  poster four times, as in the web client) make a square 2×2. With fewer than four, the first fills the
   square alone, cropped to its middle. An empty one has none.
 - **Composed once, shared**: the composed picture is one JPEG (2:3 at
   960×1440 for a collection, 1440 square for a playlist), stored in the
@@ -967,13 +968,14 @@ client still draws the same one itself, from the posters its listing gives.
   profiles left the same first works (a collection made for whoever is
   looking, say) share one picture, and it's remade only when one of those
   posters or the layout changes. Each key records when a listing last
-  named it or a request was served it, to the day; when a cover is made,
-  keys neither has touched for 30 days are forgotten, and their pictures leave the blob store
-  as any picture nothing names ([Artwork](#artwork)).
+  named it or a request was served it, to the day; once a day, before the
+  look at the blob store, keys neither has touched for 30 days are
+  forgotten, and their pictures leave the store as any picture nothing
+  names ([Artwork](#artwork)).
 - **Derived, so not backed up**: a composed cover is made from what the
   server has, like a resized copy, so it isn't kept. Its key records live
-  in their own table (`composed_covers`: key, the posters' hashes, the
-  blob once made, and when it was last named), never among a
+  in their own table (`composed_covers`: key, shape, the posters' hashes,
+  the blob once made, and when it was last named), never among a
   work's or a collection's chosen pictures. Backups add only the pictures
   the catalog lists as uploads (`uploaded_pictures`, an allow list), so a
   blob that only that table names is never added, and the backup empties

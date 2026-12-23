@@ -258,11 +258,6 @@ async fn picture(catalog: &Catalog, blobs: &Blobs, cover: &ComposedCover) -> io:
     }
     let Some(hash) = compose(blobs, cover.shape, &cover.posters).await? else { return Ok(None) };
     catalog.cover_made(cover, Some(&hash)).await.map_err(io::Error::other)?;
-    // A new cover is when old ones pile up: those no listing has named for
-    // a month go.
-    if let Err(err) = catalog.forget_unseen_covers().await {
-        tracing::warn!("old covers can't be forgotten: {err}");
-    }
     Ok(Some(hash))
 }
 
