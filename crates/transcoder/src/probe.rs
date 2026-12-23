@@ -220,9 +220,9 @@ fn unescaped(text: &[u8]) -> Vec<u8> {
 /// asked for: no such file, or a name none can have.
 fn says_missing(err: &std::io::Error) -> bool {
     use std::io::ErrorKind::{InvalidFilename, InvalidInput, NotADirectory, NotFound};
-    // Windows' drive, server or share that isn't there, whose kind is
-    // `NotFound` too. No Unix error of that kind has these numbers.
-    let share_gone = matches!(err.raw_os_error(), Some(15 | 53 | 67));
+    // Windows' server or share that isn't there, whose kind is `NotFound` too.
+    // No Unix error of that kind has these numbers.
+    let share_gone = matches!(err.raw_os_error(), Some(53 | 67));
     !share_gone && matches!(err.kind(), NotFound | NotADirectory | InvalidFilename | InvalidInput)
 }
 
@@ -434,7 +434,6 @@ impl Prober {
                 biased;
                 slot = self.urgent.take(drive) => slot?,
                 slot = self.beside.take(drive) => slot?,
-                slot = self.limiter.take(drive) => slot?,
             },
             Waits::Background => self.limiter.take(drive).await?,
         };
@@ -1619,7 +1618,7 @@ mod tests {
             }
         }
         // A share that isn't there, as Windows says it.
-        for code in [15, 53, 67] {
+        for code in [53, 67] {
             assert!(!says_missing(&std::io::Error::from_raw_os_error(code)), "{code}");
         }
         let folder = without_ffprobe(dir.path(), 1).media(&dir.path().to_string_lossy(), Waits::Player).await;

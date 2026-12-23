@@ -1134,19 +1134,20 @@ mod tests {
         }
 
         share.answers(false);
-        let answers: Vec<_> = requests.iter().map(ask).collect();
-        // Four, and two of those a player waits for.
-        crate::testing::eventually(|| share.held() == 6).await;
+        // More than may ask at once for players too.
+        let urgent = std::iter::repeat_n(&requests[1], 5);
+        let answers: Vec<_> = requests.iter().chain(urgent).map(ask).collect();
+        crate::testing::eventually(|| share.held() == 8).await;
         let clip = dir.path().join("clip.ts");
         std::fs::write(&clip, vec![0x47u8; 188]).unwrap();
         let elsewhere = serde_json::json!({"path": clip}).to_string();
         let answer = request(addr, "POST", "/v1/keyframes", None, Some(elsewhere)).await;
-        assert_eq!((answer.status, share.held()), (202, 6), "{}", answer.body);
+        assert_eq!((answer.status, share.held()), (202, 8), "{}", answer.body);
         share.answers(true);
         for answer in answers {
             answer.await.unwrap();
         }
-        assert_eq!(share.most(), 6);
+        assert_eq!(share.most(), 8);
     }
 
     /// A library scan has every slot for probes: a track a player waits for

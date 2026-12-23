@@ -2821,13 +2821,15 @@ pub(crate) mod tests {
         // An address whose server closes the connection, unanswered or before
         // its headers end, and one that will never do.
         for (answer, read_failed) in [
-            ("", true),
-            ("HTTP/1.1 206 Par", true),
-            ("HTTP/1.1 206 Partial Content\r\nContent-Le", true),
-            ("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nfilm", false),
+            (String::new(), true),
+            ("HTTP/1.1 206 Par".into(), true),
+            ("HTTP/1.1 206 Partial Content\r\nContent-Le".into(), true),
+            ("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n".into(), false),
+            (format!("HTTP/1.1 206 Partial Content\r\nX-Long: {}", "x".repeat(1 << 20)), false),
         ] {
             let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             let address = format!("http://{}/film.mkv", server.local_addr().unwrap());
+            let said = answer.chars().take(60).collect::<String>();
             let closing = std::thread::spawn(move || {
                 use std::io::{BufRead as _, Write as _};
                 let (stream, _) = server.accept().unwrap();
@@ -2836,9 +2838,10 @@ pub(crate) mod tests {
                 while asked.read_line(&mut line).unwrap() > 2 {
                     line.clear();
                 }
-                asked.get_mut().write_all(answer.as_bytes()).unwrap();
+                // Not read to its end where it never ends.
+                let _ = asked.get_mut().write_all(answer.as_bytes());
             });
-            assert_eq!(failed(Path::new(&address)), read_failed, "{answer}");
+            assert_eq!(failed(Path::new(&address)), read_failed, "{said}");
             closing.join().unwrap();
         }
     }
