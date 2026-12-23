@@ -16,7 +16,7 @@ use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
-use catalog::{Access, CatalogError};
+use catalog::{Access, CatalogError, WorkSummary};
 use serde::Serialize;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -404,35 +404,33 @@ async fn pinned_rows(
         .filter(|c| kinds.contains_key(&c.library))
         .collect();
     let untouched = |c: &catalog::Collection| kinds.get(&c.library).is_some_and(|k| c.untouched_recently_added(k));
-    let recent: HashSet<Uuid> = pinned.iter().filter(|c| untouched(c)).map(|c| c.library).collect();
+    let untouched_in: HashSet<Uuid> = pinned.iter().filter(|c| untouched(c)).map(|c| c.library).collect();
     let without_built_in = |l: &catalog::Library| !matches!(l.kind.as_str(), "movies" | "shows");
+    let with_recent = libraries.iter().filter(|l| untouched_in.contains(&l.id) || without_built_in(l));
+    let others: Vec<catalog::Collection> = pinned.iter().filter(|c| !untouched(c)).cloned().collect();
+    let ((mut recent, read), mut works) = tokio::try_join!(
+        recently_added(state, language, access, with_recent),
+        crate::collections::row_works(state, profile, access, &others, ROW_AT_MOST),
+    )?;
     let mut rows = Vec::new();
-    let mut recent_done = false;
     let mut titles: HashSet<String> = HashSet::new();
     for collection in &pinned {
         if untouched(collection) {
-            if !recent_done {
-                recent_done = true;
-                let these = libraries.iter().filter(|l| recent.contains(&l.id) || without_built_in(l));
-                rows.extend(recently_added(state, language, profile, access, these).await?);
-            }
+            // All of them where the first is.
+            rows.append(&mut recent);
             continue;
         }
         let title = crate::collections::title_of(collection, language);
         if !titles.insert(title.clone()) {
             continue;
         }
-        let group: Vec<catalog::Collection> = pinned
-            .iter()
-            .filter(|c| !untouched(c) && crate::collections::title_of(c, language) == title)
-            .cloned()
-            .collect();
-        let mut works = crate::collections::row_works(state, profile, access, &group, ROW_AT_MOST).await?;
+        let group: Vec<&catalog::Collection> =
+            others.iter().filter(|c| crate::collections::title_of(c, language) == title).collect();
         let lists: Vec<(Uuid, Vec<Uuid>)> =
             group.iter().map(|c| (c.library, works.remove(&c.id).unwrap_or_default())).collect();
         // Merged into the order they share, when they share one
         // (catalog.md#pinned-rows); else one collection after the other.
-        let order = group.first().and_then(catalog::Collection::shared_order);
+        let order = group.first().and_then(|c| c.shared_order());
         let mut ids: Vec<Uuid> = match order.filter(|o| group.iter().all(|c| c.shared_order().as_ref() == Some(o))) {
             Some((sort, descending)) if group.len() > 1 => {
                 state.catalog.merge_in_order(access, profile, &lists, (&sort, descending)).await?
@@ -448,48 +446,69 @@ async fn pinned_rows(
             }
         };
         ids.truncate(ROW_AT_MOST as usize);
-        let items = crate::collections::in_order(state, profile, access, &ids).await?;
-        if !items.is_empty() {
-            rows.push(HomeRow {
-                kind: RowKind::Collection,
-                title,
-                library: (group.len() == 1).then_some(collection.library),
-                collection: Some(collection.id),
-                items,
-                ..HomeRow::default()
-            });
-        }
+        let row = HomeRow {
+            kind: RowKind::Collection,
+            title,
+            library: (group.len() == 1).then_some(collection.library),
+            collection: Some(collection.id),
+            ..HomeRow::default()
+        };
+        rows.push((row, ids));
     }
-    if !recent_done {
-        let these = libraries.iter().filter(|l| without_built_in(l));
-        rows.extend(recently_added(state, language, profile, access, these).await?);
-    }
-    Ok(rows)
+    rows.append(&mut recent);
+    with_cards(state, profile, access, rows, read).await
 }
 
-/// Each of `libraries`' Recently Added rows, in order.
+/// Each of `libraries`' Recently Added rows, in order, with its works; and
+/// those works, as read.
 async fn recently_added(
     state: &AppState,
     language: Lang,
-    profile: Uuid,
     access: &Access,
     libraries: impl Iterator<Item = &catalog::Library>,
-) -> Result<Vec<HomeRow>, CatalogError> {
+) -> Result<(Vec<(HomeRow, Vec<Uuid>)>, HashMap<Uuid, WorkSummary>), CatalogError> {
     let mut rows = Vec::new();
+    let mut read = HashMap::new();
     for library in libraries {
         let works = state.catalog.recently_added(access, library.id, ROW_AT_MOST).await?;
-        let items = cards(state, profile, access, works, false).await?;
-        if !items.is_empty() {
-            rows.push(HomeRow {
-                kind: RowKind::RecentlyAdded,
-                title: language.t_with("rows.recentlyAddedIn", &[("library", &library.name)]),
-                library: Some(library.id),
-                items,
-                ..HomeRow::default()
-            });
-        }
+        let row = HomeRow {
+            kind: RowKind::RecentlyAdded,
+            title: language.t_with("rows.recentlyAddedIn", &[("library", &library.name)]),
+            library: Some(library.id),
+            ..HomeRow::default()
+        };
+        rows.push((row, works.iter().map(|w| w.id).collect()));
+        read.extend(works.into_iter().map(|w| (w.id, w)));
     }
-    Ok(rows)
+    Ok((rows, read))
+}
+
+/// `rows` with the cards of their works, in each one's order, without those
+/// left empty. Every row's cards are read together, each work once however
+/// many rows show it; `read` are the works already read.
+async fn with_cards(
+    state: &AppState,
+    profile: Uuid,
+    access: &Access,
+    rows: Vec<(HomeRow, Vec<Uuid>)>,
+    mut read: HashMap<Uuid, WorkSummary>,
+) -> Result<Vec<HomeRow>, CatalogError> {
+    let unread: HashSet<Uuid> =
+        rows.iter().flat_map(|(_, works)| works).copied().filter(|id| !read.contains_key(id)).collect();
+    if !unread.is_empty() {
+        let unread: Vec<Uuid> = unread.into_iter().collect();
+        read.extend(state.catalog.work_summaries(access, &unread).await?);
+    }
+    if read.is_empty() {
+        return Ok(Vec::new());
+    }
+    let cards = cards(state, profile, access, read.into_values().collect(), false).await?;
+    let cards: HashMap<Uuid, WorkInfo> = cards.into_iter().map(|card| (card.id, card)).collect();
+    let filled = rows.into_iter().map(|(row, works)| {
+        let items = works.iter().filter_map(|id| cards.get(id).cloned()).collect();
+        HomeRow { items, ..row }
+    });
+    Ok(filled.filter(|row| !row.items.is_empty()).collect())
 }
 
 /// A library's home for the signed-in profile (catalog.md#home-and-rows):
@@ -561,29 +580,18 @@ async fn library_pinned_rows(
     library: &catalog::Library,
 ) -> Result<Vec<HomeRow>, CatalogError> {
     let pinned = state.catalog.row_collections(catalog::RowPlace::Library(library.id)).await?;
-    let works = crate::collections::row_works(state, profile, access, &pinned, ROW_AT_MOST).await?;
-    // Every row's cards are read together, each work once however many rows
-    // show it.
-    let ids: HashSet<Uuid> = works.values().flatten().copied().collect();
-    let ids: Vec<Uuid> = ids.into_iter().collect();
-    let cards = crate::collections::in_order(state, profile, access, &ids).await?;
-    let cards: HashMap<Uuid, WorkInfo> = cards.into_iter().map(|card| (card.id, card)).collect();
-    let mut rows = Vec::new();
-    for collection in &pinned {
-        let ids = works.get(&collection.id).into_iter().flatten();
-        let items: Vec<WorkInfo> = ids.filter_map(|id| cards.get(id).cloned()).collect();
-        if !items.is_empty() {
-            rows.push(HomeRow {
-                kind: RowKind::Collection,
-                title: crate::collections::title_of(collection, language),
-                library: Some(library.id),
-                collection: Some(collection.id),
-                items,
-                ..HomeRow::default()
-            });
-        }
-    }
-    Ok(rows)
+    let mut works = crate::collections::row_works(state, profile, access, &pinned, ROW_AT_MOST).await?;
+    let rows = pinned.iter().map(|collection| {
+        let row = HomeRow {
+            kind: RowKind::Collection,
+            title: crate::collections::title_of(collection, language),
+            library: Some(library.id),
+            collection: Some(collection.id),
+            ..HomeRow::default()
+        };
+        (row, works.remove(&collection.id).unwrap_or_default())
+    });
+    with_cards(state, profile, access, rows.collect(), HashMap::new()).await
 }
 
 /// A work, as its page shows it.
