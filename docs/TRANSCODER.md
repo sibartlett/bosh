@@ -461,6 +461,7 @@ each sheet holds `columns × rows` of them, left to right, top to bottom.
 | `path` | the file |
 | `stream_index?` | the embedded text track. Without it, `path` is itself a subtitle file. |
 | `partial?` | embedded tracks: answer within a few seconds (below) |
+| `urgent?` | someone waits for it: the probe an embedded track may need takes the slots of a playback's ([Media](#media)), rather than wait in line behind a library scan's. Missing, it waits in line. Taken by the request that starts the track's extraction. |
 
 With `partial`, the answer is the whole track when it is done within a few
 seconds (as a rule, when it can be read through the file's Cues). Otherwise it

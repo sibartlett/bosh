@@ -3474,12 +3474,19 @@ impl Playback {
             let Some(path) = part.subtitle_file.clone() else {
                 return Err(StreamError::Unavailable("the transcoder can't read the subtitle file".into()));
             };
-            SubtitleRequest { path, stream_index: None, ..SubtitleRequest::default() }
+            SubtitleRequest { path, stream_index: None, urgent: true, ..SubtitleRequest::default() }
         } else {
             let Some(path) = part.input.clone() else {
                 return Err(StreamError::Unavailable("the transcoder can't read the file".into()));
             };
-            SubtitleRequest { path, stream_index: Some(track), partial: true, after, ..SubtitleRequest::default() }
+            SubtitleRequest {
+                path,
+                stream_index: Some(track),
+                partial: true,
+                after,
+                urgent: true,
+                ..SubtitleRequest::default()
+            }
         };
         match transcoder.subtitles(&request).await {
             Ok(response) => Ok(response),

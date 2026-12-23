@@ -363,7 +363,7 @@ async fn cover(State(state): Shared, Json(req): Json<CoverRequest>) -> ApiResult
 }
 
 async fn subtitles(State(state): Shared, Json(req): Json<SubtitleRequest>) -> ApiResult<Response> {
-    let waits = Waits::default();
+    let waits = Waits::of(req.urgent);
     if let (true, Some(index)) = (req.partial, req.stream_index) {
         let (text, complete) = state.extractor.subtitle_so_far(&req.path, index, Duration::from_secs(2), waits).await?;
         let text = past(text, req.after)?;
@@ -400,7 +400,7 @@ fn past(mut text: String, after: u64) -> ApiResult<String> {
 }
 
 async fn subtitles_matroska(State(state): Shared, Json(req): Json<SubtitleRequest>) -> ApiResult<Response> {
-    let waits = Waits::default();
+    let waits = Waits::of(req.urgent);
     if req.partial {
         let start = PictureStart { waits, ..PictureStart::new(req.from_ms, req.media) };
         // A player that reads the track once waits as long for the whole of
@@ -1146,6 +1146,45 @@ mod tests {
             answer.await.unwrap();
         }
         assert_eq!(share.most(), 4);
+    }
+
+    /// A library scan has every slot for probes: a track a player waits for
+    /// has its file probed all the same.
+    #[tokio::test]
+    async fn the_probe_of_a_track_a_player_waits_for_is_not_in_line_behind_a_scan() {
+        let dir = crate::testing::tempdir();
+        let [ffmpeg, ffprobe] = ["no-ffmpeg", "no-ffprobe"].map(|name| dir.path().join(name));
+        let ff = Arc::new(Ffmpeg { ffmpeg, ffprobe, caps: Capabilities::default(), segment_times_relative: true });
+        let prober = Arc::new(Prober::new(ff.clone(), Arc::default(), 1));
+        let scanning = prober.hold_slots();
+        let addr = serve_prober(dir.path(), None, ff, prober).await;
+        for (endpoint, partial) in [
+            ("/v1/subtitles", false),
+            ("/v1/subtitles", true),
+            ("/v1/subtitles/mks", false),
+            ("/v1/subtitles/mks", true),
+        ] {
+            let film = dir.path().join(format!("{}{partial}.mkv", endpoint.replace('/', "_")));
+            std::fs::write(&film, b"not really a movie").unwrap();
+            let body = serde_json::json!({"path": film, "stream_index": 2, "partial": partial, "urgent": true});
+            let probed = async {
+                // Its first answer may come before the probe (there's no
+                // ffprobe here) has failed.
+                while request(addr, "POST", endpoint, None, Some(body.to_string())).await.status == 200 {}
+            };
+            let probed = tokio::time::timeout(Duration::from_secs(30), probed).await;
+            assert!(probed.is_ok(), "{endpoint}, partial: {partial}");
+        }
+
+        // One that doesn't say, as a download's, waits its turn.
+        let film = dir.path().join("download.mkv");
+        std::fs::write(&film, b"not really a movie").unwrap();
+        let body = serde_json::json!({"path": film, "stream_index": 2}).to_string();
+        let asked = request(addr, "POST", "/v1/subtitles", None, Some(body));
+        tokio::pin!(asked);
+        assert!(tokio::time::timeout(Duration::from_millis(200), &mut asked).await.is_err(), "in line");
+        drop(scanning);
+        assert_eq!(asked.await.status, 500);
     }
 
     #[tokio::test]
