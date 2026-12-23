@@ -21,7 +21,9 @@ Bosh calls this address **Bosh’s address**. You tell Bosh what it is in
 option below. Until then, Bosh works at home only, at an address such as
 `http://192.168.1.10:2674`. That address keeps working for a TV or an
 app at home, but browsers at that address can’t keep downloads or use
-passkeys.
+passkeys. With Docker Compose, you can
+[set the address in your `.env` file](/docs/reference/configuration/#set-boshs-address-with-docker-compose)
+instead.
 
 ## Choose a way
 

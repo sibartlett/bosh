@@ -200,6 +200,35 @@ If **Reverse proxies** is read-only in **Settings → Network**, check
 `--trusted-proxies`, `BOSH_TRUSTED_PROXIES` and `trusted_proxies`.
 Only [trust addresses you’ve verified](/docs/managing-your-server/away-from-home/#trust-the-proxy).
 
+### Set Bosh’s address with Docker Compose
+
+You can keep [Bosh’s address](/docs/managing-your-server/away-from-home/#use-one-address-everywhere)
+with the rest of your deployment. Follow the guide for your option first,
+as these variables don’t set up a proxy, certificate or DNS. Then add both
+to [the `.env` file](#with-docker-compose) and run `docker compose up -d`.
+
+```sh wrap
+BOSH_ADDRESS=bosh.example.com
+BOSH_ADDRESS_WAY=proxy
+```
+
+| `BOSH_ADDRESS_WAY` | How people reach Bosh |
+| --- | --- |
+| `proxy` | [Your own domain](/docs/managing-your-server/away-from-home/#your-own-domain), open to the internet |
+| `funnel` | [Tailscale Funnel](/docs/managing-your-server/away-from-home/#tailscale-funnel), open to the internet |
+| `tailscale` | [Tailscale](/docs/managing-your-server/away-from-home/#tailscale), for devices on your tailnet |
+| `home_https` | [HTTPS at home only](/docs/managing-your-server/away-from-home/#https-at-home-only) |
+
+**Settings → Network → Address** now shows this address and says the
+environment sets it. Run [both checks](/docs/managing-your-server/away-from-home/#check-that-it-works)
+there. If you take the variables out, Bosh goes back to the address saved
+in Settings.
+
+If people already use passkeys at another address, those keep working
+there and not at the new one. To move them, the owner opens Bosh at the
+new address and goes to **Settings → Users**, which says what will stop
+working first.
+
 ## Logs and video tools
 
 | Setting in `bosh.toml` | Default |

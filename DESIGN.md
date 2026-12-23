@@ -5807,7 +5807,8 @@ home. Designed in SEC5. `address.js` and `address.css`, with
 `away-running`, `away-noshow`, `away-dns`, `away-elsewhere`,
 `away-unreach`, `away-cert`, `away-other`, `away-slow`, `away-home`,
 `away-wifi`, `home-running`, `home-long`, `home-proxy`, `home-unreach`,
-`home-away`, `funnel-long`, `lan`, `admin`).
+`home-away`, `funnel-long`, `lan`, `admin`, `environment`,
+`environment-proxy`).
 
 **On this network**: the server's own address at home
 (`http://192.168.1.10:2674`) keeps working beside Bosh's address, for a TV
@@ -5890,6 +5891,9 @@ website's away-from-home guide. Three sections:
     a `muted` line with a lock, "Only Simon, the owner, changes this."
     (at home only: the line in place of the choices). The checks are
     theirs to run.
+  - **Set by the server's environment**: the same for the owner, the line
+    saying "Set by BOSH_ADDRESS and BOSH_ADDRESS_WAY in the server's
+    environment.", as [Reverse proxies](#reverse-proxies) has.
 - **Check from away** and **Check from home**, each a section with its pill:
   Checking (spinner), **Passed** (`ok`), **Slow** or **Check from a
   phone** (`late`), **Failed** (`bad`). A report is a list of steps, each
@@ -5966,7 +5970,8 @@ website's away-from-home guide. Three sections:
     through 127.0.0.1, and Reverse proxies' suggestion in its place,
     "Is 127.0.0.1 your proxy?", that until it's trusted everyone through
     it counts as away and shares one address, and **Trust 127.0.0.1**,
-    which checks again.
+    which checks again. When the list is set outside Settings, it says
+    where to add it in the button's place, as Reverse proxies does.
   - **The name doesn't work at home**: this browser couldn't open it, and
     the long way's fixes.
   - **This browser is away**: where it is ("in Portugal (81.2.69.142)"),

@@ -15,9 +15,11 @@ import { t as translate } from "../i18n";
 import type { components } from "../schema";
 import { AskFirst, Button, Field, Icon, Notice, Problem, Skeleton } from "../ui";
 import { aboutFields, asError, fieldError, LockedLine, Section, useSay } from "./common";
+import { mono, SetByEnvironment } from "./setBy";
 
 type Proxies = components["schemas"]["TrustedProxies"];
 type Proxy = components["schemas"]["TrustedProxy"];
+export type ProxiesSetBy = NonNullable<Proxies["set_by"]>;
 type Place = components["schemas"]["ProxyPlace"];
 type Address = components["schemas"]["ProxyAddress"];
 
@@ -26,8 +28,6 @@ const KEY = "trusted_proxies";
 const FILE = "bosh.toml";
 const VARIABLE = "BOSH_TRUSTED_PROXIES";
 const FLAG = "--trusted-proxies";
-
-const mono = (text: string) => <code className="font-mono">{text}</code>;
 
 /** What names each place the list can be set, for the lines that point there. */
 const SOURCE = {
@@ -325,6 +325,16 @@ function You({ you }: { you: NonNullable<Proxies["you"]> }) {
   );
 }
 
+/** Where to add a proxy to trust, when the list is set outside Settings. */
+export function AddWhereSet({ setBy }: { setBy: ProxiesSetBy }) {
+  const { t } = useTranslation("settings");
+  return {
+    file: <Trans t={t} i18nKey="network.proxies.addToFile" components={SOURCE.file} />,
+    environment: <Trans t={t} i18nKey="network.proxies.addToEnvironment" components={SOURCE.environment} />,
+    flag: <Trans t={t} i18nKey="network.proxies.addToFlag" components={SOURCE.flag} />,
+  }[setBy];
+}
+
 function Suggestion(props: {
   proxies: Proxies;
   suggested: Address;
@@ -336,12 +346,7 @@ function Suggestion(props: {
   let more: ReactNode;
   let action: ReactNode = null;
   if (proxies.set_by) {
-    const where = {
-      file: <Trans t={t} i18nKey="network.proxies.addToFile" components={SOURCE.file} />,
-      environment: <Trans t={t} i18nKey="network.proxies.addToEnvironment" components={SOURCE.environment} />,
-      flag: <Trans t={t} i18nKey="network.proxies.addToFlag" components={SOURCE.flag} />,
-    };
-    more = where[proxies.set_by];
+    more = <AddWhereSet setBy={proxies.set_by} />;
   } else if (!proxies.changes) {
     more = proxies.owner
       ? t("network.proxies.ownerTrusts", { owner: proxies.owner })
@@ -382,8 +387,7 @@ function Locked({ proxies }: { proxies: Proxies }) {
   const { t } = useTranslation("settings");
   let line: ReactNode = null;
   if (proxies.set_by === "file") line = <Trans t={t} i18nKey="network.proxies.setByFile" components={SOURCE.file} />;
-  else if (proxies.set_by === "environment")
-    line = <Trans t={t} i18nKey="network.proxies.setByEnvironment" components={SOURCE.environment} />;
+  else if (proxies.set_by === "environment") return <SetByEnvironment variables={[VARIABLE]} />;
   else if (proxies.set_by === "flag")
     line = <Trans t={t} i18nKey="network.proxies.setByFlag" components={SOURCE.flag} />;
   else if (!proxies.changes)

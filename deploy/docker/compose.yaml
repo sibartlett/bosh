@@ -61,6 +61,10 @@ services:
       BOSH_TRUSTED_PROXIES:
       BOSH_TAILSCALE_SOCKET:
       BOSH_VAAPI_DEVICE:
+      # Bosh's address, and how it's reached (README.md), which Settings
+      # then only shows.
+      BOSH_ADDRESS:
+      BOSH_ADDRESS_WAY:
       # The mail server (README.md), which Settings then only shows.
       BOSH_SMTP_HOST:
       BOSH_SMTP_PORT:

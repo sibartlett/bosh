@@ -22,6 +22,7 @@ use uuid::Uuid;
 
 use crate::error::{ApiError, ErrorCode};
 use crate::language::Lang;
+use crate::set_by::SetBy;
 use crate::{AppState, Viewer};
 
 /// A connection, never with its secrets' values.
@@ -45,15 +46,7 @@ pub(crate) struct ConnectionView {
     health: Option<HealthView>,
     /// What sets it outside Settings, which then can't change or remove
     /// it; none when Settings does.
-    set_by: Option<ConnectionSetBy>,
-}
-
-/// What sets a connection outside Settings.
-#[derive(Serialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum ConnectionSetBy {
-    /// The server's environment (`BOSH_SMTP_HOST` and the rest).
-    Environment,
+    set_by: Option<SetBy>,
 }
 
 /// How a connection is.
@@ -138,7 +131,7 @@ async fn view(state: &AppState, language: Lang, info: ConnectionInfo) -> Connect
         roles: info.roles.into_iter().map(role_name).collect(),
         config: info.config,
         secrets_set: info.secrets_set,
-        set_by: info.configured.then_some(ConnectionSetBy::Environment),
+        set_by: info.configured.then_some(SetBy::Environment),
     }
 }
 

@@ -95,6 +95,43 @@ test("another administrator reads the address and runs the checks, but doesn't c
   expect(screen.getByRole("button", { name: "Check from a phone" })).toBeTruthy();
 });
 
+test("an address the server's environment sets is checked but not changed, even by the owner", async () => {
+  signedIn(() => ({ status: 200, body: { ...proxy, set_by: "environment", changes: false } }));
+  start("/settings/network/address");
+  const line = await screen.findByText(/^Set by/);
+  expect(line.textContent).toBe("Set by BOSH_ADDRESS and BOSH_ADDRESS_WAY in the server’s environment.");
+  expect(screen.queryByText(/the owner, changes this/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Change how it’s reached…" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Check from a phone" })).toBeTruthy();
+});
+
+test("who trusts the proxy isn't said until the server says it", async () => {
+  const view = {
+    ...proxy,
+    set_by: "environment",
+    changes: false,
+    home: { at: NOW, outcome: "proxy", name: proxy.name, proxy: "172.18.0.1", long_way: [] },
+  };
+  signedIn(() => ({ status: 200, body: view }), {
+    "GET /api/v1/network/proxies": () => ({ status: 500, body: {} }),
+  });
+  start("/settings/network/address");
+  expect(await screen.findByText(/your proxy\?/)).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Try again" }, { timeout: 5000 })).toBeTruthy();
+  expect(screen.queryByText(/the owner, trusts proxies/)).toBeNull();
+  // Set in the environment too: where to add it, as nobody trusts it here.
+  cleanup();
+  signedIn(() => ({ status: 200, body: view }), {
+    "GET /api/v1/network/proxies": () => ({
+      status: 200,
+      body: { set_by: "environment", changes: false, owner: "Sam", proxies: [], suggested: null, you: null },
+    }),
+  });
+  start("/settings/network/address");
+  expect(await screen.findByText("BOSH_TRUSTED_PROXIES")).toBeTruthy();
+  expect(screen.queryByText(/the owner, trusts proxies/)).toBeNull();
+});
+
 test("the check from away shows a code, and after two minutes without a phone asks what it showed", async () => {
   const open = {
     id: "abc",

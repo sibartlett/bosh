@@ -21,6 +21,14 @@ async fn away() -> (Away, Arc<ManualClock>, tempfile::TempDir) {
     (away, clock, dir)
 }
 
+/// The server started again on the same database, with the address its
+/// environment sets.
+async fn started(dir: &tempfile::TempDir, configured: Option<Address>) -> (Away, Option<Address>) {
+    let db = Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    let signer = Signer::from_seed(&[3; 32]).unwrap();
+    Away::with_configured(db, Context::system(), signer, configured).await.unwrap()
+}
+
 fn proxy(name: &str) -> Address {
     Address { way: Way::Proxy, name: Some(name.to_owned()) }
 }
@@ -31,13 +39,53 @@ async fn the_address_starts_home_only_and_is_kept() {
     assert_eq!(away.address(), Address::default());
     assert!(away.set(proxy("bosh.example.com"), OWNER).await.unwrap());
     assert!(!away.set(proxy("bosh.example.com"), OWNER).await.unwrap(), "the same changes nothing");
-    let db = Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    let again = Away::open(db, Context::system(), Signer::from_seed(&[3; 32]).unwrap()).await.unwrap();
+    let (again, _) = started(&dir, None).await;
     assert_eq!(again.address(), proxy("bosh.example.com"));
     assert_eq!(again.view().set_by, Some(OWNER));
     // Home only forgets the name.
     away.set(Address { way: Way::Home, name: Some("x.example.com".into()) }, OWNER).await.unwrap();
     assert_eq!(away.address(), Address::default());
+}
+
+#[tokio::test]
+async fn the_environments_address_is_used_over_the_saved_one_which_comes_back() {
+    let (away, _, dir) = away().await;
+    away.set(proxy("saved.example.com"), OWNER).await.unwrap();
+    let failed = |away: Away| async move {
+        away.start_away(Lookup::Skipped, false).await.unwrap();
+        away.told(Told::Unreachable).await.unwrap();
+    };
+    failed(away).await;
+    let given = proxy("given.example.com");
+    let (away, before) = started(&dir, Some(given.clone())).await;
+    assert_eq!((away.address(), before), (given.clone(), Some(proxy("saved.example.com"))));
+    let view = away.view();
+    assert!(away.configured() && view.away.is_none(), "the check was of the other");
+    let refused = away.set(proxy("typed.example.com"), OWNER).await;
+    assert!(matches!(refused, Err(AwayError::Configured)), "{refused:?}");
+    failed(away).await;
+
+    let (away, before) = started(&dir, Some(given.clone())).await;
+    assert!(before.is_none() && away.view().away.is_some(), "the same again keeps its checks");
+
+    let (away, before) = started(&dir, None).await;
+    assert_eq!((away.address(), before), (proxy("saved.example.com"), Some(given)));
+    let view = away.view();
+    assert!(!away.configured() && view.away.is_none());
+    assert_eq!(view.set_by, Some(OWNER), "as it was saved");
+    let (away, before) = started(&dir, None).await;
+    assert!(before.is_none() && away.view().away.is_none());
+}
+
+#[tokio::test]
+async fn no_offer_is_made_while_the_environment_sets_the_address() {
+    let (away, _, dir) = away().await;
+    drop(away);
+    let at_home = Address { way: Way::HomeHttps, ..proxy("given.example.com") };
+    let (away, _) = started(&dir, Some(at_home)).await;
+    assert!(!away.offer(Occasion::Phone).await.unwrap(), "Settings can't change it");
+    let (away, _) = started(&dir, None).await;
+    assert!(away.offer(Occasion::Phone).await.unwrap(), "and that didn't use it up");
 }
 
 #[tokio::test]

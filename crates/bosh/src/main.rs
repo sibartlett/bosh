@@ -204,7 +204,7 @@ enum Ended {
 fn run(flags: &Flags) -> Result<(), RunError> {
     let config = Config::resolve(flags)?;
     config.refuse_wide_proxies()?;
-    let configured = environment::connections(&|name| std::env::var_os(name))?;
+    let configured = environment::settings(&|name| std::env::var_os(name))?;
     let filter = logging::filter(&config.log)?;
     // Locked before anything is written, so a second copy leaves the first's
     // files, its log included, alone.
@@ -229,7 +229,7 @@ fn run(flags: &Flags) -> Result<(), RunError> {
 
 fn run_once(
     config: &Config,
-    configured: &[integrations::Configured],
+    configured: &environment::Settings,
     folder: &DataFolder,
     context: &Context,
     levels: &logs::Levels,
@@ -318,7 +318,7 @@ fn run_once(
             registry,
             secret_key,
             folder.path().join("cache").join("connections"),
-            configured.to_vec(),
+            configured.connections.clone(),
         );
         let mail_server = connections.store().configured(smtp::ID).map(|info| info.id);
         if let Err(err) = notifications::routes::mail_server(&db, mail_server).await {
@@ -618,15 +618,33 @@ fn run_once(
         // Bosh's address and its checks (remote.md#one-address), the checks'
         // answers signed with the server's own key. Without it, Settings →
         // Network → Address answers `unavailable`.
-        let away = match away::Signer::from_seed(keys.identity.bytes()) {
-            Some(signer) => away::Away::open(db.clone(), context.clone(), signer).await.map_err(|err| {
-                tracing::error!("Bosh's address can't be read, so it's left out for now: {err}");
-            }),
+        let configured_address = configured.address.clone();
+        let opened = match away::Signer::from_seed(keys.identity.bytes()) {
+            Some(signer) => away::Away::with_configured(db.clone(), context.clone(), signer, configured_address)
+                .await
+                .map_err(|err| {
+                    tracing::error!("Bosh's address can't be read, so it's left out for now: {err}");
+                }),
             None => {
                 tracing::error!("identity.key isn't a key, so Bosh's address is left out for now");
                 Err(())
             }
         };
+        if let Ok((away, before)) = &opened {
+            let now = away.address();
+            if let Some(before) = before {
+                let set_by = if away.configured() { "the environment sets" } else { "Settings has" };
+                tracing::info!(target: "settings", %before, "Bosh's address changed: {now}, as {set_by} it");
+            }
+            // At every start, so one that fails is made up for by the next
+            // (remote.md#from-the-environment).
+            if let Some(url) = now.url()
+                && let Err(err) = accounts.passkeys_follow(&url, accounts::passkeys::Follow::Started).await
+            {
+                tracing::warn!("passkeys didn't move to Bosh's address: {err}");
+            }
+        }
+        let away = opened.map(|(away, _)| away);
         // Requests and wants, sent through Radarr and Sonarr and read back
         // (automation.md#wants); webhooks only hurry the reads.
         let hooks = automation::Hooks::new(context.clone(), db.clone());

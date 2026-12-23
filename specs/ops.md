@@ -237,7 +237,8 @@ Two places, each for its own kind of setting:
 A deployment (a Docker Compose file, say) can set some of what Settings
 keeps, with environment variables alone: no flag, nor a line in
 `bosh.toml`. So far that's
-[the mail server](integrations.md#the-mail-server-from-the-environment).
+[the mail server](integrations.md#the-mail-server-from-the-environment)
+and [Bosh's address](remote.md#from-the-environment).
 
 - **The environment always wins**, not only at the first start. Settings
   shows what it sets read-only, naming the variables, and the API refuses
@@ -246,9 +247,8 @@ keeps, with environment variables alone: no flag, nor a line in
 - **Secrets** can come from a file instead, as Docker's secrets do:
   `<name>_FILE` names it. Bosh reads it at the start (4 KB at most)
   and refuses both at once. The line's end isn't part of the secret, from
-  either. What the environment
-  sets is kept in memory alone, never in the database or a backup, and
-  never logged.
+  either. Secrets from the environment are kept in memory alone, never in
+  the database or a backup, and never logged.
 - **A mistake stops the start**, naming the variable but never what's in
   it: a value that can't be used, a file that can't be read, or only part
   of what's needed. A service that can't be reached doesn't: its

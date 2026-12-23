@@ -6,7 +6,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use accounts::passkeys::{Given, PasskeyRefused};
+use accounts::passkeys::{Follow, Given, PasskeyRefused};
 use accounts::two_step::{SignInSettingsChange, Way};
 use accounts::{AccountsError, Clash, Device, Forbid, Refused, SessionViewer};
 
@@ -379,6 +379,74 @@ async fn turned_off_while_required_their_passkeys_go_too() {
     let jo = signed_in_as_with(&s, "jo", JOS).await;
     assert!(jo.two_step_setup_needed);
     assert!(s.accounts.own_passkeys(&jo).await.unwrap().passkeys.is_empty(), "removed");
+}
+
+#[tokio::test]
+async fn they_follow_boshs_address_unless_the_owner_chose_another_or_wasnt_asked() {
+    let s = setup().await;
+    let there = "https://media.example.org";
+    let saved = |before| Follow::Saved { by: s.owner.account, before };
+    // Where they belong once Bosh's address is `now`.
+    let follow = async |now: &str, why: Follow<'_>| {
+        s.accounts.passkeys_follow(now, why).await.unwrap();
+        s.accounts.passkeys_place().await.unwrap().unwrap().address
+    };
+    let choose = async |address: &str, boshs: Option<&str>| {
+        let change = SignInSettingsChange {
+            passkeys_address: Some(address.into()),
+            boshs_address: boshs.map(Into::into),
+            ..Default::default()
+        };
+        s.accounts.change_sign_in_settings(&s.owner, change).await.unwrap();
+    };
+    assert_eq!(follow(HERE, Follow::Started).await, HERE, "they belonged nowhere");
+    assert_eq!(follow(there, Follow::Started).await, there, "none was made");
+    // As after a mistyped name was taken out again.
+    assert_eq!(follow(HERE, saved(None)).await, HERE);
+
+    // The only one there was to choose, before Bosh had an address.
+    choose(there, None).await;
+    assert_eq!(follow(HERE, Follow::Started).await, HERE);
+    assert_eq!(follow("https://xn--a.example.com", Follow::Started).await, HERE, "no passkey works there");
+
+    // The owner's choice stands, until Bosh's address is the same.
+    choose(there, Some(HERE)).await;
+    assert_eq!(follow(HERE, Follow::Started).await, there);
+    assert_eq!(follow(HERE, saved(Some(HERE))).await, there);
+    assert_eq!(follow(there, Follow::Started).await, there);
+    assert_eq!(follow(HERE, Follow::Started).await, HERE);
+
+    let mut owners = SoftPasskey::at(HERE);
+    add(&s, &s.owner, &mut owners).await;
+    let works = async || s.accounts.own_passkeys(&s.owner).await.unwrap().passkeys[0].works;
+    assert_eq!(follow(there, Follow::Started).await, HERE, "it would stop working");
+    assert_eq!(follow(there, saved(None)).await, HERE, "the owner wasn't asked about it");
+    let other_port = "https://bosh.example.com:8443";
+    assert_eq!(follow(other_port, Follow::Started).await, other_port, "the name is the same");
+    assert!(works().await);
+    assert_eq!(follow(there, saved(Some(other_port))).await, there, "the owner was asked");
+    assert!(!works().await);
+    // Put back at Bosh's address by hand, they follow it again.
+    choose(HERE, Some(HERE)).await;
+    assert_eq!(follow(there, saved(Some(HERE))).await, there);
+}
+
+#[tokio::test]
+async fn a_start_that_moves_them_leaves_everyones_two_step_on() {
+    let s = setup().await;
+    belong_at(&s, HERE).await;
+    // On, with its passkeys made elsewhere and its recovery codes used up.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("INSERT INTO two_step (account_id, created) VALUES (?1, 1)")
+        .bind(s.owner.account)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    s.accounts.passkeys_follow("https://media.example.org", Follow::Started).await.unwrap();
+    assert_eq!(s.accounts.passkeys_place().await.unwrap().unwrap().address, "https://media.example.org");
+    let on: i64 = sqlx::query_scalar("SELECT count(*) FROM two_step").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(on, 1, "a password alone still doesn't sign in");
 }
 
 #[tokio::test]

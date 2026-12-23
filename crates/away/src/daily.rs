@@ -41,18 +41,19 @@ pub enum Occasion {
 
 impl Away {
     /// Once per occasion, including across browsers. No administration
-    /// privileges are granted by accepting the suggestion.
+    /// privileges are granted by accepting the suggestion. Not while the
+    /// environment sets the address: Settings, where it leads, can't.
     pub async fn offer(&self, occasion: Occasion) -> Result<bool, StoreError> {
+        if self.configured() || self.address().way.away() {
+            return Ok(false);
+        }
         let bit = occasion as i64;
         let mut tx = self.0.db.write().await?;
-        let changed = sqlx::query!(
-            "UPDATE away_address SET prompts = prompts | ?1 WHERE id = 1
-             AND way IN ('home', 'home_https') AND (prompts & ?1) = 0",
-            bit
-        )
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
+        let changed =
+            sqlx::query!("UPDATE away_address SET prompts = prompts | ?1 WHERE id = 1 AND (prompts & ?1) = 0", bit)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected();
         tx.commit().await?;
         Ok(changed == 1)
     }
@@ -87,14 +88,15 @@ impl Away {
     pub async fn checked(&self, before: &super::View, lookup: Lookup) -> Result<(), StoreError> {
         let now = self.now();
         self.change(|kept| {
-            if kept.address != before.address || kept.set_at != before.set_at {
+            let address = self.in_use(kept).clone();
+            if address != before.address || kept.set_at != before.set_at {
                 return;
             }
             let result = match lookup {
                 Lookup::Skipped => Resolution::Timeout,
                 Lookup::NotFound => Resolution::NotFound,
                 Lookup::Found(ips) if ips.is_empty() => Resolution::NotFound,
-                Lookup::Found(ips) if kept.address.elsewhere(&ips, &kept.home_public) => Resolution::Elsewhere,
+                Lookup::Found(ips) if address.elsewhere(&ips, &kept.home_public) => Resolution::Elsewhere,
                 Lookup::Found(_) => Resolution::Found,
             };
             let failed = matches!(result, Resolution::NotFound | Resolution::Timeout);

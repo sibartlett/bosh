@@ -856,6 +856,7 @@ pub(crate) async fn change_settings(
         two_step_required: patch.two_step_required,
         password_sign_in: patch.password_sign_in,
         passkeys_address: patch.passkeys_address,
+        boshs_address: state.away.get().and_then(|away| away.address().url()),
     };
     match state.accounts.change_sign_in_settings(&viewer, change).await {
         Ok(settings) => Json(SignInSettingsView::from(settings)).into_response(),

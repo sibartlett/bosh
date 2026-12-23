@@ -1,4 +1,9 @@
 {
+  "environment": {
+    "one": "Set by <name/> in the server’s environment.",
+    "two": "Set by <name/> and <other/> in the server’s environment.",
+    "group": "Set by the <group/> variables in the server’s environment."
+  },
   "notifiers": {
     "add": { "ntfy": "Add ntfy", "discord": "Add Discord" },
     "name": { "ntfy": "ntfy", "discord": "Discord", "email": "Email notifications" },
@@ -108,7 +113,6 @@
     "cancel": "Cancel",
     "testing": "Testing…",
     "test": "Test connection",
-    "setByEnvironment": "Set by the <keys/> variables in the server’s environment.",
     "replace": "Replace…",
     "disconnect": "Disconnect…",
     "confirm": "Disconnect",
@@ -221,7 +225,6 @@
       "addToEnvironment": "To trust it, add it to <key/>.",
       "addToFlag": "To trust it, add it to <key/>.",
       "setByFile": "Set in <file/>, as <key/>.",
-      "setByEnvironment": "Set by <key/> in the server’s environment.",
       "setByFlag": "Set by <key/> where Bosh is started.",
       "ownerOnly": "Only {{owner}}, the owner, changes these.",
       "ownerOnlyNoName": "Only the owner changes these.",

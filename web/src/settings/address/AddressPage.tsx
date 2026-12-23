@@ -5,7 +5,8 @@
 // through, the owner says what the phone showed and gets that failure's
 // fixes. From home: this browser fetches the signed answer at Bosh's
 // address, and the server says how it arrived. The owner alone changes the
-// address; other administrators read it and run the checks.
+// address, unless the server's environment sets it; other administrators
+// read it and run the checks.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -14,6 +15,8 @@ import { api, call } from "../../api";
 import { andList, when } from "../../format";
 import { t as translate } from "../../i18n";
 import { AreaHead, asError, fieldError, LockedLine, SavedMark, Section, useSay } from "../common";
+import { AddWhereSet, type ProxiesSetBy } from "../ProxiesSection";
+import { SetByEnvironment } from "../setBy";
 import { areaName } from "../areas";
 import { proxiesChanged, proxiesQuery } from "../proxies";
 import {
@@ -285,7 +288,7 @@ function AddressSection({ view }: { view: AddressView }) {
           )}
         </div>
       ) : null}
-      {!view.changes && <Locked owner={view.owner} />}
+      {!view.changes && <Locked view={view} />}
       {view.way !== "home" && !draft && (
         <Addresses page given={{ main: view.url ?? null, local: view.local ?? null }} />
       )}
@@ -476,9 +479,10 @@ function Asking(props: { ask: Ask; busy: boolean; error: unknown; onCancel: () =
   }
 }
 
-/** Another administrator reads the address and runs the checks; the owner alone changes it. */
-function Locked({ owner }: { owner?: string | null }) {
+/** The address is only read and checked here: the server's environment sets it, or the owner alone changes it. */
+function Locked({ view: { owner, set_by } }: { view: AddressView }) {
   const { t } = useTranslation("settings");
+  if (set_by) return <SetByEnvironment variables={["BOSH_ADDRESS", "BOSH_ADDRESS_WAY"]} />;
   return <LockedLine>{owner ? t("address.ownerOnly", { owner }) : t("address.ownerOnlyNoName")}</LockedLine>;
 }
 
@@ -1077,7 +1081,9 @@ function HomeSection({ view, changed }: { view: AddressView; changed: boolean })
             report.outcome === "proxy" && report.proxy
               ? {
                   proxy: report.proxy,
-                  may: proxies.data?.changes ?? view.changes,
+                  // While the environment sets the address, only the proxies say who may.
+                  may: proxies.data?.changes ?? (view.set_by ? undefined : view.changes),
+                  setBy: proxies.data?.set_by,
                   busy: trust.isPending,
                   run: () => trust.mutate(report.proxy!),
                 }
@@ -1096,6 +1102,9 @@ function HomeSection({ view, changed }: { view: AddressView; changed: boolean })
       )}
       {error != null && <Problem error={asError(error)} />}
       {trust.error != null && <Problem error={asError(trust.error)} />}
+      {report?.outcome === "proxy" && proxies.error != null && (
+        <Problem error={asError(proxies.error)} retry={() => void proxies.refetch()} />
+      )}
     </Section>
   );
 }
@@ -1104,7 +1113,7 @@ function HomeReport(props: {
   view: AddressView;
   report: HomeCheck;
   onRun: () => void;
-  trust: { proxy: string; may: boolean; busy: boolean; run: () => void } | null;
+  trust: { proxy: string; may?: boolean; setBy?: ProxiesSetBy | null; busy: boolean; run: () => void } | null;
 }) {
   const { t } = useTranslation("settings");
   const { view, report } = props;
@@ -1189,7 +1198,13 @@ function HomeReport(props: {
         }
       >
         <p>{t("address.home.fix.trustMore")}</p>
-        {!trust.may && view.owner && <p>{t("address.home.fix.ownerTrusts", { owner: view.owner })}</p>}
+        {trust.setBy ? (
+          <p>
+            <AddWhereSet setBy={trust.setBy} />
+          </p>
+        ) : (
+          trust.may === false && view.owner && <p>{t("address.home.fix.ownerTrusts", { owner: view.owner })}</p>
+        )}
       </Notice>
     );
   } else if (report.outcome === "other_network") {

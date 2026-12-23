@@ -6,6 +6,7 @@
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
+use accounts::passkeys::Follow;
 use away::{Address, Arrival, ArrivalNetwork, Away, AwayError, Lookup, Told, Way};
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
@@ -20,6 +21,7 @@ use utoipa::ToSchema;
 use crate::error::{ApiError, ErrorCode};
 use crate::libraries::{admin, admin_watching, invalid};
 use crate::places::PlaceView;
+use crate::set_by::SetBy;
 use crate::{AppState, Viewer};
 
 /// How long looking a name up may take.
@@ -115,7 +117,9 @@ pub(crate) struct AddressView {
     url: Option<String>,
     /// The address on this network, when it can be told.
     local: Option<String>,
-    /// Whether the one asking may change it: the owner.
+    /// What sets it outside Settings; none when Settings does.
+    set_by: Option<SetBy>,
+    /// Whether the one asking may change it: the owner, when Settings sets it.
     changes: bool,
     /// The owner's name, who changes it.
     owner: Option<String>,
@@ -156,13 +160,15 @@ async fn view(state: &AppState, away: &Away, owner: bool, client: &Client) -> Re
         _ => None,
     };
     let browser = browser(state, client);
+    let set_by = away.configured().then_some(SetBy::Environment);
     Json(AddressView {
         daily: found.daily,
         way: found.address.way,
         url: found.address.url(),
         name: found.address.name,
         local: local_address(state),
-        changes: owner,
+        set_by,
+        changes: owner && set_by.is_none(),
         owner: owner_name,
         tailscale_name,
         away: found.away.map(|report| AwayCheckView { enough_for: report.mbps.map(away::enough_for), report }),
@@ -226,7 +232,8 @@ pub(crate) struct AddressSet {
 
 /// Sets Bosh's address, for the owner alone. The same address the same
 /// way changes nothing and keeps the checks; another clears them. Passkeys
-/// belong to it when they belonged to none, or to the address before.
+/// belong to it, unless the owner chose another address for them; those
+/// that would stop working move only from the address before.
 #[utoipa::path(
     put,
     path = "/network/address",
@@ -238,6 +245,7 @@ pub(crate) struct AddressSet {
         (status = 400, description = "The body isn't an address", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not the owner, or administration isn't confirmed", body = ApiError),
+        (status = 409, description = "The server's environment sets it", body = ApiError),
         (status = 422, description = "`name` isn't a name", body = ApiError),
     ),
     extensions(("x-access" = json!("admin_session"))),
@@ -268,41 +276,21 @@ pub(crate) async fn set_address(
                 target: "settings",
                 account = %viewer.account,
                 from = %from,
-                "Bosh's address changed: {} ({})",
-                address.name.as_deref().unwrap_or("none"),
-                address.way.as_str(),
+                "Bosh's address changed: {address}",
             );
-            passkeys_follow(&state, &headers, before.url(), address.url()).await;
+            // Passkeys belong to it by default (accounts.md#passkeys).
+            let before = before.url();
+            let why = Follow::Saved { by: viewer.account, before: before.as_deref() };
+            if let Some(now) = address.url()
+                && let Err(err) = state.accounts.passkeys_follow(&now, why).await
+            {
+                tracing::warn!("passkeys didn't move to Bosh's address: {err}");
+            }
         }
         Ok(false) => {}
-        Err(err) => return internal_error!("address.unreadable", "Bosh's address can't be written: {err}"),
+        Err(err) => return away_error(err),
     }
     view(&state, &away, true, &client).await
-}
-
-/// Passkeys belong to Bosh's address by default (accounts.md#passkeys):
-/// to the new one, when they belonged to none or to the one `before`.
-async fn passkeys_follow(state: &AppState, headers: &HeaderMap, before: Option<String>, now: Option<String>) {
-    let Some(now) = now else { return };
-    let place = match state.accounts.passkeys_place().await {
-        Ok(place) => place,
-        Err(err) => {
-            tracing::warn!("passkeys' address couldn't be read, so it stays: {err}");
-            return;
-        }
-    };
-    let follows = match &place {
-        None => true,
-        Some(place) => before.as_deref() == Some(place.address.as_str()) && place.address != now,
-    };
-    if !follows {
-        return;
-    }
-    let Ok(viewer) = crate::auth::session(state, headers).await else { return };
-    let change = accounts::two_step::SignInSettingsChange { passkeys_address: Some(now), ..Default::default() };
-    if let Err(err) = state.accounts.change_sign_in_settings(&viewer, change).await {
-        tracing::warn!("passkeys didn't move to Bosh's address: {err}");
-    }
 }
 
 /// The owner, with administration confirmed, and the address.
@@ -317,6 +305,7 @@ async fn changer(state: &AppState, headers: &HeaderMap) -> Result<(Viewer, Away)
 fn away_error(err: AwayError) -> Response {
     match err {
         AwayError::NotSet => ApiError::new(ErrorCode::Conflict, "address.notSet").into_response(),
+        AwayError::Configured => ApiError::new(ErrorCode::Conflict, "address.setByEnvironment").into_response(),
         AwayError::NotAway => ApiError::new(ErrorCode::Conflict, "address.notAway").into_response(),
         AwayError::Gone => ApiError::new(ErrorCode::Gone, "address.homeCheckGone").into_response(),
         AwayError::Store(err) => internal_error!("address.unreadable", "Bosh's address can't be written: {err}"),

@@ -207,6 +207,33 @@ pub(crate) struct Used {
     credential: String,
 }
 
+/// Why passkeys are to follow Bosh's address.
+#[derive(Debug, Clone, Copy)]
+pub enum Follow<'a> {
+    /// The owner saved another in Settings, in place of the one `before`:
+    /// it asked about the passkeys there, which may stop working.
+    Saved { by: Uuid, before: Option<&'a str> },
+    /// The server started, perhaps with another address in its environment,
+    /// and nobody to ask.
+    Started,
+}
+
+/// Puts passkeys at `address`, for [`Accounts::move_passkeys`].
+async fn put_passkeys(tx: &mut Tx, address: &str, boshs: Option<&str>) -> Result<(), AccountsError> {
+    let place = Place::parse(address)
+        .ok_or(AccountsError::Invalid { field: "passkeys_address", why: crate::Refused::PasskeysAddress })?;
+    let own = boshs.is_some_and(|boshs| boshs != place.address);
+    sqlx::query!(
+        "UPDATE sign_in_settings SET passkeys_address = ?1, passkeys_rp_id = ?2, passkeys_own_address = ?3 WHERE id = 1",
+        place.address,
+        place.name,
+        own
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 impl Accounts {
     fn ceremonies(&self) -> &Ceremonies {
         &self.inner.passkeys
@@ -731,21 +758,18 @@ impl Accounts {
         Ok(codes)
     }
 
-    /// Where passkeys belong now, from `address` (the owner's to choose):
-    /// those made at another name stop working. In `tx`, from the sign-in
-    /// settings' change, which forgets the sign-ins waiting on the
-    /// accounts whose two-step went off with it (returned), and calls
-    /// [`Self::passkeys_moved`] once it's written.
-    pub(crate) async fn move_passkeys(&self, tx: &mut Tx, address: &str) -> Result<Vec<Uuid>, AccountsError> {
-        let place = Place::parse(address)
-            .ok_or(AccountsError::Invalid { field: "passkeys_address", why: crate::Refused::PasskeysAddress })?;
-        sqlx::query!(
-            "UPDATE sign_in_settings SET passkeys_address = ?1, passkeys_rp_id = ?2 WHERE id = 1",
-            place.address,
-            place.name
-        )
-        .execute(&mut **tx)
-        .await?;
+    /// Where passkeys belong now, from `address`, the owner's own choice
+    /// when Bosh has another, `boshs`: those made at another name stop
+    /// working. In `tx`, from the sign-in settings' change, which forgets
+    /// the sign-ins waiting on the accounts whose two-step went off with it
+    /// (returned), and calls [`Self::passkeys_moved`] once it's written.
+    pub(crate) async fn move_passkeys(
+        &self,
+        tx: &mut Tx,
+        address: &str,
+        boshs: Option<&str>,
+    ) -> Result<Vec<Uuid>, AccountsError> {
+        put_passkeys(tx, address, boshs).await?;
         // A two-step whose passkeys were its only second step falls back on
         // its recovery codes; with none (waiting to be made, or used up),
         // nothing would let it in, so it goes off. While two-step is
@@ -762,6 +786,67 @@ impl Accounts {
         // Accounts left with only a password keep password sign-in on.
         crate::two_step::password_sign_in_holds(tx).await?;
         Ok(stranded)
+    }
+
+    /// Passkeys belong to Bosh's address, `now`, unless the owner chose
+    /// another for them. Those that would stop working keep them where they
+    /// are, unless the owner was asked.
+    pub async fn passkeys_follow(&self, now: &str, why: Follow<'_>) -> Result<(), AccountsError> {
+        let Some(Place { name, .. }) = Place::parse(now) else {
+            tracing::warn!("passkeys can't be used at Bosh's address, {now}, so they stay where they were");
+            return Ok(());
+        };
+        let mut tx = self.inner.db.write().await?;
+        let row = sqlx::query!(
+            r#"SELECT passkeys_address, passkeys_own_address AS "own: bool",
+                      (SELECT COUNT(*) FROM working_passkeys WHERE rp_id <> ?1) AS "made!: i64"
+               FROM sign_in_settings WHERE id = 1"#,
+            name
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        let (by, asked) = match why {
+            Follow::Saved { by, before } => (Some(tracing::field::display(by)), before),
+            Follow::Started => (None, None),
+        };
+        if let Some(address) = row.passkeys_address.as_deref() {
+            if address == now && !row.own {
+                return Ok(());
+            }
+            if address != now && row.own {
+                return Ok(());
+            }
+            if row.made > 0 && asked != Some(address) {
+                tracing::warn!(
+                    made = row.made,
+                    "passkeys still belong to {address}: to move them, the owner opens Bosh at {now}, then Settings → Users"
+                );
+                return Ok(());
+            }
+        }
+        match why {
+            Follow::Saved { .. } => {
+                let stranded = self.move_passkeys(&mut tx, now, Some(now)).await?;
+                self.passkeys_stranded(stranded);
+            }
+            // None stopped working, so nobody's two-step is touched: one
+            // with no way left to use it stays an administrator's to reset.
+            Follow::Started => put_passkeys(&mut tx, now, Some(now)).await?,
+        }
+        tx.commit().await?;
+        self.passkeys_moved();
+        tracing::info!(by, "passkeys belong to Bosh's address, {now}");
+        Ok(())
+    }
+
+    /// Ends the sign-ins waiting on accounts whose two-step went off as
+    /// passkeys moved. Within the write, so a sign-in finishing meanwhile
+    /// finds them ended.
+    pub(crate) fn passkeys_stranded(&self, accounts: Vec<Uuid>) {
+        for account in accounts {
+            self.forget_waiting(account);
+            tracing::info!(%account, "two-step went off: its passkeys moved away, and it had no recovery codes");
+        }
     }
 
     /// After passkeys moved (written): challenges asked at the old address
