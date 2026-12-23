@@ -128,6 +128,12 @@ interface Active {
   at: number | null | "star";
 }
 
+/** The cell a `data-key` names. */
+function cellOf(key: string): Active {
+  const [row, which] = key.split(":");
+  return { row: Number(row), at: which === "c" ? null : which === "s" ? "star" : Number(which) };
+}
+
 export interface GuideHandle {
   /** Goes to a row: scrolled into view, focused, at now (or the channel). */
   goTo: (row: number) => void;
@@ -181,13 +187,18 @@ export function Guide(props: {
   // The channels playing on a device for this profile, and where Watch goes.
   const casting = useChannelCasts();
   const watchTo = watchGoesTo(useRemote())?.name ?? null;
+  /** The last cell focus was in, by its place in its section: a row's number changes with the sections above it. */
+  const held = useRef<(Active & { section: string; index: number }) | null>(null);
+  const laid = useRef<Layout | null>(null);
+  const heldAt = (cell: Active) => {
+    const place = laid.current && rowAt(laid.current, cell.row);
+    return place && { ...cell, section: laid.current!.sections[place.section]!.key, index: place.index };
+  };
   const onFocusKey = useCallback((key: string) => {
     // Focus put somewhere else while a move waited for its row: that's where it is now.
     if (!moving.current) waiting.current = null;
-    const [r, w] = key.split(":");
-    const row = Number(r);
-    const at = w === "c" ? null : w === "s" ? "star" : Number(w);
-    held.current = { row, at };
+    const { row, at } = cellOf(key);
+    held.current = heldAt({ row, at });
     // The guide's own move keeps the time it chose, not the cell's start.
     if (moving.current) return;
     setActive((previous) => (previous?.row === row && previous.at === at ? previous : { row, at }));
@@ -195,6 +206,10 @@ export function Guide(props: {
   const scroller = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const rowsBox = useRef<HTMLDivElement>(null);
+  const focusedKey = () => {
+    const cell = document.activeElement;
+    return cell instanceof HTMLElement && rowsBox.current?.contains(cell) ? cell.dataset.key : undefined;
+  };
   const [ppm, setPpm] = useState(pixelsAMinute);
   const [phone, setPhone] = useState(onPhone);
   const [rowH, setRowH] = useState(64);
@@ -322,6 +337,7 @@ export function Guide(props: {
     [props.sections, totals],
   );
   const l = useMemo(() => layout(sections, rowH, headH, NONE_H), [sections, rowH, headH]);
+  laid.current = l;
   const drawAll = l.rows <= DRAW_ALL_UP_TO;
   const y0 = drawAll ? 0 : Math.max(0, view.top - timesH - OVER_ROWS * rowH);
   const y1 = drawAll ? l.height : view.top - timesH + view.height + OVER_ROWS * rowH;
@@ -454,12 +470,21 @@ export function Guide(props: {
 
   // ---- The tab stop, and moving it ----
   const [active, setActive] = useState<Active | null>(null);
-  // A move under way, and what had focus as it began: its row may still be loading.
-  const waiting = useRef<{ from: Element | null } | null>(null);
+  // A move under way, as its row may still be loading: where to, what had focus as it began, and
+  // whether it only takes focus back to where it was.
+  const waiting = useRef<{ row: number; from: Element; back: boolean } | null>(null);
   const moving = useRef(false);
-  /** The last cell focus was in. */
-  const held = useRef<Active | null>(null);
-  useEffect(() => setActive((was) => (waiting.current ? was : null)), [props.sections, props.window.from]);
+  useEffect(() => {
+    if (!waiting.current && !focusedKey()) setActive(null);
+  }, [props.sections, props.window.from]);
+  // A list that grows or shrinks above the cell focus is in changes its row's number.
+  useEffect(() => {
+    const key = focusedKey();
+    if (!key || waiting.current) return;
+    const here = cellOf(key);
+    held.current = heldAt(here);
+    setActive((was) => (was?.row === here.row ? was : here));
+  }, [l, props.window.from]);
   /** The time at the left of what's in view. */
   const leftTime = () => props.window.from + ((scroller.current?.scrollLeft ?? 0) / ppm) * MINUTE;
   const at = props.today ? now : leftTime();
@@ -522,13 +547,37 @@ export function Guide(props: {
     } else scroll.scrollLeft = scroll.scrollLeft;
     setView({ top: scroll.scrollTop, height: scroll.clientHeight || view.height });
   };
-  const moveTo = (next: Active, center = false) => {
-    waiting.current = { from: document.activeElement };
+  const moveTo = (next: Active, center = false, back = false) => {
+    waiting.current = { row: next.row, from: document.activeElement ?? document.body, back };
     setActive(next);
     reveal(next.row, next.at, center);
   };
+  // The cell focus was in went, behind what's open over the guide or as the
+  // list changed (its star taken away), and focus is nowhere: it goes back to
+  // that place, or the last row left of its section.
+  const wasCovered = useRef(props.covered);
   useLayoutEffect(() => {
-    if (!waiting.current || !stop) return;
+    const uncovered = wasCovered.current;
+    wasCovered.current = props.covered;
+    const last = held.current;
+    const move = waiting.current;
+    const now = document.activeElement ?? document.body;
+    // A TV's page puts focus on its first control once what had it is gone: nobody chose that.
+    const left = move && (move.back ? move.from === document.body : !move.from.isConnected);
+    if (left && now !== document.body && !panel.current?.contains(now)) move.from = now;
+    if (props.covered || !last || !l.rows || (now !== document.body && !(move?.back && now === move.from))) return;
+    // On its way somewhere else, that's still there.
+    if (move && !move.back && active && active.row < l.rows) return;
+    const s = sections.findIndex((section) => section.key === last.section);
+    const total = sections[s]?.total ?? 0;
+    const row = total ? l.rowStart[s]! + Math.min(last.index, total - 1) : Math.min(last.row, l.rows - 1);
+    if (move && active?.row === row) return;
+    // Scrolled out of the rows drawn: going back would undo the scroll.
+    if (!move && !uncovered && last.index < total && !drawnRows.some((i) => i.row === row)) held.current = null;
+    else moveTo({ row, at: active?.row === last.row ? active.at : last.at }, false, true);
+  });
+  useLayoutEffect(() => {
+    if (!waiting.current || !stop || active?.row !== waiting.current.row) return;
     // Focus went elsewhere while the row loaded: it stays there.
     const now = document.activeElement;
     if (now && now !== document.body && now !== waiting.current.from && !panel.current?.contains(now)) {
@@ -536,28 +585,13 @@ export function Guide(props: {
       return;
     }
     const element = rowsBox.current?.querySelector<HTMLElement>(`[data-key="${stop}"]`);
-    if (element && active && stop === keyIn(active.row, active.at)) {
+    if (element && stop === keyIn(active.row, active.at)) {
       moving.current = true;
       element.focus({ preventScroll: true });
       moving.current = false;
       if (onTv()) panel.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
       waiting.current = null;
     }
-  });
-  // The cell focus was in went, behind what's open over the guide or as the
-  // list changed (its star taken away), and focus is nowhere: it goes back to
-  // that place, or the last row left.
-  const wasCovered = useRef(props.covered);
-  useLayoutEffect(() => {
-    const uncovered = wasCovered.current;
-    wasCovered.current = props.covered;
-    const last = held.current;
-    if (props.covered || !last || !l.rows || document.activeElement !== document.body) return;
-    // On its way already, unless the row it waits for went too.
-    if (waiting.current && (!active || active.row < l.rows)) return;
-    // Scrolled out of the rows drawn: going back would undo the scroll.
-    if (!uncovered && last.row < l.rows && !drawnRows.some((i) => i.row === last.row)) held.current = null;
-    else moveTo({ row: Math.min(last.row, l.rows - 1), at: active?.row === last.row ? active.at : last.at });
   });
   // Focus left the rows for somewhere else on the page, not for what opens over them: no place to go back to.
   const onBlur = (event: ReactFocusEvent<HTMLDivElement>) => {

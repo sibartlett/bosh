@@ -6,7 +6,15 @@
 import { openPlayer, playerQueue, playerDirection } from "../navigation/player";
 import { guidePanel } from "../navigation/guide";
 import { controlDirection } from "../navigation/controls";
-import { editParts, fieldExit, forgetField, leaveWhenStuck, rememberField, rememberResult } from "../navigation/fields";
+import {
+  editParts,
+  fieldExit,
+  forgetField,
+  leaveWhenStuck,
+  selecting,
+  rememberField,
+  rememberResult,
+} from "../navigation/fields";
 import { rememberCard, shelfHeading, shelfRow } from "../navigation/shelf";
 import { enter } from "../navigation/enter";
 import { markedStart, startRow } from "../navigation/start";
@@ -263,7 +271,7 @@ function closest(from: Element, key: string, set: HTMLElement[]): HTMLElement | 
         Math.min(r.right, c.right) - Math.max(r.left, c.left),
       ];
     }
-    const heading = shelfHeading(from, el, key, overlap, r.left >= c.right);
+    const heading = shelfHeading(from, el, key, overlap);
     if (heading === "prefer") return el;
     if (heading === "skip") continue;
     const score = Math.max(0, primary) + (overlap > 0 ? 0 : offset * 2);
@@ -564,7 +572,7 @@ function onKey(e: KeyboardEvent) {
     e.preventDefault();
     return;
   }
-  if (!arrows.has(e.key)) return;
+  if (!arrows.has(e.key) || (!pad && selecting(here, e))) return;
   moveByArrow(e, here, pad);
 }
 
@@ -572,7 +580,7 @@ function moveByArrow(e: KeyboardEvent, here: Element | null, pad: boolean) {
   const overlay = scope() !== document;
   // The browser has the key. In a text box it may have nowhere to go with it.
   const native = () => {
-    if (!e.isComposing) leaveWhenStuck(here, () => moveByArrow(e, here, pad));
+    if (!e.isComposing) leaveWhenStuck(here, e.key, () => moveByArrow(e, here, pad));
   };
   if (here) {
     const input = {

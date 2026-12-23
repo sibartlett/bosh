@@ -1,6 +1,6 @@
 import { focusable, shown } from "../ui/focusable";
 import type { Handler } from "./direction";
-import { rowsArea } from "./rows";
+import { rowsArea, usable } from "./rows";
 import { outOfSight, scrollStep } from "./scroll";
 
 /** What a disclosure has opened, below it on the page: not a menu or a panel over it. */
@@ -20,7 +20,7 @@ function contents(from: Element) {
 export const disclosure: Handler = ({ from, key, nearest }) => {
   const opened = key === "ArrowDown" && contents(from);
   if (!opened) return;
-  const stop = (el: HTMLElement) => el !== from && shown(el);
+  const stop = (el: HTMLElement) => el !== from && usable(el);
   const inside = [...opened.querySelectorAll<HTMLElement>(focusable)];
   if (inside.some(stop)) {
     // Rows already take what's opened in turn.

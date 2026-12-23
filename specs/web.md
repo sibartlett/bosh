@@ -2637,8 +2637,8 @@ confirmed web-client session:
   is in the page. Back closes an open folder picker before it leaves
   the page.
 - **Right to left**, the sidebar is at the right: Right leads to it, and
-  shelves, tabs and the carousel turn round with it. The guide's hours
-  still run left to right.
+  shelves, tabs and the carousel turn round with it. The guide still runs
+  left to right, so Left from a channel is what leads out of it.
 - **Shelves** suspend scroll snapping while focused in every layout.
   Horizontal directions reveal the selected card immediately. When a
   shelf changes width, keep the focused card in view. An unavailable card

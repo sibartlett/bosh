@@ -1,5 +1,6 @@
 // A controller cannot operate the browser's native popup. Show the same
 // choices in a modal and commit only on OK, so Back leaves the field alone.
+import { shown } from "../ui/focusable";
 import { closeModal, lastOpened, showModal } from "../ui/modal";
 const unavailable = ":disabled, [hidden], optgroup[hidden] *, optgroup:disabled *";
 
@@ -12,7 +13,7 @@ export const activeMenu = () => lastOpened("dialog[open], [role=dialog]");
  * else the last.
  */
 function openInPlace(within: ParentNode) {
-  const all = [...within.querySelectorAll("[data-nav-dismiss]")];
+  const all = [...within.querySelectorAll("[data-nav-dismiss]")].filter(shown);
   return all.find((el) => el.contains(document.activeElement)) ?? all.at(-1);
 }
 

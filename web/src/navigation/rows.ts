@@ -4,11 +4,12 @@
 // passed over, whatever the distances between them.
 import { focusable, shown } from "../ui/focusable";
 import { controlDirection } from "./controls";
-import { across, forward, outward, type Handler } from "./direction";
+import { across, outward, type Handler } from "./direction";
 import { scrollStep } from "./scroll";
 import { segmentInput } from "./segments";
 
-const usable = (el: HTMLElement) => !el.matches(":disabled, [aria-disabled=true]") && shown(el);
+/** One that can take focus and be used now. */
+export const usable = (el: HTMLElement) => !el.matches(":disabled, [aria-disabled=true]") && shown(el);
 
 /** The area you're in, in the list of areas beside a page. */
 export function currentList() {
@@ -128,7 +129,7 @@ export const rows: Handler = ({ from, key, pad, nearest, rail }) => {
   const at = all.findIndex((row) => row.some((box) => box.el === from));
   const row = all[at]!;
   const i = row.findIndex((box) => box.el === from);
-  const next = across(key) ? row[i + (forward(area, key) ? 1 : -1)]?.el : undefined;
+  const next = across(key) ? row[i + (key === "ArrowRight" ? 1 : -1)]?.el : undefined;
   // Radios side by side keep Left and Right. One above another are left
   // with them, as any other control is: OK chooses.
   const beside = radio(from) && next && radio(next) && next.name === from.name;

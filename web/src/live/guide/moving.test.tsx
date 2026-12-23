@@ -3,6 +3,7 @@
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../../shell/Shell";
+import { setTvMode, startTv, stopTv } from "../../shell/tv";
 import { me, serve, start, type Route } from "../../testing";
 
 const channel = (n: number, favorite = false) => ({
@@ -67,15 +68,21 @@ function signedIn(channels: number, routes: Record<string, Route> = {}) {
 }
 
 let stars = true;
+// On a TV, what the page puts focus on has to be drawn.
+let drawn = false;
 beforeEach(() => {
   stars = true;
+  drawn = false;
   vi.stubGlobal("scrollTo", vi.fn());
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-    return this.matches(".lv-star") && stars ? new DOMRect(0, 0, 36, 36) : new DOMRect();
+    return (this.matches(".lv-star") ? stars : drawn) ? new DOMRect(0, 0, 36, 36) : new DOMRect();
   });
 });
 
 afterEach(() => {
+  setTvMode(false);
+  stopTv();
+  localStorage.removeItem("bosh-tv");
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -183,4 +190,85 @@ test("the last favorite's star taken away, focus goes to the one before it", asy
   fireEvent.click(star);
   await waitFor(() => expect(star.isConnected).toBe(false));
   await waitFor(() => expect(focused()).toBe("Remove Channel 2 from Favorites"));
+});
+
+/** The TV layout, whose page puts focus on its first control when what had it is gone. */
+function onTv() {
+  drawn = true;
+  startTv();
+  setTvMode(true);
+}
+
+test("on a TV, a channel's number leads to it though its row is still loading", async () => {
+  onTv();
+  const loads: (() => void)[] = [];
+  signedIn(400, {
+    "GET /api/v1/live/channels/place": () => ({ status: 200, body: { place: 299 } }),
+    "GET /api/v1/live/guide": async (_, url) => {
+      if (Number(url.searchParams.get("cursor") ?? "0") >= 200) await new Promise<void>((done) => loads.push(done));
+      return { status: 200, body: rows(url, 400) };
+    },
+  });
+  const cell = await labeled("Now 2,");
+  act(() => cell.focus());
+  press("3", "0", "0", "Enter");
+  await waitFor(() => expect(loads.length).toBeGreaterThan(0));
+  await waitFor(() => expect(cell.isConnected).toBe(false));
+  loads.forEach((load) => load());
+  await waitFor(() => expect(focused()).toBe("Now 300"));
+});
+
+/** Favorites, then a group: what a star changes moves the group's rows. */
+function favorites(...first: number[]) {
+  let list = first;
+  const all = [1, 2, 3, 4, 5];
+  signedIn(5, {
+    "GET /api/v1/live/groups": () => {
+      const { status, body } = group(5, list.length);
+      const [one] = body.items;
+      return { status, body: { ...body, items: [one!, { ...one!, id: "g2", name: "More" }] } };
+    },
+    "GET /api/v1/live/guide": (_, url) => {
+      const body = rows(url, 5);
+      const mine = url.searchParams.get("favorites") !== null;
+      const kept = (mine ? list : all).map((n) => ({
+        ...body.rows[n - 1]!,
+        channel: channel(n, list.includes(n)),
+      }));
+      return { status: 200, body: { rows: kept, total: kept.length, next: null } };
+    },
+    "PUT /api/v1/live/channels/ch4/favorite": () => {
+      list = [...list, 4];
+      return { status: 204 };
+    },
+    "DELETE /api/v1/live/channels/ch2/favorite": () => {
+      list = list.filter((n) => n !== 2);
+      return { status: 204 };
+    },
+  });
+}
+
+test("a star pressed keeps the guide's place, though its row's number changes", async () => {
+  favorites(1);
+  const star = await labeled("Add Channel 4 to Favorites");
+  act(() => star.focus());
+  fireEvent.click(star);
+  await waitFor(() => expect(document.querySelectorAll(".lv-guide [aria-label^='Watch 4 ']")).toHaveLength(2));
+  // The group's fourth row was the guide's fifth, and is now its sixth.
+  await waitFor(() => expect(star.dataset.key).toBe("5:s"));
+  expect(focused()).toBe("Remove Channel 4 from Favorites");
+  await waitFor(() =>
+    expect([...document.querySelectorAll(".lv-guide [tabindex='0']")]).toEqual([document.activeElement]),
+  );
+});
+
+test.each(["a desktop", "a TV"])("the last favorite taken away leaves focus among the favorites on %s", async (on) => {
+  if (on === "a TV") onTv();
+  favorites(1, 2);
+  const star = await labeled("Remove Channel 2 from Favorites");
+  act(() => star.focus());
+  fireEvent.click(star);
+  await waitFor(() => expect(star.isConnected).toBe(false));
+  await waitFor(() => expect(focused()).toBe("Remove Channel 1 from Favorites"));
+  expect(document.activeElement).toBe(document.querySelector(".lv-guide .lv-star"));
 });

@@ -48,10 +48,13 @@ export function scrollStep(el: Element, key: string) {
     box.scrollHeight > box.clientHeight + 1 &&
     scrolls(box) &&
     (down ? box.scrollTop + box.clientHeight < box.scrollHeight - 1 : box.scrollTop > 0);
+  // The window's own part, where the page's styles may say nothing of scrolling.
+  const page = document.documentElement;
+  const more = down ? window.scrollY + window.innerHeight < page.scrollHeight - 1 : window.scrollY > 0;
   let box: Element | null = el;
   while (box && top?.contains(box) && !canScroll(box)) box = box.parentElement;
   if (box && top?.contains(box)) box.scrollBy(by(box.clientHeight));
-  else if (top?.matches("main") && past(top, down ? window.innerHeight : topOfPage(), down))
+  else if (more && top?.matches("main") && past(top, down ? window.innerHeight : topOfPage(), down))
     window.scrollBy(by(window.innerHeight));
   else return false;
   readFrom = el;

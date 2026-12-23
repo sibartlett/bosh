@@ -271,7 +271,7 @@
     const at = all.findIndex((row) => row.some((box) => box.el === from));
     const i = all[at].findIndex((box) => box.el === from);
     if (across(key)) {
-      const next = all[at][i + ((key === "ArrowRight") === !rtl(area) ? 1 : -1)];
+      const next = all[at][i + (key === "ArrowRight" ? 1 : -1)];
       if (next) return next.el;
       return outward(key) && !dialog ? currentArea() || railHere() || null : null;
     }
@@ -831,9 +831,11 @@
     moveFrom(e, here, pad, desktop);
   });
   function moveFrom(e, here, pad, desktop) {
+    // Selecting text with Shift, the arrow is the field's even at its end.
+    if (!pad && e.shiftKey && here?.matches("input, textarea") && here.selectionStart !== null) return;
     if (owns(here, e.key, pad)) {
       if (pad) e.preventDefault();
-      else if (here.matches("textarea")) {
+      else if (here.matches("textarea") && !across(e.key)) {
         // On its first or last line the caret stays where it is, and the arrow leaves.
         const { selectionStart, selectionEnd } = here;
         setTimeout(() => {

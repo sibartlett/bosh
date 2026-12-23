@@ -79,6 +79,10 @@ export function editParts(el: Element | null, repeat: boolean) {
   return true;
 }
 
+/** Selecting text with Shift: the arrow is the field's, even where the selection can go no further. */
+export const selecting = (el: Element | null, e: KeyboardEvent) =>
+  e.shiftKey && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && el.selectionStart !== null;
+
 // The text box the browser couldn't move the caret further in.
 let stuck: Element | null = null;
 
@@ -87,8 +91,8 @@ let stuck: Element | null = null;
  * the last line, which only the browser knows once they wrap, the caret
  * stays where it is, and the arrow leaves.
  */
-export function leaveWhenStuck(el: Element | null, leave: () => void) {
-  if (!(el instanceof HTMLTextAreaElement)) return;
+export function leaveWhenStuck(el: Element | null, key: string, leave: () => void) {
+  if (!(el instanceof HTMLTextAreaElement) || across(key)) return;
   const { selectionStart, selectionEnd } = el;
   // Once the browser has done what it does with the key.
   setTimeout(() => {

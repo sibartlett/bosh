@@ -55,10 +55,13 @@ export const shelf: Handler = ({ from, key, nearest, rail }) => {
 };
 
 // Up reaches All directly above, or from the last card that's a stop in a short row.
-export function shelfHeading(from: Element, to: Element, key: string, overlap: number, beyond: boolean) {
+export function shelfHeading(from: Element, to: Element, key: string, overlap: number) {
   if (!to.matches(".shelf .heading a")) return;
   if (key === "ArrowDown") return "skip";
   if (key !== "ArrowUp" || overlap > 0) return;
   const row = shelfRow(from);
-  return beyond && row && to.closest(".shelf")?.contains(row) && cards(row).at(-1) === from ? "prefer" : "skip";
+  const at = from.getBoundingClientRect();
+  const link = to.getBoundingClientRect();
+  const beyond = row && (toward(row, "ArrowRight") ? link.left >= at.right : link.right <= at.left);
+  return beyond && to.closest(".shelf")?.contains(row) && cards(row).at(-1) === from ? "prefer" : "skip";
 }

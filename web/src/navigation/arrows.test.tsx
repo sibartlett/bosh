@@ -12,10 +12,14 @@ import { showModal } from "../ui/modal";
 // What a test lays out: data-at="x y width height". jsdom lays nothing out.
 beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-    const [x = 0, y = 0, w = 0, h = 0] = (this.dataset.at ?? "").split(" ").map(Number);
+    const [x = 0, y = 0, w = 0, h = 0] = (this.dataset.at ?? (this.matches("[data-nav-dismiss]") ? "0 0 100 100" : ""))
+      .split(" ")
+      .map(Number);
     return new DOMRect(x, y - scrolled, w, h);
   });
   vi.spyOn(window, "scrollBy").mockImplementation(((to: ScrollToOptions) => (scrolled += to.top!)) as never);
+  vi.spyOn(window, "scrollY", "get").mockImplementation(() => scrolled);
+  vi.spyOn(document.documentElement, "scrollHeight", "get").mockImplementation(() => pageHeight);
   startTv();
   setTvMode(true);
 });
@@ -24,6 +28,7 @@ afterEach(() => {
   stopTv();
   cleanup();
   scrolled = 0;
+  pageHeight = 2000;
   document.documentElement.removeAttribute("dir");
   sessionStorage.clear();
   localStorage.removeItem("bosh-tv");
@@ -32,6 +37,7 @@ afterEach(() => {
 });
 
 let scrolled = 0;
+let pageHeight = 2000;
 const named = (name: string) => screen.getByText(name, { selector: "a, button, summary" });
 const focused = () => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent;
 /** Presses each key in turn from what has focus, and says where each led. */
@@ -68,6 +74,41 @@ test("right to left, a shelf ends at the left and the sidebar is past its first 
   named("One").focus();
   expect(press("ArrowLeft", "ArrowLeft", "ArrowLeft")).toEqual(["Two", "Three", "Three"]);
   expect(press("ArrowRight", "ArrowRight", "ArrowRight")).toEqual(["Two", "One", "Home"]);
+});
+
+test("right to left, a row's controls and a short shelf's link are met as they're drawn", () => {
+  document.documentElement.dir = "rtl";
+  render(
+    <>
+      {rail("900 0 100 40")}
+      <main>
+        <div data-nav-rows="">
+          <button data-at="100 0 80 40">Left</button>
+          <button data-at="300 0 80 40">Middle</button>
+          <button data-at="500 0 80 40">Right</button>
+        </div>
+        <section className="shelf">
+          <div className="heading">
+            <a href="/all" data-at="100 100 80 40">
+              All
+            </a>
+          </div>
+          <div className="poster-row">
+            <a href="/one" className="entry" data-at="700 150 80 80">
+              One
+            </a>
+            <a href="/two" className="entry" data-at="600 150 80 80">
+              Two
+            </a>
+          </div>
+        </section>
+      </main>
+    </>,
+  );
+  named("Middle").focus();
+  expect(press("ArrowLeft", "ArrowRight", "ArrowRight", "ArrowRight")).toEqual(["Left", "Middle", "Right", "Home"]);
+  named("Two").focus();
+  expect(press("ArrowUp")).toEqual(["All"]);
 });
 
 test("an unavailable Continue Watching card is a stop, so its Remove can be reached", () => {
@@ -172,6 +213,31 @@ test("a text box keeps Up and Down between its lines, and gives them up at its e
   await waitFor(() => expect(focused()).toBe("Below"));
 });
 
+test("selecting text to a field's end stays in the field, and asks nothing more of it", async () => {
+  render(
+    <main>
+      <button data-at="0 0 100 40">Above</button>
+      <textarea aria-label="Message" defaultValue={"one\ntwo"} data-at="0 50 100 40" />
+      <button data-at="0 100 100 40">Below</button>
+    </main>,
+  );
+  const box = screen.getByLabelText<HTMLTextAreaElement>("Message");
+  box.focus();
+  const timers = vi.spyOn(window, "setTimeout");
+  for (const [key, from, to] of [
+    ["ArrowDown", 4, 7],
+    ["ArrowDown", 7, 7],
+    ["ArrowLeft", 0, 3],
+  ] as const) {
+    box.setSelectionRange(from, to);
+    expect(fireEvent.keyDown(box, { key, shiftKey: true })).toBe(true);
+  }
+  // Without Shift as well, Left and Right are the caret's while there's a selection to leave.
+  expect(fireEvent.keyDown(box, { key: "ArrowLeft" })).toBe(true);
+  expect(timers).not.toHaveBeenCalled();
+  expect(focused()).toBe("Message");
+});
+
 test("Down past the last control scrolls only to what's still unread, never from the sidebar or a list", () => {
   render(
     <>
@@ -205,6 +271,22 @@ test("Down past the last control scrolls only to what's still unread, never from
   // Up comes back to the control before it moves on.
   press("ArrowUp", "ArrowUp");
   expect(scrolled).toBe(end - 240);
+});
+
+test("a page that can't scroll keeps no arrow for what's cut off below it", () => {
+  pageHeight = innerHeight;
+  render(
+    <main data-at="0 0 900 760">
+      <details open data-at="0 100 900 600">
+        <summary data-at="0 100 200 40">Show as a table</summary>
+        <p data-at="0 700 900 300">Ten rows, clipped</p>
+        <select aria-label="Saving" disabled data-at="0 150 100 40" />
+      </details>
+      <button data-at="0 720 100 40">Next</button>
+    </main>,
+  );
+  named("Show as a table").focus();
+  expect(press("ArrowDown")).toEqual(["Next"]);
 });
 
 test("Down from an open disclosure reads what it opened before passing it", () => {
