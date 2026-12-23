@@ -339,7 +339,7 @@ mod tests {
              BOSH_OIDC_NAME too"
         );
         for (name, value) in [
-            ("BOSH_OIDC_ISSUER", "auth.example.org"),
+            ("BOSH_OIDC_ISSUER", "id.example.org"),
             ("BOSH_OIDC_ISSUER", "https://sam:hunter2@auth.example.com"),
             ("BOSH_OIDC_CLIENT_ID", "bosh\nbosh"),
             ("BOSH_OIDC_CLIENT_SECRET", "hunter2\nhunter2"),
