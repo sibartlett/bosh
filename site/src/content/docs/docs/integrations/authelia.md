@@ -117,16 +117,23 @@ If you use Settings, copy the address from Bosh.
 
 ## Link existing accounts
 
-1. In the browser where you checked your name, use your main profile.
-   Open **Account → Sign-in → Link Authelia…**. Confirm it’s you and
-   continue to Authelia. Look for **Linked as** when you return.
-2. In a private window, open the same Bosh address and choose **Sign in
-   with Authelia**. Check that you see your usual profiles and lists.
-3. Add existing members to `bosh-viewers`. Check that each person has
-   a second factor in Authelia. Ask them to open the same HTTPS address,
-   sign in to their existing Bosh account and switch to its main profile.
-   Each person repeats steps 1 and 2 with their own Authelia account.
-   Matching email addresses won’t link accounts.
+Link your owner account first, in the browser where you checked your
+name. Matching email addresses won’t link accounts.
+
+1. From your main profile, open **Account → Sign-in → Link Authelia…**.
+   Confirm it’s you and continue with your own Authelia account.
+2. Back in Bosh, check that **Linked as** shows your Authelia name.
+3. In a fresh browser session, open the same Bosh HTTPS address and
+   choose **Sign in with Authelia**. Check that you see your usual
+   profiles and lists.
+
+Once you’ve checked your own account, add existing members to
+`bosh-viewers`. Check that each has a second factor in Authelia.
+Ask each person to start in a browser where nobody is signed in to
+Bosh or Authelia. On a shared device, use a separate browser profile
+so Authelia can’t reuse someone else’s sign-in. Have each person sign
+in to their existing Bosh account at the same HTTPS address and follow
+steps 1 to 3 with their own Authelia account.
 
 ## Let a group join
 

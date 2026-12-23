@@ -103,15 +103,19 @@ use `BOSH_TMDB_API_KEY_FILE` with
 
 ## Notifications
 
-To offer email alerts, [connect a mail server](#mail-server) and open
-**Settings → Connections → Email notifications**. For other services,
-choose **Add ntfy** or **Add Discord** in **Connections**. For ntfy,
-enter the HTTPS address of the server without a topic. Choose who can
-use the service under **Available to**, then choose **Add**.
+As an administrator, open **Settings → Notifications**.
 
-Manage these services in **Settings → Notifications**. Each starts
-**Off**. Choose **Administrators only** or **Everyone**. Only main
-profiles with a verified address can receive email. People can now
+- For email, [connect a mail server](#mail-server), then return to
+  **Email notifications**. Only main profiles with a verified address
+  can receive email.
+- If ntfy or Discord is already connected, use its existing section.
+  To add the other service or connect your first one, choose **Add ntfy**
+  or **Add Discord**. For ntfy, enter the server’s HTTPS address
+  without a topic.
+
+Under **Available to**, choose **Administrators only** or **Everyone**
+to turn on delivery. The default is **Off**. For a new ntfy or Discord
+connection, choose **Add**. People can now
 [choose their alerts](/docs/using-bosh/lists-and-playlists/#hear-about-new-episodes).
 
 For shared server alerts, set up a topic or webhook under **Server alerts

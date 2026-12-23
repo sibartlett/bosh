@@ -32,9 +32,16 @@ domain. Replace `alerts.example.com` throughout with your ntfy name.
 Both Bosh and your devices must be able to reach that name and trust
 its HTTPS certificate.
 
+**Running Bosh in Docker?** The Bosh container has its own trusted
+certificates. Installing Caddy’s root certificate on the host alone
+won’t make Bosh trust it. For home-only access, use the [DNS challenge
+with your own domain](/docs/integrations/caddy/#at-home-with-your-own-domain)
+unless you can keep the root certificate trusted inside the container
+when you recreate it.
+
 1. For a new [ntfy installation](https://docs.ntfy.sh/install/), run
-   the following on the host. The volume
-   keeps the account database across container updates. Keep it private.
+   the following on the host. The volume keeps the account database
+   across container updates. Keep it private.
 
    ```sh wrap
    docker run -d --name ntfy --restart unless-stopped \
@@ -197,6 +204,12 @@ back won’t restore them.
   ntfy name points to Caddy from both Bosh and your device. Check the
   [certificate setup](/docs/integrations/caddy/#choose-a-certificate)
   for that name. Resolve any warning before signing in.
+- **The health page opens but Bosh can’t connect.** If Bosh runs in
+  Docker, check that the container trusts the certificate. After a
+  change, choose **Test** beside the saved destination in Bosh. For a
+  new topic, test it while setting up [personal alerts](#get-personal-alerts)
+  or [shared alerts](#share-server-alerts). Check that the message
+  arrives in ntfy.
 - **Test fails.** Check the health address from the Bosh server. Bosh
   won’t follow redirects. Check the exact topic and the token’s write
   permission. If you’ve run several tests, wait ten minutes.

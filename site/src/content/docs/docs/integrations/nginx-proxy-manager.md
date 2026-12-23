@@ -96,7 +96,7 @@ proxy so it can recognize it after a restart.
    Names**, enter `bosh.example.com` and press Enter.
 2. Keep **Scheme** at `http`. Set **Forward Hostname / IP** to `bosh`
    and **Forward Port** to `2674`. Turn on **Websockets Support** for
-   live updates and remote control. Leave **Cache Assets** off.
+   remote control. Leave **Cache Assets** off.
 
    ![The Details tab forwards bosh.example.com to bosh on port 2674 with Websockets Support on.](../../../../assets/docs/nginx-proxy-manager-details.webp)
 
@@ -161,6 +161,12 @@ proxy so it can recognize it after a restart.
    browser** on Wi-Fi. Then choose **Check from a phone** and
    [follow the mobile data check](/docs/managing-your-server/away-from-home/#check-from-away).
    Confirm Bosh counts the phone as away. Play a movie and skip ahead.
+5. If you want to check WebSockets, open the same HTTPS address on
+   your phone and in another browser. Use the same account and profile
+   on both.
+   [Use your phone as a remote](/docs/using-bosh/watch-on-tv/#use-your-phone-as-a-remote)
+   to start a movie in the other browser. Choose **Pause** on the
+   phone and check that playback pauses in the other browser.
 
 ## If the connection fails
 
