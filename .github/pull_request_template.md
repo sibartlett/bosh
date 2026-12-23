@@ -7,13 +7,16 @@ Delete the comments and any section that doesn't apply.
 
 ## What changed
 
-<!-- What a person or a client sees, then specs and user guides changed (or why none needed to). -->
+<!-- What a person or a client sees, then specs and user guides changed (or why none needed to).
+For a change to what people see, say whether it [needs approval](../AGENTS.md#what-needs-approval) and why.
+If it does and no screenshot can show it, write "Waiting for the owner." here. -->
 
 ## Screenshots
 
 Waiting for the owner.
 
 <!--
+Where no approval is needed, the line above says "No approval needed:" and why.
 For visible changes add the visible label. After opening, replace this section with
 bun scripts/pr-screenshots.mjs NUMBER DIRECTORY --publish.
 Inspect every image for private data first. See [Screenshots](../AGENTS.md#screenshots).
