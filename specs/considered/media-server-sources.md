@@ -316,7 +316,7 @@ is a hand check.
 | Signing in | Quick Connect, or name and password | Name and password | Name and password, or a token made in Pley | Plex's PIN flow through plex.tv |
 | The original | `?static=true`, ranges, no permission checked | The same | The same (its Jellyfin-compatible API) | `/library/parts/…`, ranges; "Allow downloads" to check (PLX-2) |
 | Their conversion | `PlaybackInfo`, then a stream or HLS | The same | The same, by its own transcoder | Universal transcode |
-| Changes | Websocket, polling, full listing for removals | The same, its own websocket path | Websocket by library, full listing | Websocket if the account may, polling, full listing |
+| Changes | Websocket, polling, full listing for removals | The same, its own websocket path | Websocket by library, full listing | Websocket (a shared account's access to check, PLX-2), polling, full listing |
 | Ids | `ProviderIds` | `ProviderIds` | `ProviderIds` (TMDB, TVDB, IMDb) | `Guid` list, or a legacy `guid` |
 | Away from their network | Free | Free | Free | Needs a Plex Pass or Remote Watch Pass (PLX-3) |
 | Source | Open (GPL-2.0) | Closed | Open (AGPL-3.0) | Closed |
@@ -720,8 +720,9 @@ decision ([Open questions](#open-questions)).
 - **Least privilege**: Bosh asks only for what a player needs. It never
   uses an administrator's account or key where a user's will do, and the
   setup says so when the account it signs in with is an administrator
-  there. The household's own Plex is the exception: Bosh signs in as its
-  owner, so the token it keeps is the owner's.
+  there. For the household's own Plex no other account will do: Bosh signs
+  in as its owner, so the key and tokens it keeps reach the owner's Plex
+  account, and the setup says so.
 
 ## Another Bosh
 
@@ -838,6 +839,7 @@ Still open, for the owner:
   the account Bosh signs in with, the household's own, and Plex can act on
   it. Clause (c), on "the benefit of any third party", reads against a
   friend's share merged for the whole household, which is why one would go
-  only into a library of its own. If the terms still seem too much then,
-  leave friends' shares out. If they're supported, setup says plainly that
-  a friend's share uses the friend's goodwill and Plex's terms.
+  only into a library of its own. If the checks' results or the terms rule
+  them out, leave friends' shares out. If they're supported, setup says
+  plainly that a friend's share uses the friend's goodwill and Plex's
+  terms.
