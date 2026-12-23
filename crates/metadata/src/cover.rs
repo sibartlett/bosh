@@ -29,14 +29,15 @@ use std::sync::LazyLock;
 
 use fast_image_resize as fir;
 use image::codecs::jpeg::JpegEncoder;
-use image::{DynamicImage, ImageDecoder, Rgb, RgbImage};
+use image::metadata::Orientation;
+use image::{ColorType, DynamicImage, ImageDecoder, Rgb, RgbImage};
 use tokio::sync::Semaphore;
 
 use catalog::{Catalog, ComposedCover, Cover, CoverShape, Picture};
 
 use crate::blobs::Blobs;
 use crate::picture::Format;
-use crate::resize::{Ask, BOUNDS, MAX_HELD, caught, open};
+use crate::resize::{Ask, BOUNDS, MAX_HELD, caught, on_its_side, open};
 
 /// A cover's size.
 pub const WIDTH: u32 = 960;
@@ -76,7 +77,7 @@ async fn compose(blobs: &Blobs, cover: &ComposedCover) -> io::Result<Option<Stri
     if hashes.is_empty() || hashes.len() > AT_MOST || blobs.resizer().has_failed(&cover.key) {
         return Ok(None);
     }
-    let _turn = MAKING.acquire().await.map_err(io::Error::other)?;
+    let turn = MAKING.acquire().await.map_err(io::Error::other)?;
     // Tried by another request while this one waited.
     if blobs.resizer().has_failed(&cover.key) {
         return Ok(None);
@@ -94,12 +95,23 @@ async fn compose(blobs: &Blobs, cover: &ComposedCover) -> io::Result<Option<Stri
         let Some(bytes) = bytes else { return Ok(None) };
         posters.push(bytes);
     }
-    let Some(made) = blobs.resizer().run(move || caught(|| draw(shape, &posters)).flatten()).await? else {
-        blobs.resizer().failed(&cover.key);
-        tracing::warn!(key = cover.key, posters = ?hashes, "a cover can't be made: one of its posters can't be read");
-        return Ok(None);
-    };
-    Ok(Some(blobs.put(made).await?))
+    // It holds its turn to the end, and is remembered if it can't be made,
+    // even if the request goes away.
+    let (resizer, wanted) = (blobs.resizer().clone(), cover.clone());
+    let made = blobs.resizer().run(move || {
+        let _turn = turn;
+        let made = caught(|| draw(shape, &posters)).flatten();
+        if made.is_none() {
+            resizer.failed(&wanted.key);
+            let posters = &wanted.posters;
+            tracing::warn!(key = wanted.key, ?posters, "a cover can't be made: one of its posters can't be read");
+        }
+        made
+    });
+    match made.await? {
+        Some(made) => Ok(Some(blobs.put(made).await?)),
+        None => Ok(None),
+    }
 }
 
 /// The cover of `posters`, as a JPEG; `None` if one can't be read. Each is
@@ -170,22 +182,28 @@ fn poster(posters: &[Vec<u8>]) -> Option<RgbImage> {
     Some(cover)
 }
 
-/// A poster decoded, turned as its EXIF says; `None` if it can't be, or its
-/// pixels would take more than [`MAX_HELD`].
+/// A poster decoded, turned as its EXIF says; `None` if it can't be, or it
+/// and its copies would take more than [`MAX_HELD`].
 fn decode(bytes: &[u8]) -> Option<RgbImage> {
     let format = Format::of(bytes)?;
     let (decoder, orientation) = open(bytes, format, BOUNDS).ok()?;
-    if !holds(&decoder) {
+    if held(&decoder, orientation) > MAX_HELD {
         return None;
     }
-    let mut decoded = DynamicImage::from_decoder(decoder).ok()?;
+    let mut decoded = DynamicImage::ImageRgb8(DynamicImage::from_decoder(decoder).ok()?.into_rgb8());
     decoded.apply_orientation(orientation);
     Some(decoded.into_rgb8())
 }
 
-/// Whether a poster is small enough to decode, by its header.
-fn holds(decoder: &impl ImageDecoder) -> bool {
-    decoder.total_bytes() <= MAX_HELD
+/// What [`decode`] holds at once at most, in bytes, but for what the
+/// decoder makes for itself: a poster as it's decoded and its copy as RGB,
+/// then that and its copy turned.
+fn held(decoder: &impl ImageDecoder, orientation: Orientation) -> u64 {
+    let (width, height) = decoder.dimensions();
+    let rgb = u64::from(width) * u64::from(height) * 3;
+    let copied = if decoder.color_type() == ColorType::Rgb8 { 0 } else { rgb };
+    let turned = if on_its_side(orientation) { rgb * 2 } else { 0 };
+    decoder.total_bytes().saturating_add(copied).max(turned)
 }
 
 /// `picture` scaled to cover `width` by `height`, cropped across the middle
@@ -305,28 +323,52 @@ mod tests {
 
     #[test]
     fn a_poster_too_large_to_hold_isnt_decoded() {
-        // A PNG that says it's 16,000 by 16,000, with a row of pixels: 768 MB.
+        // A grey PNG that says it's 16,000 by 12,000, with a row of pixels:
+        // 192 MB, but its copy is 576 MB.
         let mut png = Vec::new();
-        let one = RgbImage::new(16_000, 1);
-        image::ImageEncoder::write_image(
-            image::codecs::png::PngEncoder::new(&mut png),
-            one.as_raw(),
-            16_000,
-            1,
-            image::ExtendedColorType::Rgb8,
-        )
-        .expect("encoded");
-        png[20..24].copy_from_slice(&16_000_u32.to_be_bytes());
+        let row = image::GrayImage::new(16_000, 1);
+        row.write_to(&mut io::Cursor::new(&mut png), image::ImageFormat::Png).expect("encoded");
+        png[20..24].copy_from_slice(&12_000_u32.to_be_bytes());
         let sum = !png[12..29].iter().fold(!0_u32, |sum, byte| {
             (0..8).fold(sum ^ u32::from(*byte), |sum, _| (sum >> 1) ^ (0xEDB8_8320 * (sum & 1)))
         });
         png[29..33].copy_from_slice(&sum.to_be_bytes());
         let (decoder, _) = open(&png, Format::Png, BOUNDS).expect("its header is right");
-        assert_eq!(decoder.dimensions(), (16_000, 16_000));
-        assert!(!holds(&decoder), "left alone, by its header");
+        assert_eq!(held(&decoder, Orientation::NoTransforms), 768_000_000);
         assert!(decode(&png).is_none());
-        let small = jpeg(480, 720, 250);
-        assert!(holds(&open(&small, Format::Jpeg, BOUNDS).expect("its header").0));
+        // Decoded as RGB, it's copied only to turn it on its side.
+        let small = jpeg(400, 600, 250);
+        let (decoder, _) = open(&small, Format::Jpeg, BOUNDS).expect("its header");
+        assert_eq!(held(&decoder, Orientation::Rotate180), 720_000);
+        assert_eq!(held(&decoder, Orientation::Rotate90), 1_440_000);
+        assert_eq!(decode(&small).map(|picture| picture.dimensions()), Some((400, 600)));
+    }
+
+    #[tokio::test]
+    async fn a_cover_that_cant_be_made_is_remembered_though_its_request_went_away() {
+        use crate::resize::tests::{panicking, panics};
+
+        let dir = tempfile::tempdir().expect("a folder");
+        let blobs = Blobs::new(dir.path());
+        let poster = panicking(302, 450);
+        let hash = blobs.put(poster.clone()).await.expect("stored");
+        let cover = ComposedCover { shape: CoverShape::Poster, key: "gone".to_owned(), posters: vec![hash] };
+        let mut request = Box::pin(compose(&blobs, &cover));
+        let begun = std::future::poll_fn(|cx| {
+            if panics(&poster) > 0 {
+                return std::task::Poll::Ready(());
+            }
+            cx.waker().wake_by_ref();
+            request.as_mut().poll(cx).map(|_| ())
+        });
+        tokio::time::timeout(std::time::Duration::from_secs(20), begun).await.expect("it's drawn");
+        drop(request);
+        let remembered = async {
+            while !blobs.resizer().has_failed(&cover.key) {
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(20), remembered).await.expect("remembered");
     }
 
     #[tokio::test]
