@@ -160,6 +160,11 @@
 .cl-nothing-found p {
   margin: 0;
 }
+@media (pointer: coarse) {
+  .cl-nothing-found .link-button {
+    min-height: 44px;
+  }
+}
 .cl-arrange {
   margin: var(--space-section) 0 0;
   padding-top: 16px;
