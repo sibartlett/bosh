@@ -4,7 +4,8 @@
 // passed over, whatever the distances between them.
 import { focusable, shown } from "../ui/focusable";
 import { controlDirection } from "./controls";
-import { across, forward, type Handler } from "./direction";
+import { across, forward, outward, type Handler } from "./direction";
+import { scrollStep } from "./scroll";
 import { segmentInput } from "./segments";
 
 const usable = (el: HTMLElement) => !el.matches(":disabled, [aria-disabled=true]") && shown(el);
@@ -25,27 +26,6 @@ export function currentOf<T extends HTMLElement | undefined>(start: T): T | HTML
       ? `input[type=radio][name="${CSS.escape(start.name)}"]:checked`
       : "a[aria-current]";
   return [...group.querySelectorAll<HTMLElement>(own)].find(usable) || start;
-}
-
-/**
- * Past an open dialog's first or last control: a box holding el that can
- * still scroll that way takes a step, so what's below the controls can be
- * read. Scrolled here, not by the browser, which would change a radio's or
- * a slider's value with the same key. Whether it scrolled.
- */
-export function scrollOverlay(el: Element, key: string) {
-  if (key !== "ArrowUp" && key !== "ArrowDown") return false;
-  const top = el.closest("dialog, [role=dialog], .p-queue");
-  for (let box = el.parentElement; box && top?.contains(box); box = box.parentElement) {
-    if (box.scrollHeight <= box.clientHeight + 1) continue;
-    const { overflowY } = getComputedStyle(box);
-    if (overflowY !== "auto" && overflowY !== "scroll") continue;
-    const down = key === "ArrowDown";
-    if (down ? box.scrollTop + box.clientHeight >= box.scrollHeight - 1 : box.scrollTop <= 0) continue;
-    box.scrollBy({ top: (down ? 1 : -1) * Math.min(box.clientHeight * 0.4, 120) });
-    return true;
-  }
-  return false;
 }
 
 const clips = (value: string) => value === "auto" || value === "scroll" || value === "hidden";
@@ -127,7 +107,7 @@ export const rows: Handler = ({ from, key, pad, nearest, rail }) => {
     if (across(key)) {
       // A page's heading (where focus goes when what it had is gone) finds the page's start, as anywhere.
       if (from.matches("h1")) return;
-      return key === "ArrowLeft" && !overlay ? (currentList() ?? rail() ?? "handled") : "handled";
+      return outward(key) && !overlay ? (currentList() ?? rail() ?? "handled") : "handled";
     }
     const top = from.getBoundingClientRect().top;
     const others = all.map((row) => row.filter((box) => box.el !== from)).filter((row) => row.length);
@@ -137,7 +117,7 @@ export const rows: Handler = ({ from, key, pad, nearest, rail }) => {
         : [...others].reverse().find((row) => row[0]!.r.bottom <= top + 1);
     if (to) return to[0]!.el;
     if (!overlay) return "exit";
-    scrollOverlay(from, key);
+    scrollStep(from, key);
     return "handled";
   }
   const at = all.findIndex((row) => row.some((box) => box.el === from));
@@ -153,14 +133,14 @@ export const rows: Handler = ({ from, key, pad, nearest, rail }) => {
   }
   if (across(key)) {
     if (next) return next;
-    if (key !== "ArrowLeft" || overlay) return "handled";
+    if (!outward(key) || overlay) return "handled";
     return currentList() ?? rail() ?? "handled";
   }
   const back = cameFrom.get(from);
   const to = all[at + (key === "ArrowDown" ? 1 : -1)];
   if (!to) {
     if (overlay) {
-      scrollOverlay(from, key);
+      scrollStep(from, key);
       return "handled";
     }
     // Below the last row there may be a part that keeps its own columns.

@@ -2364,7 +2364,7 @@ test("Up from a library's first shelf reaches the shelf's own link before the ta
   expect(focused()).toBe("0");
 });
 
-test("on a TV a date keeps Right for its parts and gives up Left, and a number gives up both", () => {
+test("on a TV the arrows leave a date until OK starts editing it, and leave a number", () => {
   startTv();
   setTvMode(true);
   render(
@@ -2377,11 +2377,26 @@ test("on a TV a date keeps Right for its parts and gives up Left, and a number g
       <button data-n="8">Last</button>
     </main>,
   );
-  screen.getByLabelText("Since").focus();
-  expect(fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" })).toBe(true);
+  const since = screen.getByLabelText("Since");
+  since.focus();
+  fireEvent.keyDown(since, { key: "ArrowRight" });
+  expect(focused()).toBe("5");
+  since.focus();
+  // OK: every arrow is the browser's, for the parts, until OK again.
+  expect(fireEvent.keyDown(since, { key: "Enter" })).toBe(false);
+  for (const key of ["ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown"])
+    expect(fireEvent.keyDown(since, { key })).toBe(true);
   expect(focused()).toBe("4");
-  fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
+  fireEvent.keyDown(since, { key: "Enter" });
+  fireEvent.keyDown(since, { key: "ArrowLeft" });
   expect(focused()).toBe("3");
+  // Leaving ends it as well.
+  since.focus();
+  fireEvent.keyDown(since, { key: "Enter" });
+  since.blur();
+  since.focus();
+  fireEvent.keyDown(since, { key: "ArrowRight" });
+  expect(focused()).toBe("5");
   screen.getByLabelText("Streams").focus();
   fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
   expect(focused()).toBe("8");

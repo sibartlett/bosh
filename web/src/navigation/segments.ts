@@ -1,5 +1,5 @@
 import { shown } from "../ui/focusable";
-import { across, forward, type Handler } from "./direction";
+import { across, forward, outward, type Handler } from "./direction";
 
 export const segmentInput = "[data-nav-segments] input[type=radio]";
 export const segments: Handler = ({ from, key, pad, rail }) => {
@@ -9,6 +9,6 @@ export const segments: Handler = ({ from, key, pad, rail }) => {
   const choices = [...group.querySelectorAll<HTMLInputElement>("input[type=radio]:enabled")].filter(shown);
   const next = choices[choices.indexOf(from) + (forward(group, key) ? 1 : -1)];
   // A controller moves focus and A commits. Native radios commit on movement.
-  if (!next && key === "ArrowLeft") return rail() ?? (pad ? "exit" : "native");
+  if (!next && outward(key)) return rail() ?? (pad ? "exit" : "native");
   return pad ? (next ?? "exit") : "native";
 };

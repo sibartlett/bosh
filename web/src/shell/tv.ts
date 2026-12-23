@@ -6,13 +6,22 @@
 import { openPlayer, playerQueue, playerDirection } from "../navigation/player";
 import { guidePanel } from "../navigation/guide";
 import { controlDirection } from "../navigation/controls";
-import { fieldExit, forgetField, rememberField, rememberResult } from "../navigation/fields";
+import {
+  editParts,
+  fieldExit,
+  forgetField,
+  leaveWhenStuck,
+  rememberField,
+  rememberResult,
+} from "../navigation/fields";
 import { rememberCard, shelfHeading, shelfRow } from "../navigation/shelf";
 import { enter } from "../navigation/enter";
 import { markedStart, startRow } from "../navigation/start";
 import { navigate } from "../navigation";
+import { across, outward } from "../navigation/direction";
 import { besideGrid } from "../navigation/library";
-import { currentList, currentOf, rows, scrolledAway, scrollOverlay } from "../navigation/rows";
+import { currentList, currentOf, scrolledAway } from "../navigation/rows";
+import { scrollStep } from "../navigation/scroll";
 import { segmentInput } from "../navigation/segments";
 import { useEffect, useSyncExternalStore } from "react";
 import { useLocation } from "react-router";
@@ -84,15 +93,16 @@ function part(el: Element): Part {
 function reachable(from: Element, key: string, all: HTMLElement[]): HTMLElement[][] {
   const here = part(from);
   const of = (...parts: Part[]) => all.filter((el) => parts.includes(part(el)));
-  if (key === "ArrowLeft" || key === "ArrowRight") {
+  if (across(key)) {
+    const out = outward(key);
     // Sideways never climbs into the top bar: Up from the top of the page does.
     // Along its own strip: the server's bar under the top bar never climbs into it.
     if (here === "bar") {
       const strip = from.closest("[data-tv=bar]");
-      return [all.filter((el) => strip?.contains(el)), key === "ArrowLeft" ? of("rail") : []];
+      return [all.filter((el) => strip?.contains(el)), out ? of("rail") : []];
     }
     if (here === "panel") return [all];
-    if (key === "ArrowLeft") return here === "page" ? [of("page", "list", "rail")] : [of("rail")];
+    if (out) return here === "page" ? [of("page", "list", "rail")] : [of("rail")];
     return here === "rail" ? [of("list", "page", "panel")] : [of("page", "panel")];
   }
   if (here === "rail" || here === "panel") return [of(here)];
@@ -151,10 +161,12 @@ function forgetPlace() {
 function nearest(from: Element, key: string, skipped = new Set<HTMLElement>()): HTMLElement | null {
   // The alphabet beside a library's posters is reached with Right (or Tab),
   // never by going up or down among them.
-  const letters = key === "ArrowRight" ? null : besideGrid();
+  const out = outward(key);
+  const into = across(key) && !out;
+  const letters = into ? null : besideGrid();
   const beside = letters?.contains(from) ? null : letters;
   const all = candidates(from).filter((el) => !skipped.has(el) && !el.closest(".rail-head") && !beside?.contains(el));
-  if (key === "ArrowRight" && part(from) === "rail") {
+  if (into && part(from) === "rail") {
     // Back to the item the sidebar covered. Without one that can still take
     // focus (a card's Remove hides with its card): the list beside the
     // page, else where the page starts, never whatever is level.
@@ -186,12 +198,12 @@ function nearest(from: Element, key: string, skipped = new Set<HTMLElement>()): 
     const entered = enter({ from, found, key, among: set });
     if (entered !== found) return entered;
     const to = part(found);
-    if (key === "ArrowLeft" && part(from) !== to && (to === "rail" || to === "list")) {
+    if (out && part(from) !== to && (to === "rail" || to === "list")) {
       const here = document.querySelector<HTMLElement>(`[data-tv=${to}] [aria-current]`);
       return here && all.includes(here) ? here : found;
     }
     // Right from the list goes to the page's start, not whatever is level.
-    if (key === "ArrowRight" && part(from) === "list" && to === "page") {
+    if (into && part(from) === "list" && to === "page") {
       const start = listReturn && all.includes(listReturn) ? currentOf(listReturn) : pageStart();
       return start && all.includes(start) ? start : found;
     }
@@ -464,7 +476,7 @@ function focusFirst(key?: string) {
   const busy = main.querySelector("[aria-busy=true]:not([data-load-more]), [data-nav-wait], :scope > [data-spinner]");
   const to = first ?? currentOf(page()[0]);
   if (!first && busy && (!to || busy.compareDocumentPosition(to) & Node.DOCUMENT_POSITION_FOLLOWING)) {
-    const exit = key === "ArrowLeft" && shellStart();
+    const exit = key && outward(key) && shellStart();
     if (exit) move(exit, "ArrowLeft");
     else waitForContent(main, key);
     return;
@@ -555,23 +567,30 @@ function onKey(e: KeyboardEvent) {
     if (!e.repeat) here.click();
     return;
   }
+  if (e.key === "Enter" && !pad && editParts(here, e.repeat)) {
+    e.preventDefault();
+    return;
+  }
   if (!arrows.has(e.key)) return;
   moveByArrow(e, here, pad);
 }
 
 function moveByArrow(e: KeyboardEvent, here: Element | null, pad: boolean) {
   const overlay = scope() !== document;
+  // The browser has the key. In a text box it may have nowhere to go with it.
+  const native = () => {
+    if (!e.isComposing) leaveWhenStuck(here, () => moveByArrow(e, here, pad));
+  };
   if (here) {
-    // A dialog's form moves by rows, as a page's does. Nothing else of the page's applies in it.
-    const result =
-      (overlay ? rows : navigate)({
-        from: here,
-        key: e.key,
-        pad,
-        nearest: (within) => closest(here, e.key, within),
-        rail: currentRail,
-      }) ?? "exit";
-    if (result === "native") return;
+    const input = {
+      from: here,
+      key: e.key,
+      pad,
+      nearest: (within: HTMLElement[]) => closest(here, e.key, within),
+      rail: currentRail,
+    };
+    const result = navigate(input, overlay);
+    if (result === "native") return native();
     if (result !== "exit") {
       e.preventDefault();
       if (result !== "handled") move(result, e.key);
@@ -580,7 +599,7 @@ function moveByArrow(e: KeyboardEvent, here: Element | null, pad: boolean) {
   }
   if (here) {
     const control = controlDirection(here, e.key, pad);
-    if (control === "native") return;
+    if (control === "native") return native();
     if (control === "handled") {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -594,13 +613,15 @@ function moveByArrow(e: KeyboardEvent, here: Element | null, pad: boolean) {
   }
   const skipped = new Set<HTMLElement>();
   let next = nearest(here, e.key, skipped);
-  // Nowhere to go: the page behind a dialog doesn't scroll, and a radio keeps its choice.
-  if (!next && overlay && scrollOverlay(here, e.key)) {
+  if (!next) {
+    // Nowhere to go: what's left to read scrolls into sight, and a radio keeps
+    // its choice. Arrows that haven't moved focus yet are still the browser's.
+    if (!overlay && !directional() && !here.matches("input[type=radio]")) return;
+    if (!overlay && across(e.key) && !here.matches("input[type=radio]")) return;
     e.preventDefault();
+    scrollStep(here, e.key);
     return;
   }
-  if (!next && (overlay || here.matches("input[type=radio]"))) e.preventDefault();
-  if (!next) return;
   e.preventDefault();
   // A slider or a tab left with Up or Down doesn't also take the key.
   if (here.matches("[role=slider], [role=tab]")) e.stopImmediatePropagation();

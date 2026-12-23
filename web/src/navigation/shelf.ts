@@ -4,13 +4,12 @@ import type { EntryHandler } from "./enter";
 
 // A poster, a Continue Watching card, or a face in a work's Cast & crew.
 const card = ".entry,.resume-card,.face";
-function playable(el: HTMLElement) {
-  // An unavailable title is still a stop: its page says why it can't play.
-  return el.matches(focusable) && !el.matches(":disabled, [aria-disabled=true]") && shown(el);
-}
+/** An unavailable title is a stop as well: its page, or pressing it, says why it can't play, and it can be removed. */
+const stops = (el: HTMLElement) => el.matches(focusable) && !el.matches(":disabled") && shown(el);
+export const playable = (el: HTMLElement) => !el.matches("[aria-disabled=true]");
 
 export function cards(row: Element) {
-  return [...row.querySelectorAll<HTMLElement>(card)].filter(playable);
+  return [...row.querySelectorAll<HTMLElement>(card)].filter(stops);
 }
 
 // The row owns its last stop. Removing a row discards its memory.
@@ -19,7 +18,7 @@ const lastCard = new WeakMap<Element, HTMLElement>();
 export function remembered(row: Element | null | undefined) {
   if (!row) return null;
   const card = lastCard.get(row);
-  return card && row.contains(card) && playable(card) ? card : null;
+  return card && row.contains(card) && stops(card) ? card : null;
 }
 
 export function rememberCard(previous: Element | null) {
@@ -49,7 +48,7 @@ export const shelf: Handler = ({ from, key, nearest, rail }) => {
     const forward = toward(row, key);
     const sibling = forward ? slot.nextElementSibling : slot.previousElementSibling;
     const adjacent = sibling?.matches(card) ? sibling : sibling?.querySelector(`:scope > :is(${card})`);
-    if (adjacent instanceof HTMLElement && playable(adjacent) && nearest([adjacent])) return adjacent;
+    if (adjacent instanceof HTMLElement && stops(adjacent) && nearest([adjacent])) return adjacent;
   }
   const next = nearest(cards(row).filter((el) => el !== from));
   return next ?? edge(key, rail);

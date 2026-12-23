@@ -1,0 +1,272 @@
+// The arrows a remote has, over whole pages: each part's own way through it
+// (the modules beside this one), as shell/tv.ts asks them.
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState, type ReactNode } from "react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { setTvMode, startTv, stopTv } from "../shell/tv";
+import { serve } from "../testing";
+import { FolderPicker } from "../ui/FolderPicker";
+import { showModal } from "../ui/modal";
+
+// What a test lays out: data-at="x y width height". jsdom lays nothing out.
+beforeEach(() => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const [x = 0, y = 0, w = 0, h = 0] = (this.dataset.at ?? "").split(" ").map(Number);
+    return new DOMRect(x, y - scrolled, w, h);
+  });
+  vi.spyOn(window, "scrollBy").mockImplementation(((to: ScrollToOptions) => (scrolled += to.top!)) as never);
+  startTv();
+  setTvMode(true);
+});
+
+afterEach(() => {
+  stopTv();
+  cleanup();
+  scrolled = 0;
+  document.documentElement.removeAttribute("dir");
+  sessionStorage.clear();
+  localStorage.removeItem("bosh-tv");
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+let scrolled = 0;
+const named = (name: string) => screen.getByText(name, { selector: "a, button, summary" });
+const focused = () => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent;
+/** Presses each key in turn from what has focus, and says where each led. */
+const press = (...keys: string[]) =>
+  keys.map((key) => {
+    fireEvent.keyDown(document.activeElement!, { key });
+    return focused();
+  });
+
+const rail = (at: string) => (
+  <nav data-tv="rail">
+    <a href="/" aria-current="page" data-at={at}>
+      Home
+    </a>
+  </nav>
+);
+
+test("right to left, a shelf ends at the left and the sidebar is past its first card", () => {
+  document.documentElement.dir = "rtl";
+  render(
+    <>
+      {rail("900 0 100 40")}
+      <main>
+        <div className="poster-row">
+          {["One", "Two", "Three"].map((name, i) => (
+            <a key={name} href={`/${name}`} className="entry" data-at={`${700 - i * 100} 0 80 80`}>
+              {name}
+            </a>
+          ))}
+        </div>
+      </main>
+    </>,
+  );
+  named("One").focus();
+  expect(press("ArrowLeft", "ArrowLeft", "ArrowLeft")).toEqual(["Two", "Three", "Three"]);
+  expect(press("ArrowRight", "ArrowRight", "ArrowRight")).toEqual(["Two", "One", "Home"]);
+});
+
+test("an unavailable Continue Watching card is a stop, so its Remove can be reached", () => {
+  render(
+    <main>
+      <div className="poster-row">
+        {["One", "Two", "Three"].map((name, i) => (
+          <div key={name} className="resume-item">
+            <button className="resume-card" aria-disabled={name === "Two" || undefined} data-at={`${i * 100} 50 80 80`}>
+              {name}
+            </button>
+            <button data-at={`${i * 100 + 50} 0 30 30`}>Remove {name}</button>
+          </div>
+        ))}
+      </div>
+    </main>,
+  );
+  named("One").focus();
+  expect(press("ArrowRight", "ArrowUp")).toEqual(["Two", "Remove Two"]);
+});
+
+test("a library's Collections: Down from the tabs reaches Sort, and its tools move sideways", () => {
+  render(
+    <>
+      {rail("0 0 80 40")}
+      <main className="library">
+        <nav className="library-sections">
+          <a href="/recommended" data-at="100 0 100 40">
+            Recommended
+          </a>
+          <a href="/library" data-at="500 0 100 40">
+            Library
+          </a>
+          <a href="/collections" aria-current="page" data-at="700 0 100 40">
+            Collections
+          </a>
+        </nav>
+        <div data-nav-toolbar="">
+          <select aria-label="Sort" data-at="100 60 100 40">
+            <option>A to Z</option>
+          </select>
+          <a href="/new" data-at="800 60 100 40">
+            New collection
+          </a>
+        </div>
+        <a href="/c/1" className="entry" data-at="300 120 100 100">
+          Film night
+        </a>
+      </main>
+    </>,
+  );
+  named("Collections").focus();
+  expect(press("ArrowDown")).toEqual(["Sort"]);
+  expect(press("ArrowRight", "ArrowRight", "ArrowLeft", "ArrowLeft")).toEqual([
+    "New collection",
+    "New collection",
+    "Sort",
+    "Home",
+  ]);
+});
+
+test("a text box keeps Up and Down between its lines, and gives them up at its ends", async () => {
+  render(
+    <main>
+      <button data-at="0 0 100 40">Above</button>
+      <textarea aria-label="Message" defaultValue={"one\ntwo"} data-at="0 50 100 40" />
+      <button data-at="0 100 100 40">Below</button>
+    </main>,
+  );
+  const box = screen.getByLabelText<HTMLTextAreaElement>("Message");
+  box.focus();
+  box.setSelectionRange(7, 7);
+  expect(press("ArrowDown")).toEqual(["Below"]);
+  box.focus();
+  box.setSelectionRange(0, 0);
+  expect(press("ArrowUp")).toEqual(["Above"]);
+  // In the middle the key is the browser's, which here moves the caret a line.
+  box.focus();
+  box.setSelectionRange(1, 1);
+  expect(fireEvent.keyDown(box, { key: "ArrowDown" })).toBe(true);
+  box.setSelectionRange(5, 5);
+  await new Promise((done) => setTimeout(done));
+  expect(focused()).toBe("Message");
+  // On the last line it moves nothing, and the arrow leaves.
+  expect(fireEvent.keyDown(box, { key: "ArrowDown" })).toBe(true);
+  await waitFor(() => expect(focused()).toBe("Below"));
+});
+
+test("Down past the last control scrolls only to what's still unread, never from the sidebar or a list", () => {
+  render(
+    <>
+      {rail("0 0 80 40")}
+      <main data-at="100 0 900 1000">
+        <nav data-tv="list">
+          <a href="/logs" data-at="100 0 100 40">
+            Logs
+          </a>
+        </nav>
+        <button data-at="300 0 100 40">Save</button>
+      </main>
+    </>,
+  );
+  for (const name of ["Home", "Logs"]) {
+    named(name).focus();
+    // Not the browser's either, which would scroll the page a line.
+    expect(fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" })).toBe(false);
+    expect(scrolled).toBe(0);
+  }
+  named("Save").focus();
+  press("ArrowDown", "ArrowDown");
+  expect(scrolled).toBe(240);
+  press("ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown");
+  const end = scrolled;
+  // The end of the page is in sight: 1000 less a window of 768, within a step.
+  expect(end).toBeGreaterThanOrEqual(1000 - innerHeight);
+  expect(end).toBeLessThan(1000 - innerHeight + 120);
+  expect(focused()).toBe("Save");
+});
+
+test("Down from an open disclosure reads what it opened before passing it", () => {
+  const page = (inside: ReactNode) => (
+    <main data-at="0 0 900 1400">
+      <details open data-at="0 600 900 500">
+        <summary data-at="0 600 200 40">Show as a table</summary>
+        {inside}
+      </details>
+      <button data-at="0 1200 100 40">Next</button>
+    </main>
+  );
+  const { rerender } = render(page(<p>Ten rows</p>));
+  named("Show as a table").focus();
+  // It ends at 1100, in a window of 768: three steps of 120.
+  expect(press("ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown")).toEqual([
+    "Show as a table",
+    "Show as a table",
+    "Show as a table",
+    "Next",
+  ]);
+  expect(scrolled).toBeGreaterThanOrEqual(1100 - innerHeight);
+  scrolled = 0;
+  rerender(
+    page(
+      <button data-at="700 700 100 40" type="button">
+        Inside
+      </button>,
+    ),
+  );
+  named("Show as a table").focus();
+  expect(press("ArrowDown")).toEqual(["Inside"]);
+});
+
+test("the arrows and Back are for the dialog opened last, wherever it is in the page", () => {
+  render(
+    <main>
+      <dialog aria-label="Second">
+        <button data-at="0 0 100 40">Two</button>
+        <button data-at="0 50 100 40">Two more</button>
+      </dialog>
+      <dialog aria-label="First">
+        <button data-at="0 0 100 40">One</button>
+        <button data-at="0 50 100 40">One more</button>
+      </dialog>
+    </main>,
+  );
+  const dialog = (name: string) => document.querySelector<HTMLDialogElement>(`[aria-label=${name}]`)!;
+  showModal(dialog("First"));
+  showModal(dialog("Second"));
+  named("Two").focus();
+  expect(press("ArrowDown")).toEqual(["Two more"]);
+  press("GoBack");
+  expect([dialog("First").hasAttribute("open"), dialog("Second").hasAttribute("open")]).toEqual([true, false]);
+});
+
+test("Back closes an open folder picker, not the page", async () => {
+  serve({
+    "GET /api/v1/folders": () => ({ status: 200, body: { path: "/", parent: null, items: [], folders: [] } }),
+  });
+  const back = vi.spyOn(history, "back").mockImplementation(() => {});
+  function Form() {
+    const [name, setName] = useState("");
+    return (
+      <main>
+        <input aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />
+        <FolderPicker onChoose={() => {}} buttonLabel="Add a folder" label="Folders" />
+      </main>
+    );
+  }
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Form />
+    </QueryClientProvider>,
+  );
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Films" } });
+  fireEvent.click(screen.getByText("Add a folder"));
+  await screen.findByLabelText("Folders");
+  press("GoBack");
+  expect(screen.queryByLabelText("Folders")).toBeNull();
+  expect(back).not.toHaveBeenCalled();
+  await waitFor(() => expect(focused()).toBe("Add a folder"));
+  press("GoBack");
+  expect(back).toHaveBeenCalledTimes(1);
+});

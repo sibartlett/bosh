@@ -1,5 +1,5 @@
 import { focusable, shown } from "../ui/focusable";
-import { across as sideways, edge, type Handler } from "./direction";
+import { across as sideways, edge, outward, type Handler } from "./direction";
 import { besideGrid, jumpStop } from "./library";
 
 // A grid's stops: each card's poster, and the Request under a title that
@@ -41,7 +41,7 @@ export const grid: Handler = ({ from, key, nearest, rail }) => {
   const next = nearest(row);
   if (next) return next;
   // Past the last poster in a row: the alphabet beside them, at the letter being read.
-  const letters = key === "ArrowRight" && besideGrid();
+  const letters = across && !outward(key) && besideGrid();
   if (letters) return jumpStop(letters) ?? "handled";
   return across ? edge(key, rail) : "exit";
 };

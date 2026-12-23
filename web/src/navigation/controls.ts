@@ -1,12 +1,12 @@
 import { fieldOwns } from "./fields";
 import { commit } from "./menus";
-import { across, forward, type Direction } from "./direction";
+import { across, forward, outward, type Direction } from "./direction";
 
 // Browser controls need an explicit value change for synthetic keys.
 // A custom widget receives the original key once, through its own handler.
 export function controlDirection(el: Element, key: string, pad: boolean): Direction {
   if (fieldOwns(el, key, pad)) return pad ? "handled" : "native";
-  if (el.closest("[data-tv-arrows]") && key !== "ArrowLeft") return "native";
+  if (el.closest("[data-tv-arrows]") && !outward(key)) return "native";
   if (!across(key)) return "exit";
   if (el.closest("[role=tablist]")) return "native";
   if (!pad && el.matches("input[type=radio], [role=radiogroup] *")) return "native";

@@ -15,6 +15,7 @@ import { useLocation, useNavigate } from "react-router";
 import { workQuery } from "../api";
 import { Picture, PlayMark, share } from "../browse";
 import { timeLeft } from "../format";
+import { forward } from "../navigation/direction";
 import { EpisodeDownload, SeasonDownload, useEpisodeDownloadWords } from "../downloads/Control";
 import { usePlayWhere } from "../play";
 import { cx, Icon, Problem, Spinner, UndoNote, type Note } from "../ui";
@@ -64,8 +65,8 @@ export function Episodes({
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
     const at = seasons.findIndex((s) => s.number === season);
     const keys: Record<string, number> = {
-      ArrowRight: at + 1,
-      ArrowLeft: at - 1,
+      ArrowRight: at + (forward(event.currentTarget, "ArrowRight") ? 1 : -1),
+      ArrowLeft: at + (forward(event.currentTarget, "ArrowLeft") ? 1 : -1),
       Home: 0,
       End: seasons.length - 1,
     };

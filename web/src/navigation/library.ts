@@ -1,6 +1,10 @@
 import { shown } from "../ui/focusable";
-import { across, edge, forward, type Handler } from "./direction";
-import { cards, remembered } from "./shelf";
+import { across, edge, outward, type Handler } from "./direction";
+import { cards, playable, remembered } from "./shelf";
+import { tools } from "./toolbar";
+
+/** With a TV's remote or a controller, not a desktop's arrows. */
+const remote = () => document.documentElement.matches(".tv, [data-pad-focus]");
 
 export function verticalJumpBar(el: Element) {
   return getComputedStyle(el).flexDirection === "column";
@@ -25,9 +29,8 @@ export const library: Handler = ({ from, key, nearest, rail }) => {
   const jumps = from.closest(".jump-bar");
   if (jumps && across(key) !== verticalJumpBar(jumps)) {
     // Past the first of a horizontal bar, the sidebar.
-    const stops = [...jumps.querySelectorAll("button:enabled")];
-    const last = forward(jumps, key) ? stops[stops.length - 1] : stops[0];
-    return key === "ArrowLeft" && from === last ? edge(key, rail) : "native";
+    const first = jumps.querySelector("button:enabled");
+    return outward(key) && from === first ? edge(key, rail) : "native";
   }
   const strip = from.closest(".library-sections");
   const page = from.closest(".library");
@@ -35,6 +38,10 @@ export const library: Handler = ({ from, key, nearest, rail }) => {
     if (strip) {
       const sort = page.querySelector<HTMLElement>(".library-sort select");
       if (sort && shown(sort)) return sort;
+      // A remote passes no tool on its way down. A desktop's dropdown keeps the arrows, so they'd stop there.
+      const bar = remote() && page.querySelector("[data-nav-toolbar]");
+      const first = bar && tools(bar)[0];
+      if (first) return first;
     }
     if (from.closest(".filter-tools") && !page.querySelector(".filter-panel:not([hidden]), .filter-chips")) {
       const bar = page.querySelector<HTMLElement>(".jump-bar");
@@ -51,9 +58,10 @@ export const library: Handler = ({ from, key, nearest, rail }) => {
   const main = from.closest("main");
   const tab = main?.querySelector<HTMLElement>(".library-sections [aria-current]");
   if (!main || !tab || !shown(tab)) return;
-  // Ignore shelves that contain only placeholders or disabled items.
+  // Ignore shelves that contain only placeholders.
   for (const shelf of main.querySelectorAll(".poster-row")) {
-    const first = cards(shelf)[0];
+    const all = cards(shelf);
+    const first = all.find(playable) ?? all[0];
     if (!first) continue;
     if (strip) return remembered(shelf) ?? first;
     // The first shelf's own link (All, View collection) is one stop on the way up.
