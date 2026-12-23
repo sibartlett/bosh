@@ -17,9 +17,14 @@ ntfy. The ntfy server controls who can read each topic.
 ## Host a private ntfy server
 
 This example uses ntfy 2.39.0 in Docker with Caddy already running on
-the Linux host. You’ll need a separate name such as `alerts.example.com`
-that points to Caddy. Both Bosh and your devices must be able to
-reach that name and trust its HTTPS certificate.
+the Linux host. Anyone on the internet can reach the sign-in page.
+Only people you authorize can read the topics. For home-only access,
+use one of the home certificate options in step 2 and leave port
+forwarding off.
+
+Point a separate name such as `alerts.example.com` at Caddy. Both
+Bosh and your devices must be able to reach that name and trust its
+HTTPS certificate.
 
 1. For a new [ntfy installation](https://docs.ntfy.sh/install/), run
    the following on the host. Replace the example name. The volume
@@ -41,14 +46,24 @@ reach that name and trust its HTTPS certificate.
    first. Changing the default to `deny-all` can interrupt other
    subscriptions. Check existing rules for anonymous or wildcard access.
 
-2. Add a separate site to the host’s [Caddyfile](/docs/integrations/caddy/)
-   and [reload Caddy](/docs/integrations/caddy/#load-the-caddyfile). Keep port `8088` private.
+2. Add a separate site to the host’s Caddyfile. This example assumes
+   [Caddy is reachable from the internet](/docs/integrations/caddy/#on-the-internet).
 
    ```text wrap
    alerts.example.com {
        reverse_proxy 127.0.0.1:8088
    }
    ```
+
+   For home-only access, set up the ntfy name with a
+   [DNS challenge](/docs/integrations/caddy/#at-home-with-your-own-domain)
+   or a [local certificate](/docs/integrations/caddy/#at-home-without-a-domain).
+   Use a local certificate only if you can install Caddy’s root
+   certificate where Bosh runs and on every device that uses ntfy.
+   Keep `reverse_proxy 127.0.0.1:8088` for ntfy in either case.
+
+   [Reload Caddy](/docs/integrations/caddy/#load-the-caddyfile).
+   Keep port `8088` private.
 
 3. Open `https://alerts.example.com/v1/health` and check that
    `healthy` is `true`. In a private window, open
@@ -72,9 +87,10 @@ account’s permissions. Never put an ntfy administrator token in Bosh.
    docker exec ntfy ntfy token add bosh-maya
    ```
 
-   Give Maya her reader login and the printed token privately. She’ll
-   use the login to subscribe and the token to let Bosh post. Repeat
-   with different names for each profile.
+   Privately give Maya the server address (`https://alerts.example.com`),
+   topic name (`maya-shows`), reader login and printed publisher token.
+   She’ll use the login to subscribe and the token to let Bosh post.
+   Repeat with different names for each profile.
 
 2. If you want shared alerts, give each administrator their own reader
    login. Here Alex is the first. Create the publisher just once.
@@ -93,9 +109,14 @@ account’s permissions. Never put an ntfy administrator token in Bosh.
 
 ## Add ntfy to Bosh
 
-1. As an administrator, open **Settings → Notifications → Add ntfy**.
-   If you see an existing address, [check what changing it removes](#change-the-ntfy-server)
-   before editing it.
+As an administrator, open **Settings → Notifications**. If you see
+an **ntfy** section, check **Available to** there. Choose **Everyone**
+to let viewers set up personal alerts. Before replacing the address,
+[check what changing the server removes](#change-the-ntfy-server).
+
+If you’re connecting ntfy for the first time, follow these steps.
+
+1. Choose **Add ntfy**.
 2. Under **Available to**, choose **Administrators only** or **Everyone**.
    Choose **Everyone** for Maya to set up her own alerts as a viewer.
 3. Enter `https://alerts.example.com` under **ntfy server address (HTTPS)**
@@ -104,15 +125,16 @@ account’s permissions. Never put an ntfy administrator token in Bosh.
 
 ## Get personal alerts
 
-Ask your administrator for your reader login, topic name and the
-publisher token for that topic.
+Ask your administrator for the ntfy server’s HTTPS address, your topic
+name, your reader login and the publisher token for that topic.
 
-1. Sign in to the ntfy web app on your household’s server with your
-   reader login. Subscribe to your topic, such as `maya-shows`.
-2. In Bosh, switch to the profile you watch with. Open **Account →
-   Notifications → Delivery → Set up ntfy**. Check the server address
-   before sharing a token.
-3. Under **Topic**, enter the name alone. Use 1 to 64 characters.
+1. In Bosh, switch to the profile you watch with. Open **Account →
+   Notifications → Delivery → Set up ntfy**. Check that the address
+   matches the one your administrator gave you. If it differs, stop
+   and ask your administrator before entering any credentials.
+2. Open that HTTPS address in a new tab. Sign in to ntfy with your
+   reader login and subscribe to your topic, such as `maya-shows`.
+3. Back in Bosh, enter the name alone under **Topic**. Use 1 to 64 characters.
    Stick to English letters, digits, hyphens and underscores. Paste
    the publisher token into **Access token**. The private server above
    requires it even though the field says optional.
@@ -156,6 +178,10 @@ back won’t restore them.
 
 - **No setup button or Paused.** Ask the administrator to check
   **Available to** and confirm which profile you’re using.
+- **Certificate warning or health page won’t open.** Check that the
+  ntfy name points to Caddy from both Bosh and your device. Check the
+  [certificate setup](/docs/integrations/caddy/#choose-a-certificate)
+  for that name. Resolve any warning before signing in.
 - **Test fails.** Check the health address from the Bosh server. Bosh
   won’t follow redirects. Check the exact topic and the token’s write
   permission. If you’ve run several tests, wait ten minutes.

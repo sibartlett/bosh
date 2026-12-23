@@ -5,9 +5,10 @@ sidebar:
   order: 4.5
 ---
 
-These steps use Nginx Proxy Manager 2.17.1 in Docker on Linux.
-Viewers connect directly to it. If you manage nginx configuration
-files on the host, [use the nginx guide](/docs/integrations/nginx/).
+You’ll install Nginx Proxy Manager 2.17.1 as a new service in Bosh’s
+Docker Compose project on Linux. Viewers connect directly to the proxy.
+If you manage nginx configuration files on the host,
+[use the nginx guide](/docs/integrations/nginx/).
 For private access, [use Tailscale Serve](/docs/integrations/tailscale/).
 
 ## Prepare the server
@@ -31,8 +32,8 @@ proxy so it can recognize it after a restart.
    Choose a subnet that doesn’t overlap your home, VPN or Docker
    networks. Here the proxy gets `172.30.42.2` and Docker assigns other
    addresses from the upper half of the subnet.
-2. For a new [Nginx Proxy Manager installation](https://nginxproxymanager.com/setup/),
-   create `compose.override.yaml` beside Bosh’s `compose.yaml`. Merge
+2. Create `compose.override.yaml` beside Bosh’s `compose.yaml` for the
+   [new proxy](https://nginxproxymanager.com/setup/). Merge
    these entries if you already have an override.
 
    ```yaml wrap
@@ -148,9 +149,10 @@ proxy so it can recognize it after a restart.
 1. On another device on home Wi-Fi, open `https://bosh.example.com`.
    Stop if there’s a certificate warning. As owner, open **Settings →
    Network → Reverse proxies**.
-2. In `bosh/deploy/docker`, run `docker compose exec proxy hostname -i`. Compare
-   the result with the fixed address and [Bosh’s suggestion](/docs/managing-your-server/away-from-home/#trust-the-proxy).
-   Choose **Trust 172.30.42.2** only if all three match that address.
+2. In `bosh/deploy/docker`, run `docker compose exec proxy hostname -i`.
+   Check that both the result and [Bosh’s suggestion](/docs/managing-your-server/away-from-home/#trust-the-proxy)
+   match the fixed address you chose for the proxy. Only then choose
+   **Trust** for that address (**Trust 172.30.42.2** in this example).
    Never trust the whole subnet.
 3. Check that Bosh shows your device’s address through the proxy.
    [Set Bosh’s address](/docs/managing-your-server/away-from-home/#set-boshs-address)

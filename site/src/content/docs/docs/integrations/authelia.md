@@ -84,9 +84,9 @@ If you use Settings, copy the address from Bosh.
 
 4. Run `authelia config validate --config configuration.yml` with the
    same files and environment Authelia uses. Fix any errors before
-   restarting Authelia. The policy requires two steps and limits this
-   sign-in to group members. PKCE ties the code to the browser sign-in
-   Bosh started.
+   restarting Authelia. To sign in through Authelia, each person must
+   belong to `bosh-viewers` and use a second factor. PKCE ties the code
+   to the browser sign-in Bosh started.
 
 ## Connect Bosh and test
 
@@ -103,7 +103,8 @@ If you use Settings, copy the address from Bosh.
    **Using Compose instead?** Put the same values in the
    [provider variables](/docs/managing-your-server/single-sign-on/#set-the-provider-with-docker-compose)
    and run `docker compose up -d`.
-3. In another browser with no Authelia session, sign in to Bosh as owner.
+3. In another browser with no Authelia session, open Bosh at the HTTPS
+   address you registered with Authelia. Sign in as owner.
    Under **Settings → Users → Sign-in**, check **New accounts** is
    **Nobody** and **Administrators’ group** is empty.
 4. Choose **Try a sign-in**. Sign in to Authelia, complete the second
@@ -114,20 +115,23 @@ If you use Settings, copy the address from Bosh.
 
 ## Link existing accounts
 
-1. In the browser where you checked your name, open **Account → Sign-in
-   → Link Authelia…**. Confirm it’s you and continue to Authelia.
-   Look for **Linked as** when you return.
-2. In a private window, choose **Sign in with Authelia**. Check that
-   you see your usual profiles and lists.
-3. Add existing members to `bosh-viewers`. Have each person sign in
-   to Bosh as usual and repeat the linking steps with their own
-   Authelia account. Matching email addresses won’t link accounts.
+1. In the browser where you checked your name, use your main profile.
+   Open **Account → Sign-in → Link Authelia…**. Confirm it’s you and
+   continue to Authelia. Look for **Linked as** when you return.
+2. In a private window, open the same Bosh address and choose **Sign in
+   with Authelia**. Check that you see your usual profiles and lists.
+3. Add existing members to `bosh-viewers`. Check that each person has
+   a second factor in Authelia. Ask them to open the same HTTPS address,
+   sign in to their existing Bosh account and switch to its main profile.
+   Each person repeats steps 1 and 2 with their own Authelia account.
+   Matching email addresses won’t link accounts.
 
 ## Let a group join
 
-Keep **Nobody** if you invite everyone individually. The Authelia
-policy controls who can sign in through Authelia. **New accounts**
-controls who can create a Bosh account that way.
+As owner, return to **Settings → Users → Sign-in**. The Authelia policy
+controls who can sign in through Authelia. **New accounts** controls
+who can create a Bosh account that way. Keep **Nobody** if you invite
+everyone individually.
 
 1. Keep the group limited to linked members while you set the rule.
    Under **New accounts**, choosing **People in a group** immediately
