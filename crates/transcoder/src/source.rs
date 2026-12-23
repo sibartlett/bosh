@@ -159,7 +159,10 @@ impl Remote {
         let mut stream = BufReader::with_capacity(64 * 1024, stream);
         let mut head = (&mut stream).take(MAX_HEAD);
         let mut line = String::new();
-        head.read_line(&mut line)?;
+        // Closed before it answered: the next request may be answered.
+        if head.read_line(&mut line)? == 0 {
+            return Err(std::io::ErrorKind::UnexpectedEof.into());
+        }
         let status: u16 = line
             .split_ascii_whitespace()
             .nth(1)

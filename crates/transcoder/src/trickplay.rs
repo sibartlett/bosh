@@ -499,7 +499,7 @@ impl Trickplay {
         let path = Path::new(&req.path);
         // One on a share that doesn't answer is taken for one that isn't
         // there (it may be later).
-        let file = match self.prober.look_up(path).await {
+        let file = match self.prober.look_up(path, Waits::Background).await {
             Ok(found) if found.is_file => found,
             _ => return Err(ApiError::NotFound(format!("file not found: {}", req.path))),
         };
@@ -1238,7 +1238,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (trickplay, _, req) = without_ffmpeg(dir.path());
         // Every look is taken by files that don't answer.
-        let _taken = trickplay.prober.hold_look_ups(Path::new(&req.path));
+        let _taken = trickplay.prober.hold_look_ups(Path::new(&req.path), Waits::Background);
         let asked = tokio::time::Instant::now();
         assert!(matches!(trickplay.generate(&req).await, Err(ApiError::NotFound(_))));
         assert!(asked.elapsed() >= FILE_LOOK);

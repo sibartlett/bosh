@@ -163,7 +163,7 @@ impl Extractor {
     }
 
     pub async fn thumbnail(&self, req: &ThumbnailRequest) -> ApiResult<Image> {
-        let file = self.prober.file(&req.path).await?;
+        let file = self.prober.file(&req.path, Waits::Background).await?;
         let path = &file.path;
         let hint = req.duration_ms.filter(|d| (1..=MAX_DURATION_MS).contains(d));
         // The probe (cached per file version) gives the default position, and
@@ -225,7 +225,7 @@ impl Extractor {
 
     /// Embedded cover art of an audio/video file.
     pub async fn cover(&self, path: &str) -> ApiResult<Image> {
-        let path = self.prober.file(path).await?.path;
+        let path = self.prober.file(path, Waits::Background).await?.path;
         let mut cmd = self.ff.command();
         cmd.args(["-loglevel", "error"]).args(MEDIA_INPUT_OPTIONS).arg("-i").arg(input_arg(&path)).args([
             "-map",
@@ -246,18 +246,18 @@ impl Extractor {
 
     /// The file a request names for its subtitle track `stream`, which may be
     /// an address, or for being a subtitle file itself.
-    async fn track_file(&self, path: &str, stream: Option<i64>) -> ApiResult<Found> {
-        if stream.is_some() { self.prober.media(path).await } else { self.prober.file(path).await }
+    async fn track_file(&self, path: &str, stream: Option<i64>, waits: Waits) -> ApiResult<Found> {
+        if stream.is_some() { self.prober.media(path, waits).await } else { self.prober.file(path, waits).await }
     }
 
     /// A subtitle track converted to WebVTT. `stream = None` means `path` is a
     /// subtitle file itself.
     pub async fn subtitle(self: &Arc<Self>, path: &str, stream: Option<i64>, waits: Waits) -> ApiResult<String> {
-        let file = self.track_file(path, stream).await?;
+        let file = self.track_file(path, stream, waits).await?;
         match stream {
             None => {
                 Metrics::inc(&self.metrics.subtitle_extractions);
-                self.convert_file(&file).await
+                self.convert_file(&file, waits).await
             }
             Some(index) => self.embedded(&file, index, waits).await,
         }
@@ -272,7 +272,7 @@ impl Extractor {
         stream: Option<i64>,
         waits: Waits,
     ) -> ApiResult<Vec<u8>> {
-        let file = self.track_file(path, stream).await?;
+        let file = self.track_file(path, stream, waits).await?;
         let track = picture_track_name(&file.key, stream);
         let target = self.subs_dir.join(format!("{track}.mks"));
         if let Some(bytes) = cached_mks(&target).await {
@@ -323,14 +323,14 @@ impl Extractor {
         start: PictureStart,
         rest: bool,
     ) -> ApiResult<(Vec<u8>, bool)> {
-        let file = self.track_file(path, stream).await?;
+        let (at_ms, waits) = (start.from_ms, start.waits);
+        let file = self.track_file(path, stream, waits).await?;
         let track = picture_track_name(&file.key, stream);
         let target = self.subs_dir.join(format!("{track}.mks"));
         if let Some(bytes) = cached_mks(&target).await {
             return Ok((bytes, true));
         }
         let extraction = self.picture_extraction(&file, &track, stream, start.clone());
-        let (at_ms, waits) = (start.from_ms, start.waits);
         let mut seek = None;
         if let Some(index) = stream
             && start.asked
@@ -563,7 +563,7 @@ impl Extractor {
             background.wait_for_starts().await;
         }
         *by_ffmpeg = true;
-        let copied = self.pictures_through_ffmpeg(file, track, stream, &target).await;
+        let copied = self.pictures_through_ffmpeg(file, track, stream, start.waits, &target).await;
         // A window a failed read through the Cues left stood in till now.
         let _ = tokio::fs::remove_file(&window).await;
         copied
@@ -681,6 +681,7 @@ impl Extractor {
         file: &Found,
         track: &str,
         stream: Option<i64>,
+        waits: Waits,
         target: &Path,
     ) -> ApiResult<()> {
         let path = file.path.as_path();
@@ -706,7 +707,7 @@ impl Extractor {
             let _permit = self.passes.acquire().await.map_err(|e| ApiError::Internal(e.into()))?;
             kept_fresh(run_capture(cmd, time), self.keep_fresh, written).await
         };
-        let result = self.prober.unless_unread(file, Waits::Player, pass).await;
+        let result = self.prober.unless_unread(file, waits, pass).await;
         let result = match result {
             Ok(_) => match tokio::fs::metadata(&part).await {
                 Ok(made) if made.len() > MAX_EXTRACTED => {
@@ -759,7 +760,7 @@ impl Extractor {
         wait: Duration,
         waits: Waits,
     ) -> ApiResult<(String, bool)> {
-        let file = self.prober.media(path).await?;
+        let file = self.prober.media(path, waits).await?;
         let key = &file.key;
         let target = self.subs_dir.join(format!("{key}_{index}.vtt"));
         if let Some(text) = cached_vtt(&target).await {
@@ -783,7 +784,7 @@ impl Extractor {
         }
     }
 
-    async fn convert_file(&self, file: &Found) -> ApiResult<String> {
+    async fn convert_file(&self, file: &Found, waits: Waits) -> ApiResult<String> {
         let (path, key, size) = (&file.path, &file.key, file.len);
         if size > MAX_SUBTITLE_FILE {
             return Err(ApiError::BadRequest(format!(
@@ -827,7 +828,7 @@ impl Extractor {
             let _permit = self.limiter.acquire().await.map_err(|e| ApiError::Internal(e.into()))?;
             run_capture(cmd, Duration::from_secs(60)).await
         };
-        let (out, _) = self.prober.unless_unread(file, Waits::Player, run).await?;
+        let (out, _) = self.prober.unless_unread(file, waits, run).await?;
         let text = String::from_utf8_lossy(&out).into_owned();
         if !text.starts_with("WEBVTT") {
             return Err(ApiError::Failed("subtitle conversion produced no output".into()));
@@ -919,7 +920,7 @@ impl Extractor {
             Some(text) => Ok(text),
             None => {
                 by_ffmpeg.store(true, Ordering::Relaxed);
-                self.through_ffmpeg(file, &media, index).await
+                self.through_ffmpeg(file, &media, index, waits).await
             }
         }
     }
@@ -971,7 +972,7 @@ impl Extractor {
 
     /// Text track `index` of a file as FFmpeg extracts it, with every other
     /// text track of the file in the same pass over it.
-    async fn through_ffmpeg(&self, file: &Found, media: &MediaInfo, index: i64) -> ApiResult<String> {
+    async fn through_ffmpeg(&self, file: &Found, media: &MediaInfo, index: i64, waits: Waits) -> ApiResult<String> {
         let key = &file.key;
         let target = self.subs_dir.join(format!("{key}_{index}.vtt"));
         let entry = Lock::acquire(&self.file_locks, key);
@@ -980,10 +981,10 @@ impl Extractor {
             return Ok(text);
         }
         let text_streams: Vec<i64> = media.streams.iter().filter(|s| s.is_text_subtitle()).map(|s| s.index).collect();
-        match self.extract_vtt(file, &text_streams).await {
+        match self.extract_vtt(file, &text_streams, waits).await {
             Err(err) if retry_alone(&err, text_streams.len()) => {
                 tracing::debug!("subtitles of {} extracted alone: {err:?}", file.path.display());
-                self.extract_vtt(file, &[index]).await?;
+                self.extract_vtt(file, &[index], waits).await?;
             }
             all => all?,
         }
@@ -1005,7 +1006,7 @@ impl Extractor {
         Ok(media)
     }
 
-    async fn extract_vtt(&self, file: &Found, streams: &[i64]) -> ApiResult<()> {
+    async fn extract_vtt(&self, file: &Found, streams: &[i64], waits: Waits) -> ApiResult<()> {
         let (path, key) = (&file.path, &file.key);
         let mut cmd = self.ff.command();
         cmd.args(["-loglevel", "error", "-y"]).args(input_options(path)).arg("-i").arg(input_arg(path));
@@ -1023,7 +1024,7 @@ impl Extractor {
             let _permit = self.passes.acquire().await.map_err(|e| ApiError::Internal(e.into()))?;
             kept_fresh(run_capture(cmd, time), self.keep_fresh, || mark_written(&parts)).await
         };
-        let result = self.prober.unless_unread(file, Waits::Player, pass).await;
+        let result = self.prober.unless_unread(file, waits, pass).await;
         for (part, done) in &outputs {
             // Only complete files, flushed to disk, get their final name.
             if result.is_ok() && flush(part).await.is_ok() {
@@ -1039,13 +1040,19 @@ impl Extractor {
     /// This runs while the job is made, which the server waits 25 minutes
     /// for: after 20 (a big file on a slow share), it gives up with an error
     /// the server still hears.
-    pub async fn extract_ass(&self, input: &Path, source: &TextSource, out: &Path) -> ApiResult<()> {
-        let read = if let TextSource::File(path) = source { path } else { input };
-        let file = self.prober.look_up(read).await.map_err(|err| ApiError::Internal(err.of(read)))?;
+    pub async fn extract_ass(&self, input: &Found, source: &TextSource, out: &Path) -> ApiResult<()> {
+        let beside = match source {
+            TextSource::Embedded(_) => None,
+            TextSource::File(path) => {
+                let found = self.prober.look_up(path, Waits::Player).await;
+                Some(found.map_err(|err| ApiError::Internal(err.of(path)))?)
+            }
+        };
         let mut cmd = self.ff.command();
         cmd.args(["-loglevel", "error", "-y"]);
         match source {
             TextSource::Embedded(index) => {
+                let input = &input.path;
                 cmd.args(input_options(input)).arg("-i").arg(input_arg(input)).args(["-map", &format!("0:{index}")]);
             }
             TextSource::File(path) => {
@@ -1059,7 +1066,7 @@ impl Extractor {
         }
         cmd.args(["-c:s", "ass", "-f", "ass"]).arg(out);
         let run = run_capture(cmd, Duration::from_secs(20 * 60));
-        self.prober.unless_unread(&file, Waits::Player, run).await.map(|_| ())
+        self.prober.unless_unread(beside.as_ref().unwrap_or(input), Waits::Player, run).await.map(|_| ())
     }
 
     /// The folder of the fonts attached to `input` (a Matroska file), for
@@ -2707,7 +2714,7 @@ Hi
         let [movie, away, drops] = ["movie.mkv", "away.mkv", "drops"].map(|name| dir.path().join(name));
         std::fs::rename(unplaced_movie().write(dir.path()), &movie).unwrap();
         extractor.prober.remember(&movie, matroska::tests::movie_media());
-        let name = movie.to_string_lossy().into_owned();
+        let (name, file) = (movie.to_string_lossy().into_owned(), Found::now(&movie));
         let srt = dir.path().join("movie.srt");
         std::fs::write(&srt, "1\n00:00:01,000 --> 00:00:02,000\nHello\n").unwrap();
 
@@ -2717,7 +2724,7 @@ Hi
             let failed = match asked {
                 "text" => extractor.subtitle(&name, Some(2), Waits::Player).await.map(|_| ()),
                 "pictures" => extractor.subtitle_matroska(&name, None, Waits::Player).await.map(|_| ()),
-                _ => extractor.extract_ass(&movie, &track, &ass).await,
+                _ => extractor.extract_ass(&file, &track, &ass).await,
             };
             assert!(matches!(&failed, Err(ApiError::Internal(_))), "{asked}: {failed:?}");
             std::fs::rename(&away, &movie).unwrap();
@@ -2730,7 +2737,7 @@ Hi
         std::fs::remove_file(&drops).unwrap();
         for failed in [
             extractor.subtitle(&name, Some(2), Waits::Player).await.map(|_| ()),
-            extractor.extract_ass(&movie, &track, &ass).await,
+            extractor.extract_ass(&file, &track, &ass).await,
             extractor.subtitle(&srt.to_string_lossy(), None, Waits::Player).await.map(|_| ()),
         ] {
             assert!(matches!(failed, Err(ApiError::Failed(_))), "{failed:?}");
@@ -3593,7 +3600,7 @@ Hi
         let extractor = Extractor::new(ff, prober, metrics, dir.path().join("subtitles"), 1);
         let started = Instant::now();
         extractor
-            .extract_vtt(&Found { key: "ffmpeg".into(), ..Found::now(&path) }, &streams)
+            .extract_vtt(&Found { key: "ffmpeg".into(), ..Found::now(&path) }, &streams, Waits::Player)
             .await
             .expect("ffmpeg extracts them");
         println!("{} tracks by ffmpeg in {:?}", streams.len(), started.elapsed());

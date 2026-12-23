@@ -1158,13 +1158,13 @@ impl JobManager {
         // waiting; a job for later starts none, and keeps nobody waiting.
         let _starting = if req.deferred { self.background.start() } else { self.background.start_waited() };
         let input = PathBuf::from(&req.input);
-        let found = self.prober.media(&req.input).await?;
+        let found = self.prober.media(&req.input, Waits::Player).await?;
         let wants_copy = req.video.as_ref().is_some_and(|v| v.mode == VideoMode::Copy);
         // Remuxing needs the container start time (keyframe times are absolute,
         // seeking is relative to it), where the media info sent lacks it.
         // An implausible duration is probed again: the probe looks past it.
         // A playback waits for this probe: it doesn't wait in line behind
-        // library scans' (`Prober::probe_now`).
+        // library scans' (`Prober::probe_found`).
         let probing = Instant::now();
         let media = match req
             .media
@@ -1221,7 +1221,7 @@ impl JobManager {
         let mut learned = Vec::new();
         if self.needs_rockchip_details(&req, &media, &plan) {
             let probing = Instant::now();
-            let said = self.prober.with_rockchip_details(&input, &media, true).await;
+            let said = self.prober.with_rockchip_details(&found, &media, Waits::Player).await;
             probed += probing.elapsed();
             learned = Prober::learned(&media, &said);
             if said != *media {
@@ -1248,7 +1248,7 @@ impl JobManager {
             // The file's fonts are read while the track is extracted, which
             // takes longer: they cost the start nothing.
             let ass = dir.join(file_name);
-            let extracted = self.extractor.extract_ass(&input, source, &ass);
+            let extracted = self.extractor.extract_ass(&found, source, &ass);
             let (extracted, found) = tokio::join!(extracted, self.extractor.attached_fonts(&input));
             extracted?;
             fonts = found;

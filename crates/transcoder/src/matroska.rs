@@ -2818,6 +2818,17 @@ pub(crate) mod tests {
         let bytes = std::fs::read(&path).unwrap();
         std::fs::write(&path, &bytes[..bytes.len() / 2]).unwrap();
         assert!(!failed(&path));
+        // An address whose server closes the connection, unanswered.
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}/film.mkv", server.local_addr().unwrap());
+        let closing = std::thread::spawn(move || {
+            use std::io::BufRead as _;
+            let (stream, _) = server.accept().unwrap();
+            let asked = std::io::BufReader::new(stream);
+            asked.lines().map_while(Result::ok).find(|line| line.is_empty());
+        });
+        assert!(failed(Path::new(&address)));
+        closing.join().unwrap();
     }
 
     #[test]

@@ -44,7 +44,7 @@ impl Fingerprinter {
         if !self.ff.caps.chromaprint {
             return Err(ApiError::BadRequest("this FFmpeg build has no chromaprint muxer".into()));
         }
-        let file = self.prober.file(&req.path).await?;
+        let file = self.prober.file(&req.path, Waits::Background).await?;
         let path = file.path.as_path();
         let start_ms = req.start_ms.max(0);
         let duration_ms = req.duration_ms.clamp(1_000, MAX_DURATION_MS);
@@ -75,7 +75,7 @@ impl Fingerprinter {
     /// stream. Only key frames are decoded (a few seconds apart), shrunk
     /// before measuring: cheap next to reading the file.
     pub async fn frames(&self, req: &FramesRequest) -> ApiResult<Frames> {
-        let file = self.prober.file(&req.path).await?;
+        let file = self.prober.file(&req.path, Waits::Background).await?;
         let path = file.path.as_path();
         let start_ms = req.start_ms.max(0);
         let duration_ms = req.duration_ms.clamp(1_000, MAX_DURATION_MS);

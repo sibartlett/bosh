@@ -35,7 +35,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::ffmpeg::Ffmpeg;
 use crate::job::Slots;
 use crate::plan::{ArgsContext, MAX_DURATION_MS, Plan};
-use crate::probe::Prober;
+use crate::probe::{Prober, Waits};
 use crate::util::{background_priority, touch};
 
 /// How often a conversion waiting for a transcode slot looks again.
@@ -126,7 +126,7 @@ impl Conversions {
             return Err(ApiError::Failed("ffmpeg is not available on the transcoder host".into()));
         }
         // An address ([`crate::source`]) names the version of its media itself.
-        let found = self.prober.media(&req.input).await?;
+        let found = self.prober.media(&req.input, Waits::Background).await?;
         let modified = found.modified.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
         let id = conversion_id(&req, found.len, modified.map_or(0, |d| d.as_millis()));
         let duration_ms = req.media.as_ref().and_then(|m| m.duration_ms).unwrap_or(0);
@@ -303,8 +303,11 @@ impl Conversions {
         let rockchip = req.video.is_some()
             && (self.ff.caps.h264_metadata || self.ff.caps.hevc_metadata || self.ff.caps.rga_turns)
             && self.ff.caps.encoders.iter().any(|e| e.hardware && e.accel == transcoder_api::HwAccel::Rkmpp);
-        let media =
-            if rockchip { Arc::new(self.prober.with_rockchip_details(&input, &media, false).await) } else { media };
+        let media = if rockchip && let Ok(file) = self.prober.look_up(&input, Waits::Background).await {
+            Arc::new(self.prober.with_rockchip_details(&file, &media, Waits::Background).await)
+        } else {
+            media
+        };
         // Made at full speed, from the start.
         req.options.throttle = false;
         req.start_ms = None;

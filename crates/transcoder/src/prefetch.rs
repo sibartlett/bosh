@@ -38,6 +38,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::job::JobManager;
 use crate::keyframes::KeyframeStore;
 use crate::plan::DEFAULT_SEGMENT_SECONDS;
+use crate::probe::Waits;
 
 /// A file's own index: where its bytes are, and `(time in ms, offset)` of
 /// the keyframes it lists, sorted by time.
@@ -83,7 +84,9 @@ impl Prefetcher {
             ..Default::default()
         };
         let deadline = started + TIMEOUT;
-        let Ok(file) = tokio::time::timeout_at(deadline.into(), self.jobs.prober.file(&req.path)).await else {
+        let Ok(file) =
+            tokio::time::timeout_at(deadline.into(), self.jobs.prober.file(&req.path, Waits::Background)).await
+        else {
             return Ok(skipped("the file's drive took the time"));
         };
         let file = file?;

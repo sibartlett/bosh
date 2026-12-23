@@ -328,13 +328,14 @@ async fn metrics(State(state): Shared) -> impl IntoResponse {
 }
 
 async fn probe(State(state): Shared, Json(req): Json<ProbeRequest>) -> ApiResult<Json<MediaInfo>> {
-    let found = state.prober.media(&req.path).await?;
+    let waits = Waits::of(req.urgent);
+    let found = state.prober.media(&req.path, waits).await?;
     // Library scans ask; jobs probe without asking. A playback starting
     // goes first, unless this probe is one's own (`urgent`).
     if !req.urgent {
         state.jobs.background.wait_for_starts().await;
     }
-    let probed = state.prober.probe_found(&found, Waits::of(req.urgent)).await;
+    let probed = state.prober.probe_found(&found, waits).await;
     let info = probed.map_err(|e| {
         // Only a file ffprobe could not read is a definitive failure; timeouts
         // (sleeping NAS) and start-up problems are worth retrying later. Not
@@ -422,7 +423,7 @@ async fn subtitles_matroska(State(state): Shared, Json(req): Json<SubtitleReques
 }
 
 async fn keyframes(State(state): Shared, Json(req): Json<KeyframesRequest>) -> ApiResult<StatusCode> {
-    let file = state.prober.file(&req.path).await?;
+    let file = state.prober.file(&req.path, Waits::Background).await?;
     if state.keyframes.get(&file).is_some() {
         return Ok(StatusCode::OK);
     }
@@ -1134,17 +1135,18 @@ mod tests {
 
         share.answers(false);
         let answers: Vec<_> = requests.iter().map(ask).collect();
-        crate::testing::eventually(|| share.held() == 4).await;
+        // Four, and two of those a player waits for.
+        crate::testing::eventually(|| share.held() == 6).await;
         let clip = dir.path().join("clip.ts");
         std::fs::write(&clip, vec![0x47u8; 188]).unwrap();
         let elsewhere = serde_json::json!({"path": clip}).to_string();
         let answer = request(addr, "POST", "/v1/keyframes", None, Some(elsewhere)).await;
-        assert_eq!((answer.status, share.held()), (202, 4), "{}", answer.body);
+        assert_eq!((answer.status, share.held()), (202, 6), "{}", answer.body);
         share.answers(true);
         for answer in answers {
             answer.await.unwrap();
         }
-        assert_eq!(share.most(), 4);
+        assert_eq!(share.most(), 6);
     }
 
     /// A library scan has every slot for probes: a track a player waits for

@@ -260,11 +260,11 @@ a flag:
 `POST /v1/probe` takes `{path, urgent?}` and returns `MediaInfo`, cached per file
 version (path, size, modification time). With `urgent` (someone waits to
 play the media), it waits for no playback starting and runs on the slots
-of a job's own probe. Probes share `--probe-concurrency`
-with extractions, except a job's own probe of its file (when the server's
-`media` lacks what the job needs, such as the start time a remux needs):
-a playback waits for it, so it runs on two slots of its own rather than in
-line behind a library scan's. The log says how long each job took to make,
+of a job's own probe. At most `--probe-concurrency` run at once, but for a
+job's own probe of its file (when the server's `media` lacks what the job
+needs, such as the start time a remux needs) and a subtitle track's that
+someone waits for (`urgent`): two more slots are kept for those, so that they
+don't wait in line behind a library scan's. The log says how long each job took to make,
 of it probing and reading keyframes, and how long after it its first
 segment was out.
 
@@ -297,20 +297,20 @@ transcoder does at once, and files on the others go on:
 
 | At once, for the files of one drive or share | At most |
 |---|---|
-| Looking a file up, which starts every request that names one | 4 |
-| Reading a file's first bytes, for a probe | 4 |
-| Trying whether a file can be read, for work in the background | `--probe-concurrency` (8) |
-| The same, for someone who waits | 2 |
-| Probes | half of `--probe-concurrency`, rounded up (4) |
-| Probes someone waits for | 1 of the 2 slots of their own, beside those above |
+| Looking a file up, which starts every request that names one | 4, and 2 that someone waits for |
+| Reading a file's first bytes, for a probe | 4, and 2 that someone waits for |
+| Trying whether a file can be read | `--probe-concurrency` (8), and 2 that someone waits for |
+| Probes | half of `--probe-concurrency`, rounded up (4), and 2 that someone waits for: one on the slots kept for those, one on the others |
 
-- The first four each hold a thread until the drive answers, never one that
-  answers requests: 18 at most for each drive by default.
+- The first three each hold a thread until the drive answers, never one that
+  answers requests: 22 at most for each drive by default.
 - Two shares that hang at once can take every slot for probes, until FFprobe
   is stopped after two minutes.
-- A file that isn't told of within a minute, the wait for a turn included,
+- A file that isn't told of within a minute, the wait for a turn included, or
+  that the system can't tell of now (its share dropped, no permission),
   answers `internal`: it may be fine, and isn't taken for missing. Seek
   previews answer `not_found`, and reading ahead skips it after 10 seconds.
+- Addresses count as on one drive.
 - A file is looked up by where its path says it is: the mount it is under on
   Linux, the folder in `/Volumes` on macOS, the drive's letter or the share on
   Windows. A path through a symbolic link counts where the link is. Once it
@@ -459,7 +459,7 @@ each sheet holds `columns × rows` of them, left to right, top to bottom.
 | `path` | the file |
 | `stream_index?` | the embedded text track. Without it, `path` is itself a subtitle file. |
 | `partial?` | embedded tracks: answer within a few seconds (below) |
-| `urgent?` | someone waits for it: the probe an embedded track may need takes the slots of a playback's ([Media](#media)), rather than wait in line behind a library scan's. Missing, it waits in line. Taken by the request that starts the track's extraction. |
+| `urgent?` | someone waits for it: the probe an embedded track may need takes the slots of a playback's ([Media](#media)), rather than wait in line behind a library scan's. Missing, it waits in line. The request that starts the track's extraction decides. |
 
 With `partial`, the answer is the whole track when it is done within a few
 seconds (as a rule, when it can be read through the file's Cues). Otherwise it
