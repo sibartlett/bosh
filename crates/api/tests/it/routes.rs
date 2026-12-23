@@ -27,12 +27,17 @@ impl Auth for Signed {
 const SAM: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: true };
 
 async fn api_with(auth: Arc<dyn Auth>) -> (tempfile::TempDir, Api) {
+    api_on(auth, jobs::CpuPool::for_this_computer()).await
+}
+
+/// The API with its processor work on `cpu`.
+async fn api_on(auth: Arc<dyn Auth>, cpu: jobs::CpuPool) -> (tempfile::TempDir, Api) {
     let dir = tempfile::tempdir().unwrap();
     let db = crate::database(dir.path()).await;
     let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
     let accounts = accounts::Accounts::new(context.clone(), db.clone());
     let connections = connections(&context, &db, &dir);
-    let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
+    let jobs = jobs::Jobs::builder(context.clone(), db.clone()).cpu(cpu).build();
     let catalog = catalog::Catalog::new(context.clone(), db.clone());
     (dir, Api::new(context, db, accounts, catalog, connections, jobs, auth))
 }
@@ -110,6 +115,33 @@ async fn the_server_says_what_it_is_with_every_answers_headers() {
     let body = json(response).await;
     assert_eq!(body["version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(body["api_versions"], serde_json::json!(["v1"]));
+    assert!(body.get("commit").is_none(), "a build that didn't know its commit leaves it out");
+    let body = json(get(&api.with_commit(Some("0123abcde")), "/api/v1/server").await).await;
+    assert_eq!(body["commit"], "0123abcde", "as public as the version");
+}
+
+/// Browsing's large answers don't wait for the processor pool, which a
+/// scan's pictures can hold for minutes.
+#[tokio::test]
+async fn a_large_answer_is_gzipped_while_the_processor_pool_is_busy() {
+    let cpu = jobs::CpuPool::new(1);
+    let (_dir, api) = api_on(Arc::new(NoAccounts), cpu.clone()).await;
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let (begins, begun) = tokio::sync::oneshot::channel();
+    let busy = tokio::spawn(async move {
+        cpu.run(move || {
+            let _ = begins.send(());
+            held.recv()
+        })
+        .await
+    });
+    begun.await.unwrap();
+    let request = Request::builder().uri("/api/v1/openapi.json").header("accept-encoding", "gzip");
+    let answer = api.router().oneshot(request.body(Body::empty()).unwrap());
+    let answer = tokio::time::timeout(Duration::from_secs(20), answer).await.expect("it waited behind the pool");
+    assert_eq!(answer.unwrap().headers()["content-encoding"], "gzip");
+    drop(release);
+    let _ = busy.await.unwrap();
 }
 
 #[tokio::test]

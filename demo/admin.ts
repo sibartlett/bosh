@@ -296,6 +296,7 @@ export function serverRead(
         converting_video: 0,
       },
     },
+    "/api/v1/activity/sessions/count": { count: sessions.length + 1 },
     "/api/v1/activity/sending": { items: [], clients: 0, kbps: 0 },
     "/api/v1/activity/server": {
       hour: [],

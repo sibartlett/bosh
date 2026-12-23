@@ -400,6 +400,28 @@ mod tests {
         assert!(answer.ends_with("\r\n\r\n127.0.0.1"), "{answer}");
     }
 
+    /// What a request still waits for goes with its client: compress.rs
+    /// counts on it, so an answer nobody reads is never compressed.
+    #[tokio::test]
+    async fn a_request_ends_when_its_client_goes_away() {
+        let (began, ended) = (CancellationToken::new(), CancellationToken::new());
+        let (begins, ends) = (began.clone(), ended.clone());
+        let slow = || async move {
+            let _ends = ends.drop_guard();
+            begins.cancel();
+            std::future::pending::<()>().await;
+        };
+        let (addr, stop, serving) = start(Router::new().route("/slow", axum::routing::get(slow))).await;
+        let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+        stream.write_all(b"GET /slow HTTP/1.1\r\nhost: x\r\n\r\n").await.unwrap();
+        began.cancelled().await;
+        assert!(!ended.is_cancelled());
+        drop(stream);
+        assert!(tokio::time::timeout(Duration::from_secs(10), ended.cancelled()).await.is_ok(), "it still runs");
+        let _ = stop.send(());
+        serving.await.unwrap().unwrap();
+    }
+
     #[tokio::test]
     async fn a_client_that_never_finishes_its_request_is_let_go() {
         let timeout = Duration::from_millis(300);

@@ -152,6 +152,17 @@ fn the_server_answers_on_its_address() {
     child.wait().unwrap();
     assert!(ready.starts_with("HTTP/1.1 200"), "{ready}");
     assert!(server.starts_with("HTTP/1.1 200") && server.contains("\"api_versions\":[\"v1\"]"), "{server}");
+    // As the build found it: none only without git and `BOSH_COMMIT`.
+    match option_env!("BOSH_BUILT_FROM") {
+        None => {
+            assert!(!server.contains("\"commit\""), "{server}");
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+            let git = Command::new("git").args(["rev-parse", "HEAD"]).current_dir(&root).output();
+            let known = root.join(".git").exists() && git.is_ok_and(|out| out.status.success());
+            assert!(!known, "the build missed its commit");
+        }
+        Some(commit) => assert!(server.contains(&format!("\"commit\":\"{commit}\"")), "{server}"),
+    }
 }
 
 /// Windows gives a program's main thread 1 MiB of stack, against 8 on

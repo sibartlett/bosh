@@ -178,7 +178,9 @@ Omitting the list replaces all steps. Finished progress stays fixed.
 - Fields and routes on their way out are marked `deprecated` in the
   OpenAPI document and answer with a `Deprecation` header for at least two
   releases before `v2` drops them.
-- `GET /api/v1/server` (public) says the server's version, the API versions
+- `GET /api/v1/server` (public) says the server's version, the commit it
+  was built from (`commit`, its first nine characters, as public as the
+  version; left out of a build that didn't know it), the API versions
   it answers, its id, name and language (Settings → Server's, which a
   profile with none of its own reads titles in), and what it offers (features turned off,
   such as video conversion or Live TV), so a client can adapt.
@@ -1094,7 +1096,11 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   groups, and the OpenAPI document; each route matched whole) are gzipped (a fast level) when the request accepts
   it, with `Vary: Accept-Encoding`. Only answers whole when they're made:
   media, pictures, downloads, the event stream, logs followed and any
-  other stream never are. Answers that carry secrets (keys, tokens,
+  other stream never are. Those over 128 KiB are compressed on background
+  threads, two at once at most, never behind a scan's pictures. One that
+  waits a second for its turn is sent as it is, and one whose client
+  disconnects first isn't compressed at all.
+  Answers that carry secrets (keys, tokens,
   codes, sessions, stream addresses: sign-in, the account, backups,
   connections, the move from Plex, a work's seek previews) aren't either,
   so the sizes of compressed answers can't be used to guess them beside
@@ -1239,7 +1245,7 @@ not served yet.
 | Matching by hand | `/metadata/candidates`, `/metadata/posters/…`, `/works/{id}/match`, `/libraries/needs-match/…`, `/libraries/close-calls/…` | [scanning.md](scanning.md#needs-a-match), [web.md](web.md#a-works-page) |
 | Background work | `/libraries/background/…`, `/libraries/{id}/background/{kind}`, `/works/{id}/previews` | [scanning.md](scanning.md#background-work) |
 | Jobs | `/jobs`, `/jobs/kinds/…`, `/jobs/runs/…`, `/jobs/stats`, `/jobs/busy` | [web.md](web.md#activity), [overview.md](overview.md#work-and-the-scheduler) |
-| Activity | `/activity/sessions`, `/activity/server`, `/activity/dashboard`, `/activity/history`, `/activity/downloads` (with `/activity/downloads/count` for its tab), `/activity/sending` | [web.md](web.md#activity), [ops.md](ops.md#metrics) |
+| Activity | `/activity/sessions` (with `/activity/sessions/count` for the sidebar), `/activity/server`, `/activity/dashboard`, `/activity/history`, `/activity/downloads` (with `/activity/downloads/count` for its tab), `/activity/sending` | [web.md](web.md#activity), [ops.md](ops.md#metrics) |
 | Home and rows | `/home`, `/libraries/{id}/home`, `/rows/home`, `/libraries/{id}/rows` | This page; rows in [catalog.md](catalog.md#pinned-rows) |
 | People's data | `/works/{id}/watched`, `/works/{id}/hidden`, `/works/{id}/rating`, `/works/{id}/my-list`, `/my-list`, `/shows/{id}/watched`; a play's place is reported through `/playback/{id}/report` | [catalog.md](catalog.md#peoples-data) |
 | Collections, playlists | `/collections/…`, `/playlists/…`, `/rules/count` | [catalog.md](catalog.md#collections-and-playlists) |

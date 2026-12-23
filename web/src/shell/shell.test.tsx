@@ -74,7 +74,7 @@ test("the shell leads to Home, the libraries and Settings, and the page takes fo
 });
 
 test("an administrator's sidebar has Activity above Settings, with what's playing; a member's doesn't", async () => {
-  signedIn({ "GET /api/v1/activity/sessions": () => ({ status: 200, body: { items: [{}, {}] } }) });
+  signedIn({ "GET /api/v1/activity/sessions/count": () => ({ status: 200, body: { count: 2 } }) });
   const user = userEvent.setup();
   start("/");
   const activity = await screen.findByRole("link", { name: /^Activity/ });

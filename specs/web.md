@@ -2380,6 +2380,8 @@ confirmed web-client session:
   or a paired server's name); what it sends now (kbps, measured over the
   last 10 seconds); and the transcoder's encoder (`hardware` with its
   name, or `software`). The totals come with the list.
+- `GET /api/v1/activity/sessions/count`: how many that list has, by the
+  same rule, without reading what each plays: the sidebar's count.
 - Events on the stream for administrators: `activity_session` (started,
   changed, ended) with the session, filtered by the same rule, and
   `activity_server` every 10 seconds with the server's numbers now.

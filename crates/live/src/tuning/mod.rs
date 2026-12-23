@@ -1287,6 +1287,12 @@ impl Tuning {
         sessions
     }
 
+    /// The profile of each session [`Tuning::activity`] lists, for counting
+    /// them without reading what's on.
+    pub fn activity_profiles(&self) -> Vec<Uuid> {
+        self.0.state().sessions.values().map(|s| s.viewer.profile).collect()
+    }
+
     /// Sessions starting, changing, ending and stopped, for Activity.
     pub fn changes(&self) -> broadcast::Receiver<LiveChange> {
         self.0.changes.subscribe()

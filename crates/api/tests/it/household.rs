@@ -202,6 +202,7 @@ async fn what_a_page_reads_again_by_itself_doesnt_keep_administration_confirmed(
         "/api/v1/live/guides",
         "/api/v1/jobs",
         "/api/v1/activity/sessions",
+        "/api/v1/activity/sessions/count",
         "/api/v1/activity/server",
         "/api/v1/activity/dashboard",
         "/api/v1/accounts",

@@ -310,6 +310,14 @@ pub(crate) struct State {
     sending: Vec<Sending>,
 }
 
+impl State {
+    /// The sessions Activity shows: not one kept playing while the one
+    /// replacing it gets ready, nor one being registered, not yet shown.
+    fn live(&self) -> impl Iterator<Item = &Session> {
+        self.sessions.values().filter(|s| s.ended.is_none() && s.kept.is_none() && s.shown.ready)
+    }
+}
+
 /// A file response still being sent of a session forgotten
 /// ([`FORGOTTEN_AFTER`] after it ended), for as long as it's sent.
 struct Sending {
@@ -3810,10 +3818,7 @@ impl Playback {
         let now = self.now();
         let state = self.state();
         let mut live: Vec<Live> = state
-            .sessions
-            .values()
-            // One being registered, not yet shown, is left out until it is.
-            .filter(|s| s.ended.is_none() && s.kept.is_none() && s.shown.ready)
+            .live()
             .map(|s| {
                 let since = context::ms(now.saturating_sub(s.last_report));
                 let moved = if s.state == PlayState::Playing { s.position.saturating_add(since) } else { s.position };
@@ -3845,6 +3850,12 @@ impl Playback {
             .collect();
         live.sort_by(|a, b| b.started_ms.cmp(&a.started_ms).then_with(|| b.id.cmp(&a.id)));
         live
+    }
+
+    /// The profile of each session [`Playback::live`] lists, for counting
+    /// them without reading what each plays.
+    pub fn live_profiles(&self) -> Vec<Uuid> {
+        self.state().live().map(|s| s.profile).collect()
     }
 
     /// Sessions starting, changing, ending and stopped, from now on.

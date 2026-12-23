@@ -3174,6 +3174,48 @@
         "x-access": "admin_session"
       }
     },
+    "/api/v1/activity/sessions/count": {
+      "get": {
+        "tags": [
+          "activity"
+        ],
+        "summary": "How many play sessions the caller may see: what `GET\n/activity/sessions` lists, counted alone, for the sidebar's count.",
+        "operationId": "count_activity_sessions",
+        "responses": {
+          "200": {
+            "description": "How many",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivitySessionsCount"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
     "/api/v1/activity/sessions/{id}/stop": {
       "post": {
         "tags": [
@@ -24883,7 +24925,7 @@
         "tags": [
           "server"
         ],
-        "summary": "What the server is: its name, language, version and the API versions\nit answers.",
+        "summary": "What the server is: its name, language, version, build and the API\nversions it answers.",
         "operationId": "get_server",
         "responses": {
           "200": {
@@ -30270,6 +30312,21 @@
           },
           "totals": {
             "$ref": "#/components/schemas/ActivityTotals"
+          }
+        }
+      },
+      "ActivitySessionsCount": {
+        "type": "object",
+        "description": "How many play sessions there are.",
+        "required": [
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "As many as `GET /activity/sessions` lists.",
+            "minimum": 0
           }
         }
       },
@@ -50076,6 +50133,13 @@
               "type": "string"
             },
             "description": "The API versions it answers."
+          },
+          "commit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The commit it was built from, shortened; left out when the build\ndidn't know it."
           },
           "language": {
             "type": [

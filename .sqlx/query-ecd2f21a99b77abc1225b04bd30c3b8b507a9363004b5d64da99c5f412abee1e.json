@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT p.work_id AS \"work!: Uuid\", p.position, p.updated,\n                      CASE WHEN p.duration > 0 THEN p.duration ELSE c.duration END AS \"duration?: i64\"\n               FROM progress p\n               LEFT JOIN copies c ON c.id = p.copy_id AND c.work_id = p.work_id AND c.edition_key = p.edition_key AND c.duration > 0\n               WHERE p.profile_id = ?1 AND p.work_id IN (SELECT unhex(value) FROM json_each(?2))\n               ORDER BY p.updated",
+  "query": "SELECT p.work_id AS \"work!: Uuid\", p.position, p.updated, p.duration AS \"duration?: i64\"\n               FROM resume_places p JOIN works w ON w.id = p.work_id\n               WHERE p.profile_id = ?1 AND w.root_id = ?2 AND w.kind = 'episode'\n               ORDER BY p.updated",
   "describe": {
     "columns": [
       {
@@ -53,5 +53,5 @@
       true
     ]
   },
-  "hash": "b20041704fea280c39779ec55163ef400c8b4e3d5b191850e6d6355a3c8965c6"
+  "hash": "ecd2f21a99b77abc1225b04bd30c3b8b507a9363004b5d64da99c5f412abee1e"
 }

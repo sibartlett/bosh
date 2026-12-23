@@ -347,10 +347,8 @@ impl Catalog {
         .collect();
         // A place held by a mark isn't offered, as `people_data` reads it.
         let resumes = sqlx::query!(
-            r#"SELECT p.work_id AS "work!: Uuid", p.position, p.updated,
-                      CASE WHEN p.duration > 0 THEN p.duration ELSE c.duration END AS "duration?: i64"
-               FROM progress p JOIN works w ON w.id = p.work_id
-               LEFT JOIN copies c ON c.id = p.copy_id AND c.work_id = p.work_id AND c.edition_key = p.edition_key AND c.duration > 0
+            r#"SELECT p.work_id AS "work!: Uuid", p.position, p.updated, p.duration AS "duration?: i64"
+               FROM resume_places p JOIN works w ON w.id = p.work_id
                WHERE p.profile_id = ?1 AND w.root_id = ?2 AND w.kind = 'episode'
                ORDER BY p.updated"#,
             profile,
@@ -443,9 +441,8 @@ impl Catalog {
         }
         let resumes = sqlx::query!(
             r#"SELECT p.profile_id AS "profile!: Uuid", p.work_id AS "work!: Uuid", p.position, p.updated,
-                      CASE WHEN p.duration > 0 THEN p.duration ELSE c.duration END AS "duration?: i64"
-               FROM progress p JOIN works w ON w.id = p.work_id
-               LEFT JOIN copies c ON c.id = p.copy_id AND c.work_id = p.work_id AND c.edition_key = p.edition_key AND c.duration > 0
+                      p.duration AS "duration?: i64"
+               FROM resume_places p JOIN works w ON w.id = p.work_id
                WHERE w.root_id = ?1 AND w.kind = 'episode'
                  AND p.profile_id IN (SELECT unhex(value) FROM json_each(?2))
                ORDER BY p.updated"#,

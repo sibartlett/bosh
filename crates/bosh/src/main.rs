@@ -31,6 +31,9 @@ use config::{Config, ConfigError, Flags};
 use context::Context;
 use data::{DataError, DataFolder};
 
+/// The commit this was built from, as the build found it (build.rs).
+const COMMIT: Option<&str> = option_env!("BOSH_BUILT_FROM");
+
 #[derive(Parser, Debug)]
 #[command(name = "bosh", version, about = "The Bosh media server", after_help = environment::HELP)]
 struct Cli {
@@ -688,6 +691,7 @@ fn run_once(
             jobs.clone(),
             auth,
         )
+        .with_commit(COMMIT)
         .with_blobs(blobs)
         .with_fetcher(fetcher)
         .with_playback(playback.clone())
@@ -1032,7 +1036,7 @@ async fn wait_for_keys(
     let gate = backups::restore::Gate::new(context.random());
     let code = gate.code();
     let (done, mut unlocked) = tokio::sync::watch::channel(false);
-    let router = api::gate::router(Arc::new(api::gate::KeysGate::new(data.to_owned(), checked, gate, done)));
+    let router = api::gate::router(Arc::new(api::gate::KeysGate::new(data.to_owned(), checked, gate, COMMIT, done)));
     let mut ending = unlocked.clone();
     let was_unlocked = unlocked.clone();
     // No proxy is named while the keys are locked (the list is in the

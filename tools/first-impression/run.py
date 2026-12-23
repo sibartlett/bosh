@@ -592,8 +592,16 @@ class Run:
             )
         server = self.bench.api("GET", "/api/v1/server").json()
         bosh = {"version": server.get("version")}
-        if self.args.commit:
-            bosh["commit"] = self.args.commit
+        commit, given = server.get("commit"), self.args.commit
+        mismatch = None
+        # A tag or a branch can't be compared with the server's hash.
+        if commit and re.fullmatch(r"[0-9a-fA-F]{7,40}", given or ""):
+            if not given.lower().startswith(commit) and not commit.startswith(given.lower()):
+                mismatch = f"The server says it was built from {commit}, not {given}: {commit} is recorded"
+                self.log(mismatch)
+        commit = commit or given
+        if commit:
+            bosh["commit"] = commit
         facts = self.ssh.facts() if self.ssh.enabled() else {}
         if facts.get("bosh_package"):
             bosh["package"] = facts.pop("bosh_package")
@@ -625,6 +633,8 @@ class Run:
         found.update({x: "<folder>" for x in [folder, posixpath.normpath(folder) if folder else ""] if x})
         found.update({x: "<name>" for x in names if x})
         self.results.scrub = sorted(found.items(), key=lambda kv: len(kv[0]), reverse=True)
+        if mismatch:
+            self.results.note(mismatch)
         for text in self.args.note or []:
             self.results.note(text)
         self.libraries = self.bench.api("GET", "/api/v1/libraries").json()
@@ -1467,7 +1477,7 @@ def main():
     r.add_argument("--runs", type=int, help="runs of each measurement (default: the config's, or 5)")
     r.add_argument("--idle", type=int, help="seconds idle before a cold request (default: the config's, or 120)")
     r.add_argument("--only", type=lambda s: set(s.split(",")), help="sections: scan,posters,pages,play,live,web")
-    r.add_argument("--commit", help="the commit of the Bosh measured, as the server doesn't say it")
+    r.add_argument("--commit", help="the commit of the Bosh measured, when its build doesn't say it")
     r.add_argument("--out", help="folder for the results (default: bench-results at the repository root)")
     r.add_argument("--seed", type=int, default=1, help="chooses the titles played and looked at")
     r.add_argument("--scan-timeout", type=int, default=1800, help="seconds a test scan may take")
