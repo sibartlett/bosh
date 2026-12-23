@@ -234,6 +234,11 @@ async fn files_pictures_and_refusals_are_read_from_another_origin() {
     let tag = item["ImageTags"]["Primary"].as_str().unwrap();
     let picture = s.page(Method::GET, &format!("/Items/{}/Images/Primary/0?tag={tag}", hex(first)), &[], None).await;
     assert_eq!(picture.status(), StatusCode::OK);
+    // By a name, refused or not (`page` checks who may read the answer).
+    for name in ["Persons/Adam%20Scott", "Persons/Nobody", "Genres/Drama", "Studios/None"] {
+        let picture = s.page(Method::GET, &format!("/{name}/Images/Primary"), &emby, None).await;
+        assert_eq!(picture.status(), StatusCode::NOT_FOUND, "{name}: no photo of them here");
+    }
 
     // What's refused says so to the page, rather than failing unread.
     let anonymous = s.page(Method::GET, "/Users/Me", &[], None).await;

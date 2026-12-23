@@ -296,6 +296,10 @@ impl Accounts {
         code: &str,
     ) -> Result<(Invitation, String), AccountsError> {
         self.administration(viewer).await?;
+        // It goes into the message's link as it was sent here.
+        if !InvitationCode::canonical(code) {
+            return Err(AccountsError::NotFound);
+        }
         let invitation = self.invitation_by_id(viewer, id).await?;
         if invitation.recipient.is_none() || invitation.limits_unreadable {
             return Err(AccountsError::NotFound);

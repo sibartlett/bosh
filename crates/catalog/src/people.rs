@@ -180,6 +180,27 @@ impl Catalog {
         Ok(photo.as_deref().and_then(photo_of))
     }
 
+    /// The photo of the person called `name`, exactly, of those credited in
+    /// a work `access` sees: with several of the name, the one with a photo
+    /// credited in the most such works.
+    pub async fn person_photo_named(&self, access: &Access, name: &str) -> Result<Option<Picture>, CatalogError> {
+        // `sort_name` is the name itself, and has the index.
+        let named = sqlx::query!(
+            r#"SELECT id AS "id!: Uuid", photo AS "photo!: String" FROM people
+               WHERE sort_name = ?1 AND photo IS NOT NULL ORDER BY id"#,
+            name
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        if named.is_empty() {
+            return Ok(None);
+        }
+        let ids: Vec<Uuid> = named.iter().map(|p| p.id).collect();
+        let works = self.people_counts(access, &ids).await?;
+        let seen = named.iter().filter_map(|p| Some((works.get(&p.id)?, p)));
+        Ok(seen.max_by_key(|(works, _)| **works).and_then(|(_, p)| photo_of(&p.photo)))
+    }
+
     /// `person`'s works that `access` sees, newest first, with their part
     /// in each.
     pub async fn person_works(&self, access: &Access, person: Uuid) -> Result<Vec<PersonWork>, CatalogError> {

@@ -191,6 +191,9 @@ pub struct Me {
     pub two_step: bool,
     /// It has a passkey that works, to confirm with.
     pub passkeys: bool,
+    /// It has a password: without one it can't set up two-step sign-in
+    /// (accounts.md#two-step-sign-in).
+    pub password: bool,
     /// Requiring two-step turned the account's on with its passkeys: its
     /// recovery codes wait to be shown.
     pub recovery_codes_due: bool,
@@ -633,12 +636,13 @@ struct Inner {
     /// undone, a device's sign-in replaced, a profile's least recently
     /// used past the most it holds).
     sign_ins_ended: tokio::sync::watch::Sender<()>,
-    /// Sessions' uses not written yet, by their tokens' hashes: recording
-    /// a use waits for the database's writer, which a request mustn't (a
-    /// scan can hold it for seconds), so it's written beside the request,
-    /// and a session's use counts from here meanwhile.
-    touched: Mutex<HashMap<Vec<u8>, i64>>,
-    /// Ended sessions being removed beside requests, each once.
+    /// Uses of sessions and Jellyfin tokens not written yet, by their ids:
+    /// recording a use waits for the database's writer, which a request
+    /// mustn't (a scan can hold it for seconds), so it's written beside the
+    /// request, and a use counts from here meanwhile.
+    touched: Mutex<Arc<HashMap<Uuid, i64>>>,
+    /// Ended sessions and Jellyfin tokens being removed beside requests,
+    /// each once.
     removing: Mutex<HashSet<Uuid>>,
     /// Two-step sign-in's key, and sign-ins waiting for their second step.
     two_step: two_step::TwoStep,
@@ -720,7 +724,7 @@ impl Accounts {
                 discovery_changed: tokio::sync::watch::Sender::new(()),
                 owner_changed: tokio::sync::watch::Sender::new(()),
                 sign_ins_ended: tokio::sync::watch::Sender::new(()),
-                touched: Mutex::new(HashMap::new()),
+                touched: Mutex::default(),
                 removing: Mutex::new(HashSet::new()),
                 two_step: two_step::TwoStep::default(),
                 passkeys: passkeys::Ceremonies::default(),
@@ -783,8 +787,63 @@ impl Accounts {
         self.inner.setup.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn touched(&self) -> MutexGuard<'_, HashMap<Vec<u8>, i64>> {
+    fn touched(&self) -> MutexGuard<'_, Arc<HashMap<Uuid, i64>>> {
         self.inner.touched.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The uses not written yet. Taken before a sign-in's row is read: a
+    /// use written meanwhile is then in one or the other.
+    fn uses_pending(&self) -> Arc<HashMap<Uuid, i64>> {
+        self.touched().clone()
+    }
+
+    /// Records with `write`, beside the request, that the session or
+    /// Jellyfin token `id` was used at `now`: the writer may be busy for
+    /// seconds, and a sign-in whose use can't be written now still works.
+    /// Requests sent together record one.
+    fn record_use<W>(&self, id: Uuid, now: i64, write: W)
+    where
+        W: Future<Output = Result<(), AccountsError>> + Send + 'static,
+    {
+        {
+            let mut touched = self.touched();
+            if touched.get(&id).is_some_and(|at| now - at <= ms(TOUCH_EVERY)) {
+                return;
+            }
+            Arc::make_mut(&mut touched).insert(id, now);
+        }
+        let accounts = self.clone();
+        tokio::spawn(async move {
+            // A use that can't be written is let go: the database stays
+            // what every other reader goes by.
+            if let Err(err) = write.await {
+                tracing::warn!("can't record a sign-in's use: {err}");
+            }
+            // Read from the database again, unless it was used since.
+            let mut touched = accounts.touched();
+            if touched.get(&id) == Some(&now) {
+                Arc::make_mut(&mut touched).remove(&id);
+            }
+        });
+    }
+
+    /// Removes the ended session or Jellyfin token `id` with `remove`,
+    /// beside the request as uses are written, once however many ask.
+    /// `remove` checks it's still ended.
+    fn remove_beside<R>(&self, id: Uuid, remove: R)
+    where
+        R: Future<Output = Result<(), AccountsError>> + Send + 'static,
+    {
+        if !self.removing().insert(id) {
+            return;
+        }
+        let accounts = self.clone();
+        tokio::spawn(async move {
+            if let Err(err) = remove.await {
+                tracing::warn!("can't remove an ended sign-in: {err}");
+            }
+            accounts.removing().remove(&id);
+        });
     }
 
     fn removing(&self) -> MutexGuard<'_, HashSet<Uuid>> {
@@ -962,6 +1021,7 @@ impl Accounts {
             second_step: false,
             two_step: false,
             passkeys: false,
+            password: true,
             recovery_codes_due: false,
         };
         Ok(SignedIn { token, me })
@@ -1270,8 +1330,7 @@ impl Accounts {
 
     async fn find_session(&self, token: &str, touch: bool) -> Result<Option<SessionViewer>, AccountsError> {
         let Some(hash) = session_hash(token) else { return Ok(None) };
-        // Before the row: a use written meanwhile is in one or the other.
-        let pending = self.touched().get(&hash).copied();
+        let pending = self.uses_pending();
         let now = self.now();
         let row = sqlx::query!(
             r#"SELECT s.id AS "id: Uuid", s.account_id AS "account: Uuid", s.profile_id AS "profile: Uuid",
@@ -1290,40 +1349,18 @@ impl Accounts {
         .fetch_optional(self.inner.db.read())
         .await?;
         let Some(row) = row else { return Ok(None) };
-        let last_used = pending.map_or(row.last_used, |at| at.max(row.last_used));
+        let last_used = pending.get(&row.id).map_or(row.last_used, |at| row.last_used.max(*at));
         let ended = now - last_used > ms(SESSION_IDLE) || now - row.created > ms(SESSION_AT_MOST);
         if ended || row.disabled {
-            // Removed beside the request, as uses are written, and only if
-            // it's still ended then.
-            if ended && self.removing().insert(row.id) {
+            if ended {
                 let accounts = self.clone();
-                tokio::spawn(async move {
-                    if let Err(err) = accounts.remove_ended_session(row.id, now).await {
-                        tracing::warn!("can't remove an ended session: {err}");
-                    }
-                    accounts.removing().remove(&row.id);
-                });
+                self.remove_beside(row.id, async move { accounts.remove_ended_session(row.id, now).await });
             }
             return Ok(None);
         }
-        // Written beside the request: the writer may be busy for seconds,
-        // and a session that can't be touched now still works.
         if touch && now - last_used > ms(TOUCH_EVERY) {
-            self.touched().entry(hash.clone()).and_modify(|at| *at = (*at).max(now)).or_insert(now);
             let accounts = self.clone();
-            let id = row.id;
-            tokio::spawn(async move {
-                // A use that can't be written is let go, as before: the
-                // database stays what every other reader goes by.
-                if let Err(err) = accounts.touch_session(id, now).await {
-                    tracing::warn!("can't record a session's use: {err}");
-                }
-                // Read from the database again, unless it was used since.
-                let mut touched = accounts.touched();
-                if touched.get(&hash) == Some(&now) {
-                    touched.remove(&hash);
-                }
-            });
+            self.record_use(row.id, now, async move { accounts.touch_session(row.id, now).await });
         }
         let stored = Role::from_number(row.role);
         let role = sso::effective_role(stored, row.main, row.admin_until);
@@ -1521,6 +1558,7 @@ impl Accounts {
                           AS "two_step_setup_needed!: bool",
                       EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id) AS "two_step!: bool",
                       EXISTS (SELECT 1 FROM working_passkeys w WHERE w.account_id = a.id) AS "passkeys!: bool",
+                      a.password_hash IS NOT NULL AS "password!: bool",
                       EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id AND t.recovery_codes_due = 1)
                           AS "recovery_codes_due!: bool"
                FROM profiles p JOIN accounts a ON a.id = p.account_id
@@ -1546,6 +1584,7 @@ impl Accounts {
             second_step: row.two_step || row.passkeys,
             two_step: row.two_step,
             passkeys: row.passkeys,
+            password: row.password,
             recovery_codes_due: row.recovery_codes_due,
         }))
     }

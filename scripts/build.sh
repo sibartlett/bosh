@@ -4,7 +4,8 @@
 #
 # A release archive: the server, with the web client built into it, and its
 # transcoder, side by side, with the license and, on Linux and macOS, the
-# service file (specs/practices.md#releases). Needs bun for the client.
+# service file, or on Windows the programs' symbols
+# (specs/practices.md#releases). Needs bun for the client.
 #
 #   scripts/build.sh [--target <rust target triple>]
 #
@@ -58,6 +59,10 @@ cp LICENSING.md README.md "$out/"
 case "$os" in
     linux) cp deploy/systemd/bosh.service "$out/" ;;
     macos) cp deploy/launchd/bosh.plist "$out/" ;;
+    # The names of functions, which a panic's backtrace reads from beside
+    # the program, by the name the program has for the file: rustc's, with
+    # underscores.
+    windows) cp "$bin/bosh.pdb" "$bin/bosh_transcoder.pdb" "$out/" ;;
 esac
 
 if [ "$os" = windows ]; then

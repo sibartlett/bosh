@@ -497,9 +497,6 @@ async fn deliver(
     id: Uuid,
     code: &str,
 ) -> Result<&'static str, accounts::AccountsError> {
-    if !accounts::invitations::InvitationCode::canonical(code) {
-        return Err(accounts::AccountsError::NotFound);
-    }
     let (invitation, token) = state.accounts.begin_delivery(&viewer, id, code).await?;
     let recipient = invitation.recipient.ok_or(accounts::AccountsError::NotFound)?;
     let address = state.away.get().map(|a| a.address()).unwrap_or_default();

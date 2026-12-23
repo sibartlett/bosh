@@ -381,11 +381,19 @@ Each route says who may call it, in the OpenAPI document (`x-access`):
 | Access | May call |
 |---|---|
 | `public` | Anyone, without a token |
+| `key` | Anyone with its address, which holds a key made for it (a stream, a download, a webhook); no token |
 | `session` | The web client's session only; no app's token |
 | A scope (`library`, `play`, `lists`, `live`, `requests`, `remote`, `profiles`, `activity`, `manage`, `server`) | The web client's session, and an app's or tool's token with that scope |
 | `admin` | Administrators' web client sessions with administration confirmed, and only tokens with the `server` scope on an administrator's profile, on the routes that scope opens |
 | `admin_session` | Administrators' web client sessions with administration confirmed only; no token, whatever its scopes ([accounts.md](accounts.md#scopes)) |
 
+- `session` says a session is needed, not that every profile's will do:
+  what a route opens to some only (its account's main profile, or
+  administrators, some of them only with administration confirmed) is in
+  its description and its `403`.
+- A test (`crates/api/tests/it/access.rs`) asks every route as no one, as a
+  member and as an administrator who hasn't confirmed administration, and
+  fails where the handler and the document differ.
 - What each scope opens, and which never go to an app (an account's own
   password, two-step, devices and app tokens; the server's secrets), is in
   [accounts.md](accounts.md).

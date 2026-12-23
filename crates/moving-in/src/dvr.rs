@@ -53,7 +53,7 @@ impl MovingIn {
         }
         run.progress.care.done.push("recordings".to_owned());
         self.save(run).await?;
-        self.changed(MoveStateName::Running, Some("recordings"));
+        self.tell(run, MoveStateName::Running).await?;
         let made = run.progress.care.recording_rules.iter().filter(|r| r.made).count() as u64;
         let left = run.progress.care.recording_rules.len() as u64 - made;
         brought(run, "made", made);
@@ -168,15 +168,17 @@ impl MovingIn {
             keep_latest,
             priority: None,
         };
-        match recordings.add_new_rule(&asker, new).await {
-            Ok(made) => {
+        // As one: a rule made and not kept would be made again.
+        let made = async {
+            let made = recordings.add_new_rule(&asker, new).await?;
+            let kept = self.inner.store.set_brought(&run.server_id, "rule", &rule.key, Some(made.id), None).await;
+            Ok::<_, LiveError>((made, kept))
+        };
+        match self.write(run, made).await? {
+            Ok((made, kept)) => {
+                kept.map_err(failed)?;
                 outcome.rule = Some(made.id);
                 outcome.made = true;
-                self.inner
-                    .store
-                    .set_brought(&run.server_id, "rule", &rule.key, Some(made.id), None)
-                    .await
-                    .map_err(failed)?;
             }
             Err(LiveError::Invalid { why, .. }) => {
                 outcome.why = Some("not_kept".to_owned());

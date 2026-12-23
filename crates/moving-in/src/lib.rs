@@ -290,9 +290,10 @@ struct Inner {
     /// sign-in, as one: else a state read between the two could see an
     /// ended move still signed in, or a running one signed out.
     ending: tokio::sync::RwLock<()>,
-    /// Raised as a stopped run is picked up, holding [`Inner::ending`]: a
-    /// job begun before then, still finishing a step of the run as it was
-    /// stopped, writes nothing more of it, so what picking up set stands.
+    /// Raised as a stopped run is picked up, or another begun, holding
+    /// [`Inner::ending`]: a job begun before then, still finishing a step
+    /// of the run as it was stopped, brings, saves and tells nothing more
+    /// ([`MovingIn::write`]), so what picking up set stands.
     picked_up: AtomicU64,
     /// The run whose job last ran here, with the sign-in as it began
     /// ([`Session::signed_in_at`]): its give-up forgets the sign-in only if
@@ -1047,59 +1048,22 @@ impl MovingIn {
             // Picking up needs no sign-in to start otherwise: a step that
             // reads Plex waits for one.
             if latest.state == store::STOPPED {
-                // Picking up a stopped move: its backup still stands for it;
-                // one stopped before it had one makes it now.
-                let mut progress = latest.progress.clone();
-                progress.backing_up = None;
-                progress.waiting = None;
-                // Pictures Plex didn't give are looked for again.
-                progress.pictures_again =
-                    progress.people.iter().any(|p| p.not_kept.iter().any(|n| n == "picture_unread"));
-                let mut choices = latest.choices.clone();
-                let mut step = latest.step.clone();
-                for (plex_user, hash) in pins {
-                    if let Some(choice) = choices.people.iter_mut().find(|p| p.plex_user == plex_user) {
-                        choice.pin_hash = Some(hash);
-                    }
-                    // Their playlists are read again too, now they can be.
-                    let theirs = format!("playlists:{plex_user}");
-                    if let Some(person) = progress.people.iter_mut().find(|p| p.plex_user == plex_user)
-                        && person.not_kept.iter().any(|n| n == "playlists_unread")
-                    {
-                        person.not_kept.retain(|n| n != "playlists_unread");
-                        progress.care.done.retain(|d| *d != theirs);
-                        progress.care.playlists.retain(|p| p.plex_user != plex_user);
-                        let at = |s: &str| STEPS.iter().position(|n| *n == s);
-                        if at(&step) > at("playlists") {
-                            step = "playlists".to_owned();
-                        }
-                    }
-                    // Theirs is read again, now Plex lets it be.
-                    if let Some(person) = progress.people.iter_mut().find(|p| p.plex_user == plex_user)
-                        && person.state == PersonState::Incomplete
-                        && person.why.as_deref() == Some("needs_pin")
-                    {
-                        person.state = PersonState::Next;
-                        person.why = None;
-                        let at = |s: &str| STEPS.iter().position(|n| *n == s);
-                        if at(&step) > at("reading") {
-                            step = "reading".to_owned();
-                        }
-                    }
+                // Its job may still be ending the step it was stopped at: it
+                // brings and saves nothing once this is raised. The run is
+                // read again under the lock, so what that job saved while
+                // the PINs were checked stands. Queued and told of under it
+                // too, so a give-up of that job sees the run was picked up
+                // ([`Self::end_gave_up`]).
+                let _ending = self.inner.ending.write().await;
+                let stopped = self.inner.store.latest().await?.filter(|r| r.id == latest.id);
+                let stopped = stopped.ok_or(MoveError::Running)?;
+                let (step, progress, choices) = to_pick_up(stopped, pins);
+                if !self.inner.store.resume(latest.id, &step, &progress, &choices).await? {
+                    return Err(MoveError::Running);
                 }
-                {
-                    // Its job may still be ending the step it was stopped
-                    // at: it saves nothing once this is raised. Queued
-                    // under the lock, so a give-up of that job sees the run
-                    // was picked up ([`Self::end_gave_up`]).
-                    let _ending = self.inner.ending.write().await;
-                    if !self.inner.store.resume(latest.id, &step, &progress, &choices).await? {
-                        return Err(MoveError::Running);
-                    }
-                    self.inner.picked_up.fetch_add(1, Ordering::SeqCst);
-                    self.settled(latest.id);
-                    self.queue_held(latest.id).await?;
-                }
+                self.inner.picked_up.fetch_add(1, Ordering::SeqCst);
+                self.settled(latest.id);
+                self.queue_held(latest.id).await?;
                 self.changed(MoveStateName::Running, Some(&step));
                 return Ok(latest.id);
             }
@@ -1272,6 +1236,7 @@ impl MovingIn {
         if !store.add_run(id, kind, server_id, server_name, address, account, profile, choices, STEPS[0], now).await? {
             return Err(MoveError::Running);
         }
+        self.inner.picked_up.fetch_add(1, Ordering::SeqCst);
         self.queue_held(id).await?;
         tracing::info!(run = %id, kind, "moving in from Plex started");
         self.changed(MoveStateName::Running, Some(STEPS[0]));
@@ -1279,14 +1244,8 @@ impl MovingIn {
     }
 
     /// Stops run `id` if it's running, saying `why`, and forgets the
-    /// sign-in (with `forget`), as one ([`Inner::ending`]): whether it was
-    /// running.
-    async fn stop_as(&self, id: Uuid, why: &str, forget: bool) -> Result<bool, db::DbError> {
-        let _ending = self.inner.ending.write().await;
-        self.stop_held(id, why, forget).await
-    }
-
-    /// [`Self::stop_as`], [`Inner::ending`] held. A failed run whose stop
+    /// sign-in (with `forget`), as one, [`Inner::ending`] held: whether it
+    /// was running. A failed run whose stop
     /// can't be saved is stopped as the move is next read
     /// ([`Self::settle`]); once saved, or picked up, it isn't. A sign-in
     /// kept goes back to its tab.
@@ -1323,7 +1282,8 @@ impl MovingIn {
     /// queued: then, without `forget`, the sign-in is kept for starting
     /// again), and tells of it.
     pub(crate) async fn end_failed(&self, id: Uuid, forget: bool) -> Result<(), MoveError> {
-        let stopped = self.stop_as(id, FAILED, forget).await;
+        let _ending = self.inner.ending.write().await;
+        let stopped = self.stop_held(id, FAILED, forget).await;
         self.ended_failed(id, stopped, false)
     }
 
@@ -1347,29 +1307,28 @@ impl MovingIn {
     /// it. Picking up queues the job holding [`Inner::ending`], so this
     /// sees it under the lock.
     pub(crate) async fn end_gave_up(&self, id: Uuid, error: &str) -> Result<(), MoveError> {
-        let stopped = {
-            let _ending = self.inner.ending.write().await;
-            let again = match self.inner.jobs.get() {
-                Some(jobs) => jobs.queued_again(MOVE, &id.to_string()).await,
-                None => Ok(false),
-            };
-            match again {
-                Ok(true) => return Ok(()),
-                Ok(false) => {
-                    tracing::error!(run = %id, "moving in from Plex failed for good: {error}");
-                    let ran_with = *self.inner.ran_with.lock().unwrap_or_else(PoisonError::into_inner);
-                    let signed_in_at = self.job_session().signed_in_at;
-                    let forget = signed_in_at != 0 && ran_with == Some((id, signed_in_at));
-                    self.stop_held(id, FAILED, forget).await
-                }
-                Err(err) => Err(err),
+        let _ending = self.inner.ending.write().await;
+        let again = match self.inner.jobs.get() {
+            Some(jobs) => jobs.queued_again(MOVE, &id.to_string()).await,
+            None => Ok(false),
+        };
+        let stopped = match again {
+            Ok(true) => return Ok(()),
+            Ok(false) => {
+                tracing::error!(run = %id, "moving in from Plex failed for good: {error}");
+                let ran_with = *self.inner.ran_with.lock().unwrap_or_else(PoisonError::into_inner);
+                let signed_in_at = self.job_session().signed_in_at;
+                let forget = signed_in_at != 0 && ran_with == Some((id, signed_in_at));
+                self.stop_held(id, FAILED, forget).await
             }
+            Err(err) => Err(err),
         };
         self.ended_failed(id, stopped, false)
     }
 
-    /// Says how stopping run `id` as failed went: `again`, as it's
-    /// [settled](Self::settle), a failure is said quietly.
+    /// Says how stopping run `id` as failed went, still holding
+    /// [`Inner::ending`], so it isn't told of after the run is picked up:
+    /// `again`, as it's [settled](Self::settle), a failure is said quietly.
     fn ended_failed(&self, id: Uuid, stopped: Result<bool, db::DbError>, again: bool) -> Result<(), MoveError> {
         match stopped {
             Ok(stopped) => {
@@ -1395,15 +1354,13 @@ impl MovingIn {
     /// picked up, while this waited for [`Inner::ending`].
     async fn settle(&self) -> Result<(), MoveError> {
         let Some(unended) = *self.unended() else { return Ok(()) };
-        let stopped = {
-            let _ending = self.inner.ending.write().await;
-            if *self.unended() != Some(unended) {
-                return Ok(());
-            }
-            let signed_in_at = self.job_session().signed_in_at;
-            let forget = unended.forget && signed_in_at != 0 && signed_in_at == unended.signed_in_at;
-            self.stop_held(unended.id, FAILED, forget).await
-        };
+        let _ending = self.inner.ending.write().await;
+        if *self.unended() != Some(unended) {
+            return Ok(());
+        }
+        let signed_in_at = self.job_session().signed_in_at;
+        let forget = unended.forget && signed_in_at != 0 && signed_in_at == unended.signed_in_at;
+        let stopped = self.stop_held(unended.id, FAILED, forget).await;
         self.ended_failed(unended.id, stopped, true)
     }
 
@@ -1668,20 +1625,32 @@ impl MovingIn {
     pub async fn stop_run(&self, id: Uuid) -> Result<(), MoveError> {
         // A failed move whose stop couldn't be saved stops as failed.
         let why = if self.unended().is_some_and(|u| u.id == id) { FAILED } else { "stopped" };
-        if !self.stop_as(id, why, true).await? {
+        // Its job cancelled and the stop told of under the lock too: picked
+        // up in between, the job cancelled would be the one just queued.
+        let _ending = self.inner.ending.write().await;
+        if !self.stop_held(id, why, true).await? {
             return Ok(());
         }
         if let Some(jobs) = self.inner.jobs.get() {
             // Its job, waiting or running (asked to stop, which it does
             // between items).
-            let (waiting, _) = jobs.of_kind(MOVE, None, 50).await?;
-            let listed = jobs.list(200).await?;
-            for job in waiting.iter().chain(&listed).filter(|j| j.kind == MOVE && j.subject == id.to_string()) {
-                let _ = jobs.cancel(job.id).await;
+            // It stopped all the same if they can't be: its job finds so.
+            let cancelled = async {
+                let (waiting, _) = jobs.of_kind(MOVE, None, 50).await?;
+                let listed = jobs.list(200).await?;
+                for job in waiting.iter().chain(&listed).filter(|j| j.kind == MOVE && j.subject == id.to_string()) {
+                    if let Err(err) = jobs.cancel(job.id).await {
+                        tracing::warn!(run = %id, "a stopped move's job can't be cancelled: {err}");
+                    }
+                }
+                Ok::<_, db::DbError>(())
+            };
+            if let Err(err) = cancelled.await {
+                tracing::warn!(run = %id, "a stopped move's jobs can't be read: {err}");
             }
         }
         tracing::info!(run = %id, "moving in from Plex was stopped");
-        let step = self.inner.store.run(id).await?.map(|r| r.step);
+        let step = self.inner.store.run(id).await.ok().flatten().map(|r| r.step);
         self.changed(MoveStateName::Stopped, step.as_deref());
         Ok(())
     }
@@ -1724,6 +1693,49 @@ impl MovingIn {
             history_coming: true,
         }))
     }
+}
+
+/// Where `stopped`, a stopped run, goes on from when it's picked up, its
+/// progress and its choices, with `pins` (each a person and their PIN's
+/// hash) typed again.
+fn to_pick_up(stopped: store::Run, pins: Vec<(String, String)>) -> (String, Progress, store::Choices) {
+    let store::Run { mut step, mut progress, mut choices, .. } = stopped;
+    let at = |s: &str| STEPS.iter().position(|n| *n == s);
+    // Its backup still stands for it; one stopped before it had one makes
+    // it now.
+    progress.backing_up = None;
+    progress.waiting = None;
+    // Pictures Plex didn't give are looked for again.
+    progress.pictures_again = progress.people.iter().any(|p| p.not_kept.iter().any(|n| n == "picture_unread"));
+    for (plex_user, hash) in pins {
+        if let Some(choice) = choices.people.iter_mut().find(|p| p.plex_user == plex_user) {
+            choice.pin_hash = Some(hash);
+        }
+        // Their playlists are read again too, now they can be.
+        let theirs = format!("playlists:{plex_user}");
+        if let Some(person) = progress.people.iter_mut().find(|p| p.plex_user == plex_user)
+            && person.not_kept.iter().any(|n| n == "playlists_unread")
+        {
+            person.not_kept.retain(|n| n != "playlists_unread");
+            progress.care.done.retain(|d| *d != theirs);
+            progress.care.playlists.retain(|p| p.plex_user != plex_user);
+            if at(&step) > at("playlists") {
+                step = "playlists".to_owned();
+            }
+        }
+        // Theirs is read again, now Plex lets it be.
+        if let Some(person) = progress.people.iter_mut().find(|p| p.plex_user == plex_user)
+            && person.state == PersonState::Incomplete
+            && person.why.as_deref() == Some("needs_pin")
+        {
+            person.state = PersonState::Next;
+            person.why = None;
+            if at(&step) > at("reading") {
+                step = "reading".to_owned();
+            }
+        }
+    }
+    (step, progress, choices)
 }
 
 /// A Plex library's choice, from what was found and what `asked` says,

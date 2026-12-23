@@ -129,10 +129,11 @@ pub(crate) fn provider_error(err: &KindError) -> Response {
     }
 }
 
-/// The provider of `kind`'s id, or the answer that none is set up.
-async fn provider_id(state: &AppState, kind: &str) -> Result<Uuid, Box<Response>> {
-    match state.accounts.sign_in_provider_id(kind).await {
-        Ok(Some(id)) => Ok(id),
+/// The provider of `kind`'s id, or the answer that none is set up: of
+/// another kind than these routes', whoever may change it.
+async fn provider_id(state: &AppState, viewer: &accounts::SessionViewer, kind: &str) -> Result<Uuid, Box<Response>> {
+    match state.accounts.sign_in_provider_id(viewer, kind).await {
+        Ok(Some(id)) => only_oidc(kind).map(|()| id),
         Ok(None) => Err(Box::new(ApiError::not_found().into_response())),
         Err(err) => Err(Box::new(error(err))),
     }
@@ -780,8 +781,8 @@ pub(crate) async fn unlink_own(
     params(("id" = Uuid, Path)),
     responses(
         (status = 200, description = "Its links", body = [LinkInfo]),
-        (status = 403, description = "Not an administrator who manages it", body = ApiError),
-        (status = 404, description = "No such account", body = ApiError),
+        (status = 403, description = "An administrator who may not manage it, or hasn't confirmed administration", body = ApiError),
+        (status = 404, description = "No such account, or not an administrator", body = ApiError),
     ),
     extensions(("x-access" = json!("admin_session"))),
 )]
@@ -803,8 +804,8 @@ pub(crate) async fn account_links(State(state): State<AppState>, headers: Header
     params(("id" = Uuid, Path), ("provider" = Uuid, Path), UnlinkQuery),
     responses(
         (status = 200, description = "Unlinked", body = UnlinkedView),
-        (status = 403, description = "Not an administrator who manages it", body = ApiError),
-        (status = 404, description = "No such account or link", body = ApiError),
+        (status = 403, description = "An administrator who may not manage it, or hasn't confirmed administration", body = ApiError),
+        (status = 404, description = "No such account or link, or not an administrator", body = ApiError),
         (status = 409, description = "`only_way_in`", body = ApiError),
     ),
     extensions(("x-access" = json!("admin_session"))),
@@ -816,6 +817,10 @@ pub(crate) async fn unlink_account(
     Query(query): Query<UnlinkQuery>,
 ) -> Response {
     let viewer = with_session!(state, headers);
+    // A member's own are unlinked from Account → Sign-in.
+    if !viewer.role.is_admin() {
+        return error(accounts::AccountsError::NotFound);
+    }
     match state.accounts.unlink(&viewer, id, provider, query.sign_out).await {
         Ok(signed_out) => Json(UnlinkedView { signed_out }).into_response(),
         Err(err) => error(err),
@@ -976,6 +981,7 @@ pub(crate) struct MaybeProvider {
     responses(
         (status = 200, description = "The provider, if one is set up", body = MaybeProvider),
         (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "Not a kind set up here", body = ApiError),
     ),
     extensions(("x-access" = json!("admin_session"))),
 )]
@@ -984,12 +990,12 @@ pub(crate) async fn get_provider(
     headers: HeaderMap,
     Path(kind): Path<String>,
 ) -> Response {
-    take!(only_oidc(&kind));
     let viewer = with_session!(state, headers);
     let provider = match state.accounts.sign_in_provider(&viewer, &kind).await {
         Ok(provider) => provider.map(Into::into),
         Err(err) => return error(err),
     };
+    take!(only_oidc(&kind));
     match state.accounts.stranded(&viewer, &kind).await {
         Ok(stranded) => Json(MaybeProvider { provider, stranded }).into_response(),
         Err(err) => error(err),
@@ -1028,6 +1034,7 @@ pub(crate) struct ProviderSave {
     responses(
         (status = 200, description = "Saved, and on", body = ProviderSettingsView),
         (status = 403, description = "Not the owner", body = ApiError),
+        (status = 404, description = "Not a kind set up here", body = ApiError),
         (status = 409, description = "`issuer_change`, or the server's environment sets it (`set_by_environment`)", body = ApiError),
         (status = 422, description = "A field can't be used, or the issuer doesn't answer as itself (`details.reason`: `unreachable`, `wrong_issuer`, `not_secure`)", body = ApiError),
     ),
@@ -1039,8 +1046,11 @@ pub(crate) async fn save_provider(
     Path(kind): Path<String>,
     Json(request): Json<ProviderSave>,
 ) -> Response {
-    take!(only_oidc(&kind));
     let viewer = with_session!(state, headers);
+    if let Err(err) = state.accounts.owner_held(&viewer) {
+        return error(err);
+    }
+    take!(only_oidc(&kind));
     let form = ProviderForm {
         kind,
         name: request.name,
@@ -1103,7 +1113,7 @@ pub(crate) struct ProviderPatch {
     responses(
         (status = 200, description = "Changed", body = ProviderSettingsView),
         (status = 403, description = "Not the owner", body = ApiError),
-        (status = 404, description = "None is set up", body = ApiError),
+        (status = 404, description = "None is set up, or not a kind set up here", body = ApiError),
         (status = 409, description = "`anyone_unconfirmed`", body = ApiError),
         (status = 422, description = "A field can't be used", body = ApiError),
     ),
@@ -1115,9 +1125,8 @@ pub(crate) async fn change_provider(
     Path(kind): Path<String>,
     Json(request): Json<ProviderPatch>,
 ) -> Response {
-    take!(only_oidc(&kind));
     let viewer = with_session!(state, headers);
-    let id = take!(provider_id(&state, &kind).await);
+    let id = take!(provider_id(&state, &viewer, &kind).await);
     let change = ProviderChange {
         enabled: request.enabled,
         new_accounts: request.new_accounts.map(|n| NewAccountsChange {
@@ -1150,7 +1159,7 @@ pub(crate) async fn change_provider(
     responses(
         (status = 200, description = "It answers", body = ProviderSettingsView),
         (status = 403, description = "Not the owner", body = ApiError),
-        (status = 404, description = "None is set up", body = ApiError),
+        (status = 404, description = "None is set up, or not a kind set up here", body = ApiError),
         (status = 422, description = "The issuer doesn't answer as itself (`details.reason`: `unreachable`, `wrong_issuer`, `not_secure`)", body = ApiError),
     ),
     extensions(("x-access" = json!("admin_session"))),
@@ -1160,9 +1169,8 @@ pub(crate) async fn check_provider(
     headers: HeaderMap,
     Path(kind): Path<String>,
 ) -> Response {
-    take!(only_oidc(&kind));
     let viewer = with_session!(state, headers);
-    let id = take!(provider_id(&state, &kind).await);
+    let id = take!(provider_id(&state, &viewer, &kind).await);
     match state.accounts.check_sign_in_provider(&viewer, id).await {
         Ok(p) => Json(ProviderSettingsView::from(p)).into_response(),
         Err(err) => error(err),
@@ -1180,7 +1188,7 @@ pub(crate) async fn check_provider(
     responses(
         (status = 204, description = "Removed"),
         (status = 403, description = "Not the owner", body = ApiError),
-        (status = 404, description = "None is set up", body = ApiError),
+        (status = 404, description = "None is set up, or not a kind set up here", body = ApiError),
         (status = 409, description = "The server's environment sets it (`set_by_environment`)", body = ApiError),
     ),
     extensions(("x-access" = json!("admin_session"))),
@@ -1190,9 +1198,8 @@ pub(crate) async fn remove_provider(
     headers: HeaderMap,
     Path(kind): Path<String>,
 ) -> Response {
-    take!(only_oidc(&kind));
     let viewer = with_session!(state, headers);
-    let id = take!(provider_id(&state, &kind).await);
+    let id = take!(provider_id(&state, &viewer, &kind).await);
     match state.accounts.remove_sign_in_provider(&viewer, id).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => error(err),

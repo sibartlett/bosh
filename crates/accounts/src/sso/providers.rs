@@ -223,8 +223,9 @@ impl Accounts {
     }
 
     /// The id of the provider of `kind` the settings show, if one is set up:
-    /// for changing it, which says who may.
-    pub async fn sign_in_provider_id(&self, kind: &str) -> Result<Option<Uuid>, AccountsError> {
+    /// for changing it, so for the owner only.
+    pub async fn sign_in_provider_id(&self, viewer: &SessionViewer, kind: &str) -> Result<Option<Uuid>, AccountsError> {
+        self.owner_held(viewer)?;
         Ok(self.provider_of_kind(kind).await?.map(|p| p.id))
     }
 
@@ -321,6 +322,15 @@ impl Accounts {
             return Err(AccountsError::Forbidden(Forbid::OwnerOnly));
         }
         self.administration(viewer).await
+    }
+
+    /// [`Self::owner_only`], without counting as using administration:
+    /// before what checks and counts it.
+    pub fn owner_held(&self, viewer: &SessionViewer) -> Result<(), AccountsError> {
+        if viewer.role != Role::Owner {
+            return Err(AccountsError::Forbidden(Forbid::OwnerOnly));
+        }
+        self.administration_held(viewer)
     }
 
     /// Opens a provider's client secret for one use.

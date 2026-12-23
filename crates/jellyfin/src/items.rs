@@ -15,7 +15,7 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use catalog::{CopyToPlay, EpisodesOf, Library, PeopleData, PersonDetail, ShowCounts, WorkSummary, WorksSort};
 use serde::Serialize;
 use transcoder_api::{DynamicRange, MediaInfo, MediaStream, StreamKind};
@@ -27,7 +27,7 @@ use crate::ids::{hex, parse};
 use crate::play::Named;
 use crate::shows::{self, Episode, Season, Tree};
 use crate::users::iso;
-use crate::{Caller, Jellyfin, JfError, JfResult, MaybeCaller};
+use crate::{AsAsked, Caller, Jellyfin, JfError, JfResult, MaybeCaller};
 
 /// Jellyfin counts time in ticks of 100 nanoseconds.
 pub(crate) const TICKS_PER_MS: i64 = 10_000;
@@ -101,6 +101,8 @@ pub(crate) fn routes() -> Router<Jellyfin> {
         .route("/items/{id}/thememedia", get(empty_array))
         .route("/items/{id}/images/{kind}", get(image).head(image))
         .route("/items/{id}/images/{kind}/{index}", get(image_at).head(image_at))
+        .route("/persons/{name}/images/{kind}", get(named_image).head(named_image))
+        .route("/persons/{name}/images/{kind}/{index}", get(named_image_at).head(named_image_at))
 }
 
 /// Jellyfin's list answer.
@@ -2389,6 +2391,53 @@ async fn person_photo(jellyfin: &Jellyfin, caller: Option<&Caller>, id: Uuid) ->
         }
     }
     Ok(Some(photo))
+}
+
+/// `/Persons/{name}/Images/{kind}`: the photo of someone credited in what
+/// the profile sees, by their name. Genres and studios, which Jellyfin
+/// has such routes for too, have no pictures, so no route answers theirs.
+async fn named_image(
+    State(jellyfin): State<Jellyfin>,
+    caller: MaybeCaller,
+    headers: HeaderMap,
+    Extension(asked): Extension<AsAsked>,
+    Path((_, kind)): Path<(String, String)>,
+    q: Q,
+) -> JfResult<Response> {
+    named_photo(&jellyfin, caller, &asked, &kind, &q, &headers).await
+}
+
+async fn named_image_at(
+    State(jellyfin): State<Jellyfin>,
+    caller: MaybeCaller,
+    headers: HeaderMap,
+    Extension(asked): Extension<AsAsked>,
+    Path((_, kind, index)): Path<(String, String, String)>,
+    q: Q,
+) -> JfResult<Response> {
+    if index != "0" {
+        return Err(JfError::NotFound);
+    }
+    named_photo(&jellyfin, caller, &asked, &kind, &q, &headers).await
+}
+
+/// Without a token, nobody has a photo here: an id is only known from the
+/// server, but anyone can guess a name (or work out the tag of a photo
+/// that's public elsewhere), and learn who is in titles hidden from them.
+async fn named_photo(
+    jellyfin: &Jellyfin,
+    caller: MaybeCaller,
+    asked: &AsAsked,
+    kind: &str,
+    q: &Q,
+    headers: &HeaderMap,
+) -> JfResult<Response> {
+    // The name as it was asked for: the path routed is in lowercase.
+    let name = asked.part(1).ok_or(JfError::NotFound)?;
+    let (Some(caller), Some("poster")) = (caller.0, picture_kind(kind)) else { return Err(JfError::NotFound) };
+    let Some(blobs) = &jellyfin.inner.blobs else { return Err(JfError::NotFound) };
+    let photo = jellyfin.inner.catalog.person_photo_named(&caller.limits.access, &name).await?;
+    served(blobs, &photo.ok_or(JfError::NotFound)?, q, headers).await
 }
 
 /// A picture from the blob store, at the size asked for.
