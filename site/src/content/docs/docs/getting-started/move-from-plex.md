@@ -42,9 +42,16 @@ Back in the same Bosh tab, select your Plex server and continue.
    use `/media/Movies`. Turn off **Bring** for any library you want to skip.
 2. **People**. Choose a Bosh profile for each person in your Plex Home or
    leave them out. If Bosh asks for someone’s Plex PIN, enter it to import
-   their watch history. For a member with a Plex account, you can also
-   choose **An account of their own**. A separate Bosh account starts
-   with access to every library. Plex viewing limits don’t carry over.
+   their watch history.
+
+   If [password sign-in](/docs/managing-your-server/single-sign-on/#turn-off-password-sign-in)
+   must stay off, choose a profile or leave the person out. Creating
+   a separate account can turn password sign-in back on for the whole
+   server because the new member has no other way to sign in.
+
+   For a member with a Plex account, **An account of their own** gives
+   them a separate Bosh sign-in and access to every library. Plex viewing
+   limits don’t carry over to that account.
 3. **What to bring**. Select the items you want to import. **What everyone watched**
    includes ratings and where each person stopped watching. You can also
    bring over collections and playlists, edits and artwork, and recording rules.
@@ -81,24 +88,35 @@ you can see how many titles kept the earlier date you added them to Plex.
   the new profile gets only the ones you brought over. Existing profiles
   keep their Bosh limits.
 
-For each separate account, open **Settings → Users** and
-[set the main profile’s viewing limits](/docs/managing-your-household/viewing-limits/#open-a-profiles-limits)
-before you set and share the password.
+### Give someone their own sign-in
+
+Follow these steps for each separate account you created during the move.
+
+1. Open **Settings → Users**, choose the account and
+   [set the main profile’s viewing limits](/docs/managing-your-household/viewing-limits/#open-a-profiles-limits).
+2. Return to the account. Under **Signing in**, choose **Set a new password…**.
+3. Privately share the **Sign-in name** shown there and the temporary
+   password. Bosh may have added a number to the name. The person
+   chooses a new password the first time they sign in.
 
 ### Check a child’s access
 
-1. Before widening any limits, open **Settings → Users**, choose the
-   account and open the child’s profile.
-2. On **Sees**, use [**Check a title**](/docs/managing-your-household/viewing-limits/#check-a-title)
+1. If the child is on your account, switch to your main profile first.
+   Open **Settings → Users**, choose the account and open the child’s
+   profile before widening any limits.
+2. On **Sees**, choose **More** if you’re on a small screen.
+   Use [**Check a title**](/docs/managing-your-household/viewing-limits/#check-a-title)
    to look up a movie the child should see and one they shouldn’t.
    If you used labels to hide movies in Plex, pick one of those for
-   the second check. On a small screen, choose **More** first.
-3. Read the reason for each result. If the library is closed, Bosh
-   doesn’t check labels. Before opening it, make sure the label you
-   rely on appears both on the movie and under **Hide works with these
-   labels** on the child’s profile.
-4. [Restore any missing label on the movie](/docs/managing-your-household/viewing-limits/#label-a-movie-or-show).
-   If it already has 50 labels, clear an unused one to make room.
+   the second check.
+3. Read the reason for each result. If Bosh hides a movie because its
+   library is closed, it stops before checking labels. Check any label
+   you rely on before opening the library.
+4. Make sure the label appears on the movie and under **Hide works with
+   these labels** on the child’s **Sees** tab. If the list is closed,
+   choose **Add labels** or **Change** under **Labels**.
+5. [Restore any missing label on the movie](/docs/managing-your-household/viewing-limits/#label-a-movie-or-show).
+   If the movie already has 50 labels, clear an unused one to make room.
    Check both movies again after any change.
 
 ### Check watch history and playlists
