@@ -299,10 +299,13 @@ export function TaskHistory({ headRef }: { headRef: Ref<HTMLHeadingElement> }) {
       {runs.error && !runs.isFetchNextPageError && <Problem error={runs.error} retry={() => void runs.refetch()} />}
       {runs.isPending ? (
         <Skeleton className="h-48 rounded-lg" />
-      ) : rows.length === 0 ? (
-        <p className="tk-none">
-          {failed ? t("tasks.history.noneFailed") : kind ? t("tasks.history.noneKind") : t("tasks.history.none")}
-        </p>
+      ) : shownDays.length === 0 ? (
+        // With earlier ones to show, there may be some there.
+        !runs.hasNextPage && (
+          <p className="tk-none">
+            {failed ? t("tasks.history.noneFailed") : kind ? t("tasks.history.noneKind") : t("tasks.history.none")}
+          </p>
+        )
       ) : (
         <div aria-busy={runs.isPlaceholderData || undefined}>
           {shownDays.map((day) => {

@@ -2305,7 +2305,8 @@ as an unknown one does.
     newest first by day, filtered by kind and by Everything or Failed (the
     address keeps both: `?kind=previews&show=failed`). A night of a
     backlog's runs is one row, each file counted once however many of them
-    named it (of the 500 made and 500 failed each run keeps), Which opening
+    named it (of the 500 made and 500 failed each run keeps; a run still
+    going is matched once it ends), Which opening
     the videos it made ("And 129 more" past those kept); a run that failed shows its subject's path
     and why, with Try again while its job waits to try again; a run some
     of whose files failed (reading) opens to them with why, and Try them

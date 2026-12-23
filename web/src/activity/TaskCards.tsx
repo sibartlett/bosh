@@ -159,9 +159,10 @@ function lastRun(summaries: KindSummary[]): Run | null {
     .reduce<Run | null>((latest, r) => (!latest || r.ended > latest.ended ? r : latest), null);
 }
 
-function lastWords(run: Run | null, now: Date, zone?: string): string {
-  if (!run) return tr("tasks.hasntRun");
-  return tr("tasks.lastRan", { when: ranAt(new Date(run.ended), now, zone), what: runWords(run) });
+/** What came of the last run; nothing for a kind that checked and found nothing to do: that isn't "Hasn't run yet". */
+function lastWords(run: Run | null, summaries: KindSummary[], { now, zone }: CardData): string | undefined {
+  if (run) return tr("tasks.lastRan", { when: ranAt(new Date(run.ended), now, zone), what: runWords(run) });
+  return summaries.some((k) => k.last_checked) ? undefined : tr("tasks.hasntRun");
 }
 
 /** A key of the page's words, outside a component. */
@@ -179,7 +180,7 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
   const summaries = summariesOf(id, data);
   const jobKinds = jobsOf(id);
   const run = lastRun(summaries);
-  const last = lastWords(run, data.now, data.zone);
+  const last = lastWords(run, summaries, data);
   const state = (s: KindSummary["state"]) => summaries.some((k) => k.state === s);
   const scheduled = !BACKLOG.has(id);
   const next = soonest(summaries);
@@ -312,7 +313,6 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
       actions: extra,
     };
   }
-  // No run is kept, but it checked and found nothing to do: that isn't "Hasn't run yet".
   // Files that failed leave the kind up to date; a run that failed doesn't.
   const upToDate = !fails || fails.of === "files";
   return {
@@ -327,7 +327,7 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
             shown: count(fails.count),
           })
         : tr("tasks.state.lastFailed"),
-    last: run ? last : undefined,
+    last,
     fails,
     actions: extra,
   };
@@ -361,7 +361,7 @@ function previewsCard(data: CardData, fresh: boolean): CardModel | null {
   const b: Previews | undefined = data.background?.kinds.find((k) => k.kind === "previews");
   const hours = data.background?.quiet_hours;
   const quiet = hours ? quietShort(hours.from, hours.to) : "";
-  const last = lastWords(run, data.now, data.zone);
+  const last = lastWords(run, summaries, data);
   const night = lastNight(data.previewStats, hours, data.now);
   // A backlog's last line is what last night made, not its last run's part of it.
   const madeLastNight = night ? tr("tasks.previews.lastNight", { quiet, count: night, shown: count(night) }) : last;
@@ -514,7 +514,7 @@ function previewsCard(data: CardData, fresh: boolean): CardModel | null {
           : tr("tasks.state.upToDate"),
       line: tr("tasks.previews.all", { count: b.files, shown: count(b.files) }),
       // Made longer ago than runs are kept, say.
-      last: run ? last : undefined,
+      last,
       fails,
       trying,
       actions: [],
@@ -626,6 +626,8 @@ export function TaskRow(props: {
   const name = workName(card.id);
   const nameId = `wl-${card.id}`;
   const progress = card.progress;
+  // The failures it was about are being tried again, or gone.
+  useForgotten(visit, card.id, "retry", !!card.trying || !card.fails);
   return (
     <li className={`wl-row is-${card.tone}`} aria-labelledby={nameId}>
       <p className="wl-who">
@@ -695,6 +697,16 @@ function useAsked<T, V = void>(visit: number, id: WorkId, what: string, options:
   const { mutate } = useMutation({ ...options, mutationKey });
   const last = useMutationState({ filters: { mutationKey, exact: true }, select: (m) => m.state }).at(-1);
   return { mutate, isPending: last?.status === "pending", error: last?.error ?? null };
+}
+
+/** Lets go of what went wrong when a row's button was pressed, once what it was about has passed. */
+function useForgotten(visit: number, id: WorkId, what: string, passed: boolean) {
+  const cache = useQueryClient().getMutationCache();
+  const filters = { mutationKey: ["tasks", visit, id, what], exact: true, status: "error" as const };
+  const errors = useMutationState({ filters, select: (m) => m.mutationId }).length;
+  useEffect(() => {
+    if (passed && errors > 0) for (const m of cache.findAll(filters)) cache.remove(m);
+  });
 }
 
 /** Asks the rows' sources again after a change. */

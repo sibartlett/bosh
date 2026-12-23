@@ -447,6 +447,30 @@ test("failures put an up-to-date kind under Needs attention, with Try them again
   expect(await screen.findByRole("button", { name: "Try again: /media/Movies/a.mkv" })).toBeTruthy();
 });
 
+test("what went wrong trying failures again isn't said of the ones that fail after", async () => {
+  let answer = previews({ state: "done", to_go: 0, done: 7162, failed: 1 });
+  signedIn({
+    "GET /api/v1/libraries/background": () => ({ status: 200, body: { quiet_hours: hours, kinds: [answer] } }),
+    "GET /api/v1/libraries/background/previews/failed": () => ({
+      status: 200,
+      body: { total: 1, items: [failure("a")] },
+    }),
+    "POST /api/v1/libraries/background/previews/failed/a/retry": () => {
+      // It got there all the same.
+      answer = { ...answer, failed: 0, retrying: [{ file: "a", making: false, title: "Heat" }] };
+      return { status: 503, body: { code: "unavailable", message: "The transcoder isn't answering." } };
+    },
+  });
+  start("/activity/tasks");
+  await userEvent.click(
+    within(await card("Seek previews")).getByRole("button", { name: "Seek previews: try the failures again" }),
+  );
+  await screen.findByText(/^Trying it again|^Trying 1 video again|^Trying the video again/);
+  answer = { ...answer, failed: 1, retrying: [] };
+  await screen.findByRole("button", { name: "Seek previews: try the failures again" }, { timeout: 8_000 });
+  expect(screen.queryByText("The transcoder isn't answering.")).toBeNull();
+}, 15_000);
+
 test("the video being made says how far it's got, after its name, and when asked", async () => {
   const making = [
     { file: "f", since: ago(1000), title: "The X-Files S06E14", why: "quiet_hours" as const, progress: 38 },
@@ -902,6 +926,62 @@ test("a kind that has only checked is up to date, with no word that it hasn't ru
   const seek = await card("Seek previews");
   expect(within(seek).getByText("Up to date")).toBeTruthy();
   for (const row of [identifying, seek]) expect(within(row).queryByText("Hasn't run yet")).toBeNull();
+});
+
+test("a kind that has only checked doesn't say it hasn't run while it's paused or waiting either", async () => {
+  signedIn({
+    "GET /api/v1/jobs/kinds": () => ({
+      status: 200,
+      body: kinds([summary("metadata.match", { state: "paused" }), summary("scan.location", { state: "waiting" })]),
+    }),
+  });
+  start("/activity/tasks");
+  for (const row of [await card("Identifying"), await card("Scans")]) {
+    expect(within(row).queryByText("Hasn't run yet")).toBeNull();
+  }
+});
+
+test("Past runs: a kind that has only checked shows its days of checks", async () => {
+  const day = new Date();
+  day.setHours(0, 0, 0, 0);
+  const counts = { runs: 0, done: 0, failed: 0, skipped: 0, busy_ms: 0, checks: 9 };
+  signedIn({
+    "GET /api/v1/jobs/stats": () => ({
+      status: 200,
+      body: {
+        days: 30,
+        items: [
+          {
+            ...counts,
+            kind: "metadata.match",
+            failed_runs: 0,
+            per_item_ms: null,
+            days: [{ ...counts, start: day.toISOString() }],
+            nights: null,
+          },
+        ],
+      },
+    }),
+  });
+  start("/activity/tasks?kind=identifying");
+  expect(await screen.findByText("And 9 checks that found nothing new.")).toBeTruthy();
+  expect(screen.queryByText("Nothing here yet.")).toBeNull();
+});
+
+test("Past runs: with failures only, nothing isn't said to have failed while there are earlier ones to show", async () => {
+  signedIn({
+    "GET /api/v1/jobs/runs": (_, url) => ({
+      status: 200,
+      body: url.searchParams.get("after")
+        ? { items: [] }
+        : { items: [run("playback.previews", { done: 3, failed: 1, failed_again: 1 })], next: "more" },
+    }),
+  });
+  start("/activity/tasks?show=failed");
+  const earlier = await screen.findByRole("button", { name: "Show earlier" });
+  expect(screen.queryByText("Nothing failed.")).toBeNull();
+  await userEvent.click(earlier);
+  expect(await screen.findByText("Nothing failed.")).toBeTruthy();
 });
 
 test("a row that moves group stays busy, keeps focus, and says what went wrong in its new place", async () => {
