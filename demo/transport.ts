@@ -145,13 +145,18 @@ export function createTransport(
   };
   /**
    * Keeps the profile's state. A change that starts it following the show, as its Follow button, My List or an episode
-   * watched can, has its last episode arrive soon after, unless it was that one; one that stops it before then has none.
+   * watched can, has its last episode arrive soon after; one that stops it before then has none. Beginning that episode, or `playing`
+   * it from the start, puts the arrival off until it's as it was.
    */
-  const keepState = () => {
+  const keepState = (playing?: string) => {
     const following = follows();
-    const begun = !!state.watch[episodeIds.at(-1)!];
-    if (following && !followed && !begun) state.episodeArrivesAt ??= Date.now() + episodeAfter;
-    else if (!following && (state.episodeArrivesAt ?? 0) > Date.now()) delete state.episodeArrivesAt;
+    const last = episodeIds.at(-1)!;
+    const pending = (state.episodeArrivesAt ?? 0) > Date.now();
+    if (!following) {
+      if (pending) delete state.episodeArrivesAt;
+    } else if (playing === last || state.watch[last]?.watched || data.resume(last)) {
+      if (pending) state.episodeArrivesAt = 0;
+    } else if (!followed || state.episodeArrivesAt === 0) state.episodeArrivesAt ||= Date.now() + episodeAfter;
     followed = following;
     save(state, profile);
   };
@@ -745,7 +750,7 @@ export function createTransport(
         watched: watched || !!previous?.watched,
         ...(watched ? { at: Date.now() } : {}),
       };
-      keepState();
+      keepState(body.state === "stopped" ? undefined : film.id);
       const following = queue?.next[0] ?? queue?.source?.next[0];
       if (!following || body.position_ms < film.duration - 30_000) return json({} satisfies Schema["ReportAnswer"]);
       const still = autoplaying() && run.count >= 3;

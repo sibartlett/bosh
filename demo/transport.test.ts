@@ -1712,3 +1712,45 @@ test("a quality that never gets ready leaves the play to the one still heard", a
     expect(await history()).toHaveLength(before + 2);
   });
 });
+
+test("the next episode is announced unless it was begun first, and an undone mark doesn't count", async () => {
+  await timed(async (later) => {
+    const { get, change, switchTo } = libraryVisit();
+    await switchTo("demo-riley");
+    const follow = (following: boolean) => change("/works/caminandes/follow", "PUT", { following });
+    const kinds = async () => (await get("/notifications")).items.map((item: { kind: string }) => item.kind);
+    await change("/works/llamigos/watched", "PUT", { watched: true });
+    await change("/works/llamigos/watched", "PUT", { watched: false });
+    await follow(true);
+    const { session } = await change("/play", "POST", { work: "llamigos", device: "browser" });
+    await change(`/playback/${session}/report`, "POST", { state: "playing", position_ms: 5000 });
+    later(15_000);
+    expect(await kinds()).not.toContain("new_episodes");
+    await change(`/playback/${session}/report`, "POST", { state: "stopped", position_ms: 0 });
+    await follow(false);
+    await follow(true);
+    later(30_000);
+    expect(await kinds()).toContain("new_episodes");
+  });
+});
+
+test("an episode begun or marked by mistake puts its announcement off", async () => {
+  await timed(async (later) => {
+    const { get, change, switchTo } = libraryVisit();
+    await switchTo("demo-riley");
+    const kinds = async () => (await get("/notifications")).items.map((item: { kind: string }) => item.kind);
+    await change("/works/caminandes/follow", "PUT", { following: true });
+    const { undo } = await change("/works/llamigos/watched", "PUT", { watched: true });
+    await change("/works/llamigos/watched", "PUT", { restore: undo });
+    // The player's first report comes before there's a place to resume from.
+    later(5000);
+    const { session } = await change("/play", "POST", { work: "llamigos", device: "browser" });
+    const report = (state: string) => change(`/playback/${session}/report`, "POST", { state, position_ms: 0 });
+    await report("playing");
+    later(20_000);
+    expect(await kinds()).not.toContain("new_episodes");
+    await report("stopped");
+    later(33_000);
+    expect(await kinds()).toContain("new_episodes");
+  });
+});

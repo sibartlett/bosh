@@ -31,7 +31,7 @@ export interface State {
   read?: Record<number, boolean>;
   /** Explicit choice for Caminandes, the only show. */
   following?: boolean | null;
-  /** When a new episode of the show arrives, set as the profile starts to follow it. */
+  /** When a new episode of the show arrives, set as the profile starts to follow it; 0 once the profile began it first. */
   episodeArrivesAt?: number;
   playlists?: DemoPlaylist[];
   /** The profile's own ratings, 1 to 10, by work. */
