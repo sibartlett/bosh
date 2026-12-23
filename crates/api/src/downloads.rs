@@ -21,7 +21,7 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use playback::downloads::{
     Action, Ask, Asker, CheckIn, Collect, Device, DeviceChange, Download, DownloadError, Downloads, Holder, Keyed,
-    OnDevice, PlayedOffline, Reported, Size, State as Kept,
+    Naming, OnDevice, PlayedOffline, Reported, Size, State as Kept,
 };
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
@@ -870,12 +870,16 @@ pub(crate) async fn change_device(
         Err(err) => return failed(&err),
     };
     if let Some(naming) = naming {
-        // Its players, and an app's sign-ins there, are listed by it.
-        let named_as = if device.app.is_some() { id } else { browser };
-        state.targets.name_device(named_as, naming.chosen, naming.version);
-        crate::activity::device_renamed(&state, viewer.account, id).await;
+        renamed(&state, viewer.account, id, naming).await;
     }
     device_view(downloads, &viewer, &effective, device).await
+}
+
+/// What's connected on `account`'s `device`, and what plays there, is
+/// listed by its new name.
+async fn renamed(state: &AppState, account: Uuid, device: Uuid, naming: Naming) {
+    state.targets.name_device((account, device), naming.chosen, naming.version);
+    crate::activity::device_renamed(state, account, device).await;
 }
 
 /// Removes one of the account's devices: its downloads end, those under
@@ -910,10 +914,7 @@ pub(crate) async fn remove_device(
         Err(err) => return failed(&err),
     };
     // Its name goes with it: should it connect again, it's new.
-    let app = removed.app_device_id.is_some();
-    let named_as = if app { id } else { crate::remote::browser_id(viewer.account, id) };
-    state.targets.name_device(named_as, None, removed.version);
-    crate::activity::device_renamed(&state, viewer.account, id).await;
+    renamed(&state, viewer.account, id, removed.naming).await;
     unchoose(&state, viewer.account, id).await;
     // An app's device signs the app out there, as ending it in Apps and
     // devices does (jellyfin.md#downloads).

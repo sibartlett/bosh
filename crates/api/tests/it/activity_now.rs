@@ -507,10 +507,8 @@ async fn a_kinds_jobs_asked_for_with_a_class_are_only_that_classs() {
     assert_eq!(status, StatusCode::BAD_REQUEST, "a class that isn't one");
 }
 
-#[tokio::test]
-async fn a_browser_the_person_named_is_called_so_where_it_plays() {
-    let s = server().await;
-    let (sam, _, _) = household(&s).await;
+/// `s`, keeping an account's devices.
+fn with_downloads(s: Server) -> (Server, playback::Downloads) {
     let playback = playback::Playback::new(
         s.context.clone(),
         s.db.clone(),
@@ -519,8 +517,16 @@ async fn a_browser_the_person_named_is_called_so_where_it_plays() {
         playback::Transcoders::new(),
     );
     let downloads = playback::Downloads::new(playback.clone(), s._dir.path().join("conversions"));
-    let api = s.restart(false).with_playback(playback).with_downloads(downloads);
+    let api = s.restart(false).with_playback(playback).with_downloads(downloads.clone());
     let s = Server { api, ..s };
+    (s, downloads)
+}
+
+#[tokio::test]
+async fn a_browser_the_person_named_is_called_so_where_it_plays() {
+    let s = server().await;
+    let (sam, _, _) = household(&s).await;
+    let (s, _) = with_downloads(s);
     let (_, me) = s.call(Method::GET, "/api/v1/me", &sam, None).await;
     let account: Uuid = me["account"]["id"].as_str().unwrap().parse().unwrap();
     let mut tx = s.db.write().await.unwrap();
@@ -547,16 +553,7 @@ async fn a_browser_the_person_named_is_called_so_where_it_plays() {
 async fn a_browser_renamed_while_it_plays_is_called_by_its_new_name_at_once() {
     let s = server().await;
     let (sam, _, priya) = household(&s).await;
-    let playback = playback::Playback::new(
-        s.context.clone(),
-        s.db.clone(),
-        s.catalog.clone(),
-        s.connections.clone(),
-        playback::Transcoders::new(),
-    );
-    let downloads = playback::Downloads::new(playback.clone(), s._dir.path().join("conversions"));
-    let api = s.restart(false).with_playback(playback).with_downloads(downloads.clone());
-    let s = Server { api, ..s };
+    let (s, downloads) = with_downloads(s);
     let (_, me) = s.call(Method::GET, "/api/v1/me", &sam, None).await;
     let account: Uuid = me["account"]["id"].as_str().unwrap().parse().unwrap();
     let limits = limits::Limits { downloads: true, ..limits::Limits::default() };

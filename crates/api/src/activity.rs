@@ -572,27 +572,27 @@ fn device_kind(kind: ClientKind) -> DeviceKind {
 }
 
 /// The names people gave the devices that play, as they are now
-/// (playback.md#an-accounts-devices), by each profile's account.
-struct Names {
+/// (playback.md#an-accounts-devices).
+struct Names<'a> {
     /// The account Activity is shown to.
     viewer: Uuid,
-    accounts: HashMap<Uuid, Uuid>,
+    profiles: &'a HashMap<Uuid, Profile>,
+    /// Each account's, by the device's id.
     /// None for an account whose devices can't be read now.
     chosen: HashMap<Uuid, HashMap<Uuid, String>>,
 }
 
-impl Names {
+impl<'a> Names<'a> {
     /// Those of the accounts of `whose`, each one of `profiles`.
     async fn read(
         state: &AppState,
         viewer: Uuid,
-        profiles: &HashMap<Uuid, Profile>,
+        profiles: &'a HashMap<Uuid, Profile>,
         whose: impl Iterator<Item = Uuid>,
     ) -> Self {
-        let mut names = Self { viewer, accounts: HashMap::new(), chosen: HashMap::new() };
+        let mut names = Self { viewer, profiles, chosen: HashMap::new() };
         let Some(downloads) = state.downloads.get() else { return names };
-        names.accounts = whose.filter_map(|id| Some((id, profiles.get(&id)?.account))).collect();
-        for account in names.accounts.values().copied().collect::<HashSet<_>>() {
+        for account in whose.filter_map(|id| Some(profiles.get(&id)?.account)).collect::<HashSet<_>>() {
             match downloads.chosen_names(account).await {
                 Ok(chosen) => drop(names.chosen.insert(account, chosen)),
                 Err(err) => tracing::warn!("Activity can't read an account's devices' names: {err}"),
@@ -605,9 +605,9 @@ impl Names {
     /// it is now, else `said`, its own; none for a browser not named. The
     /// name given an app's device is its account's alone to see.
     fn of(&self, profile: Option<Uuid>, kind: ClientKind, device: Option<Uuid>, said: String) -> Option<String> {
-        let account = profile.and_then(|id| self.accounts.get(&id));
-        let account = account.filter(|account| kind == ClientKind::Browser || **account == self.viewer);
-        let read = account.and_then(|account| self.chosen.get(account)).zip(device);
+        let account = profile.and_then(|id| Some(self.profiles.get(&id)?.account));
+        let account = account.filter(|account| kind == ClientKind::Browser || *account == self.viewer);
+        let read = account.and_then(|account| self.chosen.get(&account)).zip(device);
         let name = match read.map(|(chosen, device)| chosen.get(&device)) {
             Some(Some(chosen)) => chosen.clone(),
             // `said` is the name it had as it started.
@@ -708,7 +708,7 @@ fn live_view(
     s: LiveSession,
     profiles: &HashMap<Uuid, Profile>,
     home: &places::Home,
-    names: &Names,
+    names: &Names<'_>,
 ) -> ActivitySession {
     let profile = profiles
         .get(&s.profile)
@@ -780,7 +780,7 @@ fn view(
     works: &HashMap<Uuid, ActivityWork>,
     pictures: &HashMap<Uuid, String>,
     home: &places::Home,
-    names: &Names,
+    names: &Names<'_>,
 ) -> ActivitySession {
     let profile = profiles
         .get(&s.profile)
@@ -1013,14 +1013,15 @@ fn session_event(session: Uuid, change: &str, audience: Audience) -> Event {
 /// Tells Activity that what plays on `account`'s `device`, renamed or
 /// removed, changed: it's shown by its name as it is now.
 pub(crate) async fn device_renamed(state: &AppState, account: Uuid, device: Uuid) {
-    let mut playing: Vec<(Uuid, Uuid, playback::Client)> = Vec::new();
+    let on_it = |client: &playback::Client| client.account_device == Some(device);
+    let mut playing: Vec<(Uuid, Uuid)> = Vec::new();
     if let Some(playback) = state.playback.get() {
-        playing.extend(playback.live().into_iter().map(|s| (s.id, s.profile, s.client)));
+        playing.extend(playback.live().iter().filter(|s| on_it(&s.client)).map(|s| (s.id, s.profile)));
     }
     if let Some(tuning) = state.tuning.get() {
-        playing.extend(tuning.activity().await.into_iter().map(|s| (s.id, s.profile, s.client)));
+        playing.extend(tuning.activity().await.iter().filter(|s| on_it(&s.client)).map(|s| (s.id, s.profile)));
     }
-    for (session, profile, _) in playing.into_iter().filter(|(.., client)| client.account_device == Some(device)) {
+    for (session, profile) in playing {
         let Some(audience) = audience_of(&state.accounts, profile).await else { continue };
         // Another account's browser can have the same id.
         if matches!(audience, Audience::Activity { account: theirs, .. } if theirs == account) {

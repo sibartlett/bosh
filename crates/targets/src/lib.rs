@@ -644,11 +644,11 @@ pub trait Target: Send + Sync + 'static {
         None
     }
 
-    /// What the name the person gave its device is kept by
-    /// ([`Targets::name_device`]), where it's on one they can name: shown
-    /// in place of its own. Its browser, by default.
-    fn named_as(&self) -> Option<Uuid> {
-        self.browser()
+    /// The account's device it's on, where it's on one: called by the name
+    /// the person gave that ([`Targets::name_device`]), in place of its
+    /// own. None, by default.
+    fn on(&self) -> Option<AccountDevice> {
+        None
     }
 
     /// When it was last focused or shown, on the server's clock in
@@ -706,6 +706,22 @@ pub struct Listed {
     pub used: Option<i64>,
 }
 
+impl Listed {
+    /// It, called `name`, the person's, where they gave its device one.
+    #[must_use]
+    pub fn called(mut self, name: Option<String>) -> Self {
+        if let Some(name) = name {
+            self.description.name = name;
+            self.named = true;
+        }
+        self
+    }
+}
+
+/// A device of an account's (playback.md#an-accounts-devices): the
+/// account, and the device's id in it.
+pub type AccountDevice = (Uuid, Uuid);
+
 /// A change to the targets: listeners ask again for the one named (it may
 /// be gone, or not theirs to see).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -738,7 +754,7 @@ struct Registered {
     tabs: HashMap<Uuid, Vec<Uuid>>,
     /// Devices' names, given by the person, while a target on them is
     /// registered.
-    names: HashMap<Uuid, Named>,
+    names: HashMap<AccountDevice, Named>,
 }
 
 /// What a device was last named ([`Targets::name_device`]).
@@ -779,10 +795,10 @@ impl Registered {
         }
     }
 
-    /// The ids the targets on `device` ([`Target::named_as`]) are listed
-    /// by: a browser's tabs by one.
-    fn on_device(&self, device: Uuid) -> HashSet<Uuid> {
-        let on_it = self.all.iter().filter(|(_, t)| t.named_as() == Some(device));
+    /// The ids the targets on `device` are listed by: a browser's tabs by
+    /// one.
+    fn on_device(&self, device: AccountDevice) -> HashSet<Uuid> {
+        let on_it = self.all.iter().filter(|(_, t)| t.on() == Some(device));
         on_it.map(|(id, t)| t.browser().unwrap_or(*id)).collect()
     }
 
@@ -820,13 +836,13 @@ impl Targets {
         let _ = self.changes.send(Change::Changed(target.browser().unwrap_or(id)));
     }
 
-    /// Calls the device `device` ([`Target::named_as`]) `name`, the
-    /// person's, or gives it back its own with `None`, while a target on it
-    /// is registered: listeners are told. Of two namings the one with the
-    /// higher `version` stands, whichever comes first, so a name read
-    /// before the person gave another never undoes it. Read it (again)
-    /// once the target is registered: a naming while it wasn't is let go.
-    pub fn name_device(&self, device: Uuid, name: Option<String>, version: i64) {
+    /// Calls `device` `name`, the person's, or gives it back its own with
+    /// `None`, while a target on it is registered: listeners are told. Of
+    /// two namings the one with the higher `version` stands, whichever comes
+    /// first, so a name read before the person gave another never undoes it.
+    /// Read it (again) once the target is registered: a naming while it
+    /// wasn't is let go.
+    pub fn name_device(&self, device: AccountDevice, name: Option<String>, version: i64) {
         let mut registered = self.registered();
         let listed = registered.on_device(device);
         if listed.is_empty() || registered.names.get(&device).is_some_and(|held| held.version > version) {
@@ -945,14 +961,9 @@ impl Targets {
             Resolved::One(target) => (target, target.used()),
             Resolved::Browser(tabs) => (Self::chosen_tab(tabs, who)?, tabs.iter().filter_map(|t| t.used()).max()),
         };
-        let mut listed = Self::listed(id, target.as_ref(), who)?;
-        listed.used = used;
-        let name = target.named_as().and_then(|device| self.registered().names.get(&device)?.name.clone());
-        if let Some(name) = name {
-            listed.description.name = name;
-            listed.named = true;
-        }
-        Some(listed)
+        let listed = Listed { used, ..Self::listed(id, target.as_ref(), who)? };
+        let name = target.on().and_then(|device| self.registered().names.get(&device)?.name.clone());
+        Some(listed.called(name))
     }
 
     /// The target `who`'s commands for `id` go to: a browser's chosen tab.
@@ -1071,7 +1082,7 @@ impl Drop for Registration {
         }
         let left = registered.remove(self.id).unwrap_or(false);
         // Its device's name goes with the last target on it.
-        if let Some(device) = self.target.named_as()
+        if let Some(device) = self.target.on()
             && registered.on_device(device).is_empty()
         {
             registered.names.remove(&device);
@@ -1280,6 +1291,9 @@ mod tests {
         fn browser(&self) -> Option<Uuid> {
             Some(self.browser)
         }
+        fn on(&self) -> Option<AccountDevice> {
+            Some((SAM.account, self.browser))
+        }
         fn focused(&self) -> u64 {
             self.focused
         }
@@ -1334,7 +1348,7 @@ mod tests {
         assert!(old_got.got.lock().unwrap().is_empty());
 
         // Named while a tab is there; a tab going changes it, the last takes it away.
-        targets.name_device(browser, Some("Studio".into()), 1);
+        targets.name_device((SAM.account, browser), Some("Studio".into()), 1);
         assert_eq!(changes.try_recv().unwrap(), Change::Changed(browser));
         assert_eq!(targets.find(&SAM, browser).unwrap().description.name, "Studio");
         drop(c);
@@ -1381,40 +1395,41 @@ mod tests {
     fn the_latest_name_of_a_device_stands_in_whatever_order_they_come() {
         let targets = Targets::new();
         let browser = Uuid::from_u128(50);
+        let device = (SAM.account, browser);
         let name = || targets.find(&SAM, browser).unwrap().description.name;
         let (one, _) = tab(SAM, 50, false, 1);
         let a = targets.add(Uuid::from_u128(10), one);
         let mut changes = targets.changes();
 
-        targets.name_device(browser, Some("Studio".into()), 7);
+        targets.name_device(device, Some("Studio".into()), 7);
         assert!(targets.find(&SAM, browser).unwrap().named);
         // Read before the person named it so, and arriving after.
-        targets.name_device(browser, Some("Den".into()), 6);
-        targets.name_device(browser, None, 5);
+        targets.name_device(device, Some("Den".into()), 6);
+        targets.name_device(device, None, 5);
         assert_eq!(name(), "Studio");
         assert_eq!(changes.try_recv().unwrap(), Change::Changed(browser));
-        targets.name_device(browser, Some("Studio".into()), 7);
+        targets.name_device(device, Some("Studio".into()), 7);
         assert!(changes.try_recv().is_err(), "told only of a change");
         // Given back its own: an older name still doesn't come back.
-        targets.name_device(browser, None, 8);
-        targets.name_device(browser, Some("Studio".into()), 7);
+        targets.name_device(device, None, 8);
+        targets.name_device(device, Some("Studio".into()), 7);
         assert_eq!(name(), "Safari on Mac");
         assert!(!targets.find(&SAM, browser).unwrap().named);
 
         // Nothing is kept for a device with nothing on it.
         drop(a);
-        targets.name_device(browser, Some("Elsewhere".into()), 9);
+        targets.name_device(device, Some("Elsewhere".into()), 9);
         let (again, _) = tab(SAM, 50, false, 1);
         let _b = targets.add(Uuid::from_u128(10), again);
         assert_eq!(name(), "Safari on Mac");
-        targets.name_device(browser, Some("Studio".into()), 7);
+        targets.name_device(device, Some("Studio".into()), 7);
         assert_eq!(name(), "Studio", "as it's read once it's there");
     }
 
     /// A Jellyfin app's sign-in, on a device of its account.
     struct App {
         fake: Arc<Fake>,
-        device: Uuid,
+        device: AccountDevice,
     }
 
     impl Target for App {
@@ -1430,7 +1445,7 @@ mod tests {
             self.fake.reach(who)
         }
 
-        fn named_as(&self) -> Option<Uuid> {
+        fn on(&self) -> Option<AccountDevice> {
             Some(self.device)
         }
 
@@ -1442,7 +1457,7 @@ mod tests {
     #[test]
     fn every_target_on_a_device_goes_by_its_name_and_only_for_its_account() {
         let targets = Targets::new();
-        let device = Uuid::from_u128(60);
+        let device = (SAM.account, Uuid::from_u128(60));
         let app = |owner| Arc::new(App { fake: fake(owner, "iPad"), device });
         let sams = targets.add(Uuid::from_u128(20), app(SAM));
         let _childs = targets.add(Uuid::from_u128(21), app(SAMS_CHILD));

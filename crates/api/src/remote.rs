@@ -478,6 +478,8 @@ struct SocketPlayer {
     playback: Option<playback::Playback>,
     /// The browser it's a tab of ([`browser_id`]).
     browser: Uuid,
+    /// That browser among its account's devices.
+    device: targets::AccountDevice,
     /// When its tab was last focused or shown, on the server's clock in
     /// milliseconds since it started.
     focused: AtomicU64,
@@ -583,6 +585,10 @@ impl Target for SocketPlayer {
 
     fn browser(&self) -> Option<Uuid> {
         Some(self.browser)
+    }
+
+    fn on(&self) -> Option<targets::AccountDevice> {
+        Some(self.device)
     }
 
     fn focused(&self) -> u64 {
@@ -1388,6 +1394,7 @@ impl Remote {
             answer_within: self.state.answer_within(),
             playback: self.state.playback.get().cloned(),
             browser: browser_id(self.who.account, hello.device),
+            device: (self.who.account, hello.device),
             focused: AtomicU64::new(0),
             used: AtomicI64::new(hello.used),
             used_told: AtomicI64::new(hello.used),
@@ -1401,17 +1408,17 @@ impl Remote {
                 .add_if_free(stable, player.clone())
                 .unwrap_or_else(|| targets.add(self.state.context.new_id(), player.clone()))
         };
-        let (account, device, browser) = (self.who.account, hello.device, player.browser);
+        let device = player.device;
         if let Some(naming) = hello.naming {
-            targets.name_device(browser, naming.chosen, naming.version);
+            targets.name_device(device, naming.chosen, naming.version);
         }
         // Read again now its tab is there: a naming since the first read,
         // while it had none, was told to no one.
         if let Some(downloads) = self.state.downloads.get() {
             let (downloads, targets) = (downloads.clone(), targets.clone());
             tokio::spawn(async move {
-                match downloads.naming(account, device).await {
-                    Ok(naming) => targets.name_device(browser, naming.chosen, naming.version),
+                match downloads.naming(device.0, device.1).await {
+                    Ok(naming) => targets.name_device(device, naming.chosen, naming.version),
                     Err(err) => tracing::warn!("a browser's name can't be read: {err}"),
                 }
             });
@@ -1684,6 +1691,7 @@ mod tests {
             answer_within: ANSWER_WITHIN,
             playback: None,
             browser: Uuid::from_u128(9),
+            device: (who.account, Uuid::from_u128(9)),
             focused: AtomicU64::new(0),
             used: AtomicI64::new(0),
             used_told: AtomicI64::new(0),

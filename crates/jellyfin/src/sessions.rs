@@ -711,8 +711,8 @@ impl targets::Target for AppTarget {
         self.inner.upgrade()?.playback.live_session(self.who.profile, self.device)
     }
 
-    fn named_as(&self) -> Option<Uuid> {
-        Some(self.app_device)
+    fn on(&self) -> Option<targets::AccountDevice> {
+        Some((self.who.account, self.app_device))
     }
 
     fn send(&self, command: Command, from: Who) -> Sent<'_> {
@@ -1004,7 +1004,7 @@ impl Jellyfin {
     /// meanwhile isn't missed.
     pub(crate) async fn app_device_named(&self, token: &accounts::TokenViewer) {
         if let Some(naming) = self.app_device_naming(token).await {
-            self.targets().name_device(self.app_device(token), naming.chosen, naming.version);
+            self.targets().name_device((token.account, self.app_device(token)), naming.chosen, naming.version);
         }
     }
 
@@ -1569,20 +1569,16 @@ pub(crate) async fn session_list(
         && !sessions.iter().any(|s| s.id == hex(own))
         && let Some(app) = app
     {
-        let mut description = targets::Target::describe(&*app);
         let chosen = jellyfin.app_device_naming(token).await.and_then(|naming| naming.chosen);
-        let named = chosen.is_some();
-        if let Some(name) = chosen {
-            description.name = name;
-        }
         let listed = targets::Listed {
             id: own,
-            description,
-            named,
+            description: targets::Target::describe(&*app),
+            named: false,
             state: TargetState::default(),
             reachable: false,
             used: None,
-        };
+        }
+        .called(chosen);
         let user = user_of(&listed, who);
         let user_name = match user {
             Some(profile) => user_name_of(jellyfin, &mut names, who.account, profile).await?,

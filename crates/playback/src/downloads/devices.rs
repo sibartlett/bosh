@@ -132,8 +132,8 @@ pub struct DeviceRemoved {
     /// A Jellyfin app's own `DeviceId`, for an app's device: to be signed
     /// out there (jellyfin.md#downloads).
     pub app_device_id: Option<String>,
-    /// The version its name went as.
-    pub version: i64,
+    /// Its name, gone with it.
+    pub naming: Naming,
 }
 
 impl Downloads {
@@ -320,17 +320,10 @@ impl Downloads {
         OpenBrowser { open, browser: (account, device) }
     }
 
-    /// The browsers with a tab open, and `also`, for queries: a JSON list of
-    /// each's account and id in hex, together.
-    pub(super) fn open_browsers(&self, also: Option<(Uuid, Uuid)>) -> String {
+    /// The browsers with a tab open, and `also`, by their account and id.
+    pub(super) fn open_browsers(&self, also: Option<(Uuid, Uuid)>) -> HashSet<(Uuid, Uuid)> {
         let open = self.inner.open.lock().unwrap_or_else(PoisonError::into_inner);
-        let hex: Vec<String> = open
-            .keys()
-            .copied()
-            .chain(also)
-            .map(|(account, id)| format!("{:X}{:X}", account.simple(), id.simple()))
-            .collect();
-        serde_json::json!(hex).to_string()
+        open.keys().copied().chain(also).collect()
     }
 
     /// A browser of `account` connected (its remote socket's `hello`):
@@ -554,7 +547,7 @@ impl Downloads {
             self.queue_next(profile).await?;
         }
         self.tell(ended.into_iter().map(|d| (d.profile, d.id)).chain(told.into_iter().map(|d| (d.profile, d.id))));
-        Ok(DeviceRemoved { app_device_id: gone.app_device_id, version })
+        Ok(DeviceRemoved { app_device_id: gone.app_device_id, naming: Naming { chosen: None, version } })
     }
 
     pub(super) async fn device_keeps(&self, account: Uuid, device: Uuid) -> Result<Option<bool>, DbError> {
@@ -593,42 +586,39 @@ async fn room_for_browser(
     tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
     account: Uuid,
     device: Uuid,
-    stay: &str,
+    stay: &HashSet<(Uuid, Uuid)>,
 ) -> Result<bool, DbError> {
     let counted = sqlx::query!(
-        r#"SELECT COUNT(*) AS "known!: i64", IFNULL(SUM(id = ?2), 0) AS "recorded!: i64",
-                  IFNULL(SUM(keeps = 0 AND chosen IS NULL AND remove_watched = 0
-                      AND hex(account_id) || hex(id) NOT IN (SELECT value FROM json_each(?3)) AND NOT EXISTS (
-                      SELECT 1 FROM downloads d WHERE d.account_id = ?1 AND d.device_id = a.id)), 0)
-                      AS "spare!: i64"
-           FROM account_devices a WHERE account_id = ?1 AND app IS NULL"#,
+        r#"SELECT COUNT(*) AS "known!: i64", IFNULL(SUM(id = ?2), 0) AS "recorded!: i64"
+           FROM account_devices WHERE account_id = ?1 AND app IS NULL"#,
         account,
-        device,
-        stay
+        device
     )
     .fetch_one(&mut **tx)
     .await?;
-    let over = counted.known - counted.recorded - DEVICES_AT_MOST + 1;
-    if counted.recorded > 0 || over <= 0 {
+    let over = usize::try_from(counted.known - counted.recorded - DEVICES_AT_MOST + 1).unwrap_or(0);
+    if counted.recorded > 0 || over == 0 {
         return Ok(true);
     }
-    if counted.spare < over {
+    let spare = sqlx::query_scalar!(
+        r#"SELECT a.id AS "id!: Uuid" FROM account_devices a
+           WHERE a.account_id = ?1 AND a.app IS NULL AND a.keeps = 0 AND a.chosen IS NULL
+             AND a.remove_watched = 0
+             AND NOT EXISTS (SELECT 1 FROM downloads d WHERE d.account_id = ?1 AND d.device_id = a.id)
+           ORDER BY a.seen, a.id"#,
+        account
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    let going: Vec<Uuid> = spare.into_iter().filter(|id| !stay.contains(&(account, *id))).take(over).collect();
+    if going.len() < over {
         return Ok(false);
     }
-    sqlx::query!(
-        "DELETE FROM account_devices WHERE account_id = ?1 AND id IN (
-             SELECT a.id FROM account_devices a
-             WHERE a.account_id = ?1 AND a.app IS NULL AND a.keeps = 0 AND a.chosen IS NULL
-               AND a.remove_watched = 0
-               AND hex(a.account_id) || hex(a.id) NOT IN (SELECT value FROM json_each(?2))
-               AND NOT EXISTS (SELECT 1 FROM downloads d WHERE d.account_id = ?1 AND d.device_id = a.id)
-             ORDER BY a.seen, a.id LIMIT ?3)",
-        account,
-        stay,
-        over
-    )
-    .execute(&mut **tx)
-    .await?;
+    for id in going {
+        sqlx::query!("DELETE FROM account_devices WHERE account_id = ?1 AND id = ?2", account, id)
+            .execute(&mut **tx)
+            .await?;
+    }
     Ok(true)
 }
 
@@ -642,9 +632,13 @@ async fn room_for_browser(
 pub(super) async fn forget_devices(
     tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
     account: Option<Uuid>,
-    stay: &str,
+    stay: &HashSet<(Uuid, Uuid)>,
     now: i64,
 ) -> Result<(usize, Vec<(Uuid, Uuid)>), DbError> {
+    // Each as its account and id in hex, together.
+    let stay: Vec<String> =
+        stay.iter().map(|(account, id)| format!("{:X}{:X}", account.simple(), id.simple())).collect();
+    let stay = serde_json::json!(stay).to_string();
     let unseen = now.saturating_sub(FORGET_DEVICE_MS);
     let empty = now.saturating_sub(FORGET_EMPTY_DEVICE_MS);
     // What they held first, while they're there to say whose it was. A
