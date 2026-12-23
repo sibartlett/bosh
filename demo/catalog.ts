@@ -146,8 +146,8 @@ export function reasonHidden(lib: LibraryState, limits: Limits | null, id: strin
     if (rated > age) return `Rated ${rating}, above ${name}’s age limit of ${age}.`;
   };
   const past = (work: string) => shown?.some((label) => hasLabel(labelsOf(work), label));
-  const ownReason = ({ id, media }: { id: string; media: string }) =>
-    labelled(hiding(id)) ?? (media !== id && !past(media) ? aged(media) : undefined);
+  const ownReason = ({ id, media, show }: { id: string; media: string; show: string }) =>
+    labelled(hiding(id)) ?? (media !== id && !past(show) && !past(media) ? aged(media) : undefined);
   const episode = episodeById(id);
   if (episode) return reasonHidden(lib, limits, episode.show) ?? ownReason(episode);
   const series = seriesById(id);

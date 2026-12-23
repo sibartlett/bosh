@@ -76,6 +76,8 @@ export function demoRecordings(
   let scheduled: Recording[] = [];
   const rules = new Map([[rule.id, rule]]);
   const skipped = new Map<string, Recording>();
+  /** Skips taken back: each keeps its place, whatever its rule would choose now. */
+  const restored = new Set<string>();
   // The sample rule has no chosen airing. Its next slot always comes from the current guide.
   const picks = new Map([[rule.id, { channel: channel.id, start: 0 }]]);
   const byStart = (a: Recording, b: Recording) => a.start - b.start;
@@ -105,15 +107,15 @@ export function demoRecordings(
       if (!recurring(r)) continue;
       const pick = picks.get(r.id)!;
       const from = Math.max(now, pick.start);
+      const allowed = (item: Recording) => !r.channel || item.channel === r.channel;
       const own = scheduled.filter((item) => item.rule === r.id);
       const others = scheduled.filter((item) => item.rule !== r.id);
       const taken = [
-        ...own.filter(
-          (item) => item.state === "recording" || (item.start <= now && (!r.channel || item.channel === r.channel)),
-        ),
+        ...own.filter((item) => item.state === "recording" || (restored.has(item.id) && allowed(item))),
         ...[...skipped.values()].filter((item) => item.rule === r.id),
       ];
-      const options = lineup
+      const started = own.filter((item) => item.start <= now && allowed(item));
+      const ahead = lineup
         .filter((c) => (!r.channel || c.id === r.channel) && c.blocks.some((block) => block.title === r.title))
         .flatMap((c) =>
           programs(c.id, from, from + 2 * day)
@@ -122,8 +124,8 @@ export function demoRecordings(
             .map((p) => own.find(airs(c.id, p.start)) ?? make(r, c, p)),
         );
       const picked = (item: Recording) => Number(airs(pick.channel, pick.start)(item));
-      options.sort((a, b) => a.program_start - b.program_start || picked(b) - picked(a));
-      for (const item of options) {
+      const first = (a: Recording, b: Recording) => a.program_start - b.program_start || picked(b) - picked(a);
+      for (const item of [...started.sort(first), ...ahead.sort(first)]) {
         if (taken.length >= 3) break;
         if (!taken.some((other) => overlap(item, other) || airs(item.channel, item.program_start)(other)))
           taken.push(item);
@@ -253,7 +255,9 @@ export function demoRecordings(
       if (duplicate(added)) return ruleExists();
       rules.set(added.id, added);
       picks.set(added.id, { channel: station.id, start: program.start });
-      if (!existing && (added.kind !== "new" || program.new)) scheduled.push(make(added, station, program));
+      // One left recording by a rule that's gone is this one's now.
+      if (existing) existing.rule ??= added.id;
+      else if (added.kind !== "new" || program.new) scheduled.push(make(added, station, program));
       current = settle();
       return json(ruleView(added), { status: 201 });
     }
@@ -317,7 +321,10 @@ export function demoRecordings(
       skipped.delete(id);
       // The same airing recorded again since it was skipped: that recording stands.
       const again = scheduled.find(airs(item.channel, item.program_start));
-      if (!again) scheduled.push(item);
+      if (!again) {
+        restored.add(id);
+        scheduled.push(item);
+      }
       return json({ recording: detail((again ?? item).id, settle())! } satisfies Schema["RestoredRecording"]);
     }
   };

@@ -2081,9 +2081,48 @@ test("a recording under way outlives its rule until it's stopped", async () => {
     expect(item).toMatchObject({ rule: rule.id, channel: channel.id });
     await change("/live/rules/" + rule.id, "DELETE");
     expect(await running()).toMatchObject([{ id: item.id, rule: null }]);
+    // Recorded again, it's the new rule's.
+    const again = await record("program", { channel: channel.id, start: programs[0].start });
+    expect(await running()).toMatchObject([{ id: item.id, rule: again.id }]);
+    await change("/live/rules/" + again.id, "DELETE");
     await change("/live/recordings/" + item.id, "DELETE");
     expect(await running()).toEqual([]);
     expect((await send("/live/recordings/" + item.id + "/restore", "POST")).status).toBe(404);
+  }, atFive);
+});
+
+test("a skip taken back is on the schedule, whatever its rule would choose now", async () => {
+  await timed(async () => {
+    const { change, record, scheduled } = recorderVisit();
+    await change("/live/rules/demo-recording-rule", "DELETE");
+    const rule = await record("series", nextMarathon, true);
+    const { id } = (await scheduled(rule.id))[2];
+    await change("/live/recordings/" + id, "DELETE");
+    await change("/live/rules/" + rule.id, "PATCH", { only_this_channel: false });
+    expect((await change(`/live/recordings/${id}/restore`, "POST")).recording).toMatchObject({
+      id,
+      state: "scheduled",
+    });
+    const mine = await scheduled(rule.id);
+    expect(mine).toHaveLength(3);
+    expect(ids(mine)).toContain(id);
+    // Back on one channel, another's airing goes even so.
+    const other = mine.find((item: { channel: string }) => item.channel !== nextMarathon.channel);
+    await change("/live/recordings/" + other.id, "DELETE");
+    await change(`/live/recordings/${other.id}/restore`, "POST");
+    await change("/live/rules/" + rule.id, "PATCH", { only_this_channel: true });
+    expect(ids(await scheduled(rule.id))).not.toContain(other.id);
+  }, atFive);
+});
+
+test("an earlier start that overlaps the series' own recording moves it to a later airing", async () => {
+  await timed(async () => {
+    const { change, scheduled } = recorderVisit();
+    const path = "/live/rules/demo-recording-rule";
+    await change(path, "PATCH", { only_this_channel: false });
+    await change(path, "PATCH", { padding_before: 3600 });
+    const states = (await scheduled("demo-recording-rule")).map((item: { state: string }) => item.state);
+    expect(states).toEqual(["recording", "scheduled", "scheduled"]);
   }, atFive);
 });
 
@@ -2108,8 +2147,15 @@ test("a movie past Maya's age limit doesn't play as an episode either", async ()
     expect((await send("/play", "POST", { work })).status).toBe(404);
   }
   expect((await get("/shows/short-takes")).episodes).toBe(3);
-  // With every episode's movie past it, the show has nothing to play.
+  // A label that lets the show past the limit lets its episodes past too.
   await switchTo("demo-profile");
+  await change("/works/short-takes/labels", "PUT", { labels: ["Kids"] });
+  await change(mayaLimits, "PUT", { ...(await get(mayaLimits)).limits, shown: ["Kids"] });
+  await switchTo("demo-jamie");
+  expect((await get("/shows/short-takes")).episodes).toBe(4);
+  // With every episode's movie past it and no label, the show has nothing to play.
+  await switchTo("demo-profile");
+  await change("/works/short-takes/labels", "PUT", { labels: [] });
   for (const work of ["glass-half", "coffee-run", "wing-it"]) await rate(work, "18+");
   await switchTo("demo-jamie");
   expect((await send("/shows/short-takes")).status).toBe(404);
