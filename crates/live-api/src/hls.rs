@@ -335,7 +335,7 @@ async fn read_segment(
     let round = started + Duration::from_secs_f64(segment.duration.clamp(2.0, 10.0));
     let read = rendition.read_so_far();
     let (video, mut heard) =
-        tokio::join!(video, rendition.take(fetch, segment.sequence, behind, lacked + segment.duration, round));
+        tokio::join!(video, rendition.take(fetch, segment, behind, lacked + segment.duration, round));
     let video = video.inspect_err(|_| rendition.go_back(read))?;
     if numbering.came_before(segment, &video) {
         rendition.go_back(read);
@@ -362,7 +362,7 @@ async fn read_segment(
                 tokio::time::sleep(Duration::from_millis(500)).await;
                 rendition.refresh(fetch, by).await;
             }
-            heard = rendition.take(fetch, segment.sequence, behind, 0.0, by).await;
+            heard = rendition.take(fetch, segment, behind, 0.0, by).await;
         }
         if heard.is_empty() {
             rendition.waited(fetch.now());

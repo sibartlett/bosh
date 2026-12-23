@@ -43,8 +43,10 @@ type Packet = [u8; TS_PACKET];
 pub(super) const SEGMENT_BYTES: usize = 2 << 20;
 /// The most audio segments, and bytes of them, read for one segment of the
 /// picture: enough to catch up after a gap. Segments that came before
-/// ([`Numbering::came_before`]) count among the bytes alone.
+/// ([`Numbering::came_before`]) count among the bytes alone. Of shorter ones,
+/// as many as the picture's takes and one more, but no more than so many.
 const ROUND_SEGMENTS: usize = 4;
+pub(super) const SHORT_SEGMENTS: usize = 12;
 pub(super) const ROUND_BYTES: usize = 8 << 20;
 /// The most audio packets put into one segment of the picture (packing
 /// makes tiny frames a packet each).
@@ -240,13 +242,13 @@ impl Rendition {
     }
 
     /// The audio segments that cover `seconds` more of the picture, whose
-    /// segment `sequence` is read alongside, with `behind` more after it in
+    /// `beside` is read alongside, with `behind` more after it in
     /// the picture's playlist: as many as come by `by`. Each may take about
     /// its own length; one that fails is read again next time.
     pub(super) async fn take(
         &mut self,
         fetch: &Fetch,
-        sequence: u64,
+        beside: &Segment,
         behind: u64,
         seconds: f64,
         by: Duration,
@@ -262,11 +264,13 @@ impl Rendition {
         self.at.ahead -= seconds;
         let mut out = Vec::new();
         let mut bytes = 0;
-        let mut left = ROUND_SEGMENTS;
-        while left > 0
-            && let Some(segment) = self.due(sequence, behind).into_iter().next()
-        {
-            left -= 1;
+        let mut read = 0;
+        while let Some(segment) = self.due(beside.sequence, behind).into_iter().next() {
+            let short = (beside.duration / segment.duration).ceil() as usize;
+            if read >= short.saturating_add(1).clamp(ROUND_SEGMENTS, SHORT_SEGMENTS) {
+                break;
+            }
+            read += 1;
             let Ok(url) = self.url.join(&segment.uri) else {
                 self.read(&segment);
                 continue;
@@ -274,15 +278,14 @@ impl Rendition {
             let Some(wait) = within(Duration::from_secs_f64(segment.duration.clamp(2.0, 10.0)), by, fetch.now()) else {
                 break;
             };
-            let read = fetch.segment(&url, wait, SEGMENT_BYTES).await;
-            match read {
+            match fetch.segment(&url, wait, SEGMENT_BYTES).await {
                 Ok(data) => {
                     self.failures = 0;
                     bytes += data.len();
                     if self.numbering.came_before(&segment, &data) {
                         // The one after it is due in its place.
                         self.at.next = Some(segment.sequence.saturating_add(1));
-                        left += 1;
+                        read -= 1;
                         if bytes >= ROUND_BYTES {
                             break;
                         }

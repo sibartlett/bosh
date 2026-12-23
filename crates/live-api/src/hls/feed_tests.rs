@@ -10,12 +10,12 @@ use std::time::Duration;
 use axum::Router;
 use axum::extract::State;
 use axum::http::{StatusCode, Uri};
-use context::{Context, ManualClock, SystemRandom};
+use context::{Context, ManualClock, Random, SeededRandom, SystemRandom};
 use futures_util::StreamExt;
 use integrations::Limits;
 use url::Url;
 
-use super::audio::{FAILURES, PAUSE, PTS_MASK, ROUND_BYTES, Rendition, SEGMENT_BYTES, read_pts};
+use super::audio::{FAILURES, PAUSE, PTS_MASK, ROUND_BYTES, Rendition, SEGMENT_BYTES, SHORT_SEGMENTS, read_pts};
 use super::numbering::Numbering;
 use super::tests::{client, client_with};
 use super::{Fetch, Place, Segment, follow, read_segment};
@@ -530,19 +530,19 @@ async fn sound_always_behind_the_picture_goes_on_from_its_newest_after_an_outage
 
 #[tokio::test]
 async fn sound_too_slow_to_catch_up_after_an_outage_is_heard_all_the_same() {
-    // Its segments are so short that four don't cover one of the picture's.
+    // Its segments are so short that a round's worth doesn't cover one of the picture's.
     let sound = |last: u64| sound_of(last - 50, last - 50..=last, 1);
     let mut feed = Apart::new(sound(200), second).await;
-    assert_eq!(feed.picture(200, 6, 0).await, [200]);
+    assert_eq!(feed.picture(200, 20, 0).await, [200]);
     feed.outage().await;
     let mut heard = Vec::new();
-    for at in (300..342).step_by(6) {
-        feed.reload(sound(at + 6)).await;
-        let segment = Segment { sequence: at - 40, duration: 6.0, uri: format!("v{at}") };
+    for at in (300..400).step_by(20) {
+        feed.reload(sound(at + 20)).await;
+        let segment = Segment { sequence: at - 30, duration: 20.0, uri: format!("v{at}") };
         heard.push(feed.read(&segment, 2).await.len());
     }
     // It's passed over for 15 s of the picture at most.
-    assert_eq!(heard, [0, 0, 0, 4, 4, 4, 4]);
+    assert_eq!(heard, [0, 12, 12, 12, 12]);
 }
 
 #[tokio::test]
@@ -650,6 +650,40 @@ async fn sound_keeps_its_place_past_a_break_in_the_timestamps() {
     for number in 1..38 {
         let segment = Segment { sequence: number, duration: 2.0, uri: format!("v{}", at(number)) };
         assert_eq!(feed.read(&segment, 4).await, [at(number + 1)], "{number}");
+    }
+}
+
+#[tokio::test]
+async fn sound_timed_and_numbered_at_random_asks_for_no_more_than_a_rounds_worth() {
+    let random = SeededRandom::new(1);
+    fn pick<T: Copy>(random: &SeededRandom, from: &[T]) -> T {
+        from[(random.u64() % from.len() as u64) as usize]
+    }
+    let edges = [0, 1, 7, 3_600, PTS_MASK / SECOND, u64::from(u32::MAX), 1 << 40];
+    let second_near = || pick(&random, &edges) + random.u64() % 9;
+    for _ in 0..20 {
+        let mut feed = Apart::new(sound_of(0, 0..8, 1), second).await;
+        assert_eq!(feed.picture(0, 1, 7).await, [0]);
+        let mut sequence = 0;
+        for _ in 0..12 {
+            // Of any length, or none shorter than the picture's.
+            let lasts = pick(&random, &[&["1e-300", "0.001", "1", "2.5", "599", "600", "NaN", "-1"][..], &["600"]]);
+            let most = if lasts.len() == 1 { 4 } else { SHORT_SEGMENTS };
+            let segments: String = (0..8)
+                .map(|_| {
+                    let lasts = pick(&random, lasts);
+                    format!("#EXTINF:{lasts},\na{}\n", second_near())
+                })
+                .collect();
+            let first = pick(&random, &[0, 5, 900, u64::MAX - 4]);
+            feed.reload(format!("#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:{first}\n{segments}")).await;
+            sequence = pick(&random, &[sequence + 1, sequence + 9, u64::MAX - 1_000]).max(sequence);
+            let duration = pick(&random, &[0.001, 1.0, 6.0, 600.0]);
+            feed.provider.take_asked();
+            feed.read(&Segment { sequence, duration, uri: format!("v{}", second_near()) }, random.u64() % 9).await;
+            let asked = feed.provider.take_asked().len();
+            assert!(asked <= 1 + most, "{asked} asked for");
+        }
     }
 }
 
