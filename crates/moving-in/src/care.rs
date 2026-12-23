@@ -19,7 +19,6 @@
 //! saving as it goes, so a stop goes on from the next.
 
 use std::collections::{HashMap, HashSet};
-use std::io::Cursor;
 use std::time::Duration;
 
 use catalog::{
@@ -498,12 +497,15 @@ impl MovingIn {
         if !ok {
             return Ok(None);
         }
-        let size = image::ImageReader::new(Cursor::new(&bytes))
-            .with_guessed_format()
-            .ok()
-            .and_then(|r| r.into_dimensions().ok());
+        // Its header read off the async threads, within bounds.
+        let (bytes, seen) = tokio::task::spawn_blocking(move || {
+            let seen = metadata::resize::seen(&bytes);
+            (bytes, seen)
+        })
+        .await
+        .map_err(failed)?;
         let hash = blobs.put(bytes).await.map_err(failed)?;
-        Ok(Some((hash, size.map(|s| s.0), size.map(|s| s.1))))
+        Ok(Some((hash, seen.map(|(_, width, _)| width), seen.map(|(_, _, height)| height))))
     }
 
     /// The names of a library's tags a filter names, by field and Plex's

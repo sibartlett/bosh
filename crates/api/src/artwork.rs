@@ -156,7 +156,21 @@ async fn small(state: &AppState, hash: &str) -> Option<Response> {
     let ask = metadata::Ask { max_width: Some(SIGN_IN_ART), ..metadata::Ask::default() };
     match state.blobs.get()?.serve(hash, &ask, None).await {
         Ok(Served::Picture { bytes, format }) => {
-            metadata::resize::seen(&bytes).filter(|(_, width, _)| *width <= SIGN_IN_ART)?;
+            // A whole one is read as little as it can be, as this is asked for
+            // at each request: its EXIF matters, which may turn it on its
+            // side, only when one side is small enough and the other isn't.
+            let (_, width, height) = metadata::picture::read(&bytes)?;
+            if width.min(height) > SIGN_IN_ART {
+                return None;
+            }
+            let bytes = if width.max(height) > SIGN_IN_ART {
+                let read = tokio::task::spawn_blocking(move || {
+                    metadata::resize::seen(&bytes).filter(|(_, width, _)| *width <= SIGN_IN_ART).map(|_| bytes)
+                });
+                read.await.ok().flatten()?
+            } else {
+                bytes
+            };
             Some(answer(StatusCode::OK, &ask.etag(hash), "no-store", Some(format), Body::from(bytes)))
         }
         Ok(Served::NotModified | Served::Missing) => None,
