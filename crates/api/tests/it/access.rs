@@ -656,7 +656,9 @@ fn drift(route: &Route, nobody: &Answer, member: &[Answer; 2], admin: &[Answer; 
         }
     };
     let signed_in = || member.iter().chain(admin);
-    check(!admin.iter().all(|a| a.code == "unavailable"), "needs a part this server hasn't", &admin[0]);
+    for answer in signed_in().chain([nobody]) {
+        check(answer.code != "unavailable", "needs a part this server hasn't", answer);
+    }
     if REACHED.contains(&route.name.as_str()) {
         check(admin[0].succeeded(), "gives an administrator nothing", &admin[0]);
         check(member[0].succeeded() || route.access == "manager_session", "gives a member nothing", &member[0]);
