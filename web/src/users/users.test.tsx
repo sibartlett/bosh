@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { limitsServer } from "../limits/testing";
 import { forgetShellShown } from "../shell/Shell";
-import { at, events, serve, start, type Handler } from "../testing";
+import { at, events, serve, settled, start, type Handler } from "../testing";
 import { forgetLabelsOpened } from "../limits/Labels";
 import { i18n } from "../i18n";
 
@@ -1008,10 +1008,10 @@ test("an account's Tailscale fact: your own points to Account; another administr
     },
     jordanMe,
   );
-  start(`/settings/users/a/${SIMON_A}`);
+  const { client } = start(`/settings/users/a/${SIMON_A}`);
   expect(await screen.findByRole("heading", { name: "Simon" })).toBeTruthy();
   await waitFor(() => expect(sentTo(sent, `GET /api/v1/accounts/${SIMON_A}/links`).length).toBeGreaterThan(0));
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await settled(client);
   expect(screen.queryByText("Tailscale")).toBeNull();
   expect(screen.queryByText("Not linked")).toBeNull();
 });

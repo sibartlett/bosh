@@ -4,7 +4,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
-import { at, events, me, serve, start, type Handler } from "../testing";
+import { at, events, me, serve, settled, start, type Handler } from "../testing";
 import { Icon, type IconName } from "../ui";
 
 /** The path an icon draws, to tell which icon a page shows. */
@@ -823,7 +823,7 @@ test("an offline folder says what that means, is checked again, and its files ca
       return { status: 200, body: { files: 1342 } };
     },
   });
-  start("/settings/libraries");
+  const { client } = start("/settings/libraries");
   expect(await screen.findByText("Offline since Nov 20.")).toBeTruthy();
   expect(screen.getByText(/Its 1,342 files show as unavailable, and nothing has been removed/)).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Check again" }));
@@ -832,7 +832,7 @@ test("an offline folder says what that means, is checked again, and its files ca
   // Another folder's scan ending isn't this one's.
   stream.send("scan_started", { library: "l1", location: "f9", scan: 9 });
   stream.send("scan_finished", { library: "l1", location: "f9", scan: 9 });
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await settled(client);
   expect(screen.getByRole("button", { name: "Checking…" })).toBeTruthy();
   // Its own ends with the folder still offline: it can be checked again.
   stream.send("scan_started", { library: "l1", location: "f1", scan: 1 });

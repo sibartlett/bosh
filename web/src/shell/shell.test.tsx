@@ -7,7 +7,7 @@ import { OfflineSwitch } from "../offline/OfflinePage";
 import { App } from "../App";
 import { Failure, retry } from "../api";
 import { i18n } from "../i18n";
-import { at, events, me, serve, start, type Handler } from "../testing";
+import { at, events, me, serve, settled, start, type Handler } from "../testing";
 import { CHANGED as DOWNLOADS_CHANGED } from "../downloads/collector";
 import { forgetPageVersion } from "./serverReach";
 import { forgetShellShown } from "./Shell";
@@ -561,12 +561,12 @@ test("limits changed elsewhere ask who's signed in again, so what they now hide 
       return { status: 200, body: me };
     },
   });
-  start("/");
+  const { client } = start("/");
   await screen.findByRole("navigation", { name: "Main navigation" });
-  await vi.waitFor(() => expect(asked).toBeGreaterThan(0));
+  await settled(client);
   const before = asked;
   stream.send("profile_changed", { profile: "p", appearance: { theme: "bosh", fonts: "bosh", size: "standard" } });
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await settled(client);
   expect(asked).toBe(before);
   stream.send("profile_changed", { profile: "p", limits: true });
   await vi.waitFor(() => expect(asked).toBe(before + 1));

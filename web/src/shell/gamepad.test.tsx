@@ -1127,7 +1127,6 @@ test("Home's start waits to hear of a first scan, but not once a key asks to mov
   const { rerender } = render(home(<span hidden data-start-wait />));
   const pad = makePad();
   beginNavigation(pad);
-  await new Promise((resolve) => setTimeout(resolve, 50));
   expect(document.activeElement).toBe(document.body);
   rerender(home(<section className="getting-ready" />));
   await vi.waitFor(() => expect(focused()).toBe("3"));

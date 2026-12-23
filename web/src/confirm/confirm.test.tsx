@@ -1,8 +1,9 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { proxiesInBarQuery } from "../settings/proxies";
 import { forgetShellShown } from "../shell/Shell";
-import { at, me, serve, start, type Handler } from "../testing";
+import { at, me, serve, settled, start, type Handler } from "../testing";
 
 const status = { casting: false, reachable: true, docker_bridge: false };
 const refused = {
@@ -239,10 +240,12 @@ test("the top bar's own check of the proxies never opens the prompt", async () =
     "GET /api/v1/integrations": () => ({ status: 200, body: { items: [] } }),
     "GET /api/v1/moving-in/plex": () => ({ status: 200, body: { state: "none" } }),
   });
-  start("/settings/connections");
-  await waitFor(() => expect(count(sent, "GET /api/v1/network/proxies")).toBe(1));
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  const { client } = start("/settings/connections");
+  // Refused, rather than waiting for the prompt's answer.
+  await waitFor(() => expect(client.getQueryState(proxiesInBarQuery.queryKey)?.status).toBe("error"));
+  await settled(client);
   expect(screen.queryByRole("dialog")).toBeNull();
+  expect(count(sent, "GET /api/v1/network/proxies")).toBe(1);
   // Only the client's own word for it: the server isn't sent it.
   const read = sent.find((s) => s.route === "GET /api/v1/network/proxies");
   expect(read?.headers.has("X-Bosh-Background")).toBe(false);
