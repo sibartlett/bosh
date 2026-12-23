@@ -1510,7 +1510,7 @@
             <div class="rq-conn-main"><p class="rq-conn-name"><strong>${esc(c.name)}</strong>${healthPill(c)}</p>
             <p class="rq-conn-line"><span class="mono">${esc(c.address)}</span> · <span class="mono">${esc(c.root)}</span></p>
             ${c.health === "unreachable" ? `<p class="rq-conn-why bad">Nothing answered at that address. Check the address and port, and that ${esc(kindName(c.kind))} is running. Requests for ${forWhat(c.kind)} wait until it answers.</p>` : ""}
-            ${c.health === "refused" ? `<p class="rq-conn-why bad">${esc(kindName(c.kind))} answered, but refused the key. Copy it again from ${esc(kindName(c.kind))}’s Settings → General. Requests for ${forWhat(c.kind)} wait until it answers.</p>` : ""}
+            ${c.health === "refused" ? `<p class="rq-conn-why bad">${esc(kindName(c.kind))} answered, but refused the key. Copy it again from ${esc(possessive(kindName(c.kind), "’"))} Settings → General. Requests for ${forWhat(c.kind)} wait until it answers.</p>` : ""}
             ${c.health === "warning" ? `<p class="rq-conn-why warn">${esc(kindName(c.kind))} reports a problem. Its System → Status says what.</p>` : ""}</div>
             <a class="btn secondary small" href="#settings/automation/${c.id}" aria-label="Edit ${esc(c.name)}">Edit</a>
           </li>`,
@@ -1571,7 +1571,7 @@
     const name = kindName(c.kind);
     return `<section class="pb-section rq-hook" aria-labelledby="rq-hook-h">
       <div class="pb-head"><h2 id="rq-hook-h">Webhook</h2></div>
-      <p class="area-sub">Add this address in ${name}’s Settings → Connect as a webhook, so Bosh hears at once when something is grabbed or imported.</p>
+      <p class="area-sub">Add this address in ${possessive(name, "’")} Settings → Connect as a webhook, so Bosh hears at once when something is grabbed or imported.</p>
       <div class="rq-hook-row"><code class="rq-hook-address">${esc(hookAddress(c))}</code><button type="button" class="btn secondary small" data-rq-hook-copy="${c.id}">Copy</button><button type="button" class="btn quiet small" data-rq-hook-renew="${c.id}">Make a new address</button></div>
     </section>`;
   }
@@ -1590,7 +1590,7 @@
       test === "ok"
         ? `<p class="rq-test ok" role="status">${A().svg("check")}<span>${name} ${c?.version || "5.14"} answered.</span></p>`
         : test === "refused"
-          ? `<p class="rq-test bad" role="status">${A().svg("alert")}<span>${name} answered, but refused the key. Copy it again from ${name}’s Settings → General.</span></p>`
+          ? `<p class="rq-test bad" role="status">${A().svg("alert")}<span>${name} answered, but refused the key. Copy it again from ${possessive(name, "’")} Settings → General.</span></p>`
           : test === "unreachable"
             ? `<p class="rq-test bad" role="status">${A().svg("alert")}<span>Nothing answered at that address. Check the address and port, and that ${name} is running.</span></p>`
             : "";
@@ -1598,12 +1598,12 @@
       <form class="rq-conn-form" data-rq-conn="${form}" novalidate>
         <div class="field"><label for="rq-name">Name</label><input id="rq-name" value="${esc(draft.name ?? c?.name ?? freeName(kind))}" autocomplete="off"></div>
         <div class="field"><label for="rq-address">Address</label><input id="rq-address" value="${esc(draft.address ?? c?.address ?? "")}" placeholder="http://192.168.1.20:${port}" autocomplete="off" spellcheck="false" autocapitalize="none"></div>
-        <div class="field"><label for="rq-key">API key</label><div class="control"><input id="rq-key" type="password" class="has-toggle" value="${esc(draft.key ?? (c ? "••••••••••••••••••••••••••••" + c.key : ""))}" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="rq-key-hint"><button type="button" class="reveal" aria-pressed="false" aria-controls="rq-key">Show</button></div><p class="hint" id="rq-key-hint">In ${name}’s Settings → General.</p></div>
+        <div class="field"><label for="rq-key">API key</label><div class="control"><input id="rq-key" type="password" class="has-toggle" value="${esc(draft.key ?? (c ? "••••••••••••••••••••••••••••" + c.key : ""))}" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="rq-key-hint"><button type="button" class="reveal" aria-pressed="false" aria-controls="rq-key">Show</button></div><p class="hint" id="rq-key-hint">In ${possessive(name, "’")} Settings → General.</p></div>
         <div class="row-actions"><button type="button" class="btn secondary" data-rq-test="${kind}">Test</button></div>
         ${testLine}
         ${
           tested
-            ? `<div class="field"><label for="rq-profile">Quality</label><select id="rq-profile">${profiles.map((p) => `<option${p === (draft.profile || c?.profile || "HD-1080p") ? " selected" : ""}>${esc(p)}</option>`).join("")}</select><p class="hint">${name}’s quality profile for what people request.</p></div>
+            ? `<div class="field"><label for="rq-profile">Quality</label><select id="rq-profile">${profiles.map((p) => `<option${p === (draft.profile || c?.profile || "HD-1080p") ? " selected" : ""}>${esc(p)}</option>`).join("")}</select><p class="hint">${possessive(name, "’")} quality profile for what people request.</p></div>
         <div class="field"><label for="rq-root">Root folder</label><select id="rq-root">${roots.map(([p, free]) => `<option value="${esc(p)}"${p === (draft.root || c?.root || roots[0][0]) ? " selected" : ""}>${esc(p)} · ${esc(free)}</option>`).join("")}</select><p class="hint">Where ${name} puts them, unless a library names another.</p></div>`
             : ""
         }

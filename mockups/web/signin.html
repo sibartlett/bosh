@@ -2147,6 +2147,8 @@
         `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${paths[name]}"/></svg>`;
       const spinner =
         '<svg class="spinner" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/></svg>';
+      // Whose something is: "Priya's", and "Kids'" for a name ending in s, as index.html's.
+      const possessive = (name) => (/s$/i.test(name) ? `${name}'` : `${name}'s`);
       const esc = (s) =>
         String(s).replace(
           /[&<>"']/g,
@@ -2619,11 +2621,11 @@
           const wrong = route.extra === "wrong";
           if (route.extra === "locked")
             return `<div class="panel">
-   <div class="pin-head"><span class="avatar tone-${p.tone}" aria-hidden="true">${p.name[0]}</span><h1 tabindex="-1">${esc(p.name)}'s PIN is resting</h1></div>
+   <div class="pin-head"><span class="avatar tone-${p.tone}" aria-hidden="true">${p.name[0]}</span><h1 tabindex="-1">${esc(possessive(p.name))} PIN is resting</h1></div>
    <p class="lede">Too many wrong PINs. Try again in 14 minutes, or choose another profile.</p>
    <div class="actions"><a class="button ghost" href="#profiles">Choose another profile</a></div></div>`;
           return `<div class="panel">
-   <div class="pin-head"><span class="avatar tone-${p.tone}" aria-hidden="true">${p.name[0]}</span><h1 tabindex="-1">Enter ${esc(p.name)}'s PIN</h1></div>
+   <div class="pin-head"><span class="avatar tone-${p.tone}" aria-hidden="true">${p.name[0]}</span><h1 tabindex="-1">Enter ${esc(possessive(p.name))} PIN</h1></div>
    <form id="pin-form" novalidate>
     <div class="field"><label for="pin">PIN</label><div class="control"><input id="pin" class="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" aria-describedby="${wrong ? "pin-error" : "pin-hint"}" ${wrong ? 'aria-invalid="true"' : ""}></div>
      ${wrong ? `<p class="field-error" id="pin-error">${icon("alert")}That PIN didn't work. Try again.</p>` : `<p class="hint" id="pin-hint">4 to 6 digits.</p>`}</div>

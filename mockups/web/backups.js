@@ -244,7 +244,7 @@
         <div class="rs-replaces"><h3>${svg("alert")}Everything since ${since} is replaced</h3>
           <ul><li>What everyone watched since: progress, watched marks, ratings and lists</li><li>Accounts, profiles and invitations, as they were then</li><li>Settings, libraries and matches, as they were then</li><li>Everyone is signed out, and the server restarts. <strong>2 people are watching now</strong>; their playback stops.</li></ul>
           <p class="rs-safe">${svg("shield")}<span>First, Bosh backs up the server as it is now, so you can come back to today. Your media isn't touched.</span></p></div>
-        <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn danger-fill">Replace everything with ${fullDate.format(new Date(b.at))}'s backup</button></div></form>`
+        <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn danger-fill">Replace everything with ${possessive(fullDate.format(new Date(b.at)))} backup</button></div></form>`
           : `<div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button></div>`
       }`,
       true,

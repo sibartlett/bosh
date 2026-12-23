@@ -52,10 +52,7 @@
   const ic = (name, cls = "cl-icon") =>
     `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${P[name]}"/></svg>`;
   // "Movies’ home", "Kids Movies’ home", "Simon’s server".
-  const poss = (name, html = true) => {
-    const n = html ? esc(name) : name;
-    return /s$/i.test(name) ? `${n}’` : `${n}’s`;
-  };
+  const poss = (name, html = true) => possessive(html ? esc(name) : name, "’");
   const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
   const live = document.createElement("p");
   live.className = "sr-only";

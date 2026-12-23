@@ -503,7 +503,7 @@
       if (live && provider.provider === "off") return `Turn on Sign in with ${esc(provider.name)} first.`;
       if (K.passwords && blocked.length)
         return `${list(blocked.map((a) => `<a href="#settings/users/a/${a.id}">${who(a)}</a>`))} ${blocked.length === 1 ? "signs" : "sign"} in only with a password, so it stays on until ${blocked.length === 1 ? "they link" : "each links"} ${esc(provider.name)} or ${blocked.length === 1 ? "add" : "adds"} a passkey.`;
-      return `When it's off, people sign in with ${esc(provider.name)}, a passkey or Tailscale, and Jellyfin apps with Quick Connect or an app password. ${owner ? "Your" : `${esc(ownerName())}'s`} password, the owner's, still works on the home network.`;
+      return `When it's off, people sign in with ${esc(provider.name)}, a passkey or Tailscale, and Jellyfin apps with Quick Connect or an app password. ${owner ? "Your" : esc(possessive(ownerName()))} password, the owner's, still works on the home network.`;
     })();
     return `${
       live
@@ -532,7 +532,7 @@
             : `On, with ${count(s.passkeys, "passkey")}`;
     const mine = a.id === myAccount().id;
     const canReset = a.twoStep && !mine && !a.disabled && (isOwner() || mainOf(a).role !== "owner");
-    return `${a.twoStep ? svg("check") : ""}${how}${canReset ? `<button type="button" class="btn quiet danger small" data-sx-reset="${a.id}" aria-label="Turn off ${who(a)}'s two-step sign-in">Turn off…</button>` : ""}`;
+    return `${a.twoStep ? svg("check") : ""}${how}${canReset ? `<button type="button" class="btn quiet danger small" data-sx-reset="${a.id}" aria-label="Turn off ${possessive(who(a))} two-step sign-in">Turn off…</button>` : ""}`;
   }
 
   /* ---------- The firm offer, once Bosh’s address is saved ---------- */
@@ -755,14 +755,14 @@
       const a = accountOf(reset.dataset.sxReset),
         n = stepsOf(a).passkeys;
       return A.askFirst({
-        title: `Turn off ${who(a)}'s two-step sign-in?`,
+        title: `Turn off ${possessive(who(a))} two-step sign-in?`,
         body: `<p>For when ${who(a)} has lost their ${stepsOf(a).app !== "off" ? "phone" : "devices"} and recovery codes. ${who(a)} is signed out everywhere, ${required() ? (n ? "their passkeys are removed, and they set it up again at the next sign-in" : "and sets it up again at the next sign-in") : "and their password alone signs them in until they set it up again"}.</p>${n && !required() ? `<label class="check-row"><input type="checkbox" id="sx-reset-pk"><span><strong>Also remove ${n === 1 ? "their passkey" : `their ${n} passkeys`}</strong><small>If a device that has one is lost too.</small></span></label>` : ""}`,
         confirm: "Turn it off",
         onConfirm: () => {
           const pk = required() || A.dialogEl().querySelector("#sx-reset-pk")?.checked;
           a.twoStep = false;
           K.others[a.id] = { app: "off", passkeys: pk ? 0 : n };
-          A.say(`${mainOf(a).name}'s two-step sign-in is off, and they're signed out everywhere.`);
+          A.say(`${possessive(mainOf(a).name)} two-step sign-in is off, and they're signed out everywhere.`);
           rerender("h1");
         },
       });

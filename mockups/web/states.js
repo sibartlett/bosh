@@ -283,7 +283,7 @@
     const notice =
       raw.kind === "match"
         ? `<strong>Not matched yet.</strong> Bosh couldn't tell which ${what} this is, so it shows the name from ${isShow ? "its folder" : "its file"}. It plays like any other.${mock.admin ? ` Choose the match from More, or with the others in <a href="#settings/libraries/match">Needs a match</a>.` : ""}`
-        : `<strong>Details on the way.</strong> Bosh is fetching this ${what}'s poster and summary. It plays already.`;
+        : `<strong>Details on the way.</strong> Bosh is fetching this ${possessive(what)} poster and summary. It plays already.`;
     const episodes = show
       ? `<section class="episodes raw-episodes" aria-labelledby="raw-episodes-title"><div class="episodes-head"><h2 id="raw-episodes-title">Season ${show.seasons[0].number}</h2></div>
     <ol>${show.seasons[0].episodes.map((ep) => `<li><button class="raw-episode" data-play="${raw.id}/1/${ep[0]}/start" aria-label="Play episode ${ep[0]}">${draw(paths.play, "icon play-glyph")}<span class="episode-number">${ep[0]}</span><span>Episode ${ep[0]}</span>${mock.admin ? `<small>${escapeText(fileName(raw.path).replace("E01", "E" + String(ep[0]).padStart(2, "0")))}</small>` : ""}</button></li>`).join("")}</ol></section>`
@@ -507,7 +507,7 @@
       const ready = fraction("identified", library.id);
       const left = shortLeft(forMove);
       const more = forMove && otherRunning() ? 1 : 0;
-      return `<span class="home-strip-scan" data-strip-scan title="What's found so far can be played.">${forMove ? `<span class="home-strip-lib">${library.name}</span>` : ""}<span class="home-strip-count"><span data-count>${number(ready * all)}</span> / ${number(all)}</span><span class="home-strip-bar${ready > 0 ? " is-started" : ""}" role="progressbar" aria-label="${library.name}'s first scan, files ready" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(ready * 100)}"><span style="inline-size:${ready * 100}%"></span></span><span class="home-strip-left" data-strip-left${left ? "" : " hidden"}>${left}</span><span class="sr-only" data-strip-said>${timeLeft(library.id)}. What's found so far can be played.</span></span>${more ? `<span class="home-strip-more">+${more} more</span>` : ""}`;
+      return `<span class="home-strip-scan" data-strip-scan title="What's found so far can be played.">${forMove ? `<span class="home-strip-lib">${library.name}</span>` : ""}<span class="home-strip-count"><span data-count>${number(ready * all)}</span> / ${number(all)}</span><span class="home-strip-bar${ready > 0 ? " is-started" : ""}" role="progressbar" aria-label="${possessive(library.name)} first scan, files ready" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(ready * 100)}"><span style="inline-size:${ready * 100}%"></span></span><span class="home-strip-left" data-strip-left${left ? "" : " hidden"}>${left}</span><span class="sr-only" data-strip-said>${timeLeft(library.id)}. What's found so far can be played.</span></span>${more ? `<span class="home-strip-more">+${more} more</span>` : ""}`;
     }
     function otherScan() {
       if (!other()) return "";

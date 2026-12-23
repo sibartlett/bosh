@@ -464,7 +464,6 @@
     return id;
   }
   const mainOf = (account) => profiles[account.profiles[0]];
-  const possessive = (name) => (name.endsWith("s") ? `${name}'` : `${name}'s`);
 
   // The age a limit holds a profile to: always an age underneath.
   function ageOf(l) {
@@ -647,7 +646,10 @@
     if (ra <= age)
       return {
         sees: true,
-        why: [...why, ["for", `It's rated ${r} (${ra ? `${ra} and over` : "all ages"}), within ${name}'s ${age}.`]],
+        why: [
+          ...why,
+          ["for", `It's rated ${r} (${ra ? `${ra} and over` : "all ages"}), within ${possessive(name)} ${age}.`],
+        ],
       };
     if (shown.length)
       return {
@@ -657,7 +659,10 @@
           ["for", `It's rated ${r}, above ${age}, but it's labeled ${shown[0]}, which ${name} always sees.`],
         ],
       };
-    return { sees: false, why: [...why, ["against", `It's rated ${r} (${ra} and over), above ${name}'s ${age}.`]] };
+    return {
+      sees: false,
+      why: [...why, ["against", `It's rated ${r} (${ra} and over), above ${possessive(name)} ${age}.`]],
+    };
   }
 
   // A rough count of what a profile sees, for the summary's bar.
@@ -1756,7 +1761,6 @@
     accountOf,
     mainOf,
     freshId,
-    possessive,
     labels,
     systems,
     ageOf,

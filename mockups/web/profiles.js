@@ -69,7 +69,7 @@
     const wrong = !!error;
     box.innerHTML = `<form class="sw-pin" novalidate aria-labelledby="sw-pin-title">
       <button type="button" class="sw-back" data-switch-back>${backIcon}Back</button>
-      <div class="sw-pin-head"><span class="sw-avatar tone-${p.tone}" aria-hidden="true">${escapeText(p.name[0])}</span><strong id="sw-pin-title">${escapeText(p.name)}'s PIN</strong></div>
+      <div class="sw-pin-head"><span class="sw-avatar tone-${p.tone}" aria-hidden="true">${escapeText(p.name[0])}</span><strong id="sw-pin-title">${possessive(escapeText(p.name))} PIN</strong></div>
       <input id="sw-pin" class="sw-pin-input" type="password" inputmode="numeric" maxlength="6" autocomplete="off" aria-labelledby="sw-pin-title" aria-describedby="sw-pin-note"${wrong ? ' aria-invalid="true"' : ""}>
       <p class="sw-note${wrong ? " sw-error" : ""}" id="sw-pin-note"${wrong ? ' role="alert"' : ""}>${wrong ? error : "4 to 6 digits."}</p>
       <div class="sw-keypad" role="group" aria-label="Number pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button type="button" tabindex="-1" data-pin-key="${n}">${n}</button>`).join("")}<span></span><button type="button" tabindex="-1" data-pin-key="0">0</button><button type="button" tabindex="-1" data-pin-key="erase" aria-label="Delete">${eraseIcon}</button></div>
