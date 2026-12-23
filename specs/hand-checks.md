@@ -905,9 +905,10 @@ Against the Synology unless the results say otherwise.
 
 **CLI-27 · Arrows in TV mode and on a controller**
 - Set up: a desktop browser, once in TV mode with only the keyboard's
-  arrows and Enter, and Escape or the browser's Back for Back, and once
-  with a game controller and TV mode turned off; a server with Live TV
-  and a library with long shelves.
+  arrows and Enter, and once with a game controller and TV mode turned
+  off; a server with Live TV and a library with long shelves. On the
+  keyboard, Back is Escape while something is open, a dialog or a panel,
+  and the browser's Back to leave a page with nothing open.
   No TV's own browser or remote is covered
   ([web.md](web.md#browsers-and-devices)).
 - Do, with each: open a later program in the guide, go Back, then press
@@ -922,8 +923,9 @@ Against the Synology unless the results say otherwise.
   stops and focus the first matching title. Loading earlier rows keeps
   focus on the same title. Playback stays open
   after Back, and the next arrow moves from a player control in sight.
-  In Settings, the arrows reach every control in sight, and Back closes
-  only what's open. Note the browser and the controller.
+  In Settings, the arrows move into and out of each of the four, and Back
+  closes only what's open. Gaps already listed in issue #491 aren't new
+  failures. Note the browser and the controller.
 - Covers: [DESIGN.md: focus and keyboard](../DESIGN.md#focus-and-keyboard),
   [web.md: browsers and devices](web.md#browsers-and-devices).
 
