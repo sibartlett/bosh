@@ -1,13 +1,15 @@
 ---
 title: Get back into Bosh
-description: Recover your account if you forgot your password or lost your second step.
+description: Reset a forgotten password or get back in if you lost your second step.
 sidebar:
   order: 5
 ---
 
+## How do I recover my account?
+
 If you’ve lost the device you sign in with, try a [recovery code](/docs/managing-your-household/two-step-sign-in/#sign-in-with-a-code)
-or a passkey on another device. If you’re still locked out, follow the
-steps for your role.
+or a passkey on another device. If you forgot your password or you’re
+still locked out, follow the steps for your role.
 
 - **Member.** Ask an administrator for help. In **Settings → Users**,
   they can reset your password or turn off two-step sign-in.
@@ -16,6 +18,10 @@ steps for your role.
 - **Owner.** Use the commands below. You’ll need access to the command
   line on the computer running Bosh. Stop the server before running
   either command, then start it again.
+
+If an administrator or the owner gives you a temporary password, sign in
+to Bosh in a browser and choose your own password before signing in to
+a Jellyfin app again.
 
 ## Choose the command
 

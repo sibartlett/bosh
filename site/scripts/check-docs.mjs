@@ -125,7 +125,12 @@ try {
   for (const [query, target] of [
     ["watch on Roku", "integrations/jellyfin/#watch-on-roku"],
     ["integrations", "integrations/#_top"],
-    ["forgot password", "troubleshooting/sign-in/"],
+    ["forgot password", "troubleshooting/sign-in/#_top"],
+    ["forgotten password", "troubleshooting/sign-in/#_top"],
+    ["Reset a forgotten password", "troubleshooting/sign-in/#_top"],
+    ["forgot my password", "troubleshooting/sign-in/#_top"],
+    ["I forgot my password", "troubleshooting/sign-in/#_top"],
+    ["reset my password", "troubleshooting/sign-in/#_top"],
     ["missing posters", "integrations/tmdb/#missing-posters"],
     ["access away from home", "managing-your-server/away-from-home/"],
   ]) {
