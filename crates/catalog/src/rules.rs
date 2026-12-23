@@ -1374,11 +1374,18 @@ impl Evaluation<'_> {
                     // there.
                     let from = from.map(|d| zone.at(context::time::date_of(d), 0));
                     let to = to.map(|d| zone.at(context::time::date_of(d + 1), 0) - 1);
+                    // A work with no copy here (asked for, or its files gone)
+                    // hasn't arrived, so it isn't one added long ago: counted
+                    // here, for the negation to leave out. One never watched
+                    // is still one not watched lately.
+                    let undated = spec.name == "added" && condition.op == "not_in_last";
                     self.numbers(spec.name)
                         .await?
                         .into_iter()
                         .filter(|(_, v)| {
-                            v.is_some_and(|v| from.is_none_or(|f| v >= f as f64) && to.is_none_or(|t| v <= t as f64))
+                            v.map_or(undated, |v| {
+                                from.is_none_or(|f| v >= f as f64) && to.is_none_or(|t| v <= t as f64)
+                            })
                         })
                         .map(|(id, _)| id)
                         .collect()
