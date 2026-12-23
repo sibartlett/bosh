@@ -9,10 +9,12 @@ first role crate, `sources-api`, with the `local` integration
 `hdhomerun`, `xmltv` and `schedulesdirect` integrations (`crates/live-*`,
 `crates/schedulesdirect`), and `OutsideClient::stream` for answers read as
 they come; `automation-api` with the `radarr` and `sonarr` integrations
-(`crates/radarr`, `crates/sonarr`, sharing `crates/servarr`); "Test" for a connection not yet saved (`Connections::test`); and
-for administrators, adding, listing, changing and removing connections in
-the API. The other role crates and the read proxy come with the first
-integrations that use them.
+(`crates/radarr`, `crates/sonarr`, sharing `crates/servarr`); the `smtp`,
+`ntfy` and `discord` integrations (`crates/smtp`, `crates/notifications`),
+whose role has no crate; "Test" for a connection not yet saved
+(`Connections::test`); and for administrators, adding, listing, changing
+and removing connections in the API. The other roles' traits and the read
+proxy come with the first integrations that use them.
 Meets GEN-5 in the [overview](overview.md#general-gen).
 
 Everything the server reads from or drives outside itself is an
@@ -40,7 +42,7 @@ Contents: [Terms](#terms) · [Roles](#roles) · [The traits](#the-traits) ·
 |---|---|
 | Integration | The code for one kind of outside thing: `local`, `xtream`, `debrid.real_debrid`, `server`, `tmdb` |
 | Connection | One configured use of an integration: these settings, these secrets. The NAS's folder, the Xtream subscription, the pairing with Alice's server |
-| Role | One kind of work a connection does, with its own traits: `Source`, `LiveProvider`, `GuideSource`, `DownloadClient`, `Indexer`, `MetadataProvider`, `Fulfiller`, `SubtitleProvider`, `Notifier` |
+| Role | One kind of work a connection does, with its own traits (but for `Notifier`): `Source`, `LiveProvider`, `GuideSource`, `DownloadClient`, `Indexer`, `MetadataProvider`, `Fulfiller`, `SubtitleProvider`, `Notifier` |
 
 A *source backend* ([sources.md](sources.md)) is an integration with the
 `Source` role, and a Live TV *provider* ([live.md](live.md#providers)) one
@@ -58,7 +60,7 @@ with the `LiveProvider` role.
 | `MetadataProvider` | Searches for works, fetches their metadata and artwork | [scanning.md](scanning.md#providers), [catalog.md](catalog.md#metadata) |
 | `Fulfiller` | Takes a wanted work and gets it by its own means, reporting progress until a file arrives (phase 7) | [automation.md](automation.md#phase-7-requests-through-radarr-and-sonarr) |
 | `SubtitleProvider` | Searches subtitles by a file's fingerprint, a work's ids and languages, and fetches them (phase 1e) | [playback.md](playback.md#subtitles) |
-| `Notifier` | Sends a notification to a target: an email address, an ntfy topic, a Discord webhook | [notifications.md](notifications.md#the-notifier-role) |
+| `Notifier` | Sends a notification to a target: an email address, an ntfy topic, a Discord webhook. Has no traits: each integration's sender is used directly | [notifications.md](notifications.md#the-notifier-role) |
 
 A role's traits say only how to talk to the outside thing. The rules above
 it stay in the part that owns them: which copy plays (`playback`), who gets a
@@ -123,8 +125,10 @@ pub struct ConnectionContext {
 
 - A connection takes only the roles the owner turned on for it, of the ones
   its integration offers. A role turned off returns `None`.
-- Integrations are compiled in, each a crate behind a Cargo feature, and
-  register in one registry at start.
+- Integrations are compiled in and register in one registry at start. Each
+  is a [crate of its own](#crates), but for `ntfy` and `discord`. Those for
+  Live TV, Radarr and Sonarr are behind Cargo features; the others built so
+  far are in every build.
 
 ## One connection, several roles
 
@@ -410,10 +414,10 @@ pub enum Locator {
 | Crate | Holds |
 |---|---|
 | `integrations` | `Integration`, `Connection`, `ConnectionContext`, the registry, settings and secrets, health, budgets, `OutsideClient`, `Locator`, the read proxy |
-| `sources-api`, `live-api`, `automation-api` (`DownloadClient`, `Indexer`, `Fulfiller`), `metadata-api` (`MetadataProvider`, `SubtitleProvider`), `notify-api` (`Notifier`) | Each role's traits and types, with no logic, so integrations depend only on them |
+| `sources-api`, `live-api`, `automation-api` (`DownloadClient`, `Indexer`, `Fulfiller`), `metadata-api` (`MetadataProvider`, `SubtitleProvider`) | Each role's traits and types, with no logic, so integrations depend only on them. `Notifier` has none |
 | `servarr` | What Radarr's and Sonarr's v3 APIs share (settings, opening, health, root folders, quality profiles, the queue, history, commands), for their two integrations, and a fake of both for tests |
 | `sources`, `live`, `automation`, `metadata` | The rules above the roles: change cursors, the read cache, feed choice and connections, release choice, matching |
-| one crate per integration | Its implementation, behind a Cargo feature |
+| one crate per integration | Its implementation. `ntfy` and `discord` are in `notifications` instead, beside its rules |
 
 Crates are named from the integration's id, with `-` for `.` and `_`
 (`debrid-real-debrid`).
@@ -421,17 +425,20 @@ Crates are named from the integration's id, with `-` for `.` and `_`
 An integration crate depends on `integrations` and the role crates it
 implements, never on the parts with the rules. So a new integration can't
 reach into the catalog, and the rules can change without touching it.
+`ntfy` and `discord`, inside `notifications`, are the exception.
 
 ## Testing
 
 - Each role has a conformance suite in its `-api` crate
   (`sources_api::conformance`, `live_api::conformance`…), run against every
   integration with that role, using recorded answers or a local fake of the
-  service.
+  service. `GuideSource`, `MetadataProvider` and `Notifier` have none: their
+  integrations have tests of their own.
 - `integrations` tests the shared layer: secrets never appear in API
   answers, logs or errors; budgets hold under load; redirects to forbidden
   addresses fail.
-- An integration is done when it passes its roles' suites.
+- An integration is done when it passes its roles' suites, and tests of its
+  own for a role without one.
 
 ### Radarr and Sonarr
 
