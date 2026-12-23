@@ -400,44 +400,57 @@ scripts.
 ### Parts
 
 Each part has a narrow interface, in one Rust workspace. Phases 0 to 1b
-start with these crates: `db`, `context`, `catalog`, `scan`, `metadata`,
+started with these crates: `db`, `context`, `catalog`, `scan`, `metadata`,
 `accounts`, `playback`, `jobs`, `api`, `integrations`, `sources-api`,
-`local`, `transcoder-api` and `transcoder`. A later part starts as a
+`sources-local`, `transcoder-api` and `transcoder`. A later part starts as a
 module of the crate nearest it, when its phase begins, and becomes a
 crate of its own once its boundary has held through that phase, so
 interfaces settle before they're split.
 
+The table has every crate, and the parts still to come, marked
+*planned* or *under consideration*. "Talks to" names the main ones, not
+every dependency.
+
 | Part | Owns | Talks to |
 |---|---|---|
-| `db` | The SQLite connection pool, the one writer, migrations, backups of the file | Nothing; every part with tables uses it |
+| `db` | The SQLite connection pool, the one writer, migrations, copies of the file for backups | Nothing; every part with tables uses it |
 | `catalog` | Works, copies, states, collections, people's data, home rows | `db`; the other parts, through its interface |
-| `scan` | Walking folders and shares, watching them, reading tags and sidecars | `catalog`, `transcoder` (probes) |
+| `scan` | Walking folders and shares, watching them, reading names and sidecars; tags with music (planned) | `catalog`, `metadata` (the blob store), source backends |
 | `metadata` | Providers, matching, artwork, the blob store | `catalog`, providers |
-| `accounts` | Accounts, profiles, sessions, apps, tokens, scopes | `catalog` |
-| `playback` | Device profiles, decisions, sessions, Automatic quality | `catalog`, `transcoder`, `sources` |
-| `live` | Channels, guides, tuners, the live buffer, recordings | `catalog`, `transcoder`, `automation` |
-| `automation` | Wanted works, calendar; later requests, indexers, download clients, release choice, import, sending wants to Radarr and Sonarr | `catalog`, `scan`, outside services |
+| `accounts` | Accounts, profiles, sessions, sign-in, invitations, apps; tool tokens and their scopes (planned) | `db`, `limits`, `seal` |
+| `limits` | Profiles' limits: libraries, ages, labels, streams, downloads, Live TV ([accounts.md](accounts.md#limits)) | `catalog`, which applies them in its queries |
+| `oidc` | Signing in through an OpenID Connect provider ([accounts.md](accounts.md#openid-connect)) | `accounts`, as a kind of sign-in; the provider |
+| `tailscale` | What the local `tailscaled` says of this server and of a connection, for signing in on the tailnet and finding a direct path at home ([accounts.md](accounts.md#tailscale)) | `tailscaled`; `api` asks it |
+| `playback` | Device profiles, decisions, sessions, Automatic quality, probing files, seek previews, downloads | `catalog`, `limits`, `transcoder`, source backends |
+| `disks` | Which disk, array or server a file is read from, and how many files it gives at once | Nothing; `playback` finds storage with it |
+| `live` | Channels, guides, tuners, the live buffer, recordings and their rules | `catalog`, `playback`, `transcoder`, Live TV providers and guides |
+| `automation` | Requests, the wants they make, sending them to Radarr and Sonarr and following them there; planned: approvals and the calendar; if built-in downloads are taken on: indexers, download clients, release choice, import | `catalog`, `scan`, outside services |
 | `jobs` | The queue, its scheduler, retries, resource claims and the bounded CPU pool ([Work and the scheduler](#work-and-the-scheduler)) | `db`; every part queues jobs through it |
-| `context` | What every part is given: the clock, the source of random numbers, request ids ([practices.md](practices.md#rust)) | Nothing: every part depends on it |
-| `addresses` | What kind of network an address is on by the address alone: a local network's, this computer's, Tailscale's ([ops.md](ops.md#places-for-addresses)) | Nothing; `places` and `accounts` (Quick Connect) share its local rule |
-| `seal` | Sealing secrets kept in the database with keys derived from `secret.key`, one per purpose, each bound to its row: web push's, connections' and AirPlay pairings' ([ops.md](ops.md#keys)) | `context`; `notifications`, `integrations` and `cast` seal with it |
-| `i18n` | The server's catalogs of words (`crates/i18n/locales/<language>.json`), matching a request's language, looking words up ([api.md](api.md#languages)) | Nothing; `api` and `jellyfin` write their words with it |
-| `integrations` | The registry of integrations, connections, settings and secrets, health, budgets, outside requests, locators, the read proxy | Every part that uses an outside service |
-| role crates | `sources-api`, `live-api`, `automation-api`, `metadata-api`, `notify-api`: each role's traits, no logic | Integrations, and the parts with the rules |
-| `sources` | Change cursors for every location, the read cache, reads per source | `scan`, `playback`, `automation`, `transcoder` |
-| integration crates | One each: `local` (`sources-local`), `server` (pairings, the change feed both ways, grants, source mode), `m3u`, `xtream`, `hdhomerun`, `xmltv` (`live-*`) and `schedulesdirect`, each behind a feature of the server, metadata providers (`tmdb` as `metadata-tmdb`, `tvmaze`, `fanart`…), notifiers (`smtp`, `ntfy`, `discord`); download clients and indexers if built-in downloads are taken on; from phase 9 `object`, `debrid`, `smb` | `integrations`, their role crates, their own services |
-| `moving-in` | Moving in from Plex ([moving-in.md](moving-in.md)): signing in with plex.tv, the dry run, the move as a resumable job, its report | `catalog`, `accounts`, `limits`, `backups`, `scan`, `jobs`, `integrations` (outside requests to Plex) |
+| `context` | What parts are given: the clock, the server's time zone, the source of random numbers, request ids ([practices.md](practices.md#rust)) | Nothing: most parts depend on it |
+| `addresses` | What kind of network an address is on by the address alone: a local network's, this computer's, Tailscale's ([ops.md](ops.md#places-for-addresses)) | Nothing; `places`, `accounts`, `away` and `api` share its rules |
+| `places` | Where an address is: the home network, a private network or a country, from a list kept on the server ([ops.md](ops.md#places-for-addresses)) | `addresses`, `db`; `playback`, `cast` and `api` use it |
+| `seal` | Sealing secrets kept in the database with keys derived from `secret.key`, one per purpose, each bound to its row: web push's, connections', AirPlay pairings', authenticator apps' and sign-in providers' ([ops.md](ops.md#keys)) | `context`; `notifications`, `integrations`, `cast` and `accounts` seal with it |
+| `i18n` | The server's catalogs of words (`crates/i18n/locales/<language>.json`), matching a request's language, looking words up ([api.md](api.md#languages)) | Nothing; `api`, `jellyfin`, `smtp` and `targets` write their words with it, and other parts name theirs by its keys |
+| `integrations` | The registry of integrations, connections, settings and secrets, health, budgets, outside requests, locators; the read proxy (planned) | Every part that uses an outside service |
+| role crates | `sources-api`, `live-api`, `automation-api`, `metadata-api`: each role's traits and types; `live-api` also reads HLS for its providers, and for `live` reads MPEG-TS and matches a tuner's channel to a guide's. `Notifier` has no traits, and no crate ([integrations.md](integrations.md#crates)) | Integrations, and the parts with the rules |
+| `sources` (planned) | Change cursors for every location, the read cache, reads per source. Until then `scan`, `playback`, `api`, `jellyfin` and `live` use the backends through `sources-api` | `scan`, `playback`, `automation`, `transcoder` |
+| integration crates | One each: `sources-local` (`local`); `live-m3u`, `live-xtream`, `live-hdhomerun`, `live-xmltv` and `schedulesdirect`, and `radarr` and `sonarr`, each behind a feature of the server; `metadata-tmdb` (`tmdb`); `smtp`. `ntfy` and `discord` are in `notifications` instead. Planned: `server` (pairings, the change feed both ways, grants, source mode), other metadata providers (`tvmaze`, `fanart`…), and from phase 9 `object`, `debrid` and `smb`; download clients and indexers if built-in downloads are taken on | `integrations`, their role crates, their own services |
+| `servarr` | What Radarr's and Sonarr's APIs share, for their two integrations | `integrations`, `automation-api` |
+| `moving-in` | Moving in from Plex ([moving-in.md](moving-in.md)): signing in with plex.tv, the dry run, the move as a resumable job, its report | `catalog`, `accounts`, `limits`, `live`, `playback`, `backups`, `scan`, `jobs`, `integrations` (outside requests to Plex) |
 | `api` | HTTP routes, the OpenAPI document, the event stream, the web app | Every part's interface |
 | `proxies` | Who a request is from: the client's own address, and the scheme and host it asked for, from forwarded headers of proxies the owner named alone ([remote.md](remote.md#named-proxies)); keeps the list Settings changes (`proxies_trusted`) | `db`; `api` and `jellyfin` read every request's client with it |
-| `away` | Bosh's address, the checks, the server's side of the away relay: its iroh connection, its certificate by ACME, watching Certificate Transparency logs ([remote.md](remote.md)) | `api`, the server's identity key, the away relay |
-| `bosh-relay` | The away relay service, a program of its own: TLS names to servers, limits, the check, abuse suspensions | Servers over iroh; nothing of the server's code but protocol types |
-| `notify` | Notifications: kinds, who gets them, channels, grouping, quiet hours, web push | `catalog`, `accounts`, `notify-api` connections |
-| `targets` | Playback targets: one model of what a remote plays on and controls (the account's players, cast sessions), the interface each implements, and who reaches which ([api.md](api.md#remote-control)). A crate from the start, like the role crates, so `cast` and `jellyfin` implement it without depending on `api` | `api`, `cast`, `jellyfin` |
-| `cast` | Finding Google Cast, AirPlay and DLNA devices, their models, AirPlay pairing, sending and controlling casts | `playback`, `catalog`, `db`; `live` with Live TV |
+| `away` | Bosh's address and the checks of it ([remote.md](remote.md)). If the away relay is taken on, the server's side of it: its iroh connection, its certificate by ACME, watching Certificate Transparency logs | `db`, the server's identity key; `api` serves it |
+| `bosh-relay` (under consideration) | The away relay service, a program of its own: TLS names to servers, limits, the check, abuse suspensions | Servers over iroh; nothing of the server's code but protocol types |
+| `notifications` | Notifications: kinds, who gets them, channels, grouping, quiet hours, web push, the `ntfy` and `discord` integrations | `accounts`, `integrations`; `api` runs its worker and sends its emails through `smtp` |
+| `backups` | Making backups, on a schedule and when asked, the backup passphrase, restoring ([ops.md](ops.md#backups)) | `db`, `jobs` |
+| `logs` | The server's and the transcoder's logs: writing them, reading them back, an area in more detail for an hour ([ops.md](ops.md#logs)) | Nothing but `context`; `api` shows them |
+| `targets` | Playback targets: one model of what a remote plays on and controls (the account's players, Jellyfin apps, cast devices), the interface each implements, and who reaches which ([api.md](api.md#remote-control)). A crate from the start, like the role crates, so `cast` and `jellyfin` implement it without depending on `api` | `api`, `cast`, `jellyfin` |
+| `cast` | Finding Google Cast and AirPlay devices, their models, AirPlay pairing, sending and controlling casts; DLNA under consideration | `playback`, `catalog`, `live`, `targets`, `db` |
 | `jellyfin` | The Jellyfin-compatible API: its routes, ids, sign-in, Quick Connect, sessions, discovery | The same parts' interfaces as `api`, never `api` itself |
-| `plex` | The Plex-compatible API for tools: its routes, integer keys, editing, filters, hubs, sessions | The same parts' interfaces as `api`, never `api` itself |
+| `plex` (planned) | The Plex-compatible API for tools: its routes, integer keys, editing, filters, hubs, sessions | The same parts' interfaces as `api`, never `api` itself |
 | `transcoder-api` | The protocol's types, shared by the server and the transcoder, and codecs' names as people know them, which both put in messages | Neither part's code |
 | `transcoder` | FFmpeg: probes, HLS, conversions, live channels, seek previews | Only the server, over HTTP ([TRANSCODER.md](../docs/TRANSCODER.md)) |
+| `bosh` | The server's program: its configuration, commands and data folder, registering the integrations, starting every part ([ops.md](ops.md#the-command-line)) | Every part |
 
 ### Boundaries
 
@@ -458,13 +471,15 @@ interfaces settle before they're split.
 - **Interfaces are at the level of what's asked**, not of tables: "this
   profile's home rows", "what this profile may see", "start playing this
   on this device". The part composes the answer once (home rows and
-  next-up in `catalog`, limits in `accounts`, decisions in `playback`),
+  next-up in `catalog`, limits in `limits`, decisions in `playback`),
   and `api`, `jellyfin` and `plex` only translate it to their formats, so
   the three APIs never drift apart.
-- **Dependencies go one way**, checked in CI (no cycles, and none of the
-  boundaries below crossed): `live`'s recording rules make wants in
-  `automation`, and the calendar reads them back from `automation`;
-  `automation` never calls `live`.
+- **Dependencies go one way.** Cargo refuses cycles, and CI checks the
+  crates that must stay apart
+  ([check-boundaries.mjs](../scripts/check-boundaries.mjs)). `live`'s
+  recording rules and `automation`'s requests both keep their wants in
+  `catalog`, where the calendar (planned) will read them; neither calls the
+  other.
 - Other servers reach only the sources protocol, never the client API.
 - Extensions reach only the client API, with their tokens' scopes.
 - Download clients, indexers, IPTV providers and metadata providers are
@@ -478,15 +493,16 @@ interfaces settle before they're split.
 - **Playing**: a client asks `playback` with its device profile; `playback`
   picks a copy and decides how; the client streams from the server, the
   transcoder, or a source server through a grant.
-- **Wanting**: once a request is approved, `automation`
-  sends a wanted work to a Radarr or Sonarr connection and follows its
-  progress, and `scan` sees what they import. Built-in downloads, if
-  taken on, would search, choose, send to a download client and import
-  through `scan`. Either way the work becomes available.
-- **Recording**: a series rule in `automation` wants an airing; `live`
-  records it through the transcoder; the recording is imported as a copy of
-  its episode.
-- **A source**: `scan` asks `sources` for changes in each location; the
+- **Wanting**: once a request is made (or, for some members, approved:
+  planned), `automation` sends the wanted work to a Radarr or Sonarr
+  connection and follows its progress, and `scan` sees what they import.
+  Built-in downloads, if taken on, would search, choose, send to a
+  download client and import through `scan`. Either way the work becomes
+  available.
+- **Recording**: a series rule in `live` wants an airing, and `live`
+  writes the channel's stream to a file as it comes; the file is imported
+  as a copy of its episode, and the transcoder probes it.
+- **A source**: `scan` asks each location's backend for changes; the
   backend answers from file system events, a change feed or a listing, and
   `catalog` and `metadata` treat every backend's files alike.
 
@@ -669,7 +685,8 @@ Live TV's guides and recordings, moving in, backups and clean-up.
 | Apple: iPhone, iPad, Apple TV (Swift, SwiftUI) | After version 1 |
 | Samsung and LG TVs, taking Pley's apps as a model (their code only with its authors' permission) | After version 1 |
 
-A conformance suite of recorded answers lets any client check itself.
+A conformance suite of recorded answers (planned) will let any client check
+itself.
 
 ## Rules for every part
 
@@ -712,11 +729,11 @@ A conformance suite of recorded answers lets any client check itself.
 |---|---|
 | Work | A movie, show, season, episode, channel's program, artist, album, track, book or podcast episode in the catalog |
 | Copy | A file that is a work or part of one, located by its source and its path or id there |
-| State | Where a work stands on a server: known, wanted, searching, downloading, recording, available, upgrade wanted |
+| State | Where a work stands on a server: known, available or unavailable by its copies, and by its wants wanted, recording, searching, downloading, importing, met, missed or failed; upgrade wanted if built-in downloads are taken on ([catalog.md](catalog.md#availability-and-wants)) |
 | Source | Anywhere files live: a local folder, a network share, another server, later S3 or a debrid service; each kind is a backend |
-| Integration | The code for one kind of outside thing: a source, a Live TV provider, a guide, a download client, an indexer, a metadata provider, a notifier |
+| Integration | The code for one kind of outside thing: a source, a Live TV provider, a guide, a download client, an indexer, a metadata provider, a fulfiller (Radarr or Sonarr), a subtitle provider, a notifier |
 | Connection | One configured use of an integration, with its settings and secrets: the NAS's folder, the Xtream subscription, the pairing with a friend's server. "Account" always means a person's account |
-| Role | One kind of work a connection does, with its own traits: `Source`, `LiveProvider`, `GuideSource`, `DownloadClient`, `Indexer`, `MetadataProvider`, `Fulfiller`, `SubtitleProvider`, `Notifier` |
+| Role | One kind of work a connection does, with its own traits (but for `Notifier`): `Source`, `LiveProvider`, `GuideSource`, `DownloadClient`, `Indexer`, `MetadataProvider`, `Fulfiller`, `SubtitleProvider`, `Notifier` |
 | Backend | An integration with the `Source` role |
 | Location | One root on one backend that a library reads: a folder, a bucket and prefix, a pairing's library |
 | Home server | The server that holds a person's library, accounts and watch state |

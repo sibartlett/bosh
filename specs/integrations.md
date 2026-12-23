@@ -413,10 +413,10 @@ pub enum Locator {
 
 | Crate | Holds |
 |---|---|
-| `integrations` | `Integration`, `Connection`, `ConnectionContext`, the registry, settings and secrets, health, budgets, `OutsideClient`, `Locator`, the read proxy |
-| `sources-api`, `live-api`, `automation-api` (`DownloadClient`, `Indexer`, `Fulfiller`), `metadata-api` (`MetadataProvider`, `SubtitleProvider`) | Each role's traits and types, with no logic, so integrations depend only on them. `Notifier` has none |
+| `integrations` | `Integration`, `Connection`, `ConnectionContext`, the registry, settings and secrets, health, budgets, `OutsideClient`, `Locator`; the read proxy (planned) |
+| `sources-api`, `live-api`, `automation-api` (`Fulfiller`; `DownloadClient` and `Indexer` if built-in downloads are taken on), `metadata-api` (`MetadataProvider`; `SubtitleProvider`, planned) | Each role's traits and types, so integrations depend on them and not on the rules; `Notifier` has none. `live-api` also reads HLS for its providers, and for `live` reads MPEG-TS and matches a tuner's channel to a guide's |
 | `servarr` | What Radarr's and Sonarr's v3 APIs share (settings, opening, health, root folders, quality profiles, the queue, history, commands), for their two integrations, and a fake of both for tests |
-| `sources`, `live`, `automation`, `metadata` | The rules above the roles: change cursors, the read cache, feed choice and connections, release choice, matching |
+| `sources` (planned), `live`, `automation`, `metadata` | The rules above the roles: change cursors, the read cache, feed choice and connections, requests, matching; release choice if built-in downloads are taken on |
 | one crate per integration | Its implementation. `ntfy` and `discord` are in `notifications` instead, beside its rules |
 
 Crates are named from the integration's id, with `-` for `.` and `_`
