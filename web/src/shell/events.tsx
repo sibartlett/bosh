@@ -44,7 +44,7 @@ import { known } from "./look";
 import { CHANGED as DOWNLOADS_CHANGED } from "../downloads/collector";
 import { savingRows } from "../collections/data";
 import { optionsQuery, refreshRequests } from "../requests/data";
-import { onceRemoved } from "../queries";
+import { onceAnswered } from "../queries";
 
 /** How long after the stream drops it's opened again, at first. */
 export const reopenAfter = 5000;
@@ -265,13 +265,13 @@ export function Events({ profile, children }: { profile: string | undefined; chi
         case "reset":
           // The scans running follow it.
           setScans(new Map());
-          onceRemoved(client, undefined, () => void client.invalidateQueries());
+          onceAnswered(client, undefined, () => void client.invalidateQueries());
           return;
         case "library_changed":
-          onceRemoved(client, named(library), () => libraryChanged(client, library, data.files === true));
+          onceAnswered(client, named(library), () => libraryChanged(client, library, data.files === true));
           return;
         case "works_changed":
-          onceRemoved(client, named(data.libraries), () => worksChanged(client, named(data.libraries)));
+          onceAnswered(client, named(data.libraries), () => worksChanged(client, named(data.libraries)));
           return;
         case "notification":
           void client.invalidateQueries({ queryKey: ["notifications"] });
@@ -319,7 +319,7 @@ export function Events({ profile, children }: { profile: string | undefined; chi
           // A folder's scan joined or left the queue: the library's status,
           // and its folders in Settings, which say it's queued.
           if (typeof library !== "string") return;
-          onceRemoved(client, [library], () => {
+          onceAnswered(client, [library], () => {
             void client.invalidateQueries({ queryKey: ["scan", library] });
             void client.invalidateQueries({ queryKey: ["settings", "library", library] });
           });
@@ -339,7 +339,7 @@ export function Events({ profile, children }: { profile: string | undefined; chi
           });
           // What it found is in the library now, and what it found gone isn't:
           // every page loaded, once.
-          onceRemoved(client, [library], () => {
+          onceAnswered(client, [library], () => {
             refreshTitles(client);
             refreshLibrary(client, library);
             // And in Settings: its status, its folders' counts, and what it

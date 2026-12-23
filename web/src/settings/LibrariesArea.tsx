@@ -15,7 +15,7 @@ import { Link, useNavigate } from "react-router";
 import { api, call, Failure, type Library } from "../api";
 import { count, scanLeft, when } from "../format";
 import { libraryQuery } from "../folders";
-import { removalKey } from "../queries";
+import { awaitedKey } from "../queries";
 import { refreshForgotten } from "../forgetFiles";
 import { i18n, t as translate } from "../i18n";
 import { useScanStatus } from "../scanStatus";
@@ -473,7 +473,7 @@ function useForget(props: {
   const [asking, setAsking] = useState(false);
   const { library, folder } = props;
   const forget = useMutation({
-    mutationKey: removalKey(library.id),
+    mutationKey: awaitedKey(library.id),
     mutationFn: props.forget,
     onSuccess: (answer) => {
       setAsking(false);
@@ -792,7 +792,7 @@ function EditLibrary({ library, canScan }: { library: Detail; canScan: boolean }
     },
   });
   const takeAway = useMutation({
-    mutationKey: removalKey(library.id),
+    mutationKey: awaitedKey(library.id),
     onMutate: () => setSaved((s) => ({ ...s, folders: false })),
     mutationFn: (location: string) =>
       call(
@@ -808,7 +808,7 @@ function EditLibrary({ library, canScan }: { library: Detail; canScan: boolean }
   // Taken away on another screen: there's nothing left to ask about.
   if (takingAway && !takeAway.isPending && !library.locations?.some((l) => l.id === takingAway.id)) setTakingAway(null);
   const remove = useMutation({
-    mutationKey: removalKey(library.id),
+    mutationKey: awaitedKey(library.id),
     mutationFn: () => call(api.DELETE("/api/v1/libraries/{id}", { params: { path: { id: library.id } } })),
     onSuccess: () => {
       // Gone from the list at once, then read again; its page isn't left in

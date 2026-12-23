@@ -102,6 +102,7 @@ import { FilmDownload } from "./downloads/Control";
 import { loadAhead } from "./ahead";
 import { drawnLogo, TitleBox } from "./titleLogo";
 import { useMe } from "./requests/data";
+import { awaitedKey } from "./queries";
 export { useMe };
 import { useFilmRequest } from "./requests/WorkRequest";
 import "./work.css";
@@ -1676,6 +1677,7 @@ function FixBody({
     gcTime: 0,
   });
   const match = useMutation({
+    mutationKey: awaitedKey(),
     mutationFn: (to: { provider: string; id: string; name?: string }) =>
       call(
         api.POST("/api/v1/works/{id}/match", {

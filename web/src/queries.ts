@@ -51,21 +51,26 @@ export function newQueryClient(): QueryClient {
   return client;
 }
 
-/** The key of taking something away and then saying so: `library`, a folder or files of it, or files of any library. */
-export function removalKey(library?: string): readonly string[] {
-  return library === undefined ? ["removal"] : ["removal", library];
+/**
+ * The key of a change whose answer this page waits for before showing what
+ * became of it: `library` taken away, or a folder or files of it; without
+ * one, files of any library, or a match, which may merge into any.
+ */
+export function awaitedKey(library?: string): readonly string[] {
+  return library === undefined ? ["awaited"] : ["awaited", library];
 }
 
 /**
  * Does `then`, which reads again what `libraries` (any, without them) hold,
- * now or, while this page waits to hear that something of theirs is gone,
- * once it has: the event stream says so first, and what the page asked
- * about, read again, would go from under the question before its answer.
+ * now or, while this page waits for the answer to a change of theirs
+ * ({@link awaitedKey}), once it has it: the event stream says so first, and
+ * what the page asked about, read again, would go from under the question
+ * before its answer (a title merged into another is gone).
  */
-export function onceRemoved(client: QueryClient, libraries: readonly string[] | undefined, then: () => void) {
+export function onceAnswered(client: QueryClient, libraries: readonly string[] | undefined, then: () => void) {
   const waiting = () =>
     client.isMutating({
-      mutationKey: removalKey(),
+      mutationKey: awaitedKey(),
       predicate: ({ options }) => {
         const library = options.mutationKey?.[1];
         return typeof library !== "string" || !libraries || libraries.includes(library);

@@ -564,6 +564,30 @@ test("searching again and entering an id find other candidates", async () => {
   expect(await screen.findByText("Looked up by its id")).toBeTruthy();
 });
 
+test("a work waiting stays as it was asked about until its answer when the event comes first", async () => {
+  const stream = events();
+  let mine = false;
+  let answer = () => {};
+  const waits = new Promise<void>((resolve) => (answer = resolve));
+  signedIn({
+    "GET /api/v1/libraries/needs-match": () => waiting(mine ? [] : [{ ...beast, candidates: [] }]),
+    "POST /api/v1/libraries/needs-match/w1/own": async () => {
+      mine = true;
+      await waits;
+      return { status: 204 };
+    },
+  });
+  const { client } = start("/settings/libraries/match");
+  await userEvent.click(await screen.findByRole("button", { name: "Mark as your own" }));
+  await waitFor(() => expect(mine).toBe(true));
+  stream.send("works_changed", { libraries: ["l1"], library: "l1" });
+  expect(client.isFetching()).toBe(0);
+  expect(screen.getByRole("listitem", { name: /Beast/ })).toBeTruthy();
+  answer();
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Mark as your own" })).toBeNull());
+  await settled(client);
+});
+
 test("a work with no candidates offers the other ways at once, and can be marked as your own", async () => {
   const sent = signedIn({
     "GET /api/v1/libraries/needs-match": () => waiting([{ ...beast, alike: 0, candidates: [] }]),
