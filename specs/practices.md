@@ -317,6 +317,8 @@ Checked by hand, in two tiers:
   `scripts/build-spk.sh`), macOS's archive included, and by hand.
   Validation and development builds reuse mbx per archive target and
   Docker layers per architecture. Only pushes to `main` save them.
+  Only a pull request's Docker images are compiled with fewer
+  optimizations, to save time.
   Only manual runs on `main` publish to `ghcr.io/<owner>/bosh:main` and
   `:sha-<commit>`. The job with permission to publish copies the two
   tested OCI archives by digest without rebuilding them. The image takes
