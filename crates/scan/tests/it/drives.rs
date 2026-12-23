@@ -532,7 +532,16 @@ async fn a_drive_back_is_found_without_a_scan_asked_for() {
         f.s.scan().await;
         let watcher = Watcher::new(f.s.context.clone(), f.s.catalog.clone(), f.s.connections.clone());
         let source = f.shelf().at(f.s.media.path().to_str().unwrap()).unwrap();
-        let back = async || watcher.drive_back(f.s.location, source.as_ref()).await.unwrap();
+        // Built, not run: what a look queues is taken off again.
+        let jobs = jobs::Jobs::builder(f.s.context.clone(), f.s.db.clone()).build();
+        let back = async || {
+            watcher.look(f.s.location, source.as_ref(), &jobs).await.unwrap();
+            let queued = jobs.list(10).await.unwrap();
+            for job in &queued {
+                jobs.cancel(job.id).await.unwrap();
+            }
+            !queued.is_empty()
+        };
         assert!(!back().await, "it's there");
 
         f.unplug("Disk", "a");
@@ -545,11 +554,19 @@ async fn a_drive_back_is_found_without_a_scan_asked_for() {
         // Back, though one of its files was deleted meanwhile.
         std::fs::remove_dir_all(f.s._dir.path().join("a/Heat (1995)")).unwrap();
         f.plug("Disk", "a", identity);
+        let write = async |sql: &'static str| {
+            let mut tx = f.s.db.write().await.unwrap();
+            sqlx::raw_sql(sql).execute(&mut *tx).await.unwrap();
+            tx.commit().await.unwrap();
+        };
+        write("CREATE TRIGGER refuse_job BEFORE INSERT ON jobs BEGIN SELECT RAISE(ABORT, 'refused'); END").await;
+        assert!(!back().await, "none can be queued");
+        write("DROP TRIGGER refuse_job").await;
         assert!(back().await, "{identity:?}");
-        assert!(!back().await, "said once, whatever its scan makes of it");
+        assert!(!back().await, "once, whatever its scan makes of it");
         assert_eq!(f.s.scan().await.returned, 1);
 
-        // Away and back again with no look between, it's said again.
+        // Away and back again with no look between, one is queued again.
         f.s.clock.advance(Duration::from_secs(60));
         f.unplug("Disk", "a");
         f.s.scan().await;

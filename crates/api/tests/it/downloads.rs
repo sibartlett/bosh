@@ -724,6 +724,10 @@ async fn what_was_played_offline_is_kept_only_where_its_newer() {
     assert_eq!(watched["kept"], 1);
     let work = json(s.send("sam", Method::GET, &format!("/api/v1/works/{}", s.work), None, None).await).await;
     assert_eq!(work["watched"], true, "{work}");
+    let named = sqlx::query_scalar::<_, String>("SELECT device FROM history");
+    let named = named.fetch_all(s.db.read()).await.unwrap();
+    assert_eq!(named.len(), 1);
+    assert!(!named[0].is_empty(), "named, though it never streamed");
     // Too many at once is refused.
     let many: Vec<Value> =
         (0..501).map(|_| json!({ "work": s.work, "copy": s.copy, "position_ms": 1, "at": now })).collect();

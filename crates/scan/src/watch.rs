@@ -163,6 +163,10 @@ impl Watcher {
             }
             keep
         });
+        self.back
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|location, _| targets.iter().any(|t| t.location == *location));
         for target in targets.iter().filter(|t| t.reachable) {
             if let Some(look) = looks.get(&target.location)
                 && (!look.task.is_finished() || !due(look.at, now, OFFLINE_AGAIN))
@@ -178,20 +182,19 @@ impl Watcher {
             };
             let (watcher, jobs, location) = (Arc::clone(self), jobs.clone(), target.location);
             let task = tokio::spawn(async move {
-                match watcher.drive_back(location, source.as_ref()).await {
-                    Ok(true) => watcher.queue_scan(location, &jobs).await,
-                    Ok(false) => {}
-                    Err(err) => tracing::error!(%location, "the drives away from a location can't be read: {err}"),
+                if let Err(err) = watcher.look(location, source.as_ref(), &jobs).await {
+                    tracing::error!(%location, "the drives away from a location can't be read: {err}");
                 }
             });
             looks.insert(target.location, Look { at: now, task });
         }
     }
 
-    /// Whether a drive away from `location` at its last scan is back, which
-    /// the last look didn't find: one of its files is in `source` where it
-    /// was, and as large. The scan tells whether the drive is the same one.
-    pub async fn drive_back(&self, location: Uuid, source: &dyn Source) -> Result<bool, catalog::CatalogError> {
+    /// Queues a scan of `location` where a drive away from it at its last
+    /// scan is back, which no look has queued one for: one of its files is
+    /// in `source` where it was, and as large. The scan tells whether the
+    /// drive is the same one.
+    pub async fn look(&self, location: Uuid, source: &dyn Source, jobs: &Jobs) -> Result<(), catalog::CatalogError> {
         let mut back = HashMap::new();
         for file in self.catalog.files_of_drives_away(location).await? {
             if back.contains_key(&file.drive) {
@@ -208,15 +211,24 @@ impl Watcher {
                 back.insert(file.drive, file.missing_since);
             }
         }
-        let mut looks = self.back.lock().unwrap_or_else(PoisonError::into_inner);
-        let last = looks.insert(location, back.clone()).unwrap_or_default();
-        Ok(back.iter().any(|(drive, since)| last.get(drive) != Some(since)))
+        let looks = || self.back.lock().unwrap_or_else(PoisonError::into_inner);
+        let last = looks().get(&location).cloned().unwrap_or_default();
+        let new = back.iter().any(|(drive, since)| last.get(drive) != Some(since));
+        // Kept once a scan is queued: where it can't be, the next look tries
+        // again.
+        if !new || self.queue_scan(location, jobs).await {
+            looks().insert(location, back);
+        }
+        Ok(())
     }
 
-    async fn queue_scan(&self, location: Uuid, jobs: &Jobs) {
-        if let Err(err) = jobs.queue(SCAN_LOCATION, &location.to_string(), Class::New, false).await {
+    /// Whether a scan of `location` could be queued.
+    async fn queue_scan(&self, location: Uuid, jobs: &Jobs) -> bool {
+        let queued = jobs.queue(SCAN_LOCATION, &location.to_string(), Class::New, false).await;
+        if let Err(err) = &queued {
             tracing::error!(%location, "a scan of a changed location can't be queued: {err}");
         }
+        queued.is_ok()
     }
 
     async fn targets(&self) -> Result<Vec<WatchTarget>, catalog::CatalogError> {

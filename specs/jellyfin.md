@@ -353,10 +353,11 @@ server's configuration is `404`.
   restarts; past that, such a request answers 404 until the app lists the
   title again.
 - **A play report naming the title's own id** and no play counts against
-  the version its `MediaSourceId` names, where the device has a play of
-  that version it hasn't reported stopped (a late report, sent after
-  another version began); else against the device's latest play of the
-  title, as some apps name the first version listed whatever they play.
+  the app's latest play of the title, whatever its `MediaSourceId`: some
+  apps name the first version listed whichever they play. But a stop whose
+  `MediaSourceId` names a version the app played and never stopped is of
+  that play (it came late, after another version began): it counts against
+  that version's length, and what plays now goes on.
 - **HLS streams** are reached by their session's id (128 random bits),
   while the token that started them works.
 - **Pictures** answer without a token for an id the server gave out, and

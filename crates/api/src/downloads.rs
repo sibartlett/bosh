@@ -1468,6 +1468,11 @@ pub(crate) async fn played(
         .iter()
         .map(|p| PlayedOffline { work: p.work, copy: p.copy, position: p.position_ms, played: p.played_ms, at: p.at })
         .collect();
+    if !plays.is_empty() {
+        let named = crate::history::chosen_name(&state, viewer.account, device).await;
+        let who = playback::Who { profile: viewer.profile, device };
+        crate::history::describe_browser(&state, &headers, who, named).await;
+    }
     match downloads.played_offline(viewer.profile, device, &effective.access, &plays).await {
         Ok(kept) => Json(OfflinePlaysView { kept }).into_response(),
         Err(err) => failed(&err),

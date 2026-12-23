@@ -106,6 +106,9 @@ impl RuleKind {
     }
 }
 
+/// How soon a schedule that couldn't be worked out is tried again.
+const SCHEDULE_AGAIN: Duration = Duration::from_secs(10);
+
 /// How a rule's recordings are kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -487,8 +490,9 @@ pub(crate) struct Inner {
     /// The schedule wants working out again.
     dirty: AtomicBool,
     woken: Notify,
-    /// When the schedule was last worked out, by the clock's elapsed time.
-    scheduled_at: Mutex<Option<Duration>>,
+    /// When the schedule is next worked out, whatever changes meanwhile, by
+    /// the clock's elapsed time.
+    schedule_due: Mutex<Option<Duration>>,
     /// The guide refreshes it was worked out after.
     guides_read: std::sync::atomic::AtomicU64,
     /// How many times a recording was recorded or deleted, in all and
@@ -567,7 +571,7 @@ impl Recordings {
             final_writes: tokio::sync::RwLock::new(()),
             dirty: AtomicBool::new(true),
             woken: Notify::new(),
-            scheduled_at: Mutex::new(None),
+            schedule_due: Mutex::new(None),
             guides_read: std::sync::atomic::AtomicU64::new(0),
             generations: Mutex::new(Generations::default()),
         }))
@@ -728,8 +732,9 @@ impl Recordings {
     }
 
     /// Works the schedule out after a change that's saved whether it can be
-    /// or not (`after` says which): where it can't now, it is at the next
-    /// tick, and this answers `false`.
+    /// or not (`after` says which): where it can't now, it's tried again at
+    /// the next tick, then every [`SCHEDULE_AGAIN`], and this answers
+    /// `false`.
     async fn schedule_or_soon(&self, after: &str) -> bool {
         let Err(err) = self.schedule().await else { return true };
         tracing::warn!("the schedule can't be worked out after {after}: {err}");
@@ -996,7 +1001,10 @@ impl Recordings {
         tx.commit().await?;
         self.schedule_or_soon("a rule was changed").await;
         if keep != rule.keep || keep_latest != rule.keep_latest {
-            inner.keep(id).await?;
+            // Tried again as the rule next records.
+            if let Err(err) = inner.keep(id).await {
+                tracing::warn!("what a changed rule no longer keeps can't be deleted: {err}");
+            }
         }
         self.rule(asker, id).await
     }
@@ -1270,8 +1278,12 @@ impl Recordings {
         tokio::spawn(async move {
             this.0.dirty.store(false, Ordering::SeqCst);
             let result = this.0.plan().await;
-            *this.0.scheduled_at.lock().unwrap_or_else(PoisonError::into_inner) =
-                Some(this.0.live.0.context.clock().elapsed());
+            // One that failed is soon tried again, but not at every tick:
+            // what's scheduled already has to start meanwhile.
+            let every = this.0.timings.reschedule;
+            let wait = if result.is_ok() { every } else { every.min(SCHEDULE_AGAIN) };
+            *this.0.schedule_due.lock().unwrap_or_else(PoisonError::into_inner) =
+                Some(this.0.live.0.context.clock().elapsed() + wait);
             result
         })
         .await
@@ -1285,11 +1297,7 @@ impl Recordings {
     pub async fn tick(&self) -> Result<(), LiveError> {
         let inner = &self.0;
         let elapsed = inner.live.0.context.clock().elapsed();
-        let due = inner
-            .scheduled_at
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_none_or(|at| elapsed.saturating_sub(at) >= inner.timings.reschedule);
+        let due = inner.schedule_due.lock().unwrap_or_else(PoisonError::into_inner).is_none_or(|due| elapsed >= due);
         // A guide read again shows what's new, and what moved.
         let read = inner.live.0.guides_read.load(Ordering::SeqCst);
         let guides = inner.guides_read.swap(read, Ordering::SeqCst) != read;

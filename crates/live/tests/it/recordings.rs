@@ -1287,9 +1287,12 @@ async fn a_rule_is_made_though_the_schedule_fails_after_it() {
     .await;
     let made = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, news, 10, s.shows)).await.unwrap();
     let brought = s.recordings.add_new_rule(&sam(), Setup::rule(RuleKind::Program, two, 300, s.shows)).await.unwrap();
-    assert!(s.recordings.schedule().await.is_err(), "refused still");
-    s.recordings.reschedule_soon();
+    // Tried at the next tick, then again soon after, not in 5 minutes.
+    assert!(s.recordings.tick().await.is_err(), "refused still");
     s.execute("DROP TRIGGER refuse_recording").await;
+    s.recordings.tick().await.unwrap();
+    assert!(s.schedule(&sam()).await.is_empty(), "not at every tick");
+    s.clock.advance(Duration::from_secs(10));
     s.recordings.tick().await.unwrap();
     let mut rules: Vec<_> = s.schedule(&sam()).await.into_iter().filter_map(|r| r.rule).collect();
     rules.sort();

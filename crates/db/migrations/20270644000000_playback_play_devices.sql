@@ -1,8 +1,8 @@
 -- What a device playing is called, kept for each profile it plays as
 -- rather than by its id alone: browsers of two accounts may say the same
--- id, and one's plays took the other's name in History. Only plays under
--- way read it, and each is described as it's asked for, so nothing is
--- carried over.
+-- id, and one's plays took the other's name in History. Each play's
+-- device is described before the play is written, so nothing is carried
+-- over.
 DROP TABLE play_devices;
 
 CREATE TABLE play_devices (
