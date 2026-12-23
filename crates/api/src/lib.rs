@@ -351,6 +351,8 @@ pub(crate) struct Inner {
     /// [`Api::with_automation`].
     pub(crate) automation: OnceLock<::automation::Automation>,
     pub(crate) jobs: jobs::Jobs,
+    /// The turns browsing's large answers take to be compressed.
+    pub(crate) gzips: compress::Gzips,
     /// Where pictures are: set by [`Api::with_blobs`].
     pub(crate) blobs: OnceLock<metadata::Blobs>,
     /// Fetches pictures as an administrator waits: set by
@@ -492,6 +494,7 @@ impl Api {
             hooks: OnceLock::new(),
             listening: OnceLock::new(),
             automation: OnceLock::new(),
+            gzips: compress::Gzips::new(jobs.cpu().threads()),
             jobs,
             blobs: OnceLock::new(),
             fetcher: OnceLock::new(),

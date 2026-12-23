@@ -1094,7 +1094,10 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   groups, and the OpenAPI document; each route matched whole) are gzipped (a fast level) when the request accepts
   it, with `Vary: Accept-Encoding`. Only answers whole when they're made:
   media, pictures, downloads, the event stream, logs followed and any
-  other stream never are. Answers that carry secrets (keys, tokens,
+  other stream never are. Those over 128 KiB are compressed on background
+  threads, two at once at most, never behind a scan's pictures; one still
+  waiting its turn when its client disconnects isn't compressed at all.
+  Answers that carry secrets (keys, tokens,
   codes, sessions, stream addresses: sign-in, the account, backups,
   connections, the move from Plex, a work's seek previews) aren't either,
   so the sizes of compressed answers can't be used to guess them beside

@@ -9,13 +9,15 @@
 //! who sees the answers' sizes guess it, a byte at a time (BREACH).
 
 use std::io::Write;
+use std::sync::Arc;
 
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::Response;
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use http_body::Body as _;
+use tokio::sync::Semaphore;
 
 /// Below this, compressing saves less than it costs.
 const AT_LEAST: u64 = 1024;
@@ -154,11 +156,40 @@ pub(crate) fn may_compress(method: &Method, path: &str) -> bool {
     *method == Method::GET && COMPRESSED.iter().any(|pattern| is_route(pattern, path))
 }
 
-/// Above this, gzipping takes long enough to go to the processor pool
-/// rather than hold an async thread. Below it, a few milliseconds even on
-/// a Raspberry Pi's core (gzip's fast levels run at tens of MB/s), it's
-/// done at once: on the pool it could wait behind a scan's pictures.
-const ON_THE_POOL: usize = 128 * 1024;
+/// Above this, gzipping takes long enough to go to a background thread
+/// ([`Gzips`]) rather than hold an async one. Below it, a few milliseconds
+/// even on a Raspberry Pi's core (gzip's fast levels run at tens of MB/s),
+/// it's done at once.
+const IN_THE_BACKGROUND: usize = 128 * 1024;
+
+/// The most large answers gzipped at once.
+const AT_ONCE: usize = 2;
+
+/// The turns large answers take to be gzipped, apart from the processor
+/// pool's queue, where someone's page would wait behind a scan's pictures
+/// ([practices.md](../../../specs/practices.md#rust)).
+pub(crate) struct Gzips {
+    turns: Arc<Semaphore>,
+}
+
+impl Gzips {
+    /// [`AT_ONCE`], and never more than `processors`.
+    pub(crate) fn new(processors: usize) -> Self {
+        Self { turns: Arc::new(Semaphore::new(processors.clamp(1, AT_ONCE))) }
+    }
+
+    /// `bytes`, gzipped on a background thread once it's their turn. Dropped
+    /// while they wait (the browser went away), they never are; the turn is
+    /// held to the gzip's end, even if its caller goes meanwhile.
+    async fn gzip(&self, bytes: Bytes) -> Option<Vec<u8>> {
+        let turn = self.turns.clone().acquire_owned().await.ok()?;
+        let zipped = tokio::task::spawn_blocking(move || {
+            let _turn = turn;
+            gzip(&bytes)
+        });
+        zipped.await.ok().flatten()
+    }
+}
 
 fn gzip(bytes: &[u8]) -> Option<Vec<u8>> {
     let mut encoder = GzEncoder::new(Vec::with_capacity(bytes.len() / 4), Compression::new(LEVEL));
@@ -166,9 +197,9 @@ fn gzip(bytes: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// `response`, gzipped when the request accepts it and it's JSON, whole
-/// (its length known) and at least [`AT_LEAST`]. A large one is gzipped on
-/// `cpu`, the processor pool ([practices.md](../../../specs/practices.md#rust)).
-pub(crate) async fn json(response: Response, request: &HeaderMap, cpu: &jobs::CpuPool) -> Response {
+/// (its length known) and at least [`AT_LEAST`]. A large one takes a turn
+/// of `large`'s.
+pub(crate) async fn json(response: Response, request: &HeaderMap, large: &Gzips) -> Response {
     let json =
         response.headers().get(header::CONTENT_TYPE).is_some_and(|t| t.as_bytes().starts_with(b"application/json"));
     if !json || response.headers().contains_key(header::CONTENT_ENCODING) {
@@ -191,12 +222,7 @@ pub(crate) async fn json(response: Response, request: &HeaderMap, cpu: &jobs::Cp
         // Its body failed as it was read: it couldn't have been sent either.
         return Response::from_parts(parts, Body::empty());
     };
-    let zipped = if bytes.len() > ON_THE_POOL {
-        let plain = bytes.clone();
-        cpu.run(move || gzip(&plain)).await.ok().flatten()
-    } else {
-        gzip(&bytes)
-    };
+    let zipped = if bytes.len() > IN_THE_BACKGROUND { large.gzip(bytes.clone()).await } else { gzip(&bytes) };
     let Some(zipped) = zipped else { return Response::from_parts(parts, Body::from(bytes)) };
     parts.headers.remove(header::CONTENT_LENGTH);
     parts.headers.insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
@@ -206,9 +232,12 @@ pub(crate) async fn json(response: Response, request: &HeaderMap, cpu: &jobs::Cp
 #[cfg(test)]
 mod tests {
     use std::io::Read;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
 
     use axum::response::IntoResponse;
     use flate2::read::GzDecoder;
+    use futures_util::FutureExt;
 
     use super::*;
 
@@ -263,18 +292,65 @@ mod tests {
         assert!(!may_compress(&Method::GET, "/api/v1/events"));
     }
 
-    fn pool() -> jobs::CpuPool {
-        jobs::CpuPool::new(1)
+    fn turns() -> Gzips {
+        Gzips::new(1)
     }
 
+    const LARGE: usize = 300_000;
+
     #[tokio::test]
-    async fn a_very_large_answer_is_gzipped_on_the_pool() {
-        let plain = bytes(json_answer(300_000)).await;
-        let zipped = json(json_answer(300_000), &accepting("gzip"), &pool()).await;
+    async fn a_very_large_answer_is_gzipped_too() {
+        let plain = bytes(json_answer(LARGE)).await;
+        let zipped = json(json_answer(LARGE), &accepting("gzip"), &turns()).await;
         assert_eq!(zipped.headers()[header::CONTENT_ENCODING], "gzip");
         let mut back = Vec::new();
         GzDecoder::new(&bytes(zipped).await[..]).read_to_end(&mut back).unwrap();
         assert_eq!(back, plain);
+    }
+
+    /// A runtime with one async thread, the test's own, and how many
+    /// threads it started: each a background one.
+    fn counting_threads() -> (tokio::runtime::Runtime, Arc<AtomicUsize>) {
+        let started = Arc::new(AtomicUsize::new(0));
+        let count = started.clone();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .on_thread_start(move || _ = count.fetch_add(1, Ordering::SeqCst))
+            .build()
+            .unwrap();
+        (runtime, started)
+    }
+
+    #[test]
+    fn only_large_answers_go_to_a_background_thread() {
+        let (runtime, started) = counting_threads();
+        runtime.block_on(async {
+            let zipped = json(json_answer(8000), &accepting("gzip"), &turns()).await;
+            assert!(zipped.headers().contains_key(header::CONTENT_ENCODING));
+            assert_eq!(started.load(Ordering::SeqCst), 0, "a small one is gzipped at once");
+            let zipped = json(json_answer(LARGE), &accepting("gzip"), &turns()).await;
+            assert!(zipped.headers().contains_key(header::CONTENT_ENCODING));
+            assert_eq!(started.load(Ordering::SeqCst), 1, "a large one, on a background thread");
+        });
+    }
+
+    #[test]
+    fn a_large_answer_nobody_waits_for_any_more_is_never_gzipped() {
+        let (runtime, started) = counting_threads();
+        runtime.block_on(async {
+            let large = turns();
+            let busy = large.turns.clone().acquire_owned().await.unwrap();
+            let headers = accepting("gzip");
+            let mut waiting = Box::pin(json(json_answer(LARGE), &headers, &large));
+            assert!((&mut waiting).now_or_never().is_none(), "it waits its turn");
+            // The browser goes, and then a turn is free.
+            drop(waiting);
+            drop(busy);
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            assert_eq!(started.load(Ordering::SeqCst), 0, "nothing was gzipped");
+            let next = json(json_answer(LARGE), &headers, &large).await;
+            assert!(next.headers().contains_key(header::CONTENT_ENCODING), "the next one has the turn");
+        });
     }
 
     fn json_answer(size: usize) -> Response {
@@ -289,7 +365,7 @@ mod tests {
     #[tokio::test]
     async fn a_large_json_answer_is_gzipped() {
         let plain = bytes(json_answer(8000)).await;
-        let zipped = json(json_answer(8000), &accepting("gzip, br"), &pool()).await;
+        let zipped = json(json_answer(8000), &accepting("gzip, br"), &turns()).await;
         assert_eq!(zipped.headers()[header::CONTENT_ENCODING], "gzip");
         assert_eq!(zipped.headers()[header::VARY], "accept-encoding");
         let body = bytes(zipped).await;
@@ -301,22 +377,22 @@ mod tests {
 
     #[tokio::test]
     async fn others_are_sent_as_they_are() {
-        let small = json(json_answer(200), &accepting("gzip"), &pool()).await;
+        let small = json(json_answer(200), &accepting("gzip"), &turns()).await;
         assert!(small.headers().get(header::CONTENT_ENCODING).is_none());
         assert_eq!(small.headers()[header::VARY], "accept-encoding");
 
-        let unasked = json(json_answer(8000), &HeaderMap::new(), &pool()).await;
+        let unasked = json(json_answer(8000), &HeaderMap::new(), &turns()).await;
         assert!(unasked.headers().get(header::CONTENT_ENCODING).is_none());
 
         let text = ([(header::CONTENT_TYPE, "image/jpeg")], vec![0u8; 8000]).into_response();
-        let text = json(text, &accepting("gzip"), &pool()).await;
+        let text = json(text, &accepting("gzip"), &turns()).await;
         assert!(text.headers().get(header::CONTENT_ENCODING).is_none());
         assert!(text.headers().get(header::VARY).is_none());
 
         // A stream's length isn't known: it goes as it comes.
         let stream = futures_util::stream::iter([Ok::<_, std::io::Error>(axum::body::Bytes::from(vec![b' '; 8000]))]);
         let streamed = ([(header::CONTENT_TYPE, "application/json")], Body::from_stream(stream)).into_response();
-        let streamed = json(streamed, &accepting("gzip"), &pool()).await;
+        let streamed = json(streamed, &accepting("gzip"), &turns()).await;
         assert!(streamed.headers().get(header::CONTENT_ENCODING).is_none());
     }
 }
