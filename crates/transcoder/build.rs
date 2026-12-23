@@ -76,26 +76,29 @@ fn commit() -> String {
         println!("cargo:rerun-if-changed=../../.git");
         return "unknown".into();
     }
-    let git = |args: &[&str]| {
-        Command::new("git")
-            .args(args)
-            .output()
-            .ok()
-            .filter(|out| out.status.success())
-            .and_then(|out| String::from_utf8(out.stdout).ok())
-            .map(|s| s.trim().to_owned())
-    };
-    for watched in [git(&["rev-parse", "--git-path", "HEAD"]), git(&["rev-parse", "--git-path", "packed-refs"])]
-        .into_iter()
-        .chain([git(&["symbolic-ref", "-q", "HEAD"]).and_then(|r| git(&["rev-parse", "--git-path", &r]))])
-        .flatten()
-    {
-        println!("cargo:rerun-if-changed={watched}");
-    }
-    git(&["rev-parse", "--short=9", "HEAD"]).unwrap_or_else(|| {
+    let Some(commit) = git(&["rev-parse", "--short=9", "HEAD"]) else {
         // Git can't read it, or isn't installed: asked again at every build,
         // as a file that isn't there counts as changed.
         println!("cargo:rerun-if-changed=../../.git/unread");
-        "unknown".into()
-    })
+        return "unknown".into();
+    };
+    // Built again when HEAD moves, which its log notes each time, or the list
+    // of a reftable repository's tables. Where logs are off, its branch's
+    // file does, or the folder that file will be in: never a file that isn't
+    // there (`packed-refs` in a new repository).
+    let path = |name: &str| git(&["rev-parse", "--git-path", name]).map(PathBuf::from);
+    let log = ["logs/HEAD", "reftable/tables.list"].into_iter().filter_map(path).find(|log| log.exists());
+    let moves = log.or_else(|| {
+        let branch = path(&git(&["symbolic-ref", "-q", "HEAD"])?)?;
+        branch.ancestors().find(|p| p.exists()).map(Path::to_owned)
+    });
+    for watched in path("HEAD").into_iter().chain(moves) {
+        println!("cargo:rerun-if-changed={}", watched.display());
+    }
+    commit
+}
+
+fn git(args: &[&str]) -> Option<String> {
+    let out = Command::new("git").args(args).output().ok().filter(|out| out.status.success())?;
+    String::from_utf8(out.stdout).ok().map(|s| s.trim().to_owned())
 }
