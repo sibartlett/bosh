@@ -1604,7 +1604,9 @@ test("a work whose files are missing says so, not that a folder is out of reach,
     },
   });
   const user = userEvent.setup();
-  start("/works/w1");
+  const { client } = start("/works/w1");
+  // A show's season read a moment ago, whose episodes' files may go too.
+  client.setQueryData(["season", "s1", 1], {});
   const why = await screen.findByText(/Nothing has been removed/);
   await waitFor(() => expect(why.textContent).toMatch(/^Its files are missing from \/media\/Movies\./));
   expect(why.textContent).toBe(
@@ -1626,6 +1628,7 @@ test("a work whose files are missing says so, not that a folder is out of reach,
   await user.click(within(dialog).getByRole("button", { name: "Forget 1 file" }));
   await waitFor(() => expect(sent.filter((s) => s.route === "POST /api/v1/works/w1/forget")).toHaveLength(1));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(client.getQueryState(["season", "s1", 1])?.isInvalidated).toBe(true);
 });
 
 test("a watcher is told a work's files are missing, with no Forget", async () => {

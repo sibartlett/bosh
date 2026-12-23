@@ -882,6 +882,31 @@ test("a folder holding its missing files says how many, and forgets only those w
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
+test.each([
+  ["an offline folder", { reachable: false, offline_since: "2026-11-20T08:00:00Z" }, "forget", "Forget 1,342 files"],
+  ["a folder holding its missing files", { missing: 120, holding: true }, "forget-missing", "Forget 120 files"],
+])("forgetting files of %s reads titles opened before it again", async (_, more, route, confirm) => {
+  signedIn({
+    "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail(more) }),
+    [`POST /api/v1/libraries/l1/locations/f1/${route}`]: () => ({ status: 200, body: { files: 1 } }),
+  });
+  const { client } = start("/settings/libraries");
+  // Read a moment ago, so still current: a film, a show and its season.
+  const read = [
+    ["work", "w1"],
+    ["show", "s1"],
+    ["season", "s1", 1],
+  ];
+  for (const key of read) client.setQueryData(key, {});
+  const stale = () => read.filter((key) => client.getQueryState(key)?.isInvalidated);
+  await userEvent.click(await screen.findByRole("button", { name: "Forget files…" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(stale()).toEqual([]);
+  await userEvent.click(within(dialog).getByRole("button", { name: confirm }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(stale()).toEqual(read);
+});
+
 test("a folder with missing files it isn't holding shows nothing of them", async () => {
   signedIn({
     "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail({ files: 10, missing: 2, holding: false }) }),
