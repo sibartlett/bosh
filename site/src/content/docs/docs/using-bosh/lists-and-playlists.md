@@ -51,6 +51,10 @@ Alex follows the show by default. Choose **More → Stop following**,
 then **Undo** to follow it again. Open the bell to read sample notifications.
 The demo doesn’t send alerts outside your browser.
 
+Add [_Short Takes_](/demo/works/short-takes) to **My List** and check
+**Coming soon** on Home for both shows. To try playing across seasons,
+play _Big Buck Bunny_ at the end of season one. _Coffee Run_ comes next.
+
 ## Make a playlist
 
 Use a playlist when you want to play several titles in order. For example,

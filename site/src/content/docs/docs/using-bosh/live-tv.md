@@ -37,8 +37,10 @@ Check **Recordings → Coming up** for the **Scheduled** label. If Bosh says
 a program will be missed, open it to see why and look for another airing.
 
 [Try recording in the demo guide](/demo/live). As Alex, choose a future
-program and schedule one airing. The demo simulates the schedule for
-this visit and won’t record a new video.
+program and choose **Record series**. Schedule another program on a
+different channel at the same time. In **Recordings → Coming up**, open
+the conflict and skip one airing to free the connection. The demo
+simulates the schedule for this visit and won’t record a new video.
 
 ## Watch a recording
 
@@ -46,5 +48,5 @@ Open **Live TV → Recordings → Recorded** and choose a finished recording.
 You can also find it alongside other copies of the movie or episode in
 your library. To change future recordings, open **Recordings → Rules**.
 
-[Explore the demo recordings](/demo/live/recordings). **Recorded** has a
-sample you can play.
+[Explore the demo recordings](/demo/live/recordings). **Recorded** has
+three samples you can play.

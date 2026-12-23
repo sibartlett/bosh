@@ -34,6 +34,12 @@ above the posters to see what comes before. With the letters beside the
 posters, as on a computer, more also load as you scroll back up.
 Your filters stay in place.
 
+[Open Box sets in the demo](/demo/libraries/movies/box-sets) and choose
+_Open Worlds Collection_ to play the films in order. In **Library**, try
+**Sort → Times watched**. Alex has watched _Big Buck Bunny_ four times.
+Compare **Audience rating** and **Critic rating** to see how the order
+changes with the demo’s sample scores.
+
 For a group of related movies, look under [Collections](/docs/using-bosh/lists-and-playlists/#browse-a-collection).
 
 <span id="discover-something-new"></span>
