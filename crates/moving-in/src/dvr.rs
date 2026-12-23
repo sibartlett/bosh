@@ -19,7 +19,7 @@ const PADDING_AT_MOST: u32 = 10_800;
 impl MovingIn {
     /// Each of Plex's recording rules, as Live TV's.
     pub(crate) async fn recordings(&self, run: &mut Run) -> Result<Step, JobError> {
-        if !run.choices.bring.recording_rules || run.progress.care.done.iter().any(|d| d == "recordings") {
+        if run.progress.care.done.iter().any(|d| d == "recordings") {
             return Ok(Step::Next);
         }
         let (server, token) = match self.server_for(run).await? {

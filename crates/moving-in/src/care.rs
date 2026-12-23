@@ -545,9 +545,6 @@ impl MovingIn {
 
     /// Each brought library's collections.
     pub(crate) async fn collections(&self, run: &mut Run, job: &JobCx) -> Result<Step, JobError> {
-        if !run.choices.bring.collections_and_playlists {
-            return Ok(Step::Next);
-        }
         let (server, token) = match self.server_for(run).await? {
             Reached::Server(reached) => *reached,
             Reached::NeedsSignIn => return Ok(sign_in()),
@@ -1139,9 +1136,6 @@ impl MovingIn {
 
     /// Each person's video playlists, read as them.
     pub(crate) async fn playlists(&self, run: &mut Run, job: &JobCx) -> Result<Step, JobError> {
-        if !run.choices.bring.collections_and_playlists {
-            return Ok(Step::Next);
-        }
         let (server, token) = match self.server_for(run).await? {
             Reached::Server(reached) => *reached,
             Reached::NeedsSignIn => return Ok(sign_in()),
