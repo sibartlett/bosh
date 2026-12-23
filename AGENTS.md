@@ -30,7 +30,8 @@ read its local instructions too: [web client](web/AGENTS.md), [public site](site
 - **The orchestrator**, when the owner puts an agent in charge of the backlog, hands batches to batch agents, merges
   what's ready and keeps the issues up to date ([Orchestrating](#orchestrating)). With no orchestrator, the owner
   does this, or asks an agent to.
-- **The owner** approves anything people see, settles decisions and runs the hand checks.
+- **The owner** approves the choices in what people see ([What needs approval](#what-needs-approval)), settles
+  decisions and runs the hand checks.
 
 ## A batch, end to end
 
@@ -61,16 +62,16 @@ read its local instructions too: [web client](web/AGENTS.md), [public site](site
   Keep tool attribution and trailers such as `Co-Authored-By` and "Generated with" out of commits, pull requests
   and comments.
 - **Stop** once the pull request is open and any required screenshots are published and verified.
-  Report its address and head commit, and the paths of the local copies awaiting approval.
+  Report its address and head commit, whether it needs approval and why, and the paths of the screenshots' local copies.
 
 ## Screenshots
 
-A change visible in the web client or the mockup needs screenshots for the owner's approval
-([Merging](#merging)): desktop, phone (390 px wide) and TV, before and after, covering its states, with a red box and caption
-marking the change. A new page or a layout change on the public website needs them too, desktop and phone, from the site built
+A change visible in the web client or the mockup needs screenshots, whether or not it
+[needs approval](#what-needs-approval): desktop, phone (390 px wide) and TV, before and after, covering its states, with
+a red box and caption marking the change. A new page or a layout change on the public website needs them too, desktop and phone, from the site built
 in your worktree; a change to its copy alone doesn't. Publish the comparisons in the pull request
-as part of opening it. The owner approves them before merge. For a nonvisual change, omit the Screenshots
-section and the `visible` label.
+as part of opening it. For a change no picture can show, such as where the arrows go or what a screen reader says, omit
+the Screenshots section and the `visible` label, and say so in the pull request.
 
 1. Use synthetic accounts and sample data. Inspect every image before uploading. Mask credentials, codes,
    private addresses, identifying details and sensitive links at capture time. Recapture anything unsafe.
@@ -85,8 +86,9 @@ section and the `visible` label.
    Omit `--publish` to preview the Markdown. Use a version of `gh pr edit` with `--attach`. This replaces the
    Screenshots section, so keep other notes outside it.
 4. Check the published comparisons. If publication fails, check for partial uploads, fix the cause and
-   rerun with the complete set. After a visible revision, recapture and republish for fresh approval.
-   The orchestrator or owner records approval in place of "Waiting for the owner."
+   rerun with the complete set. After a visible revision, recapture and republish, for fresh approval
+   where it's needed. The orchestrator or owner records approval in place of "Waiting for the owner." Where none is
+   needed, the batch agent writes "No approval needed:" and why there instead.
 
 - **From a real server**, built from the branch in your own worktree (and from `origin/main` for "before"), with real
   setup, sample media and real failures. Never the demo, a mock mode, or the owner's own checkout: the demo's states
@@ -100,6 +102,28 @@ section and the `visible` label.
   `ctx.addInitScript(() => delete ServiceWorkerRegistration.prototype.backgroundFetch)` so the page fetches the file
   itself.
 - **Kept outside the repository**, as are public website prototypes.
+
+## What needs approval
+
+Approval is for choices, not for everything visible. In the web client and the mockup:
+
+- **Waits for the owner:**
+  - a new page, control or state, or a changed layout
+  - new wording, or a change in what existing wording means
+  - removing something people use
+  - a change to a design guide, or anything that departs from one. Design pull requests always wait
+  - behavior that no design guide, spec or owner decision settles
+  - anything the owner asked to see first
+- **Merges once reviewed and passing:**
+  - making the client match what a design guide, the mockup or an owner decision already says, or the mockup match
+    the client
+  - fixing a plain fault with the components already there: something cut off, overlapping, hidden, unreachable or
+    misspelled
+
+On the public website, a new page or a layout change waits. A change to its copy alone doesn't.
+
+The pull request says which case it is and why. An item that needs approval gets a pull request of its own, so the rest
+can merge. When in doubt, it waits.
 
 ## Orchestrating
 
@@ -116,8 +140,9 @@ section and the `visible` label.
 
 - **Server-only and docs changes** merge once every check passes on the head, the reviews are done, and no question
   waits on the owner.
-- **Anything visible in the web client or the mockup,** and a new page or layout change on the public website,
-  waits for the owner to approve its [screenshots](#screenshots). Design pull requests (mockup or either design guide) are always the owner's to approve.
+- **Visible changes** that [need approval](#what-needs-approval) wait for the owner to approve their
+  [screenshots](#screenshots). The rest merge as server-only changes do. Before merging one without approval, the
+  orchestrator checks that call. After merging, it tells the owner what changed, so they can object.
 - **How:** squash, with the title only:
   `gh pr merge N --squash --subject "<title> (#N)" --body "" --match-head-commit <sha> --delete-branch`.
   Other merge tools fill the body with every commit message. When other pull requests are stacked on this one,

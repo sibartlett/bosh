@@ -7,7 +7,8 @@ Delete the comments and any section that doesn't apply.
 
 ## What changed
 
-<!-- What a person or a client sees, then specs and user guides changed (or why none needed to). -->
+<!-- What a person or a client sees, then specs and user guides changed (or why none needed to).
+For a visible change, say whether it [needs approval](../AGENTS.md#what-needs-approval) and why. -->
 
 ## Screenshots
 

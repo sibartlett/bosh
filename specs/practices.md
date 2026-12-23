@@ -23,7 +23,7 @@ questions](#open-questions)
 
 For branch names, commits, pull request titles and labels, follow the
 [batch instructions](../AGENTS.md#a-batch-end-to-end). See [Screenshots](../AGENTS.md#screenshots)
-for what to capture and who approves it.
+for what to capture and [What needs approval](../AGENTS.md#what-needs-approval) for what waits.
 
 - **Writing**: American English is the default language for everything:
   code (names of types, functions, fields, routes, settings, files),
