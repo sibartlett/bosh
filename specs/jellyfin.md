@@ -542,8 +542,9 @@ finds none.
   and channels are `Video`, and shows, seasons, collections and box sets
   `Unknown`. With `Recursive` and no `IncludeItemTypes`, `Video` lists movies
   and episodes, as jellyfin-web asks to play a genre or a library. Names
-  Jellyfin doesn't have are ignored. What a collection, a box set or a
-  playlist holds isn't narrowed. `/Items/Filters` takes it too; `/Items/Latest`,
+  Jellyfin doesn't have are ignored. It narrows
+  [what a collection, a box set or a playlist holds](#collections-playlists-and-editing)
+  too. `/Items/Filters` takes it; `/Items/Latest`,
   `/Items/Filters2`, `/Genres`, `/Studios` and `/UserViews` don't, as in Jellyfin.
 - **`ExcludeItemTypes`** leaves movies, shows, seasons, episodes, channels and
   programs out of `/Items` and Continue Watching, and the genres and studios
@@ -1447,7 +1448,13 @@ As Pley does it:
   something. `/Items?ParentId=` a view, a box set or a playlist lists it
   (a box set in its order, a playlist's entries with their
   `PlaylistItemId`), as does `IncludeItemTypes=BoxSet` or `Playlist`
-  alone. A box set's or playlist's `Primary` picture is the one the web
+  alone. `IncludeItemTypes`, `ExcludeItemTypes` and `MediaTypes` narrow what
+  a box set or a playlist lists. With `Recursive` too, item or media types
+  asked for find the seasons and episodes here of the shows it holds, where
+  each show stands, in the show's run's order, specials last: so
+  jellyfin-web, which plays a box set by `Recursive` and `MediaTypes`, plays
+  its shows' episodes. An episode it holds itself comes once, in its own
+  place, and a show a playlist holds twice is opened once, where it's first. `/Playlists/{id}/Items` takes neither types, as in Jellyfin. A box set's or playlist's `Primary` picture is the one the web
   client shows: its chosen poster, else the cover the server composes
   ([catalog.md](catalog.md#a-collections-cover)); an empty one has no
   `Primary` image tag, as on Jellyfin's own server, and the app draws its

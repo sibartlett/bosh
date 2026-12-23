@@ -553,6 +553,123 @@ async fn continue_watching_is_narrowed_before_its_paged() {
     assert_eq!(row("startIndex=59").await, (vec!["Film 0".to_owned()], 60));
 }
 
+#[tokio::test]
+async fn what_collections_and_playlists_hold_is_narrowed_and_their_shows_opened() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let (severance, bluey) = (work(&s.db, "show", "Severance").await, work(&s.db, "show", "Bluey").await);
+    let (loop_, special) = (work(&s.db, "episode", "Half Loop").await, work(&s.db, "episode", "Main Title").await);
+    let pair = [film(&s, 90, "First", 2001).await, film(&s, 91, "Second", 2005).await];
+    box_set_of(&s, 77, &pair).await;
+    let made = async |uri: String| {
+        let made = s.send(Method::POST, &uri, None, Some(&token)).await;
+        assert_eq!(made.status(), StatusCode::OK, "{uri}");
+        json(made).await["Id"].as_str().unwrap().to_owned()
+    };
+    let ids = |works: &[Uuid]| works.iter().map(|w| hex(*w)).collect::<Vec<_>>().join(",");
+    let collection = made(format!("/Collections?name=Mixed&ids={}", ids(&[severance, pair[0], bluey, loop_]))).await;
+    let playlist = made(format!("/Playlists?name=Mine&ids={}", ids(&[pair[0], severance, loop_, pair[0]]))).await;
+    let set = hex(Uuid::from_u128(77));
+    let whole = &["Severance", "First", "Bluey", "Half Loop"][..];
+    // Severance's own run, its special last, Half Loop where the collection
+    // has it, and its file of two episodes once.
+    let plays = &["Good News About Hell", "In Perpetuity", "Main Title", "First", "Magic Xylophone", "Half Loop"][..];
+    let of = |parent: &str, asked: &str| format!("/Items?ParentId={parent}&{asked}");
+    for (uri, found) in [
+        // Its page, and what it shows of each kind there.
+        (of(&collection, ""), whole),
+        (of(&collection, "Recursive=true"), whole),
+        (of(&collection, "MediaTypes=nonsense&Recursive=true"), whole),
+        (of(&collection, "IncludeItemTypes=Series"), &["Severance", "Bluey"]),
+        (of(&collection, "IncludeItemTypes=Episode"), &["Half Loop"]),
+        (of(&collection, "IncludeItemTypes=Person"), &[]),
+        (of(&collection, "ExcludeItemTypes=Movie,Series"), &["Half Loop"]),
+        (of(&collection, "ExcludeItemTypes=Movie&Recursive=true"), &["Severance", "Bluey", "Half Loop"]),
+        (of(&collection, "MediaTypes=Video"), &["First", "Half Loop"]),
+        (of(&collection, "MediaTypes=Unknown"), &["Severance", "Bluey"]),
+        // Played, as jellyfin-web and its Android TV app ask.
+        (of(&collection, "Filters=IsNotFolder&Recursive=true&MediaTypes=Audio,Video&Limit=300"), plays),
+        (of(&collection, "Recursive=true&IncludeItemTypes=Episode,Movie,Video&IsMissing=false"), plays),
+        (of(&collection, "Recursive=true&MediaTypes=Audio"), &[]),
+        (of(&collection, "Recursive=true&MediaTypes=Video&IncludeItemTypes=Movie"), &["First"]),
+        (of(&collection, "Recursive=true&MediaTypes=Video&ExcludeItemTypes=Episode"), &["First"]),
+        (
+            of(&collection, "Recursive=true&IncludeItemTypes=Series,Season"),
+            &["Severance", "Season 1", "Specials", "Bluey", "Season 1"],
+        ),
+        (of(&set, "MediaTypes=Video&Recursive=true"), &["First", "Second"]),
+        (of(&set, "IncludeItemTypes=Series"), &[]),
+        (of(&playlist, "MediaTypes=Video"), &["First", "Half Loop", "First"]),
+        (
+            of(&playlist, "MediaTypes=Video&Recursive=true"),
+            &["First", "Good News About Hell", "In Perpetuity", "Main Title", "Half Loop", "First"],
+        ),
+        // Its own route takes neither, as Jellyfin's doesn't.
+        (format!("/Playlists/{playlist}/Items?MediaTypes=Audio"), &["First", "Severance", "Half Loop", "First"]),
+    ] {
+        let answer = s.get(&token, &uri).await;
+        assert_eq!(names(answer["Items"].as_array().unwrap()), found, "{uri}");
+        assert_eq!(answer["TotalRecordCount"], found.len(), "{uri}");
+    }
+    // Each page is of the whole, and says how many there are.
+    let page = async |start: usize| {
+        s.get(&token, &of(&collection, &format!("Recursive=true&MediaTypes=Video&StartIndex={start}&Limit=2"))).await
+    };
+    for start in [0, 2, 4] {
+        let answer = page(start).await;
+        assert_eq!(names(answer["Items"].as_array().unwrap()), plays[start..start + 2], "{start}");
+        assert_eq!(counts(&answer), (2, 6, start as i64));
+    }
+    assert_eq!(counts(&page(40).await), (0, 6, 40));
+    // An entry's episodes are its entry.
+    let entries = s.items(&token, &of(&playlist, "MediaTypes=Video&Recursive=true")).await;
+    let entry = |n: usize| entries[n]["PlaylistItemId"].as_str().unwrap();
+    assert_eq!(entry(1), entry(3));
+    assert_ne!(entry(0), entry(5), "one held twice");
+
+    // A show held twice is listed twice, but opened once, where it's first:
+    // what a list of one show over and over costs is the show's.
+    let twice = made(format!("/Playlists?name=Twice&ids={}", ids(&[bluey, pair[0], bluey]))).await;
+    for (asked, found) in [
+        ("IncludeItemTypes=Series,Movie&Recursive=true", &["Bluey", "First", "Bluey"][..]),
+        ("MediaTypes=Video&Recursive=true", &["Magic Xylophone", "First"]),
+        ("IncludeItemTypes=Season&Recursive=true", &["Season 1"]),
+    ] {
+        let answer = s.get(&token, &of(&twice, asked)).await;
+        assert_eq!(names(answer["Items"].as_array().unwrap()), found, "{asked}");
+        assert_eq!(answer["TotalRecordCount"], found.len(), "{asked}");
+    }
+
+    // What the profile's limits hide of a show it holds isn't opened: an
+    // episode with a hidden label, one in a library it isn't given, then
+    // the show.
+    let other = films(&s, 1001, "Other").await;
+    let sql = "UPDATE library_works SET library_id = ?1 WHERE work_id IN (SELECT id FROM works WHERE title = 'In Perpetuity')";
+    run(&s.db, sql, other).await;
+    let label = "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')";
+    run(&s.db, label, special).await;
+    let seen = limits::Limits { libraries: Some(vec![s.library]), ..hiding("Gore") };
+    limit(&s, &user, seen).await;
+    let played = "Recursive=true&MediaTypes=Video";
+    for (uri, found) in [
+        (of(&collection, played), &["Good News About Hell", "First", "Magic Xylophone", "Half Loop"][..]),
+        (of(&collection, "Recursive=true&IncludeItemTypes=Season"), &["Season 1", "Season 1"]),
+        (of(&playlist, played), &["First", "Good News About Hell", "Half Loop", "First"]),
+    ] {
+        let answer = s.get(&token, &uri).await;
+        assert_eq!(names(answer["Items"].as_array().unwrap()), found, "{uri}");
+        assert_eq!(answer["TotalRecordCount"], found.len(), "{uri}");
+    }
+    run(&s.db, label, severance).await;
+    for (uri, found) in [
+        (of(&collection, played), &["First", "Magic Xylophone"][..]),
+        (of(&collection, "IncludeItemTypes=Series"), &["Bluey"]),
+        (of(&playlist, played), &["First", "First"]),
+    ] {
+        assert_eq!(names(&s.items(&token, &uri).await), found, "{uri}");
+    }
+}
+
 /// With no parent, a filter makes `/Items` a search of every library, as
 /// Jellyfin 12's `InternalItemsQuery.HasFilters` does.
 #[tokio::test]

@@ -38,7 +38,10 @@ use uuid::Uuid;
 
 use crate::client::{Body, Q};
 use crate::ids::{hex, parse};
-use crate::items::{Fields, Folder, Item, QueryResult, build, check_user, named, page_limit, start_index, wants_media};
+use crate::items::{
+    Fields, Folder, Item, LIMIT_AT_MOST, QueryResult, build, check_user, excluded, kinds_of_media, listed_kinds, named,
+    offset_and_limit, page_limit, start_index, wants_media,
+};
 use crate::{Caller, Jellyfin, JfError, JfResult};
 
 /// The most works a box set or a playlist lists through here.
@@ -584,7 +587,7 @@ pub(crate) async fn items(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResu
             .filter_map(|p| if let BoxSetPart::Here(w) = p { Some((*w, None)) } else { None })
             .take(usize::try_from(CONTENTS_AT_MOST).unwrap_or(usize::MAX))
             .collect();
-        return Ok(Some(contents(jellyfin, caller, q, &entries).await?.into_response()));
+        return Ok(Some(contents(jellyfin, caller, q, &entries, Kept::of(q)).await?.into_response()));
     }
     if let Some((collection, ..)) = box_set(jellyfin, caller, parent).await? {
         let (works, _) = jellyfin
@@ -593,10 +596,10 @@ pub(crate) async fn items(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResu
             .collection_works(&caller.limits.access, caller.token.profile, &collection, None, 0, CONTENTS_AT_MOST)
             .await?;
         let entries: Vec<(Uuid, Option<Uuid>)> = works.into_iter().map(|w| (w, None)).collect();
-        return Ok(Some(contents(jellyfin, caller, q, &entries).await?.into_response()));
+        return Ok(Some(contents(jellyfin, caller, q, &entries, Kept::of(q)).await?.into_response()));
     }
     if let Some(playlist) = jellyfin.inner.catalog.playlist(caller.token.profile, parent).await? {
-        return Ok(Some(playlist_contents(jellyfin, caller, q, &playlist).await?.into_response()));
+        return Ok(Some(playlist_contents(jellyfin, caller, q, &playlist, Kept::of(q)).await?.into_response()));
     }
     Ok(None)
 }
@@ -623,23 +626,58 @@ fn paged(items: Vec<Item>, q: &Q) -> Json<QueryResult<Item>> {
     Json(crate::items::paged(items, q))
 }
 
-/// Works in order, a page of them, each with its playlist entry's id
-/// where it has one.
+/// What `/Items` keeps of what a collection, a box set or a playlist
+/// holds.
+struct Kept {
+    /// By `IncludeItemTypes`, `ExcludeItemTypes` and `MediaTypes`.
+    kinds: Vec<&'static str>,
+    /// With `Recursive`, the seasons and episodes of the shows held too.
+    opened: bool,
+}
+
+impl Kept {
+    /// `None` when nothing is asked: all of it, the shows as shows.
+    fn of(q: &Q) -> Option<Self> {
+        let asked = kinds_of_media(q).is_some();
+        if !asked && excluded(q).is_empty() {
+            return None;
+        }
+        let kinds = listed_kinds(q, &["movie", "show", "episode"]);
+        // Without either, no show's episodes are read.
+        let within = kinds.iter().any(|kind| matches!(*kind, "season" | "episode"));
+        Some(Self { kinds, opened: asked && within && q.flag("Recursive") == Some(true) })
+    }
+}
+
+/// Works in order, those `kept` keeps, a page of them, each with its
+/// playlist entry's id where it has one.
 async fn contents(
     jellyfin: &Jellyfin,
     caller: &Caller,
     q: &Q,
     entries: &[(Uuid, Option<Uuid>)],
+    kept: Option<Kept>,
 ) -> JfResult<Json<QueryResult<Item>>> {
-    let total = entries.len();
     let start = start_index(q);
-    let page: Vec<(Uuid, Option<Uuid>)> = entries.iter().skip(start).take(page_limit(q)).copied().collect();
+    let (page, total): (Vec<(Uuid, Option<Uuid>)>, usize) = match kept {
+        None => (entries.iter().skip(start).take(page_limit(q)).copied().collect(), entries.len()),
+        Some(Kept { kinds, opened }) => {
+            let works: Vec<Uuid> = entries.iter().map(|(work, _)| *work).collect();
+            let (offset, limit) = offset_and_limit(q, LIMIT_AT_MOST);
+            let access = &caller.limits.access;
+            let (found, total) =
+                jellyfin.inner.catalog.works_within(access, &works, &kinds, opened, offset, limit).await?;
+            let entry = |place: usize| entries.get(place).and_then(|(_, entry)| *entry);
+            (found.into_iter().map(|(place, work)| (work, entry(place))).collect(), usize::try_from(total).unwrap_or(0))
+        }
+    };
     let ids: Vec<Uuid> = page.iter().map(|(w, _)| *w).collect();
     let built = build(jellyfin, caller, named(jellyfin, caller, &ids).await?, Fields::of(q)).await?;
+    let built: HashMap<Uuid, Item> = built.into_iter().filter_map(|i| Some((parse(i.hex_id())?, i))).collect();
     let items = page
         .into_iter()
         .filter_map(|(work, entry)| {
-            let item = built.iter().find(|i| parse(i.hex_id()) == Some(work))?.clone();
+            let item = built.get(&work)?.clone();
             Some(match entry {
                 Some(entry) => item.in_playlist(entry),
                 None => item,
@@ -654,10 +692,11 @@ async fn playlist_contents(
     caller: &Caller,
     q: &Q,
     playlist: &Playlist,
+    kept: Option<Kept>,
 ) -> JfResult<Json<QueryResult<Item>>> {
     let entries = jellyfin.inner.catalog.playlist_entries(&caller.limits.access, playlist).await?;
     let entries: Vec<(Uuid, Option<Uuid>)> = entries.into_iter().map(|e| (e.work, Some(e.id))).collect();
-    contents(jellyfin, caller, q, &entries).await
+    contents(jellyfin, caller, q, &entries, kept).await
 }
 
 /// Jellyfin's answer to a create: the new item's id.
@@ -883,7 +922,8 @@ async fn playlist_items(
         check_user(&caller, user)?;
     }
     let playlist = own(&jellyfin, &caller, &id).await?;
-    playlist_contents(&jellyfin, &caller, &q, &playlist).await
+    // Its own route takes no item or media types, as in Jellyfin.
+    playlist_contents(&jellyfin, &caller, &q, &playlist, None).await
 }
 
 /// `POST /Playlists/{id}/Items?ids&position`: adds works, at the end or
