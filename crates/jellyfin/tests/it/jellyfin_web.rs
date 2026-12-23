@@ -553,6 +553,81 @@ async fn continue_watching_is_narrowed_before_its_paged() {
     assert_eq!(row("startIndex=59").await, (vec!["Film 0".to_owned()], 60));
 }
 
+/// With no parent, a filter makes `/Items` a search of every library, as
+/// Jellyfin 12's `InternalItemsQuery.HasFilters` does.
+#[tokio::test]
+async fn a_filter_with_no_parent_searches_every_library() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let severance = work(&s.db, "show", "Severance").await;
+    let film = film(&s, 90, "First", 2001).await;
+    let kept = s.send(Method::POST, &format!("/UserFavoriteItems/{}", hex(severance)), None, Some(&token)).await;
+    assert_eq!(kept.status(), StatusCode::OK);
+    let all = &["Bluey", "First", "Severance"][..];
+    let table = [
+        ("IsFavorite=true".to_owned(), &["Severance"][..]),
+        ("Filters=IsFavorite".into(), &["Severance"]),
+        ("IsFavorite=false".into(), &["Bluey", "First"]),
+        ("SearchTerm=bluey".into(), &["Bluey"]),
+        ("NameStartsWith=s".into(), &["Severance"]),
+        ("Genres=Animation".into(), &["Bluey"]),
+        ("Years=2001".into(), &["First"]),
+        ("IsPlayed=true".into(), &[]),
+        ("IsMovie=true".into(), &["First"]),
+        ("ExcludeItemTypes=Movie".into(), &["Bluey", "Severance"]),
+        (format!("ExcludeItemIds={}", hex(film)), &["Bluey", "Severance"]),
+        // Nothing here is missing but seasons and episodes.
+        ("IsMissing=true".into(), &[]),
+        ("IsMissing=false".into(), all),
+        ("ExcludeItemTypes=Audio".into(), all),
+        ("IsResumable=true".into(), &[]),
+        // Its first value empty.
+        ("Genres=&Genres=Animation".into(), &["Bluey"]),
+    ];
+    for (asked, found) in &table {
+        for uri in [format!("/Items?{asked}"), format!("/Users/{user}/Items?{asked}&Recursive=false")] {
+            let answer = s.get(&token, &uri).await;
+            assert_eq!(&names(answer["Items"].as_array().unwrap()), found, "{uri}");
+            assert_eq!(answer["TotalRecordCount"], found.len(), "{uri}");
+        }
+    }
+    // What says only how a list is shown asks for the libraries, as an
+    // app's home does.
+    for asked in [
+        "",
+        "SortBy=SortName&SortOrder=Ascending&Fields=PrimaryImageAspectRatio,SortName&StartIndex=0&Limit=50",
+        "EnableImages=true&ImageTypeLimit=1&EnableImageTypes=Primary,Backdrop&EnableUserData=false",
+        "EnableTotalRecordCount=false&CollapseBoxSetItems=false&Recursive=false",
+        "IsHidden=false&MaxOfficialRating=PG",
+        "SearchTerm=&Filters=&IsFavorite=&Genres=&PersonIds=",
+        "SearchTerm=%20",
+        // Filters that aren't applied here don't list everything.
+        "LocationTypes=Virtual",
+        "IsUnaired=true",
+        "MinCommunityRating=9&HasTrailer=true&SeriesStatus=Ended",
+    ] {
+        for uri in [format!("/Items?{asked}"), format!("/Users/{user}/Items?{asked}")] {
+            let listed = s.items(&token, &uri).await;
+            assert_eq!(names(&listed), ["TV Shows"], "{uri}");
+            assert_eq!(listed[0]["Type"], "CollectionFolder", "{uri}");
+        }
+    }
+
+    // Never what the profile's limits hide, by a label or a library.
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')", severance).await;
+    limit(&s, &user, hiding("Gore")).await;
+    let hides = async |hidden: &[&str]| {
+        for (asked, found) in &table {
+            let left: Vec<&str> = found.iter().copied().filter(|name| !hidden.contains(name)).collect();
+            assert_eq!(names(&s.items(&token, &format!("/Items?{asked}")).await), left, "{asked}");
+        }
+    };
+    hides(&["Severance"]).await;
+    let other = films(&s, 1001, "Other").await;
+    limit(&s, &user, limits::Limits { libraries: Some(vec![other]), ..limits::Limits::default() }).await;
+    hides(all).await;
+}
+
 /// Jellyfin's API document says `StartIndex` and `Limit` page these, but no
 /// release of it does.
 #[tokio::test]

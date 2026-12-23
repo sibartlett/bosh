@@ -509,8 +509,8 @@ Replaced in RQ9, built in RQ10.
 ## Browsing
 
 Browsing movies, shows and episodes (`/Items` across a library, or
-everywhere, with `Recursive` or `IncludeItemTypes`) runs as one catalog
-query (`Catalog::query_works`), its filters, sort and page in it and the
+everywhere, with `Recursive` or a filter) runs as one catalog query
+(`Catalog::query_works`), its filters, sort and page in it and the
 profile's limits in it as everywhere else. Seasons and the children of a
 show or season are listed from the show, as [Shows](#shows) says.
 
@@ -531,8 +531,13 @@ finds none.
 - **With no `ParentId`** and no `Recursive`, `/Items` lists every library
   the profile sees, whatever `StartIndex` and `Limit` ask. Jellyfin's API
   document says they page it, but Jellyfin itself doesn't. `Ids`,
-  `IncludeItemTypes`, `MediaTypes`, `PersonIds`, `GenreIds` or `StudioIds`
-  make it a search of every library.
+  `IncludeItemTypes`, `ExcludeItemTypes`, `MediaTypes`, `IsMissing` (`false`
+  too) or any of the filters below make it a search of every library, as if `Recursive` were asked, as
+  in Jellyfin 12 (Jellyfin 10.11 searches only with `Recursive` or `Ids`). A
+  filter that isn't applied here (`MinCommunityRating`, `LocationTypes`)
+  doesn't, as it would list everything, nor does what says only how a list
+  is shown (`Fields`, `SortBy`, `Limit`, `EnableImageTypes`): an app's home
+  still has its libraries.
 - **`MediaTypes`** keeps what is of those types: movies, episodes, playlists
   and channels are `Video`, and shows, seasons, collections and box sets
   `Unknown`. With `Recursive` and no `IncludeItemTypes`, `Video` lists movies
