@@ -19,6 +19,7 @@
 #![cfg_attr(not(test), forbid(unsafe_code))]
 
 pub mod artwork;
+mod drives;
 pub mod episodes;
 mod fingerprint;
 #[cfg(test)]
@@ -46,6 +47,7 @@ use catalog::{
     NfoSidecar,
 };
 use context::{Context, Listeners};
+use drives::{Drives, Mounted};
 use futures_util::StreamExt;
 use integrations::Connections;
 use jobs::{BoxFuture, Class, Done, Handler, JobCx, JobError};
@@ -138,6 +140,8 @@ pub struct Scanned {
     pub offline: bool,
     /// So many files are missing that none was removed.
     pub holding: bool,
+    /// Missing files held for the drive they're on, which is away.
+    pub held: usize,
     /// It stopped early, as asked.
     pub stopped: bool,
     /// It was its location's first scan, and read it to the end.
@@ -529,6 +533,17 @@ impl Scanner {
         // became so said once. (Offline, above, says nothing of them.)
         let folders: Vec<String> = listing.unreadable.iter().map(|f| f.as_str().to_owned()).collect();
         scanned.newly_unreadable = self.catalog.set_unreadable(location, &folders).await?;
+        // Which drives are there is kept before anything else is, so that a
+        // new file is written with its drive.
+        let known_drives = self.catalog.location_drives(location).await?;
+        let mut on_drives = {
+            let sizes: HashMap<&str, i64> = listing.movies.iter().map(|e| (e.path.as_str(), size_of(e))).collect();
+            let new_id = || self.context.new_id();
+            Drives::found(&listing.drives, &known_drives, &known, |path| sizes.get(path).copied(), new_id)
+        };
+        if !(known_drives.is_empty() && on_drives.there.is_empty()) {
+            self.catalog.set_drives(location, &on_drives.there, &on_drives.changed).await?;
+        }
         // Found there: a first scan says so now.
         let first = target.scanned_at.is_none();
         self.progresses.change(location, |p| p.first = first);
@@ -590,14 +605,22 @@ impl Scanner {
             .filter(|k| !k.missing)
             .filter(|k| !listing.unreadable.iter().any(|folder| path_within(&k.path, folder)))
             .collect();
+        // Those a new file may be, moved: the ones gone, and the ones held
+        // for a drive that's away, which may be back at another folder.
+        // The gone ones last, as the first choice among files alike.
+        let movable: Vec<&KnownFile> = known
+            .iter()
+            .filter(|k| k.missing && k.drive.is_some() && unlisted.contains(&k.id))
+            .chain(gone.iter().copied())
+            .collect();
         let mut gone_by_print: HashMap<(Vec<u8>, i64), Uuid> =
-            gone.iter().filter_map(|k| Some(((k.fingerprint.clone()?, k.size), k.id))).collect();
+            movable.iter().filter_map(|k| Some(((k.fingerprint.clone()?, k.size), k.id))).collect();
 
         // Read by folder, then name, whatever the listing's order: a
         // folder's own files together, and the same order each time.
         new.sort_by(|a, b| folder_and_name(a.path.as_str()).cmp(&folder_and_name(b.path.as_str())));
         let max_year = context::time::max_year(self.context.clock().now());
-        let gone_by_id: HashMap<Uuid, &KnownFile> = gone.iter().map(|k| (k.id, *k)).collect();
+        let gone_by_id: HashMap<Uuid, &KnownFile> = movable.iter().map(|k| (k.id, *k)).collect();
         let mut moves: Vec<(&KnownFile, ReadFile<'_>)> = Vec::new();
         // New files held until everything's read: those of a stack key a
         // file the catalog has is in, or a gone file moved into.
@@ -761,6 +784,8 @@ impl Scanner {
         let missing: Vec<Uuid> = gone.iter().map(|k| k.id).filter(|id| !moved.contains(id)).collect();
         let missing_now: HashSet<Uuid> = missing.iter().copied().collect();
         let returned_now: HashSet<Uuid> = returned.iter().copied().collect();
+        // Missing now, or before and still.
+        let is_absent = |k: &KnownFile| missing_now.contains(&k.id) || (k.missing && !returned_now.contains(&k.id));
 
         // The NFO each file there takes now, read where it came or changed,
         // before anything else is written: a scan stopped here keeps its
@@ -768,8 +793,7 @@ impl Scanner {
         // that couldn't be read keeps its NFO.
         let present = known.iter().filter(|k| {
             !moved.contains(&k.id)
-                && !missing_now.contains(&k.id)
-                && (!k.missing || returned_now.contains(&k.id))
+                && !is_absent(k)
                 && !listing.unreadable.iter().any(|folder| path_within(&k.path, folder))
         });
         let looks = present
@@ -788,18 +812,31 @@ impl Scanner {
         self.catalog.set_reachable(location, true).await?;
         // Those back first, so that a hold ending doesn't hide them.
         self.catalog.files_returned(&returned).await?;
+        let still_missing: HashSet<Uuid> = known.iter().filter(|k| is_absent(k)).map(|k| k.id).collect();
+        let back: Vec<_> = on_drives.returning.iter().copied().filter(|(id, _)| !still_missing.contains(id)).collect();
+        self.catalog.set_drive_of(&back).await?;
         // Whether so many are missing that they're held, as far as is known
         // now (a file written again in a missing one's place may still take
         // it, below): before they're marked, so held files never hide.
-        // Those found missing now, and those missing before and still.
-        let absent = |replaced: &HashSet<Uuid>| {
-            missing.iter().filter(|id| !replaced.contains(id)).count()
-                + known
-                    .iter()
-                    .filter(|k| k.missing && !returned_now.contains(&k.id) && !replaced.contains(&k.id))
-                    .count()
-        };
-        self.catalog.set_holding(location, holds(absent(&replaced), known.len())).await?;
+        let absent: Vec<&KnownFile> = known.iter().filter(|k| is_absent(k) && !moved.contains(&k.id)).collect();
+        // Files moved onto a drive are there, as those listed on it are.
+        for (_, file) in &moves {
+            on_drives.count(file.entry.path.as_str());
+        }
+        // Those on a drive that's away are held for it, and don't count
+        // toward the location's own hold.
+        let held = on_drives.held(&absent, holds);
+        let let_go: Vec<Uuid> = absent
+            .iter()
+            .filter(|k| k.drive.is_some() && !held.contains(&k.id))
+            .filter(|k| !listing.unreadable.iter().any(|folder| path_within(&k.path, folder)))
+            .map(|k| k.id)
+            .collect();
+        self.catalog.let_go(&let_go).await?;
+        let others: Vec<Uuid> = absent.iter().map(|k| k.id).filter(|id| !held.contains(id)).collect();
+        let others_absent = |replaced: &HashSet<Uuid>| others.iter().filter(|id| !replaced.contains(id)).count();
+        let others_known = known.len().saturating_sub(held.len());
+        self.catalog.set_holding(location, holds(others_absent(&replaced), others_known)).await?;
         self.catalog.files_missing(&missing).await?;
         scanned.moved = moved.len();
 
@@ -829,8 +866,10 @@ impl Scanner {
         for k in &known {
             if touched.is_empty() || moved.contains(&k.id) {
                 // Nothing to group again; or it's placed below.
-            } else if missing_now.contains(&k.id) || (k.missing && !returned_now.contains(&k.id)) {
-                if let Some(copy) = k.copy {
+            } else if is_absent(k) {
+                // One held for its drive is as it was there: nothing written
+                // elsewhere takes its place.
+                if let Some(copy) = k.copy.filter(|_| !held.contains(&k.id)) {
                     let at = (kind.stack_key(&k.path), k.position.is_some_and(|p| p > 0));
                     missing_copies.entry(at).or_default().push(copy);
                 }
@@ -1071,8 +1110,8 @@ impl Scanner {
             }
             scanned.settling += settling.len();
         }
-        let absent = absent(&replaced);
-        let holding = holds(absent, known.len());
+        let absent = others_absent(&replaced);
+        let holding = holds(absent, others_known);
         self.catalog.set_holding(location, holding).await?;
         if holding {
             // A share half mounted, a disk going: what's there plays, what
@@ -1083,6 +1122,10 @@ impl Scanner {
         } else {
             let name_of = names(&self.context);
             scanned.removed = self.catalog.remove_missing(location, &name_of).await?;
+        }
+        scanned.held = held.len();
+        if !held.is_empty() {
+            tracing::warn!(%location, held = held.len(), "files are held for a drive that's away");
         }
         // Read to the end: its first scan, if it was, is done.
         self.catalog.set_scanned(location, started).await?;
@@ -1261,6 +1304,7 @@ impl Handler for Scanner {
                 unreadable = scanned.unreadable,
                 offline = scanned.offline,
                 holding = scanned.holding,
+                held = scanned.held,
                 "a location was scanned"
             );
             // What it wrote stands even when it stopped early.
@@ -1312,6 +1356,8 @@ struct Listing {
     pictures: HashMap<String, Vec<Entry>>,
     /// Subtitle files, each with its name in lower case, by their folders.
     subtitles: HashMap<String, Vec<(String, Entry)>>,
+    /// The folders other drives are mounted at.
+    drives: Vec<Mounted>,
     unreadable: Vec<SourcePath>,
     /// Nothing at all was found under the root.
     empty: bool,
@@ -1324,6 +1370,7 @@ async fn list(source: &dyn Source) -> Result<Option<Listing>, ScanError> {
     let mut files = Vec::new();
     let mut ignored = Vec::new();
     let mut unreadable = Vec::new();
+    let mut drives = Vec::new();
     let mut seen = 0_usize;
     let mut seen_any = 0_usize;
     while let Some(found) = walk.next().await {
@@ -1350,7 +1397,12 @@ async fn list(source: &dyn Source) -> Result<Option<Listing>, ScanError> {
                     files.push(entry);
                 }
             }
-            Ok(_) => seen_any += 1,
+            Ok(entry) => {
+                seen_any += 1;
+                if let Some(drive) = entry.drive {
+                    drives.push(Mounted::new(entry.path, drive));
+                }
+            }
             Err(SourceError::Offline(_)) => return Ok(None),
             Err(SourceError::Unreadable { path, err }) => {
                 tracing::warn!(%path, "a folder in a location can't be read: {err}");
@@ -1362,6 +1414,13 @@ async fn list(source: &dyn Source) -> Result<Option<Listing>, ScanError> {
         }
     }
     let empty = files.is_empty() && seen_any == 0 && unreadable.is_empty();
+    let on =
+        |drives: &[Mounted], path: &SourcePath| drives::within(drives.iter().map(|m| m.path.as_str()), path.as_str());
+    for entry in &files {
+        if let Some(n) = on(&drives, &entry.path) {
+            drives[n].files = true;
+        }
+    }
     let (nfos, files): (Vec<Entry>, Vec<Entry>) =
         files.into_iter().partition(|entry| media::nfo_file(&entry.path, &ignored));
     let mut by_path: HashMap<String, Vec<Entry>> = HashMap::new();
@@ -1387,11 +1446,16 @@ async fn list(source: &dyn Source) -> Result<Option<Listing>, ScanError> {
         by_folder.entry(folder).or_default().push((name, entry));
     }
     let subtitles = by_folder;
-    let movies = files
+    let movies: Vec<Entry> = files
         .into_iter()
         .filter(|entry| matches!(media::movie_file(&entry.path, entry.size, &ignored), Some(Found::Movie)))
         .collect();
-    Ok(Some(Listing { movies, nfos, pictures, subtitles, unreadable, empty }))
+    for entry in &movies {
+        if let Some(n) = on(&drives, &entry.path) {
+            drives[n].media = true;
+        }
+    }
+    Ok(Some(Listing { movies, nfos, pictures, subtitles, drives, unreadable, empty }))
 }
 
 async fn read_fingerprint(source: &dyn Source, entry: &Entry) -> Option<Vec<u8>> {

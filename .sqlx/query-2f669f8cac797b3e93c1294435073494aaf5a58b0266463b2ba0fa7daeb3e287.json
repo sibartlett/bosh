@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO location_drives (id, location_id, path, identity, present) VALUES (?1, ?2, ?3, ?4, 1)\n                 ON CONFLICT (id) DO UPDATE SET path = excluded.path, identity = excluded.identity,\n                                                present = 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "2f669f8cac797b3e93c1294435073494aaf5a58b0266463b2ba0fa7daeb3e287"
+}

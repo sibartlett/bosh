@@ -101,6 +101,7 @@ pub struct Entry {
     pub size: u64,
     pub modified: Option<i64>,     // milliseconds since 1970
     pub version: Option<String>,   // an ETag, an inode and mtime, a seq: anything that changes when the file does
+    pub drive: Option<Drive>,      // a folder another file system is mounted at, with what identifies it where that can be told
     pub hints: Option<Hints>,      // what the source already knows: ids, identification state (the server backend, phase 2)
 }
 ```
@@ -114,6 +115,10 @@ pub struct Entry {
   names, no absolute paths, no NUL, at most 4,096 bytes
   ([scanning.md](scanning.md#limits)). A backend can't name a file outside
   its root. The `local` backend leaves out names that aren't UTF-8.
+- `drive` lets the scanner tell a drive that went from files that were
+  deleted ([scanning.md](scanning.md#finding-changes)). The `local` backend
+  sets it on a folder whose device isn't its parent's, except on Windows,
+  where such a folder is a link; other backends leave it empty.
 - `hints` is how the `server` backend passes on a source server's
   identification ([federation.md](federation.md#identification)); other
   backends leave it empty, and the scanner identifies files as usual.

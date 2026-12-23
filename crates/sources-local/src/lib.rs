@@ -41,8 +41,8 @@ use integrations::{
 };
 use schemars::Schema;
 use sources_api::{
-    Backend, ByteStream, Capabilities, ChangeSupport, CostClass, Entry, EntryKind, Ignore, Locator, LocatorSupport,
-    Nudge, PathError, Reader, Source, SourceError, SourcePath,
+    Backend, ByteStream, Capabilities, ChangeSupport, CostClass, Drive, Entry, EntryKind, Ignore, Locator,
+    LocatorSupport, Nudge, PathError, Reader, Source, SourceError, SourcePath,
 };
 use tokio::fs::File;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
@@ -563,7 +563,63 @@ fn entry(path: SourcePath, meta: &Metadata) -> Entry {
         size,
         modified: modified.and_then(|since| i64::try_from(since.as_millis()).ok()),
         version: (kind == EntryKind::File).then(|| version(meta, modified.map_or(0, |since| since.as_nanos()))),
+        drive: None,
     }
+}
+
+/// The drive mounted at the folder `name` of `dir`, itself on `parent`
+/// (a device number): none when both are on one file system. The folder is
+/// opened to look, so a share mounted when it's first used is by then.
+#[cfg(unix)]
+fn drive(parent: Option<u64>, dir: &Dir, name: &str, meta: &Metadata) -> Option<Drive> {
+    use cap_std::fs::MetadataExt;
+
+    if parent? == meta.dev() {
+        return None;
+    }
+    let mounted = dir.open_dir(name).ok().filter(|dir| !made_when_mounted(dir));
+    let identity = mounted.and_then(|dir| dir.dir_metadata().ok()).and_then(|meta| {
+        // Most file systems number their top folder the same: without the
+        // time it was made (FAT keeps none, and Linux tells it from 4.11
+        // on), two can't be told apart. The device number says nothing: it
+        // goes by the order drives are connected in.
+        let made = meta.created().ok()?.into_std().duration_since(UNIX_EPOCH).ok().filter(|made| !made.is_zero())?;
+        Some(format!("{}:{}", meta.ino(), made.as_nanos()))
+    });
+    Some(Drive { identity })
+}
+
+/// Whether the file system `dir` is on gives the time it was mounted as the
+/// one its top folder was made: Linux's exFAT does, which keeps no such time.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+#[allow(clippy::unnecessary_cast, clippy::cast_lossless, clippy::cast_possible_wrap)]
+fn made_when_mounted(dir: &Dir) -> bool {
+    const EXFAT_SUPER_MAGIC: i64 = 0x2011_bab0;
+    rustix::fs::fstatfs(dir).is_ok_and(|stat| (stat.f_type as i64) & 0xffff_ffff == EXFAT_SUPER_MAGIC)
+}
+
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "android"))))]
+fn made_when_mounted(_dir: &Dir) -> bool {
+    false
+}
+
+/// Windows doesn't say which volume a listed folder is on, and a folder a
+/// drive is mounted at is a link there, which isn't walked.
+#[cfg(not(unix))]
+fn drive(_parent: Option<u64>, _dir: &Dir, _name: &str, _meta: &Metadata) -> Option<Drive> {
+    None
+}
+
+/// The file system `dir` is on, as a device number.
+#[cfg(unix)]
+fn device(dir: &Dir) -> Option<u64> {
+    use cap_std::fs::MetadataExt;
+    dir.dir_metadata().ok().map(|meta| meta.dev())
+}
+
+#[cfg(not(unix))]
+fn device(_dir: &Dir) -> Option<u64> {
+    None
 }
 
 /// What changes when the file does: its time, the time its inode last
@@ -665,6 +721,7 @@ fn list(root: &Root, rel: &Path, folder: &SourcePath, depth: usize) -> Vec<Liste
         Ok(entries) => entries,
         Err(err) => return vec![Listed::Failed(unreadable(folder, err))],
     };
+    let device = device(&dir);
     let mut listing = Vec::new();
     for found in entries {
         let found = match found {
@@ -685,7 +742,7 @@ fn list(root: &Root, rel: &Path, folder: &SourcePath, depth: usize) -> Vec<Liste
                 continue;
             }
         };
-        match visit(root, &dir, &found, &name, path, depth) {
+        match visit(root, &dir, device, &found, &name, path, depth) {
             Ok(Some(listed)) => listing.push(listed),
             Ok(None) => {}
             Err(err) => listing.push(Listed::Failed(err)),
@@ -697,6 +754,7 @@ fn list(root: &Root, rel: &Path, folder: &SourcePath, depth: usize) -> Vec<Liste
 fn visit(
     root: &Root,
     dir: &Dir,
+    device: Option<u64>,
     found: &cap_std::fs::DirEntry,
     name: &str,
     path: SourcePath,
@@ -734,7 +792,8 @@ fn visit(
             return Ok(Some(Listed::Entry(entry(path, &meta))));
         }
         let rel = relative(&path);
-        return Ok(Some(Listed::Folder(entry(path, &meta), rel)));
+        let drive = drive(device, dir, name, &meta);
+        return Ok(Some(Listed::Folder(Entry { drive, ..entry(path, &meta) }, rel)));
     }
     // Sockets, pipes and devices are left out.
     Ok(meta.is_file().then(|| Listed::Entry(entry(path, &meta))))
@@ -787,6 +846,22 @@ mod tests {
         assert_eq!(list(&root, Path::new("Movies"), &movies, 1).len(), 1);
         swap(&root, &outside);
         assert!(list(&root, Path::new("Movies"), &movies, 1).is_empty());
+    }
+
+    #[test]
+    fn a_folder_on_another_file_system_is_a_drive() {
+        let (_dir, root, _outside) = setup();
+        let here = device(&root.dir).unwrap();
+        let meta = root.dir.symlink_metadata("Movies").unwrap();
+        assert_eq!(drive(Some(here), &root.dir, "Movies", &meta), None, "on its parent's");
+        assert_eq!(drive(None, &root.dir, "Movies", &meta), None, "not known");
+        // As if its parent were on another.
+        let there = drive(Some(here + 1), &root.dir, "Movies", &meta).unwrap();
+        std::fs::write(root.real.join("Movies/Ronin.mkv"), b"ronin").unwrap();
+        let meta = root.dir.symlink_metadata("Movies").unwrap();
+        assert_eq!(drive(Some(here + 1), &root.dir, "Movies", &meta), Some(there), "the same whatever is on it");
+        let listed = list(&root, Path::new(""), &SourcePath::root(), 0);
+        assert!(matches!(&listed[..], [Listed::Folder(Entry { drive: None, .. }, _)]));
     }
 
     #[test]

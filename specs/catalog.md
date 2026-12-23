@@ -242,6 +242,7 @@ A file is a media file in a location, as a `Source` reported it:
 | `address` | For a `.strm` file: the address it holds and its headers, kept as a secret, and whether it answers ranges (learned at the first play) ([scanning.md](scanning.md#strm-files)) |
 | `change_seq` | For the change feed a source server offers ([federation.md](federation.md#the-change-feed)) |
 | `missing_since` | Set when the source no longer has it; cleared if it returns |
+| `drive_id` | The drive mounted inside its location it was last seen on, if any. A missing file that has one is held: never hidden or removed ([scanning.md](scanning.md#finding-changes)) |
 
 ### Copies
 
@@ -380,8 +381,8 @@ library's counts agree with what it sees.
 
 ### When works go
 
-A copy whose file a scan found gone, in a location that isn't holding its
-missing files, counts as no copy from then on
+A copy whose file a scan found gone, and which neither its location nor a
+drive mounted inside it holds, counts as no copy from then on
 ([scanning.md](scanning.md#finding-changes)): its work is a work with no
 copies here until the file is back or the copy is removed a day later, and
 its 30 days start then. A download made of it stays on its device for that

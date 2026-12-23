@@ -57,6 +57,9 @@ pub struct KnownFile {
     pub fingerprint: Option<Vec<u8>>,
     pub modified: Option<i64>,
     pub missing: bool,
+    /// The drive it was last seen on ([`KnownDrive`]). A missing file that
+    /// still has one is held.
+    pub drive: Option<Uuid>,
     /// The copy it's a part of (the first, when it's in several), and its
     /// place there: its disc's number in a stack, else 0.
     pub copy: Option<Uuid>,
@@ -67,6 +70,18 @@ pub struct KnownFile {
     pub artwork: Vec<ArtworkSidecar>,
     /// The subtitle files beside it when last scanned.
     pub subtitles: Vec<SubtitleSidecar>,
+}
+
+/// A drive mounted at a folder inside a location, as scans keep it
+/// (scanning.md#finding-changes).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KnownDrive {
+    pub id: Uuid,
+    /// The folder it's mounted at.
+    pub path: String,
+    /// What tells it from another drive at the same folder, where its file
+    /// system says.
+    pub identity: Option<String>,
 }
 
 /// A file of a [`Group`], as the scanner found it.
@@ -195,7 +210,7 @@ impl Catalog {
         let rows = sqlx::query!(
             r#"SELECT f.id AS "id!: Uuid", f.path, f.size, f.version, f.fingerprint, f.modified,
                       f.missing_since IS NOT NULL AS "missing!: bool", f.sidecars,
-                      p.copy_id AS "copy?: Uuid", p.position AS "position?: i64"
+                      f.drive_id AS "drive?: Uuid", p.copy_id AS "copy?: Uuid", p.position AS "position?: i64"
                FROM files f LEFT JOIN copy_parts p ON p.copy_id = (
                    SELECT q.copy_id FROM copy_parts q WHERE q.file_id = f.id ORDER BY q.copy_id LIMIT 1) AND p.file_id = f.id
                WHERE f.location_id = ?1"#,
@@ -213,6 +228,7 @@ impl Catalog {
                 fingerprint: r.fingerprint,
                 modified: r.modified,
                 missing: r.missing,
+                drive: r.drive,
                 copy: r.copy,
                 position: r.position,
                 nfo: nfo_of(&r.sidecars),
@@ -220,6 +236,83 @@ impl Catalog {
                 subtitles: subtitles_of(&r.sidecars),
             })
             .collect())
+    }
+
+    /// The drives scans have found mounted inside a location, there now or
+    /// away.
+    pub async fn location_drives(&self, location: Uuid) -> Result<Vec<KnownDrive>, CatalogError> {
+        Ok(sqlx::query_as!(
+            KnownDrive,
+            r#"SELECT id AS "id!: Uuid", path, identity FROM location_drives WHERE location_id = ?1 ORDER BY path, id"#,
+            location
+        )
+        .fetch_all(self.db.read())
+        .await?)
+    }
+
+    /// Keeps which drives a scan found in `location` (`there`, new ones
+    /// among them), and the drive each of `files` is on now. The others are
+    /// away, and stay known while a file was last seen on them.
+    pub async fn set_drives(
+        &self,
+        location: Uuid,
+        there: &[KnownDrive],
+        files: &[(Uuid, Option<Uuid>)],
+    ) -> Result<(), CatalogError> {
+        let mut tx = self.db.write().await?;
+        sqlx::query!("UPDATE location_drives SET present = 0 WHERE location_id = ?1", location)
+            .execute(&mut *tx)
+            .await?;
+        for drive in there {
+            sqlx::query!(
+                "INSERT INTO location_drives (id, location_id, path, identity, present) VALUES (?1, ?2, ?3, ?4, 1)
+                 ON CONFLICT (id) DO UPDATE SET path = excluded.path, identity = excluded.identity,
+                                                present = 1",
+                drive.id,
+                location,
+                drive.path,
+                drive.identity
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        drives_of(&mut tx, files).await?;
+        sqlx::query!(
+            "DELETE FROM location_drives WHERE location_id = ?1 AND present = 0
+               AND NOT EXISTS (SELECT 1 FROM files f WHERE f.drive_id = location_drives.id)",
+            location
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Keeps the drive each of `files` is on now, for files just marked as
+    /// back ([`Catalog::files_returned`]).
+    pub async fn set_drive_of(&self, files: &[(Uuid, Option<Uuid>)]) -> Result<(), CatalogError> {
+        if files.is_empty() {
+            return Ok(());
+        }
+        let mut tx = self.db.write().await?;
+        drives_of(&mut tx, files).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Files whose drive is there without them: they're no longer held for
+    /// it. One missing already is missing from now, so that its day before
+    /// [`Catalog::remove_missing`] doesn't count the time its drive was
+    /// away.
+    pub async fn let_go(&self, ids: &[Uuid]) -> Result<(), CatalogError> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let now = self.context.now_ms();
+        let mut tx = self.db.write().await?;
+        let_go(&mut tx, ids, now).await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     /// Every location of a library of `kind`, to watch and walk.
@@ -732,8 +825,9 @@ impl Catalog {
 
     /// Files the source no longer has: their copies are hidden, as if they
     /// had gone, until they return or [`Catalog::remove_missing`] removes
-    /// them; while their location is holding ([`Catalog::set_holding`]),
-    /// they show as missing instead.
+    /// them; while their location is holding ([`Catalog::set_holding`]), or
+    /// they're on a drive that's away ([`Catalog::set_drives`]), they show
+    /// as missing instead.
     pub async fn files_missing(&self, ids: &[Uuid]) -> Result<(), CatalogError> {
         self.set_missing(ids, true).await
     }
@@ -791,19 +885,21 @@ impl Catalog {
     }
 
     /// Removes a location's files missing for longer than [`MISSING_FOR`],
-    /// and copies left with no files. Their works stay
-    /// (catalog.md#when-works-go). A stack's missing disc stays while
-    /// another of its parts is there, so that the copy shows it can't play
-    /// whole. Returns how many files went.
+    /// but for those on a drive that's away, and copies left with no files.
+    /// Their works stay (catalog.md#when-works-go). A stack's missing disc
+    /// stays while another of its parts is there, so that the copy shows it
+    /// can't play whole. Returns how many files went.
     pub async fn remove_missing(&self, location: Uuid, name_of: crate::NameOf<'_>) -> Result<u64, CatalogError> {
         let now = self.context.now_ms();
         let before = now.saturating_sub(MISSING_FOR);
         let mut tx = self.db.write().await?;
         let gone = sqlx::query_scalar!(
             r#"SELECT f.id AS "id!: Uuid" FROM files f WHERE f.location_id = ?1 AND f.missing_since <= ?2
+                 AND f.drive_id IS NULL
                  AND NOT EXISTS (SELECT 1 FROM copy_parts p JOIN copy_parts q ON q.copy_id = p.copy_id
                                  JOIN files g ON g.id = q.file_id
-                                 WHERE p.file_id = f.id AND (g.missing_since IS NULL OR g.missing_since > ?2))"#,
+                                 WHERE p.file_id = f.id AND (g.missing_since IS NULL OR g.missing_since > ?2
+                                                             OR g.drive_id IS NOT NULL))"#,
             location,
             before
         )
@@ -984,6 +1080,13 @@ pub(crate) async fn library_of_file(
     library_of(tx, location).await
 }
 
+async fn drives_of(tx: &mut Transaction<'static, Sqlite>, files: &[(Uuid, Option<Uuid>)]) -> Result<(), CatalogError> {
+    for (file, drive) in files {
+        sqlx::query!("UPDATE files SET drive_id = ?2 WHERE id = ?1", file, drive).execute(&mut **tx).await?;
+    }
+    Ok(())
+}
+
 async fn insert_file(
     tx: &mut Transaction<'static, Sqlite>,
     id: Uuid,
@@ -1032,6 +1135,28 @@ async fn insert_copy(
     .execute(&mut **tx)
     .await?;
     Ok(id)
+}
+
+/// [`Catalog::let_go`], in `tx`.
+pub(crate) async fn let_go(tx: &mut Transaction<'static, Sqlite>, ids: &[Uuid], now: i64) -> Result<(), CatalogError> {
+    let mut works = Vec::new();
+    for id in ids {
+        sqlx::query!(
+            "UPDATE files SET drive_id = NULL, missing_since = CASE WHEN missing_since IS NOT NULL THEN ?2 END
+             WHERE id = ?1",
+            id,
+            now
+        )
+        .execute(&mut **tx)
+        .await?;
+        works.extend(works_of_file(tx, *id).await?);
+    }
+    works.sort_unstable();
+    works.dedup();
+    for work in works {
+        availability(tx, work, now).await?;
+    }
+    Ok(())
 }
 
 /// Sets whether `location` holds its missing files

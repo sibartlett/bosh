@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE location_drives SET present = 0 WHERE location_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "12820b02957671353d4f698b6fcf7ac0a188d23b4fc11b8e06de45a8764049cb"
+}

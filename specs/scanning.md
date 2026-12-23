@@ -232,6 +232,32 @@ Each location finds changes by what its backend can do
   know yet whether they're gone), and none is removed until the files
   return or an administrator forgets them. An unmounted NAS never empties
   a library.
+- **A drive mounted at a folder inside a location** (a second disk or a
+  share at `Movies/More`) can go while the rest of the location stays, and
+  leaves an empty folder, or none. Each scan records the folders that are
+  on another file system than the folder above them (`location_drives`,
+  with what identifies the drive), and each file the drive it was last
+  seen on (`files.drive_id`). A drive's files that go missing are **held**,
+  however few they are: shown as missing rather than hidden, and never
+  removed, until they return or an administrator forgets them.
+  - A file counts as deleted, and its day starts, only when a scan finds
+    its drive there without it. A drive is there when its identity is found
+    with a file on it, at that folder or another of the location. Where the
+    file system tells no identity (FAT, exFAT, or Linux before 4.11), a
+    file last seen on it, where it was and as large, says so. An empty
+    drive, another drive in its place, and a folder of the same name on the
+    location's own disk are all taken as the drive being away. A drive
+    that's there but lacks more than a fifth of its files (and more than
+    20) has them held, as a location does.
+  - Several drives can take turns at one folder, each with its own files. A
+    drive mounted at another folder of the location brings its files back
+    as moves.
+  - Held files don't count toward the location's own fifth. The next scan
+    after a drive returns brings them back: its schedule's, or Scan now.
+  - A drive is known from the first scan that finds it. Links to folders
+    aren't followed ([Limits](#limits)), so a linked drive has no files
+    here to lose, and neither has one mounted at a folder on Windows,
+    which is a link there.
 - **A folder that can't be read** keeps its files as they were, neither
   gone nor new. The location keeps which folders its last scan couldn't
   read (up to 1,000); one that has just become unreadable is the scan's
@@ -506,7 +532,7 @@ Read beside the file, and in its folder for the folder's work:
   is read again only when its size or time changes, and one still being
   written waits as files do. When it goes, its fields are left to
   providers, unless another copy of the work has one, even a copy whose
-  files are missing (a drive that's offline), whose NFO still holds.
+  files are missing (a drive that's away), whose NFO still holds.
 - **Artwork**: `poster`, `folder`, `cover`, `fanart`, `backdrop`, `logo`,
   `clearlogo`, `banner`, `disc`, `landscape`, and an episode's
   `<name>-thumb`, in JPEG, PNG or WebP; season artwork as
@@ -1296,8 +1322,9 @@ its first episode.
   administrator confirms its files are gone, and Bosh forgets them, the
   copies left with no file, and their works with no copy left. The files
   on disk are never touched, and an online location's files, or one being
-  scanned, can't be forgotten. A location holding its missing files says
-  how many, with Forget for those alone (`/forget-missing`), online or
+  scanned, can't be forgotten. A location holding its missing files, or
+  those of a drive mounted inside it, says how many are missing, with
+  Forget for those alone (`/forget-missing`), online or
   not: only files a scan found gone go, the rest stay, and a stack's
   missing disc stays while another of its parts plays.
 - A title's files that can't play (missing, or in an offline location;

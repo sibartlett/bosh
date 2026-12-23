@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT l.id AS \"id!: Uuid\", l.scanned_at, l.offline_since, l.holding AS \"holding!: bool\",\n                      COUNT(f.id) - COUNT(f.missing_since) AS \"files!: i64\", COUNT(f.missing_since) AS \"missing!: i64\"\n               FROM locations l LEFT JOIN files f ON f.location_id = l.id\n               WHERE l.library_id = ?1 GROUP BY l.id ORDER BY l.position",
+  "query": "SELECT l.id AS \"id!: Uuid\", l.scanned_at, l.offline_since,\n                      l.holding = 1 OR COUNT(CASE WHEN f.missing_since IS NOT NULL THEN f.drive_id END) > 0\n                        AS \"holding!: bool\",\n                      COUNT(f.id) - COUNT(f.missing_since) AS \"files!: i64\", COUNT(f.missing_since) AS \"missing!: i64\"\n               FROM locations l LEFT JOIN files f ON f.location_id = l.id\n               WHERE l.library_id = ?1 GROUP BY l.id ORDER BY l.position",
   "describe": {
     "columns": [
       {
@@ -40,12 +40,7 @@
         "name": "holding!: bool",
         "ordinal": 3,
         "type_info": "Integer",
-        "origin": {
-          "Table": {
-            "table": "locations",
-            "name": "holding"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "name": "files!: i64",
@@ -72,5 +67,5 @@
       false
     ]
   },
-  "hash": "7978e562066c4729749ee406e6f846740929344238d85bd659c2f1eecb9f85c7"
+  "hash": "8b884f23c9b0da826240f91f6e5f6cd42b4ce9d084e343612f72e628289731ce"
 }

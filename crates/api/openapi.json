@@ -40448,7 +40448,7 @@
           },
           "holding": {
             "type": "boolean",
-            "description": "Whether its last scan found so many files missing that it took none\nfor gone: they show as missing, until they're back or forgotten\n(`/forget-missing`)."
+            "description": "Whether missing files are held: all of them when its last scan found\nso many gone, or those of a drive mounted inside it that's away. They\nshow as missing until they're back or forgotten (`/forget-missing`)."
           },
           "id": {
             "type": "string",
@@ -40464,7 +40464,7 @@
           "missing": {
             "type": "integer",
             "format": "int64",
-            "description": "Its files a scan found gone that are still known: hidden, and\nremoved after a day, unless `holding`."
+            "description": "Its files a scan found gone that are still known: hidden, and\nremoved after a day, unless they're held (`holding`)."
           },
           "offline_since": {
             "type": [
