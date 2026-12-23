@@ -635,7 +635,8 @@ async fn a_job_that_gives_way_keeps_its_class_and_waits() {
 #[tokio::test]
 async fn which_jobs_wait_their_turn_and_which_are_failing() {
     let s = setup().await;
-    s.handler.holding.lock().unwrap().push("a-held".to_owned());
+    // `lib/title` too, or it could run and be gone before it's counted.
+    s.handler.holding.lock().unwrap().extend(["a-held".to_owned(), "lib/title".to_owned()]);
     s.handler.failing.lock().unwrap().push("down".to_owned());
     let jobs = s.jobs();
     let subjects: Vec<String> = ["a-held", "down", "a-new", "a-upkeep"].map(str::to_owned).into();

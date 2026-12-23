@@ -120,12 +120,51 @@ async fn the_server_says_what_it_is_with_every_answers_headers() {
     assert_eq!(body["commit"], "0123abcde", "as public as the version");
 }
 
+/// A page of a library whose answer is large (over 128 KiB): its address.
+async fn large_library(dir: &tempfile::TempDir) -> String {
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(4)));
+    let catalog = catalog::Catalog::new(context, db.clone());
+    let added = catalog
+        .add_library(catalog::NewLibrary {
+            name: "Movies".into(),
+            kind: "movies".into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![catalog::NewLocation { connection: Uuid::from_u128(1), root: "/movies".into() }],
+        })
+        .await
+        .unwrap();
+    for n in 0..50_u8 {
+        let file = catalog::FileFacts {
+            path: format!("/{n}.mkv"),
+            size: i64::from(n),
+            modified: None,
+            version: None,
+            fingerprint: Some(vec![n]),
+        };
+        let guess = catalog::Guess {
+            kind: "movie",
+            title: format!("{n} {}", "long ".repeat(700)),
+            year: Some(1950 + i32::from(n)),
+            ids: vec![],
+            edition: None,
+            episode: None,
+        };
+        let part = catalog::NewPart { file, position: 0 };
+        catalog.add_copy(added.locations[0].id, vec![part], &guess).await.unwrap();
+    }
+    db.close().await;
+    format!("/api/v1/libraries/{}/works?limit=50", added.library.id)
+}
+
 /// Browsing's large answers don't wait for the processor pool, which a
 /// scan's pictures can hold for minutes.
 #[tokio::test]
 async fn a_large_answer_is_gzipped_while_the_processor_pool_is_busy() {
     let cpu = jobs::CpuPool::new(1);
-    let (_dir, api) = api_on(Arc::new(NoAccounts), cpu.clone()).await;
+    let (dir, api) = api_on(Arc::new(Signed(SAM)), cpu.clone()).await;
+    let library = large_library(&dir).await;
     let (release, held) = std::sync::mpsc::channel::<()>();
     let (begins, begun) = tokio::sync::oneshot::channel();
     let busy = tokio::spawn(async move {
@@ -136,17 +175,20 @@ async fn a_large_answer_is_gzipped_while_the_processor_pool_is_busy() {
         .await
     });
     begun.await.unwrap();
-    let request = Request::builder().uri("/api/v1/openapi.json").header("accept-encoding", "gzip");
-    let answer = api.router().oneshot(request.body(Body::empty()).unwrap());
-    let answer = tokio::time::timeout(Duration::from_secs(20), answer).await.expect("it waited behind the pool");
-    assert_eq!(answer.unwrap().headers()["content-encoding"], "gzip");
+    for uri in [&library, "/api/v1/openapi.json"] {
+        let request = Request::builder().uri(uri).header("accept-encoding", "gzip");
+        let answer = api.router().oneshot(request.body(Body::empty()).unwrap());
+        let answer = tokio::time::timeout(Duration::from_secs(20), answer).await.expect("it waited behind the pool");
+        assert_eq!(answer.unwrap().headers()["content-encoding"], "gzip", "{uri}");
+    }
     drop(release);
     let _ = busy.await.unwrap();
 }
 
 #[tokio::test]
 async fn browsings_larger_answers_are_gzipped_when_asked() {
-    let (_dir, api) = api().await;
+    let (dir, api) = api_with(Arc::new(Signed(SAM))).await;
+    let library = large_library(&dir).await;
     let send = |uri: &str, coding: Option<&str>| {
         let mut request = Request::builder().uri(uri);
         if let Some(coding) = coding {
@@ -154,20 +196,24 @@ async fn browsings_larger_answers_are_gzipped_when_asked() {
         }
         api.router().oneshot(request.body(Body::empty()).unwrap())
     };
-    let plain = send("/api/v1/openapi.json", None).await.unwrap();
-    assert!(plain.headers().get("content-encoding").is_none());
-    assert_eq!(plain.headers()["vary"], "accept-encoding");
-    let plain = plain.into_body().collect().await.unwrap().to_bytes();
+    // The document is compressed once and kept, apart from the others.
+    for uri in [&library, "/api/v1/openapi.json", "/api/v1/openapi.json"] {
+        let plain = send(uri, None).await.unwrap();
+        assert!(plain.headers().get("content-encoding").is_none());
+        assert_eq!(plain.headers()["vary"], "accept-encoding", "{uri}");
+        let plain = plain.into_body().collect().await.unwrap().to_bytes();
+        assert!(plain.len() > 128 * 1024, "{uri} is large: gzipped off the async threads");
 
-    let zipped = send("/api/v1/openapi.json", Some("gzip, deflate, br")).await.unwrap();
-    assert_eq!(zipped.status(), StatusCode::OK);
-    assert_eq!(zipped.headers()["content-encoding"], "gzip");
-    assert_eq!(zipped.headers()["cache-control"], "no-store", "headers stay");
-    let zipped = zipped.into_body().collect().await.unwrap().to_bytes();
-    assert!(zipped.len() < plain.len() / 3, "{} of {}", zipped.len(), plain.len());
-    let mut back = Vec::new();
-    std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(&zipped[..]), &mut back).unwrap();
-    assert_eq!(back, plain);
+        let zipped = send(uri, Some("gzip, deflate, br")).await.unwrap();
+        assert_eq!(zipped.status(), StatusCode::OK);
+        assert_eq!(zipped.headers()["content-encoding"], "gzip", "{uri}");
+        assert_eq!(zipped.headers()["cache-control"], "no-store", "headers stay");
+        let zipped = zipped.into_body().collect().await.unwrap().to_bytes();
+        assert!(zipped.len() < plain.len() / 3, "{} of {}", zipped.len(), plain.len());
+        let mut back = Vec::new();
+        std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(&zipped[..]), &mut back).unwrap();
+        assert_eq!(back, plain);
+    }
 
     // Not a browsing route: as it is.
     let other = send("/api/v1/server", Some("gzip")).await.unwrap();

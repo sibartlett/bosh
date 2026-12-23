@@ -111,11 +111,13 @@ as `cargo fmt` (`bun run format` at the root; CI runs
   pool of threads, sized to the processors the server may use, apart from
   the async runtime's, in the `jobs` crate; the queue's processor resource
   is a share of that pool
-  ([overview.md](overview.md#work-and-the-scheduler)). Two kinds of
+  ([overview.md](overview.md#work-and-the-scheduler)). Three kinds of
   short work take turns of their own on the runtime's blocking threads
-  instead, two of each at once, so they never wait behind a scan's
-  pictures: hashing a picture, and compressing a large answer
-  ([api.md](api.md#caching)). Blocking file and
+  instead, so they never wait behind a scan's pictures: hashing a
+  picture and compressing a large answer ([api.md](api.md#caching)), two
+  of each at once, and searching and ordering a library
+  (`CpuPool::run_soon`), as many at once as the pool has threads. Work
+  whose caller goes away while it waits never runs. Blocking file and
   database calls go through their async wrappers. Reviews check it, and a
   test runtime warns when a task holds its thread too long.
 - **Request ids**: each request gets an id where it enters (the API, the

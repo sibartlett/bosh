@@ -14,6 +14,8 @@ on:
       - web/index.html
       - web/vite.config.ts
       - crates/api/src/web.rs
+      - crates/bosh/build.rs
+      - crates/transcoder/build.rs
       - .dockerignore
       - rust-toolchain.toml
       - .cargo/config.toml
@@ -96,6 +98,16 @@ jobs:
           dir=$(find dist -mindepth 1 -maxdepth 1 -type d)
           "$dir"/bosh --version
           "$dir"/bosh-transcoder --version | grep -F "${GITHUB_SHA::9}"
+      # `--version` leaves the commit out: the server's API says it.
+      - name: The server says its commit
+        shell: bash
+        run: |
+          dir=$(find dist -mindepth 1 -maxdepth 1 -type d)
+          "$dir"/bosh --data-dir "$RUNNER_TEMP/bosh-data" --listen 127.0.0.1:2674 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl -fsS --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:2674/api/v1/server |
+            grep -F "\"commit\":\"${GITHUB_SHA::9}\""
       # A backtrace finds the names by the file name the program has for
       # them. Larger than the program, they'd be the whole debug info.
       - name: The programs' symbols
@@ -251,7 +263,7 @@ jobs:
           test "$(docker inspect -f '{{.Architecture}}' bosh:local)" = "${{ matrix.arch }}"
           test "$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' bosh:local)" = "$GITHUB_SHA"
           docker run --rm bosh:local --version
-          docker run --rm --entrypoint /usr/local/lib/bosh/bosh-transcoder bosh:local --version
+          docker run --rm --entrypoint /usr/local/lib/bosh/bosh-transcoder bosh:local --version | grep -F "${GITHUB_SHA::9}"
           docker run --rm --entrypoint ffmpeg bosh:local -hide_banner -version | head -1 | grep '^ffmpeg version 9\.' ||
             { echo "::error::the image's FFmpeg isn't FFmpeg 9"; exit 1; }
       # Rockchip's paths, which the transcoder uses on arm64 (its ffmpeg.rs):
@@ -385,6 +397,7 @@ jobs:
           test "$(docker inspect -f '{{.State.Health.Status}}' bosh)" = healthy || fail "not healthy"
           docker compose port bosh 2674 | grep -x '127.0.0.1:2674' >/dev/null || fail "not published on 127.0.0.1 only"
           curl -fsS http://127.0.0.1:2674/health/ready
+          curl -fsS http://127.0.0.1:2674/api/v1/server | grep -F "\"commit\":\"${GITHUB_SHA::9}\"" || fail "the server doesn't say its commit"
           curl -fsS http://127.0.0.1:2674/sign-in | grep '<div id="root">' >/dev/null || fail "the web client isn't in the image"
           curl -fsS http://127.0.0.1:2674/api/v1/auth/setup | grep '"needed":true' >/dev/null || fail "setup isn't needed"
           # Logged just after the server starts answering, so given a moment.

@@ -286,7 +286,7 @@ impl Search {
         let seen = self.seen(&index, access).await?;
         let asked = words.concat();
         let ours: Vec<char> = asked.chars().collect();
-        let alike = self.inner.cpu.run(move || index.alike(&asked, &seen)).await?;
+        let alike = self.inner.cpu.run_soon(move || index.alike(&asked, &seen)).await?;
         let ids: Vec<Uuid> = alike.iter().map(|(id, _)| *id).collect();
         // The index may be older than the names: each work is kept only if
         // a name it has now is alike enough, so a name gone finds nothing.
@@ -332,14 +332,14 @@ impl Search {
         // Slips, when a word is one nothing it sees has or the words as
         // typed find nothing; what they find comes after, the closest
         // first.
-        // On the processor pool: for a profile that sees little, whether a
+        // Off the async threads: for a profile that sees little, whether a
         // word is one it has may look through many.
         let seen = self.seen(&index, access).await?;
         let (asked, nothing_found) = (words.to_vec(), found.is_empty());
         let slips = self
             .inner
             .cpu
-            .run(move || {
+            .run_soon(move || {
                 let unknown = asked.iter().any(|w| !index.has_prefix(w, &seen));
                 if unknown || nothing_found { index.slips(&asked, &seen) } else { None }
             })
@@ -373,7 +373,7 @@ impl Search {
             }
         }
         let (index_, access_) = (index.clone(), access.clone());
-        let seen = Arc::new(self.inner.cpu.run(move || index_.seen_by(&access_)).await?);
+        let seen = Arc::new(self.inner.cpu.run_soon(move || index_.seen_by(&access_)).await?);
         // Kept for the newest index only: one worked out on an index since
         // replaced is used this once.
         let mut kept = self.inner.seen.lock().unwrap_or_else(PoisonError::into_inner);

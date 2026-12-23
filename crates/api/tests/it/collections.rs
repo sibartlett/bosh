@@ -13,7 +13,7 @@ use api::{Api, Auth, Viewer};
 use axum::body::Body;
 use axum::http::{HeaderMap, Method, Request, StatusCode};
 use axum::response::Response;
-use catalog::{NewLibrary, NewLocation};
+use catalog::{FileFacts, Guess, NewLibrary, NewLocation, NewPart};
 use context::{Context, ManualClock, SeededRandom};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -258,14 +258,106 @@ async fn a_librarys_home_shows_each_collection_whole_and_in_order() {
         made.push(json(response).await["id"].as_str().unwrap().to_owned());
     }
     made.reverse();
-    let rows = json!({ "collections": made });
-    s.ok("owner", Method::PUT, &format!("/api/v1/libraries/{library}/rows"), Some(rows)).await;
+    let order = json!({ "collections": made });
+    s.ok("owner", Method::PUT, &format!("/api/v1/libraries/{library}/rows"), Some(order)).await;
     let home = s.ok("sam", Method::GET, &format!("/api/v1/libraries/{library}/home"), None).await;
-    let rows: Vec<(&str, Vec<String>)> =
-        home["rows"].as_array().unwrap().iter().map(|r| (r["title"].as_str().unwrap(), Server::titles(r))).collect();
-    let names = |titles: &[&str]| titles.iter().map(|t| (*t).to_owned()).collect::<Vec<_>>();
     let expected = [("Four", names(&["Heat", "Alien"])), ("Two", names(&["Heat"])), ("One", names(&["Alien", "Heat"]))];
-    assert_eq!(rows, expected, "{home}");
+    assert_eq!(rows(&home), expected, "{home}");
+}
+
+/// A home's rows: each one's name and its works' titles, in order.
+fn rows(home: &Value) -> Vec<(&str, Vec<String>)> {
+    let rows = home["rows"].as_array().unwrap().iter();
+    rows.map(|row| (row["title"].as_str().unwrap(), Server::titles(row))).collect()
+}
+
+fn names(titles: &[&str]) -> Vec<String> {
+    titles.iter().map(|&title| title.to_owned()).collect()
+}
+
+#[tokio::test]
+async fn homes_rows_are_whole_in_order_and_one_for_each_name() {
+    let s = server().await;
+    let movies = s.library().await;
+    let classics = s
+        .catalog
+        .add_library(NewLibrary {
+            name: "Classics".into(),
+            kind: "movies".into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![NewLocation { connection: Uuid::from_u128(1), root: "/classics".into() }],
+        })
+        .await
+        .unwrap();
+    for (n, title, year) in [(1, "Ran", 1985), (2, "Casablanca", 1942)] {
+        let file = FileFacts {
+            path: format!("/{title}.mkv"),
+            size: n,
+            modified: None,
+            version: None,
+            fingerprint: Some(vec![u8::try_from(n).unwrap()]),
+        };
+        let guess =
+            Guess { kind: "movie", title: title.into(), year: Some(year), ids: vec![], edition: None, episode: None };
+        s.catalog.add_copy(classics.locations[0].id, vec![NewPart { file, position: 0 }], &guess).await.unwrap();
+    }
+    let classics = classics.library.id;
+    // Heat is for adults, everything else for anyone.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE works SET min_age = CASE title WHEN 'Heat' THEN 17 ELSE 0 END")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let (heat, alien, arrival) = (s.work("Heat").await, s.work("Alien").await, s.work("Arrival").await);
+    let (ran, casablanca) = (s.work("Ran").await, s.work("Casablanca").await);
+    let by_year = json!({ "version": 1, "kind": "movie", "sort": { "by": "year", "descending": false },
+        "match": { "all": [{ "field": "year", "op": "between", "values": [1900, 2100] }] } });
+    let mut made = Vec::new();
+    for (library, new) in [
+        (movies, json!({ "title": "Late Night", "works": [alien, arrival, heat] })),
+        (movies, json!({ "title": "Picks", "works": [heat, alien] })),
+        (movies, json!({ "title": "By Year", "rule": by_year })),
+        (movies, json!({ "title": "Heist", "works": [heat] })),
+        (classics, json!({ "title": "Picks", "works": [ran, casablanca] })),
+        (classics, json!({ "title": "By Year", "rule": by_year })),
+    ] {
+        let response =
+            s.send("owner", Method::POST, &format!("/api/v1/libraries/{library}/collections"), Some(new)).await;
+        assert_eq!(response.status(), StatusCode::CREATED);
+        made.push(json(response).await["id"].clone());
+    }
+    s.ok("owner", Method::PUT, "/api/v1/rows/home", Some(json!({ "collections": made }))).await;
+
+    // Those of one name are one row, where the first is: one after the
+    // other when made by hand, and merged when they share an order.
+    let home = s.ok("sam", Method::GET, "/api/v1/home", None).await;
+    assert_eq!(
+        rows(&home),
+        [
+            ("Late Night", names(&["Alien", "Arrival", "Heat"])),
+            ("Picks", names(&["Heat", "Alien", "Ran", "Casablanca"])),
+            ("By Year", names(&["Casablanca", "Alien", "Ran", "Heat", "Arrival"])),
+            ("Heist", names(&["Heat"])),
+        ]
+    );
+    assert_eq!(home["rows"][0]["library"], json!(movies));
+    assert_eq!(home["rows"][1]["library"], Value::Null, "it's of two libraries");
+
+    // A limited profile's have only what it sees, and none is empty.
+    let limits = format!("/api/v1/profiles/{}/limits", KID.profile);
+    s.ok("sam", Method::PUT, &limits, Some(json!({ "age": { "how": "age", "age": 12 } }))).await;
+    let home = s.ok("kid", Method::GET, "/api/v1/home", None).await;
+    assert_eq!(
+        rows(&home),
+        [
+            ("Late Night", names(&["Alien", "Arrival"])),
+            ("Picks", names(&["Alien", "Ran", "Casablanca"])),
+            ("By Year", names(&["Casablanca", "Alien", "Ran", "Arrival"])),
+        ]
+    );
 }
 
 #[tokio::test]

@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use catalog::{Catalog, Search};
+use catalog::{Access, Catalog, LibraryOrder, LibraryPlace, Search, WorksFilter};
 use context::{Context, ManualClock, SeededRandom};
 use uuid::Uuid;
 
@@ -17,6 +17,7 @@ struct Fixture {
     db: db::Db,
     clock: Arc<ManualClock>,
     catalog: Catalog,
+    cpu: jobs::CpuPool,
     search: Search,
     next: u128,
 }
@@ -38,12 +39,14 @@ async fn fixture() -> Fixture {
     .await
     .unwrap();
     tx.commit().await.unwrap();
+    let cpu = jobs::CpuPool::new(1);
     Fixture {
         _dir: dir,
         db,
         clock,
         catalog: catalog.clone(),
-        search: Search::new(catalog, jobs::CpuPool::new(1)),
+        cpu: cpu.clone(),
+        search: Search::new(catalog, cpu),
         next: 1,
     }
 }
@@ -323,6 +326,40 @@ async fn slips_are_found_once_the_index_is_built_and_come_after_what_is_typed() 
     assert!(f.titles("haet").await.is_empty());
     assert!(f.search.build().await.unwrap());
     assert_eq!(f.titles("haet").await, ["Heat"]);
+}
+
+/// A scan's pictures can hold every thread of the processor pool.
+#[tokio::test]
+async fn a_search_and_a_librarys_order_dont_wait_behind_the_processor_pool() {
+    let mut f = fixture().await;
+    f.movie("Spider-Man", None, 2002).await;
+    assert!(f.search.build().await.unwrap());
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let (begins, begun) = tokio::sync::oneshot::channel();
+    let cpu = f.cpu.clone();
+    tokio::spawn(async move {
+        cpu.run(move || {
+            let _ = begins.send(());
+            let _ = held.recv();
+        })
+        .await
+    });
+    begun.await.unwrap();
+    let pages = async {
+        assert_eq!(f.titles("spidre man").await, ["Spider-Man"], "through a slip");
+        assert_eq!(f.titles("sppjder man").await, ["Spider-Man"], "a name alike enough");
+        let limited = Access::new(Some(vec![LIBRARY]), vec![]);
+        assert_eq!(f.search.works("spidre", PROFILE, &limited, 40).await.unwrap().len(), 1, "what it sees worked out");
+        let (everything, filter) = (Access::everything(), WorksFilter::default());
+        let order = LibraryOrder::named("title", false, PROFILE).unwrap();
+        let page = (LibraryPlace::Start, 10);
+        let window = f.catalog.library_window(&f.cpu, &everything, LIBRARY, &filter, order, page).await.unwrap();
+        assert_eq!(window.total, 1);
+        let letters = f.catalog.library_letters(&f.cpu, &everything, LIBRARY, &filter, order).await.unwrap();
+        assert!(letters.contains(&("S".to_owned(), 1)));
+    };
+    tokio::time::timeout(Duration::from_secs(20), pages).await.expect("they waited behind the pool");
+    drop(release);
 }
 
 #[tokio::test]

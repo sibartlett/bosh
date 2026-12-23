@@ -124,8 +124,8 @@ use accounts::Accounts;
 use axum::Json;
 use axum::Router;
 use axum::extract::{DefaultBodyLimit, State};
-use axum::http::{HeaderMap, StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::Response;
 use catalog::Catalog;
 use context::Context;
 use db::Db;
@@ -422,7 +422,7 @@ pub(crate) struct Inner {
     server_language: i18n::ServerLanguage,
     pub(crate) stopping: watch::Sender<bool>,
     stop_called: AtomicBool,
-    openapi: String,
+    openapi: compress::Fixed,
 }
 
 impl Inner {
@@ -529,7 +529,7 @@ impl Api {
             server_language: i18n::ServerLanguage::new(),
             stopping: watch::Sender::new(false),
             stop_called: AtomicBool::new(false),
-            openapi: openapi_json(),
+            openapi: compress::Fixed::new(openapi_json()),
         }));
         Self { state }
     }
@@ -1621,6 +1621,6 @@ async fn server(State(state): State<AppState>) -> Json<ServerInfo> {
     responses((status = 200, description = "The OpenAPI document", content_type = "application/json", body = Object)),
     extensions(("x-access" = json!("public"))),
 )]
-async fn openapi(State(state): State<AppState>) -> Response {
-    ([(header::CONTENT_TYPE, "application/json")], state.openapi.clone()).into_response()
+async fn openapi(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    state.openapi.answer(&headers, &state.gzips).await
 }

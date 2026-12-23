@@ -28,7 +28,7 @@ use live::{Filter, Live, ProviderChange, Seeing};
 use live_api::ts::fake;
 use uuid::Uuid;
 
-use crate::common::{Home, connect, serve};
+use crate::common::{Home, connect, serve, until};
 
 /// The clock's start: 2027-01-15 08:00 UTC.
 const T0: i64 = 1_800_000_000_000;
@@ -354,6 +354,43 @@ impl Setup {
         panic!("never offline");
     }
 
+    /// The bytes recording `id`, under way, has written so far.
+    fn written(&self, id: Uuid) -> u64 {
+        let file = self.dir.path().join("recordings/.partial").join(format!("{id}.ts"));
+        std::fs::metadata(file).map_or(0, |file| file.len())
+    }
+
+    /// Waits until recording `id` has written more than `bytes`. The feed is
+    /// a server's: how long its first bytes take isn't known.
+    async fn until_written(&self, id: Uuid, bytes: u64) {
+        until(&format!("wrote more than {bytes} bytes"), || self.written(id) > bytes).await;
+    }
+
+    /// Ends the feed `key`, the only one recording, and waits until its
+    /// tuner gives up on it.
+    async fn feed_fails(&self, key: &str) {
+        self.served.failing.lock().unwrap().push(key.into());
+        until("its tuner stopped", || self.tuning.tuners() == 0).await;
+    }
+
+    /// Moves the clock on from `minutes`, a minute at a time (8 at most),
+    /// until the feed `key` is asked for again: a recording tries again a
+    /// minute after it learns its feed failed, which may be after the clock
+    /// first moved.
+    async fn until_tried_again(&self, key: &str, minutes: i64) {
+        let before = self.asked(key);
+        for minute in minutes..minutes + 8 {
+            self.at(minute).await;
+            for _ in 0..50 {
+                if self.asked(key) > before {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }
+        panic!("never tried again");
+    }
+
     fn asked(&self, key: &str) -> usize {
         self.served.asked.lock().unwrap().get(key).copied().unwrap_or(0)
     }
@@ -367,8 +404,7 @@ impl Setup {
             .await
             .unwrap();
         self.at((start - T0) / MINUTE).await;
-        self.until_state(id, RecordingState::Recording).await;
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        self.until_written(id, 0).await;
         self.at((stop - T0) / MINUTE).await;
         self.until_state(id, RecordingState::Recorded).await;
     }
@@ -573,8 +609,7 @@ async fn a_recording_fails_over_mid_way_and_is_imported_as_a_copy() {
     let all = s.recordings.generation(&owner()).all;
 
     s.at(10).await;
-    s.until_state(id, RecordingState::Recording).await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    s.until_written(id, 0).await;
     assert!(s.asked("aNews") > 0, "the first provider's feed first");
     // Its feed fails: the tuner moves to the other provider's.
     s.served.failing.lock().unwrap().push("aNews".into());
@@ -585,7 +620,7 @@ async fn a_recording_fails_over_mid_way_and_is_imported_as_a_copy() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     assert!(s.asked("bNews") > 0, "failed over");
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    s.until_written(id, s.written(id)).await;
     s.at(40).await;
     s.until_state(id, RecordingState::Recorded).await;
 
@@ -656,22 +691,12 @@ async fn a_recording_whose_every_feed_fails_tries_again_and_is_marked_incomplete
     s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, news, 10, s.shows)).await.unwrap();
     let id = s.schedule(&sam()).await[0].id;
     s.at(10).await;
-    s.until_state(id, RecordingState::Recording).await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    s.served.failing.lock().unwrap().push("aNews".into());
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    s.until_written(id, 0).await;
+    s.feed_fails("aNews").await;
     // A minute on, it tries again, and the feed plays once more.
     s.served.failing.lock().unwrap().clear();
-    let before = s.asked("aNews");
-    s.at(12).await;
-    for _ in 0..200 {
-        if s.asked("aNews") > before {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert!(s.asked("aNews") > before, "tried again");
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    s.until_tried_again("aNews", 12).await;
+    s.until_written(id, s.written(id)).await;
     s.at(40).await;
     s.until_state(id, RecordingState::Recorded).await;
     assert!(s.recordings.recording(&sam(), id).await.unwrap().incomplete);
@@ -864,8 +889,7 @@ async fn deleted_while_imported(work_gone: bool) {
         }
     }
     s.at(10).await;
-    s.until_state(id, RecordingState::Recording).await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    s.until_written(id, 0).await;
 
     // Its airing ends, and the import moves its file into the library's
     // folder, then waits to write it recorded with its copy: the delete
@@ -1097,8 +1121,7 @@ async fn a_shared_recording_deleted_while_it_is_imported_is_kept_for_those_shari
         .unwrap();
     assert_eq!(shares, Some(sams), "Kim's shares Sam's");
     s.at(10).await;
-    s.until_state(sams, RecordingState::Recording).await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    s.until_written(sams, 0).await;
 
     let held = s.recordings.hold_final_writes().await;
     s.at(40).await;
@@ -1220,14 +1243,12 @@ async fn a_recordings_feed_that_stops_playing_leaves_later_airings_and_other_pro
     s.at(10).await;
     let start_of = |r: &RecordingView| (r.program_start - T0) / MINUTE;
     let id = s.schedule(&sam()).await.iter().find(|r| start_of(r) == 10).unwrap().id;
-    s.until_state(id, RecordingState::Recording).await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    s.until_written(id, 0).await;
 
     // Its one connection's feed stops playing: tried again, it isn't
     // there, so the channel is offline.
-    s.served.failing.lock().unwrap().push("aNews".into());
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    s.at(11).await;
+    s.feed_fails("aNews").await;
+    s.until_tried_again("aNews", 11).await;
     s.until_offline(news).await;
 
     // A recording on another provider meanwhile isn't kept from it, and
