@@ -1053,7 +1053,9 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
         let mut seen = HashSet::new();
         works.retain(|w| seen.insert(w.id));
     } else {
-        let items: Vec<Listing> = libraries.iter().map(|l| Listing::Work(Box::new(view(&jellyfin, l)))).collect();
+        let libraries = libraries_in_order(&jellyfin, caller.token.profile, &caller.limits.access).await?;
+        let items: Vec<Listing> =
+            libraries.iter().map(|l| Listing::Work(Box::new(view(&jellyfin, &l.library)))).collect();
         return Ok(Json(QueryResult::all(items)).into_response());
     }
     Ok(Json(gathered(&jellyfin, &caller, &q, works, &ids, live).await?).into_response())
@@ -1297,9 +1299,10 @@ impl Traits {
         }
     }
 
-    /// Whether they ask for favorites or likes, which only titles are.
-    pub(crate) fn favorites_only(self) -> bool {
-        self.favorite == Some(true) || self.likes || self.favorite_or_likes
+    /// Whether they keep only what's in My List or rated, as only titles
+    /// are.
+    pub(crate) fn by_my_list_or_rating(self) -> bool {
+        self.favorite == Some(true) || self.likes || self.dislikes || self.favorite_or_likes
     }
 
     /// Whether they keep anything out.
@@ -1425,16 +1428,21 @@ async fn item(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
     if id == crate::live_tv::view_id(&jellyfin) && crate::live_tv::has_live(&jellyfin, &caller).await? {
         return Ok(Json(live_view(&jellyfin).await).into_response());
     }
-    if let Some(live) = crate::live_tv::item(&jellyfin, &caller, id).await? {
+    // Live TV's trouble doesn't keep a genre or a studio from opening.
+    let live = crate::live_tv::item(&jellyfin, &caller, id).await;
+    if let Ok(Some(live)) = live {
         return Ok(live);
     }
-    let named = browse::genre_or_studio(&jellyfin, &caller, id).await?.ok_or(JfError::NotFound)?;
-    Ok(Json(named).into_response())
+    if let Some(named) = browse::genre_or_studio(&jellyfin, &caller, id).await? {
+        return Ok(Json(named).into_response());
+    }
+    live?.ok_or(JfError::NotFound)
 }
 
 /// `/Items/{id}/Ancestors`: what a work is in, the nearest first: an
 /// episode's season and show, a season's show, then the first library in
-/// the profile's order that holds it. Anything else is in nothing here.
+/// the profile's order that holds it, else that holds its show. Anything
+/// else is in nothing here.
 async fn ancestors(
     State(jellyfin): State<Jellyfin>,
     caller: Caller,
@@ -1453,9 +1461,15 @@ async fn ancestors(
     }
     above.remove(0);
     let mut items = build(&jellyfin, &caller, above, Fields::of(&q)).await?;
-    let holding = jellyfin.inner.catalog.libraries_holding(&[show]).await?.libraries;
     let libraries = libraries_in_order(&jellyfin, caller.token.profile, &caller.limits.access).await?;
-    items.extend(libraries.iter().find(|l| holding.contains(&l.library.id)).map(|l| view(&jellyfin, &l.library)));
+    // An episode with nothing here is in no library of its own.
+    for work in [id, show] {
+        let holding = jellyfin.inner.catalog.libraries_holding(&[work]).await?.libraries;
+        if let Some(library) = libraries.iter().find(|l| holding.contains(&l.library.id)) {
+            items.push(view(&jellyfin, &library.library));
+            break;
+        }
+    }
     Ok(Json(items))
 }
 

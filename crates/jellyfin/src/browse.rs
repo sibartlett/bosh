@@ -251,17 +251,19 @@ async fn names_of(jellyfin: &Jellyfin, caller: &Caller, kind: &str, ids: &[Uuid]
 /// What a parent that isn't a library or a work stands for: a genre, a
 /// studio, or a person the caller sees.
 pub(crate) enum Parent {
-    Genre(String),
-    Studio(String),
+    Genre(Vec<String>),
+    Studio(Vec<String>),
     Person(Uuid),
 }
 
 /// The genre or studio `id` is, among those the caller sees: which of the
-/// two (`genre`, `studio`), and its name.
-async fn tag_of(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<Option<(&'static str, String)>> {
+/// two (`genre`, `studio`), and its name, in each case it's written in
+/// ("École", "école").
+async fn tag_of(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<Option<(&'static str, Vec<String>)>> {
     for kind in ["genre", "studio"] {
-        if let Some(name) = names_of(jellyfin, caller, kind, &[id]).await?.pop() {
-            return Ok(Some((kind, name)));
+        let names = names_of(jellyfin, caller, kind, &[id]).await?;
+        if !names.is_empty() {
+            return Ok(Some((kind, names)));
         }
     }
     Ok(None)
@@ -269,8 +271,8 @@ async fn tag_of(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<Opti
 
 /// The genre, studio or person `id` is, among those the caller sees.
 pub(crate) async fn parent_of(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<Option<Parent>> {
-    if let Some((kind, name)) = tag_of(jellyfin, caller, id).await? {
-        return Ok(Some(if kind == "genre" { Parent::Genre(name) } else { Parent::Studio(name) }));
+    if let Some((kind, names)) = tag_of(jellyfin, caller, id).await? {
+        return Ok(Some(if kind == "genre" { Parent::Genre(names) } else { Parent::Studio(names) }));
     }
     let counts = jellyfin.inner.catalog.people_counts(&caller.limits.access, &[id]).await?;
     Ok(counts.get(&id).is_some_and(|n| *n > 0).then_some(Parent::Person(id)))
@@ -345,8 +347,8 @@ async fn works_query(
         }
     }
     match parent {
-        Some(Parent::Genre(genre)) => genres.push(vec![genre.clone()]),
-        Some(Parent::Studio(studio)) => studios.push(vec![studio.clone()]),
+        Some(Parent::Genre(genre)) => genres.push(genre.clone()),
+        Some(Parent::Studio(studio)) => studios.push(studio.clone()),
         Some(Parent::Person(person)) => people.push(vec![*person]),
         None => {}
     }
@@ -655,10 +657,10 @@ async fn artists(caller: Caller, q: Q) -> JfResult<Json<QueryResult<Item>>> {
 /// The genres or studios (`kind`) of the works of `IncludeItemTypes` in
 /// `ParentId`, each once whatever its case, by name, narrowed by
 /// `SearchTerm`, `NameStartsWith`, `NameStartsWithOrGreater` and
-/// `NameLessThan`. None are favorites: My List holds titles.
+/// `NameLessThan`. None are favorites or rated: only titles are.
 async fn names_listed(jellyfin: &Jellyfin, caller: &Caller, q: &Q, kind: &str) -> JfResult<Json<QueryResult<Item>>> {
     let asked = asked_of(jellyfin, caller, q).await?;
-    let Some((kinds, library)) = asked.filter(|_| !items::Traits::of(q).favorites_only()) else {
+    let Some((kinds, library)) = asked.filter(|_| !items::Traits::of(q).by_my_list_or_rating()) else {
         return Ok(Json(QueryResult::all(Vec::new())));
     };
     let names = jellyfin.inner.catalog.tag_names_of(&caller.limits.access, kind, Some(&kinds), library).await?;
@@ -688,7 +690,8 @@ async fn names_listed(jellyfin: &Jellyfin, caller: &Caller, q: &Q, kind: &str) -
 /// apps open one by its id to name the page of its titles.
 pub(crate) async fn genre_or_studio(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<Option<Item>> {
     let named = tag_of(jellyfin, caller, id).await?;
-    Ok(named.map(|(kind, name)| items::name_item(jellyfin, kind, &name)))
+    // The first of its spellings, as a list of every library has it.
+    Ok(named.and_then(|(kind, names)| names.first().map(|name| items::name_item(jellyfin, kind, name))))
 }
 
 /// `/Items`' search of Live TV: with `IncludeItemTypes` only `TvChannel`

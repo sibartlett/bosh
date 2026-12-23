@@ -381,7 +381,7 @@ server's configuration is `404`.
 | Continue Watching, Next Up | `/UserItems/Resume`, `/Shows/NextUp` |
 | Home's Coming soon, then the calendar's coming episodes | `/Shows/Upcoming` ([Home's rows](#homes-rows)) |
 | Home's Because you watched | `/Movies/Recommendations` ([Home's rows](#homes-rows)) |
-| A profile's library order | `UserConfiguration.OrderedViews` (read, and saved when an app changes it), and the order of `/UserViews` ([Settings apps save](#settings-apps-save)) |
+| A profile's library order | `UserConfiguration.OrderedViews` (read, and saved when an app changes it), and the order `/UserViews` and `/Items` list the libraries in ([Settings apps save](#settings-apps-save)) |
 | Credits | `People`, and `Person` items |
 | Intro and credits markers | `/MediaSegments/{id}`: `Intro`, `Outro` |
 | Ad breaks (under consideration) | `/MediaSegments/{id}`: `Commercial` |
@@ -565,11 +565,11 @@ finds none.
   `NameLessThan`. An episode's are its show's. One opens by its id as a
   `Genre` or `Studio` item, as jellyfin-web opens it to name the page of
   its titles, and one in nothing the profile sees isn't there. None are
-  favorites. `/Artists` and `/Artists/AlbumArtists` list nothing until
+  favorites or rated. `/Artists` and `/Artists/AlbumArtists` list nothing until
   music.
 - **Where a title is**: `/Items/{id}/Ancestors` gives an episode's season
   and show, or a season's show, then the library: the first in the
-  profile's order that holds it and that it sees.
+  profile's order that holds it (its show, for an episode with no file).
   `/Items/{id}/Collections` gives the collections put together by hand and
   the box set a title is in, as the profile sees them. Both are empty for
   anything but a title the profile sees.

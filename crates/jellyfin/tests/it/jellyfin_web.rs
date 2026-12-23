@@ -2,6 +2,8 @@
 //! pages make them: genres and studios, where a title is and what it's in,
 //! what plays before it, and the settings it saves (specs/jellyfin.md).
 
+#![allow(clippy::unwrap_used)]
+
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -92,11 +94,31 @@ async fn genres_and_studios_are_listed_and_open_their_titles() {
         ("ParentId=00000000000000000000000000000077", vec![]),
         ("IsFavorite=true", vec![]),
         ("Filters=IsFavorite", vec![]),
+        ("Filters=Dislikes", vec![]),
     ] {
         assert_eq!(names(&s.items(&token, &format!("/Genres?{asked}")).await), found, "{asked}");
     }
     for uri in ["/Artists?Filters=IsFavorite&Recursive=true", "/Artists/AlbumArtists"] {
         assert!(s.items(&token, uri).await.is_empty(), "{uri}");
+    }
+
+    // One written in two cases, the letter not an ASCII one, is one: named
+    // the same listed and opened, with the titles of both.
+    for (show, genre) in [("Severance", "École"), ("Bluey", "école")] {
+        let sql = if genre == "École" {
+            "INSERT INTO work_tags (work_id, kind, value, position) VALUES (?1, 'genre', 'École', 8)"
+        } else {
+            "INSERT INTO work_tags (work_id, kind, value, position) VALUES (?1, 'genre', 'école', 8)"
+        };
+        run(&s.db, sql, work(&s.db, "show", show).await).await;
+    }
+    let schools = s.items(&token, "/Genres?SearchTerm=cole").await;
+    assert_eq!(schools.len(), 1, "{schools:?}");
+    let id = schools[0]["Id"].as_str().unwrap();
+    assert_eq!(s.get(&token, &format!("/Items/{id}")).await["Name"], schools[0]["Name"]);
+    for by in ["ParentId", "GenreIds"] {
+        let titles = format!("/Items?{by}={id}&IncludeItemTypes=Series&Recursive=true");
+        assert_eq!(names(&s.items(&token, &titles).await), ["Bluey", "Severance"], "{by}");
     }
 
     // Another profile's, and one its limits leave out.
@@ -132,23 +154,40 @@ async fn a_title_says_what_its_in_and_nothing_plays_before_it() {
     let show = ("Series".to_owned(), hex(severance));
     assert_eq!(ancestors(episode).await, [("Season".to_owned(), hex(first)), show.clone(), library.clone()]);
     assert_eq!(ancestors(first).await, [show, library.clone()]);
-    assert_eq!(ancestors(severance).await, [library]);
+    assert_eq!(ancestors(severance).await, std::slice::from_ref(&library));
     assert!(ancestors(s.library).await.is_empty());
     assert!(ancestors(Uuid::from_u128(5)).await.is_empty());
 
+    // Its show in two libraries, the episode in the second alone.
+    let second = films(&s, 1003, "More shows").await;
+    let mut tx = s.db.write().await.unwrap();
+    for (sql, work) in [
+        (
+            "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable, added)
+          VALUES (?2, ?1, ?1, 'show', 1, 1, 0)",
+            severance,
+        ),
+        ("UPDATE library_works SET library_id = ?2 WHERE work_id = ?1", episode),
+    ] {
+        sqlx::query(sql).bind(work).bind(second).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    assert_eq!(ancestors(episode).await.last().unwrap().1, hex(second));
+    assert_eq!(ancestors(severance).await, [library]);
+
     // The collections and the box set a film is in.
-    let films = [film(&s, 91, "Second", 2005).await, film(&s, 90, "First", 2001).await];
-    box_set_of(&s, 77, &films).await;
-    let made = format!("/Collections?name=Rainy%20days&ids={},{}", hex(films[0]), hex(severance));
+    let pair = [film(&s, 91, "Second", 2005).await, film(&s, 90, "First", 2001).await];
+    box_set_of(&s, 77, &pair).await;
+    let made = format!("/Collections?name=Rainy%20days&ids={},{}", hex(pair[0]), hex(severance));
     assert_eq!(s.send(Method::POST, &made, None, Some(&token)).await.status(), StatusCode::OK);
     let collections = |id: Uuid| format!("/Items/{}/Collections?userId={user}", hex(id));
-    let sets = s.items(&token, &collections(films[0])).await;
+    let sets = s.items(&token, &collections(pair[0])).await;
     assert_eq!(names(&sets), ["Rainy days", "The Films"]);
     assert!(sets.iter().all(|x| x["Type"] == "BoxSet"), "{sets:?}");
-    let page = s.get(&token, &format!("{}&startIndex=1&limit=1", collections(films[0]))).await;
+    let page = s.get(&token, &format!("{}&startIndex=1&limit=1", collections(pair[0]))).await;
     assert_eq!(names(page["Items"].as_array().unwrap()), ["The Films"]);
     assert_eq!(page["TotalRecordCount"], 2);
-    assert_eq!(names(&s.items(&token, &collections(films[1])).await), ["The Films"]);
+    assert_eq!(names(&s.items(&token, &collections(pair[1])).await), ["The Films"]);
     assert_eq!(names(&s.items(&token, &collections(severance)).await), ["Rainy days"]);
     assert!(s.items(&token, &collections(episode)).await.is_empty());
 
@@ -164,7 +203,7 @@ async fn a_title_says_what_its_in_and_nothing_plays_before_it() {
     assert!(s.items(&token, &collections(severance)).await.is_empty());
     let other = hex(Uuid::from_u128(5));
     for path in ["Ancestors", "Collections"] {
-        let uri = format!("/Items/{}/{path}?userId={other}", hex(films[0]));
+        let uri = format!("/Items/{}/{path}?userId={other}", hex(pair[0]));
         assert_eq!(status(&s, &token, &uri).await, StatusCode::NOT_FOUND, "{path}");
     }
 }
@@ -191,6 +230,8 @@ async fn the_order_of_libraries_is_saved_and_what_the_profile_hides_is_kept() {
     configuration["OrderedViews"] = json!([hex(kids), hex(shows), hex(cinema)]);
     assert_eq!(save(named.clone(), &configuration).await, StatusCode::NO_CONTENT);
     assert_eq!(views(&s, &token, &user).await, ["Kids", "TV Shows", "Cinema"]);
+    let root = s.items(&token, &format!("/Users/{user}/Items")).await;
+    assert_eq!(names(&root), ["Kids", "TV Shows", "Cinema"], "as apps that list them so have them too");
     let configuration = read().await;
     shapes::check("UserConfiguration", &configuration);
     assert_eq!(configuration["OrderedViews"], json!([hex(kids), hex(shows), hex(cinema)]));

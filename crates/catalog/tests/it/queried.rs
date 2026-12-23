@@ -244,6 +244,11 @@ async fn a_profiles_limits_hold_in_every_filter_and_in_the_filters_listed() {
         f.catalog.works_like(&kids, up, 10, catalog::BoxSetFilms::First).await.unwrap().is_empty(),
         "nothing like it the profile sees"
     );
+
+    // A genre is written as a work it sees has it, whatever others do.
+    f.sql("INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'genre', 'ANIMATION')", matrix).await;
+    assert_eq!(tags(&kids, &["movie"], None).await, ["Animation", "Family"]);
+    assert_eq!(f.catalog.tag_names(&kids, "genre").await.unwrap(), ["Animation", "Family"]);
 }
 
 #[tokio::test]
