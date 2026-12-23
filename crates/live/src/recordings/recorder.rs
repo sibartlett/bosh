@@ -662,9 +662,10 @@ impl Inner {
         Ok(())
     }
 
-    /// Applies every rule's keeping that depends on watching.
-    pub(super) async fn keep_watched(&self) -> Result<(), LiveError> {
-        let rules: Vec<Uuid> = sqlx::query_scalar!(r#"SELECT id AS "id: Uuid" FROM live_rules WHERE keep = 'watched'"#)
+    /// Applies every rule's keeping: what's watched since goes, and what
+    /// couldn't be deleted before.
+    pub(super) async fn keep_every(&self) -> Result<(), LiveError> {
+        let rules: Vec<Uuid> = sqlx::query_scalar!(r#"SELECT id AS "id: Uuid" FROM live_rules WHERE keep <> 'all'"#)
             .fetch_all(self.live.0.db.read())
             .await?;
         for rule in rules {

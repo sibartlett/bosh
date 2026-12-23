@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id: Uuid\" FROM live_rules WHERE keep = 'watched'",
+  "query": "SELECT id AS \"id: Uuid\" FROM live_rules WHERE keep <> 'all'",
   "describe": {
     "columns": [
       {
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "075e99f2e8be865a61ff2574620d91686017c515643f189836bc4889d145183e"
+  "hash": "4f531ba6b088b92ccc3f8c741c193a31045a6c5d10733c472bbc07708b8eb264"
 }

@@ -1001,7 +1001,7 @@ impl Recordings {
         tx.commit().await?;
         self.schedule_or_soon("a rule was changed").await;
         if keep != rule.keep || keep_latest != rule.keep_latest {
-            // Tried again as the rule next records.
+            // Tried again at the next round.
             if let Err(err) = inner.keep(id).await {
                 tracing::warn!("what a changed rule no longer keeps can't be deleted: {err}");
             }
@@ -1305,7 +1305,7 @@ impl Recordings {
             self.schedule().await?;
         }
         if due {
-            inner.keep_watched().await?;
+            inner.keep_every().await?;
         }
         inner.pass_missed().await?;
         if due {

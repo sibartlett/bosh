@@ -985,6 +985,8 @@ the routes in `crates/api/src/live_recordings.rs`.
   requests are left out.
 - **The schedule** (`/live/schedule`, at most 15 days at a time) is worked
   out when a rule changes, after each guide refresh, and every 5 minutes.
+  Where it can't be (the database busy), what changed is kept all the same,
+  and it's tried again at once, then every 10 seconds.
   Each rule's airings in the guide ahead are its candidates (the airing it
   was made from first); a program already recorded, canceled, or (for a
   series or movie) already in the library is skipped. Two rules recording

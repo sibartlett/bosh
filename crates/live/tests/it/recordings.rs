@@ -749,6 +749,37 @@ async fn a_rule_keeps_its_latest_or_what_its_profile_has_not_watched() {
     assert_eq!(s.state_of(planned[2]).await, RecordingState::Recorded);
 }
 
+/// A rule told to keep fewer is changed, though what goes can't yet: it
+/// goes at a later round.
+#[tokio::test]
+async fn what_a_changed_rule_no_longer_keeps_goes_later_where_it_cant_now() {
+    let s = setup().await;
+    s.provider("a", &[("One", "one.uk")], 1).await;
+    let ep = |n: u32| format!("<episode-num system=\"xmltv_ns\">0.{}.</episode-num>", n - 1);
+    let (e1, e2) = (ep(1), ep(2));
+    s.guide(&[P("one.uk", 10, 10, "Quiz", &e1), P("one.uk", 30, 10, "Quiz", &e2)]).await;
+    let one = s.channel("One").await;
+    let rule = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Series, one, 10, s.shows)).await.unwrap();
+    let planned: Vec<Uuid> = s.schedule(&sam()).await.iter().map(|r| r.id).collect();
+    for &id in &planned {
+        s.record_through(id).await;
+    }
+    s.execute(
+        "CREATE TRIGGER refuse_deleting BEFORE UPDATE OF state ON live_recordings WHEN new.state = 'deleted'
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    )
+    .await;
+    let change = RuleChange { keep: Some(Keep::Latest), keep_latest: Some(1), ..RuleChange::default() };
+    let changed = s.recordings.change_rule(&sam(), rule.id, change).await.unwrap();
+    assert_eq!((changed.keep, changed.keep_latest), (Keep::Latest, Some(1)));
+    assert_eq!(s.state_of(planned[0]).await, RecordingState::Recorded, "refused");
+    s.execute("DROP TRIGGER refuse_deleting").await;
+    s.clock.advance(Duration::from_secs(600));
+    s.recordings.tick().await.unwrap();
+    assert_eq!(s.state_of(planned[0]).await, RecordingState::Deleted);
+    assert_eq!(s.state_of(planned[1]).await, RecordingState::Recorded);
+}
+
 #[tokio::test]
 async fn members_see_and_change_only_their_own_rules_and_recordings() {
     let s = setup().await;
