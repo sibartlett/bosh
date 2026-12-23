@@ -1372,7 +1372,7 @@ As Pley does it:
     collection or playlist: that cover. A listing gives the tag
     (`ImageTags.Primary`) for the cover composed for that profile, which
     holds only works it sees, and the tag is opaque (keyed with `secret.key` over the
-    collection's or box set's id and the cover's key,
+    collection's, box set's or playlist's id and the cover's key,
     [ops.md](ops.md#keys)), so it can't be worked out from posters one
     already has, nor replayed on another collection's id to show it a
     cover it never had. This is how an app's grid, listed with a token and loaded

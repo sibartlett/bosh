@@ -558,6 +558,20 @@ impl Catalog {
         Ok(changed > 0)
     }
 
+    /// Box set `id`'s picture of `kind` (`poster` or `backdrop`) that's the
+    /// same whoever sees it: its own, else TMDB's unless Automatic or none
+    /// was chosen over it. With whether a film's poster is chosen, which
+    /// comes before it for whoever sees that film.
+    pub async fn box_set_own_picture(&self, id: Uuid, kind: &str) -> Result<(Option<Picture>, bool), CatalogError> {
+        let own = self.own_pictures(&[id], kind).await?.remove(&id).unwrap_or_default();
+        let picture = match own.choice.as_deref() {
+            Some("none") => None,
+            Some("automatic") => own.own,
+            _ => own.own.or(own.tmdb),
+        };
+        Ok((picture, own.film.is_some()))
+    }
+
     /// Box set `id`'s pictures of `kind` (`poster` or `backdrop`) to
     /// choose from, and what's chosen: as administrators see it.
     pub async fn box_set_pictures(&self, id: Uuid, kind: &str) -> Result<BoxSetPictures, CatalogError> {

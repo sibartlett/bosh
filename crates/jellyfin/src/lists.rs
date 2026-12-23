@@ -317,6 +317,15 @@ pub(crate) async fn list_picture(
         let tagged = asked_tag.is_some_and(|t| t == crate::items::tag(&picture.hash));
         return Ok(Some((Cover::Own(picture), tagged)));
     }
+    // Nor for a box set's own, or TMDB's, unless a film's is chosen over it.
+    let (set_picture, film_chosen) = match (caller, &entry) {
+        (None, Some(_)) => catalog.box_set_own_picture(id, kind).await?,
+        _ => (None, false),
+    };
+    if !film_chosen && let Some(picture) = &set_picture {
+        let tagged = asked_tag.is_some_and(|t| t == crate::items::tag(&picture.hash));
+        return Ok(Some((Cover::Own(picture.clone()), tagged)));
+    }
     if collection.is_some() || entry.is_some() {
         let (access, profile) = match caller {
             Some(caller) => (caller.limits.access.clone(), caller.token.profile),
@@ -347,8 +356,8 @@ pub(crate) async fn list_picture(
         } else {
             let hidden_too = caller.is_some_and(|c| c.token.role.is_admin());
             let view = catalog.box_set(&access, id, hidden_too).await?;
-            // Without a token, a box set nobody sees all of still shows its
-            // own pictures; one a token's profile doesn't see shows none.
+            // Without a token, a box set shown to nobody still shows TMDB's
+            // over a film's; one a token's profile doesn't see shows none.
             match (view, caller) {
                 (Some(view), _) => match kind {
                     "poster" => view.cover,
@@ -356,21 +365,7 @@ pub(crate) async fn list_picture(
                     _ => None,
                 },
                 (None, Some(_)) => return Err(JfError::NotFound),
-                (None, None) => {
-                    let own = catalog.box_set_pictures(id, kind).await?;
-                    own.own
-                        .or(own.tmdb.and_then(|t| {
-                            let hash = t.hash?;
-                            (!matches!(own.chosen.as_str(), "automatic" | "none")).then_some(catalog::Picture {
-                                kind: kind.to_owned(),
-                                hash,
-                                width: t.width,
-                                height: t.height,
-                                tone: None,
-                            })
-                        }))
-                        .map(Cover::Own)
-                }
+                (None, None) => set_picture.map(Cover::Own),
             }
         };
         let cover = cover.ok_or(JfError::NotFound)?;

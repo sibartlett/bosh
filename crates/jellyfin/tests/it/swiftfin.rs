@@ -2344,6 +2344,67 @@ async fn a_box_sets_cover_without_a_token_goes_by_who_is_shown_it() {
     assert_eq!(shown_without_a_token(&s, &poster).await, Some(vec![calm]));
 }
 
+/// A box set's own poster, and TMDB's, are the same without a token, even
+/// where no profile is shown it. TMDB's isn't once Automatic is chosen over
+/// it: its cover is then of films, and nobody sees those.
+#[tokio::test]
+async fn a_box_sets_own_and_tmdbs_pictures_need_no_token() {
+    let s = server().await;
+    let (_, user) = s.sign_in().await;
+    let films = [film(&s, 90, "Loud", 2001).await, film(&s, 91, "Quiet", 2005).await];
+    box_set_of(&s, 77, &films).await;
+    choose(&s.db, &s.blobs, films[0], "poster", jpeg(200, 300), 0xc000).await;
+    choose(&s.db, &s.blobs, films[1], "poster", jpeg(210, 300), 0xc001).await;
+    let set = hex(Uuid::from_u128(77));
+    let elsewhere = limits::Limits { libraries: Some(Vec::new()), ..limits::Limits::default() };
+    limit(&s, &user, elsewhere).await;
+    let shown = async |kind: &str| {
+        let answer = s.send(Method::GET, &format!("/Items/{set}/Images/{kind}"), None, None).await;
+        if answer.status() == StatusCode::OK { Some(bytes(answer).await) } else { None }
+    };
+    assert_eq!(shown("Primary").await, None);
+    let (tmdbs, own) = (jpeg(220, 330), jpeg(230, 345));
+    let art = async |source: &str, picture: &[u8]| {
+        let hash = s.blobs.put(picture.to_vec()).await.unwrap();
+        let mut tx = s.db.write().await.unwrap();
+        sqlx::query(
+            "INSERT INTO artwork (id, box_set_id, kind, source, blob, chosen)
+             VALUES (randomblob(16), ?1, 'poster', ?2, ?3, 1)",
+        )
+        .bind(Uuid::from_u128(77))
+        .bind(source)
+        .bind(format!("blob:{hash}"))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    };
+    art("provider", &tmdbs).await;
+    assert_eq!(shown("Primary").await.as_ref(), Some(&tmdbs));
+    // A film's is chosen over it: whoever sees the film gets that, and
+    // TMDB's shows while nobody does.
+    run(
+        &s.db,
+        "INSERT INTO artwork (id, box_set_id, kind, source, film_id, chosen)
+         VALUES (X'F1', X'0000000000000000000000000000004D', 'poster', 'owner', ?1, 1)",
+        films[0],
+    )
+    .await;
+    assert_eq!(shown("Primary").await.as_ref(), Some(&tmdbs));
+    limit(&s, &user, limits::Limits::default()).await;
+    assert_eq!(shown("Primary").await, Some(jpeg(200, 300)));
+    let elsewhere = limits::Limits { libraries: Some(Vec::new()), ..limits::Limits::default() };
+    limit(&s, &user, elsewhere).await;
+    run(&s.db, "DELETE FROM artwork WHERE film_id = ?1", films[0]).await;
+    run(&s.db, "UPDATE box_sets SET poster_choice = 'automatic' WHERE id = ?1", Uuid::from_u128(77)).await;
+    assert_eq!(shown("Primary").await, None);
+    art("owner", &own).await;
+    assert_eq!(shown("Primary").await.as_ref(), Some(&own));
+    for other in ["Backdrop", "Logo"] {
+        assert_eq!(shown(other).await, None, "{other}");
+    }
+}
+
 /// A playlist's cover is the web client's square 2×2, composed by the
 /// server: listed with a tag that opens it, for that playlist alone, and
 /// without one as its own profile sees it, whatever others are kept from.
