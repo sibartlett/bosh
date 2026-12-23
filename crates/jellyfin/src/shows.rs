@@ -24,7 +24,7 @@ use uuid::Uuid;
 
 use crate::client::Q;
 use crate::ids::parse;
-use crate::items::{Fields, Item, Listed, QueryResult, build, check_user, page_limit};
+use crate::items::{Fields, Item, Listed, QueryResult, build, check_user, page_limit, start_index};
 use crate::{Caller, Jellyfin, JfError, JfResult};
 
 /// The most shows Next up looks through.
@@ -245,7 +245,7 @@ fn adjacent(listed: Vec<Listed>, to: Uuid) -> Vec<Listed> {
 /// A page of `listed`, built, as `StartIndex` and `Limit` ask.
 async fn page(jellyfin: &Jellyfin, caller: &Caller, listed: Vec<Listed>, q: &Q) -> JfResult<Json<QueryResult<Item>>> {
     let total = listed.len();
-    let start = usize::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0).min(total);
+    let start = start_index(q);
     let page: Vec<Listed> = listed.into_iter().skip(start).take(page_limit(q)).collect();
     let items = build(jellyfin, caller, page, Fields::of(q)).await?;
     Ok(Json(QueryResult::new(items, total, start)))

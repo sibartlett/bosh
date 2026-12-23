@@ -38,7 +38,7 @@ use uuid::Uuid;
 
 use crate::client::{Body, Q};
 use crate::ids::{hex, parse};
-use crate::items::{Fields, Folder, Item, QueryResult, build, check_user, named, page_limit};
+use crate::items::{Fields, Folder, Item, QueryResult, build, check_user, named, page_limit, start_index, wants_media};
 use crate::{Caller, Jellyfin, JfError, JfResult};
 
 /// The most works a box set or a playlist lists through here.
@@ -563,17 +563,17 @@ pub(crate) async fn items(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResu
         if let Some(term) = q.get("SearchTerm").map(catalog::alike) {
             items.retain(|i| catalog::alike(i.name()).contains(&term));
         }
-        return Ok(Some(paged(items, q).into_response()));
+        return Ok(Some(of_media(items, q).into_response()));
     }
     let Some(parent) = parent else { return Ok(None) };
     if parent == jellyfin.inner.keys.collections_view() {
-        return Ok(Some(paged(box_set_items(jellyfin, caller, None).await?, q).into_response()));
+        return Ok(Some(of_media(box_set_items(jellyfin, caller, None).await?, q).into_response()));
     }
     if parent == jellyfin.inner.keys.playlists_view() {
-        return Ok(Some(paged(playlist_items_of(jellyfin, caller).await?, q).into_response()));
+        return Ok(Some(of_media(playlist_items_of(jellyfin, caller).await?, q).into_response()));
     }
     if parent == jellyfin.inner.keys.box_sets_view() {
-        return Ok(Some(paged(tmdb_box_set_items(jellyfin, caller).await?, q).into_response()));
+        return Ok(Some(of_media(tmdb_box_set_items(jellyfin, caller).await?, q).into_response()));
     }
     if let Some(view) = tmdb_box_set(jellyfin, caller, parent).await? {
         // The films it may see, in release order: never one the server
@@ -612,6 +612,13 @@ async fn playlist_items_of(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<Vec
     as_items(jellyfin, caller, &playlists).await
 }
 
+/// The page of `items` asked for, of those `MediaTypes` keeps: a playlist
+/// is `Video`, a collection or a box set `Unknown`.
+fn of_media(mut items: Vec<Item>, q: &Q) -> Json<QueryResult<Item>> {
+    items.retain(|i| wants_media(q, i.media_type()));
+    paged(items, q)
+}
+
 fn paged(items: Vec<Item>, q: &Q) -> Json<QueryResult<Item>> {
     Json(crate::items::paged(items, q))
 }
@@ -625,7 +632,7 @@ async fn contents(
     entries: &[(Uuid, Option<Uuid>)],
 ) -> JfResult<Json<QueryResult<Item>>> {
     let total = entries.len();
-    let start = usize::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0).min(total);
+    let start = start_index(q);
     let page: Vec<(Uuid, Option<Uuid>)> = entries.iter().skip(start).take(page_limit(q)).copied().collect();
     let ids: Vec<Uuid> = page.iter().map(|(w, _)| *w).collect();
     let built = build(jellyfin, caller, named(jellyfin, caller, &ids).await?, Fields::of(q)).await?;

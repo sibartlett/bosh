@@ -454,7 +454,9 @@ same limits as the server's own API: an episode is seen where its show is.
   specials, missing episodes and ones hidden by limits are left out.
 - **Continue Watching** (`/UserItems/Resume`, `/Users/{id}/Items/Resume`)
   has episodes as well as movies, with `ParentId` a library, show or
-  season.
+  season. All are `Video`, so `MediaTypes=Audio` or `Book` has none:
+  jellyfin-web's Home asks for the three apart, as Continue Watching,
+  Continue Listening and Continue Reading.
 - **`/Items/Latest`**: with `GroupItems` (the default), a show with more
   than one new episode is listed as the show, its `ChildCount` the new
   episodes; one with one, as the episode.
@@ -520,6 +522,21 @@ sorted by name, with no folders on disk. Libraries a profile hides from
 its Home are listed too, here and in `/UserViews`, so `isHidden=true`
 finds none.
 
+- **With no `ParentId`** and no `Recursive`, `/Items` lists every library
+  the profile sees, whatever `StartIndex` and `Limit` ask. Jellyfin's API
+  document says they page it, but Jellyfin itself doesn't. `Ids`,
+  `IncludeItemTypes`, `MediaTypes`, `PersonIds`, `GenreIds` or `StudioIds`
+  make it a search of every library.
+- **`MediaTypes`** keeps what is of those types: movies, episodes, playlists
+  and channels are `Video`, and shows, seasons, collections and box sets
+  `Unknown`. With `Recursive` and no `IncludeItemTypes`, `Video` lists movies
+  and episodes, as jellyfin-web asks to play a genre or a library. Names
+  Jellyfin doesn't have are ignored. What a collection, a box set or a
+  playlist holds isn't narrowed. `/Items/Filters` takes it too; `/Items/Latest`,
+  `/Items/Filters2`, `/Genres`, `/Studios` and `/UserViews` don't, as in Jellyfin.
+- **`ExcludeItemTypes`** leaves kinds out of `/Items` and Continue Watching
+  where `IncludeItemTypes` isn't given.
+- **`StartIndex`** is answered as asked, past the end too.
 - **Filters**: `Genres`, `GenreIds`, `Studios`, `StudioIds`, `Tags`,
   `Years`, `OfficialRatings` (an episode's, else its show's),
   `AudioLanguages` and `SubtitleLanguages` (a track in a copy in a library

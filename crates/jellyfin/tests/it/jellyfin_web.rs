@@ -316,3 +316,158 @@ async fn it_finds_no_groups_and_no_fallback_font() {
         assert_eq!(json(unsigned).await.get("EnableFallbackFont"), None);
     }
 }
+
+/// How many a listing answers, of how many, and from where.
+fn counts(answer: &Value) -> (usize, i64, i64) {
+    let number = |name: &str| answer[name].as_i64().unwrap();
+    (answer["Items"].as_array().unwrap().len(), number("TotalRecordCount"), number("StartIndex"))
+}
+
+#[tokio::test]
+async fn home_continues_watching_and_has_nothing_to_listen_to_or_read() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    for episode in ["Good News About Hell", "Half Loop"] {
+        s.play(&token, &user, work(&s.db, "episode", episode).await, 330_000).await;
+    }
+    // Home's three rows, as it asks for them (`resume.ts`), and the older
+    // address.
+    let row = |media: &str| {
+        format!(
+            "/UserItems/Resume?userId={user}&limit=12&fields=PrimaryImageAspectRatio&imageTypeLimit=1\
+             &enableImageTypes=Primary,Backdrop,Thumb&enableTotalRecordCount=false&mediaTypes={media}"
+        )
+    };
+    let older = |asked: &str| format!("/Users/{user}/Items/Resume?{asked}");
+    for uri in [row("Video"), older("MediaTypes=Video"), older("")] {
+        assert_eq!(names(&s.items(&token, &uri).await).len(), 2, "{uri}");
+    }
+    for uri in [row("Audio"), row("Book"), older("MediaTypes=Audio"), older("MediaTypes=Audio,Book")] {
+        assert_eq!(counts(&s.get(&token, &uri).await), (0, 0, 0), "{uri}");
+    }
+    for (asked, found) in [
+        ("mediaTypes=Audio&mediaTypes=Video", (2, 2, 0)),
+        ("mediaTypes=video,nonsense", (2, 2, 0)),
+        ("mediaTypes=Unknown", (0, 0, 0)),
+        // None Jellyfin knows: not asked.
+        ("mediaTypes=nonsense", (2, 2, 0)),
+        ("mediaTypes=", (2, 2, 0)),
+        // With the rest of what's asked.
+        ("mediaTypes=Video&includeItemTypes=Episode", (2, 2, 0)),
+        ("mediaTypes=Video&includeItemTypes=Movie", (0, 0, 0)),
+        ("mediaTypes=Audio&includeItemTypes=Episode", (0, 0, 0)),
+        ("mediaTypes=Audio&startIndex=3", (0, 0, 3)),
+        ("excludeItemTypes=Episode", (0, 0, 0)),
+        ("excludeItemTypes=Movie", (2, 2, 0)),
+        ("excludeItemTypes=Episode&includeItemTypes=Episode", (2, 2, 0)),
+        ("mediaTypes=Video&startIndex=1&limit=5", (1, 2, 1)),
+        ("mediaTypes=Video&limit=0", (0, 2, 0)),
+        // Past the end, as asked.
+        ("mediaTypes=Video&startIndex=40&limit=5", (0, 2, 40)),
+        ("startIndex=-1", (2, 2, 0)),
+    ] {
+        assert_eq!(counts(&s.get(&token, &format!("/UserItems/Resume?{asked}")).await), found, "{asked}");
+    }
+    for media in ["Audio", "Video"] {
+        let uri = format!("/UserItems/Resume?mediaTypes={media}&parentId=nonsense");
+        assert_eq!(status(&s, &token, &uri).await, StatusCode::NOT_FOUND, "{media}");
+    }
+}
+
+#[tokio::test]
+async fn lists_keep_the_media_asked_for() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let cinema = films(&s, 1001, "Cinema").await;
+    let pair = [film(&s, 90, "First", 2001).await, film(&s, 91, "Second", 2005).await];
+    run(&s.db, "UPDATE library_works SET library_id = ?1 WHERE kind = 'movie'", cinema).await;
+    box_set_of(&s, 77, &pair).await;
+    let bluey = work(&s.db, "show", "Bluey").await;
+    let series = hex(work(&s.db, "show", "Severance").await);
+    let made = s.send(Method::POST, &format!("/Playlists?name=Mine&ids={}", hex(pair[0])), None, Some(&token)).await;
+    assert_eq!(made.status(), StatusCode::OK);
+    let animation = s.items(&token, "/Genres?SearchTerm=Animation").await[0]["Id"].as_str().unwrap().to_owned();
+    let (shows, cinema) = (hex(s.library), hex(cinema));
+    let (first, bluey) = (hex(pair[0]), hex(bluey));
+    let xylophone = "Magic Xylophone";
+    for (asked, found) in [
+        // What plays, wherever it is: a film or an episode, not a show.
+        (format!("ParentId={cinema}&MediaTypes=Video"), &["First", "Second"][..]),
+        (format!("ParentId={cinema}&MediaTypes=Audio"), &[]),
+        (format!("ParentId={shows}&MediaTypes=Video"), &[]),
+        (format!("ParentId={shows}&MediaTypes=Unknown"), &["Bluey", "Severance"]),
+        (format!("ParentId={shows}&MediaTypes=nonsense"), &["Bluey", "Severance"]),
+        (format!("ParentId={shows}&MediaTypes=Video&IncludeItemTypes=Series&Recursive=true"), &[]),
+        // A genre and a folder played, as its player asks for them.
+        (format!("GenreIds={animation}&Recursive=true&MediaTypes=Video&SortBy=SortName"), &[xylophone]),
+        (format!("ParentId={animation}&Recursive=true&MediaTypes=Audio,Video"), &[xylophone]),
+        (format!("ParentId={animation}&Recursive=true"), &["Bluey"]),
+        (format!("ParentId={bluey}&Recursive=true&MediaTypes=Audio,Video&Filters=IsNotFolder"), &[xylophone]),
+        (format!("ParentId={bluey}&MediaTypes=Unknown"), &["Season 1"]),
+        (format!("ParentId={series}&MediaTypes=Audio&Recursive=true"), &[]),
+        // Those named.
+        (format!("Ids={first},{bluey}&MediaTypes=Video"), &["First"]),
+        (format!("Ids={first},{bluey}&MediaTypes=Unknown"), &["Bluey"]),
+        // Its search's Videos, which has films and episodes elsewhere.
+        ("Recursive=true&SearchTerm=i&MediaTypes=Video&ExcludeItemTypes=Movie,Episode,TvChannel".into(), &[]),
+        ("Recursive=true&ExcludeItemTypes=Series".into(), &["First", "Second"]),
+        ("Recursive=true&ExcludeItemTypes=Series&IncludeItemTypes=Series".into(), &["Bluey", "Severance"]),
+        (format!("ParentId={shows}&SearchTerm=xylo&Recursive=true&MediaTypes=Video"), &[xylophone]),
+        // Lists of lists.
+        ("IncludeItemTypes=BoxSet,Playlist&Recursive=true".into(), &["The Films", "Mine"]),
+        ("IncludeItemTypes=BoxSet,Playlist&Recursive=true&MediaTypes=Video".into(), &["Mine"]),
+        ("IncludeItemTypes=BoxSet,Playlist&Recursive=true&MediaTypes=Audio".into(), &[]),
+        // With no parent, it's a search of every library, as in Jellyfin 12.
+        ("MediaTypes=Video&SearchTerm=First".into(), &["First"]),
+        ("MediaTypes=Audio".into(), &[]),
+        ("MediaTypes=Video,Unknown&SearchTerm=First".into(), &["First"]),
+    ] {
+        for uri in [format!("/Items?{asked}"), format!("/Users/{user}/Items?{asked}")] {
+            let answer = s.get(&token, &uri).await;
+            assert_eq!(names(answer["Items"].as_array().unwrap()), found, "{uri}");
+            assert_eq!(answer["TotalRecordCount"], found.len(), "{uri}");
+        }
+    }
+    // Past the end, each list says where it was asked from.
+    for (uri, total) in [
+        (format!("/Items?ParentId={cinema}&StartIndex=40"), 2),
+        (format!("/Items?ParentId={cinema}&StartIndex=40&SortBy=Random"), 2),
+        (format!("/Items?ParentId={cinema}&StartIndex=40&Genres=Western"), 0),
+        (format!("/Items?ParentId={bluey}&StartIndex=40"), 1),
+        (format!("/Shows/{bluey}/Episodes?StartIndex=40"), 1),
+        ("/Items?IncludeItemTypes=Playlist&StartIndex=40".into(), 1),
+        ("/Genres?StartIndex=40".into(), 3),
+        ("/Persons?SearchTerm=Dave&StartIndex=40".into(), 1),
+    ] {
+        assert_eq!(counts(&s.get(&token, &uri).await), (0, total, 40), "{uri}");
+    }
+    // The filters of an older route, which takes it too.
+    let years = async |asked: &str| s.get(&token, &format!("/Items/Filters?{asked}")).await["Years"].clone();
+    assert_eq!(years(&format!("ParentId={cinema}&MediaTypes=Video")).await, json!([2001, 2005]));
+    assert_eq!(years(&format!("ParentId={cinema}&MediaTypes=Audio")).await, json!([]));
+}
+
+/// Jellyfin's API document says `StartIndex` and `Limit` page these, but no
+/// release of it does.
+#[tokio::test]
+async fn every_library_is_listed_whatever_page_is_asked_for() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    films(&s, 1001, "Cinema").await;
+    films(&s, 1002, "Kids").await;
+    for (asked, start) in [
+        ("", 0),
+        ("Limit=1", 0),
+        ("Limit=0", 0),
+        ("StartIndex=1&Limit=1", 1),
+        ("StartIndex=50", 50),
+        ("Recursive=false&StartIndex=2&Limit=2", 2),
+        ("MediaTypes=nonsense&Limit=1", 0),
+    ] {
+        for uri in [format!("/Items?{asked}"), format!("/Users/{user}/Items?{asked}")] {
+            let answer = s.get(&token, &uri).await;
+            assert_eq!(names(answer["Items"].as_array().unwrap()), ["TV Shows", "Cinema", "Kids"], "{uri}");
+            assert_eq!(counts(&answer), (3, 3, start), "{uri}");
+        }
+    }
+}
