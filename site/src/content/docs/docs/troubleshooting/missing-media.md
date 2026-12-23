@@ -46,7 +46,8 @@ When a title shows **Can't play right now**, the message says why:
 - **Its files are missing** means the folder is online, but the files
   aren't in it. Bosh shows titles like this when many files went missing
   at once, or when the files were on a drive or share mounted inside the
-  folder. Reconnect the drive or put the files back, then choose
+  folder. Reconnect the drive or put the files back. Bosh looks for a
+  reconnected drive every 10 minutes. To find the files sooner, choose
   **Scan now** in **Settings → Libraries**. If the files are gone for
   good, forget them.
 

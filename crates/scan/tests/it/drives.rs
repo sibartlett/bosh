@@ -19,6 +19,8 @@ use integrations::{
     BoxFuture, Config, Connection, ConnectionContext, Health, Integration, OpenError, Opened, Role, RoleHandle,
     Secrets, Summary,
 };
+use scan::SCAN_LOCATION;
+use scan::watch::Watcher;
 use sources_api::{
     Backend, ByteStream, Capabilities, Drive, Entry, Locator, Reader, Result, Source, SourceError, SourcePath,
 };
@@ -122,6 +124,10 @@ async fn fixture() -> Fixture {
 }
 
 impl Fixture {
+    fn shelf(&self) -> Shelf {
+        Shelf { mounts: self.mounts.clone() }
+    }
+
     fn film(&self, folder: &str, title: &str) {
         self.s.file(&format!("{folder}/{title}/{title}.mkv"), 10_000 + title.len());
     }
@@ -513,4 +519,69 @@ async fn a_recording_made_on_a_drive_is_held_with_its_other_files() {
     f.unplug("Disk", "a");
     let scanned = f.s.scan().await;
     assert_eq!((scanned.missing, scanned.held), (2, 2), "{scanned:?}");
+}
+
+#[tokio::test]
+async fn a_drive_back_is_found_without_a_scan_asked_for() {
+    for identity in [Some("a"), None] {
+        let f = fixture().await;
+        f.film("Kept", "Alien (1979)");
+        f.film("Disk", "Heat (1995)");
+        f.film("Disk", "Ronin (1998)");
+        f.mount("Disk", identity);
+        f.s.scan().await;
+        let watcher = Watcher::new(f.s.context.clone(), f.s.catalog.clone(), f.s.connections.clone());
+        let source = f.shelf().at(f.s.media.path().to_str().unwrap()).unwrap();
+        let back = async || watcher.drive_back(f.s.location, source.as_ref()).await.unwrap();
+        assert!(!back().await, "it's there");
+
+        f.unplug("Disk", "a");
+        f.s.scan().await;
+        assert!(!back().await, "away, and no folder");
+        // Another drive in its place, with a film by the same name.
+        f.s.file("Disk/Heat (1995)/Heat (1995).mkv", 5);
+        assert!(!back().await, "another drive");
+
+        // Back, though one of its files was deleted meanwhile.
+        std::fs::remove_dir_all(f.s._dir.path().join("a/Heat (1995)")).unwrap();
+        f.plug("Disk", "a", identity);
+        assert!(back().await, "{identity:?}");
+        assert!(!back().await, "said once, whatever its scan makes of it");
+        assert_eq!(f.s.scan().await.returned, 1);
+
+        // Away and back again with no look between, it's said again.
+        f.s.clock.advance(Duration::from_secs(60));
+        f.unplug("Disk", "a");
+        f.s.scan().await;
+        f.plug("Disk", "a", identity);
+        assert!(back().await, "{identity:?} again");
+    }
+}
+
+#[tokio::test]
+async fn the_watcher_queues_a_scan_when_a_drive_is_back() {
+    let f = fixture().await;
+    f.film("Kept", "Alien (1979)");
+    f.film("Disk", "Heat (1995)");
+    f.mount("Disk", Some("a"));
+    f.s.scan().await;
+    f.unplug("Disk", "a");
+    f.s.scan().await;
+    f.plug("Disk", "a", Some("a"));
+    let watcher = Watcher::new(f.s.context.clone(), f.s.catalog.clone(), f.s.connections.clone());
+    // Built, not run: the test looks at what's queued.
+    let jobs = jobs::Jobs::builder(f.s.context.clone(), f.s.db.clone()).build();
+    // This source sends no events, so only the look can queue one.
+    let (_stop, stopping) = tokio::sync::watch::channel(false);
+    let running = tokio::spawn(watcher.run(jobs.clone(), stopping));
+    let queued = tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            if let Some(job) = jobs.list(10).await.unwrap().into_iter().find(|j| j.kind == SCAN_LOCATION) {
+                return job.subject;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    });
+    assert_eq!(queued.await.expect("no scan was queued"), f.s.location.to_string());
+    running.abort();
 }

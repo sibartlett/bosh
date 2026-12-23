@@ -4,6 +4,9 @@
 //! after its last walk when it's watched (events can be lost), six hours
 //! after when it isn't (a share that sends no events).
 //!
+//! A drive mounted inside a location comes back without an event, so while
+//! one is away the watcher looks for its files every [`OFFLINE_AGAIN`].
+//!
 //! [`Watcher::run`] keeps a watch on each reachable location of a library
 //! scanned so far, starting and stopping them as locations come, go, and go
 //! offline; the [`WALKS`] job, run by the same [`Watcher`], queues the walks
@@ -20,12 +23,12 @@ use futures_util::StreamExt;
 use futures_util::stream::BoxStream;
 use integrations::Connections;
 use jobs::{BoxFuture, Class, Done, Handler, JobCx, JobError, Jobs};
-use sources_api::{ChangeSupport, Ignore, Nudge, SourcePath};
+use sources_api::{ChangeSupport, Ignore, Nudge, Source, SourcePath};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
-use crate::SCAN_LOCATION;
+use crate::{OFFLINE_AGAIN, SCAN_LOCATION};
 
 /// The job that queues the walks that are due; it has no subject.
 pub const WALKS: &str = "scan.walks";
@@ -60,7 +63,18 @@ pub struct Watcher {
     connections: Connections,
     /// The locations being watched now.
     watched: Mutex<HashSet<Uuid>>,
+    /// The drives each location's last look found back, with when the file
+    /// found went missing: one whose files a scan leaves held (its folder
+    /// ignored now) isn't scanned for again at every look.
+    back: Mutex<HashMap<Uuid, HashMap<Uuid, i64>>>,
     quiet: Duration,
+}
+
+/// A look for the drives away from one location.
+struct Look {
+    /// When it began, in milliseconds since 1970.
+    at: i64,
+    task: JoinHandle<()>,
 }
 
 /// One location's watch.
@@ -84,7 +98,14 @@ impl Watcher {
     /// One that waits `quiet` after a location's last change before
     /// scanning it.
     pub fn with_quiet(context: Context, catalog: Catalog, connections: Connections, quiet: Duration) -> Arc<Self> {
-        Arc::new(Self { context, catalog, connections, watched: Mutex::new(HashSet::new()), quiet })
+        Arc::new(Self {
+            context,
+            catalog,
+            connections,
+            watched: Mutex::new(HashSet::new()),
+            back: Mutex::new(HashMap::new()),
+            quiet,
+        })
     }
 
     /// Whether `location` is being watched now.
@@ -105,9 +126,13 @@ impl Watcher {
     /// changes, until `stopping` turns true.
     pub async fn run(self: Arc<Self>, jobs: Jobs, mut stopping: watch::Receiver<bool>) {
         let mut watching: HashMap<Uuid, Watching> = HashMap::new();
+        let mut looks: HashMap<Uuid, Look> = HashMap::new();
         loop {
             match self.targets().await {
-                Ok(targets) => self.refresh(&jobs, &mut watching, targets),
+                Ok(targets) => {
+                    self.look_for_drives(&jobs, &mut looks, &targets);
+                    self.refresh(&jobs, &mut watching, targets);
+                }
                 Err(err) => tracing::error!("the locations to watch can't be read: {err}"),
             }
             tokio::select! {
@@ -118,6 +143,79 @@ impl Watcher {
         for (location, watch) in watching {
             watch.task.abort();
             self.set_watched(location, false);
+        }
+        for look in looks.into_values() {
+            look.task.abort();
+        }
+    }
+
+    /// Looks for the drives away from each location that's there, every
+    /// [`OFFLINE_AGAIN`], queuing a scan of one with a drive back. Each
+    /// location has its own look, one at a time, so a drive that never
+    /// answers holds up no other's.
+    fn look_for_drives(self: &Arc<Self>, jobs: &Jobs, looks: &mut HashMap<Uuid, Look>, targets: &[WatchTarget]) {
+        let now = self.context.now_ms();
+        let there = |location: &Uuid| targets.iter().any(|t| t.reachable && t.location == *location);
+        looks.retain(|location, look| {
+            let keep = there(location);
+            if !keep {
+                look.task.abort();
+            }
+            keep
+        });
+        for target in targets.iter().filter(|t| t.reachable) {
+            if let Some(look) = looks.get(&target.location)
+                && (!look.task.is_finished() || !look_due(look.at, now))
+            {
+                continue;
+            }
+            // Its connection not open yet: looked at as soon as it is.
+            let Some(open) = self.connections.get(target.connection) else {
+                continue;
+            };
+            let Some(source) = sources_api::source_of(open.as_ref()).and_then(|b| b.at(&target.root).ok()) else {
+                continue;
+            };
+            let (watcher, jobs, location) = (Arc::clone(self), jobs.clone(), target.location);
+            let task = tokio::spawn(async move {
+                match watcher.drive_back(location, source.as_ref()).await {
+                    Ok(true) => watcher.queue_scan(location, &jobs).await,
+                    Ok(false) => {}
+                    Err(err) => tracing::error!(%location, "the drives away from a location can't be read: {err}"),
+                }
+            });
+            looks.insert(target.location, Look { at: now, task });
+        }
+    }
+
+    /// Whether a drive away from `location` at its last scan is back, which
+    /// the last look didn't find: one of its files is in `source` where it
+    /// was, and as large. The scan tells whether the drive is the same one.
+    pub async fn drive_back(&self, location: Uuid, source: &dyn Source) -> Result<bool, catalog::CatalogError> {
+        let mut back = HashMap::new();
+        for file in self.catalog.files_of_drives_away(location).await? {
+            if back.contains_key(&file.drive) {
+                continue;
+            }
+            let Ok(path) = SourcePath::new(&file.path) else {
+                continue;
+            };
+            // One that can't be read is away still.
+            let Ok(Some(entry)) = source.stat(&path).await else {
+                continue;
+            };
+            if i64::try_from(entry.size) == Ok(file.size) {
+                back.insert(file.drive, file.missing_since);
+            }
+        }
+        let mut looks = self.back.lock().unwrap_or_else(PoisonError::into_inner);
+        let last = looks.insert(location, back.clone()).unwrap_or_default();
+        Ok(back.iter().any(|(drive, since)| last.get(drive) != Some(since)))
+    }
+
+    async fn queue_scan(&self, location: Uuid, jobs: &Jobs) {
+        if let Err(err) = jobs.queue(SCAN_LOCATION, &location.to_string(), Class::New, false).await {
+            tracing::error!(%location, "a scan of a changed location can't be queued: {err}");
         }
     }
 
@@ -219,9 +317,7 @@ impl Watcher {
             began.store(true, Ordering::Relaxed);
             self.set_watched(location, true);
             let ended = settle(&mut nudges, self.quiet).await;
-            if let Err(err) = jobs.queue(SCAN_LOCATION, &location.to_string(), Class::New, false).await {
-                tracing::error!(%location, "a scan of a changed location can't be queued: {err}");
-            }
+            self.queue_scan(location, jobs).await;
             if ended {
                 break;
             }
@@ -271,6 +367,12 @@ async fn settle(nudges: &mut BoxStream<'static, Nudge>, quiet: Duration) -> bool
             },
         }
     }
+}
+
+/// Whether a location looked at `at` is due another look for its drives.
+/// One from the future (a clock put back) is.
+fn look_due(at: i64, now: i64) -> bool {
+    at > now || now.saturating_sub(at) >= ms(OFFLINE_AGAIN)
 }
 
 /// How long after a watch ended it's tried again, after `failures` in a
@@ -390,6 +492,14 @@ mod tests {
         assert!(!ignore(&path("Heat (1995)/.ignore"), EntryKind::File));
         assert!(!ignore(&path("Heat (1995)/Heat (1995).mkv"), EntryKind::File));
         assert!(!ignore(&path("Heat (1995)"), EntryKind::Folder));
+    }
+
+    #[test]
+    fn a_location_is_looked_at_for_its_drives_every_10_minutes() {
+        let minutes = |n: i64| n * 60 * 1000;
+        assert!(!look_due(minutes(100), minutes(109)));
+        assert!(look_due(minutes(100), minutes(110)));
+        assert!(look_due(minutes(100), minutes(99)), "a clock put back");
     }
 
     #[test]
