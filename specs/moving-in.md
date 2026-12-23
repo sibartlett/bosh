@@ -719,7 +719,12 @@ so) or, a smart one, its rule; a later move adds the titles it lacks.
 
 - The Plex token is kept in memory only, for the move; never stored,
   logged or shown, and forgotten when the move ends, is stopped, or the
-  server restarts.
+  server restarts. A sign-in whose move is never started belongs to its
+  browser tab, and lasts while the tab goes on asking about the move, as
+  the bell does on every administrator's page. After an hour without
+  asking, it's forgotten at the next request about the move from any
+  administrator's web client; until one comes, it stays in memory. Past
+  [32 plans](#the-api) it can go sooner.
 - Nothing is written to Plex: the move only reads, and switching to a Home
   user is a read of Plex's.
 - Only a server the account owns can be moved in, and only by this
