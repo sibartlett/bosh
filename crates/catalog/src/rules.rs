@@ -1131,7 +1131,7 @@ impl Evaluation<'_> {
     }
 
     /// The works meeting the condition as if it weren't negated: `is` for
-    /// `is_not`, and so on.
+    /// `is_not`, and so on; for `added`'s `not_in_last`, those with no date too.
     async fn positive(&mut self, condition: &Condition) -> Result<HashSet<Uuid>, CatalogError> {
         let Some(spec) = spec(&condition.field) else { return Ok(HashSet::new()) };
         let strings: Vec<String> = condition.values.iter().filter_map(Value::as_str).map(str::to_owned).collect();
@@ -1374,11 +1374,18 @@ impl Evaluation<'_> {
                     // there.
                     let from = from.map(|d| zone.at(context::time::date_of(d), 0));
                     let to = to.map(|d| zone.at(context::time::date_of(d + 1), 0) - 1);
+                    // A work with no copy here (asked for, or its files gone)
+                    // hasn't arrived, so it isn't one added long ago: counted
+                    // here, for the negation to leave out. One never watched
+                    // is still one not watched lately.
+                    let undated = spec.name == "added" && condition.op == "not_in_last";
                     self.numbers(spec.name)
                         .await?
                         .into_iter()
                         .filter(|(_, v)| {
-                            v.is_some_and(|v| from.is_none_or(|f| v >= f as f64) && to.is_none_or(|t| v <= t as f64))
+                            v.map_or(undated, |v| {
+                                from.is_none_or(|f| v >= f as f64) && to.is_none_or(|t| v <= t as f64)
+                            })
                         })
                         .map(|(id, _)| id)
                         .collect()
@@ -1588,9 +1595,9 @@ watch AS MATERIALIZED (
                                                                      JOIN locations l ON l.id = f.location_id WHERE p.copy_id = c.id
                                                                      AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?4))))),
                                                       w.runtime) / 60000.0
-                        WHEN 'added' THEN COALESCE((SELECT MAX(v.added) FROM library_works v WHERE v.work_id = w.id
-                                                      AND (?4 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?4)))),
-                                                   w.added)
+                        WHEN 'added' THEN (SELECT MAX(v.added) FROM library_works v WHERE v.work_id = w.id
+                                             AND (?4 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?4)))
+                                             AND (?7 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?7))))
                         WHEN 'times_watched' THEN CASE WHEN w.kind = 'show'
                           THEN IFNULL((SELECT ws.times_watched FROM watch ws WHERE ws.show_id = w.id), 0)
                           ELSE (SELECT IFNULL(SUM(st.times_watched), 0) FROM work_states st

@@ -1065,7 +1065,12 @@ listed, so its works follow the library:
   Content rating sorts by the age the rating stands for, as limits read
   it (by the country it was given in; a bare age, "06", is 6;
   [accounts.md](accounts.md#limits)): ascending is youngest first, and
-  unrated comes last either way; ties by title.
+  unrated comes last either way; ties by title. Date added, as a sort or
+  a condition, is when a work came to the collection's own library, and
+  for a playlist the latest among the libraries the profile sees; a
+  show's is its newest episode's. A work with no copy there, such as one
+  only asked for, has no date: no Date added condition keeps it, "not in
+  the last 30 days" included.
 - Rules are kept as data (JSON, versioned), checked when saved, and
   evaluated by the same query code as listings, with the profile's limits
   applied as always.

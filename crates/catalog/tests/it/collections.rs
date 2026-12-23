@@ -593,6 +593,63 @@ async fn a_shuffle_lasts_the_day_in_the_servers_time_zone() {
     assert_eq!(order().await, before, "the same day in New York");
 }
 
+/// A film in two libraries arrived in each on its own day: a collection's
+/// rule goes by its library's, a playlist's by the newest the profile sees.
+#[tokio::test]
+async fn a_rules_date_added_is_its_own_librarys() {
+    let (f, [inception, heat, up, paddington]) = movies().await;
+    // Up came to Movies 400 days ago, and to Kids Movies now.
+    let mut tx = f.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable, added)
+         VALUES (?1, ?2, ?2, 'movie', 1, 1, ?3)",
+    )
+    .bind(OTHER)
+    .bind(up)
+    .bind(i64::try_from(NOW).unwrap() * 1000)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let all = Access::everything();
+    let newest = json!({ "version": 1, "kind": "movie", "sort": { "by": "added", "descending": true } });
+    assert_eq!(f.found(&all, newest.clone(), RuleScope::Library(MOVIES)).await, vec![inception, heat, up]);
+    assert_eq!(f.found(&all, newest.clone(), RuleScope::Library(OTHER)).await, vec![up, paddington]);
+    assert_eq!(f.found(&all, newest.clone(), RuleScope::Everywhere).await, vec![up, paddington, inception, heat]);
+    // Everywhere is still only what the profile sees.
+    let movies = Access::new(Some(vec![MOVIES]), Vec::<Rule>::new());
+    assert_eq!(f.found(&movies, newest, RuleScope::Everywhere).await, vec![inception, heat, up]);
+    let lately = json!({ "version": 1, "kind": "movie", "match": { "all": [
+        { "field": "added", "op": "in_last", "values": [30], "unit": "days" } ] } });
+    assert_eq!(f.found(&all, lately.clone(), RuleScope::Library(MOVIES)).await, vec![inception]);
+    let long_ago = json!({ "version": 1, "kind": "movie", "match": { "all": [
+        { "field": "added", "op": "not_in_last", "values": [30], "unit": "days" } ] } });
+    assert_eq!(f.found(&all, long_ago.clone(), RuleScope::Library(MOVIES)).await, vec![heat, up]);
+    assert_eq!(f.found(&all, long_ago.clone(), RuleScope::Everywhere).await, vec![heat]);
+    // Its only copy is in Kids Movies: no date in Movies, whenever the
+    // server first had it, so it was added there neither lately nor long ago.
+    f.sql(
+        "UPDATE library_works SET copies = 0, reachable = 0, added = NULL WHERE work_id = ?1 AND library_id = ?2",
+        up,
+        MOVIES,
+    )
+    .await;
+    f.sql(
+        "UPDATE works SET added = (SELECT added FROM library_works WHERE work_id = ?1 AND library_id = ?2) WHERE id = ?1",
+        up,
+        OTHER,
+    )
+    .await;
+    assert_eq!(f.found(&all, lately.clone(), RuleScope::Library(MOVIES)).await, vec![inception]);
+    assert_eq!(f.found(&movies, lately, RuleScope::Everywhere).await, vec![inception]);
+    assert_eq!(f.found(&all, long_ago.clone(), RuleScope::Library(MOVIES)).await, vec![heat]);
+    assert_eq!(f.found(&movies, long_ago, RuleScope::Everywhere).await, vec![heat]);
+    // Never watched is still not watched lately.
+    let unwatched = json!({ "version": 1, "kind": "movie", "match": { "all": [
+        { "field": "last_watched", "op": "not_in_last", "values": [30], "unit": "days" } ] } });
+    assert_eq!(f.found(&all, unwatched, RuleScope::Library(MOVIES)).await, vec![heat, inception, up]);
+}
+
 #[tokio::test]
 async fn rule_dates_count_days_in_the_servers_time_zone() {
     let mut f = fixture().await;
