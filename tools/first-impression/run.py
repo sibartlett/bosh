@@ -593,8 +593,12 @@ class Run:
         server = self.bench.api("GET", "/api/v1/server").json()
         bosh = {"version": server.get("version")}
         commit, given = server.get("commit"), self.args.commit
-        if commit and given and not given.startswith(commit) and not commit.startswith(given):
-            self.log(f"The server says it was built from {commit}, not {given}: recording {commit}")
+        mismatch = None
+        # A tag or a branch can't be compared with the server's hash.
+        if commit and re.fullmatch(r"[0-9a-fA-F]{7,40}", given or ""):
+            if not given.lower().startswith(commit) and not commit.startswith(given.lower()):
+                mismatch = f"The server says it was built from {commit}, not {given}: {commit} is recorded"
+                self.log(mismatch)
         commit = commit or given
         if commit:
             bosh["commit"] = commit
@@ -629,6 +633,8 @@ class Run:
         found.update({x: "<folder>" for x in [folder, posixpath.normpath(folder) if folder else ""] if x})
         found.update({x: "<name>" for x in names if x})
         self.results.scrub = sorted(found.items(), key=lambda kv: len(kv[0]), reverse=True)
+        if mismatch:
+            self.results.note(mismatch)
         for text in self.args.note or []:
             self.results.note(text)
         self.libraries = self.bench.api("GET", "/api/v1/libraries").json()

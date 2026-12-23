@@ -1098,7 +1098,7 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   media, pictures, downloads, the event stream, logs followed and any
   other stream never are. Those over 128 KiB are compressed on background
   threads, two at once at most, never behind a scan's pictures. One that
-  waits two seconds for its turn is sent as it is, and one whose client
+  waits a second for its turn is sent as it is, and one whose client
   disconnects first isn't compressed at all.
   Answers that carry secrets (keys, tokens,
   codes, sessions, stream addresses: sign-in, the account, backups,

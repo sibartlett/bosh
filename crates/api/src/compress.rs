@@ -167,9 +167,10 @@ const IN_THE_BACKGROUND: usize = 128 * 1024;
 const AT_ONCE: usize = 2;
 
 /// How long a large answer waits for its turn before it's sent as it is, so
-/// a rush of them holds nobody's page. Longer than a few take on a modest
-/// server: over a slow link, the whole answer takes longer still.
-const WAITS_FOR: Duration = Duration::from_secs(2);
+/// a rush of them holds nobody's page: long enough for the few ahead of it on
+/// a modest server, as a slow link takes longer over the whole answer, and
+/// short enough for a fast one, which hardly gains from the gzip.
+const WAITS_FOR: Duration = Duration::from_secs(1);
 
 /// The turns large answers take to be gzipped, apart from the processor
 /// pool's queue, where someone's page would wait behind a scan's pictures

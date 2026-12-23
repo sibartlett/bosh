@@ -4,7 +4,7 @@
 //! so a new commit doesn't build the API again.
 
 use std::env;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn main() {
@@ -32,16 +32,23 @@ fn from_git() -> Option<String> {
     if !Path::new("../../.git").exists() {
         return None;
     }
-    // Built again when HEAD moves, which its log notes each time; where logs
-    // are off, its branch's file does, once it has one. A file that isn't
-    // there would count as changed at every build.
-    let branch = git(&["symbolic-ref", "-q", "HEAD"]);
-    for watched in ["HEAD", "logs/HEAD"].into_iter().chain(branch.as_deref()) {
-        if let Some(path) = git(&["rev-parse", "--git-path", watched]).filter(|p| Path::new(p).exists()) {
-            println!("cargo:rerun-if-changed={path}");
-        }
+    let Some(commit) = git(&["rev-parse", "HEAD"]) else {
+        // Git can't read it, or isn't installed: asked again at every build,
+        // as a file that isn't there counts as changed.
+        println!("cargo:rerun-if-changed=../../.git/unread");
+        return None;
+    };
+    // Built again when HEAD moves, which its log notes each time. Where logs
+    // are off, its branch's file does, or the folder that file will be in.
+    let path = |name: &str| git(&["rev-parse", "--git-path", name]).map(PathBuf::from);
+    let moves = path("logs/HEAD").filter(|log| log.exists()).or_else(|| {
+        let branch = path(&git(&["symbolic-ref", "-q", "HEAD"])?)?;
+        branch.ancestors().find(|p| p.exists()).map(Path::to_owned)
+    });
+    for watched in path("HEAD").into_iter().chain(moves) {
+        println!("cargo:rerun-if-changed={}", watched.display());
     }
-    git(&["rev-parse", "HEAD"])
+    Some(commit)
 }
 
 fn git(args: &[&str]) -> Option<String> {
