@@ -15,7 +15,8 @@ Stop following. [Approvals](#phase-8-approvals) and
 Version 1 includes recording rules, following shows, the episode and
 recording calendar, and native requests and approvals. Phase 7's
 requests through Radarr and Sonarr are built, with no approval; phase 8
-adds approval for other members. Requests is also where titles that aren't here are found, in rows to request
+adds approval for other members. Requests is also where titles that
+aren't here are found, in rows to request
 ([catalog.md](catalog.md#requests-rows)); they replaced Discover (RQ6)
 in RQ9, whose rows of what's here went to Home. The movie release
 calendar and a one-time import from Seerr follow separately. See the
