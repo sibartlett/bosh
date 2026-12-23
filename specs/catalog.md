@@ -1614,7 +1614,10 @@ From Pley's search, which finds what people mean through slips.
   people's names and characters, collection and box set names, and Live TV channels
   by name, number and what's on, for those who may watch Live TV.
 - **Words in any order**, each word of the query matching the start of a
-  word in the name; case, accents, apostrophes and punctuation aside. A
+  word in the name; case, accents, apostrophes and punctuation aside.
+  Letters often typed as plain ones are spelled so in the index and in the
+  query alike: œ and æ as oe and ae, ß as ss, ł, ø, đ and ı as l, o, d and
+  i, so "coeur" finds "Cœur" and "cœur" finds "Coeur". A
   year at the end ("alien 1979") keeps titles of that year or one either
   side, unless no title of those years has the other words, when it's a
   word of the title ("blade runner 2049").

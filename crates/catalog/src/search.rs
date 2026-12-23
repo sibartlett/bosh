@@ -514,7 +514,7 @@ impl Catalog {
                      JOIN works w ON w.id = sn.id
                      WHERE search_words MATCH ?1 AND sn.kind = 'work'
                        AND (?3 IS NULL OR sn.rowid IN (SELECT rowid FROM search_chars WHERE search_chars MATCH ?3))
-                       AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) j WHERE instr(sn.name, j.value) = 0))
+                       AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) j WHERE instr(sn.words, j.value) = 0))
                        AND (?5 IS NULL OR w.year BETWEEN ?5 - 1 AND ?5 + 1)
                        AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
                                    AND (?7 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?7))))
@@ -562,7 +562,7 @@ impl Catalog {
                FROM (SELECT sn.id, sn.name FROM search_chars f JOIN search_names sn ON sn.rowid = f.rowid
                      JOIN works w ON w.id = sn.id
                      WHERE search_chars MATCH ?1 AND sn.kind = 'work'
-                       AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) j WHERE instr(sn.name, j.value) = 0))
+                       AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) j WHERE instr(sn.words, j.value) = 0))
                        AND (?4 IS NULL OR w.year BETWEEN ?4 - 1 AND ?4 + 1)
                        AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
                                    AND (?6 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?6))))
@@ -609,7 +609,9 @@ impl Catalog {
                               AND (ws.watched = 1 OR ws.times_watched > 0)) AS "watched!: bool"
                FROM (SELECT sn.id, sn.name FROM search_names sn JOIN works w ON w.id = sn.id
                      WHERE sn.kind = 'work'
-                       AND NOT EXISTS (SELECT 1 FROM json_each(?1) j WHERE instr(sn.name, j.value) = 0)
+                       AND NOT EXISTS (SELECT 1 FROM json_each(?1) j
+                                       WHERE instr(CASE WHEN j.value GLOB '*[a-z]*' THEN sn.words ELSE sn.name END,
+                                                   j.value) = 0)
                        AND (?3 IS NULL OR w.year BETWEEN ?3 - 1 AND ?3 + 1)
                        AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
                                    AND (?5 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?5))))
@@ -1078,10 +1080,11 @@ impl Words {
 
 /// A text's words as compared: lower case, without apostrophes, and
 /// without accents on Latin letters, split at what isn't a letter or a
-/// digit; fullwidth Latin letters and digits as their usual forms. Close
-/// to how FTS5's tokenizer (`unicode61 remove_diacritics 2`) folds names,
-/// and never further for what people type: other scripts' letters are kept
-/// as they are (й isn't и, Hangul isn't split).
+/// digit; fullwidth Latin letters and digits as their usual forms, and
+/// letters also written with plain ones so ("cœur" is "coeur"). Close to
+/// how FTS5's tokenizer (`unicode61 remove_diacritics 2`) folds names, and
+/// never further for what people type: other scripts' letters are kept as
+/// they are (й isn't и, Hangul isn't split).
 pub fn fold(text: &str) -> Vec<String> {
     let mut words = Vec::new();
     let mut word = String::new();
@@ -1106,7 +1109,9 @@ pub fn fold(text: &str) -> Vec<String> {
         if matches!(c, '\'' | '\u{2019}' | '\u{02bc}') {
             continue;
         }
-        if let Some(c) = unaccented(c) {
+        if let Some(plain) = plain(c) {
+            word.push_str(plain);
+        } else if let Some(c) = unaccented(c) {
             add(c, &mut word, &mut words);
         }
     }
@@ -1114,6 +1119,23 @@ pub fn fold(text: &str) -> Vec<String> {
         words.push(word);
     }
     words
+}
+
+/// A Latin letter FTS5's tokenizer keeps as it is and people also write
+/// with plain ones, as search spells it. `search_names.words`, which the
+/// indexes read, spells them the same way: a letter here is one there too
+/// (20270640000000_catalog_drives_and_spellings.sql).
+fn plain(c: char) -> Option<&'static str> {
+    Some(match c {
+        'œ' | 'Œ' => "oe",
+        'æ' | 'Æ' => "ae",
+        'ß' | 'ẞ' => "ss",
+        'ł' | 'Ł' => "l",
+        'ø' | 'Ø' => "o",
+        'đ' | 'Đ' => "d",
+        'ı' => "i",
+        _ => return None,
+    })
 }
 
 /// `c` without its accent if it's a Latin letter; none for an accent
@@ -1177,7 +1199,8 @@ mod tests {
         assert_eq!(fold("ＨＥＡＴ　１９９５"), ["heat", "1995"]);
         assert_eq!(fold("ＤＯＮ＇Ｔ ＬＯＯＫ ＵＰ"), fold("Don't Look Up"));
         assert_eq!(to_fullwidth("naruto2"), "ｎａｒｕｔｏ２");
-        assert_eq!(fold("Łódź"), ["łodz"]);
+        assert_eq!(fold("Łódź"), ["lodz"]);
+        assert_eq!(fold("ŒÆẞŁØĐ œæßłøđı"), ["oeaesslod", "oeaesslodi"]);
         assert_eq!(fold("Ame\u{301}lie"), ["amelie"]);
         assert_eq!(fold("千と千尋の神隠し"), ["千と千尋の神隠し"]);
     }
