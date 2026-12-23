@@ -10,6 +10,10 @@ collections. Each collection belongs to one library. Anyone with access
 to that library can [browse its collections](/docs/using-bosh/lists-and-playlists/#browse-a-collection)
 within their viewing limits.
 
+If you’re in **TV mode**, select your profile picture and choose
+**Exit TV mode** to see the collection’s **More** menu and **Arrange
+Home’s rows**.
+
 ## Pick titles by hand
 
 For a manual collection, you choose the titles and their order. These
@@ -19,8 +23,14 @@ examples use a movie library called **Movies**.
    **Collections → New collection**.
 2. Name it _Weekend picks_, select **Titles you choose** and
    choose **Make the collection**. It starts out empty.
-3. Open a movie in the same library and choose **More → Add to a collection**.
+3. Open a movie from **Movies** and choose **More → Add to a collection**.
    Select _Weekend picks_. Repeat for a second movie.
+
+   If _Weekend picks_ is missing, check the library name at the top of
+   the movie’s page. For a movie in several libraries, Bosh offers
+   collections from the first one in the server’s library order.
+   Try a movie that’s only in **Movies**.
+
 4. Go back to **Movies → Collections → Weekend picks**. Choose
    **More → Change the order**. Drag a movie or use the arrows to move it.
    **Remove** takes it out of the collection. Changes save as you go.
@@ -29,13 +39,14 @@ examples use a movie library called **Movies**.
 [Open Movies → Collections in the demo](/demo/libraries/movies/collections).
 As Alex, you can browse _Open Movies_, make _Weekend picks_ and
 [show it as a row](#show-and-arrange-rows). **Reset demo** undoes your
-changes. The demo doesn’t run smart rules or preview their results.
-Use a development build of Bosh for those steps.
+changes.
 
 ## Make a smart collection
 
 A smart collection updates itself. For example, _New to you_ shows
 movies added in the last 30 days that the person browsing hasn’t started.
+Use a development build of Bosh for this example. The demo can’t run
+or preview smart rules.
 
 1. Open **Movies → Collections → New collection**. Enter _New to you_
    and make sure **Whatever a rule finds** is selected.
@@ -63,25 +74,35 @@ she’s allowed to see, she can still open the empty collection.
 
 ## Check why a movie is missing
 
-For both filtering and sorting, **Date added** is when the title arrived
+For both filtering and sorting, **Date added** uses the date recorded
 in this collection’s library. If a movie came to **Movies** last year
 and to **Movies 4K** yesterday, it won’t appear in _New to you_ in
-**Movies**. For a show, Bosh uses the most recently added episode.
-A movie you’ve requested has no date until a copy arrives.
+**Movies**.
+
+If you [moved from Plex](/docs/getting-started/move-from-plex/#check-the-result),
+Bosh keeps Plex’s **Date added** when it’s earlier. A movie you added
+to Plex last year won’t appear in _New to you_ even if you imported it
+today.
+
+For a show, Bosh uses the most recently added episode. A movie you’ve
+requested has no date until a copy arrives.
 
 If the preview is empty, try a longer period. If you’re checking
 another profile, switch back to your own name to compare.
 
 ## Show and arrange rows
 
-1. Open a collection and choose **More**. Under **Show as a row on**,
-   choose **Home** or **Movies home**. To show it in both places,
-   open **More** again and choose the other one. You can also check
+1. As an administrator, open a collection and choose **More**. Under
+   **Show as a row on**, look at **Home** and **Movies home**. A row
+   number means the collection is already there. Selecting it again
+   removes the row for everyone.
+2. Choose a page marked **Not a row**. If both pages say **Not a row**,
+   you can reopen **More** to add the second row. You can also check
    both boxes when you create the collection.
-2. On **Home**, scroll to the bottom and choose **Arrange Home’s rows**.
+3. On **Home**, scroll to the bottom and choose **Arrange Home’s rows**.
    For the library’s home, open **Movies → Recommended** and choose
    **Arrange this library’s rows** at the bottom.
-3. Use the arrows to move a row. Choose **Take off** to remove the row
+4. Use the arrows to move a row. Choose **Take off** to remove the row
    and keep the collection, or **Add a row** to put it back. Look for
    **Saved**.
 
@@ -104,6 +125,8 @@ _Open Worlds Collection_ to see the films in order.
 ## Make a personal smart playlist
 
 Any profile can make a smart playlist. Only you can see yours.
+Use a development build of Bosh for these steps. In the demo, you can
+only [make a playlist by hand](/docs/using-bosh/lists-and-playlists/#make-a-playlist).
 
 1. Open **Playlists → New playlist**. On a phone, look under **Libraries**.
 2. Enter a name and choose **Whatever a rule finds**. Try the two
