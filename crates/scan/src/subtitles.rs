@@ -187,7 +187,8 @@ mod tests {
     use sources_api::{EntryKind, SourcePath};
 
     fn entry(path: &str) -> Entry {
-        Entry { path: SourcePath::new(path).unwrap(), kind: EntryKind::File, size: 10, modified: None, version: None }
+        let path = SourcePath::new(path).unwrap();
+        Entry { path, kind: EntryKind::File, size: 10, modified: None, version: None, drive: None }
     }
 
     /// The words between a video's name and a subtitle file's extension.

@@ -124,6 +124,22 @@ pub struct FakeEpisode {
     pub overview: &'static str,
     /// Its guest stars: (person id, name, character).
     pub guests: &'static [(u64, &'static str, &'static str)],
+    /// Its name and overview in other languages, by the language (`fr`),
+    /// either empty where nobody has translated it: TMDB then makes up a
+    /// name of its number. A language not listed answers in English.
+    pub translations: &'static [(&'static str, &'static str, &'static str)],
+}
+
+impl FakeEpisode {
+    /// Its name and overview as asked for in `language`.
+    fn words(&self, language: Option<&str>) -> (String, &'static str) {
+        let language = language.and_then(|l| l.split('-').next()).unwrap_or("en");
+        match self.translations.iter().find(|(l, _, _)| *l == language) {
+            Some((_, "", overview)) => (format!("Épisode {}", self.number), overview),
+            Some((_, name, overview)) => ((*name).to_owned(), overview),
+            None => (self.name.to_owned(), self.overview),
+        }
+    }
 }
 
 impl FakeShow {
@@ -159,6 +175,7 @@ impl FakeShow {
                 date: "",
                 overview: "",
                 guests: &[],
+                translations: &[],
             })
             .collect();
         self.seasons.push(FakeSeason { number, episodes });
@@ -168,7 +185,7 @@ impl FakeShow {
 
 impl FakeEpisode {
     pub fn new(number: u32, name: &'static str, date: &'static str) -> Self {
-        Self { number, name, date, overview: "", guests: &[] }
+        Self { number, name, date, overview: "", guests: &[], translations: &[] }
     }
 }
 
@@ -626,7 +643,7 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
                     for asked in query("append_to_response").unwrap_or_default().split(',') {
                         let Some(number) = asked.strip_prefix("season/") else { continue };
                         if let Some(season) = show.seasons.iter().find(|s| s.number.to_string() == number) {
-                            details[asked] = season_details(&show, season);
+                            details[asked] = season_details(&show, season, query("language").as_deref());
                         }
                     }
                     (200, details)
@@ -641,7 +658,7 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
                 .find(|s| s.id.to_string() == *id)
                 .and_then(|show| show.seasons.iter().find(|s| s.number.to_string() == *number).map(|s| (show, s)));
             match season {
-                Some((show, season)) => (200, season_details(show, season)),
+                Some((show, season)) => (200, season_details(show, season, query("language").as_deref())),
                 None => not_found(),
             }
         }
@@ -918,7 +935,7 @@ fn show_details(show: &FakeShow, pictures: Option<&str>) -> Value {
     })
 }
 
-fn season_details(show: &FakeShow, season: &FakeSeason) -> Value {
+fn season_details(show: &FakeShow, season: &FakeSeason, language: Option<&str>) -> Value {
     json!({
         "season_number": season.number,
         "name": if season.number == 0 { "Specials".to_owned() } else { format!("Season {}", season.number) },
@@ -929,8 +946,8 @@ fn season_details(show: &FakeShow, season: &FakeSeason) -> Value {
             "id": show.id * 10_000 + u64::from(season.number) * 100 + u64::from(e.number),
             "episode_number": e.number,
             "season_number": season.number,
-            "name": e.name,
-            "overview": e.overview,
+            "name": e.words(language).0,
+            "overview": e.words(language).1,
             "air_date": if e.date.is_empty() { Value::Null } else { e.date.into() },
             "runtime": 44,
             "vote_average": 8.0,

@@ -34,6 +34,7 @@ test-util = []
 context = { workspace = true, features = ["test-util"] }
 # This crate's own test hooks, for its tests.
 scan = { workspace = true, features = ["test-util"] }
+schemars.workspace = true
 serde_json.workspace = true
 sources-local.workspace = true
 sqlx.workspace = true

@@ -15,7 +15,7 @@ use axum::routing::post;
 use catalog::{Mark, PeopleData};
 
 use crate::client::Q;
-use crate::ids::{hex, parse};
+use crate::ids::hex;
 use crate::items::{UserData, check_user, folder_data, user_data};
 use crate::shows;
 use crate::{Caller, Jellyfin, JfError, JfResult};
@@ -71,7 +71,7 @@ async fn user_unplayed(
 /// Marks the work and answers its watch state as apps read it. Once the
 /// mark is kept it's answered, even if its place can't be read back.
 pub(crate) async fn mark(jellyfin: &Jellyfin, caller: &Caller, id: &str, mark: Mark) -> JfResult<Json<UserData>> {
-    let work = parse(id).ok_or(JfError::NotFound)?;
+    let work = jellyfin.item_named(caller.token.id, id).ok_or(JfError::NotFound)?.id;
     let catalog = &jellyfin.inner.catalog;
     let profile = caller.token.profile;
     if !catalog.sees(&caller.limits.access, work).await? {

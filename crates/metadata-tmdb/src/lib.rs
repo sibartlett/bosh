@@ -69,6 +69,8 @@ const MOVIE_AT_MOST: usize = 8 * 1024 * 1024;
 /// The most seasons asked for in one call: TMDB appends at most 20
 /// answers to one.
 const SEASONS_A_CALL: usize = 20;
+/// The language episodes with no translation are asked for in.
+const ENGLISH: &str = "en-US";
 /// The size a title that isn't here has its poster fetched at, as a work's
 /// is.
 const TITLE_POSTER: &str = "w780";
@@ -339,6 +341,84 @@ impl Client {
         }
     }
 
+    /// One season, as TMDB has it in `language`.
+    async fn season_in(&self, show: &str, number: u32, language: &str) -> metadata_api::Result<Option<Season>> {
+        let season = number.to_string();
+        let found: Option<tv::TmdbSeason> =
+            self.get_json_up_to(&["tv", show, "season", &season], &[("language", language)], MOVIE_AT_MOST).await?;
+        Ok(found.map(|season| season.into_season(number)))
+    }
+
+    /// Seasons, as TMDB has them in `language`: up to [`SEASONS_A_CALL`] a
+    /// request, appended to the show's own answer; a batch whose answer
+    /// can't be read (too large, say) or doesn't come is asked for a season
+    /// at a time, as is a season the answer leaves out.
+    async fn seasons_in(&self, show: &str, numbers: &[u32], language: &str) -> metadata_api::Result<Vec<Season>> {
+        if !is_id(show) {
+            return Ok(Vec::new());
+        }
+        let mut seasons = Vec::new();
+        for batch in numbers.chunks(SEASONS_A_CALL) {
+            let names: Vec<String> = batch.iter().map(|n| format!("season/{n}")).collect();
+            let appended = names.join(",");
+            let query = [("language", language), ("append_to_response", appended.as_str())];
+            let answer: Option<tv::AppendedSeasons> =
+                match self.get_json_up_to(&["tv", show], &query, MOVIE_AT_MOST).await {
+                    // Too large to read, or too long to come: a season at a
+                    // time, as each of those comes sooner.
+                    Err(ProviderError::Malformed(_) | ProviderError::Unavailable(_)) if batch.len() > 1 => {
+                        for number in batch {
+                            seasons.extend(self.season_in(show, *number, language).await?);
+                        }
+                        continue;
+                    }
+                    answer => answer?,
+                };
+            let Some(tv::AppendedSeasons(mut found)) = answer else { return Ok(seasons) };
+            for number in batch {
+                if let Some(at) = found.iter().position(|(n, _)| n == number) {
+                    let (_, season) = found.swap_remove(at);
+                    seasons.push(season.into_season(*number));
+                } else {
+                    // The show lists it, so one left out is asked for on
+                    // its own: a 404 then says it has none.
+                    seasons.extend(self.season_in(show, *number, language).await?);
+                }
+            }
+        }
+        Ok(seasons)
+    }
+
+    /// `seasons`, as TMDB has them in `language`, with English for the
+    /// episodes nobody has translated: the seasons with one are asked for
+    /// once more, and only what they lack is taken ([`tv::fill`]). A failure
+    /// that may pass fails the show, as any of its requests does, so it's
+    /// tried again.
+    async fn with_english(
+        &self,
+        show: &str,
+        mut seasons: Vec<Season>,
+        language: &str,
+    ) -> metadata_api::Result<Vec<Season>> {
+        let lacking: Vec<u32> = seasons.iter().filter(|s| tv::untranslated(s)).map(|s| s.number).collect();
+        if lacking.is_empty() || primary_language(language).eq_ignore_ascii_case(primary_language(ENGLISH)) {
+            return Ok(seasons);
+        }
+        let english = match self.seasons_in(show, &lacking, ENGLISH).await {
+            Err(ProviderError::Malformed(why)) => {
+                tracing::warn!(show, "the show's seasons in English can't be read: {why}");
+                return Ok(seasons);
+            }
+            found => found?,
+        };
+        for english in english {
+            if let Some(season) = seasons.iter_mut().find(|s| s.number == english.number) {
+                tv::fill(season, english);
+            }
+        }
+        Ok(seasons)
+    }
+
     /// The work's original language as its pictures are tagged, with its
     /// logos in that language added to `images` (catalog.md#artwork):
     /// those at `path` (`movie/{id}/images`), asked for only when its own
@@ -508,17 +588,11 @@ impl MetadataProvider for Client {
             if !is_id(show) {
                 return Ok(None);
             }
-            let season = number.to_string();
-            let found: Option<tv::TmdbSeason> =
-                self.get_json_up_to(&["tv", show, "season", &season], &[("language", language)], MOVIE_AT_MOST).await?;
-            Ok(found.map(|season| season.into_season(number)))
+            let found = self.season_in(show, number, language).await?;
+            Ok(self.with_english(show, found.into_iter().collect(), language).await?.pop())
         })
     }
 
-    /// Up to [`SEASONS_A_CALL`] seasons a request, appended to the show's
-    /// own answer; a batch whose answer can't be read (too large, say) or
-    /// doesn't come is asked for a season at a time, as is a season the
-    /// answer leaves out.
     fn seasons<'a>(
         &'a self,
         show: &'a str,
@@ -526,41 +600,8 @@ impl MetadataProvider for Client {
         language: &'a str,
     ) -> BoxFuture<'a, metadata_api::Result<Vec<Season>>> {
         Box::pin(async move {
-            if !is_id(show) {
-                return Ok(Vec::new());
-            }
-            let mut seasons = Vec::new();
-            for batch in numbers.chunks(SEASONS_A_CALL) {
-                let names: Vec<String> = batch.iter().map(|n| format!("season/{n}")).collect();
-                let appended = names.join(",");
-                let query = [("language", language), ("append_to_response", appended.as_str())];
-                let answer: Option<tv::AppendedSeasons> =
-                    match self.get_json_up_to(&["tv", show], &query, MOVIE_AT_MOST).await {
-                        // Too large to read, or too long to come: a season
-                        // at a time, as each of those comes sooner.
-                        Err(ProviderError::Malformed(_) | ProviderError::Unavailable(_)) if batch.len() > 1 => {
-                            for number in batch {
-                                if let Some(season) = self.season(show, *number, language).await? {
-                                    seasons.push(season);
-                                }
-                            }
-                            continue;
-                        }
-                        answer => answer?,
-                    };
-                let Some(tv::AppendedSeasons(mut found)) = answer else { return Ok(seasons) };
-                for number in batch {
-                    if let Some(at) = found.iter().position(|(n, _)| n == number) {
-                        let (_, season) = found.swap_remove(at);
-                        seasons.push(season.into_season(*number));
-                    // The show lists it, so one left out is asked for on
-                    // its own: a 404 then says it has none.
-                    } else if let Some(season) = self.season(show, *number, language).await? {
-                        seasons.push(season);
-                    }
-                }
-            }
-            Ok(seasons)
+            let found = self.seasons_in(show, numbers, language).await?;
+            self.with_english(show, found, language).await
         })
     }
 

@@ -165,8 +165,12 @@ struct Given {
 pub(crate) struct Plays {
     plays: HashMap<String, Play>,
     order: VecDeque<String>,
-    sources: HashMap<String, Given>,
-    sources_order: VecDeque<String>,
+    /// By their id, each with the number it was last given out as.
+    sources: HashMap<Uuid, (Given, u64)>,
+    /// Each time one was given out, the latest last: an id's earlier times
+    /// are passed over.
+    sources_order: VecDeque<(Uuid, u64)>,
+    sources_given: u64,
     /// The number the next new play is given.
     next: u64,
 }
@@ -202,14 +206,14 @@ impl Plays {
         self.plays.get(id).filter(|p| p.token == token && work.is_none_or(|w| p.work == w)).cloned()
     }
 
-    /// The token's latest play of `work`, of a direct play only if
-    /// `direct`.
-    fn latest(&self, token: Uuid, work: Uuid, direct: bool) -> Option<Play> {
+    /// The token's latest play of `work` (in `copy`, if named), of a direct
+    /// play only if `direct`.
+    fn latest(&self, token: Uuid, work: Uuid, copy: Option<Uuid>, direct: bool) -> Option<Play> {
         self.order
             .iter()
             .rev()
             .filter_map(|id| self.plays.get(id))
-            .find(|p| p.token == token && p.work == work && (!direct || p.direct))
+            .find(|p| p.token == token && p.work == work && copy.is_none_or(|c| c == p.copy) && (!direct || p.direct))
             .cloned()
     }
 
@@ -253,7 +257,7 @@ impl Plays {
     /// reported it stopped. One whose session ended as the app paused goes
     /// on.
     fn playing(&self, token: Uuid, work: Uuid) -> Option<Play> {
-        self.latest(token, work, false).filter(|p| !p.stopped)
+        self.latest(token, work, None, false).filter(|p| !p.stopped)
     }
 
     /// Marks the play watched; whether it wasn't yet (or is forgotten).
@@ -267,20 +271,68 @@ impl Plays {
         }
     }
 
-    /// Remembers that media source `id` was given to `token`.
+    /// Remembers that media source `id` was given to `token`, as the last
+    /// given out, though it may have been before.
     pub(crate) fn source_given(&mut self, id: &str, token: Uuid, work: Uuid, copy: Uuid) {
-        if self.sources.insert(id.to_owned(), Given { token, work, copy }).is_none() {
-            self.sources_order.push_back(id.to_owned());
-        }
-        while self.sources_order.len() > SOURCES_AT_MOST {
-            if let Some(old) = self.sources_order.pop_front() {
-                self.sources.remove(&old);
+        let Some(id) = parse(id) else { return };
+        self.sources_given += 1;
+        self.sources.insert(id, (Given { token, work, copy }, self.sources_given));
+        self.sources_order.push_back((id, self.sources_given));
+        let latest = |sources: &HashMap<Uuid, (Given, u64)>, (id, n): &(Uuid, u64)| {
+            sources.get(id).is_some_and(|(_, last)| last == n)
+        };
+        while self.sources.len() > SOURCES_AT_MOST {
+            let Some(old) = self.sources_order.pop_front() else { break };
+            if latest(&self.sources, &old) {
+                self.sources.remove(&old.0);
             }
+        }
+        if self.sources_order.len() > 2 * SOURCES_AT_MOST {
+            let sources = &self.sources;
+            self.sources_order.retain(|given| latest(sources, given));
         }
     }
 
+    /// The sign-in, work and copy media source `id` was given for, `id`
+    /// read as any id is ([`parse`]).
     fn source(&self, id: &str) -> Option<Given> {
-        self.sources.get(&id.to_ascii_lowercase()).copied()
+        self.sources.get(&parse(id)?).map(|(given, _)| *given)
+    }
+}
+
+/// What an item's id names ([`Jellyfin::item_named`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Named {
+    pub(crate) id: Uuid,
+    /// The version it's asked for as, where the id was its media source's.
+    pub(crate) copy: Option<Uuid>,
+}
+
+impl Jellyfin {
+    /// The item `id` names for the sign-in `token`: the item's own id, or a
+    /// media source's given to that sign-in, which names its work and that
+    /// version of it. In Jellyfin a version is an item, its source's id the
+    /// item's, and players such as Moonfin on Roku send one for the other
+    /// (jellyfin.md#ids). Another sign-in's source is read as an id no item
+    /// has. Whether the profile sees the item is the caller's to check, as
+    /// for any id.
+    pub(crate) fn item_named(&self, token: Uuid, id: &str) -> Option<Named> {
+        let item = parse(id)?;
+        let given = self.plays().source(id).filter(|given| given.token == token);
+        Some(given.map_or(Named { id: item, copy: None }, |given| Named { id: given.work, copy: Some(given.copy) }))
+    }
+
+    /// The work whose pictures media source `id` opens without a token:
+    /// while its sign-in works, and its profile sees the work. `None` for an
+    /// id that isn't a source's.
+    pub(crate) async fn source_pictured(&self, id: &str) -> JfResult<Option<Uuid>> {
+        let Some(given) = self.plays().source(id) else { return Ok(None) };
+        let token = self.inner.accounts.jellyfin_token_by_id(given.token).await?.ok_or(JfError::NotFound)?;
+        let access = self.limits_of(&token).await?.access;
+        if !self.inner.catalog.sees(&access, given.work).await? {
+            return Err(JfError::NotFound);
+        }
+        Ok(Some(given.work))
     }
 }
 
@@ -566,7 +618,8 @@ async fn playback_info(
     headers: HeaderMap,
     body: Body,
 ) -> JfResult<Response> {
-    let work = parse(&id).ok_or(JfError::NotFound)?;
+    let item = jellyfin.item_named(caller.token.id, &id).ok_or(JfError::NotFound)?;
+    let work = item.id;
     // A channel plays as a live stream (jellyfin.md#live-tv).
     if let Some(answer) = crate::live_tv::playback_info(&jellyfin, &caller, work, &q, &body, &headers).await? {
         return Ok(answer);
@@ -574,13 +627,8 @@ async fn playback_info(
     crate::trickplay::opened(&jellyfin, &caller, work);
     let number = |name: &str| body.number(name).or_else(|| q.number(name));
     let flag = |name: &str| body.flag(name).or_else(|| q.flag(name));
-    // One this sign-in wasn't given (the item's own id, as Jellyfin names a
-    // work's only version, or one from an earlier sign-in) leaves the copy
-    // to the server.
-    let copy = match body.str("MediaSourceId").or(q.get("MediaSourceId")) {
-        Some(source) => copy_named(&jellyfin, &caller.token, work, source).await?,
-        None => None,
-    };
+    let source = body.str("MediaSourceId").or(q.get("MediaSourceId"));
+    let copy = version_named(&jellyfin, &caller.token, item, source).await?;
     // The token's play of the work going on, if one is: a track changed
     // as it plays.
     let playing = jellyfin.plays().playing(caller.token.id, work);
@@ -773,28 +821,33 @@ fn play_info_error(err: PlayError) -> JfResult<Response> {
         .into_response())
 }
 
-/// Who opens a stream: the caller's token, or the token a media source's
-/// id (`source`) was given to, while it still works.
+/// Who opens a stream of the item `id`, and what of it: the caller's token,
+/// or the token a media source's id (`source`, else `id`) was given to,
+/// while it still works.
 async fn stream_caller(
     jellyfin: &Jellyfin,
     caller: MaybeCaller,
     source: Option<&str>,
-    work: Uuid,
-) -> JfResult<(accounts::TokenViewer, Option<Uuid>)> {
+    id: &str,
+) -> JfResult<(accounts::TokenViewer, Named)> {
     if let Some(Caller { token, .. }) = caller.0 {
-        // One this sign-in wasn't given leaves the copy to the server.
-        let copy = match source {
-            Some(source) => copy_named(jellyfin, &token, work, source).await?,
-            None => None,
-        };
-        return Ok((token, copy));
+        let item = jellyfin.item_named(token.id, id).ok_or(JfError::NotFound)?;
+        let copy = version_named(jellyfin, &token, item, source).await?;
+        return Ok((token, Named { copy, ..item }));
     }
-    let given = source.and_then(|s| jellyfin.plays().source(s)).ok_or(JfError::Unauthorized)?;
-    if given.work != work {
+    let given = given_for(jellyfin, source, id)?;
+    if jellyfin.item_named(given.token, id).is_none_or(|item| item.id != given.work) {
         return Err(JfError::NotFound);
     }
     let token = jellyfin.inner.accounts.jellyfin_token_by_id(given.token).await?.ok_or(JfError::Unauthorized)?;
-    Ok((token, Some(given.copy)))
+    Ok((token, Named { id: given.work, copy: Some(given.copy) }))
+}
+
+/// The media source a request for the item `id` without a token stands on:
+/// the one it names, else the one its item's id is.
+fn given_for(jellyfin: &Jellyfin, source: Option<&str>, id: &str) -> JfResult<Given> {
+    let plays = jellyfin.plays();
+    source.and_then(|s| plays.source(s)).or_else(|| plays.source(id)).ok_or(JfError::Unauthorized)
 }
 
 /// `/Videos/{id}/stream[.{container}]`: the file as it is, with ranges,
@@ -834,7 +887,7 @@ async fn download(
         Some(caller) => caller.downloads(),
         // Without a token, the media source given names the sign-in.
         None => {
-            let given = q.get("MediaSourceId").and_then(|s| jellyfin.plays().source(s)).ok_or(JfError::Unauthorized)?;
+            let given = given_for(&jellyfin, q.get("MediaSourceId"), &id)?;
             let token =
                 jellyfin.inner.accounts.jellyfin_token_by_id(given.token).await?.ok_or(JfError::Unauthorized)?;
             crate::downloads_on(&jellyfin.limits_of(&token).await?, jellyfin.app_device(&token))
@@ -855,8 +908,7 @@ async fn direct_file(
     method: &Method,
     headers: &HeaderMap,
 ) -> JfResult<Response> {
-    let work = parse(id).ok_or(JfError::NotFound)?;
-    let (token, copy) = stream_caller(jellyfin, caller, q.get("MediaSourceId"), work).await?;
+    let (token, Named { id: work, copy }) = stream_caller(jellyfin, caller, q.get("MediaSourceId"), id).await?;
     let named_id = q.get("PlaySessionId");
     if let Some(answer) = alive_stream(jellyfin, &token, work, copy, named_id, method, headers).await {
         return answer;
@@ -923,7 +975,7 @@ async fn alive_stream(
     headers: &HeaderMap,
 ) -> Option<JfResult<Response>> {
     let named = named_id.and_then(|id| jellyfin.plays().named(id, token.id, Some(work)));
-    let alive = named.filter(|p| p.direct).or_else(|| jellyfin.plays().latest(token.id, work, true));
+    let alive = named.filter(|p| p.direct).or_else(|| jellyfin.plays().latest(token.id, work, None, true));
     let play = alive.filter(|p| copy.is_none_or(|c| c == p.copy))?;
     match jellyfin.inner.playback.stream(&play.key, &play.entry).await {
         Ok(answer) => Some(serve(answer, method, headers).await),
@@ -1173,14 +1225,17 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
         return Ok(StatusCode::NO_CONTENT);
     }
     let token = &caller.token;
-    let work = body.str("ItemId").and_then(parse);
+    let item = body.str("ItemId").and_then(|id| jellyfin.item_named(token.id, id));
+    let work = item.map(|item| item.id);
     let named = body.str("PlaySessionId").and_then(|id| jellyfin.plays().named(id, token.id, work));
     // Only a play it named orders its report: the latest of a work may be
     // another viewing.
     let order = named.as_ref().map(|p| p.number);
-    let play = match (named, work) {
+    let play = match (named, item) {
         (Some(play), _) => Some(play),
-        (None, Some(work)) => jellyfin.plays().latest(token.id, work, false),
+        // Asked by a version's id, a play of that version: a place in one
+        // isn't counted against another's length.
+        (None, Some(item)) => jellyfin.plays().latest(token.id, item.id, item.copy, false),
         (None, None) => None,
     };
     let given = body.number("PositionTicks").map(|t| (t / TICKS_PER_MS).max(0));
@@ -1232,7 +1287,8 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
             let works: Vec<Uuid> = queue
                 .iter()
                 .take(playback::QUEUE_AT_MOST + 1)
-                .filter_map(|item| crate::client::field(item, "Id").and_then(serde_json::Value::as_str).and_then(parse))
+                .filter_map(|item| crate::client::field(item, "Id").and_then(serde_json::Value::as_str))
+                .filter_map(|id| jellyfin.item_named(token.id, id).map(|item| item.id))
                 .collect();
             jellyfin.inner.playback.app_queue(live.session, &works, Some(work));
         }
@@ -1258,10 +1314,8 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
     // never asked `PlaybackInfo`): the place is written as playback writes
     // it. No session is started for it, as one would end whatever the
     // device plays now.
-    let named = match body.str("MediaSourceId") {
-        Some(source) => copy_named(jellyfin, token, work, source).await?,
-        None => None,
-    };
+    let item = item.unwrap_or(Named { id: work, copy: None });
+    let named = version_named(jellyfin, token, item, body.str("MediaSourceId")).await?;
     let copy = named.or(play.as_ref().map(|p| p.copy));
     match keep(jellyfin, &caller.limits.access, token.profile, work, copy, position, play.as_ref()).await {
         // Written: the play is where it was written to.
@@ -1274,6 +1328,24 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
         Err(err) => tracing::warn!("a Jellyfin app's report can't be kept: {err}"),
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The version of `item` a request names: that of its `MediaSourceId`
+/// (`source`), else the one its item's id is, else none, for the server to
+/// choose. A `source` this sign-in wasn't given (the item's own id, as
+/// Jellyfin names a work's only version, or one from an earlier sign-in)
+/// names none.
+async fn version_named(
+    jellyfin: &Jellyfin,
+    token: &accounts::TokenViewer,
+    item: Named,
+    source: Option<&str>,
+) -> JfResult<Option<Uuid>> {
+    let named = match source {
+        Some(source) => copy_named(jellyfin, token, item.id, source).await?,
+        None => None,
+    };
+    Ok(named.or(item.copy))
 }
 
 /// How long a work marked watched stays so for a report past 90 % with no
@@ -1389,8 +1461,9 @@ struct Segment {
 }
 
 /// `/MediaSegments/{itemId}`: a work's intro and credits markers
-/// (playback.md#progress-and-markers), as `Intro` and `Outro`, of the copy
-/// the app plays (its latest play of it), else the first; only the types
+/// (playback.md#progress-and-markers), as `Intro` and `Outro`, of the
+/// version its media source's id names, else the copy the app plays (its
+/// latest play of it), else the first; only the types
 /// in `includeSegmentTypes`, where it's given (repeated or joined by
 /// commas, in any case). Anything else (a channel, a work the profile
 /// doesn't see, no such item) has none: an empty list, as Jellyfin gives
@@ -1403,11 +1476,13 @@ async fn media_segments(
     q: Q,
 ) -> JfResult<Json<Segments>> {
     let none = || Json(Segments { items: Vec::new(), total_record_count: 0, start_index: 0 });
-    let Some(work) = parse(&id) else { return Ok(none()) };
+    let Some(Named { id: work, copy: version }) = jellyfin.item_named(caller.token.id, &id) else {
+        return Ok(none());
+    };
     let Some(found) = jellyfin.inner.catalog.work_to_play(&caller.limits.access, work).await? else {
         return Ok(none());
     };
-    let playing = jellyfin.plays().latest(caller.token.id, work, false).map(|p| p.copy);
+    let playing = version.or_else(|| jellyfin.plays().latest(caller.token.id, work, None, false).map(|p| p.copy));
     let copy = playing.and_then(|c| found.copies.iter().find(|copy| copy.id == c)).or(found.copies.first());
     let Some(copy) = copy else { return Ok(none()) };
     let timeline = jellyfin.inner.catalog.timeline_of(copy.id, None).await?;
@@ -1510,9 +1585,8 @@ async fn subtitle_file(
     if asked.from < 0 {
         return Err(JfError::NotFound);
     }
-    let work = parse(asked.id).ok_or(JfError::NotFound)?;
     let index: i64 = asked.index.parse().map_err(|_| JfError::NotFound)?;
-    let (token, copy) = stream_caller(jellyfin, caller, Some(asked.source), work).await?;
+    let (token, Named { id: work, copy }) = stream_caller(jellyfin, caller, Some(asked.source), asked.id).await?;
     let play = jellyfin.plays().with_subtitles(token.id, work, copy, index).ok_or(JfError::NotFound)?;
     let writer = cues::Writer::new(format, asked.from / TICKS_PER_MS, asked.keep_times);
     send_subtitles(jellyfin, play.key, index, writer, method).await
@@ -1770,8 +1844,8 @@ mod tests {
         assert!(plays.named("a", Uuid::from_u128(1), Some(Uuid::from_u128(2))).is_some());
         assert!(plays.named("a", Uuid::from_u128(3), None).is_none(), "another sign-in's");
         assert!(plays.named("a", Uuid::from_u128(1), Some(Uuid::from_u128(4))).is_none(), "another work's");
-        assert_eq!(plays.latest(Uuid::from_u128(1), Uuid::from_u128(2), false).unwrap().id, "b");
-        assert_eq!(plays.latest(Uuid::from_u128(1), Uuid::from_u128(2), true).unwrap().id, "a");
+        assert_eq!(plays.latest(Uuid::from_u128(1), Uuid::from_u128(2), None, false).unwrap().id, "b");
+        assert_eq!(plays.latest(Uuid::from_u128(1), Uuid::from_u128(2), None, true).unwrap().id, "a");
         assert_eq!(plays.by_key("KEY-A").map(|p| p.id), Some("a".to_owned()));
     }
 
@@ -1781,7 +1855,7 @@ mod tests {
         plays.insert(play("a", 1, 2, true));
         plays.insert(play("b", 1, 2, true));
         plays.insert(play("a", 1, 2, true));
-        assert_eq!(plays.latest(Uuid::from_u128(1), Uuid::from_u128(2), true).unwrap().id, "a");
+        assert_eq!(plays.latest(Uuid::from_u128(1), Uuid::from_u128(2), None, true).unwrap().id, "a");
         assert_eq!(plays.order, ["b", "a"]);
         assert!(plays.claim_watched("a"));
         assert!(!plays.claim_watched("a"), "claimed already");
@@ -1801,5 +1875,18 @@ mod tests {
             plays.source_given(&format!("{n:032x}"), Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
         }
         assert_eq!(plays.sources.len(), SOURCES_AT_MOST);
+        // One given again is as new as any, and its times given are bounded.
+        let first = format!("{:032x}", 10);
+        assert!(plays.source(&format!("{:032x}", 9)).is_none() && plays.source(&first).is_some());
+        for _ in 0..3 * SOURCES_AT_MOST {
+            plays.source_given(&first, Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+        }
+        assert!(plays.sources_order.len() <= 2 * SOURCES_AT_MOST + 1, "{}", plays.sources_order.len());
+        for n in 1..SOURCES_AT_MOST {
+            let id = format!("{:032x}", SOURCES_AT_MOST * 2 + n);
+            plays.source_given(&id, Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+        }
+        assert_eq!(plays.sources.len(), SOURCES_AT_MOST);
+        assert!(plays.source(&first).is_some());
     }
 }

@@ -600,6 +600,134 @@ mod tests {
         db.close().await;
     }
 
+    /// Names already here are searched by the new spelling, and files
+    /// missing or there stay as they were
+    /// (20270640000000_catalog_drives_and_spellings.sql).
+    #[tokio::test]
+    async fn names_already_here_are_spelled_as_search_spells_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bosh.db");
+        let older = before(&dir.path().join("older"), 20_270_640_000_000).await;
+        let db = Db::open_with(&path, 2, older).await.unwrap();
+        db.migrate().await.unwrap();
+        let mut tx = db.write().await.unwrap();
+        let id = |n: u8| {
+            let mut id = vec![0u8; 16];
+            id[15] = n;
+            id
+        };
+        for (sql, ids) in [
+            (
+                "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+                 VALUES (?, 'Films', 'movies', 0, 'fr', 'FR', 0, 1)",
+                &[1][..],
+            ),
+            (
+                "INSERT INTO locations (id, library_id, connection_id, root, position) VALUES (?, ?, ?, '/f', 0)",
+                &[2, 1, 3],
+            ),
+        ] {
+            let query = ids.iter().fold(sqlx::query(sql), |query, n| query.bind(id(*n)));
+            query.execute(&mut *tx).await.unwrap();
+        }
+        // The first there, the second missing: hidden, and to be removed.
+        for (n, title, missing) in [(10u8, "Un c\u{153}ur en hiver", None), (11, "Die Stra\u{df}e", Some(5))] {
+            sqlx::query(
+                "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
+                 VALUES (?1, 'movie', ?1, 'fr', ?2, ?2, 'provider', 1)",
+            )
+            .bind(id(n))
+            .bind(title)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+            sqlx::query("INSERT INTO files (id, location_id, path, size, change_seq, added, missing_since) VALUES (?1, ?2, ?3, 1, 1, 0, ?4)")
+                .bind(id(n + 10))
+                .bind(id(2))
+                .bind(title)
+                .bind(missing)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO copies (id, work_id, origin, added, seq) VALUES (?1, ?2, 'scanned', 0, 1)")
+                .bind(id(n + 20))
+                .bind(id(n))
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO copy_parts (copy_id, position, file_id) VALUES (?1, 0, ?2)")
+                .bind(id(n + 20))
+                .bind(id(n + 10))
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+        }
+        for (n, name, folded) in
+            [(40u8, "Mads J\u{f8}rgensen", " mads j\u{f8}rgensen "), (41, "Zoe Saldana", " zoe saldana ")]
+        {
+            sqlx::query(
+                "INSERT INTO people (id, name, sort_name, folded, language, seq) VALUES (?1, ?2, ?2, ?3, 'fr', 1)",
+            )
+            .bind(id(n))
+            .bind(name)
+            .bind(folded)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+        tx.commit().await.unwrap();
+        db.close().await;
+
+        let db = open(&dir).await;
+        db.migrate().await.unwrap();
+        for (query, found) in [("coeur", 10), ("strasse", 11)] {
+            let works: Vec<Vec<u8>> = sqlx::query_scalar(
+                "SELECT DISTINCT n.id FROM search_words f JOIN search_names n ON n.rowid = f.rowid WHERE search_words MATCH ?",
+            )
+            .bind(query)
+            .fetch_all(db.read())
+            .await
+            .unwrap();
+            assert_eq!(works, [id(found)], "{query}");
+        }
+        let chars: i64 = sqlx::query_scalar("SELECT COUNT(DISTINCT n.id) FROM search_chars f JOIN search_names n ON n.rowid = f.rowid WHERE search_chars MATCH 'coeur'")
+            .fetch_one(db.read())
+            .await
+            .unwrap();
+        assert_eq!(chars, 1);
+        let folded: Vec<String> =
+            sqlx::query_scalar("SELECT folded FROM people ORDER BY id").fetch_all(db.read()).await.unwrap();
+        assert_eq!(folded, [" mads jorgensen ", " zoe saldana "]);
+        let files: Vec<(Option<i64>, Option<Vec<u8>>)> =
+            sqlx::query_as("SELECT missing_since, drive_id FROM files ORDER BY id").fetch_all(db.read()).await.unwrap();
+        assert_eq!(files, [(None, None), (Some(5), None)]);
+        let hidden: Vec<Vec<u8>> =
+            sqlx::query_scalar("SELECT copy_id FROM hidden_copies").fetch_all(db.read()).await.unwrap();
+        assert_eq!(hidden, [id(31)]);
+        // The triggers are the new ones: a name changed leaves nothing behind.
+        let mut tx = db.write().await.unwrap();
+        sqlx::query("UPDATE works SET title = 'L\u{e6}ra', sort_title = 'L\u{e6}ra' WHERE id = ?")
+            .bind(id(10))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        for index in ["search_words", "search_chars"] {
+            let check = format!("INSERT INTO {index} ({index}, rank) VALUES ('integrity-check', 1)");
+            sqlx::query(sqlx::AssertSqlSafe(check)).execute(&mut *tx).await.unwrap();
+        }
+        let found: Vec<String> =
+            sqlx::query_scalar("SELECT DISTINCT words FROM search_words WHERE search_words MATCH 'coeur OR laera'")
+                .fetch_all(&mut *tx)
+                .await
+                .unwrap();
+        assert_eq!(found, ["Laera"]);
+        tx.commit().await.unwrap();
+        let broken: Vec<(String,)> =
+            sqlx::query_as("SELECT \"table\" FROM pragma_foreign_key_check").fetch_all(db.read()).await.unwrap();
+        assert!(broken.is_empty(), "{broken:?}");
+        db.close().await;
+    }
+
     /// Search needs FTS5, with its trigram tokenizer for Chinese and
     /// Japanese (catalog.md#search), in the SQLite sqlx builds in.
     #[tokio::test]
@@ -773,7 +901,7 @@ mod tests {
         db.migrate().await.unwrap();
         for sql in ["SELECT copy_id FROM hidden_copies", "SELECT id FROM visible_copies WHERE work_id = x'01'"] {
             let plan = plan(&db, sql).await.join("; ");
-            assert!(plan.contains("SEARCH f USING INDEX files_missing"), "{sql}: {plan}");
+            assert!(plan.contains("SEARCH f USING COVERING INDEX files_hidden"), "{sql}: {plan}");
             assert!(plan.contains("SEARCH p USING COVERING INDEX copy_parts_by_file"), "{sql}: {plan}");
         }
         db.close().await;

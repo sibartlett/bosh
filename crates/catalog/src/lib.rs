@@ -152,8 +152,8 @@ pub use rules::{
     RulePlace, RuleProblem, RuleScope, SHOW_FIELDS, SmartRule, UNITS, rule_fields,
 };
 pub use scanned::{
-    FileFacts, Group, GroupFile, GroupPart, Guess, KnownFile, MISSING_FOR, NewPart, Regrouped, ScanTarget, WatchTarget,
-    WorkSummary, WorksPage, edition_key, sort_title,
+    FileFacts, Group, GroupFile, GroupPart, Guess, KnownDrive, KnownFile, MISSING_FOR, NewPart, Regrouped, ScanTarget,
+    WatchTarget, WorkSummary, WorksPage, edition_key, sort_title,
 };
 pub use search::{BUILD_EVERY, Found, QUERY_AT_MOST, RESULTS, RESULTS_AT_MOST, Search, fold};
 pub use show_pages::{EpisodeListed, EpisodePlace, SeasonListed, ShowOwnFacts};

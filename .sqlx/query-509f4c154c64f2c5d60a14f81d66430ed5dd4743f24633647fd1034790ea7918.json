@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT f.id AS \"id!: Uuid\", f.path, f.size, f.version, f.fingerprint, f.modified,\n                      f.missing_since IS NOT NULL AS \"missing!: bool\", f.sidecars,\n                      p.copy_id AS \"copy?: Uuid\", p.position AS \"position?: i64\"\n               FROM files f LEFT JOIN copy_parts p ON p.copy_id = (\n                   SELECT q.copy_id FROM copy_parts q WHERE q.file_id = f.id ORDER BY q.copy_id LIMIT 1) AND p.file_id = f.id\n               WHERE f.location_id = ?1",
+  "query": "SELECT f.id AS \"id!: Uuid\", f.path, f.size, f.version, f.fingerprint, f.modified,\n                      f.missing_since IS NOT NULL AS \"missing!: bool\", f.sidecars,\n                      f.drive_id AS \"drive?: Uuid\", p.copy_id AS \"copy?: Uuid\", p.position AS \"position?: i64\"\n               FROM files f LEFT JOIN copy_parts p ON p.copy_id = (\n                   SELECT q.copy_id FROM copy_parts q WHERE q.file_id = f.id ORDER BY q.copy_id LIMIT 1) AND p.file_id = f.id\n               WHERE f.location_id = ?1",
   "describe": {
     "columns": [
       {
@@ -87,8 +87,19 @@
         }
       },
       {
-        "name": "copy?: Uuid",
+        "name": "drive?: Uuid",
         "ordinal": 8,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "drive_id"
+          }
+        }
+      },
+      {
+        "name": "copy?: Uuid",
+        "ordinal": 9,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -99,7 +110,7 @@
       },
       {
         "name": "position?: i64",
-        "ordinal": 9,
+        "ordinal": 10,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -121,9 +132,10 @@
       true,
       false,
       false,
+      true,
       false,
       null
     ]
   },
-  "hash": "7c4bffdf530df02eaa708ecb90f9f7883839734fd5d744bcf3987d41aa9593a6"
+  "hash": "509f4c154c64f2c5d60a14f81d66430ed5dd4743f24633647fd1034790ea7918"
 }

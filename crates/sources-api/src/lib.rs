@@ -205,6 +205,20 @@ pub struct Entry {
     /// Anything that changes when the file does: an ETag, an inode and
     /// time, a sequence number.
     pub version: Option<String>,
+    /// For a folder another drive is mounted at (a disk or a share, on a
+    /// file system other than its parent folder's): that drive. `None` for
+    /// any other entry, and from a backend that has no such thing or can't
+    /// tell.
+    pub drive: Option<Drive>,
+}
+
+/// A drive mounted at a folder ([`Entry::drive`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Drive {
+    /// The same whenever this drive is there, connected again too, and
+    /// another's when another is. `None` where the file system says too
+    /// little for that.
+    pub identity: Option<String>,
 }
 
 /// How a backend works, said up front (sources.md#capabilities).

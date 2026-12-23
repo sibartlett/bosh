@@ -155,11 +155,11 @@ pub(crate) struct LocationInfo {
     /// Its files there now.
     files: i64,
     /// Its files a scan found gone that are still known: hidden, and
-    /// removed after a day, unless `holding`.
+    /// removed after a day, unless they're held (`holding`).
     missing: i64,
-    /// Whether its last scan found so many files missing that it took none
-    /// for gone: they show as missing, until they're back or forgotten
-    /// (`/forget-missing`).
+    /// Whether missing files are held: all of them when its last scan found
+    /// so many gone, or those of a drive mounted inside it that's away. They
+    /// show as missing until they're back or forgotten (`/forget-missing`).
     holding: bool,
     /// When its last scan that read it to the end began; none before its
     /// first has.

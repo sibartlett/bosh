@@ -170,6 +170,7 @@ impl Tree {
             season: Some(place),
             episode: None,
             count: None,
+            version: None,
         }
     }
 
@@ -207,6 +208,7 @@ pub(crate) fn episode_listed(episode: &Episode) -> Listed {
         season: None,
         episode: Some(episode.clone()),
         count: None,
+        version: None,
     }
 }
 
@@ -312,10 +314,12 @@ async fn episodes(
     }
     let mut listed: Vec<Listed> = chosen.into_iter().map(episode_listed).collect();
     keep_missing(&mut listed, &q);
-    if let Some(to) = q.get("AdjacentTo").and_then(parse) {
+    // Either may be a version's media source's id.
+    let named = |name: &str| q.get(name).and_then(|id| jellyfin.item_named(caller.token.id, id)).map(|item| item.id);
+    if let Some(to) = named("AdjacentTo") {
         listed = adjacent(listed, to);
     }
-    if let Some(start) = q.get("StartItemId").and_then(parse) {
+    if let Some(start) = named("StartItemId") {
         listed = listed.into_iter().skip_while(|l| l.id != start).collect();
     }
     page(&jellyfin, &caller, listed, &q).await

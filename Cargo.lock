@@ -5190,6 +5190,7 @@ dependencies = [
  "quick-xml",
  "regex",
  "scan",
+ "schemars 1.2.3",
  "serde_json",
  "sources-api",
  "sources-local",

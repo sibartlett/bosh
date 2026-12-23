@@ -315,6 +315,17 @@ to pick. The server can list profiles there, Plex-style:
   may be used, for what its profile may see. They are GUID-shaped, unlike
   Pley's 64-character ones, because Jellyfin for Android TV reads them as
   GUIDs.
+- **A media source's id in place of a title's**: Jellyfin gives a title's
+  first source the title's own id, so Moonfin on Roku asks for a title by
+  its source's. The sign-in an id was given to can use it for its title:
+  the item, PlaybackInfo, what's watched and favorite, play reports, media
+  segments, seek previews and pictures. Playlists, collections, deleting
+  and playing on another device take the title's own id alone, which every
+  answer gives. The answer is that version, listed first, and progress
+  counts against its length. What the profile may see is checked as for the
+  title's own id. The last 65,536 ids given out are known, until the server
+  restarts; past that, such a request answers 404 until the app lists the
+  title again.
 - **HLS streams** are reached by their session's id (128 random bits),
   while the token that started them works.
 - **Pictures** answer without a token for an id the server gave out, and
