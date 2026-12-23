@@ -72,7 +72,10 @@ doesn’t open afterwards, a value is missing or can’t be used, and
 [the startup log](/docs/troubleshooting/logs/#when-bosh-wont-open) names it.
 
 **Settings → Users → Sign-in** now shows this provider and says the
-environment sets it. Choose **Try a sign-in** there, and
+environment sets it. If you’ve used this issuer before, check **New
+accounts** and **Administrators’ group**. If sign-in is off, turn it
+on with the switch named after your provider (**Sign in with Household**
+in this example). Choose **Try a sign-in**, then
 [decide who can join](#decide-who-can-join).
 
 Bosh keeps the links to the provider saved in Settings. Before going
@@ -104,9 +107,11 @@ Keep the current provider working until you’ve checked everyone’s access.
 
 ## Link an existing account
 
-1. Sign in to Bosh as usual. Open **Account → Sign-in** and choose
-   **Link** followed by your provider’s name.
-2. Continue to the provider and sign in with your own account there.
+1. Sign in to Bosh as usual. Open **Account → Sign-in**. If **Linked as**
+   already shows your name at this provider, skip to step 3. If it shows
+   someone else’s name, stop and check the account and profile.
+2. Choose **Link** followed by your provider’s name. Continue to the
+   provider and sign in with your own account there.
 3. In another browser, open Bosh and choose the new sign-in button.
    Check that you see your usual profiles and lists.
 

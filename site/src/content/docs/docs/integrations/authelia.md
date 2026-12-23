@@ -107,8 +107,10 @@ If you use Settings, copy the address from Bosh.
    server’s address**, for example `https://bosh.example.com`. With
    Compose, use Bosh’s configured HTTPS address. Leave off
    `/api/v1/auth/sso/callback` in both cases. Sign in as owner.
-   Under **Settings → Users → Sign-in**, check **New accounts** is
-   **Nobody** and **Administrators’ group** is empty.
+   If you’ve used this issuer before, Compose can restore its settings
+   and account links. In **Settings → Users → Sign-in**, check that
+   **New accounts** is **Nobody** and **Administrators’ group** is
+   empty. Then turn on **Sign in with Authelia** if it’s off.
 4. Choose **Try a sign-in**. Sign in to Authelia, complete the second
    step and approve the request. Back in Bosh, check your name and look
    for `bosh-viewers` under **Groups**. The test leaves accounts
@@ -117,12 +119,15 @@ If you use Settings, copy the address from Bosh.
 
 ## Link existing accounts
 
-Link your owner account first, in the browser where you checked your
-name. Matching email addresses won’t link accounts.
+Start with your owner account in the browser you used for the test.
+Matching email addresses won’t link accounts.
 
-1. From your main profile, open **Account → Sign-in → Link Authelia…**.
-   Confirm it’s you and continue with your own Authelia account.
-2. Back in Bosh, check that **Linked as** shows your Authelia name.
+1. From your main profile, open **Account → Sign-in**. If **Linked as**
+   already shows your Authelia name, skip to step 3. If it shows
+   someone else’s name, stop and check the account and profile.
+2. If there’s no link yet, choose **Link Authelia…**. Confirm it’s you
+   and continue with your own Authelia account. Back in Bosh, check
+   that **Linked as** shows your Authelia name.
 3. In a fresh browser session, open the same Bosh HTTPS address and
    choose **Sign in with Authelia**. Check that you see your usual
    profiles and lists.

@@ -59,6 +59,11 @@ when you recreate it.
    first. Changing the default to `deny-all` can interrupt other
    subscriptions. Check existing rules for anonymous or wildcard access.
 
+   Check the [web app settings](https://docs.ntfy.sh/config/#config-options).
+   The steps below use the default `web-root` of `/` and require
+   `enable-login: true` (`NTFY_ENABLE_LOGIN=true` in Docker). If ntfy
+   already works over HTTPS, keep your proxy settings and skip to step 3.
+
 2. Add a separate site for ntfy to the host’s Caddyfile. Keep port
    `8088` private. Choose one setup. Once Caddy has the certificate,
    return here for step 3. Leave Bosh’s own address unchanged.
@@ -83,11 +88,14 @@ when you recreate it.
      Install Caddy’s root certificate where Bosh runs and on every
      device that uses ntfy.
 
-3. On home Wi-Fi, open `https://alerts.example.com/v1/health` with
-   your ntfy name and check that `healthy` is `true`. For home-only
-   access, try the same address on mobile data with Wi-Fi and any VPN
-   off. It should be unreachable. If it opens, check the firewall and
-   port forwarding before continuing.
+3. On home Wi-Fi, open `https://alerts.example.com` with your ntfy
+   name in a private window. Look for **Sign in** in the web app.
+   If it’s missing, check `enable-login` before continuing.
+   Then open `https://alerts.example.com/v1/health` with the same name
+   and check that `healthy` is `true`. For home-only access, try the
+   health address on mobile data with Wi-Fi and any VPN off. It should
+   be unreachable. If it opens, check the firewall and port forwarding
+   before continuing.
 4. Back on home Wi-Fi, open a private window and visit
    `https://alerts.example.com/maya-shows/json?poll=1`. Expect a
    forbidden response. If you can read the topic without signing in,
