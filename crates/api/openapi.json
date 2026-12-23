@@ -2016,7 +2016,7 @@
             }
           }
         },
-        "x-access": "admin_session"
+        "x-access": "session"
       },
       "delete": {
         "tags": [
@@ -2189,7 +2189,7 @@
             }
           },
           "403": {
-            "description": "Not an administrator who manages it",
+            "description": "An administrator who may not manage it, or hasn't confirmed administration",
             "content": {
               "application/json": {
                 "schema": {
@@ -2199,7 +2199,7 @@
             }
           },
           "404": {
-            "description": "No such account",
+            "description": "No such account, or not an administrator",
             "content": {
               "application/json": {
                 "schema": {
@@ -2260,7 +2260,7 @@
             }
           },
           "403": {
-            "description": "Not an administrator who manages it",
+            "description": "An administrator who may not manage it, or hasn't confirmed administration",
             "content": {
               "application/json": {
                 "schema": {
@@ -2270,7 +2270,7 @@
             }
           },
           "404": {
-            "description": "No such account or link",
+            "description": "No such account or link, or not an administrator",
             "content": {
               "application/json": {
                 "schema": {
@@ -2461,7 +2461,7 @@
             }
           }
         },
-        "x-access": "admin_session"
+        "x-access": "session"
       }
     },
     "/api/v1/accounts/{id}/sessions": {
@@ -2528,7 +2528,7 @@
             }
           }
         },
-        "x-access": "admin_session"
+        "x-access": "session"
       }
     },
     "/api/v1/accounts/{id}/sessions/{session}": {
@@ -2536,7 +2536,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Signs one of an account's sessions out: for administrators (the owner,\nfor an account with an administrator, which is not found to others).",
+        "summary": "Signs one of an account's sessions out: for its own main profile, or\nadministrators (the owner, for an account with an administrator, which\nis not found to others).",
         "operationId": "end_account_session_by_id",
         "parameters": [
           {
@@ -2595,7 +2595,7 @@
             }
           }
         },
-        "x-access": "admin_session"
+        "x-access": "session"
       }
     },
     "/api/v1/accounts/{id}/sign-out-everywhere": {
@@ -2603,7 +2603,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Signs an account out everywhere: its sessions and Jellyfin apps (but\nthis session, when it's the account's own). For administrators (the\nowner, for an account with an administrator, which is not found to\nothers).",
+        "summary": "Signs an account out everywhere: its sessions and Jellyfin apps (but\nthis session, when it's the account's own). For its own main profile,\nor administrators (the owner, for an account with an administrator,\nwhich is not found to others).",
         "operationId": "sign_account_out_everywhere",
         "parameters": [
           {
@@ -2652,7 +2652,7 @@
             }
           }
         },
-        "x-access": "admin_session"
+        "x-access": "session"
       }
     },
     "/api/v1/accounts/{id}/two-step/off": {
@@ -27050,6 +27050,16 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "Not a kind set up here",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "x-access": "admin_session"
@@ -27094,6 +27104,16 @@
           },
           "403": {
             "description": "Not the owner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not a kind set up here",
             "content": {
               "application/json": {
                 "schema": {
@@ -27157,7 +27177,7 @@
             }
           },
           "404": {
-            "description": "None is set up",
+            "description": "None is set up, or not a kind set up here",
             "content": {
               "application/json": {
                 "schema": {
@@ -27228,7 +27248,7 @@
             }
           },
           "404": {
-            "description": "None is set up",
+            "description": "None is set up, or not a kind set up here",
             "content": {
               "application/json": {
                 "schema": {
@@ -27301,7 +27321,7 @@
             }
           },
           "404": {
-            "description": "None is set up",
+            "description": "None is set up, or not a kind set up here",
             "content": {
               "application/json": {
                 "schema": {
@@ -29703,7 +29723,7 @@
           },
           "two_step_offer": {
             "type": "boolean",
-            "description": "Ask this administrator, who has no second step, to turn two-step\nsign-in on, with Not now: while the server has an away address\n(remote.md#being-on-the-internet). The server has none yet, so this\nstays false until it does."
+            "description": "Ask this administrator, who has no second step, to turn two-step\nsign-in on, with Not now: while the server's address puts the\nsign-in on the internet (remote.md#being-on-the-internet). Never an\naccount without a password, which can't set it up."
           },
           "two_step_setup_needed": {
             "type": "boolean",

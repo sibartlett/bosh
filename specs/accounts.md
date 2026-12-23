@@ -1367,8 +1367,11 @@ How it's built:
   (`two_step_setup_needed`), after any password change an administrator
   asked for. Those signed out by it are told why at their sign-in page
   (`two_step_required`).
-- **Offered firmly**: who is signed in carries `two_step_offer`; no away
-  address can be set yet (SEC5), so it's false until one can.
+- **Offered firmly**: who is signed in carries `two_step_offer`, true for
+  an administrator without a second step while Bosh's address puts the
+  sign-in on the internet
+  ([remote.md](remote.md#being-on-the-internet)). An administrator whose
+  account has no password isn't offered it, as they can't set it up.
 - `bosh reset-two-step` turns an account's two-step off from the
   server's computer, its passkeys with it ([Getting back in](#getting-back-in)).
 

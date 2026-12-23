@@ -79,10 +79,11 @@ pub(crate) struct Run {
     pub has_report: bool,
     pub started: i64,
     pub ended: Option<i64>,
-    /// How many times a stopped run was picked up while the server ran, as
-    /// the job reading it began: not kept, set by the job
-    /// ([`crate::MovingIn`]'s `picked_up`).
-    pub picked_up: u64,
+    /// How many runs were begun or picked up while the server ran, as the
+    /// job reading this one began: not kept, set by the job
+    /// ([`crate::MovingIn`]'s `picked_up`). None for a run read outside its
+    /// job, which writes and tells nothing as the job does.
+    pub picked_up: Option<u64>,
 }
 
 pub(crate) const RUNNING: &str = "running";
@@ -309,17 +310,27 @@ impl Store {
             has_report: r.has_report,
             started: r.started,
             ended: r.ended,
-            picked_up: 0,
+            picked_up: None,
         }))
     }
 
     pub async fn save_progress(&self, id: Uuid, step: &str, progress: &Progress) -> Result<(), db::DbError> {
-        let progress = json(progress);
         let mut tx = self.db.write().await?;
-        sqlx::query!("UPDATE moving_in_runs SET step = ?2, progress = ?3 WHERE id = ?1", id, step, progress)
-            .execute(&mut *tx)
-            .await?;
+        Self::save_progress_in(&mut tx, id, step, progress).await?;
         tx.commit().await?;
+        Ok(())
+    }
+
+    async fn save_progress_in(
+        tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
+        id: Uuid,
+        step: &str,
+        progress: &Progress,
+    ) -> Result<(), db::DbError> {
+        let progress = json(progress);
+        sqlx::query!("UPDATE moving_in_runs SET step = ?2, progress = ?3 WHERE id = ?1", id, step, progress)
+            .execute(&mut **tx)
+            .await?;
         Ok(())
     }
 
@@ -733,8 +744,17 @@ impl Store {
             .collect())
     }
 
-    pub async fn brought(&self, run: Uuid, items: &[(String, String)]) -> Result<(), db::DbError> {
+    /// Marks a person's `items` brought and saves the run's `step` and
+    /// `progress`, which count them, as one.
+    pub async fn brought(
+        &self,
+        run: Uuid,
+        items: &[(String, String)],
+        step: &str,
+        progress: &Progress,
+    ) -> Result<(), db::DbError> {
         let mut tx = self.db.write().await?;
+        Self::save_progress_in(&mut tx, run, step, progress).await?;
         for (rating_key, person) in items {
             sqlx::query!(
                 "UPDATE moving_in_states SET brought = 1 WHERE run_id = ?1 AND rating_key = ?2 AND person = ?3",

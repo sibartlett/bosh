@@ -107,7 +107,7 @@ fn split_params(text: &str) -> Vec<&str> {
 }
 
 /// `%41+b` as `A b`; a `%` not followed by two hex digits is kept.
-fn percent_decode(text: &str) -> String {
+pub(crate) fn percent_decode(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;

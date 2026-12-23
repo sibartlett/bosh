@@ -317,6 +317,19 @@ impl MovingIn {
         Ok(serde_json::from_value(value["outcome"].clone()).ok().map(|o| (o, done)))
     }
 
+    /// Keeps what Plex's `key` became here, unless the run was picked up
+    /// since ([`Self::write`]).
+    async fn keep_brought(
+        &self,
+        run: &Run,
+        kind: &str,
+        key: &str,
+        target: Option<Uuid>,
+        value: Option<&str>,
+    ) -> Result<(), Halt> {
+        Ok(self.write(run, self.inner.store.set_brought(&run.server_id, kind, key, target, value)).await??)
+    }
+
     /// Keeps what Plex's `key` became, by this move, in `container` (its
     /// library, or its profile), for moving in again; `done` once it's
     /// finished.
@@ -335,8 +348,7 @@ impl MovingIn {
             "run": run.id.to_string(), "container": container.to_string(), "outcome": outcome, "done": done,
         })
         .to_string();
-        self.inner.store.set_brought(&run.server_id, kind, key, Some(target), Some(&value)).await?;
-        Ok(())
+        self.keep_brought(run, kind, key, Some(target), Some(&value)).await
     }
 
     /// Keeps, before Plex's `key` is made in `container`, that this move is
@@ -355,8 +367,7 @@ impl MovingIn {
             "run": run.id.to_string(), "container": container.to_string(), "outcome": outcome, "done": false,
         })
         .to_string();
-        self.inner.store.set_brought(&run.server_id, kind, key, None, Some(&value)).await?;
-        Ok(())
+        self.keep_brought(run, kind, key, None, Some(&value)).await
     }
 
     /// The library or profile an earlier move made Plex's `key` in.
@@ -470,7 +481,7 @@ impl MovingIn {
         };
         let poster = poster.map(|p| as_picture("poster", p));
         let backdrop = backdrop.map(|p| as_picture("backdrop", p));
-        self.inner.catalog.bring_collection_art(id, poster.as_ref(), backdrop.as_ref()).await?;
+        self.write(run, self.inner.catalog.bring_collection_art(id, poster.as_ref(), backdrop.as_ref())).await??;
         Ok(())
     }
 
@@ -578,8 +589,8 @@ impl MovingIn {
             }
             run.progress.care.done.push(done);
             self.save(run).await?;
-            self.changed(MoveStateName::Running, Some("collections"));
-            if job.should_stop() || self.stopped(run).await? {
+            let going = self.tell(run, MoveStateName::Running).await?;
+            if job.should_stop() || !going {
                 return Ok(Step::Wait(Duration::ZERO, None));
             }
         }
@@ -628,9 +639,15 @@ impl MovingIn {
 
     /// Adds `works` to a collection, those it lacks, in chunks: false if
     /// the catalog refused them (`outcome.problem` says why).
-    async fn add_works(&self, collection: Uuid, works: &[Uuid], outcome: &mut CollectionBrought) -> Result<bool, Halt> {
+    async fn add_works(
+        &self,
+        run: &Run,
+        collection: Uuid,
+        works: &[Uuid],
+        outcome: &mut CollectionBrought,
+    ) -> Result<bool, Halt> {
         for chunk in works.chunks(catalog::CHANGED_AT_MOST) {
-            match self.inner.catalog.add_to_collection(collection, chunk, None).await {
+            match self.write(run, self.inner.catalog.add_to_collection(collection, chunk, None)).await? {
                 Ok(_) => {}
                 Err(CatalogError::Invalid { why, .. }) => {
                     outcome.problem = Some(why.to_owned());
@@ -778,7 +795,10 @@ impl MovingIn {
                         // Not changed here while Plex was asked.
                         let now = catalog.collection(earlier.id).await?;
                         let same = now.is_some_and(|c| c.updated == earlier.updated && c.rule.is_none());
-                        let changed = if same { catalog.change_collection(earlier.id, change).await } else { Ok(None) };
+                        let changed = match same {
+                            true => self.write(run, catalog.change_collection(earlier.id, change)).await?,
+                            false => Ok(None),
+                        };
                         match changed {
                             Ok(Some(made)) => {
                                 self.bring_collection_art(run, server, token, item, made.id).await?;
@@ -802,7 +822,7 @@ impl MovingIn {
                 if unread {
                     outcome.problem = Some("plex_unreadable".to_owned());
                 } else if earlier.kind == CollectionKind::Manual {
-                    self.add_works(earlier.id, &works, &mut outcome).await?;
+                    self.add_works(run, earlier.id, &works, &mut outcome).await?;
                 }
                 // Still as Plex listed it, and unchanged but for what this
                 // move added: a later move may make it smart.
@@ -855,7 +875,7 @@ impl MovingIn {
             kept_by: by_a_tool.then(|| (Uuid::nil(), String::new())),
         };
         self.set_making(run, "collection", &item.rating_key, here.library, &outcome).await?;
-        let made = match catalog.add_collection(new(rule.clone())).await {
+        let made = match self.write(run, catalog.add_collection(new(rule.clone()))).await? {
             Ok(made) => Ok(made),
             // The rule refused as a whole (its kind for this library): the
             // collection comes as Plex lists it, if Plex lists it.
@@ -870,7 +890,7 @@ impl MovingIn {
                 }
                 outcome.how = BroughtAs::AsListed;
                 self.set_making(run, "collection", &item.rating_key, here.library, &outcome).await?;
-                catalog.add_collection(new(None)).await
+                self.write(run, catalog.add_collection(new(None))).await?
             }
             Err(err) => Err(err),
         };
@@ -910,7 +930,7 @@ impl MovingIn {
             (Some(_), None) => {}
             (None, Some(works)) => {
                 // Refused, it's kept as far as it got, `problem` saying why.
-                self.add_works(made.id, works, &mut outcome).await?;
+                self.add_works(run, made.id, works, &mut outcome).await?;
             }
             // Checked against what Plex lists, by the works found here.
             (Some(rule), Some(works)) => {
@@ -937,13 +957,13 @@ impl MovingIn {
             };
             if let Some(sort) = sort {
                 let change = CollectionChange { sort: Some(sort.to_owned()), ..CollectionChange::default() };
-                catalog.change_collection(made.id, change).await?;
+                self.write(run, catalog.change_collection(made.id, change)).await??;
             }
         }
         let sort_title =
             item.title_sort.as_deref().map(plex::trimmed).filter(|s| !s.eq_ignore_ascii_case(&outcome.title));
         if let Some(sort_title) = &sort_title {
-            catalog.set_collection_sort_title(made.id, sort_title).await?;
+            self.write(run, catalog.set_collection_sort_title(made.id, sort_title)).await??;
         }
         // One made as Plex lists it: when it last changed, so a later move
         // can tell it's unchanged here and make it smart.
@@ -1047,8 +1067,7 @@ impl MovingIn {
             "unedited": unedited,
         })
         .to_string();
-        self.inner.store.set_brought(&run.server_id, "collection", key, Some(target), Some(&value)).await?;
-        Ok(())
+        self.keep_brought(run, "collection", key, Some(target), Some(&value)).await
     }
 
     /// The collections made from a library's, on the rows Plex promoted
@@ -1101,7 +1120,7 @@ impl MovingIn {
                     on.push(key);
                 }
             }
-            if added && !catalog.set_rows(place, &rows).await? {
+            if added && !self.write(run, catalog.set_rows(place, &rows)).await?? {
                 // A row went away meanwhile: the rows stay as they were.
                 continue;
             }
@@ -1186,8 +1205,8 @@ impl MovingIn {
             }
             run.progress.care.done.push(done);
             self.save(run).await?;
-            self.changed(MoveStateName::Running, Some("playlists"));
-            if job.should_stop() || self.stopped(run).await? {
+            let going = self.tell(run, MoveStateName::Running).await?;
+            if job.should_stop() || !going {
                 return Ok(Step::Wait(Duration::ZERO, None));
             }
         }
@@ -1265,7 +1284,7 @@ impl MovingIn {
                 if playlist.rule.is_none() {
                     let held = catalog.playlist_entries(&everything, &playlist).await?.len();
                     for chunk in works.get(held..).unwrap_or_default().chunks(catalog::ADDED_AT_MOST) {
-                        catalog.add_to_playlist(&everything, profile, id, chunk, None).await?;
+                        self.write(run, catalog.add_to_playlist(&everything, profile, id, chunk, None)).await??;
                     }
                 }
                 self.set_made(run, "playlist", &key, id, profile, &made, true).await?;
@@ -1294,7 +1313,7 @@ impl MovingIn {
         if let Some(earlier) = earlier {
             outcome.playlist = Some(earlier.id);
             outcome.how = BroughtAs::FoundAgain;
-            self.fill_playlist(profile, &earlier, &works).await?;
+            self.fill_playlist(run, profile, &earlier, &works).await?;
             self.set_made(run, "playlist", &key, earlier.id, profile, &outcome, true).await?;
             return Ok(outcome);
         }
@@ -1312,7 +1331,8 @@ impl MovingIn {
         let first: Vec<Uuid> =
             if rule.is_some() { Vec::new() } else { works.iter().take(catalog::ADDED_AT_MOST).copied().collect() };
         self.set_making(run, "playlist", &key, profile, &outcome).await?;
-        let made = match catalog.add_playlist(&everything, profile, &title, rule.as_ref(), &first).await {
+        let made = catalog.add_playlist(&everything, profile, &title, rule.as_ref(), &first);
+        let made = match self.write(run, made).await? {
             Ok(made) => made,
             Err(CatalogError::Invalid { why, .. }) => {
                 outcome.how = BroughtAs::NotMade;
@@ -1325,7 +1345,7 @@ impl MovingIn {
         self.set_made(run, "playlist", &key, made.id, profile, &outcome, false).await?;
         if rule.is_none() {
             for chunk in works.chunks(catalog::ADDED_AT_MOST).skip(1) {
-                catalog.add_to_playlist(&everything, profile, made.id, chunk, None).await?;
+                self.write(run, catalog.add_to_playlist(&everything, profile, made.id, chunk, None)).await??;
             }
         }
         self.set_made(run, "playlist", &key, made.id, profile, &outcome, true).await?;
@@ -1334,7 +1354,13 @@ impl MovingIn {
 
     /// Adds to an ordinary playlist the titles of `works` it lacks, in
     /// their order; a smart one is left as it is.
-    async fn fill_playlist(&self, profile: Uuid, playlist: &catalog::Playlist, works: &[Uuid]) -> Result<(), Halt> {
+    async fn fill_playlist(
+        &self,
+        run: &Run,
+        profile: Uuid,
+        playlist: &catalog::Playlist,
+        works: &[Uuid],
+    ) -> Result<(), Halt> {
         if playlist.rule.is_some() {
             return Ok(());
         }
@@ -1345,7 +1371,7 @@ impl MovingIn {
         let mut seen = HashSet::new();
         let lacking: Vec<Uuid> = works.iter().copied().filter(|w| !held.contains(w) && seen.insert(*w)).collect();
         for chunk in lacking.chunks(catalog::ADDED_AT_MOST) {
-            catalog.add_to_playlist(&everything, profile, playlist.id, chunk, None).await?;
+            self.write(run, catalog.add_to_playlist(&everything, profile, playlist.id, chunk, None)).await??;
         }
         Ok(())
     }
@@ -1530,8 +1556,8 @@ impl MovingIn {
                 }
                 run.progress.care.done.push(format!("{}:{}", run.step, here.section));
                 self.save(run).await?;
-                self.changed(MoveStateName::Running, Some(&run.step));
-                if job.should_stop() || self.stopped(run).await? {
+                let going = self.tell(run, MoveStateName::Running).await?;
+                if job.should_stop() || !going {
                     return Ok(Step::Wait(Duration::ZERO, None));
                 }
             }
@@ -1636,7 +1662,7 @@ impl MovingIn {
                     // Its country too, should it have been missed.
                     if field == "content_rating"
                         && let Some(country) = item.content_rating.as_deref().and_then(plex_rating_country)
-                        && catalog.set_rating_country(work, country).await?
+                        && self.write(run, catalog.set_rating_country(work, country)).await??
                     {
                         told.writing(work);
                     }
@@ -1647,7 +1673,7 @@ impl MovingIn {
                         // The same as Plex's: kept as brought, so a change
                         // on Plex comes next time.
                         let same = json!({ "value": value }).to_string();
-                        self.inner.store.set_brought(&run.server_id, "edit", &key, Some(work), Some(&same)).await?;
+                        self.keep_brought(run, "edit", &key, Some(work), Some(&same)).await?;
                     }
                     continue;
                 }
@@ -1661,23 +1687,32 @@ impl MovingIn {
                 run.progress.care.edits.kept_here += 1;
                 continue;
             }
-            match catalog.edit_work(work, &[(field.to_owned(), Edit::Set(value.clone()))]).await {
-                Ok(Some(_)) => {
+            let edits = [(field.to_owned(), Edit::Set(value.clone()))];
+            // As one to a pick-up: a field here with no record would read as
+            // edited here.
+            let edited = async {
+                if catalog.edit_work(work, &edits).await?.is_none() {
+                    return Ok(false);
+                }
+                told.writing(work);
+                // A rating Plex gives with its country (`gb/15`) is read
+                // by that country's table.
+                if field == "content_rating"
+                    && let Some(country) = item.content_rating.as_deref().and_then(plex_rating_country)
+                    && catalog.set_rating_country(work, country).await?
+                {
+                    // A page may have refreshed since the field was written.
                     told.writing(work);
-                    // A rating Plex gives with its country (`gb/15`) is read
-                    // by that country's table.
-                    if field == "content_rating"
-                        && let Some(country) = item.content_rating.as_deref().and_then(plex_rating_country)
-                        && catalog.set_rating_country(work, country).await?
-                    {
-                        // A page may have refreshed since the field was written.
-                        told.writing(work);
-                    }
+                }
+                self.inner.store.set_brought(&run.server_id, "edit", &key, Some(work), Some(&text)).await?;
+                Ok::<_, CatalogError>(true)
+            };
+            match self.write(run, edited).await? {
+                Ok(true) => {
                     run.progress.care.edits.fields += 1;
                     any = true;
-                    self.inner.store.set_brought(&run.server_id, "edit", &key, Some(work), Some(&text)).await?;
                 }
-                Ok(None) => return Ok(false),
+                Ok(false) => return Ok(false),
                 Err(CatalogError::Invalid { .. }) => {
                     *run.progress.care.edits.not_kept.entry(field.to_owned()).or_default() += 1;
                 }
@@ -1761,8 +1796,8 @@ impl MovingIn {
             }
             // Before the labels, so that halted between the two, the work
             // is still counted: only one with every label is looked up.
-            self.inner.store.set_brought(&run.server_id, "labels", &key, Some(work), Some(&this_run)).await?;
-            match catalog.set_work_labels(work, &all).await {
+            self.keep_brought(run, "labels", &key, Some(work), Some(&this_run)).await?;
+            match self.write(run, catalog.set_work_labels(work, &all)).await? {
                 Ok(Some(_)) => {
                     told.writing(work);
                     labeled.push(work);
@@ -1820,16 +1855,22 @@ impl MovingIn {
         let value = json!({ "hash": hash, "path": path, "run": this_run }).to_string();
         if current.as_deref() == Some(hash.as_str()) {
             let same = json!({ "hash": hash, "path": path }).to_string();
-            self.inner.store.set_brought(&run.server_id, "picture", &key, Some(work), Some(&same)).await?;
+            self.keep_brought(run, "picture", &key, Some(work), Some(&same)).await?;
             return Ok(PictureBrought::Same);
         }
         // As one: a picture here with no record would read as chosen here.
-        let mut tx = self.inner.store.db().write().await?;
-        if !catalog.bring_picture(&mut tx, work, kind, &hash, width, height).await? {
+        let kept = async {
+            let mut tx = self.inner.store.db().write().await?;
+            if !catalog.bring_picture(&mut tx, work, kind, &hash, width, height).await? {
+                return Ok(false);
+            }
+            store::Store::set_brought_in(&mut tx, &run.server_id, "picture", &key, Some(work), Some(&value)).await?;
+            tx.commit().await.map_err(failed)?;
+            Ok::<_, Halt>(true)
+        };
+        if !self.write(run, kept).await?? {
             return Ok(PictureBrought::Unreadable);
         }
-        store::Store::set_brought_in(&mut tx, &run.server_id, "picture", &key, Some(work), Some(&value)).await?;
-        tx.commit().await.map_err(failed)?;
         self.inner.works_written.send(work);
         Ok(PictureBrought::Brought)
     }
@@ -1882,15 +1923,18 @@ impl MovingIn {
                 }
                 let batch: Vec<_> = dates.iter().map(|(&work, &(at, _))| (work, at)).collect();
                 for chunk in batch.chunks(500) {
-                    let mut tx = self.inner.store.db().write().await.map_err(failed)?;
-                    let changed =
-                        self.inner.catalog.bring_dates_added(&mut tx, here.library, chunk).await.map_err(failed)?;
-                    if !changed.is_empty() {
-                        let keys: Vec<_> = changed.iter().map(|work| dates[work].1).collect();
-                        store::Store::record_dates(&mut tx, run.id, &keys).await.map_err(failed)?;
-                    }
-                    tx.commit().await.map_err(failed)?;
-                    for work in changed {
+                    let moved = async {
+                        let mut tx = self.inner.store.db().write().await.map_err(failed)?;
+                        let changed =
+                            self.inner.catalog.bring_dates_added(&mut tx, here.library, chunk).await.map_err(failed)?;
+                        if !changed.is_empty() {
+                            let keys: Vec<_> = changed.iter().map(|work| dates[work].1).collect();
+                            store::Store::record_dates(&mut tx, run.id, &keys).await.map_err(failed)?;
+                        }
+                        tx.commit().await.map_err(failed)?;
+                        Ok::<_, JobError>(changed)
+                    };
+                    for work in self.write(run, moved).await?? {
                         self.inner.works_written.send(work);
                         written.dates.insert(work);
                     }
@@ -1903,27 +1947,32 @@ impl MovingIn {
                     .filter_map(|i| Some((i, *found.copies.get(&i.rating_key)?)))
                     .collect();
                 for chunk in with_markers.chunks(MARKED_AT_ONCE) {
-                    let mut tx = self.inner.store.db().write().await.map_err(failed)?;
-                    for &(item, copy) in chunk {
-                        if written.markers.contains(&copy) {
-                            continue;
-                        }
-                        let markers: Vec<(String, i64, i64)> = (item.markers.iter())
-                            .map(|m| (m.kind.clone(), m.start_time_offset, m.end_time_offset))
-                            .collect();
-                        match catalog::Catalog::bring_markers(&mut tx, copy, &markers).await.map_err(failed)? {
-                            Markers::Written => {
-                                store::Store::record_markers(&mut tx, run.id, &item.rating_key)
-                                    .await
-                                    .map_err(failed)?;
-                                written.markers.insert(copy);
+                    let mut counts = run.progress.care.markers;
+                    let marks = async {
+                        let mut tx = self.inner.store.db().write().await.map_err(failed)?;
+                        for &(item, copy) in chunk {
+                            if written.markers.contains(&copy) {
+                                continue;
                             }
-                            Markers::HasOwn => run.progress.care.markers.had_own += 1,
-                            Markers::Parts => run.progress.care.markers.parts += 1,
-                            Markers::Nothing => {}
+                            let markers: Vec<(String, i64, i64)> = (item.markers.iter())
+                                .map(|m| (m.kind.clone(), m.start_time_offset, m.end_time_offset))
+                                .collect();
+                            match catalog::Catalog::bring_markers(&mut tx, copy, &markers).await.map_err(failed)? {
+                                Markers::Written => {
+                                    store::Store::record_markers(&mut tx, run.id, &item.rating_key)
+                                        .await
+                                        .map_err(failed)?;
+                                    written.markers.insert(copy);
+                                }
+                                Markers::HasOwn => counts.had_own += 1,
+                                Markers::Parts => counts.parts += 1,
+                                Markers::Nothing => {}
+                            }
                         }
-                    }
-                    tx.commit().await.map_err(failed)?;
+                        tx.commit().await.map_err(failed)
+                    };
+                    self.write(run, marks).await??;
+                    run.progress.care.markers = counts;
                     if job.should_stop() || self.stopped(run).await? {
                         run.progress = before;
                         return Ok(Step::Wait(Duration::ZERO, None));
@@ -1939,8 +1988,8 @@ impl MovingIn {
             }
             run.progress.care.done.push(done);
             self.save(run).await?;
-            self.changed(MoveStateName::Running, Some("markers"));
-            if job.should_stop() || self.stopped(run).await? {
+            let going = self.tell(run, MoveStateName::Running).await?;
+            if job.should_stop() || !going {
                 return Ok(Step::Wait(Duration::ZERO, None));
             }
         }

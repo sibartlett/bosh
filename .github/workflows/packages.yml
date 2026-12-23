@@ -96,6 +96,22 @@ jobs:
           dir=$(find dist -mindepth 1 -maxdepth 1 -type d)
           "$dir"/bosh --version
           "$dir"/bosh-transcoder --version | grep -F "${GITHUB_SHA::9}"
+      # A backtrace finds the names by the file name the program has for
+      # them. Larger than the program, they'd be the whole debug info.
+      - name: The programs' symbols
+        if: contains(matrix.target, '-windows-')
+        shell: bash
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          dir=$(find dist -mindepth 1 -maxdepth 1 -type d)
+          ls -l "$dir"
+          for program in bosh bosh-transcoder; do
+            exe="$dir/$program.exe" pdb="$dir/${program//-/_}.pdb"
+            test -f "$pdb" || fail "no $pdb"
+            grep -aFq "$(basename "$pdb")" "$exe" || fail "$program.exe doesn't name $(basename "$pdb")"
+            grep -aFq "transcoder" "$pdb" || fail "$pdb names no functions of Bosh's"
+            [ "$(stat -c %s "$pdb")" -lt "$(stat -c %s "$exe")" ] || fail "$pdb is larger than $program.exe"
+          done
       - name: Static
         if: endsWith(matrix.target, '-linux-musl')
         run: |

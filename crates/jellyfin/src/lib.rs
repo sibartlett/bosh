@@ -398,8 +398,23 @@ fn is_jellyfin_request(request: &Request) -> bool {
         || origins::asks_for_an_app(request.method(), request.headers())
 }
 
-/// The request with its path in lowercase, a trailing slash left out.
+/// The address a request came with, before its path was put in lowercase.
+#[derive(Clone)]
+struct AsAsked(Uri);
+
+impl AsAsked {
+    /// Part `n` of the path, decoded; a `+` is itself in a path.
+    fn part(&self, n: usize) -> Option<String> {
+        let part = self.0.path().trim_start_matches('/').split('/').nth(n)?;
+        Some(client::percent_decode(&part.replace('+', "%2B")))
+    }
+}
+
+/// The request with its path in lowercase, a trailing slash left out; as it
+/// was is in [`AsAsked`].
 fn lowercase_path(mut request: Request) -> Request {
+    let asked = AsAsked(request.uri().clone());
+    request.extensions_mut().insert(asked);
     let path = request.uri().path();
     let mut fixed = path.to_ascii_lowercase();
     while fixed.len() > 1 && fixed.ends_with('/') {

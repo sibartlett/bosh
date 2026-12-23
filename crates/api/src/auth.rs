@@ -408,9 +408,9 @@ pub(crate) struct AccountInfo {
     /// (`POST /account/two-step/recovery-codes/due`).
     recovery_codes_due: bool,
     /// Ask this administrator, who has no second step, to turn two-step
-    /// sign-in on, with Not now: while the server has an away address
-    /// (remote.md#being-on-the-internet). The server has none yet, so this
-    /// stays false until it does.
+    /// sign-in on, with Not now: while the server's address puts the
+    /// sign-in on the internet (remote.md#being-on-the-internet). Never an
+    /// account without a password, which can't set it up.
     two_step_offer: bool,
 }
 
@@ -579,7 +579,10 @@ pub(crate) async fn me_info(state: &AppState, me: Me, address: PeerAddress) -> M
             two_step: me.two_step,
             passkeys: me.passkeys,
             recovery_codes_due: me.recovery_codes_due,
-            two_step_offer: crate::two_step::away_address_set(state) && me.role.is_admin() && !me.second_step,
+            two_step_offer: crate::two_step::away_address_set(state)
+                && me.role.is_admin()
+                && me.password
+                && !me.second_step,
         },
         profile: ProfileInfo {
             id: me.profile,

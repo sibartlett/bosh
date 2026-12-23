@@ -1,6 +1,7 @@
 //! The api crate's integration tests, in one program so it links once:
 //! each module is an area (specs/practices.md#testing).
 
+mod access;
 mod activity;
 mod activity_now;
 mod address;

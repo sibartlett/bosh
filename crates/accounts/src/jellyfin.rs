@@ -9,6 +9,7 @@
 //! (`quick_connect.rs`); the web client lists and ends them in Apps and
 //! devices. Scopes come with tool tokens.
 
+use std::collections::HashMap;
 use std::net::IpAddr;
 use std::time::Duration;
 
@@ -215,6 +216,7 @@ impl Accounts {
             second_step: second_step || self.has_second_step(account.id).await?,
             two_step: second_step,
             passkeys: false,
+            password: account.password_hash.is_some(),
             recovery_codes_due: false,
         };
         Ok(JellyfinSignedIn { token, id, me })
@@ -317,6 +319,7 @@ impl Accounts {
 
     async fn jellyfin_token_used(&self, token: &str, used: bool) -> Result<Option<TokenViewer>, AccountsError> {
         let Some(hash) = jellyfin_token_hash(token) else { return Ok(None) };
+        let pending = self.uses_pending();
         let row = sqlx::query!(
             r#"SELECT t.id AS "id: Uuid", t.account_id AS "account: Uuid", t.profile_id AS "profile: Uuid",
                       t.device_id, t.app, t.version, t.device, t.capabilities, t.last_used, p.role, a.disabled AS "disabled: bool",
@@ -339,12 +342,14 @@ impl Accounts {
             device: row.device,
             capabilities: row.capabilities,
         };
-        self.still_good(viewer, row.last_used, row.disabled || row.password_change_needed, used).await
+        let held = row.disabled || row.password_change_needed;
+        Ok(self.still_good(viewer, row.last_used, held, used, &pending))
     }
 
     /// Who the Jellyfin token with id `id` is for, if it's still good: for
     /// what stands for a token without being it (a media source's id).
     pub async fn jellyfin_token_by_id(&self, id: Uuid) -> Result<Option<TokenViewer>, AccountsError> {
+        let pending = self.uses_pending();
         let row = sqlx::query!(
             r#"SELECT t.id AS "id: Uuid", t.account_id AS "account: Uuid", t.profile_id AS "profile: Uuid",
                       t.device_id, t.app, t.version, t.device, t.capabilities, t.last_used, p.role, a.disabled AS "disabled: bool",
@@ -367,42 +372,62 @@ impl Accounts {
             device: row.device,
             capabilities: row.capabilities,
         };
-        self.still_good(viewer, row.last_used, row.disabled || row.password_change_needed, true).await
+        let held = row.disabled || row.password_change_needed;
+        Ok(self.still_good(viewer, row.last_used, held, true, &pending))
     }
 
     /// `viewer`'s token, if it's still good: `held` when its account is
-    /// disabled or holds for its password. `used`: written as used now.
-    async fn still_good(
+    /// disabled or holds for its password. `last_used` is the database's,
+    /// `pending` the uses not written then. `used`: recorded as used now.
+    fn still_good(
         &self,
         viewer: TokenViewer,
         last_used: i64,
         held: bool,
         used: bool,
-    ) -> Result<Option<TokenViewer>, AccountsError> {
-        let now = self.now();
+        pending: &HashMap<Uuid, i64>,
+    ) -> Option<TokenViewer> {
+        let (id, now) = (viewer.id, self.now());
+        let last_used = pending.get(&id).map_or(last_used, |at| last_used.max(*at));
         let ended = now - last_used > ms(JELLYFIN_IDLE);
-        if ended && let Err(err) = self.end_jellyfin_token(viewer.id).await {
-            tracing::warn!("can't remove an ended Jellyfin token: {err}");
+        if ended {
+            let accounts = self.clone();
+            self.remove_beside(id, async move { accounts.remove_ended_jellyfin_token(id, now).await });
         }
         if ended || held {
-            return Ok(None);
+            return None;
         }
         // Writing when it was last used keeps it from ending, and shows
-        // people; a token that can't be touched now still works.
+        // people.
         if used && now - last_used > ms(TOUCH_EVERY) {
-            let touched = async {
-                let mut tx = self.inner.db.write().await?;
-                sqlx::query!("UPDATE jellyfin_tokens SET last_used = ?2 WHERE id = ?1", viewer.id, now)
-                    .execute(&mut *tx)
-                    .await?;
-                tx.commit().await?;
-                Ok::<(), AccountsError>(())
-            };
-            if let Err(err) = touched.await {
-                tracing::warn!("can't record a Jellyfin token's use: {err}");
-            }
+            let accounts = self.clone();
+            self.record_use(id, now, async move { accounts.touch_jellyfin_token(id, now).await });
         }
-        Ok(Some(viewer))
+        Some(viewer)
+    }
+
+    async fn touch_jellyfin_token(&self, id: Uuid, now: i64) -> Result<(), AccountsError> {
+        let mut tx = self.inner.db.write().await?;
+        sqlx::query!("UPDATE jellyfin_tokens SET last_used = MAX(last_used, ?2) WHERE id = ?1", id, now)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Removes the Jellyfin token `id` if it was idle too long by `now`, as
+    /// the database has it.
+    async fn remove_ended_jellyfin_token(&self, id: Uuid, now: i64) -> Result<(), AccountsError> {
+        let idle_since = now - ms(JELLYFIN_IDLE);
+        let mut tx = self.inner.db.write().await?;
+        let ended = sqlx::query!("DELETE FROM jellyfin_tokens WHERE id = ?1 AND last_used < ?2", id, idle_since)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        if ended.rows_affected() > 0 {
+            self.sign_ins_may_have_ended();
+        }
+        Ok(())
     }
 
     /// Ends the Jellyfin token `token`, as an app presents it, whatever its

@@ -58,6 +58,20 @@ async fn with_home(mut s: Setup) -> Setup {
     s
 }
 
+/// `s` reached from the internet, through a reverse proxy.
+async fn on_the_internet(mut s: Setup) -> Setup {
+    let db = db::Db::open(&s.dir.path().join("bosh.db")).await.unwrap();
+    let context = context::Context::new(
+        std::sync::Arc::new(context::ManualClock::at_unix_secs(NOW)),
+        std::sync::Arc::new(context::SeededRandom::new(6)),
+    );
+    let signer = away::Signer::from_seed(&[9; 32]).unwrap();
+    let address = away::Address { way: away::Way::Proxy, name: Some("bosh.example.com".to_owned()) };
+    let away = away::Away::with_configured(db, context, signer, Some(address)).await.unwrap().0;
+    s.api = s.api.with_away(Some(away));
+    s
+}
+
 /// The cookie named `name` a response sets, as sent back.
 fn named(response: &Response, name: &str) -> Option<String> {
     cookies(response).into_iter().find(|c| c.starts_with(&format!("{name}=")))
@@ -82,6 +96,29 @@ async fn turn_on(s: &Setup, cookie: &str) -> Vec<String> {
 async fn sign_in(s: &Setup, name: &str, password: &str) -> Response {
     let body = json!({ "name": name, "password": password });
     send(&s.api, Method::POST, "/api/v1/auth/sign-in", &[], Some(body)).await
+}
+
+/// Two-step sign-in is offered to an administrator reached from the
+/// internet who can set it up: not one whose account has no password, who
+/// signs in through a provider.
+#[tokio::test]
+async fn two_step_is_offered_to_an_administrator_with_a_password() {
+    let s = on_the_internet(setup().await).await;
+    let (owner, _) = s.owner_with_provider().await;
+    let offered = async || {
+        json(send(&s.api, Method::GET, "/api/v1/me", &[&owner], None).await).await["account"]["two_step_offer"].clone()
+    };
+    assert_eq!(offered().await, true);
+    let db = db::Db::open(&s.dir.path().join("bosh.db")).await.unwrap();
+    let password = async |set: &'static str| {
+        let mut tx = db.write().await.unwrap();
+        sqlx::query(set).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    };
+    password("UPDATE accounts SET password_hash = NULL").await;
+    assert_eq!(offered().await, false, "nothing to set it up with");
+    let begun = send(&s.api, Method::POST, "/api/v1/account/two-step/app", &[&owner], Some(json!({}))).await;
+    assert_eq!(begun.status(), StatusCode::CONFLICT, "as setting it up says");
 }
 
 #[tokio::test]

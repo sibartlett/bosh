@@ -206,6 +206,17 @@ async fn the_owner_turns_it_on_and_sees_the_tailnet() {
     let on = s.turned_on(&owner).await;
     assert_eq!(on["enabled"], true);
     assert_eq!(on["linked"], 0);
+    // It isn't there for the OpenID Connect provider's routes, however its
+    // name is written.
+    for (method, path) in [
+        (Method::POST, "/api/v1/sign-in/providers/tailscale/check"),
+        (Method::PATCH, "/api/v1/sign-in/providers/%74ailscale"),
+        (Method::DELETE, "/api/v1/sign-in/providers/%74ailscale"),
+    ] {
+        let body = (method == Method::PATCH).then(|| json!({ "enabled": false }));
+        let response = send(&s, ON_LAN, method, path, Some(&owner), body).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
+    }
 
     // Turned off, nothing is shown; Tailscale not signed in to its tailnet
     // can't be turned on.

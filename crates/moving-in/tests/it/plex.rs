@@ -286,6 +286,19 @@ impl Server {
         panic!("the move never got to {state:?}: {:?}", self.moving_in.state().await.unwrap());
     }
 
+    /// Waits for run `id`'s job to end, a stopped one's.
+    async fn job_ended(&self, id: Uuid) {
+        for _ in 0..400 {
+            if !self.jobs.is_running(moving_in::MOVE, Some(&id.to_string())) {
+                return;
+            }
+            self.clock.advance(Duration::from_secs(31));
+            self.jobs.wake();
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("the stopped job never ended");
+    }
+
     async fn signed_in(&self, fake: &FakePlex) {
         // Past the budget's window, which a move just finished may have
         // spent: nothing else moves this clock while these ask Plex.
@@ -2058,15 +2071,7 @@ async fn a_move_picked_up_before_its_stopped_job_ends_goes_on_from_the_pick_up()
     // The stopped job ends its step now: what it saved would undo the
     // pick-up, back at finding with Sam still needing a PIN.
     release.add_permits(1);
-    for _ in 0..400 {
-        if !s.jobs.is_running(moving_in::MOVE, Some(&id.to_string())) {
-            break;
-        }
-        s.clock.advance(Duration::from_secs(31));
-        s.jobs.wake();
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    assert!(!s.jobs.is_running(moving_in::MOVE, Some(&id.to_string())), "the stopped job never ended");
+    s.job_ended(id).await;
     s.jobs.resume(moving_in::MOVE).await.unwrap();
     let done = s.until(MoveStateName::Finished).await.run.unwrap();
     let sam_now = done.progress.people.iter().find(|p| p.plex_user == "3").unwrap();
@@ -2074,6 +2079,79 @@ async fn a_move_picked_up_before_its_stopped_job_ends_goes_on_from_the_pick_up()
     assert_eq!(sam_now.pin, Some(moving_in::PinOutcome::Kept));
     let (sam_profile, _) = s.profile_named("Sam").await.unwrap();
     assert_eq!(s.watched(sam_profile, s.arrival).await, Some((true, 2)), "their history came");
+}
+
+/// A move stopped while its job waits for Plex, and picked up before the
+/// answer comes: the stopped job writes nothing of what it read (titles, a
+/// collection, what was brought) and tells of no step, though the run is
+/// running again. The picked-up move then brings it all, once.
+async fn a_stopped_job_brings_and_tells_nothing_once_picked_up(path: &str, step: &str) {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    care(&fake);
+    let s = server(&fake).await;
+    s.channel().await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    fake.hold_path(Some(path));
+    let id = s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    for _ in 0..800 {
+        if fake.path_waiting() > 0 {
+            break;
+        }
+        s.clock.advance(Duration::from_secs(1));
+        s.jobs.wake();
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(fake.path_waiting() > 0, "never asked for {path}");
+    assert_eq!(s.moving_in.state().await.unwrap().run.unwrap().step, step);
+
+    s.moving_in.stop_run(id).await.unwrap();
+    s.signed_in(&fake).await;
+    // The picked-up run's job waits until the stopped one has ended.
+    s.jobs.pause(moving_in::MOVE, None).await.unwrap();
+    let again = StartRequest { again: true, ..StartRequest::default() };
+    assert_eq!(s.moving_in.start(s.account, s.profile, again).await.unwrap(), id, "picked up");
+    let mut told = s.moving_in.changes();
+    let run: &'static str = "SELECT step || progress || choices FROM moving_in_runs";
+    let kept = async || {
+        let mut counts = Vec::new();
+        for sql in [
+            "SELECT COUNT(*) FROM moving_in_titles",
+            "SELECT COUNT(*) FROM moving_in_brought",
+            "SELECT COUNT(*) FROM collections",
+            "SELECT COUNT(*) FROM libraries",
+        ] {
+            counts.push(s.count(sql).await);
+        }
+        let run: String = sqlx::query_scalar(run).fetch_one(s.db.read()).await.unwrap();
+        (counts, run)
+    };
+    let before = kept().await;
+
+    fake.hold_path(None);
+    s.job_ended(id).await;
+    assert_eq!(kept().await, before, "the stopped job wrote after the run was picked up");
+    assert!(told.try_recv().is_err(), "the stopped job told of the run after it was picked up");
+
+    s.jobs.resume(moving_in::MOVE).await.unwrap();
+    s.until(MoveStateName::Finished).await;
+    let films = s.library_named("Films").await;
+    let mut names: Vec<String> = s.collections(films).await.into_iter().map(|c| c.title).collect();
+    let all = names.len();
+    names.sort();
+    names.dedup();
+    assert!(all > 0 && names.len() == all, "each collection once: {names:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_job_stopped_reading_titles_adds_none_once_picked_up() {
+    a_stopped_job_brings_and_tells_nothing_once_picked_up("library/sections/1/all", "reading").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_job_stopped_bringing_collections_makes_none_once_picked_up() {
+    a_stopped_job_brings_and_tells_nothing_once_picked_up("library/sections/1/collections", "collections").await;
 }
 
 /// The owner's own Plex profile with a PIN (moving-in.md#people-and-limits):
@@ -2115,7 +2193,7 @@ async fn a_sign_in_started_while_one_is_checked_drops_the_one_checked() {
     s.clock.advance(Duration::from_secs(1));
     let waiting_for = async |n: u32| {
         for _ in 0..200 {
-            if fake.pins_waiting() >= n {
+            if fake.path_waiting() >= n {
                 return;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -2124,7 +2202,7 @@ async fn a_sign_in_started_while_one_is_checked_drops_the_one_checked() {
     };
     let first = s.moving_in.start_sign_in().await.unwrap();
     fake.allow();
-    fake.hold_pins(true);
+    fake.hold_path(Some("api/v2/pins/1"));
     let poll = tokio::spawn({
         let mi = s.moving_in.clone();
         async move { mi.sign_in_state().await }
@@ -2132,21 +2210,21 @@ async fn a_sign_in_started_while_one_is_checked_drops_the_one_checked() {
     waiting_for(1).await;
     let second = s.moving_in.start_sign_in().await.unwrap();
     assert_ne!(first.code, second.code);
-    fake.hold_pins(false);
+    fake.hold_path(None);
     let dropped = poll.await.unwrap().unwrap();
     assert!(!dropped.signed_in && dropped.waiting, "the PIN checked was replaced meanwhile: {dropped:?}");
     assert!(!s.moving_in.sign_in_state().await.unwrap().waiting, "the new one, allowed, signs in");
 
     s.moving_in.start_sign_in().await.unwrap();
-    fake.hold_pins(true);
+    fake.hold_path(Some("api/v2/pins/3"));
     let polls: Vec<_> = (0..2)
         .map(|_| {
             let mi = s.moving_in.clone();
             tokio::spawn(async move { mi.sign_in_state().await })
         })
         .collect();
-    waiting_for(3).await;
-    fake.hold_pins(false);
+    waiting_for(2).await;
+    fake.hold_path(None);
     for poll in polls {
         let state = poll.await.unwrap().unwrap();
         assert!(state.signed_in && !state.waiting, "{state:?}");
