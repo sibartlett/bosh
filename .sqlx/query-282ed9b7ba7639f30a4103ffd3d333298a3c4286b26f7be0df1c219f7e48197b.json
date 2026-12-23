@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT p.position, p.copy_id AS \"copy?: Uuid\",\n                      CASE WHEN p.duration > 0 THEN p.duration ELSE c.duration END AS \"duration?: i64\"\n               FROM progress p\n               LEFT JOIN copies c ON c.id = p.copy_id AND c.work_id = p.work_id AND c.edition_key = p.edition_key AND c.duration > 0\n               LEFT JOIN work_states s ON s.profile_id = p.profile_id AND s.work_id = p.work_id\n               WHERE p.profile_id = ?1 AND p.work_id = ?2 AND p.edition_key = ?3\n                 AND NOT (COALESCE(s.watched, 0) = 1 AND p.updated <= COALESCE(s.last_watched, p.updated))",
+  "query": "SELECT p.position, p.copy_id AS \"copy?: Uuid\", p.duration AS \"duration?: i64\"\n               FROM resume_places p\n               LEFT JOIN work_states s ON s.profile_id = p.profile_id AND s.work_id = p.work_id\n               WHERE p.profile_id = ?1 AND p.work_id = ?2 AND p.edition_key = ?3\n                 AND NOT (COALESCE(s.watched, 0) = 1 AND p.updated <= COALESCE(s.last_watched, p.updated))",
   "describe": {
     "columns": [
       {
@@ -41,5 +41,5 @@
       true
     ]
   },
-  "hash": "d743024109b0a532e0b9f4bb4090a4e65600e8ee416afecb7adc383fe542b8f9"
+  "hash": "282ed9b7ba7639f30a4103ffd3d333298a3c4286b26f7be0df1c219f7e48197b"
 }

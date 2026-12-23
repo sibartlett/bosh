@@ -729,6 +729,25 @@ mod tests {
         db.close().await;
     }
 
+    /// A place's duration reads its copy last and row by row, so a show's
+    /// episodes don't look up a copy of everything a profile has begun.
+    #[tokio::test]
+    async fn a_places_copy_is_read_only_for_the_rows_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("bosh.db")).await.unwrap();
+        db.migrate().await.unwrap();
+        let sql =
+            "EXPLAIN QUERY PLAN SELECT p.position, p.duration FROM resume_places p JOIN works w ON w.id = p.work_id
+                   WHERE p.profile_id = x'01' AND w.root_id = x'02' ORDER BY p.updated";
+        let rows: Vec<(i64, i64, i64, String)> = sqlx::query_as(sql).fetch_all(db.read()).await.unwrap();
+        let plan = rows.into_iter().map(|r| r.3).collect::<Vec<_>>();
+        let at =
+            |step: &str| plan.iter().position(|s| s.starts_with(step)).unwrap_or_else(|| panic!("{step}: {plan:?}"));
+        assert!(at("SEARCH p USING") < at("SEARCH w USING"), "{plan:?}");
+        assert!(at("SEARCH w USING") < at("CORRELATED SCALAR SUBQUERY"), "{plan:?}");
+        db.close().await;
+    }
+
     /// A server from before close calls were kept per copy keeps each of a
     /// movie's on its copies (not one the owner placed), and a show's on
     /// the show (scanning.md#needs-a-match).
