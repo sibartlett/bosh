@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO pictures_waiting (hash, unnamed) SELECT value, ?2 FROM json_each(?1) WHERE true\n             ON CONFLICT (hash) DO UPDATE SET unnamed = excluded.unnamed\n             WHERE unnamed IS NULL OR unnamed > excluded.unnamed",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "465ec554e550ba77386b2fe02af94521e044ceefb56fb5f6318507553d3126fa"
+}

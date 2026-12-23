@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE pictures_waiting SET unnamed = NULL\n             WHERE unnamed IS NOT NULL AND hash IN (SELECT value FROM json_each(?1))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "3a97a0c03cf0aed05423756ee6aed8d91f172b9ef356ba6e888c707d6814444e"
+}

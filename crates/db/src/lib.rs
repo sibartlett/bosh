@@ -379,6 +379,48 @@ mod tests {
         migrator(dir, &steps).await
     }
 
+    /// A server from before pictures waited to be cleared away
+    /// (catalog.md#artwork) keeps every picture it names, and none is noted
+    /// as waiting: each wait starts at its first look.
+    #[tokio::test]
+    async fn pictures_wait_from_the_first_look_after_an_upgrade() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bosh.db");
+        let older = before(&dir.path().join("older"), 20_270_641_000_000).await;
+        let db = Db::open_with(&path, 2, older).await.unwrap();
+        db.migrate().await.unwrap();
+        let mut tx = db.write().await.unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
+                 VALUES (X'01', 'movie', X'01', 'en', 'W', 'w', 'provider', 0);
+             INSERT INTO artwork (id, work_id, kind, source, blob, chosen)
+                 VALUES (X'02', X'01', 'poster', 'provider', 'blob:shown', 1);
+             INSERT INTO composed_covers (key, posters, blob, seen) VALUES ('k', '[\"shown\"]', 'blob:made', 5);
+             INSERT INTO candidate_posters (provider, file, blob) VALUES ('tmdb', 'a.jpg', 'candidate');",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        db.close().await;
+
+        let db = open(&dir).await;
+        assert_eq!(db.schema().await.unwrap(), Schema::Older);
+        db.migrate().await.unwrap();
+        let kept: Vec<String> = sqlx::query_scalar(
+            "SELECT blob FROM artwork UNION ALL SELECT posters FROM composed_covers
+             UNION ALL SELECT blob FROM composed_covers UNION ALL SELECT blob FROM candidate_posters",
+        )
+        .fetch_all(db.read())
+        .await
+        .unwrap();
+        assert_eq!(kept, ["blob:shown", "[\"shown\"]", "blob:made", "candidate"]);
+        let waiting: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM pictures_waiting").fetch_one(db.read()).await.unwrap();
+        assert_eq!(waiting, 0);
+        db.close().await;
+    }
+
     /// Top Unwatched goes on Home once for a server from before RQ10, after
     /// its library's Recently Added (catalog.md#built-in-collections); the
     /// job's runs follow its new name; TMDB's lists are kept.

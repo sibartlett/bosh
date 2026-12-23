@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT hash FROM pictures_waiting WHERE unnamed <= ?1 AND (added IS NULL OR added <= ?1)",
+  "describe": {
+    "columns": [
+      {
+        "name": "hash",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pictures_waiting",
+            "name": "hash"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d1e720a48282088a702f9480af6ae9e59ab6729f60b3e665cfbcd1e72dd77be1"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM pictures_waiting WHERE unnamed <= ?1 AND (added IS NULL OR added <= ?1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "3be70a1da2a11719014d0bb14a2ef1f2a4d22a73be10958e7c1c716737e35a8b"
+}

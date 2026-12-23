@@ -464,6 +464,12 @@ async fn a_collections_cover_is_composed_or_chosen() {
     assert_eq!(added.status(), StatusCode::OK);
     let added = json(added).await;
     assert_eq!((added["width"].as_u64(), added["height"].as_u64()), (Some(600), Some(900)));
+    // Not chosen yet, it's noted, so nothing clears it away meanwhile.
+    let noted: Vec<String> = sqlx::query_scalar("SELECT hash FROM pictures_waiting WHERE added IS NOT NULL")
+        .fetch_all(s.db.read())
+        .await
+        .unwrap();
+    assert_eq!(noted, [added["hash"].as_str().unwrap()]);
     let request = Request::builder()
         .method(Method::POST)
         .uri("/api/v1/artwork/pictures")

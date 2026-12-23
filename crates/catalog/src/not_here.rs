@@ -512,12 +512,7 @@ impl Catalog {
             }
             None => (false, Some(hash.to_owned())),
         };
-        let mut gone = Vec::new();
-        if let Some(unkept) = unkept
-            && !crate::covers::blob_kept(&mut tx, &unkept).await?
-        {
-            gone.push(unkept);
-        }
+        let gone = crate::kept_pictures::unkept(&mut tx, unkept.into_iter().collect()).await?;
         tx.commit().await?;
         Ok((kept, gone))
     }
@@ -571,12 +566,7 @@ impl Catalog {
         )
         .fetch_all(&mut *tx)
         .await?;
-        let mut gone = Vec::new();
-        for hash in posters.into_iter().flatten() {
-            if !gone.contains(&hash) && !crate::covers::blob_kept(&mut tx, &hash).await? {
-                gone.push(hash);
-            }
-        }
+        let gone = crate::kept_pictures::unkept(&mut tx, posters.into_iter().flatten().collect()).await?;
         tx.commit().await?;
         Ok(gone)
     }

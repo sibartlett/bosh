@@ -546,6 +546,9 @@ fn run_once(
             .schedule(metadata::tmdb_lists::schedule())
             .handler(fetcher.clone())
             .schedule(metadata::Fetcher::schedule())
+            // Pictures nothing uses any more leave `blobs/` (ops.md#clean-up).
+            .handler(metadata::ClearUp::new(catalog.clone(), blobs.clone()))
+            .schedule(metadata::ClearUp::schedule())
             .handler(prober)
             .schedule(playback::Prober::schedule())
             .handler(playback.prune_handler())

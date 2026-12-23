@@ -575,6 +575,26 @@ the administrator turns it off.
   keeps this: by that time, one modified in the last 15 minutes stays,
   as does one modified less than a day ahead of now (the clock set back
   since).
+- **The rest are cleared daily**: a poster replaced, a photo of someone no
+  longer in a library, a picture added to choose from and never chosen.
+  The server looks at the whole blob store once a day and only notes what
+  nothing names (`pictures_waiting`). A picture goes once every look for 7
+  days has found the same, and the catalog, asked again as it's let go,
+  agrees. A look cut short, or one that couldn't read something, removes
+  nothing.
+  - **What counts as naming one**: a work's pictures and the posters
+    offered for it, a person's photo, a channel's logo, a poster of a
+    title that isn't here, a composed cover and the posters it was made
+    from, a collection's or box set's posters, backdrops and icon (chosen,
+    TMDB's and Plex's, and an earlier choice kept beside them), a
+    playlist's poster, the pictures a scan found beside files, and what a
+    move brought. Where one of these holds more than a hash, any hash found
+    in its text counts, whether or not it can be read. One place in the
+    code answers this for everything that removes a picture, and a test
+    fails for a column that names pictures and isn't in it.
+  - **A picture an administrator added** and hasn't chosen is kept for 7
+    days from when it was last added or picked, so nothing that goes
+    meanwhile takes it along because it holds the same bytes.
 - Each work has pictures by kind: `poster`, `backdrop`, `logo`, `thumb`
   (an episode's still), `banner`, `disc`, `square` (album and podcast
   covers), each with its source and language.

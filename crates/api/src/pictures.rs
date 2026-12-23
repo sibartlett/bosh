@@ -2,7 +2,8 @@
 //! artwork (DESIGN.md, "Choosing a collection's artwork"): uploaded from
 //! their computer, or fetched from a link, into the blob store, then chosen
 //! by their hash. Chosen, they're uploads, so in every backup
-//! (ops.md#backups); one never chosen is left in the blob store.
+//! (ops.md#backups); one never chosen is noted as added, and kept a week
+//! (catalog.md#artwork).
 //!
 //! Also what serves a collection's or a box set's cover as a viewer sees it
 //! ([`serve_cover`]): a picture of its own or a work's, or one composed of
@@ -23,6 +24,7 @@ use crate::AppState;
 use crate::artwork::{PictureInfo, PictureQuery, serve_blob};
 use crate::error::{ApiError, ErrorCode};
 use crate::libraries::manager;
+use crate::works::internal;
 
 /// The most a picture uploaded may weigh: as a picture brought from Plex.
 pub(crate) const UPLOAD_AT_MOST: usize = 20 * 1024 * 1024;
@@ -131,11 +133,20 @@ pub(crate) async fn add(State(state): State<AppState>, request: axum::extract::R
         return ApiError::new(ErrorCode::Internal, "errors.internal").into_response();
     };
     match blobs.put(bytes).await {
-        Ok(hash) => Json(AddedPicture::new(hash, width, height)).into_response(),
+        Ok(hash) => keep_added(&state, hash, width, height).await,
         Err(err) => {
             tracing::error!("a picture uploaded can't be kept: {err}");
             ApiError::new(ErrorCode::Internal, "errors.internal").into_response()
         }
+    }
+}
+
+/// Answers with the picture `hash` just stored, noted as added: nothing
+/// names it until it's chosen, and until then that keeps it.
+async fn keep_added(state: &AppState, hash: String, width: u32, height: u32) -> Response {
+    match state.catalog.picture_added(&hash).await {
+        Ok(()) => Json(AddedPicture::new(hash, width, height)).into_response(),
+        Err(err) => internal(&err),
     }
 }
 
@@ -189,7 +200,7 @@ pub(crate) async fn add_from_link(
         return ApiError::invalid("url", "artwork.notAPicture").into_response();
     };
     match fetcher.fetch_now(url).await {
-        Ok((hash, width, height)) => Json(AddedPicture::new(hash, width, height)).into_response(),
+        Ok((hash, width, height)) => keep_added(&state, hash, width, height).await,
         Err(why) => {
             tracing::info!("a picture from a link can't be fetched: {why}");
             ApiError::invalid("url", "artwork.notAPicture").into_response()
@@ -305,12 +316,19 @@ pub(crate) enum ArtworkPick {
 }
 
 /// The picture `hash` added, if it's in the blob store and one that can be
-/// read: its size.
+/// read: its size. It's about to be chosen, so it's kept from being cleared
+/// away from before it's looked for until the choice names it.
 pub(crate) async fn added(state: &AppState, hash: &str) -> Option<(i64, i64)> {
     if !metadata::blobs::is_hash(hash) {
         return None;
     }
-    let bytes = state.blobs.get()?.read(hash).await.ok().flatten()?;
+    let blobs = state.blobs.get()?;
+    blobs.hold(hash);
+    let bytes = blobs.read(hash).await.ok().flatten()?;
+    if let Err(err) = state.catalog.picture_added(hash).await {
+        tracing::error!("a picture being chosen can't be noted: {err}");
+        return None;
+    }
     let seen = tokio::task::spawn_blocking(move || metadata::resize::seen(&bytes)).await.ok().flatten()?;
     Some((i64::from(seen.1), i64::from(seen.2)))
 }

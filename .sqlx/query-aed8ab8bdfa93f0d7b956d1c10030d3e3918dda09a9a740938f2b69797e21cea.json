@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT 1 AS \"one!: i64\"\n               WHERE EXISTS (SELECT 1 FROM pictures_waiting WHERE unnamed IS NOT NULL\n                             AND hash IN (SELECT value FROM json_each(?1)))\n                  OR EXISTS (SELECT 1 FROM json_each(?2) a WHERE NOT EXISTS\n                                 (SELECT 1 FROM pictures_waiting w WHERE w.hash = a.value AND w.unnamed <= ?3))",
+  "describe": {
+    "columns": [
+      {
+        "name": "one!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "aed8ab8bdfa93f0d7b956d1c10030d3e3918dda09a9a740938f2b69797e21cea"
+}

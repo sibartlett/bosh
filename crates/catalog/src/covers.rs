@@ -634,45 +634,11 @@ impl Catalog {
         )
         .fetch_all(&mut *tx)
         .await?;
-        let mut gone = Vec::new();
-        for blob in blobs.into_iter().flatten() {
-            let Some(hash) = hash_of(&blob).map(str::to_owned) else { continue };
-            if !blob_kept(&mut tx, &hash).await? {
-                gone.push(hash);
-            }
-        }
+        let gone = blobs.iter().flatten().filter_map(|blob| hash_of(blob).map(str::to_owned)).collect();
+        let gone = crate::kept_pictures::unkept(&mut tx, gone).await?;
         tx.commit().await?;
         Ok(gone)
     }
-}
-
-/// Whether a picture, by its hash, is kept by anything: the same bytes may
-/// be a composed cover, a work's picture, a person's photo, a channel's
-/// logo, a poster to choose from, a title's that isn't here, or a
-/// collection's own. One nothing keeps goes from the blob store.
-pub(crate) async fn blob_kept(
-    tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
-    hash: &str,
-) -> Result<bool, CatalogError> {
-    let blob = format!("blob:{hash}");
-    let kept = sqlx::query_scalar!(
-        r#"SELECT 1 AS "one!: i64" WHERE EXISTS (SELECT 1 FROM composed_covers WHERE blob = ?1)
-               OR EXISTS (SELECT 1 FROM artwork WHERE blob = ?1)
-               OR EXISTS (SELECT 1 FROM people WHERE photo = ?1)
-               OR EXISTS (SELECT 1 FROM live_channels WHERE logo_hash = ?2)
-               OR EXISTS (SELECT 1 FROM candidate_posters WHERE blob = ?2)
-               OR EXISTS (SELECT 1 FROM titles_not_here WHERE poster = ?2)
-               OR EXISTS (SELECT 1 FROM collections
-                          WHERE json_extract(poster_choice, '$.blob') = ?1
-                             OR json_extract(backdrop_choice, '$.blob') = ?1
-                             OR json_extract(plex_poster, '$.blob') = ?1
-                             OR json_extract(plex_backdrop, '$.blob') = ?1)"#,
-        blob,
-        hash
-    )
-    .fetch_optional(&mut **tx)
-    .await?;
-    Ok(kept.is_some())
 }
 
 /// A day, in milliseconds: how stale a cover's seen may be.

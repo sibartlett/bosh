@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH asked AS MATERIALIZED (SELECT value FROM json_each(?1))\n           SELECT blob AS \"name!: String\" FROM artwork WHERE blob IN (SELECT value FROM asked)\n           UNION SELECT photo FROM people WHERE photo IN (SELECT value FROM asked)\n           UNION SELECT logo_hash FROM live_channels WHERE logo_hash IN (SELECT value FROM asked)\n           UNION SELECT blob FROM candidate_posters WHERE blob IN (SELECT value FROM asked)\n           UNION SELECT poster FROM titles_not_here WHERE poster IN (SELECT value FROM asked)\n           UNION SELECT blob FROM composed_covers WHERE blob IN (SELECT value FROM asked)",
+  "describe": {
+    "columns": [
+      {
+        "name": "name!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artwork",
+            "name": "blob"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "f2a3a948d5d171ad20623972b58d88f0bc734038591c354f93c51d3898fe288d"
+}
