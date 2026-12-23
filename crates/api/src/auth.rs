@@ -1251,6 +1251,7 @@ mod tests {
             role: Role::Member,
             main: true,
             confirmed: false,
+            confirmed_until: 0,
             password_change_needed: false,
             granted: false,
             two_step_setup_needed: false,

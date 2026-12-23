@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE sessions SET last_used = ?2 WHERE id = ?1 AND last_used < ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "009c6b4af2c29bb9d32eedb52497ecbce7a8951ba89487c79993e75a91222188"
+}

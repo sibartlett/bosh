@@ -230,6 +230,8 @@ pub struct SessionViewer {
     pub main: bool,
     /// Administration was confirmed recently.
     pub confirmed: bool,
+    /// When that ends, unless it's used before.
+    pub confirmed_until: i64,
     /// An administrator set the account's password: the person changes it
     /// before anything else (accounts.md#passwords).
     pub password_change_needed: bool,
@@ -789,7 +791,7 @@ impl Accounts {
 
     /// Tells [`Accounts::sign_ins_ended`]'s listeners: called after the
     /// write commits, so a check made then sees it.
-    pub(crate) fn sign_ins_may_have_ended(&self) {
+    pub fn sign_ins_may_have_ended(&self) {
         self.inner.sign_ins_ended.send_replace(());
     }
 
@@ -1295,6 +1297,7 @@ impl Accounts {
         let (id, hash, now) = (self.inner.context.new_id(), hash_token(&token), self.now());
         // At any sign-in, every account's sessions that ended go, and why
         // sessions ended is forgotten once they'd have ended anyway.
+        self.write_uses_pending(tx).await?;
         let (idle_since, began_after) = (now - ms(SESSION_IDLE), now - ms(SESSION_AT_MOST));
         sqlx::query!("DELETE FROM sessions WHERE last_used < ?1 OR created < ?2", idle_since, began_after)
             .execute(&mut **tx)
@@ -1399,6 +1402,7 @@ impl Accounts {
             // An administrator by a provider's group confirms only through
             // the provider: a password sign-in doesn't count.
             confirmed: row.confirmed_until > now && (!granted || row.confirmed_by_link),
+            confirmed_until: row.confirmed_until,
             password_change_needed: row.password_change_needed,
             granted,
             two_step_setup_needed: row.two_step_setup_needed,
@@ -1434,7 +1438,11 @@ impl Accounts {
         }
         let now = self.now();
         let until = now + ms(CONFIRMED_FOR);
-        // Written at most once a minute, and only ever later.
+        // Written at most once a minute, and only ever later. Not due, the
+        // writer isn't waited for: it may be busy for seconds.
+        if viewer.confirmed_until >= until - ms(TOUCH_EVERY) {
+            return Ok(());
+        }
         let mut tx = self.inner.db.write().await?;
         sqlx::query!(
             "UPDATE sessions SET confirmed_until = ?2 WHERE id = ?1 AND confirmed_until > ?3 AND confirmed_until < ?4",
@@ -1519,6 +1527,24 @@ impl Accounts {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
+        Ok(())
+    }
+
+    /// Writes the uses not written yet in `tx`, before it ends what's long
+    /// unused: a sign-in just used isn't. Only ever later, as each is
+    /// written on its own.
+    pub(crate) async fn write_uses_pending(
+        &self,
+        tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
+    ) -> Result<(), AccountsError> {
+        for (id, used) in &self.uses_pending().0 {
+            for table in [
+                sqlx::query!("UPDATE sessions SET last_used = ?2 WHERE id = ?1 AND last_used < ?2", id, used.at),
+                sqlx::query!("UPDATE jellyfin_tokens SET last_used = ?2 WHERE id = ?1 AND last_used < ?2", id, used.at),
+            ] {
+                table.execute(&mut **tx).await?;
+            }
+        }
         Ok(())
     }
 
@@ -1747,5 +1773,75 @@ mod tests {
         assert!(check_name("name", "   ").is_err());
         assert!(check_name("name", &"x".repeat(65)).is_err());
         assert!(check_name("name", "Sam\u{0}").is_err());
+    }
+
+    /// A sign-in used just before it would end, that use not written yet as
+    /// the writer is busy, outlives the clean-up of another's sign-in.
+    #[tokio::test]
+    async fn a_use_not_written_yet_keeps_its_sign_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+        db.migrate().await.unwrap();
+        let clock = Arc::new(context::ManualClock::at_unix_secs(1_795_000_000));
+        let context = Context::new(clock.clone(), Arc::new(context::SeededRandom::new(5)));
+        let accounts = Accounts::new(context, db.clone());
+        let device = Device {
+            user_agent: "Firefox".into(),
+            address: Some("192.168.1.2".parse().unwrap()),
+            path_home: None,
+            address_outside: true,
+        };
+        let code = accounts.setup_code().await.unwrap().unwrap();
+        let web = accounts.setup(&code, "Sam", "correct horse battery", None, &device).await.unwrap();
+        let sam = accounts.session(web.token.expose()).await.unwrap().unwrap();
+        let app = |n: usize| AppDevice {
+            app: "Swiftfin".into(),
+            device: "iPad".into(),
+            device_id: format!("ipad-{n}"),
+            version: "1.3".into(),
+        };
+        let sign_in = async |tx: &mut _, n| {
+            let id = accounts.inner.context.new_id();
+            let made = jellyfin::MadeBy::Password;
+            let token =
+                accounts.insert_jellyfin_token(tx, id, sam.account, sam.profile, &app(n), None, None, made).await;
+            token.unwrap().0
+        };
+        let mut tx = db.write().await.unwrap();
+        let ipad = sign_in(&mut tx, 0).await;
+        tx.commit().await.unwrap();
+
+        // Used in the last second of each one's idle time, with the writer
+        // held; then another signs in, first in line for it.
+        let last_second = |idle: Duration| idle.checked_sub(Duration::from_secs(1)).unwrap();
+        clock.advance(last_second(SESSION_IDLE));
+        let mut tx = db.write().await.unwrap();
+        assert!(accounts.session(web.token.expose()).await.unwrap().is_some());
+        clock.advance(Duration::from_secs(2));
+        accounts.insert_session(&mut tx, sam.account, sam.profile, &device).await.unwrap();
+        tx.commit().await.unwrap();
+        assert!(accounts.session(web.token.expose()).await.unwrap().is_some(), "used 2 seconds before");
+
+        clock.advance(last_second(jellyfin::JELLYFIN_IDLE - SESSION_IDLE) - Duration::from_secs(1));
+        let mut tx = db.write().await.unwrap();
+        assert!(accounts.jellyfin_token(ipad.expose()).await.unwrap().is_some());
+        clock.advance(Duration::from_secs(2));
+        sign_in(&mut tx, 1).await;
+        tx.commit().await.unwrap();
+        assert!(accounts.jellyfin_token(ipad.expose()).await.unwrap().is_some(), "used 2 seconds before");
+
+        // Nor is one just used the longest unused, past the most kept.
+        let mut tx = db.write().await.unwrap();
+        for n in 2..jellyfin::JELLYFIN_TOKENS_AT_MOST {
+            clock.advance(Duration::from_secs(1));
+            sign_in(&mut tx, usize::try_from(n).unwrap()).await;
+        }
+        tx.commit().await.unwrap();
+        clock.advance(Duration::from_secs(120));
+        let mut tx = db.write().await.unwrap();
+        assert!(accounts.jellyfin_token(ipad.expose()).await.unwrap().is_some());
+        sign_in(&mut tx, 1_000).await;
+        tx.commit().await.unwrap();
+        assert!(accounts.jellyfin_token(ipad.expose()).await.unwrap().is_some(), "another made way");
     }
 }

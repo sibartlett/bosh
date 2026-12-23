@@ -43,6 +43,30 @@ async fn with_owner(s: &Setup) -> accounts::SignedIn {
     s.accounts.setup(&code, "Sam", PASSWORD, None, &device("192.168.1.2")).await.unwrap()
 }
 
+/// The writer may be busy for seconds: administration waits for it only
+/// when its confirmation is due to be extended, at most once a minute.
+#[tokio::test]
+async fn administration_confirmed_just_now_doesnt_wait_for_the_writer() {
+    let s = setup().await;
+    let token = with_owner(&s).await.token;
+    let viewer = async || s.accounts.session(token.expose()).await.unwrap().unwrap();
+    let busy = s.db.write().await.unwrap();
+    let sam = viewer().await;
+    let asked = tokio::time::timeout(Duration::from_secs(20), s.accounts.administration(&sam)).await;
+    asked.expect("nothing to write").unwrap();
+    drop(busy);
+
+    // Two minutes on it's extended: confirmed 4 hours from then, no longer.
+    s.clock.advance(Duration::from_secs(120));
+    s.accounts.administration(&viewer().await).await.unwrap();
+    s.clock.advance(Duration::from_secs(4 * 3600 - 1));
+    assert!(viewer().await.confirmed);
+    s.clock.advance(Duration::from_secs(1));
+    let lapsed = viewer().await;
+    assert!(!lapsed.confirmed);
+    assert!(matches!(s.accounts.administration(&lapsed).await, Err(AccountsError::ConfirmationRequired)));
+}
+
 #[tokio::test]
 async fn the_first_account_needs_the_setup_code_and_is_the_owner() {
     let s = setup().await;

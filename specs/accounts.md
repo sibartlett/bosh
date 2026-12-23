@@ -1409,7 +1409,8 @@ The web client's sign-ins:
   sessions in the web client (from the account's main profile);
   administrators see and end members' accounts' sessions. A use is
   written beside its request, and counts, and shows wherever last use
-  does, before it's written. The owner's and
+  does, before it's written; clearing out sign-ins past their time, at
+  each new one, writes the uses waiting first. The owner's and
   administrators' accounts' sessions are the owner's alone to see and
   end, and so are their play sessions and plays in Activity
   ([web.md](web.md#activity)): to any other administrator they answer as not there, and their
@@ -1526,7 +1527,8 @@ the account's identity confirmed recently, not only its profile:
   stay open to Settings for days. Signing in with the password or a passkey counts as
   confirming, so an administrator who just signed in isn't asked twice
   (not for an administrator by a provider's group, who confirms through
-  the provider). What a page left open, or the top bar, asks again by
+  the provider). A use within a minute of the last is confirmed without
+  writing it. What a page left open, or the top bar, asks again by
   itself (Activity, the accounts, a log being followed, a move or a
   backup under way, a proxy to trust) needs
   administration confirmed but isn't using it, so an open page doesn't
