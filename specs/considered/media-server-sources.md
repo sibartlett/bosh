@@ -691,8 +691,9 @@ decision ([Open questions](#open-questions)).
   connection to replace its own secret, sealed the same way, the old one
   kept until the new one is written. Bosh
   keeps no password: a Jellyfin, Emby or Pley password is used once to
-  get a token and forgotten, as moving in forgets Plex's
-  ([moving-in.md](../moving-in.md#security)).
+  get a token and forgotten. Moving in from Plex, which is apart from
+  these sources, takes no password either: it keeps Plex's token in
+  memory only, then forgets it ([moving-in.md](../moving-in.md#security)).
 - **Never to players**: every address that reaches their media carries
   the token, so players and the transcoder read through Bosh, and a
   player's address names only Bosh ([How it fits](#how-it-fits-the-source-layer)).

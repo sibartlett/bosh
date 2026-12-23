@@ -508,8 +508,9 @@ For households whose other members request:
 - **A waiting request** places its work in the library it would go to, so
   the person who asked can open it; a declined or withdrawn request's
   work goes as [catalog.md](catalog.md#when-works-go) says.
-- **Notifications**: the `requests` kind's approved and declined, once
-  notifications are built ([notifications.md](notifications.md#phases)).
+- **Notifications**: the `requests` kind already tells a profile when its
+  request is ready to watch. This phase adds approved and declined
+  ([notifications.md](notifications.md#phases)).
 - **Importing from Seerr** (AUTO-8, later): import existing requests once,
   preserving their states and matching requesters to Bosh profiles.
   The importer needs a way to handle unmatched accounts. Bosh handles
