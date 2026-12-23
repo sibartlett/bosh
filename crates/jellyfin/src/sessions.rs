@@ -181,6 +181,16 @@ impl AppName {
         }
     }
 
+    /// As the app named itself when it signed in.
+    fn signed_in(token: &accounts::TokenViewer) -> Self {
+        Self {
+            app: token.app.clone(),
+            version: token.version.clone(),
+            device: token.device.clone(),
+            device_id: token.device_id.clone(),
+        }
+    }
+
     /// The app's name and version, as the web client shows it.
     fn app_and_version(&self) -> Option<String> {
         let both = format!("{} {}", self.app, self.version);
@@ -197,9 +207,10 @@ pub(crate) struct SignIn {
     pub(crate) admin: bool,
     /// The device it signed in on, as the app named it.
     pub(crate) device_id: String,
-    /// What it last said it can do, as its sign-in keeps it: read when
-    /// it's new here.
+    /// What it last said it can do, and its name as it signed in, as its
+    /// sign-in keeps them: read when it's new here.
     capabilities: Option<String>,
+    name: AppName,
 }
 
 impl SignIn {
@@ -210,6 +221,7 @@ impl SignIn {
             admin: token.role.is_admin(),
             device_id: token.device_id.clone(),
             capabilities: token.capabilities.clone(),
+            name: AppName::signed_in(token),
         }
     }
 }
@@ -258,12 +270,17 @@ impl Apps {
                 self.by_token.remove(&oldest);
             }
         }
-        let app = self.by_token.entry(sign_in.token).or_insert_with(|| App {
-            target: Arc::new(AppTarget::new(inner, sign_in)),
-            capabilities: Capabilities::kept(sign_in.capabilities.as_deref()),
-            sockets: Vec::new(),
-            registration: None,
-            seen,
+        let app = self.by_token.entry(sign_in.token).or_insert_with(|| {
+            let target = AppTarget::new(inner, sign_in);
+            // A request may name no one: a socket opened by its token alone.
+            target.named(&sign_in.name);
+            App {
+                target: Arc::new(target),
+                capabilities: Capabilities::kept(sign_in.capabilities.as_deref()),
+                sockets: Vec::new(),
+                registration: None,
+                seen,
+            }
         });
         app.seen = seen;
         app.target.admin.store(sign_in.admin, Ordering::Relaxed);
@@ -971,6 +988,13 @@ impl Jellyfin {
         drop(gone);
     }
 
+    /// The app of `token` is known, by the name it signed in with if it
+    /// hasn't been heard from since a restart: what plays with its token is
+    /// shown by it.
+    fn app_known(&self, token: &accounts::TokenViewer) {
+        self.apps().app(&self.inner, &SignIn::of(token), &AppName::default());
+    }
+
     /// The app of `token` asked something that lists it: known, by the name
     /// it gives now.
     fn app_seen(&self, token: &accounts::TokenViewer, client: &Client) {
@@ -1112,12 +1136,29 @@ async fn capabilities_full(
     said(&jellyfin, &caller, &headers, Capabilities::of_body(&body)).await
 }
 
+/// Whether `client` says it's another app, on another device, than the one
+/// that signed in with `token`: a cast receiver, handed its app's
+/// (Jellyfin's and Streamyfin's name themselves `Chromecast`). An app
+/// that only changed its name or its device's id is still itself.
+fn handed_on(token: &accounts::TokenViewer, client: &Client) -> bool {
+    let differs = |said: &Option<String>, signed_in: &str| {
+        !signed_in.is_empty() && said.as_deref().is_some_and(|said| !said.eq_ignore_ascii_case(signed_in))
+    };
+    differs(&client.app, &token.app) && differs(&client.device_id, &token.device_id)
+}
+
 /// What `caller`'s app said it can do: for its sign-in in memory, and kept
 /// with it. Writes go one at a time, each of what memory holds as it's
 /// made, so of two said at once the later is what's kept. Not kept, it's
-/// kept in memory all the same.
+/// kept in memory all the same. A cast receiver says its own with its
+/// app's token: taken, but the app's stay as they were.
 async fn said(jellyfin: &Jellyfin, caller: &Caller, headers: &HeaderMap, capabilities: Capabilities) -> StatusCode {
-    jellyfin.said_capabilities(&caller.token, &Client::of(headers), capabilities);
+    let client = Client::of(headers);
+    if handed_on(&caller.token, &client) {
+        jellyfin.app_known(&caller.token);
+        return StatusCode::NO_CONTENT;
+    }
+    jellyfin.said_capabilities(&caller.token, &client, capabilities);
     let _one_at_a_time = jellyfin.inner.capabilities_written.lock().await;
     let held = jellyfin.apps().by_token.get(&caller.token.id).and_then(|a| a.capabilities.clone());
     // Written only where it changes (the write says), and apps say it as
