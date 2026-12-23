@@ -121,6 +121,11 @@ and public certificate options for Caddy, and the redirect and group
 settings for Authentik. Keep Radarr and Sonarr here at their original
 server guide address. Link from the task where the owner makes the choice.
 
+**Watch with Jellyfin apps.** Help readers choose an app before finding
+the server and signing in to a profile. Check progress in both directions
+with one movie. Separate the requests Bosh tests from behavior on a
+particular device.
+
 **Watch away from home.** Help readers choose by who can connect and
 whether they can forward a port. Keep domain setup and the checks at
 home and away together. Link to each proxy from its original heading.
@@ -143,9 +148,17 @@ allowing new ones. Keep a way back in for the owner.
 Separate personal alerts from shared server alerts and explain what
 changing the server removes before anyone saves a new address.
 
+**Send alerts with Discord.** Choose who can read the channel before
+creating a webhook. Test personal and shared destinations separately.
+Explain how to revoke a leaked address and cancel pending deliveries.
+
 **Set up HDHomeRun.** Follow one channel from the tuner scan to playback
 and a test recording. Show how to watch without listings and link to
 XMLTV setup for a longer schedule.
+
+**Set up IPTV with M3U and Xtream.** Branch by the details the provider
+supplies, then check the lineup and a test recording together. Keep
+XMLTV setup in the live TV guide. Show how overlapping recordings use connections.
 
 **Troubleshooting and Reference.** Pair the two lists below
 Integrations. Stack troubleshooting first on phones. Start with what a viewer

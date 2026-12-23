@@ -296,6 +296,7 @@ Checked by hand, in two tiers:
   Windows server tests use Cargo and `rust-cache` to reuse dependencies
   separately for each architecture. Only pushes to `main` save these
   caches. Pull requests and manual runs can restore them.
+  `rust-cache`'s keys include a hash of the root `Cargo.toml`'s dev and test profiles.
 - SQLx checks the saved queries in parallel with Clippy. Its own
   `rust-cache` keeps the SQLx CLI with SQLite support and compiled
   dependencies. The job always migrates a new database and checks the
@@ -319,6 +320,8 @@ Checked by hand, in two tiers:
   `scripts/build-spk.sh`), macOS's archive included, and by hand.
   Validation and development builds reuse mbx per archive target and
   Docker layers per architecture. Only pushes to `main` save them.
+  Only a pull request's Docker images are compiled with fewer
+  optimizations, to save time.
   Only manual runs on `main` publish to `ghcr.io/<owner>/bosh:main` and
   `:sha-<commit>`. The job with permission to publish copies the two
   tested OCI archives by digest without rebuilding them. The image takes

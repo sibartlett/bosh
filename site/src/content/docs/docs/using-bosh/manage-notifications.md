@@ -86,21 +86,16 @@ under **Delivery**. Your choices don’t change shared server alerts.
 
 ### ntfy and Discord
 
-For a private ntfy server, [check which login and token to use](/docs/integrations/ntfy/#get-personal-alerts).
+Anyone who can read the topic or channel can see your alerts.
 
-Anyone who can read the topic or channel can see your alerts. Choose
-a destination where you’re comfortable sharing the titles you follow.
-
-1. Choose **Set up ntfy** or **Set up Discord**.
-2. Tell Bosh where to send alerts.
-   - **ntfy** — Check the server address Bosh shows. In ntfy, subscribe
-     to a topic on that server. Back in Bosh, enter the same topic name
-     under **Topic** and your **Access token** if the server requires one.
-   - **Discord** — Paste the **Discord webhook URL** for the channel.
-     Keep this address private. It lets Bosh post messages to the channel.
-3. Choose **Test**. Check the topic or channel for the message, then
-   choose **Save**. Look for **Connected**.
-4. Under **Your library**, check **ntfy** or **Discord** for the alerts you want.
+- **ntfy** — Choose **Set up ntfy** and check the server address.
+  For a private server, [check which login and token to use](/docs/integrations/ntfy/#get-personal-alerts).
+  In ntfy, subscribe to your topic on that server. Back in Bosh,
+  enter the **Topic** and an **Access token** if needed. Choose **Test**,
+  check the topic for the message, then choose **Save**. Under
+  **Your library**, check **ntfy** for the alerts you want.
+- **Discord** — [Choose a channel, create a webhook and test it](/docs/integrations/discord/).
+  If you already have the address, [set up personal alerts](/docs/integrations/discord/#get-personal-alerts).
 
 ## Set quiet hours
 

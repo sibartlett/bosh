@@ -1,0 +1,123 @@
+---
+title: Watch with Jellyfin apps
+description: Start a movie in Bosh and pick it up on your TV or phone.
+sidebar:
+  order: 0.5
+---
+
+## Find your server
+
+Choose an app with its own sign-in screen, such as Swiftfin on iPhone
+or Apple TV. See [where to start in Swiftfin, Moonfin or Infuse](#where-to-start-in-your-app).
+
+On Android phones and iPhones, the official Jellyfin mobile apps load
+the server’s web interface. If you see Bosh’s sign-in page or the app
+times out, open Bosh directly in your browser or try one of the apps below.
+
+Bosh doesn’t support the Jellyfin apps for Samsung Tizen or LG webOS.
+Both use Jellyfin’s web interface, which needs server features Bosh
+doesn’t provide. On those TVs, [open Bosh in the TV browser or cast from another device](/docs/using-bosh/watch-on-tv/).
+
+You’ll need an account on a [development build
+of Bosh](/docs/getting-started/install-bosh/). Sign in to Bosh in a
+browser on your phone or computer. Keep that tab open to approve the app.
+
+1. On your home Wi-Fi, open the app’s server list. Choose your Bosh
+   server by name. If the app asks for a server type, choose **Jellyfin**.
+2. If the server doesn’t appear, enter the address that opens Bosh
+   on another device. Include `http://` or `https://` and any port,
+   for example `http://bosh.home.arpa:2674` on a home network. Use
+   your own server name or IP address. On a TV, `localhost` points
+   to the TV itself.
+3. Look for the app’s sign-in screen. If the app can’t connect,
+   [check the connection](/docs/troubleshooting/connections/#a-jellyfin-app-cant-find-bosh).
+
+Away from home, enter the [HTTPS address](/docs/managing-your-server/away-from-home/)
+the owner gave you. Automatic discovery only works on the local network.
+
+### Where to start in your app
+
+- **Swiftfin** — On iPhone or Apple TV, connect to the server and
+  look for [Quick Connect](#use-quick-connect) on the sign-in screen.
+- **Moonfin** — Look under **Discovered Servers** or choose
+  [**Add Server → Server Address**](https://github.com/Moonfin-Client/Moonfin-Core/wiki/Getting-Started).
+  For Quick Connect, enter the digits in Bosh.
+- **Infuse** — On Apple TV, open **Settings → Shares**. On iPhone
+  or Mac, open **Settings → Add Files**. Choose
+  [**Add Media Server**](https://support.firecore.com/hc/en-us/articles/360006462093-Streaming-from-Plex-Emby-and-Jellyfin)
+  and select **Jellyfin**. Use an [app password](#use-an-app-password)
+  when asked for a name and password.
+
+## Choose a profile
+
+Each sign-in connects the app to one Bosh profile, with its own
+viewing limits, lists and playback progress. If the app supports
+multiple users, sign in separately for each profile you want to add.
+On a shared TV, add only profiles everyone using the TV should have
+access to.
+
+Your usual sign-in name and password open your main profile if Bosh
+allows password sign-in and your account has no second step. Use
+Quick Connect or an app password for any other profile, for two-step
+sign-in or if you sign in without a password.
+
+### Use Quick Connect
+
+1. Choose **Quick Connect** in the app. Leave the six digits on screen.
+   Only approve a code you can see on your own device. Never enter
+   one someone sent you.
+2. In Bosh on your phone or computer, open **Account → Quick Connect**.
+   Enter the code and choose **Continue**. After 10 minutes, you’ll
+   need a new code from the app.
+3. Check the app, device and location. Under **Sign it in as**, choose
+   your profile and enter its PIN if asked. Choose **Approve as** only
+   if it shows the right name. The app should sign in on its own.
+
+If Quick Connect is missing, an administrator can check **Settings →
+Other apps → Quick Connect**. If the app only asks for a name and
+password, make one for it in Bosh.
+
+### Use an app password
+
+1. In the browser, switch to the profile you want to watch with.
+   Open **Account → Apps and devices → New app password**.
+2. Name it for the app and device, such as **Infuse on the living room
+   TV**. Choose **Make the password**.
+3. In the app, enter the account sign-in name and password Bosh
+   shows you. Check the profile in Bosh before choosing **Done**.
+   You’ll only see the password once.
+
+If you lose the password, choose **End** beside it in **Apps and
+devices** and confirm. This signs out every app that used it. Make
+a new one for each app you still use.
+
+## Check playback progress
+
+Use the same Bosh profile in your browser and the app. Choosing a
+profile for the app with Quick Connect doesn’t switch your browser
+to that profile.
+
+1. In your browser, play a movie to about 10 minutes in and stop.
+2. In the app, open the same movie and edition. Resume near the
+   10-minute mark and stop at about 20 minutes, well before the end.
+3. Reopen the movie in Bosh. It should resume at the later point.
+
+If the time is wrong, check which profile you used in the browser.
+On your main profile, open **Account → Apps and devices** to see
+which profile the app uses. If the browser was on the wrong profile,
+switch profiles and try again. Only end the app’s sign-in if it’s on
+the wrong profile. Then approve a fresh code or make an app password
+for the profile you want.
+
+## What works in each app
+
+Bosh’s automated tests replay requests from Swiftfin and Infuse for
+sign-in, browsing, playback and progress, and from Moonfin for remote
+control. These tests check the server’s replies. They can’t confirm
+which features work on your device or version of the app.
+
+An app needs to report where you stopped for Bosh to resume there.
+If progress only updates in one direction, try the same movie in
+the [Bosh web app](/docs/using-bosh/install-the-web-app/). Use Bosh
+in a browser for server settings. Jellyfin’s SyncPlay and metadata
+editing aren’t available through these apps.

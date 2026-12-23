@@ -117,21 +117,26 @@ follow those steps before turning delivery back on.
 - If ntfy or Discord is already connected, open **Settings →
   Notifications** to manage it or add the other service.
 
+Before restricting access to ntfy or Discord, check who uses it.
+Bosh keeps saved destinations but cancels pending deliveries for
+profiles that lose access. Turning the service off also cancels
+pending deliveries to the shared administrator destination.
+
 Under **Available to**, choose **Administrators only** or **Everyone**
 to turn on delivery. The default is **Off**. When adding ntfy, enter
 the server’s HTTPS address without a topic. Choose **Add** for a new
 ntfy or Discord connection. People can now
 [choose their alerts](/docs/using-bosh/manage-notifications/#get-alerts-by-email-ntfy-or-discord).
 
-For shared server alerts, set up a topic or webhook under **Server alerts
-for administrators**. Choose **Test and save** and look for the test in
-the topic or channel. Anyone who can read it can see the alerts.
-Account security alerts never go there.
+For shared server alerts, choose a destination only administrators
+can read. [Set up a private ntfy topic](/docs/integrations/ntfy/) or
+[create a Discord webhook and test delivery](/docs/integrations/discord/).
+Account security alerts never go to either service.
 
-Turning a service off pauses delivery and keeps saved destinations.
 Changing the ntfy server removes all saved topics and access tokens.
 Everyone who used ntfy will need to set it up again.
-[Set up private topics and test both destinations](/docs/integrations/ntfy/).
+
+If a webhook address gets out, [replace it in Discord and Bosh](/docs/integrations/discord/#replace-a-compromised-webhook).
 
 ## Data folder
 

@@ -240,7 +240,13 @@ jobs:
         with:
           context: .
           file: deploy/docker/Dockerfile
-          build-args: BOSH_COMMIT=${{ github.sha }}
+          # A pull request's programs are optimized less, to compile sooner.
+          # Every other build has Cargo.toml's release profile.
+          build-args: |
+            BOSH_COMMIT=${{ github.sha }}
+            ${{ github.event_name == 'pull_request' && 'CARGO_PROFILE_RELEASE_LTO=off' || '' }}
+            ${{ github.event_name == 'pull_request' && 'CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16' || '' }}
+            ${{ github.event_name == 'pull_request' && 'CARGO_PROFILE_RELEASE_OPT_LEVEL=1' || '' }}
           cache-from: ${{ env.DEVELOPMENT == 'true' && format('type=gha,scope=packages-{0}', matrix.arch) || '' }}
           cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('type=gha,scope=packages-{0},mode=max,ignore-error=true', matrix.arch) || '' }}
           # BuildKit's Docker tar has a Docker manifest for load and an
