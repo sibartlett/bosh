@@ -5,16 +5,20 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::Router;
 use axum::extract::State;
 use axum::http::{StatusCode, Uri};
+use context::{Context, ManualClock, SystemRandom};
 use futures_util::StreamExt;
+use integrations::Limits;
 use url::Url;
 
-use super::audio::read_pts;
-use super::tests::client;
-use super::{Place, follow};
+use super::audio::{FAILURES, PAUSE, PTS_MASK, ROUND_BYTES, Rendition, SEGMENT_BYTES, read_pts};
+use super::numbering::Numbering;
+use super::tests::{client, client_with};
+use super::{Fetch, Place, Segment, follow, read_segment};
 use crate::ts::{self, fake};
 
 /// The lists each playlist gives, one a request, the last again and again;
@@ -22,11 +26,20 @@ use crate::ts::{self, fake};
 struct Provider {
     lists: Mutex<HashMap<String, VecDeque<String>>>,
     segment: fn(&str) -> Vec<u8>,
+    /// The segments asked for.
+    asked: Mutex<Vec<String>>,
+}
+
+impl Provider {
+    fn take_asked(&self) -> Vec<String> {
+        std::mem::take(&mut *self.asked.lock().unwrap())
+    }
 }
 
 async fn answer(State(provider): State<Arc<Provider>>, uri: Uri) -> Result<Vec<u8>, StatusCode> {
     let mut lists = provider.lists.lock().unwrap();
     let Some(left) = lists.get_mut(uri.path().trim_start_matches('/')) else {
+        provider.asked.lock().unwrap().push(uri.path().trim_start_matches('/').to_owned());
         let body = (provider.segment)(&uri.to_string());
         return if body.is_empty() { Err(StatusCode::NOT_FOUND) } else { Ok(body) };
     };
@@ -64,12 +77,17 @@ async fn read(
     segment: fn(&str) -> Vec<u8>,
     place: &Place,
 ) -> Vec<Vec<u8>> {
-    let provider = Arc::new(Provider { lists: Mutex::new(lists), segment });
+    let url = serve(Arc::new(Provider { lists: Mutex::new(lists), segment, asked: Mutex::default() })).await;
+    follow(client(), url, first, place).map(|chunk| chunk.unwrap().to_vec()).collect().await
+}
+
+/// The provider's address, once it's served.
+async fn serve(provider: Arc<Provider>) -> Url {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url: Url = format!("http://{}/live.m3u8", listener.local_addr().unwrap()).parse().unwrap();
+    let url = format!("http://{}/live.m3u8", listener.local_addr().unwrap()).parse().unwrap();
     let app = Router::new().fallback(answer).with_state(provider);
     tokio::spawn(async move { axum::serve(listener, app).await });
-    follow(client(), url, first, place).map(|chunk| chunk.unwrap().to_vec()).collect().await
+    url
 }
 
 /// A playlist whose first segment is numbered `number`, if it says.
@@ -357,7 +375,7 @@ async fn sound_read_with_a_picture_that_came_before_is_read_again() {
     let place = Place::default();
     let first = list(Some(100), (0..5).map(|n| format!("v{n}"))) + "#EXT-X-ENDLIST\n";
     read(first, HashMap::new(), second, &place).await;
-    let sound = list(Some(0), ["a0", "a2", "a4"]).replace("#EXTINF:1,", "#EXTINF:2,");
+    let sound = sound_of(0, [0, 2, 4], 2);
     let (_, first) = heard_from(vec![sound], 500, &place).await;
     assert_eq!(first, [4], "what covers second 5");
 }
@@ -387,4 +405,285 @@ async fn sound_too_far_behind_to_wait_for_is_there_from_the_start() {
     // The transcoder decides from the first segment whether there's sound.
     let (_, first) = heard(vec![list(Some(100), ["a0", "a1"])]).await;
     assert_eq!(first, [1], "the nearest there is");
+}
+
+/// A feed whose sound is apart, its picture's segments read one at a time on
+/// a clock of its own: outages pass at once, and a slow run hears the same.
+struct Apart {
+    provider: Arc<Provider>,
+    clock: Arc<ManualClock>,
+    fetch: Fetch,
+    url: Url,
+    numbering: Numbering,
+    sound: Option<Rendition>,
+}
+
+impl Apart {
+    /// Its sound's playlist is `sound`.
+    async fn new(sound: String, segment: fn(&str) -> Vec<u8>) -> Self {
+        let provider = Arc::new(Provider { lists: Mutex::default(), segment, asked: Mutex::default() });
+        let url = serve(provider.clone()).await;
+        let clock = Arc::new(ManualClock::at_unix_secs(1_800_000_000));
+        let context = Context::new(clock.clone(), Arc::new(SystemRandom));
+        // The clock stands still: no request may wait for its turn.
+        let limits = Limits { per_window: 10_000, ..Limits::default() };
+        let http = client_with(context, limits);
+        let rendition = Rendition::new(url.join("sound.m3u8").unwrap());
+        let numbering = Numbering::default();
+        let mut feed = Self { provider, clock, fetch: Fetch { http }, url, numbering, sound: Some(rendition) };
+        feed.reload(sound).await;
+        feed
+    }
+
+    /// Its sound's playlist is read again, and is now `sound`.
+    async fn reload(&mut self, sound: String) {
+        self.provider.lists.lock().unwrap().insert("sound.m3u8".to_owned(), [sound].into());
+        super::refresh(&mut self.sound, &self.fetch).await;
+    }
+
+    /// Its sound's playlist can't be read until it's let be, and that time
+    /// passes, while the picture goes on.
+    async fn outage(&mut self) {
+        self.provider.lists.lock().unwrap().insert("sound.m3u8".to_owned(), VecDeque::new());
+        for _ in 0..FAILURES {
+            super::refresh(&mut self.sound, &self.fetch).await;
+        }
+        assert!(!self.sound.as_ref().unwrap().active(self.fetch.now()), "it's let be");
+        for at in 0..PAUSE.as_secs() {
+            assert!(self.picture(1_000 + at, 1, 2).await.is_empty(), "it isn't asked for meanwhile");
+            self.clock.advance(Duration::from_secs(1));
+        }
+    }
+
+    /// The seconds of sound put in each second of the picture `seconds`, with
+    /// `behind` listed after it, the sound's playlist read before each and
+    /// then as `sound` gives it.
+    async fn seconds(
+        &mut self,
+        seconds: std::ops::Range<u64>,
+        behind: u64,
+        sound: impl Fn(u64) -> String,
+    ) -> Vec<Vec<u64>> {
+        let mut heard = Vec::new();
+        for at in seconds {
+            self.reload(sound(at)).await;
+            heard.push(self.picture(at, 1, behind).await);
+        }
+        heard
+    }
+
+    /// The seconds of sound put in the picture's segment that starts at
+    /// second `at` and lasts `lasts`, numbered by it, with `behind` listed
+    /// after it.
+    async fn picture(&mut self, at: u64, lasts: u32, behind: u64) -> Vec<u64> {
+        self.read(&Segment { sequence: at, duration: lasts.into(), uri: format!("v{at}") }, behind).await
+    }
+
+    /// The seconds of sound put in the picture's `segment`.
+    async fn read(&mut self, segment: &Segment, behind: u64) -> Vec<u64> {
+        let video = read_segment(&self.fetch, &self.url, segment, (behind, 0.0), &mut self.numbering, &mut self.sound);
+        // Should its sound never come, the clock doesn't end the wait for it.
+        let video = tokio::time::timeout(Duration::from_secs(30), video).await.expect("it waits on");
+        seconds(&video.unwrap().unwrap())
+    }
+}
+
+/// A playlist of sound numbered from `number`: a segment at each second
+/// `starts`, of `lasts` seconds.
+fn sound_of(number: u64, starts: impl IntoIterator<Item = u64>, lasts: u32) -> String {
+    let segments = starts.into_iter().map(|at| format!("a{at}"));
+    list(Some(number), segments).replace("#EXTINF:1,", &format!("#EXTINF:{lasts},"))
+}
+
+#[tokio::test]
+async fn sound_picked_up_after_an_outage_starts_with_the_picture() {
+    // Numbered otherwise than the picture, and listed two seconds behind it.
+    for kind in ["a", "t"] {
+        let sound = |last: u64| sound_of(900 + last, last - 5..=last, 1).replace("\na", &format!("\n{kind}"));
+        let mut feed = Apart::new(sound(12), second).await;
+        assert_eq!(feed.picture(10, 1, 2).await, [10]);
+        feed.outage().await;
+        let heard = feed.seconds(40..46, 2, sound).await;
+        assert_eq!(heard, [vec![], vec![], vec![42], vec![43], vec![44], vec![45]]);
+    }
+}
+
+#[tokio::test]
+async fn sound_numbered_as_the_picture_misses_nothing_after_an_outage() {
+    let sound = |last: u64| sound_of(last - 5, last - 5..=last, 1);
+    let mut feed = Apart::new(sound(12), second).await;
+    assert_eq!(feed.picture(10, 1, 2).await, [10]);
+    feed.outage().await;
+    assert_eq!(feed.seconds(40..44, 0, sound).await, [[40], [41], [42], [43]]);
+}
+
+#[tokio::test]
+async fn sound_always_behind_the_picture_goes_on_from_its_newest_after_an_outage() {
+    let sound = |last: u64| sound_of(900 + last, last - 5..=last, 1);
+    let mut feed = Apart::new(sound(12), second).await;
+    assert_eq!(feed.picture(10, 1, 2).await, [10]);
+    feed.outage().await;
+    let heard = feed.seconds(40..46, 2, |at| sound(at - 2)).await;
+    // Seconds 36 to 39 are passed over for a newer one; there's none than 40.
+    assert_eq!(heard, [vec![], vec![], vec![40], vec![41], vec![42], vec![43]]);
+}
+
+#[tokio::test]
+async fn sound_too_slow_to_catch_up_after_an_outage_is_heard_all_the_same() {
+    // Its segments are so short that four don't cover one of the picture's.
+    let sound = |last: u64| sound_of(last - 50, last - 50..=last, 1);
+    let mut feed = Apart::new(sound(200), second).await;
+    assert_eq!(feed.picture(200, 6, 0).await, [200]);
+    feed.outage().await;
+    let mut heard = Vec::new();
+    for at in (300..342).step_by(6) {
+        feed.reload(sound(at + 6)).await;
+        let segment = Segment { sequence: at - 40, duration: 6.0, uri: format!("v{at}") };
+        heard.push(feed.read(&segment, 2).await.len());
+    }
+    // It's passed over for 15 s of the picture at most.
+    assert_eq!(heard, [0, 0, 0, 4, 4, 4, 4]);
+}
+
+#[tokio::test]
+async fn sound_on_another_clock_isnt_passed_over_after_an_outage() {
+    // Its timestamps are an hour behind the picture's, or ahead of them.
+    for (picture, sound_at) in [(3_700, 100), (100, 3_700)] {
+        let sound = |on: u64| sound_of(on, sound_at + on..sound_at + on + 3, 1);
+        let mut feed = Apart::new(sound(0), second).await;
+        assert_eq!(feed.picture(picture, 1, 2).await, [sound_at]);
+        feed.outage().await;
+        for on in 40..43 {
+            feed.reload(sound(on)).await;
+            assert_eq!(feed.picture(picture + on, 1, 2).await, [sound_at + on]);
+        }
+    }
+}
+
+#[tokio::test]
+async fn sound_in_longer_segments_than_the_picture_is_there_in_time() {
+    // The picture's segments last 2 s, the sound's 10 s. Each is put in the
+    // segment of the picture, counted from 0, that its first second is in.
+    // Cut where the picture is, half way through its first segment, near its
+    // end, and where timestamps wrap.
+    let wrap = PTS_MASK / SECOND;
+    for (from, first, expected) in [
+        (10, 10, [(0, 10), (5, 20), (10, 30)].as_slice()),
+        (15, 10, &[(0, 10), (2, 20), (7, 30), (12, 40)]),
+        (18, 10, &[(0, 10), (1, 20), (6, 30), (11, 40)]),
+        (wrap - 3, wrap - 8, &[(0, wrap - 8), (2, 1), (7, 11), (12, 21)]),
+    ] {
+        let mut feed = Apart::new(sound_of(900, (first..first + 60).step_by(10), 10), second).await;
+        let mut heard = Vec::new();
+        for (segment, at) in (0..13).zip((from..).step_by(2)) {
+            // First looked for at the start of what's listed.
+            heard.extend(feed.picture(at, 2, 5).await.into_iter().map(|sound| (segment, sound)));
+        }
+        assert_eq!(heard, expected, "from {from}");
+    }
+}
+
+#[tokio::test]
+async fn sound_cut_a_little_apart_from_the_picture_is_read_beside_it() {
+    // At once, a few frames later, or shorter than its playlist says: a
+    // segment for each of the picture's 2 s, however long it goes on.
+    for (kind, lasts) in [("a", 2), ("l", 2), ("a", 3)] {
+        let sound = sound_of(10, (10..40).step_by(2), lasts).replace("\na", &format!("\n{kind}"));
+        let mut feed = Apart::new(sound, second).await;
+        for (number, at) in (10..20).zip((10..).step_by(2)) {
+            let segment = Segment { sequence: number, duration: 2.0, uri: format!("v{at}") };
+            assert_eq!(feed.read(&segment, 4).await, [at], "{kind}, {lasts} s");
+        }
+    }
+}
+
+#[tokio::test]
+async fn sound_from_a_server_far_behind_repeats_and_loses_nothing() {
+    // By so many segments, for so many reads.
+    for lag in [5, 7, 9, 15, 30, 70] {
+        for reads in [1, 2, 3, 5, 12] {
+            let sound = |last: u64| sound_of(last - 25, last - 25..=last, 1);
+            let mut feed = Apart::new(sound(102), second).await;
+            let shown = |at| sound(if (104..104 + reads).contains(&at) { at - lag } else { at + 2 });
+            let heard = feed.seconds(100..130, 2, shown).await.concat();
+            assert_eq!(heard, (100..130).collect::<Vec<_>>(), "{lag} behind for {reads}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn sound_whose_playlist_is_empty_at_first_is_waited_for() {
+    let mut feed = Apart::new(list::<&str>(None, []), second).await;
+    feed.provider.lists.lock().unwrap().insert("sound.m3u8".to_owned(), [sound_of(1, 1..7, 1)].into());
+    assert_eq!(feed.picture(3, 1, 3).await, [3]);
+}
+
+#[tokio::test]
+async fn sound_whose_playlist_is_empty_after_an_outage_isnt_made_up_for() {
+    let mut feed = Apart::new(sound_of(5, 5..13, 1), second).await;
+    assert_eq!(feed.picture(10, 1, 2).await, [10]);
+    feed.outage().await;
+    let sound = |at: u64| if at < 45 { list::<&str>(None, []) } else { sound_of(at - 5, at - 5..at + 4, 1) };
+    let heard = feed.seconds(40..48, 3, sound).await;
+    assert_eq!(heard, [vec![], vec![], vec![], vec![], vec![], vec![45], vec![46], vec![47]]);
+}
+
+#[tokio::test]
+async fn sound_missed_in_an_outage_isnt_made_up_for() {
+    // It lists more than the picture does once it's back.
+    let sound = |last: u64| sound_of(900 + last, last - 9..=last, 1);
+    let mut feed = Apart::new(sound(12), second).await;
+    assert_eq!(feed.picture(10, 1, 2).await, [10]);
+    feed.outage().await;
+    let heard = feed.seconds(40..47, 5, |at| sound(if at < 42 { at + 1 } else { at + 3 })).await;
+    // Three seconds went by to find it, and the next is due beside its own.
+    assert_eq!(heard, [vec![], vec![], vec![], vec![43, 44, 45], vec![], vec![], vec![46]]);
+}
+
+#[tokio::test]
+async fn sound_keeps_its_place_past_a_break_in_the_timestamps() {
+    // Second 38 is followed by 10, the sound's a segment before the
+    // picture's.
+    let at = |n: u64| if n < 20 { n * 2 } else { n * 2 - 30 };
+    let sound = sound_of(1, (0..40).map(|n| at(n + 2)), 2);
+    let mut feed = Apart::new(sound, second).await;
+    for number in 1..38 {
+        let segment = Segment { sequence: number, duration: 2.0, uri: format!("v{}", at(number)) };
+        assert_eq!(feed.read(&segment, 4).await, [at(number + 1)], "{number}");
+    }
+}
+
+/// The same feed, its sound's segments as large as they may be.
+fn heavy(address: &str) -> Vec<u8> {
+    let mut segment = second(address);
+    if !address.contains("/v") {
+        segment.resize(SEGMENT_BYTES, 0);
+    }
+    segment
+}
+
+#[tokio::test]
+async fn the_bytes_of_sound_read_for_one_segment_of_the_picture_are_bounded() {
+    let sound = |again: std::ops::Range<u64>, new: std::ops::Range<u64>| {
+        list(None, again.map(|n| format!("again{n}")).chain(new.map(|n| format!("a{n}"))))
+    };
+    // What came before counts, whether anything new comes after it or not:
+    // 8 MiB are read, then the picture goes on.
+    for (again, came) in [(0..8, [vec![], vec![8, 9, 10, 11]]), (5..8, [vec![8], vec![9, 10, 11]])] {
+        let mut feed = Apart::new(sound(0..0, 0..8), heavy).await;
+        for at in 0..8 {
+            assert_eq!(feed.picture(at, 1, 7 - at).await, [at]);
+        }
+        feed.reload(sound(0..0, 0..8)).await;
+        for at in 8..11 {
+            assert!(feed.picture(at, 1, 0).await.is_empty(), "none is listed");
+        }
+        feed.reload(sound(again.clone(), 8..12)).await;
+        for (at, came) in (11..).zip(came) {
+            feed.provider.take_asked();
+            assert_eq!(feed.picture(at, 1, 0).await, came, "{again:?} at {at}");
+            let asked = feed.provider.take_asked().iter().filter(|name| name.starts_with('a')).count();
+            assert!(asked <= ROUND_BYTES / SEGMENT_BYTES, "{again:?} at {at}: {asked} asked for");
+        }
+    }
 }

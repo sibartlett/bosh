@@ -27,6 +27,6 @@ conformance = []
 
 [dev-dependencies]
 axum.workspace = true
-context.workspace = true
+context = { workspace = true, features = ["test-util"] }
 serde_json.workspace = true
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread"] }
