@@ -36,6 +36,11 @@ FROM rust:1-trixie AS build
 # The commit shown beside the version: the build context has no .git.
 ARG BOSH_COMMIT=unknown
 ENV BOSH_COMMIT=$BOSH_COMMIT
+# When given, Cargo takes these over Cargo.toml's release profile: CI's
+# check of a pull request compiles sooner with them.
+ARG CARGO_PROFILE_RELEASE_LTO
+ARG CARGO_PROFILE_RELEASE_CODEGEN_UNITS
+ARG CARGO_PROFILE_RELEASE_OPT_LEVEL
 WORKDIR /src
 # rustup installs rust-toolchain.toml's Rust on the first cargo command.
 COPY rust-toolchain.toml Cargo.toml Cargo.lock ./
