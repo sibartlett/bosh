@@ -166,6 +166,7 @@ async fn server() -> Server {
     let casting = crate::cast::casting(&context, &db, &catalog, &playback);
     let (_, push) = crate::push::fake(&db, context.clone());
     let api = Api::new(context.clone(), db.clone(), accounts, catalog, connections, jobs, auth)
+        .with_blobs(metadata::Blobs::new(dir.path().join("blobs")))
         .with_playback(playback)
         .with_downloads(downloads)
         .with_live(live)
