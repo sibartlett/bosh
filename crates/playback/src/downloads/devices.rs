@@ -204,9 +204,11 @@ impl Downloads {
     /// Up to [`DEVICES_AT_MOST`] an account, apart from browsers'; past
     /// it, the longest unseen neither renamed nor connected makes way (an app
     /// reinstalled, or jellyfin-web in a cleared browser, is a new device
-    /// each time), and with none a new one isn't kept.
+    /// each time), and with none a new one isn't kept. Written in `tx`, which
+    /// it commits.
     pub async fn app_device(
         &self,
+        mut tx: sqlx::Transaction<'static, sqlx::Sqlite>,
         account: Uuid,
         device: Uuid,
         app: &str,
@@ -218,7 +220,6 @@ impl Downloads {
         let shown: String = if name.is_empty() { app.clone() } else { format!("{app} · {name}") };
         let shown: String = shown.chars().take(NAME_AT_MOST).collect();
         let now = self.now();
-        let mut tx = self.db().write().await?;
         let forgetting = self.forgetting(Some((account, device))).await;
         let known = sqlx::query_scalar!(
             r#"SELECT COUNT(*) AS "n!: i64" FROM account_devices

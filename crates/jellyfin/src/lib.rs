@@ -54,6 +54,7 @@ use catalog::Catalog;
 use context::Context;
 use i18n::Text;
 use playback::Playback;
+use playback::downloads::DownloadError;
 use tower::ServiceExt;
 use tracing::Instrument;
 
@@ -637,18 +638,34 @@ impl Jellyfin {
         }
         // Of its own, so a request dropped as it waits for the database is
         // recorded all the same.
+        let id = token.id;
         let (jellyfin, downloads, token) = (self.clone(), downloads.clone(), token.clone());
         let recording = tokio::spawn(async move {
-            match downloads.app_device(token.account, device, &token.app, &token.device, &token.device_id).await {
-                Ok(()) | Err(playback::downloads::DownloadError::TooManyDevices) => {}
-                Err(err) => {
-                    // Tried again at its next request, not an hour on.
-                    jellyfin.app_devices_seen().remove(&token.id);
-                    tracing::warn!("an app's device can't be kept: {err}");
-                }
+            if let Err(err) = jellyfin.record_app_device(&downloads, &token, device).await {
+                // Tried again at its next request, not an hour on.
+                jellyfin.app_devices_seen().remove(&token.id);
+                tracing::warn!("an app's device can't be kept: {err}");
             }
         });
-        let _ = recording.await;
+        if recording.await.is_err() {
+            self.app_devices_seen().remove(&id);
+        }
+    }
+
+    /// Records `token`'s app's `device`, if there's room. Removing a device
+    /// ends its sign-ins in the same change: one whose sign-in ended stays
+    /// removed.
+    async fn record_app_device(
+        &self,
+        downloads: &playback::Downloads,
+        token: &TokenViewer,
+        device: uuid::Uuid,
+    ) -> Result<(), DownloadError> {
+        let Some(tx) = self.inner.accounts.write_for_jellyfin_token(token.id).await? else { return Ok(()) };
+        match downloads.app_device(tx, token.account, device, &token.app, &token.device, &token.device_id).await {
+            Err(DownloadError::TooManyDevices) => Ok(()),
+            recorded => recorded,
+        }
     }
 
     /// `token`'s app connected, its device open already
@@ -659,22 +676,12 @@ impl Jellyfin {
         let Some(downloads) = self.inner.downloads.get() else { return };
         let device = self.app_device(token);
         match downloads.recorded(token.account, device).await {
-            Ok(true) => return,
-            Ok(false) => {}
-            Err(err) => {
-                tracing::warn!("whether an app's device is kept can't be read: {err}");
-                return;
-            }
-        }
-        // Removed as it connected, it stays so: its sign-in ended in the
-        // same change, so it's read after.
-        match self.inner.accounts.jellyfin_token_by_id(token.id).await {
-            Ok(Some(_)) => {
+            Ok(true) => {}
+            Ok(false) => {
                 self.app_devices_seen().remove(&token.id);
                 self.app_device_seen(token, device).await;
             }
-            Ok(None) => {}
-            Err(err) => tracing::warn!("whether an app's sign-in holds can't be read: {err}"),
+            Err(err) => tracing::warn!("whether an app's device is kept can't be read: {err}"),
         }
     }
 
@@ -850,21 +857,25 @@ mod tests {
         downloads.recorded(token.account, jellyfin.app_device(token)).await.unwrap()
     }
 
-    /// Its record and its sign-in go as one, after the socket's token was
-    /// checked: the socket opening doesn't bring the record back.
+    /// Its record and its sign-in go as one: neither a request that waits
+    /// for that nor the socket opening after it brings the record back.
     #[tokio::test]
-    async fn an_apps_device_removed_as_it_connects_stays_removed() {
+    async fn an_apps_device_removed_as_it_is_heard_from_stays_removed() {
         let (_dir, db, jellyfin, token) = signed_in().await;
-        jellyfin.app_device_connected(&token).await;
+        let device = jellyfin.app_device(&token);
+        jellyfin.app_device_seen(&token, device).await;
         assert!(recorded(&jellyfin, &token).await);
+        // An hour on, for what it was last heard from.
+        jellyfin.app_devices_seen().clear();
         let mut tx = db.write().await.unwrap();
         let downloads = jellyfin.inner.downloads.get().unwrap();
-        let removed = downloads.remove_device(&mut tx, token.account, jellyfin.app_device(&token)).await.unwrap();
+        let removed = downloads.remove_device(&mut tx, token.account, device).await.unwrap();
         jellyfin.inner.accounts.end_jellyfin_device(&mut tx, token.account, &token.device_id).await.unwrap();
-        tx.commit().await.unwrap();
+        tokio::join!(biased; jellyfin.app_device_seen(&token, device), async { tx.commit().await.unwrap() });
         downloads.device_removed(removed).await;
+        assert!(!recorded(&jellyfin, &token).await, "asked for something");
         jellyfin.app_device_connected(&token).await;
-        assert!(!recorded(&jellyfin, &token).await);
+        assert!(!recorded(&jellyfin, &token).await, "connected");
     }
 
     /// A request dropped while the database is busy has its app's device

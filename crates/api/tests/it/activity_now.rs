@@ -538,7 +538,10 @@ async fn a_browser_the_person_named_is_called_so_where_it_plays() {
         .unwrap();
     tx.commit().await.unwrap();
     // An app's device, whose id a browser says is its own.
-    downloads.app_device(account, Uuid::from_u128(3), "Swiftfin", "iPad", "ipad-1").await.unwrap();
+    downloads
+        .app_device(s.db.write().await.unwrap(), account, Uuid::from_u128(3), "Swiftfin", "iPad", "ipad-1")
+        .await
+        .unwrap();
     let name = playback::downloads::DeviceChange { name: Some(Some("Kitchen".into())), remove_watched: None };
     downloads.change_device(account, Uuid::from_u128(3), name).await.unwrap();
 

@@ -1468,7 +1468,7 @@ reads it. Decided by the owner (#482, 2026-12-19).
   person named it or chose for it to remove downloads once watched; an
   app's only after a year. A browser with a tab open isn't, nor an app
   connected, however long it's idle; a browser connecting just as its
-  record goes is recorded again, as is an app connecting or signing in
+  record goes is recorded again, as is an app whose device made way, as it connects or signs in
   ([jellyfin.md](jellyfin.md#downloads)). Clearing up does this daily, and a browser
   recorded makes room first.
 - **Removing** an app's device ends its sign-ins in the same change as its

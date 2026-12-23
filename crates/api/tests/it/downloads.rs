@@ -1368,7 +1368,10 @@ async fn an_apps_device_is_listed_as_one_but_never_takes_a_converted_download() 
     s.add_kid().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
     let tv = Uuid::from_u128(0xe);
-    s.downloads.app_device(SAM.account, tv, "Infuse", "Apple TV", "infuse-tv").await.unwrap();
+    s.downloads
+        .app_device(s.db.write().await.unwrap(), SAM.account, tv, "Infuse", "Apple TV", "infuse-tv")
+        .await
+        .unwrap();
     let devices = json(s.send("sam", Method::GET, "/api/v1/devices", None, None).await).await;
     let kinds: Vec<(Value, Value, Value)> = devices["devices"]
         .as_array()
@@ -1402,7 +1405,10 @@ async fn a_list_of_apps_devices_alone_makes_no_bosh_downloads() {
     s.add_kid().await;
     s.device("kid", SAMS_PHONE, "iPhone, Safari").await;
     let tv = Uuid::from_u128(0xe);
-    s.downloads.app_device(SAM.account, tv, "Infuse", "Apple TV", "infuse-tv").await.unwrap();
+    s.downloads
+        .app_device(s.db.write().await.unwrap(), SAM.account, tv, "Infuse", "Apple TV", "infuse-tv")
+        .await
+        .unwrap();
     assert_eq!(s.ask("kid", SAMS_PHONE).await.status(), StatusCode::CREATED);
     s.ready("kid").await;
     let check_in = s.check_in("kid", SAMS_PHONE).await;
@@ -1449,7 +1455,14 @@ async fn past_the_most_apps_devices_the_longest_unseen_not_renamed_makes_way() {
     let most = u128::try_from(playback::downloads::DEVICES_AT_MOST).unwrap();
     for n in 0..most {
         s.downloads
-            .app_device(account, Uuid::from_u128(0x1000 + n), "Swiftfin", "iPad", "swiftfin-ipad")
+            .app_device(
+                s.db.write().await.unwrap(),
+                account,
+                Uuid::from_u128(0x1000 + n),
+                "Swiftfin",
+                "iPad",
+                "swiftfin-ipad",
+            )
             .await
             .unwrap();
         s.clock.advance(Duration::from_secs(1));
@@ -1460,7 +1473,7 @@ async fn past_the_most_apps_devices_the_longest_unseen_not_renamed_makes_way() {
     let answer = s.send("sam", Method::PATCH, &format!("/api/v1/devices/{renamed}"), Some(body), None).await;
     assert_eq!(answer.status(), StatusCode::OK);
     let new = Uuid::from_u128(0x2000);
-    s.downloads.app_device(account, new, "Infuse", "Apple TV", "infuse-tv").await.unwrap();
+    s.downloads.app_device(s.db.write().await.unwrap(), account, new, "Infuse", "Apple TV", "infuse-tv").await.unwrap();
     let devices = json(s.send("sam", Method::GET, "/api/v1/devices", None, None).await).await;
     let ids: Vec<String> =
         devices["devices"].as_array().unwrap().iter().map(|d| d["id"].as_str().unwrap().to_owned()).collect();
@@ -1477,7 +1490,9 @@ async fn past_the_most_apps_devices_one_connected_never_makes_way() {
     let account = SAM.account;
     let most = u128::try_from(playback::downloads::DEVICES_AT_MOST).unwrap();
     let id = |n: u128| Uuid::from_u128(0x1000 + n);
-    let heard = |n| s.downloads.app_device(account, id(n), "Swiftfin", "iPad", "swiftfin-ipad");
+    let heard = async |n| {
+        s.downloads.app_device(s.db.write().await.unwrap(), account, id(n), "Swiftfin", "iPad", "swiftfin-ipad").await
+    };
     let kept = async |n| s.downloads.device(account, id(n)).await.unwrap().is_some();
     for n in 0..most {
         heard(n).await.unwrap();
@@ -1501,7 +1516,10 @@ async fn past_the_most_apps_devices_one_connected_never_makes_way() {
 async fn an_apps_device_is_never_removed_with_its_app_left_signed_in() {
     let s = server().await;
     let tv = Uuid::from_u128(0x7e);
-    s.downloads.app_device(SAM.account, tv, "Infuse", "Apple TV", "infuse-tv").await.unwrap();
+    s.downloads
+        .app_device(s.db.write().await.unwrap(), SAM.account, tv, "Infuse", "Apple TV", "infuse-tv")
+        .await
+        .unwrap();
     s.execute(
         "INSERT INTO jellyfin_tokens (id, token_hash, account_id, profile_id, app, device_id, created, last_used)
              SELECT X'01', X'02', account_id, id, 'Infuse', 'infuse-tv', 0, 0 FROM profiles WHERE name = 'sam';
