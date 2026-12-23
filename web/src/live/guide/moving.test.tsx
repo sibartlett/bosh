@@ -1,0 +1,170 @@
+// Moving through the guide (DESIGN.md#focus-and-keyboard, "Live TV's keys"):
+// the stars, a row still loading, and a cell that goes while it's needed.
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { forgetShellShown } from "../../shell/Shell";
+import { me, serve, start, type Handler } from "../../testing";
+
+const channel = (n: number, favorite = false) => ({
+  id: `ch${n}`,
+  name: `Channel ${n}`,
+  number: String(n),
+  logo: false,
+  offline: false,
+  favorite,
+  group: "g1",
+  quality: "hd",
+});
+
+/** `total` channels from 1, each with a program on now and one after it. */
+function rows(url: URL, total: number, favorite = false) {
+  const from = Number(url.searchParams.get("cursor") ?? "0");
+  const limit = Number(url.searchParams.get("limit") ?? "50");
+  const now = Date.now() - 10 * 60_000;
+  const program = (title: string, start: number) => ({
+    title,
+    start,
+    stop: start + 60 * 60_000,
+    categories: [],
+    movie: false,
+    live: false,
+    new: false,
+  });
+  return {
+    rows: Array.from({ length: Math.max(0, Math.min(total - from, limit)) }, (_, i) => ({
+      channel: channel(from + i + 1, favorite),
+      programs: [program(`Now ${from + i + 1}`, now), program(`Next ${from + i + 1}`, now + 60 * 60_000)],
+    })),
+    total,
+    next: from + limit < total ? String(from + limit) : null,
+  };
+}
+
+const group = (channels: number, favorites = 0) => ({
+  status: 200,
+  body: {
+    favorites,
+    recent: 0,
+    items: [{ id: "g1", name: "Everything", channels, pinned: false, region: null, start_here: false }],
+  },
+});
+
+function signedIn(channels: number, routes: Record<string, Handler> = {}) {
+  serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Bosh", country: "GB", language: "en" } }),
+    "GET /api/v1/live/groups": () => group(channels),
+    "GET /api/v1/live/start": () => ({
+      status: 200,
+      body: { favorites: false, recent: false, groups: [], pinned: false },
+    }),
+    "GET /api/v1/live/guide": (_, url) => ({ status: 200, body: rows(url, channels) }),
+    ...routes,
+  });
+  start("/live");
+}
+
+let stars = true;
+beforeEach(() => {
+  stars = true;
+  vi.stubGlobal("scrollTo", vi.fn());
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return this.matches(".lv-star") && stars ? new DOMRect(0, 0, 36, 36) : new DOMRect();
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  forgetShellShown();
+});
+
+const focused = () => document.activeElement?.getAttribute("aria-label")?.replace(/,.*/, "");
+const press = (...keys: string[]) =>
+  keys.map((key) => {
+    fireEvent.keyDown(document.activeElement!, { key });
+    return focused();
+  });
+/** By its name alone: finding by role among 120 rows takes seconds. */
+const labeled = (name: string) =>
+  waitFor(() => {
+    const found = document.querySelector<HTMLElement>(`.lv-guide [aria-label^="${name}"]`);
+    if (!found) throw new Error(`${name} isn't drawn`);
+    return found;
+  });
+
+test("a channel's star is between the channel and its programs, and the stars are a column", async () => {
+  signedIn(3);
+  (await labeled("Watch 1 Channel 1")).focus();
+  expect(press("ArrowRight", "ArrowDown", "ArrowRight", "ArrowLeft", "ArrowLeft")).toEqual([
+    "Add Channel 1 to Favorites",
+    "Add Channel 2 to Favorites",
+    "Now 2",
+    "Add Channel 2 to Favorites",
+    "Watch 2 Channel 2",
+  ]);
+  // Still one stop for Tab, wherever the arrows left it.
+  press("ArrowRight");
+  expect([...document.querySelectorAll(".lv-guide [tabindex='0']")]).toEqual([document.activeElement]);
+  // A phone draws no star.
+  press("ArrowLeft");
+  stars = false;
+  expect(press("ArrowRight", "ArrowLeft")).toEqual(["Now 2", "Watch 2 Channel 2"]);
+});
+
+test("focus put elsewhere while a row loads stays there", async () => {
+  const loads: (() => void)[] = [];
+  signedIn(200, {
+    "GET /api/v1/live/guide": async (_, url) => {
+      if (Number(url.searchParams.get("cursor") ?? "0") >= 50) await new Promise<void>((done) => loads.push(done));
+      return { status: 200, body: rows(url, 200) };
+    },
+  });
+  (await labeled("Watch 1 Channel 1")).focus();
+  // Down to the last row loaded, then past it.
+  for (let i = 0; i < 49; i++) press("ArrowDown");
+  expect(focused()).toBe("Watch 50 Channel 50");
+  press("ArrowDown");
+  expect(focused()).toBe("Watch 50 Channel 50");
+  const chosen = await labeled("Watch 48 Channel 48");
+  act(() => chosen.focus());
+  expect(chosen.tabIndex).toBe(0);
+  loads.forEach((load) => load());
+  await labeled("Watch 51 Channel 51");
+  expect(focused()).toBe("Watch 48 Channel 48");
+});
+
+test("a program's details close onto its cell, though its row was scrolled away", async () => {
+  signedIn(200);
+  const opener = await labeled("Now 2,");
+  opener.focus();
+  fireEvent.click(opener);
+  await screen.findByRole("dialog", { name: "Now 2" });
+  const scroller = document.querySelector<HTMLElement>(".lv-guide-scroll")!;
+  scroller.scrollTop = 6000;
+  fireEvent.scroll(scroller);
+  await waitFor(() => expect(opener.isConnected).toBe(false));
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(focused()).toBe("Now 2"));
+  expect(scroller.scrollTop).toBeLessThan(200);
+});
+
+test("the last favorite's star taken away, focus goes to the one before it", async () => {
+  let favorites = 3;
+  signedIn(3, {
+    "GET /api/v1/live/groups": () => group(3, favorites),
+    "GET /api/v1/live/guide": (_, url) => ({ status: 200, body: rows(url, favorites, true) }),
+    "DELETE /api/v1/live/channels/ch3/favorite": () => {
+      favorites = 2;
+      return { status: 204 };
+    },
+  });
+  const star = (await screen.findAllByRole("button", { name: "Remove Channel 3 from Favorites" })).at(-1)!;
+  star.focus();
+  fireEvent.click(star);
+  await waitFor(() => expect(star.isConnected).toBe(false));
+  await waitFor(() => expect(focused()).toBe("Remove Channel 2 from Favorites"));
+});
