@@ -174,7 +174,7 @@ it covers.
   memory and Bosh's, each side.
 - Pass: Activity's numbers are within 5 points of `top`'s, and the
   conversion counts as hardware. Free space per disk agrees with
-  `df -h`.
+  `df -h`, with libraries in two shared folders of one volume on one row.
 - Covers: [ops.md: metrics](ops.md#metrics),
   [web.md: Activity](web.md#activity).
 

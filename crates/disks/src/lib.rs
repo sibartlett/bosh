@@ -152,6 +152,31 @@ impl Disks {
 /// How long it is from `at` to `now`: forever where the clock went back,
 /// so that what was read then is read again.
 #[cfg_attr(not(any(unix, windows)), allow(dead_code))]
+/// A Btrfs volume, whose subvolumes (a Synology's shared folders) each have
+/// a device of their own in what `stat` says of their files.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Btrfs {
+    /// The volume's own device, as the mounts name it.
+    pub dev: (u32, u32),
+    /// What it's mounted from: `/dev/mapper/cachedev_0`.
+    pub source: String,
+}
+
+impl Btrfs {
+    /// The Btrfs volume `path` is on, as Linux's mounts tell; `None` on
+    /// another file system or system. It looks at the disk, so it blocks.
+    pub fn of(path: &Path) -> Option<Self> {
+        os::btrfs(path)
+    }
+
+    /// Whether they are one volume. Its mounts have one device and one
+    /// source; either tells, should a system give each mount a device of
+    /// its own, or name another of the volume's disks.
+    pub fn is(&self, other: &Self) -> bool {
+        self.dev == other.dev || self.source == other.source
+    }
+}
+
 fn since(now: SystemTime, at: SystemTime) -> Duration {
     now.duration_since(at).unwrap_or(Duration::MAX)
 }
@@ -236,7 +261,7 @@ mod mounts {
 
     use parking_lot::Mutex;
 
-    use super::{Disk, SOLID, UNKNOWN, folder, groups, remember, since, tell};
+    use super::{Btrfs, Disk, SOLID, UNKNOWN, folder, groups, remember, since, tell};
 
     /// How long the mounts, and the folders found on them, are trusted.
     pub(super) const MOUNTS_FOR: Duration = Duration::from_secs(60);
@@ -792,6 +817,13 @@ mod mounts {
         found
     }
 
+    /// The Btrfs volume `path` is on, if it's on one, by the mounts now.
+    pub(super) fn btrfs_of(path: &Path, sys: &impl Linux) -> Option<Btrfs> {
+        let mounts = parse_mountinfo(&sys.mountinfo()?);
+        let mount = &mounts[mount_of(&mounts, &sys.canonicalize(path)?)?];
+        (mount.fstype == "btrfs").then(|| Btrfs { dev: mount.dev, source: mount.source.clone() })
+    }
+
     /// Where the files of `path`'s folder are read from, a union's to be
     /// asked further.
     fn storage_at(table: &Mutex<Table>, path: &Path, sys: &impl Linux, now: SystemTime) -> Storage {
@@ -1081,9 +1113,9 @@ mod os {
 
     use parking_lot::Mutex;
 
-    use super::Disk;
     pub(super) use super::mounts::Table;
-    use super::mounts::{DevInfo, Linux, Mount, Union, dev_link_target, disk_of, disks_under};
+    use super::mounts::{DevInfo, Linux, Mount, Union, btrfs_of, dev_link_target, disk_of, disks_under};
+    use super::{Btrfs, Disk};
 
     /// `/proc/self/mountinfo` read at most: thousands of mounts.
     const MOST_MOUNTINFO: u64 = 16 << 20;
@@ -1094,6 +1126,10 @@ mod os {
 
     pub fn under(table: &Mutex<Table>, dir: &Path, inside: &Path, now: SystemTime) -> Vec<Disk> {
         disks_under(table, dir, inside, &System, now)
+    }
+
+    pub fn btrfs(path: &Path) -> Option<Btrfs> {
+        btrfs_of(path, &System)
     }
 
     struct System;
@@ -1226,9 +1262,9 @@ mod os {
         StorageDeviceSeekPenaltyProperty, VOLUME_DISK_EXTENTS,
     };
 
-    use super::Disk;
     pub(super) use super::volumes::Table;
     use super::volumes::{Windows, disk_of};
+    use super::{Btrfs, Disk};
 
     /// What `GetDriveTypeW` answers for a network drive (`DRIVE_REMOTE`).
     const DRIVE_REMOTE: u32 = 4;
@@ -1245,6 +1281,10 @@ mod os {
     /// looked for.
     pub fn under(table: &Mutex<Table>, _dir: &Path, inside: &Path, now: SystemTime) -> Vec<Disk> {
         vec![of(table, inside, now)]
+    }
+
+    pub fn btrfs(_path: &Path) -> Option<Btrfs> {
+        None
     }
 
     struct System;
@@ -1418,7 +1458,7 @@ mod os {
     use parking_lot::Mutex;
 
     use super::mounts::MOUNTS_FOR;
-    use super::{Disk, UNKNOWN, folder, remember, since};
+    use super::{Btrfs, Disk, UNKNOWN, folder, remember, since};
 
     /// The folders found lately, and the file system each is on.
     #[derive(Default)]
@@ -1454,6 +1494,10 @@ mod os {
     pub fn under(table: &Mutex<Table>, _dir: &Path, inside: &Path, now: SystemTime) -> Vec<Disk> {
         vec![of(table, inside, now)]
     }
+
+    pub fn btrfs(_path: &Path) -> Option<Btrfs> {
+        None
+    }
 }
 
 #[cfg(not(any(unix, windows)))]
@@ -1463,7 +1507,7 @@ mod os {
 
     use parking_lot::Mutex;
 
-    use super::{Disk, UNKNOWN};
+    use super::{Btrfs, Disk, UNKNOWN};
 
     #[derive(Default)]
     pub struct Table;
@@ -1474,6 +1518,10 @@ mod os {
 
     pub fn under(_table: &Mutex<Table>, _dir: &Path, _inside: &Path, _now: SystemTime) -> Vec<Disk> {
         vec![Disk::new(UNKNOWN, 1)]
+    }
+
+    pub fn btrfs(_path: &Path) -> Option<Btrfs> {
+        None
     }
 }
 
@@ -1811,6 +1859,34 @@ not a mount line
         let table = Mutex::default();
         assert_eq!(linux_of(&table, &sys, "/movies/Alpha (2001)/Alpha (2001).mkv"), disk("disk:sata1", 1));
         assert_eq!(linux_of(&table, &sys, "/tv/Show/Season 01/Show S01E01.mkv"), disk("disk:sata1", 1));
+    }
+
+    /// The volumes free space tells apart: a Synology's two, alike in size,
+    /// each with shared folders that are subvolumes of it.
+    #[test]
+    fn btrfs_mounts_are_one_volume_by_their_device_or_source() {
+        let mut sys = FakeLinux::with(
+            "\
+1 0 9:0 / / rw - ext4 /dev/md0 rw
+2 1 0:31 /@syno /volume1 rw,nodev,relatime - btrfs /dev/mapper/cachedev_1 rw,space_cache=v2,subvolid=256
+3 1 0:38 /@syno /volume2 rw,nodev,relatime - btrfs /dev/mapper/cachedev_0 rw,space_cache=v2,subvolid=256
+4 1 0:31 /@syno/Movies /movies rw,relatime - btrfs /dev/mapper/cachedev_1 rw
+5 1 0:52 /@syno/TV\\040Shows /tv\\040shows rw,relatime - btrfs /dev/mapper/cachedev_1 rw
+6 1 0:38 /@syno/Photos /photos rw,relatime - btrfs /dev/mapper/cachedev_3 rw
+",
+        );
+        sys.links.insert("/home/films".into(), "/volume1/Movies".into());
+        let of = |path: &str| mounts::btrfs_of(Path::new(path), &sys);
+        let same = |a: &str, b: &str| of(a).unwrap().is(&of(b).unwrap());
+        assert!(same("/volume1/Movies", "/volume1/TV Shows"), "folders of one mount");
+        assert!(same("/volume1/Movies", "/movies/Alpha (2001)"), "a container's mount of one");
+        assert!(same("/movies", "/tv shows"), "by the source, each mount with a device of its own");
+        assert!(same("/volume2", "/photos"), "by the device, each naming another of its disks");
+        assert!(same("/home/films", "/volume1"), "through a link");
+        assert!(!same("/volume1/Movies", "/volume2/Photos"));
+        assert!(!same("/tv shows", "/photos"));
+        assert_eq!(of("/etc"), None, "not Btrfs");
+        assert_eq!(mounts::btrfs_of(Path::new("/"), &FakeLinux::default()), None, "no mounts to read");
     }
 
     /// Synology's own system: its system array (md0) is on every disk and

@@ -916,24 +916,38 @@ pub fn disks(folders: impl IntoIterator<Item = ((Kept, Option<String>, PathBuf),
     disks
 }
 
-/// A filesystem as it's told apart: its device, and its size and free
-/// blocks. Btrfs subvolumes (a Synology's shared folders) and bind mounts
-/// each have a device of their own on one filesystem, whose size they
-/// share, and its free space, give or take what's written between two
-/// reads. Two disks alike in size are rarely within that of each other's
-/// free space.
+/// A filesystem as it's told apart: its device, its Btrfs volume, and its
+/// size and free blocks.
 #[cfg(unix)]
-type DiskKey = (u64, (u64, u64, u64, u64));
+#[derive(Debug, Clone)]
+struct DiskKey {
+    dev: u64,
+    btrfs: Option<disks::Btrfs>,
+    /// Its blocks, their size, its files, and its free blocks.
+    numbers: (u64, u64, u64, u64),
+}
 #[cfg(not(unix))]
 type DiskKey = String;
 
+/// Whether two folders are on one filesystem. Btrfs subvolumes (a
+/// Synology's shared folders) each have a device of their own, so their
+/// volumes tell. Elsewhere one filesystem can still have two devices (a
+/// union over a disk, two shares of one volume): then they share its size,
+/// and its free space, give or take what's written between two reads. Two
+/// disks alike in size are rarely within that of each other's free space.
 #[cfg(unix)]
 fn same_disk(a: &DiskKey, b: &DiskKey) -> bool {
-    let ((blocks, frsize, files, free), (other_blocks, other_frsize, other_files, other_free)) = (a.1, b.1);
+    if a.dev == b.dev {
+        return true;
+    }
+    if let (Some(a), Some(b)) = (&a.btrfs, &b.btrfs) {
+        return a.is(b);
+    }
+    let ((blocks, frsize, files, free), (other_blocks, other_frsize, other_files, other_free)) = (a.numbers, b.numbers);
     // Free space within a thousandth of the disk: what a transcode or a
     // download writes between the two reads.
     let near = free.abs_diff(other_free) <= blocks / 1000;
-    a.0 == b.0 || (blocks == other_blocks && frsize == other_frsize && files == other_files && near)
+    blocks == other_blocks && frsize == other_frsize && files == other_files && near
 }
 #[cfg(not(unix))]
 fn same_disk(a: &DiskKey, b: &DiskKey) -> bool {
@@ -946,7 +960,11 @@ fn space(path: &Path) -> Option<(DiskKey, u64, u64)> {
     let stat = rustix::fs::stat(path).ok()?;
     let vfs = rustix::fs::statvfs(path).ok()?;
     let block = vfs.f_frsize.max(1);
-    let key = (stat.st_dev as u64, (vfs.f_blocks, vfs.f_frsize, vfs.f_files, vfs.f_bavail));
+    let key = DiskKey {
+        dev: stat.st_dev as u64,
+        btrfs: disks::Btrfs::of(path),
+        numbers: (vfs.f_blocks, vfs.f_frsize, vfs.f_files, vfs.f_bavail),
+    };
     Some((key, vfs.f_bavail.saturating_mul(block), vfs.f_blocks.saturating_mul(block)))
 }
 
@@ -974,13 +992,22 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn folders_on_one_filesystem_are_one_disk_though_their_devices_differ() {
-        let volume = |dev, free| (dev, (1_000_000, 4096, 0, free));
-        // Subvolumes of one btrfs volume, read while a transcode writes.
-        assert!(same_disk(&volume(40, 500_000), &volume(41, 500_120)));
+        let on = |dev, free| DiskKey { dev, btrfs: None, numbers: (1_000_000, 4096, 0, free) };
+        // A union and the disk under it, read while a transcode writes.
+        assert!(same_disk(&on(40, 500_000), &on(41, 500_120)));
         // Two disks alike in size, with space unlike.
-        assert!(!same_disk(&volume(40, 500_000), &volume(52, 700_000)));
+        assert!(!same_disk(&on(40, 500_000), &on(52, 700_000)));
         // One device, whatever its numbers say.
-        assert!(same_disk(&(40, (1, 1, 1, 1)), &(40, (2, 2, 2, 2))));
+        assert!(same_disk(&on(40, 1), &on(40, 900_000)));
+
+        let volume = |minor, dev, free| {
+            let btrfs = Some(disks::Btrfs { dev: (0, minor), source: format!("/dev/mapper/cachedev_{minor}") });
+            DiskKey { btrfs, ..on(dev, free) }
+        };
+        // Subvolumes of one Btrfs volume, however much is written between.
+        assert!(same_disk(&volume(1, 40, 500_000), &volume(1, 41, 300_000)));
+        // Two volumes as large and as full as each other, both new.
+        assert!(!same_disk(&volume(1, 40, 500_000), &volume(2, 52, 500_000)));
     }
 
     fn sample(at: i64, cpu: f32, video: u32) -> Sample {
