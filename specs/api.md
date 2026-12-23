@@ -1097,8 +1097,9 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   it, with `Vary: Accept-Encoding`. Only answers whole when they're made:
   media, pictures, downloads, the event stream, logs followed and any
   other stream never are. Those over 128 KiB are compressed on background
-  threads, two at once at most, never behind a scan's pictures; one still
-  waiting its turn when its client disconnects isn't compressed at all.
+  threads, two at once at most, never behind a scan's pictures. One that
+  waits half a second for its turn is sent as it is, and one whose client
+  disconnects first isn't compressed at all.
   Answers that carry secrets (keys, tokens,
   codes, sessions, stream addresses: sign-in, the account, backups,
   connections, the move from Plex, a work's seek previews) aren't either,

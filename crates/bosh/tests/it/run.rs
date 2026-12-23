@@ -152,9 +152,12 @@ fn the_server_answers_on_its_address() {
     child.wait().unwrap();
     assert!(ready.starts_with("HTTP/1.1 200"), "{ready}");
     assert!(server.starts_with("HTTP/1.1 200") && server.contains("\"api_versions\":[\"v1\"]"), "{server}");
-    // As the build found it: none without git or `BOSH_COMMIT`.
+    // As the build found it: none only without git and `BOSH_COMMIT`.
     match option_env!("BOSH_BUILT_FROM") {
-        None => assert!(!server.contains("\"commit\""), "{server}"),
+        None => {
+            assert!(!server.contains("\"commit\""), "{server}");
+            assert!(!Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.git").exists(), "the build missed its commit");
+        }
         Some(commit) => assert!(server.contains(&format!("\"commit\":\"{commit}\"")), "{server}"),
     }
 }

@@ -10,6 +10,7 @@
 
 use std::io::Write;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::{Body, Bytes};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
@@ -165,6 +166,10 @@ const IN_THE_BACKGROUND: usize = 128 * 1024;
 /// The most large answers gzipped at once.
 const AT_ONCE: usize = 2;
 
+/// How long a large answer waits for its turn before it's sent as it is, so
+/// a rush of them holds nobody's page.
+const WAITS_FOR: Duration = Duration::from_millis(500);
+
 /// The turns large answers take to be gzipped, apart from the processor
 /// pool's queue, where someone's page would wait behind a scan's pictures
 /// ([practices.md](../../../specs/practices.md#rust)).
@@ -178,11 +183,12 @@ impl Gzips {
         Self { turns: Arc::new(Semaphore::new(processors.clamp(1, AT_ONCE))) }
     }
 
-    /// `bytes`, gzipped on a background thread once it's their turn. Dropped
-    /// while they wait (the browser went away), they never are; the turn is
-    /// held to the gzip's end, even if its caller goes meanwhile.
+    /// `bytes`, gzipped on a background thread once it's their turn; `None`
+    /// when none comes within [`WAITS_FOR`]. Dropped while they wait (the
+    /// browser went away), they never are; the turn is held to the gzip's
+    /// end, even if its caller goes meanwhile.
     async fn gzip(&self, bytes: Bytes) -> Option<Vec<u8>> {
-        let turn = self.turns.clone().acquire_owned().await.ok()?;
+        let turn = tokio::time::timeout(WAITS_FOR, self.turns.clone().acquire_owned()).await.ok()?.ok()?;
         let zipped = tokio::task::spawn_blocking(move || {
             let _turn = turn;
             gzip(&bytes)
@@ -233,7 +239,6 @@ pub(crate) async fn json(response: Response, request: &HeaderMap, large: &Gzips)
 mod tests {
     use std::io::Read;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::time::Duration;
 
     use axum::response::IntoResponse;
     use flate2::read::GzDecoder;
@@ -351,6 +356,16 @@ mod tests {
             let next = json(json_answer(LARGE), &headers, &large).await;
             assert!(next.headers().contains_key(header::CONTENT_ENCODING), "the next one has the turn");
         });
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_large_answer_with_no_turn_soon_is_sent_as_it_is() {
+        let large = turns();
+        let _busy = large.turns.clone().acquire_owned().await.unwrap();
+        let answer = json(json_answer(LARGE), &accepting("gzip"), &large).await;
+        assert!(answer.headers().get(header::CONTENT_ENCODING).is_none());
+        assert_eq!(answer.headers()[header::VARY], "accept-encoding");
+        assert_eq!(bytes(answer).await, bytes(json_answer(LARGE)).await, "whole");
     }
 
     fn json_answer(size: usize) -> Response {

@@ -592,7 +592,7 @@ class Run:
             )
         server = self.bench.api("GET", "/api/v1/server").json()
         bosh = {"version": server.get("version")}
-        commit = self.args.commit or server.get("commit")
+        commit = server.get("commit") or self.args.commit
         if commit:
             bosh["commit"] = commit
         facts = self.ssh.facts() if self.ssh.enabled() else {}

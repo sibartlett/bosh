@@ -21,15 +21,22 @@ fn main() {
 /// says; nine characters of it, as the transcoder's build says it. `None`
 /// without either: the build goes on.
 fn commit() -> Option<String> {
-    let given = env::var("BOSH_COMMIT").ok().map(|c| c.trim().to_owned()).filter(|c| !c.is_empty());
-    let commit = given.or_else(from_git).filter(|c| c != "unknown")?;
+    let given = env::var("BOSH_COMMIT").ok().map(|c| c.trim().to_owned());
+    let commit = given.filter(|c| !matches!(c.as_str(), "" | "unknown")).or_else(from_git)?;
     Some(commit.chars().take(9).collect())
 }
 
 fn from_git() -> Option<String> {
-    // Built again when HEAD moves, which its log notes each time. A file
-    // that isn't there would count as changed at every build.
-    for watched in ["HEAD", "logs/HEAD"] {
+    // Only this repository's: git looks in the folders above too, and a
+    // source archive can be unpacked inside another.
+    if !Path::new("../../.git").exists() {
+        return None;
+    }
+    // Built again when HEAD moves, which its log notes each time, or its
+    // branch's own file without a log. A file that isn't there would count
+    // as changed at every build.
+    let branch = git(&["symbolic-ref", "-q", "HEAD"]);
+    for watched in ["HEAD", "logs/HEAD"].into_iter().chain(branch.as_deref()) {
         if let Some(path) = git(&["rev-parse", "--git-path", watched]).filter(|p| Path::new(p).exists()) {
             println!("cargo:rerun-if-changed={path}");
         }

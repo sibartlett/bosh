@@ -127,7 +127,15 @@ async fn a_large_answer_is_gzipped_while_the_processor_pool_is_busy() {
     let cpu = jobs::CpuPool::new(1);
     let (_dir, api) = api_on(Arc::new(NoAccounts), cpu.clone()).await;
     let (release, held) = std::sync::mpsc::channel::<()>();
-    let busy = tokio::spawn(async move { cpu.run(move || held.recv()).await });
+    let (begins, begun) = tokio::sync::oneshot::channel();
+    let busy = tokio::spawn(async move {
+        cpu.run(move || {
+            let _ = begins.send(());
+            held.recv()
+        })
+        .await
+    });
+    begun.await.unwrap();
     let request = Request::builder().uri("/api/v1/openapi.json").header("accept-encoding", "gzip");
     let answer = api.router().oneshot(request.body(Body::empty()).unwrap());
     let answer = tokio::time::timeout(Duration::from_secs(20), answer).await.expect("it waited behind the pool");
