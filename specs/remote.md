@@ -111,8 +111,9 @@ from away, everyone uses that one HTTPS address, at home as well as away.
 - Links in [verification emails](accounts.md#account-email) use Bosh's
   address, and none is sent before it's set. Those in [invitation
   emails](accounts.md#email-invitations) use it too, or before it's set the
-  address on this network. A web push opens Bosh at the address where its
-  browser turned push on. Notifications by email, ntfy and Discord have
+  address on this network; with neither, sending fails. A web push opens
+  Bosh at the address where its browser turned push on. Notifications by
+  email, ntfy and Discord have
   [no links yet](notifications.md#what-a-notification-holds).
 - The server never opens ports on the router itself (UPnP, NAT-PMP), as
   [pairing.md](pairing.md#players-and-sources) says, except iroh's UDP

@@ -531,7 +531,8 @@ so every rule that reads it compares ages.
   every attempt. Never accept an arbitrary link or email body from the
   client. On leaving the result, discard the raw link and the form draft. If another
   link is needed, withdraw the old invitation and create one.
-- Use [Bosh's address](remote.md#one-address) for the link. For a home-only
+- Use [Bosh's address](remote.md#one-address) for the link, or before it's
+  set the address on this network. With neither, sending fails. For a home-only
   address, tell the administrator before sending that the recipient must
   be connected to the administrator's home network to accept the invitation.
   For private Tailscale addresses, explain the Tailscale requirement instead.

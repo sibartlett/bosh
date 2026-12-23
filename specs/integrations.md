@@ -437,7 +437,8 @@ reach into the catalog, and the rules can change without touching it.
 - `integrations` tests the shared layer: secrets never appear in API
   answers, logs or errors; budgets hold under load; redirects to forbidden
   addresses fail.
-- An integration is done when it passes the suites its roles have.
+- An integration is done when it passes its roles' suites, and tests of its
+  own for a role without one.
 
 ### Radarr and Sonarr
 
