@@ -56,7 +56,7 @@ This removes the saved credentials. It leaves notification preferences alone.
 ### Set the mail server with Docker Compose
 
 You can keep the mail server with the rest of your deployment instead.
-Add these to [the `.env` file](#with-docker-compose), then run
+Add all four settings to [the `.env` file](#with-docker-compose), then run
 `docker compose up -d`.
 
 ```sh wrap
@@ -73,14 +73,14 @@ other port, add `BOSH_SMTP_PORT`.
 **Settings → Connections → Manage mail server** now shows this server and
 says the environment sets it. Choose **Test connection** to check the
 sign-in. To change the server, edit `.env` and run `docker compose up -d`
-again. If you take the variables out, Bosh goes back to the mail server
-saved in Settings.
+again. To [use the saved server](#docker-compose-settings), remove all
+the `BOSH_SMTP_` variables first.
 
-If Bosh doesn’t open afterwards, a value is missing or can’t be used, and
-[the startup log](/docs/troubleshooting/logs/#when-bosh-wont-open) names it.
+Bosh won’t start with only some of the required settings.
+[The startup log](/docs/troubleshooting/logs/#when-bosh-wont-open) names the missing ones.
 
-`docker compose config` prints the password. To keep it in a file of its
-own, use `BOSH_SMTP_PASSWORD_FILE` with
+To keep the password out of `.env`, replace `BOSH_SMTP_PASSWORD` with
+`BOSH_SMTP_PASSWORD_FILE` and use
 [a Docker secret](https://github.com/sibartlett/bosh/blob/main/deploy/docker/README.md#the-mail-server).
 
 ## Notifications
@@ -153,22 +153,34 @@ don’t have to repeat the `export` commands in each new terminal.
    TZ=Europe/London
    ```
 
-2. Run `docker compose config` and check the values. One already set in
-   your terminal is used instead of the one in the file.
+2. **Keep the output private.** `docker compose config` prints the
+   password if you set `BOSH_SMTP_PASSWORD`. Run the command to check
+   the values. A variable set in your terminal takes precedence over
+   the one in `.env`.
 3. Run `docker compose up -d` to apply the change. Restarting the
    container isn’t enough.
-4. Open Bosh and check the setting. For `TZ`, look at the time zone in
-   **Settings → Server**. A time zone chosen there or during setup is
-   used instead of `TZ`.
+4. Open Bosh and check the setting below. If Bosh doesn’t open, run
+   `docker compose logs bosh` and [check the startup log](/docs/troubleshooting/logs/#when-bosh-wont-open).
 
-If Bosh doesn’t open, run `docker compose logs bosh` and
-[look for the reason](/docs/troubleshooting/logs/#when-bosh-wont-open).
+### Docker Compose settings
 
-Add reverse proxies in **Settings → Network**, where Bosh suggests the
-address it sees. If you set `BOSH_TRUSTED_PROXIES` instead, it replaces
-that list, so name every proxy. Bosh won’t start with a list that trusts
-every address or a wide public network, but it can’t recognize your home
-network there. Use each proxy’s own address, never a whole network, and only [trust addresses you’ve verified](/docs/managing-your-server/away-from-home/#trust-the-proxy).
+| Variable in `.env` | Where to check it |
+| --- | --- |
+| `TZ` | **Settings → Server → Time zone**. A time zone saved here or during setup takes precedence over `TZ`. The container defaults to UTC. |
+| `BOSH_TRUSTED_PROXIES` | **Settings → Network → Reverse proxies**. List every proxy’s address, separated by commas. This replaces the whole list. |
+| [`BOSH_SMTP_HOST` and the other mail settings](#set-the-mail-server-with-docker-compose) | **Settings → Connections → Manage mail server**. Choose **Test connection** to check sign-in. |
+| [`BOSH_ADDRESS` and `BOSH_ADDRESS_WAY`](#set-boshs-address-with-docker-compose) | **Settings → Network → Address**. Set both together and [test the connection](/docs/managing-your-server/away-from-home/#check-that-it-works). |
+
+The proxy list, mail server and address are read-only in Settings while
+you supply them through Compose. To use a saved setting again, remove
+all its variables from `.env` and your terminal, then run
+`docker compose up -d`. For proxies, check for a [startup flag or file setting](#network)
+that also overrides the saved list.
+
+Only [trust addresses you’ve verified](/docs/managing-your-server/away-from-home/#trust-the-proxy).
+Use each proxy’s own address, never your whole network. Bosh won’t start
+with a list that trusts every address or a wide public network, but it can’t
+recognize your home network in the list.
 
 The [Docker settings table](https://github.com/sibartlett/bosh/blob/main/deploy/docker/README.md#running-it)
 lists the variables you can use and explains how to add others.
@@ -220,9 +232,9 @@ BOSH_ADDRESS_WAY=proxy
 | `home_https` | [HTTPS at home only](/docs/managing-your-server/away-from-home/#https-at-home-only) |
 
 **Settings → Network → Address** now shows this address and says the
-environment sets it. Run [both checks](/docs/managing-your-server/away-from-home/#check-that-it-works)
-there. If you take the variables out, Bosh goes back to the address saved
-in Settings.
+environment sets it. Run the [connection checks](/docs/managing-your-server/away-from-home/#check-that-it-works)
+there. To restore the saved address, remove both variables and run
+`docker compose up -d` again.
 
 If people already use passkeys at another address, those keep working
 there and not at the new one. To move them, the owner opens Bosh at the

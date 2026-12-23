@@ -18,6 +18,11 @@ In development builds, you can also enter an email address or leave it
 blank. [Verify it later in Account → Email](/docs/managing-your-household/accounts-and-profiles/#verify-your-email-address).
 You’ll still sign in with your sign-in name.
 
+After you create the account, **Finish setup later** takes you to Home
+for this visit. To pick up at the last step you opened, close the tab
+and open Bosh again, or sign in as the owner in another browser.
+You won’t need the setup code again.
+
 ## Name your server
 
 On **Your server**, choose a name people will recognize when they sign in.
@@ -53,8 +58,9 @@ If you can’t find the folder, [check the path and permissions](/docs/managing-
 
 ## Play your first movie
 
-In setup, choose **Continue** to reach **Playback**. Keep the suggested
-limits for now. In development builds, turn on **Look for TVs and speakers**
+In setup, you can choose **Add another library** while the scan runs.
+Choose **Continue** to reach **Playback**. Keep the suggested limits
+for now. In development builds, turn on **Look for TVs and speakers**
 if you want to cast to devices on your network. If Bosh says devices can’t
 reach it, or that it runs in Docker without the host’s network, casting
 won’t work until you follow the note there. You can change this later in
@@ -62,12 +68,12 @@ won’t work until you follow the note there. You can change this later in
 
 Choose **Finish setup**. While the first scan runs, you’ll see how many
 files are ready and, once Bosh can estimate it, how much time remains.
-Choose **Go to Home**. While **Getting ready** is showing, wait for the
-first titles to appear. You can start watching while the scan continues.
-Choose **See the scan** to check progress in **Settings → Libraries**.
+Choose **Go to Home**. If you see **Getting ready**, you can choose
+**See the scan** to follow progress in **Settings → Libraries**.
 
-Open the movie’s **Details** and choose **Play**. Check the sound, then
-skip ahead to make sure playback continues.
+As soon as a movie appears on Home, open its **Details** and choose
+**Play**. The scan continues while you watch. Check the sound, then skip
+ahead to make sure playback continues.
 
 If the movie doesn’t appear on Home, check the scan progress in
 **Settings → Libraries**. If the scan finished without finding your movie,
