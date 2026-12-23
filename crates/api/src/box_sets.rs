@@ -401,7 +401,7 @@ pub(crate) async fn of_work(
         (status = 404, description = "There's no such box set", body = ApiError),
         (status = 422, description = "A choice isn't one of the box set's", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn change(
     State(state): State<AppState>,
@@ -513,7 +513,7 @@ async fn box_set_art(
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 404, description = "There's no such box set", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn artwork_choices(
     State(state): State<AppState>,
@@ -620,7 +620,7 @@ async fn choices(state: &AppState, id: Uuid) -> Result<Option<BoxSetArtwork>, Ca
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 404, description = "There's no such poster, or it can't be fetched now", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn poster(
     State(state): State<AppState>,

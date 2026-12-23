@@ -598,7 +598,7 @@ pub(crate) async fn change_password(
         (status = 403, description = "Another profile of the account, or administration needs confirming", body = ApiError),
         (status = 404, description = "Not there, or another account's", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("own_or_admin_session"))),
 )]
 pub(crate) async fn get_profile(State(state): State<AppState>, headers: HeaderMap, Path(id): Path<Uuid>) -> Response {
     let viewer = with_session!(state, headers);
@@ -696,7 +696,7 @@ const ORDER_KEPT: usize = 4096;
         (status = 404, description = "Not there, or another account's", body = ApiError),
         (status = 422, description = "A field can't be used", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("own_or_admin_session"))),
 )]
 pub(crate) async fn change_profile(
     State(state): State<AppState>,
@@ -826,7 +826,7 @@ pub(crate) async fn set_role(
         (status = 403, description = "Not allowed: `details.reason` says why", body = ApiError),
         (status = 404, description = "Not there, or another account's", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("own_or_admin_session"))),
 )]
 pub(crate) async fn delete_profile(
     State(state): State<AppState>,
@@ -864,7 +864,7 @@ pub(crate) struct PinRequest {
         (status = 404, description = "Not there, or another account's", body = ApiError),
         (status = 422, description = "Not 4 to 6 digits", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("own_or_admin_session"))),
 )]
 pub(crate) async fn set_pin(
     State(state): State<AppState>,
@@ -890,7 +890,7 @@ pub(crate) async fn set_pin(
         (status = 403, description = "Another profile of the account (`not_yours`), another administrator's household (`owner_only`), or administration needs confirming", body = ApiError),
         (status = 404, description = "Not there, or another account's", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("own_or_admin_session"))),
 )]
 pub(crate) async fn remove_pin(State(state): State<AppState>, headers: HeaderMap, Path(id): Path<Uuid>) -> Response {
     let viewer = with_session!(state, headers);
@@ -909,7 +909,7 @@ pub(crate) async fn remove_pin(State(state): State<AppState>, headers: HeaderMap
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 404, description = "No picture, or not the asker's to see", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("own_or_admin_session"))),
 )]
 pub(crate) async fn get_picture(State(state): State<AppState>, headers: HeaderMap, Path(id): Path<Uuid>) -> Response {
     let viewer = with_session!(state, headers);
@@ -982,7 +982,7 @@ pub(crate) async fn set_picture(
         (status = 403, description = "Another profile of the account (`not_yours`), another administrator's household (`owner_only`), or administration needs confirming", body = ApiError),
         (status = 404, description = "Not there, or another account's", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("own_or_admin_session"))),
 )]
 pub(crate) async fn remove_picture(
     State(state): State<AppState>,
@@ -1134,7 +1134,7 @@ pub(crate) async fn make_account(
         (status = 403, description = "Not allowed, or administration needs confirming", body = ApiError),
         (status = 404, description = "No such account", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("own_or_admin_session"))),
 )]
 pub(crate) async fn get_account(State(state): State<AppState>, headers: HeaderMap, Path(id): Path<Uuid>) -> Response {
     let viewer = with_session!(state, headers);
@@ -1266,7 +1266,7 @@ pub(crate) async fn set_account_password(
         (status = 409, description = "`too_many_profiles`", body = ApiError),
         (status = 422, description = "The name can't be used", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("own_or_admin_session"))),
 )]
 pub(crate) async fn add_profile(
     State(state): State<AppState>,
@@ -1293,7 +1293,7 @@ pub(crate) async fn add_profile(
         (status = 403, description = "Not allowed, or administration needs confirming", body = ApiError),
         (status = 404, description = "No such account, or the owner's or an administrator's to anyone but the owner", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("own_or_admin_session"))),
 )]
 pub(crate) async fn account_sessions(
     State(state): State<AppState>,
@@ -1322,7 +1322,7 @@ pub(crate) async fn account_sessions(
         (status = 403, description = "Not allowed, or administration needs confirming", body = ApiError),
         (status = 404, description = "No such account or session, or the owner's or an administrator's to anyone but the owner", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("own_or_admin_session"))),
 )]
 pub(crate) async fn end_account_session(
     State(state): State<AppState>,
@@ -1349,7 +1349,7 @@ pub(crate) async fn end_account_session(
         (status = 403, description = "Not allowed, or administration needs confirming", body = ApiError),
         (status = 404, description = "No such account, or the owner's or an administrator's to anyone but the owner", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("own_or_admin_session"))),
 )]
 pub(crate) async fn account_sign_out_everywhere(
     State(state): State<AppState>,

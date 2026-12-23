@@ -104,7 +104,7 @@ pub(crate) async fn serve_cover(
         (status = 413, description = "Larger than 20 MiB"),
         (status = 422, description = "It isn't a JPEG, PNG or WebP that can be read", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn add(State(state): State<AppState>, request: axum::extract::Request) -> Response {
     // Who's asking first: the body is read only for an administrator.
@@ -178,7 +178,7 @@ fn too_large(err: &axum::Error) -> bool {
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 422, description = "The link isn't a picture that can be fetched and read", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn add_from_link(
     State(state): State<AppState>,
@@ -223,7 +223,7 @@ pub(crate) async fn add_from_link(
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 404, description = "There's no such picture", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn get(
     State(state): State<AppState>,
@@ -256,7 +256,7 @@ pub(crate) async fn get(
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 404, description = "There's no such cover", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn cover(
     State(state): State<AppState>,

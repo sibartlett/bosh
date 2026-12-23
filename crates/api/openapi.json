@@ -2016,7 +2016,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "own_or_admin_session"
       },
       "delete": {
         "tags": [
@@ -2461,7 +2461,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "own_or_admin_session"
       }
     },
     "/api/v1/accounts/{id}/sessions": {
@@ -2528,7 +2528,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "own_or_admin_session"
       }
     },
     "/api/v1/accounts/{id}/sessions/{session}": {
@@ -2595,7 +2595,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "own_or_admin_session"
       }
     },
     "/api/v1/accounts/{id}/sign-out-everywhere": {
@@ -2652,7 +2652,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "own_or_admin_session"
       }
     },
     "/api/v1/accounts/{id}/two-step/off": {
@@ -3386,7 +3386,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/artwork/pictures": {
@@ -3451,7 +3451,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/artwork/pictures/link": {
@@ -3523,7 +3523,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/artwork/pictures/{hash}": {
@@ -3609,7 +3609,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/auth/confirm": {
@@ -5528,7 +5528,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/box-sets/{id}/artwork": {
@@ -5592,7 +5592,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/box-sets/{id}/artwork/{kind}": {
@@ -5775,7 +5775,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/cast": {
@@ -6476,7 +6476,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       },
       "patch": {
         "tags": [
@@ -6568,7 +6568,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/collections/{id}/artwork": {
@@ -6632,7 +6632,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       },
       "patch": {
         "tags": [
@@ -6717,7 +6717,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/collections/{id}/artwork/{kind}": {
@@ -6987,7 +6987,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/collections/{id}/works/{work}": {
@@ -7064,7 +7064,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/collections/{id}/works/{work}/position": {
@@ -7161,7 +7161,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/connections": {
@@ -10968,7 +10968,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/libraries/close-calls/{call}/match": {
@@ -11075,7 +11075,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/libraries/close-calls/{call}/right": {
@@ -11132,7 +11132,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/libraries/needs-match": {
@@ -11215,7 +11215,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/libraries/needs-match/{work}/own": {
@@ -11282,7 +11282,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/libraries/order": {
@@ -11324,7 +11324,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       },
       "put": {
         "tags": [
@@ -11467,7 +11467,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/libraries/problems/{file}/retry": {
@@ -11534,7 +11534,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/libraries/{id}": {
@@ -12114,7 +12114,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/libraries/{id}/genres": {
@@ -13052,7 +13052,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       },
       "put": {
         "tags": [
@@ -13144,7 +13144,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/libraries/{id}/scan": {
@@ -17846,7 +17846,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/metadata/posters/{provider}/{file}": {
@@ -17918,7 +17918,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/moving-in/plex": {
@@ -19229,7 +19229,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/network/airplay-pairings": {
@@ -22755,7 +22755,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "own_or_admin_session"
       },
       "delete": {
         "tags": [
@@ -22810,7 +22810,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "own_or_admin_session"
       },
       "patch": {
         "tags": [
@@ -22892,7 +22892,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "own_or_admin_session"
       }
     },
     "/api/v1/profiles/{id}/libraries": {
@@ -23420,7 +23420,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "own_or_admin_session"
       },
       "put": {
         "tags": [
@@ -23573,7 +23573,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "own_or_admin_session"
       }
     },
     "/api/v1/profiles/{id}/pin": {
@@ -23650,7 +23650,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "own_or_admin_session"
       },
       "delete": {
         "tags": [
@@ -23705,7 +23705,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "own_or_admin_session"
       }
     },
     "/api/v1/profiles/{id}/role": {
@@ -24628,7 +24628,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       },
       "put": {
         "tags": [
@@ -24698,7 +24698,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/rules/count": {
@@ -26473,7 +26473,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       },
       "put": {
         "tags": [
@@ -26543,7 +26543,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/server/sign-in-art": {
@@ -27795,7 +27795,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       },
       "patch": {
         "tags": [
@@ -27870,7 +27870,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/works/{id}/artwork/options/{option}": {
@@ -27967,7 +27967,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/works/{id}/artwork/{kind}": {
@@ -28137,7 +28137,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/works/{id}/box-set": {
@@ -28315,7 +28315,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       },
       "patch": {
         "tags": [
@@ -28407,7 +28407,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/works/{id}/follow": {
@@ -28565,7 +28565,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/works/{id}/hidden": {
@@ -28847,7 +28847,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/works/{id}/my-list": {
@@ -29059,7 +29059,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/works/{id}/rating": {
@@ -29276,7 +29276,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/works/{id}/unplayable": {
@@ -29340,7 +29340,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "manager_session"
       }
     },
     "/api/v1/works/{id}/watched": {

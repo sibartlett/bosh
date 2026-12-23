@@ -879,7 +879,7 @@ impl CopyPreviewsView {
         (status = 404, description = "There's no such work", body = ApiError),
         (status = 503, description = "The server makes no background work", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("manager_session"))),
 )]
 pub(crate) async fn work(
     State(state): State<AppState>,
