@@ -40,7 +40,8 @@ For the public website and its guides, start with the [site instructions](../sit
    For example, `/api/v1/search` leads from the
    [search handler](../crates/api/src/search.rs) to [catalog search](../crates/catalog/src/search.rs).
    Exercise it through the [search tests](../crates/api/tests/it/search.rs).
-2. Check the [API spec](../specs/api.md) and [access and document tests](../crates/api/tests/it/routes.rs).
+2. Check the [API spec](../specs/api.md), its [document tests](../crates/api/tests/it/routes.rs) and
+   [access tests](../crates/api/tests/it/access.rs).
    If the contract changes, regenerate and commit the document from the root with
    `BOSH_WRITE_OPENAPI=1 cargo nextest run -p api the_served_document_is_the_committed_one`.
 3. Run `bun run generate` in [web](../web/) to refresh the untracked `src/schema.d.ts`. Follow the

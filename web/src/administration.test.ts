@@ -54,6 +54,9 @@ const CHECKED: Record<string, string> = {
   "ui/FolderPicker.tsx": "choosing a folder",
 };
 
+/** An account's own main profile makes these about itself; of another account, they're administration reads. */
+const ACCOUNT = ["/api/v1/accounts/{id}", "/api/v1/accounts/{id}/sessions"];
+
 /** `path` relative to `src`, with `/` between its parts. */
 const within = (path: string) => path.replace(/\\/g, "/");
 
@@ -69,7 +72,7 @@ function joined(folder: string, from: string): string {
 test("administration reads are used only by administration pages, and the files checked", () => {
   const administration = new Set(
     Object.entries(document.paths)
-      .filter(([, operations]) => /^admin/.test(operations.get?.["x-access"] ?? ""))
+      .filter(([path, operations]) => /^admin/.test(operations.get?.["x-access"] ?? "") || ACCOUNT.includes(path))
       .map(([path]) => path),
   );
   // Settings' own reads, which the server refuses until confirmed, say so.

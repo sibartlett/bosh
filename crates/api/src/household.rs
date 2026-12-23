@@ -1134,7 +1134,7 @@ pub(crate) async fn make_account(
         (status = 403, description = "Not allowed, or administration needs confirming", body = ApiError),
         (status = 404, description = "No such account", body = ApiError),
     ),
-    extensions(("x-access" = json!("admin_session"))),
+    extensions(("x-access" = json!("session"))),
 )]
 pub(crate) async fn get_account(State(state): State<AppState>, headers: HeaderMap, Path(id): Path<Uuid>) -> Response {
     let viewer = with_session!(state, headers);
@@ -1266,7 +1266,7 @@ pub(crate) async fn set_account_password(
         (status = 409, description = "`too_many_profiles`", body = ApiError),
         (status = 422, description = "The name can't be used", body = ApiError),
     ),
-    extensions(("x-access" = json!("admin_session"))),
+    extensions(("x-access" = json!("session"))),
 )]
 pub(crate) async fn add_profile(
     State(state): State<AppState>,
@@ -1293,7 +1293,7 @@ pub(crate) async fn add_profile(
         (status = 403, description = "Not allowed, or administration needs confirming", body = ApiError),
         (status = 404, description = "No such account, or the owner's or an administrator's to anyone but the owner", body = ApiError),
     ),
-    extensions(("x-access" = json!("admin_session"))),
+    extensions(("x-access" = json!("session"))),
 )]
 pub(crate) async fn account_sessions(
     State(state): State<AppState>,
@@ -1304,8 +1304,9 @@ pub(crate) async fn account_sessions(
     sessions_of(&state, &viewer, id).await
 }
 
-/// Signs one of an account's sessions out: for administrators (the owner,
-/// for an account with an administrator, which is not found to others).
+/// Signs one of an account's sessions out: for its own main profile, or
+/// administrators (the owner, for an account with an administrator, which
+/// is not found to others).
 #[utoipa::path(
     delete,
     path = "/accounts/{id}/sessions/{session}",
@@ -1321,7 +1322,7 @@ pub(crate) async fn account_sessions(
         (status = 403, description = "Not allowed, or administration needs confirming", body = ApiError),
         (status = 404, description = "No such account or session, or the owner's or an administrator's to anyone but the owner", body = ApiError),
     ),
-    extensions(("x-access" = json!("admin_session"))),
+    extensions(("x-access" = json!("session"))),
 )]
 pub(crate) async fn end_account_session(
     State(state): State<AppState>,
@@ -1333,9 +1334,9 @@ pub(crate) async fn end_account_session(
 }
 
 /// Signs an account out everywhere: its sessions and Jellyfin apps (but
-/// this session, when it's the account's own). For administrators (the
-/// owner, for an account with an administrator, which is not found to
-/// others).
+/// this session, when it's the account's own). For its own main profile,
+/// or administrators (the owner, for an account with an administrator,
+/// which is not found to others).
 #[utoipa::path(
     post,
     path = "/accounts/{id}/sign-out-everywhere",
@@ -1348,7 +1349,7 @@ pub(crate) async fn end_account_session(
         (status = 403, description = "Not allowed, or administration needs confirming", body = ApiError),
         (status = 404, description = "No such account, or the owner's or an administrator's to anyone but the owner", body = ApiError),
     ),
-    extensions(("x-access" = json!("admin_session"))),
+    extensions(("x-access" = json!("session"))),
 )]
 pub(crate) async fn account_sign_out_everywhere(
     State(state): State<AppState>,
