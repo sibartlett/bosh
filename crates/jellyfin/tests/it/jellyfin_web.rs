@@ -457,6 +457,80 @@ async fn lists_keep_the_media_asked_for() {
     assert_eq!(years(&format!("ParentId={cinema}&MediaTypes=Audio")).await, json!([]));
 }
 
+#[tokio::test]
+async fn continue_watching_is_narrowed_before_its_paged() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let cinema = films(&s, 1001, "Cinema").await;
+    let (severance, bluey) = (work(&s.db, "show", "Severance").await, work(&s.db, "show", "Bluey").await);
+    // Two episodes begun, then more films than a row of them holds.
+    for episode in ["Half Loop", "Magic Xylophone"] {
+        s.play(&token, &user, work(&s.db, "episode", episode).await, 330_000).await;
+    }
+    let mut tx = s.db.write().await.unwrap();
+    let profile = Uuid::parse_str(&user).unwrap();
+    for n in 0..60_u128 {
+        let id = Uuid::from_u128(5000 + n);
+        for sql in [
+            "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
+             VALUES (?1, 'movie', ?1, 'en', 'Film ' || ?3, 'film ' || ?3, 'provider', 0)",
+            "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable, added)
+             VALUES (?2, ?1, ?1, 'movie', 1, 1, 0)",
+        ] {
+            sqlx::query(sql).bind(id).bind(cinema).bind(n as i64).execute(&mut *tx).await.unwrap();
+        }
+        let sql = "INSERT INTO progress (profile_id, work_id, position, duration, updated, seq)
+                   VALUES (?1, ?2, 600000, 1500000, ?3, 0)";
+        // Long after the episodes, the last film the latest.
+        let at = 1_900_000_000_000 + n as i64;
+        sqlx::query(sql).bind(profile).bind(id).bind(at).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+
+    let row = async |asked: &str| {
+        let answer = s.get(&token, &format!("/UserItems/Resume?{asked}")).await;
+        let found: Vec<String> = names(answer["Items"].as_array().unwrap()).into_iter().map(str::to_owned).collect();
+        (found, answer["TotalRecordCount"].as_i64().unwrap())
+    };
+    // A row's worth where no length is asked for.
+    let (found, total) = row("").await;
+    assert_eq!((found.len(), total), (50, 62));
+    let shows = hex(s.library);
+    let first = hex(season(&s.db, severance, 1).await);
+    for (asked, found, total) in [
+        ("limit=2".to_owned(), &["Film 59", "Film 58"][..], 62),
+        // As Swiftfin pages it.
+        ("startIndex=59&limit=2".into(), &["Film 0", "Magic Xylophone"], 62),
+        ("startIndex=61&limit=20".into(), &["Half Loop"], 62),
+        ("startIndex=80&limit=20".into(), &[], 62),
+        ("limit=0".into(), &[], 62),
+        ("includeItemTypes=Episode".into(), &["Magic Xylophone", "Half Loop"], 2),
+        ("excludeItemTypes=Movie&limit=1".into(), &["Magic Xylophone"], 2),
+        ("excludeItemTypes=Episode&limit=1".into(), &["Film 59"], 60),
+        (format!("parentId={shows}"), &["Magic Xylophone", "Half Loop"], 2),
+        // A show's own page, and a season's.
+        (format!("parentId={}&limit=1", hex(severance)), &["Half Loop"], 1),
+        (format!("parentId={first}&excludeItemTypes=Book"), &["Half Loop"], 1),
+        (format!("parentId={}&includeItemTypes=Movie", hex(bluey)), &[], 0),
+        (format!("parentId={}&limit=1&startIndex=1", hex(cinema)), &["Film 58"], 60),
+        (format!("parentId={}", hex(Uuid::from_u128(5))), &[], 0),
+    ] {
+        let expected = (found.iter().map(|&name| name.to_owned()).collect::<Vec<_>>(), total);
+        assert_eq!(row(&asked).await, expected, "{asked}");
+    }
+
+    // What its limits hide isn't there, nor counted: by a label, then by
+    // the libraries it's given.
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')", severance).await;
+    limit(&s, &user, hiding("Gore")).await;
+    assert_eq!(row("includeItemTypes=Episode").await, (vec!["Magic Xylophone".to_owned()], 1));
+    assert_eq!(row(&format!("parentId={}", hex(severance))).await, (vec![], 0));
+    limit(&s, &user, limits::Limits { libraries: Some(vec![cinema]), ..limits::Limits::default() }).await;
+    assert_eq!(row("includeItemTypes=Episode").await, (vec![], 0));
+    assert_eq!(row(&format!("parentId={shows}")).await, (vec![], 0));
+    assert_eq!(row("startIndex=59").await, (vec!["Film 0".to_owned()], 60));
+}
+
 /// Jellyfin's API document says `StartIndex` and `Limit` page these, but no
 /// release of it does.
 #[tokio::test]

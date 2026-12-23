@@ -34,7 +34,7 @@ pub(crate) const TICKS_PER_MS: i64 = 10_000;
 /// The most works a listing reads.
 const WALK_AT_MOST: usize = 100_000;
 /// The most items one answer lists.
-const LIMIT_AT_MOST: usize = 2000;
+pub(crate) const LIMIT_AT_MOST: usize = 2000;
 /// What `/Items` filters on that only works have: channels and programs
 /// named by `Ids` never match it.
 const WORKS_ONLY: &[&str] = &[
@@ -70,8 +70,8 @@ const WORKS_ONLY: &[&str] = &[
     "VideoTypes",
     "SeriesStatus",
 ];
-/// Continue Watching's length.
-const RESUME_AT_MOST: u32 = 50;
+/// Continue Watching's length, unless `Limit` says.
+const RESUME: usize = 50;
 /// Latest's length, unless `Limit` says, and its most.
 const LATEST: usize = 20;
 const LATEST_AT_MOST: usize = 100;
@@ -871,6 +871,17 @@ pub(crate) fn kinds_of_media(q: &Q) -> Option<Vec<&'static str>> {
     Some(kinds)
 }
 
+/// The kinds to list for `q`, `whole` when it asks for none: seasons only
+/// where `IncludeItemTypes` names them.
+pub(crate) fn listed_kinds(q: &Q, whole: &[&'static str]) -> Vec<&'static str> {
+    let mut asked = kinds_of_media(q).unwrap_or_else(|| whole.to_vec());
+    if q.list("IncludeItemTypes").is_empty() {
+        let excluded = excluded(q);
+        asked.retain(|k| *k != "season" && !excluded.contains(k));
+    }
+    asked
+}
+
 fn wants(kinds: Option<&[&str]>, kind: &str) -> bool {
     kinds.is_none_or(|k| k.contains(&kind))
 }
@@ -1454,6 +1465,13 @@ pub(crate) fn start_index(q: &Q) -> usize {
     usize::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0)
 }
 
+/// What the catalog's queries page by: the `StartIndex` and the `Limit`
+/// asked for, or `unsaid` without a `Limit`.
+pub(crate) fn offset_and_limit(q: &Q, unsaid: usize) -> (u32, u32) {
+    let limit = if q.number("Limit").is_some() { page_limit(q) } else { unsaid };
+    (u32::try_from(start_index(q)).unwrap_or(u32::MAX), u32::try_from(limit).unwrap_or(u32::MAX))
+}
+
 /// The page of `items` that `StartIndex` and `Limit` ask for.
 pub(crate) fn paged<T>(items: Vec<T>, q: &Q) -> QueryResult<T> {
     let total = items.len();
@@ -1575,42 +1593,22 @@ async fn resume(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfRes
     if let Some(user) = q.get("userId") {
         check_user(&caller, user)?;
     }
-    let kinds = kinds_of_media(&q);
-    let kinds = kinds.as_deref();
     let catalog = &jellyfin.inner.catalog;
     let access = &caller.limits.access;
-    let excluded = excluded(&q);
-    let wanted = |kind: &str| wants(kinds, kind) && !excluded.contains(&kind);
     let parent = q.get("ParentId").map(|parent| parse(parent).ok_or(JfError::NotFound)).transpose()?;
+    let mut kinds = listed_kinds(&q, &["movie", "episode"]);
+    kinds.retain(|kind| matches!(*kind, "movie" | "episode"));
+    let start = start_index(&q);
     // An app's Home asks for each kind of media: nothing's read for those
     // there are none of.
-    if !wanted("movie") && !wanted("episode") {
-        return Ok(Json(QueryResult::new(Vec::new(), 0, start_index(&q))));
+    if kinds.is_empty() {
+        return Ok(Json(QueryResult::new(Vec::new(), 0, start)));
     }
-    let ids = catalog.resumable(access, caller.token.profile, RESUME_AT_MOST).await?;
+    let (offset, limit) = offset_and_limit(&q, RESUME);
+    let (ids, total) = catalog.resumable(access, caller.token.profile, &kinds, parent, offset, limit).await?;
     let mut summaries = catalog.work_summaries(access, &ids).await?;
-    let mut works: Vec<Listed> = ids
-        .iter()
-        .filter_map(|id| summaries.remove(id))
-        .filter(|w| matches!(w.kind.as_str(), "movie" | "episode") && wanted(&w.kind))
-        .map(|w| Listed::of(w, None))
-        .collect();
-    if let Some(parent) = parent {
-        let ids: Vec<Uuid> = works.iter().map(|w| w.id).collect();
-        let parents = catalog.parents(&ids).await?;
-        let mut kept = Vec::with_capacity(works.len());
-        for work in works {
-            let under = parents.get(&work.id).is_some_and(|(season, show)| *season == parent || *show == parent)
-                || catalog.libraries_of(access, work.id).await?.iter().any(|l| l.id == parent);
-            if under {
-                kept.push(work);
-            }
-        }
-        works = kept;
-    }
-    let total = works.len();
-    let start = start_index(&q);
-    let page: Vec<Listed> = works.into_iter().skip(start).take(page_limit(&q)).collect();
+    let page = ids.iter().filter_map(|id| summaries.remove(id)).map(|w| Listed::of(w, None)).collect();
+    let total = usize::try_from(total).unwrap_or(0);
     let items = build(&jellyfin, &caller, page, Fields::of(&q)).await?;
     Ok(Json(QueryResult::new(items, total, start)))
 }

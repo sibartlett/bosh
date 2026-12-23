@@ -389,8 +389,7 @@ async fn works_query(
     }
     let lower = |name: &str| q.list(name).iter().map(|l| l.to_lowercase()).collect::<Vec<_>>();
     let (sort, descending) = sort_of(q);
-    let offset = u32::try_from(items::start_index(q)).unwrap_or(u32::MAX);
-    let limit = u32::try_from(page_limit(q)).unwrap_or(u32::MAX);
+    let (offset, limit) = items::offset_and_limit(q, items::LIMIT_AT_MOST);
     Ok(Some(WorksQuery {
         kinds: kinds.into_iter().map(str::to_owned).collect(),
         libraries,

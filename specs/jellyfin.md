@@ -459,7 +459,8 @@ same limits as the server's own API: an episode is seen where its show is.
   specials, missing episodes and ones hidden by limits are left out.
 - **Continue Watching** (`/UserItems/Resume`, `/Users/{id}/Items/Resume`)
   has episodes as well as movies, with `ParentId` a library, show or
-  season. All are `Video`, so `MediaTypes=Audio` or `Book` has none:
+  season. They're paged by `StartIndex` and `Limit` (50 without one) once
+  what's asked for is kept, however many there are. All are `Video`, so `MediaTypes=Audio` or `Book` has none:
   jellyfin-web's Home asks for the three apart, as Continue Watching,
   Continue Listening and Continue Reading.
 - **`/Items/Latest`**: with `GroupItems` (the default), a show with more
