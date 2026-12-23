@@ -5184,6 +5184,7 @@ dependencies = [
  "context",
  "db",
  "futures-util",
+ "image",
  "integrations",
  "jobs",
  "metadata",

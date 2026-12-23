@@ -1020,9 +1020,17 @@ async fn plays_plex_refuses_stay_behind_and_the_move_goes_on() {
     assert_eq!(s.watched(s.profile, s.arrival).await, Some((true, 1)), "the rest came");
 }
 
-/// A small picture, as Plex serves an uploaded one.
+/// A small picture, as Plex serves an uploaded one,
+/// stored on its side: its EXIF turns it to 4 by 6.
 fn picture() -> Vec<u8> {
-    profile_picture(0)
+    use image::ImageEncoder as _;
+
+    let mut bytes = Vec::new();
+    let mut encoder = image::codecs::png::PngEncoder::new(&mut bytes);
+    let turned = b"MM\0\x2A\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
+    encoder.set_exif_metadata(turned.to_vec()).unwrap();
+    encoder.write_image(&[0; 6 * 4 * 3], 6, 4, image::ExtendedColorType::Rgb8).unwrap();
+    bytes
 }
 
 fn profile_picture(shade: u8) -> Vec<u8> {
@@ -1347,6 +1355,13 @@ async fn a_move_brings_the_librarys_care_once() {
 
     // Pictures: Arrival's poster, the show's logo, the season's background.
     assert!(s.catalog.owner_picture(s.arrival, "poster").await.unwrap().flatten().is_some());
+    let size: (i64, i64) =
+        sqlx::query_as("SELECT width, height FROM artwork WHERE work_id = ?1 AND kind = 'poster' AND source = 'owner'")
+            .bind(s.arrival)
+            .fetch_one(s.db.read())
+            .await
+            .unwrap();
+    assert_eq!(size, (4, 6), "as it's seen, turned as its EXIF says");
     let show: Uuid = sqlx::query_scalar("SELECT root_id FROM works WHERE id = ?1")
         .bind(episode)
         .fetch_one(s.db.read())

@@ -199,6 +199,16 @@ async fn sign_in_art_never_gives_a_picture_that_cant_be_made_small() {
     cut.truncate(700);
     s.with_art("Dune", Some(cut), "backdrop").await;
     s.with_art("Orbit", Some(png(7680, 4320)), "backdrop").await;
+    // Cut short too, and narrow only as it's stored: its EXIF turns it.
+    let mut turned = Vec::new();
+    let mut encoder = image::codecs::png::PngEncoder::new(&mut turned);
+    let exif = b"MM\0\x2A\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
+    image::ImageEncoder::set_exif_metadata(&mut encoder, exif.to_vec()).unwrap();
+    let pixels = vec![128; 300 * 1000 * 3];
+    image::ImageEncoder::write_image(encoder, &pixels, 300, 1000, image::ExtendedColorType::Rgb8).unwrap();
+    turned.truncate(turned.len() - 60);
+    assert_eq!(metadata::resize::seen(&turned).map(|(_, width, height)| (width, height)), Some((1000, 300)));
+    s.with_art("Alien", Some(turned), "backdrop").await;
     let response = s.get(path, None).await;
     assert_eq!(response.status(), StatusCode::OK);
     let (_, width, _) = metadata::resize::seen(&bytes(response).await).unwrap();

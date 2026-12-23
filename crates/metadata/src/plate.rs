@@ -13,11 +13,9 @@
 //! decoded; decoding has its own allocation limit; only the first frame of
 //! an animation is read. A logo that can't be read gets [`Plate::Mid`].
 
-use std::io::Cursor;
+use image::ImageDecoder;
 
-use image::{ImageDecoder, ImageReader, Limits};
-
-use crate::picture::{self, Format};
+use crate::picture;
 
 /// The most pixels a logo may have to be read: 2048 by 2048, 16 MB as RGBA.
 pub const MAX_PIXELS: u64 = 4_194_304;
@@ -91,27 +89,13 @@ pub fn of(bytes: &[u8]) -> Plate {
 /// first frame is read. One without alpha has no pixels (empty) unless
 /// `opaque` asks for them too.
 pub(crate) fn rgba(bytes: &[u8], bounds: Bounds, opaque: bool) -> Option<(u32, u32, Vec<u8>)> {
-    let Bounds { max_pixels, max_side, max_alloc } = bounds;
+    let Bounds { max_pixels, max_side, .. } = bounds;
     let too_large = |w: u32, h: u32| w > max_side || h > max_side || u64::from(w) * u64::from(h) > max_pixels;
     let (format, width, height) = picture::read(bytes)?;
     if too_large(width, height) {
         return None;
     }
-    let mut reader = ImageReader::with_format(
-        Cursor::new(bytes),
-        match format {
-            Format::Jpeg => image::ImageFormat::Jpeg,
-            Format::Png => image::ImageFormat::Png,
-            Format::Webp => image::ImageFormat::WebP,
-            Format::Gif => image::ImageFormat::Gif,
-        },
-    );
-    let mut limits = Limits::default();
-    limits.max_image_width = Some(max_side);
-    limits.max_image_height = Some(max_side);
-    limits.max_alloc = Some(max_alloc);
-    reader.limits(limits);
-    let decoder = reader.into_decoder().ok()?;
+    let (decoder, _) = crate::resize::open(bytes, format, bounds).ok()?;
     let (w, h) = decoder.dimensions();
     // The header read again by the decoder: it's what's decoded.
     if w == 0 || h == 0 || too_large(w, h) {

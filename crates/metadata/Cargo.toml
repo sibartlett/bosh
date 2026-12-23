@@ -26,6 +26,10 @@ unicode-normalization.workspace = true
 url.workspace = true
 uuid.workspace = true
 
+[features]
+# `resize::read_header`, for the scan's fuzz test of pictures' headers.
+test-util = []
+
 [dev-dependencies]
 axum.workspace = true
 context = { workspace = true, features = ["test-util"] }

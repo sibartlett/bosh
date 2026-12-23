@@ -724,6 +724,31 @@ mod tests {
         assert_eq!(*counted.0.lock().unwrap(), [hash], "and fetched again");
     }
 
+    #[tokio::test]
+    async fn after_a_start_a_damaged_blob_is_noticed_when_its_next_read() {
+        let dir = tempfile::tempdir().unwrap();
+        // The store as it is after a start.
+        let started = || {
+            let resizer = Resizer::new(Context::system(), dir.path().join("pictures"), jobs::CpuPool::new(1));
+            Blobs::new(dir.path().join("blobs")).with_resizer(resizer)
+        };
+        let ask = |width| Ask { max_width: Some(width), ..Ask::default() };
+        let blobs = started();
+        let hash = blobs.put(crate::resize::tests::jpeg_of(1000, 1500)).await.unwrap();
+        let Served::Picture { bytes: made, .. } = blobs.serve(&hash, &ask(300), []).await.unwrap() else {
+            unreachable!("it's there")
+        };
+        let path = dir.path().join("blobs").join(&hash[..2]).join(&hash);
+        std::fs::write(&path, b"damaged").unwrap();
+        // A copy made of it while it was whole is still right.
+        let blobs = started();
+        let served = blobs.serve(&hash, &ask(300), []).await.unwrap();
+        assert!(matches!(served, Served::Picture { bytes, .. } if bytes == made));
+        assert!(matches!(blobs.serve(&hash, &ask(600), []).await.unwrap(), Served::Missing));
+        assert!(!path.exists(), "removed, to be fetched again");
+        assert!(matches!(blobs.serve(&hash, &ask(300), []).await.unwrap(), Served::Missing));
+    }
+
     /// A repair that can't be recorded.
     struct Failing(std::sync::atomic::AtomicUsize);
 

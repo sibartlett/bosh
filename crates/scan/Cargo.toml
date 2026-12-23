@@ -32,6 +32,9 @@ test-util = []
 
 [dev-dependencies]
 context = { workspace = true, features = ["test-util"] }
+# Pictures to change, for the fuzz test of their headers.
+image.workspace = true
+metadata = { workspace = true, features = ["test-util"] }
 # This crate's own test hooks, for its tests.
 scan = { workspace = true, features = ["test-util"] }
 schemars.workspace = true

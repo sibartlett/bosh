@@ -563,7 +563,9 @@ the administrator turns it off.
   beside files read again by a scan of their locations (their walks made
   due, should the scan not be queued at once). One whose bytes aren't its
   hash is removed from the store, so a composed cover made of it is made again when it's
-  next asked for. Each such blob is reported
+  next asked for. Damage is noticed when the picture is next read, not
+  while copies made of it before are served
+  ([jellyfin.md](jellyfin.md#pictures)): they're still right. Each such blob is reported
   once until it's stored again; a report that fails (the database busy)
   is tried again a minute later, not at each request.
 - **Removed only when nothing names it**: nothing drops a picture as it
@@ -1011,7 +1013,9 @@ client still draws the same one itself, from the posters its listing gives.
   decodes); the wider places, the third work across the foot (960), two
   works' full-height strips (cut from 960-wide), a lone work (730) and a
   playlist's quarters (719, with the same 2-pixel line of `night` between
-  them), come from the poster as stored. A few decodes,
+  them), come from the poster as stored. One poster is decoded
+  at a time, and one that would take more than 192 MiB with its copies isn't:
+  that cover isn't made. A few decodes,
   scaled copies and one encode: tens of milliseconds on one core. A lone work's blurred field is its
   poster scaled down to 32 pixels wide and back up, not a blur filter.
 - **Its works**: each collection's cover works (four) are picked once,

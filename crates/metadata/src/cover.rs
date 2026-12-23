@@ -30,14 +30,14 @@ use std::sync::LazyLock;
 use fast_image_resize as fir;
 use image::codecs::jpeg::JpegEncoder;
 use image::metadata::Orientation;
-use image::{DynamicImage, ImageDecoder, Rgb, RgbImage};
+use image::{ColorType, DynamicImage, ImageDecoder, Rgb, RgbImage};
 use tokio::sync::Semaphore;
 
 use catalog::{Catalog, ComposedCover, Cover, CoverShape, Picture};
 
 use crate::blobs::Blobs;
 use crate::picture::Format;
-use crate::resize::{Ask, reader};
+use crate::resize::{Ask, BOUNDS, MAX_HELD, caught, on_its_side, open};
 
 /// A cover's size.
 pub const WIDTH: u32 = 960;
@@ -69,14 +69,19 @@ const QUALITY: u8 = 85;
 /// Covers made at once.
 static MAKING: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(2));
 
-/// Makes the cover of `shape` from the posters `hashes` (one to four, in
-/// order) and keeps it in `blobs`: its hash. `None` when a poster isn't in
-/// the blob store or can't be read.
-async fn compose(blobs: &Blobs, shape: CoverShape, hashes: &[String]) -> io::Result<Option<String>> {
-    if hashes.is_empty() || hashes.len() > AT_MOST {
+/// Makes `cover` from its posters (one to four, in order) and keeps it in
+/// `blobs`: its hash. `None` when a poster isn't in the blob store, or can't
+/// be read: then the cover isn't tried again until the next start.
+async fn compose(blobs: &Blobs, cover: &ComposedCover) -> io::Result<Option<String>> {
+    let (shape, hashes) = (cover.shape, &cover.posters);
+    if hashes.is_empty() || hashes.len() > AT_MOST || blobs.resizer().has_failed(&cover.key) {
         return Ok(None);
     }
-    let _turn = MAKING.acquire().await.map_err(io::Error::other)?;
+    let turn = MAKING.acquire().await.map_err(io::Error::other)?;
+    // Tried by another request while this one waited.
+    if blobs.resizer().has_failed(&cover.key) {
+        return Ok(None);
+    }
     // A collection's four fill cells as wide as a card's copy; the rest are
     // wider.
     let mut posters = Vec::with_capacity(hashes.len());
@@ -90,19 +95,31 @@ async fn compose(blobs: &Blobs, shape: CoverShape, hashes: &[String]) -> io::Res
         let Some(bytes) = bytes else { return Ok(None) };
         posters.push(bytes);
     }
-    let made = blobs.resizer().run(move || draw(shape, &posters)).await?;
-    match made {
-        Some(bytes) => Ok(Some(blobs.put(bytes).await?)),
+    // It holds its turn to the end, and is remembered if it can't be made,
+    // even if the request goes away.
+    let (resizer, wanted) = (blobs.resizer().clone(), cover.clone());
+    let made = blobs.resizer().run(move || {
+        let _turn = turn;
+        let made = caught(|| draw(shape, &posters)).flatten();
+        if made.is_none() {
+            resizer.failed(&wanted.key);
+            let posters = &wanted.posters;
+            tracing::warn!(key = wanted.key, ?posters, "a cover can't be made: one of its posters can't be read");
+        }
+        made
+    });
+    match made.await? {
+        Some(made) => Ok(Some(blobs.put(made).await?)),
         None => Ok(None),
     }
 }
 
-/// The cover of `posters`, as a JPEG; `None` if one can't be read.
+/// The cover of `posters`, as a JPEG; `None` if one can't be read. Each is
+/// decoded as it's laid, so one at a time is held whole.
 fn draw(shape: CoverShape, posters: &[Vec<u8>]) -> Option<Vec<u8>> {
-    let pictures: Vec<RgbImage> = posters.iter().map(|bytes| decode(bytes)).collect::<Option<_>>()?;
     let cover = match shape {
-        CoverShape::Poster => poster(&pictures),
-        CoverShape::Square => square(&pictures),
+        CoverShape::Poster => poster(posters),
+        CoverShape::Square => square(posters),
     }?;
     let mut out = Vec::new();
     JpegEncoder::new_with_quality(&mut out, QUALITY).encode_image(&cover).ok()?;
@@ -110,32 +127,33 @@ fn draw(shape: CoverShape, posters: &[Vec<u8>]) -> Option<Vec<u8>> {
 }
 
 /// A playlist's: four in a 2×2, or the one alone.
-fn square(pictures: &[RgbImage]) -> Option<RgbImage> {
-    match pictures {
-        [one] => fit(one, SQUARE, SQUARE, 0.5, fir::FilterType::Lanczos3),
+fn square(posters: &[Vec<u8>]) -> Option<RgbImage> {
+    match posters {
+        [one] => fit(&decode(one)?, SQUARE, SQUARE, 0.5, fir::FilterType::Lanczos3),
         [_, _, _, _] => {
             let mut cover = RgbImage::from_pixel(SQUARE, SQUARE, SEAM);
-            quarters(&mut cover, pictures, (SQUARE_CELL, SQUARE_CELL))?;
+            quarters(&mut cover, posters, (SQUARE_CELL, SQUARE_CELL))?;
             Some(cover)
         }
         _ => None,
     }
 }
 
-/// Lays four `pictures` in `cover`'s corners, each cropped to a `cell`.
-fn quarters(cover: &mut RgbImage, pictures: &[RgbImage], cell: (u32, u32)) -> Option<()> {
+/// Lays four `posters` in `cover`'s corners, each cropped to a `cell`.
+fn quarters(cover: &mut RgbImage, posters: &[Vec<u8>], cell: (u32, u32)) -> Option<()> {
     let (x, y) = (cover.width() - cell.0, cover.height() - cell.1);
-    for (picture, (x, y)) in pictures.iter().zip([(0, 0), (x, 0), (0, y), (x, y)]) {
-        place(cover, &fit(picture, cell.0, cell.1, 0.5, fir::FilterType::Lanczos3)?, x, y);
+    for (poster, (x, y)) in posters.iter().zip([(0, 0), (x, 0), (0, y), (x, y)]) {
+        place(cover, &fit(&decode(poster)?, cell.0, cell.1, 0.5, fir::FilterType::Lanczos3)?, x, y);
     }
     Some(())
 }
 
 /// A collection's or a box set's: a 2×2, three, two, or one on its own field.
-fn poster(pictures: &[RgbImage]) -> Option<RgbImage> {
+fn poster(posters: &[Vec<u8>]) -> Option<RgbImage> {
     let mut cover = RgbImage::from_pixel(WIDTH, HEIGHT, SEAM);
-    match pictures {
+    match posters {
         [one] => {
+            let one = &decode(one)?;
             let small = fit(one, FIELD_WIDTH, FIELD_WIDTH * 3 / 2, 0.5, fir::FilterType::Box)?;
             let mut field = fit(&small, WIDTH, HEIGHT, 0.5, fir::FilterType::Bilinear)?;
             for pixel in field.pixels_mut() {
@@ -150,29 +168,42 @@ fn poster(pictures: &[RgbImage]) -> Option<RgbImage> {
             place(&mut cover, &front, (WIDTH - LONE.0) / 2, (HEIGHT - LONE.1) / 2);
         }
         [first, second] => {
-            place(&mut cover, &fit(first, CELL.0, HEIGHT, 0.5, fir::FilterType::Lanczos3)?, 0, 0);
-            place(&mut cover, &fit(second, CELL.0, HEIGHT, 0.5, fir::FilterType::Lanczos3)?, SECOND.0, 0);
+            place(&mut cover, &fit(&decode(first)?, CELL.0, HEIGHT, 0.5, fir::FilterType::Lanczos3)?, 0, 0);
+            place(&mut cover, &fit(&decode(second)?, CELL.0, HEIGHT, 0.5, fir::FilterType::Lanczos3)?, SECOND.0, 0);
         }
         [first, second, third] => {
-            place(&mut cover, &fit(first, CELL.0, CELL.1, 0.5, fir::FilterType::Lanczos3)?, 0, 0);
-            place(&mut cover, &fit(second, CELL.0, CELL.1, 0.5, fir::FilterType::Lanczos3)?, SECOND.0, 0);
-            place(&mut cover, &fit(third, WIDTH, CELL.1, 0.4, fir::FilterType::Lanczos3)?, 0, SECOND.1);
+            place(&mut cover, &fit(&decode(first)?, CELL.0, CELL.1, 0.5, fir::FilterType::Lanczos3)?, 0, 0);
+            place(&mut cover, &fit(&decode(second)?, CELL.0, CELL.1, 0.5, fir::FilterType::Lanczos3)?, SECOND.0, 0);
+            place(&mut cover, &fit(&decode(third)?, WIDTH, CELL.1, 0.4, fir::FilterType::Lanczos3)?, 0, SECOND.1);
         }
-        [_, _, _, _] => quarters(&mut cover, pictures, CELL)?,
+        [_, _, _, _] => quarters(&mut cover, posters, CELL)?,
         _ => return None,
     }
     Some(cover)
 }
 
-/// A poster decoded, turned as its EXIF says, within the bounds resizing
-/// keeps.
+/// A poster decoded, turned as its EXIF says; `None` if it can't be, or it
+/// and its copies would take more than [`MAX_HELD`].
 fn decode(bytes: &[u8]) -> Option<RgbImage> {
     let format = Format::of(bytes)?;
-    let mut decoder = reader(bytes, format).into_decoder().ok()?;
-    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
-    let mut decoded = DynamicImage::from_decoder(decoder).ok()?;
+    let (decoder, orientation) = open(bytes, format, BOUNDS).ok()?;
+    if held(&decoder, orientation) > MAX_HELD {
+        return None;
+    }
+    let mut decoded = DynamicImage::ImageRgb8(DynamicImage::from_decoder(decoder).ok()?.into_rgb8());
     decoded.apply_orientation(orientation);
     Some(decoded.into_rgb8())
+}
+
+/// What [`decode`] holds at once at most, in bytes, but for what the
+/// decoder makes for itself: a poster as it's decoded and its copy as RGB,
+/// then that and its copy turned.
+fn held(decoder: &impl ImageDecoder, orientation: Orientation) -> u64 {
+    let (width, height) = decoder.dimensions();
+    let rgb = u64::from(width) * u64::from(height) * 3;
+    let copied = if decoder.color_type() == ColorType::Rgb8 { 0 } else { rgb };
+    let turned = if on_its_side(orientation) { rgb * 2 } else { 0 };
+    decoder.total_bytes().saturating_add(copied).max(turned)
 }
 
 /// `picture` scaled to cover `width` by `height`, cropped across the middle
@@ -185,7 +216,8 @@ fn fit(picture: &RgbImage, width: u32, height: u32, down: f64, filter: fir::Filt
     let wanted = f64::from(width) / f64::from(height);
     let (cw, ch) = if w / h > wanted { (h * wanted, h) } else { (w, w / wanted) };
     let (left, top) = ((w - cw) / 2.0, (h - ch) * down);
-    let source = DynamicImage::ImageRgb8(picture.clone());
+    let pixels = fir::PixelType::U8x3;
+    let source = fir::images::ImageRef::new(picture.width(), picture.height(), picture.as_raw(), pixels).ok()?;
     let mut made = DynamicImage::new_rgb8(width, height);
     let options = fir::ResizeOptions::new().crop(left, top, cw, ch).resize_alg(fir::ResizeAlg::Convolution(filter));
     fir::Resizer::new().resize(&source, &mut made, &options).ok()?;
@@ -256,7 +288,7 @@ async fn picture(catalog: &Catalog, blobs: &Blobs, cover: &ComposedCover) -> io:
             return Ok(Some(hash.clone()));
         }
     }
-    let Some(hash) = compose(blobs, cover.shape, &cover.posters).await? else { return Ok(None) };
+    let Some(hash) = compose(blobs, cover).await? else { return Ok(None) };
     catalog.cover_made(cover, Some(&hash)).await.map_err(io::Error::other)?;
     Ok(Some(hash))
 }
@@ -287,6 +319,75 @@ mod tests {
         }
         assert!(draw(CoverShape::Poster, &[]).is_none());
         assert!(draw(CoverShape::Poster, &[b"not a picture".to_vec()]).is_none());
+    }
+
+    #[test]
+    fn a_poster_too_large_to_hold_isnt_decoded() {
+        // A grey PNG that says it's 16,000 by 12,000, with a row of pixels:
+        // 192 MB, but its copy is 576 MB.
+        let mut png = Vec::new();
+        let row = image::GrayImage::new(16_000, 1);
+        row.write_to(&mut io::Cursor::new(&mut png), image::ImageFormat::Png).expect("encoded");
+        png[20..24].copy_from_slice(&12_000_u32.to_be_bytes());
+        let sum = !png[12..29].iter().fold(!0_u32, |sum, byte| {
+            (0..8).fold(sum ^ u32::from(*byte), |sum, _| (sum >> 1) ^ (0xEDB8_8320 * (sum & 1)))
+        });
+        png[29..33].copy_from_slice(&sum.to_be_bytes());
+        let (decoder, _) = open(&png, Format::Png, BOUNDS).expect("its header is right");
+        assert_eq!(held(&decoder, Orientation::NoTransforms), 768_000_000);
+        assert!(decode(&png).is_none());
+        // Decoded as RGB, it's copied only to turn it on its side.
+        let small = jpeg(400, 600, 250);
+        let (decoder, _) = open(&small, Format::Jpeg, BOUNDS).expect("its header");
+        assert_eq!(held(&decoder, Orientation::Rotate180), 720_000);
+        assert_eq!(held(&decoder, Orientation::Rotate90), 1_440_000);
+        assert_eq!(decode(&small).map(|picture| picture.dimensions()), Some((400, 600)));
+    }
+
+    #[tokio::test]
+    async fn a_cover_that_cant_be_made_is_remembered_though_its_request_went_away() {
+        use crate::resize::tests::{panicking, panics};
+
+        let dir = tempfile::tempdir().expect("a folder");
+        let blobs = Blobs::new(dir.path());
+        let poster = panicking(302, 450);
+        let hash = blobs.put(poster.clone()).await.expect("stored");
+        let cover = ComposedCover { shape: CoverShape::Poster, key: "gone".to_owned(), posters: vec![hash] };
+        let mut request = Box::pin(compose(&blobs, &cover));
+        let begun = std::future::poll_fn(|cx| {
+            if panics(&poster) > 0 {
+                return std::task::Poll::Ready(());
+            }
+            cx.waker().wake_by_ref();
+            request.as_mut().poll(cx).map(|_| ())
+        });
+        tokio::time::timeout(std::time::Duration::from_secs(20), begun).await.expect("it's drawn");
+        drop(request);
+        let remembered = async {
+            while !blobs.resizer().has_failed(&cover.key) {
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(20), remembered).await.expect("remembered");
+    }
+
+    #[tokio::test]
+    async fn a_poster_whose_decoder_panics_makes_no_cover_and_isnt_tried_again() {
+        use crate::resize::tests::{panicking, panics};
+
+        let dir = tempfile::tempdir().expect("a folder");
+        let blobs = Blobs::new(dir.path());
+        let poster = panicking(301, 450);
+        let hash = blobs.put(poster.clone()).await.expect("stored");
+        let cover = ComposedCover { shape: CoverShape::Poster, key: "key".to_owned(), posters: vec![hash] };
+        let asked = futures_util::future::join_all((0..6).map(|_| compose(&blobs, &cover))).await;
+        for made in asked {
+            assert_eq!(made.expect("as a poster that can't be read"), None);
+        }
+        let tried = panics(&poster);
+        assert!((1..=2).contains(&tried), "{tried}: once for each cover made at once");
+        assert_eq!(compose(&blobs, &cover).await.expect("as before"), None);
+        assert_eq!(panics(&poster), tried, "not tried again");
     }
 
     #[test]
