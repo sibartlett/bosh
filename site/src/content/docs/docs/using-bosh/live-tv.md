@@ -41,7 +41,8 @@ program and choose **Record series**. Schedule another program on a
 different channel at the same time. In **Recordings → Coming up**, open
 the conflict to see which one will be missed. Choose **Skip this one**
 beside the series below it to free the connection. The demo simulates
-the schedule for this visit and won’t record a new video.
+the schedule for this visit and won’t record a new video. A recording
+that ends plays one of the program’s short films instead.
 
 ## Watch a recording
 

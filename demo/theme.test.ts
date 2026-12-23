@@ -76,7 +76,8 @@ test("the demo's page runs them in its head, before its styles and the app, the 
   const at = html.indexOf("<script>");
   expect(at).toBeLessThan(html.indexOf('<script src="/theme.js">'));
   expect(html.indexOf('<script src="/theme.js">')).toBeLessThan(html.indexOf("</head>"));
-  expect(html.match(/<script\b/g)).toHaveLength(3);
+  // Beside the structured data, which nothing runs.
+  expect(html.match(/<script\b(?! type="application\/ld\+json")/g)).toHaveLength(3);
   expect(html.slice(0, at)).not.toMatch(/<link rel="stylesheet"|<script/);
 });
 

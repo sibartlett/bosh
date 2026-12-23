@@ -11,7 +11,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useOpened } from "../ui/useOpened";
 import { useTranslation } from "react-i18next";
-import { Link, NavLink, useLocation } from "react-router";
+import { Link, Navigate, NavLink, useLocation } from "react-router";
 import { api, call, fetchApi, usesServerTransport, workQuery } from "../api";
 import { ago, andList as andWords, orList, size as bytesWords, timeOfDay } from "../format";
 import { t as i18nOf } from "../i18n";
@@ -44,6 +44,7 @@ import {
   seen,
   shortName,
   sizeWords,
+  toThisDevice,
   whose,
   whereElse,
   type Download,
@@ -70,7 +71,8 @@ let whoseNow: Whose = "mine";
 export function DownloadsPage() {
   const { t } = useTranslation("downloads");
   const access = useAccess();
-  const other = useLocation().pathname.startsWith("/downloads/other");
+  const { pathname, state } = useLocation();
+  const other = pathname.startsWith("/downloads/other");
   const client = useQueryClient();
   usePageTitle(t("title"));
   // Leaving Downloads carries out what was removed on Other devices, Undo no longer offered.
@@ -92,6 +94,9 @@ export function DownloadsPage() {
       </div>
     );
   }
+  // The demo has sample devices to show and keeps nothing here itself: it opens on Other devices, whatever link led to it.
+  if (!usesServerTransport() && !other && !(state as Partial<typeof toThisDevice> | null)?.thisDevice)
+    return <Navigate to="/downloads/other" replace />;
   if (access.keeps === null) return null;
   if (access.here) return other ? <OtherPage access={access} tabs /> : <Downloads online />;
   // Safari outside the Home Screen app, where the profile may download here: both tabs, This
@@ -157,7 +162,7 @@ function Tabs() {
   const { t } = useTranslation("downloads");
   return (
     <nav className="section-links dl-tabs" aria-label={t("title")}>
-      <NavLink to="/downloads" end>
+      <NavLink to="/downloads" state={toThisDevice} end>
         {t("tabs.here")}
       </NavLink>
       <NavLink to="/downloads/other">{t("tabs.other")}</NavLink>

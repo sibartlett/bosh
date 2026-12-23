@@ -1,8 +1,7 @@
-import { sha256 } from "../../web/src/downloads/chunks";
 import { noteLastHere } from "../../web/src/downloads/device";
-import { ART, SHOW_ART, chunkName, keep, writeFile, type Kept } from "../../web/src/downloads/kept";
+import { ART, SHOW_ART, keep, writeFile, type Kept } from "../../web/src/downloads/kept";
 
-type Episode = Pick<Kept, "id" | "work" | "copy" | "title" | "show" | "size">;
+type Episode = Pick<Kept, "id" | "work" | "copy" | "title" | "show" | "size" | "bytes">;
 
 async function readMedia(url: string) {
   const reply = await fetch(url);
@@ -10,25 +9,24 @@ async function readMedia(url: string) {
   return reply.blob();
 }
 
-/** Store the same sample season shown in Other devices through the client's storage APIs. */
+/**
+ * Store the same sample season shown in Other devices through the client's storage APIs, without the videos: the page
+ * shows only how big they are.
+ */
 export async function seedDownloads(episodes: Episode[], artwork: { lastTrain: string; lastTrainPoster: string }) {
   const account = "sample-account";
   const profile = "sample-profile";
   noteLastHere({ account, profile, owner: null });
   const [still, poster] = await Promise.all([readMedia(artwork.lastTrain), readMedia(artwork.lastTrainPoster)]);
   for (const episode of episodes) {
-    const media = await readMedia(`/capture-media/${episode.work}.mp4`);
-    const sha = await sha256(await media.arrayBuffer());
-    await writeFile(episode.id, chunkName(0), media);
     await writeFile(episode.id, ART, still);
     await writeFile(episode.id, SHOW_ART, poster);
     await keep({
       ...episode,
       account,
       profile,
-      bytes: media.size,
-      chunkBytes: media.size,
-      chunks: [sha],
+      chunkBytes: episode.bytes,
+      chunks: [""],
       have: 1,
       state: "on_device",
       asked: Date.now() - 2 * 60 * 60_000,

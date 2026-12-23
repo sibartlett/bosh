@@ -19,7 +19,6 @@ import { useAccess, useMainName } from "./access";
 import { askAgain, checkIn, removeHere, useHere, type Here } from "./collector";
 import {
   devicesQuery,
-  downloadsHome,
   downloadsQuery,
   estimate,
   keepers,
@@ -34,6 +33,7 @@ import {
   sizeWords,
   smoothHere,
   suggest,
+  toThisDevice,
   twinLine,
   whereElse,
   type Download,
@@ -649,7 +649,7 @@ function SeeAll({ onClose }: { onClose: () => void }) {
   const access = useAccess();
   if (!access.page) return null;
   return (
-    <Link className="dl-all" to={downloadsHome()} onClick={onClose}>
+    <Link className="dl-all" to="/downloads" onClick={onClose}>
       {t("seeAll")}
     </Link>
   );
@@ -977,7 +977,7 @@ function Chooser(props: {
               {access.why === "homeScreen" && (
                 <>
                   {" "}
-                  <Link to="/downloads" onClick={props.onClose}>
+                  <Link to="/downloads" state={toThisDevice} onClick={props.onClose}>
                     {t("why.how")}
                   </Link>
                 </>

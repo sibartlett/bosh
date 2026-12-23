@@ -1,7 +1,7 @@
 // The site's Worker (site/worker.mjs) serving the demo's media from R2:
 // the sized copies the media script makes, and the whole picture when a
 // copy isn't uploaded.
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 // @ts-expect-error The Worker is plain JavaScript, without types.
 import worker from "../site/worker.mjs";
 import { pictureWidths, sizedFile } from "./media-format";
@@ -110,15 +110,28 @@ test("a width is ignored for media other than pictures", async () => {
   expect(response.headers.get("ETag")).toBe('"video"');
 });
 
-test("a copy that can't be read is an error, not the whole picture", async () => {
+test("a copy that can't be read is a plain 502 with the site's headers, not the whole picture", async () => {
   const stored = bucket({ "hero-poster.jpg": poster });
   const failing = {
     head: stored.head,
     get: (key: string, options?: { range?: Headers }) =>
       key.endsWith(".w240.webp") ? Promise.reject(new Error("get: internal error (10001)")) : stored.get(key, options),
   };
-  const request = new Request("https://bosh.media/demo/media/hero-poster.jpg?width=240");
-  await expect(worker.fetch(request, { DEMO_MEDIA: failing })).rejects.toThrow("10001");
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const request = new Request("https://bosh.media/demo/media/hero-poster.jpg?width=240");
+    const response: Response = await worker.fetch(request, { DEMO_MEDIA: failing });
+    expect(response.status).toBe(502);
+    expect(await response.text()).toBe("");
+    expect(Object.fromEntries(response.headers)).toEqual({
+      "strict-transport-security": "max-age=31536000",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+    });
+    expect(logged).toHaveBeenCalledTimes(1);
+  } finally {
+    logged.mockRestore();
+  }
 });
 
 test("a range of a sized copy is a range of the copy", async () => {

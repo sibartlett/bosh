@@ -1,9 +1,9 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import * as api from "../api";
 import { forgetShellShown } from "../shell/Shell";
-import { serve, start, type Handler } from "../testing";
+import { at, serve, start, type Handler } from "../testing";
 
 const ALEX = "pa";
 const RILEY = "pr";
@@ -184,22 +184,48 @@ test("in Safari on an iPhone, outside the Home Screen app, This device says how 
   }
 });
 
-test("demo navigation opens on Other devices and stays current when switching tabs", async () => {
+test("in the demo, Downloads opens on Other devices from any link, and This device from its own", async () => {
   vi.spyOn(api, "usesServerTransport").mockReturnValue(false);
   vi.spyOn(navigator, "userAgent", "get").mockReturnValue(IPHONE_SAFARI);
   signedIn(alexMe);
   start();
   const sidebar = within(await screen.findByRole("navigation", { name: "Main navigation" }));
   const phone = within(screen.getByRole("navigation", { name: "Main navigation on phones" }));
-  expect(sidebar.getByRole("link", { name: "Downloads" }).getAttribute("href")).toBe("/downloads/other");
   const downloads = phone.getByRole("link", { name: "Downloads" });
   await userEvent.click(downloads);
   expect(await screen.findByRole("heading", { name: /iPhone · Bosh app \(opened 2 days ago\)/ })).toBeTruthy();
   expect(screen.getByRole("heading", { name: /^iPad · Bosh app/ })).toBeTruthy();
   expect(screen.getByRole("link", { name: "Other devices" }).getAttribute("aria-current")).toBe("page");
-  await userEvent.click(screen.getByRole("link", { name: "This device" }));
+  // Chosen again there, it's no step to go back over.
+  await userEvent.click(downloads);
+  expect(at.current).toBe("/downloads/other");
+  act(() => at.go(-1));
+  await waitFor(() => expect(at.current).toBe("/"));
+  await userEvent.click(downloads);
+  await userEvent.click(await screen.findByRole("link", { name: "This device" }));
   expect(await screen.findByRole("heading", { name: "Keep downloads on this iPhone" })).toBeTruthy();
   expect(downloads.getAttribute("aria-current")).toBe("page");
+  await userEvent.click(sidebar.getByRole("link", { name: "Downloads" }));
+  expect(await screen.findByRole("heading", { name: /^iPad · Bosh app/ })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Other devices" }).getAttribute("aria-current")).toBe("page");
+  // A link that says nothing about the demo.
+  cleanup();
+  signedIn(alexMe);
+  start("/downloads");
+  expect(await screen.findByRole("heading", { name: /^iPad · Bosh app/ })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Other devices" }).getAttribute("aria-current")).toBe("page");
+});
+
+test("the demo doesn't say this browser can't keep downloads, as a server's page does", async () => {
+  signedIn(alexMe);
+  start("/downloads");
+  expect(await screen.findByRole("heading", { name: "This browser can’t keep downloads" })).toBeTruthy();
+  cleanup();
+  vi.spyOn(api, "usesServerTransport").mockReturnValue(false);
+  signedIn(alexMe);
+  start("/downloads");
+  expect(await screen.findByRole("heading", { name: /^iPad · Bosh app/ })).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "This browser can’t keep downloads" })).toBeNull();
 });
 
 test("canceling another device's download goes through the API transport when leaving Downloads", async () => {

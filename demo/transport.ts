@@ -54,6 +54,8 @@ const uuid = /^(?:urn:uuid:)?(?:[0-9a-f]{32}|\{?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]
 
 /** How long after a profile starts to follow the show a new episode arrives. */
 const episodeAfter = 12_000;
+/** How long a session's queue waits for its device's next one, as the server's does. */
+const queueKeptFor = 15 * 60_000;
 
 type Change = {
   appearance?: {
@@ -245,12 +247,18 @@ export function createTransport(
     return queue;
   }
 
+  /** A new session's queue, and how many it `kept` from a session its device left, for the player to say so once. */
   function playbackQueue(
     session: string,
     body: Pick<Schema["PlayBody"], "work" | "from" | "replaces" | "queue_from" | "entry"> & { device?: string },
-  ): DemoQueue {
+  ): { queue: DemoQueue; kept?: number } {
     const previous = sessionQueue(body.replaces ?? body.queue_from ?? undefined);
-    const earlier = previous ?? sessionQueue(deviceSessions.get(body.device ?? ""));
+    const last = deviceSessions.get(body.device ?? "") ?? "";
+    // One still going hands its queue on, and that isn't said. One that ended keeps it only so long.
+    const ended = plays.ended(last);
+    const expired = ended !== undefined && Date.now() - ended >= queueKeptFor;
+    const earlier = previous ?? (expired ? undefined : sessionQueue(last));
+    const pickedUp = !previous && ended !== undefined && !body.entry;
     let source = previous ? previous.source : sourceOf(body.from, body.work);
     let next = earlier?.next ?? [];
     const chosen = next.findIndex(({ id, work }) => id === body.entry && work === body.work);
@@ -259,7 +267,7 @@ export function createTransport(
       const from = source.next.findIndex(({ id, work }) => id === body.entry && work === body.work);
       if (from >= 0) source = { ...source, next: source.next.slice(from + 1) };
     }
-    return {
+    const queue: DemoQueue = {
       session,
       held_by: "server",
       kind: "video",
@@ -269,6 +277,7 @@ export function createTransport(
       source,
       version: earlier?.version ?? 0,
     };
+    return { queue, kept: (pickedUp && next.length) || undefined };
   }
   const markOf = (id: string) => {
     const { watched = false, at } = state.watch[id] ?? {};
@@ -458,7 +467,7 @@ export function createTransport(
         const found =
           sessionQueue(session) ??
           (session === "demo-activity-session" && data.filmById("llama-drama")
-            ? playbackQueue(session, { work: "llama-drama" })
+            ? playbackQueue(session, { work: "llama-drama" }).queue
             : undefined);
         if (!found) return missing();
         if (method === "GET" && !queue[2]) return json(queueView(found, autoplaying()));
@@ -733,10 +742,7 @@ export function createTransport(
       const film = data.filmById(body.work);
       if (!film) return missing();
       const session = newUuid();
-      const queue = playbackQueue(session, body);
-      // Up next picked up from the device's queue, for the player to say so once.
-      const kept =
-        !body.replaces && !body.queue_from && !body.entry && queue.next.length ? queue.next.length : undefined;
+      const { queue, kept } = playbackQueue(session, body);
       const last = deviceSessions.get(body.device);
       const start = Math.min(film.duration, Math.max(0, body.start_ms ?? data.resume(film.id)?.position_ms ?? 0));
       sessions.set(session, queue);
@@ -878,12 +884,16 @@ export function createTransport(
     }
     return method === "GET" ? missing() : unavailable();
   };
-  /** Whether time alone will change what's shown, and when what's here was requested: 0 until it comes. */
+  /**
+   * Whether time alone will change what's shown, when what's here was requested (0 until it comes), and how many
+   * recordings have ended.
+   */
   function moving() {
     const coming = onItsWay(lib);
     return {
       any: coming || downloads.moving() || Object.values(state.arrivals ?? {}).some((time) => time > Date.now()),
       arrived: coming ? 0 : (lib.request?.made ?? 0),
+      recorded: recording.ended(),
     };
   }
   return Object.assign(handle, { moving });

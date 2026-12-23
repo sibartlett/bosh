@@ -450,6 +450,7 @@ test("Home's carousel fetches every slide's backdrop, one at a time once the one
   const hero = await screen.findByRole("region", { name: "Recently added" });
   const shown = hero.querySelector<HTMLImageElement>("img.backdrop")!;
   expect(shown.getAttribute("src")).toBe(heatBackdrop);
+  expect(shown.getAttribute("fetchpriority")).toBe("high");
   // Nothing more while the shown one comes.
   expect(fetched).toEqual([]);
 

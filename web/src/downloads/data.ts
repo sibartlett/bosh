@@ -3,7 +3,7 @@
 // (and, for one that manages the account's, every profile's), the
 // account's devices that keep them, each download's state as this device
 // sees it, the devices' names, and the ladder's sizes.
-import { api, call, Failure, usesServerTransport } from "../api";
+import { api, call, Failure } from "../api";
 import { ago } from "../format";
 import { t } from "../i18n";
 import { languageCode } from "../names";
@@ -19,8 +19,8 @@ export type OtherDownload = components["schemas"]["OtherDownloadView"];
 export type AccountDevice = components["schemas"]["AccountDeviceView"];
 export type Devices = components["schemas"]["AccountDevicesView"];
 
-/** Where Downloads opens from navigation: in the demo, show the sample devices first. */
-export const downloadsHome = () => (usesServerTransport() ? "/downloads" : "/downloads/other");
+/** The `state` of a link to This device by name: in the demo, any other to Downloads opens on Other devices. */
+export const toThisDevice = { thisDevice: true };
 
 /**
  * Asked again as the stream says the profile's own moved on, each percent converted or fetched included, and for one
