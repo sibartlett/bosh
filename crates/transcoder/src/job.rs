@@ -43,7 +43,7 @@ use crate::metrics::Metrics;
 use crate::plan::{
     ArgsContext, Burn, MAX_DURATION_MS, PROCESS_WINDOW, Pipeline, Plan, READRATE, READRATE_BURST_MS, READRATE_CATCHUP,
 };
-use crate::probe::Prober;
+use crate::probe::{Prober, probe_error};
 use crate::share::{self, Lessons, Share};
 use crate::tsedit::{self, Edited, Edits};
 use crate::util::now_ms;
@@ -1182,9 +1182,7 @@ impl JobManager {
             .filter(|m| !wants_copy || m.start_ms.is_some())
         {
             Some(media) => Arc::new(media),
-            None => {
-                self.prober.probe_now(&input).await.map_err(|e| ApiError::Failed(format!("probe failed: {e:#}")))?
-            }
+            None => self.prober.probe_now(&input).await.map_err(probe_error)?,
         };
         // Media info from before probes looked for HDR10's static metadata:
         // Quick Sync's tone mapping does nothing without it (see
@@ -4983,9 +4981,9 @@ mod tests {
         let created = jobs.create(request(60_000)).await.unwrap();
         assert_eq!(created.segment_count, 15);
         // 1e12 s would be 250 billion segments: never trusted, the file is
-        // probed again (and ffprobe is missing too).
+        // probed again (and ffprobe is missing too: not the file's failure).
         let err = jobs.create(request(1_000_000_000_000_000)).await.unwrap_err();
-        assert!(matches!(&err, ApiError::Failed(m) if m.contains("probe failed")), "{err:?}");
+        assert!(matches!(&err, ApiError::Internal(why) if why.to_string() == "probe failed"), "{err:?}");
         assert_eq!(jobs.list().len(), 1);
     }
 

@@ -342,7 +342,9 @@ async fn probe(State(state): Shared, Json(req): Json<ProbeRequest>) -> ApiResult
     };
     let info = probed.map_err(|e| {
         // Only a file ffprobe could not read is a definitive failure; timeouts
-        // (sleeping NAS) and start-up problems are worth retrying later.
+        // (sleeping NAS) and start-up problems are worth retrying later. Not
+        // `probe_error`, which has jobs and subtitles answer `internal` for
+        // a timeout: to the server, theirs would say the transcoder is busy.
         if e.downcast_ref::<Rejected>().is_some() {
             ApiError::Failed(format!("{e:#}"))
         } else if e.downcast_ref::<tokio::time::error::Elapsed>().is_some() {
@@ -1050,20 +1052,31 @@ mod tests {
     /// The server keeps `ffmpeg_failed` as the file's failure, and asks for
     /// a file that couldn't be read again later.
     #[tokio::test]
-    async fn a_probe_tells_a_damaged_file_from_one_that_cannot_be_read() {
+    async fn a_damaged_file_is_told_from_one_that_cannot_be_read() {
         let dir = crate::testing::tempdir();
-        let [movie, drops] = ["movie.mkv", "drops"].map(|name| dir.path().join(name));
+        let [movie, away, drops] = ["movie.mkv", "away.mkv", "drops"].map(|name| dir.path().join(name));
         std::fs::write(&movie, b"not really a movie").unwrap();
         let ffprobe = crate::testing::failing(dir.path());
-        let caps = Capabilities { ffprobe_available: true, ..Default::default() };
+        let caps = Capabilities { ffmpeg_available: true, ffprobe_available: true, ..Default::default() };
         let ff = Ffmpeg { ffmpeg: dir.path().join("no-ffmpeg"), ffprobe, caps, segment_times_relative: true };
         let addr = serve_with(dir.path(), None, ff).await;
-        let probe = serde_json::json!({"path": movie}).to_string();
-        let damaged = request(addr, "POST", "/v1/probe", None, Some(probe.clone())).await;
-        assert_eq!((damaged.status, damaged.code()), (500, "ffmpeg_failed".to_owned()), "{}", damaged.body);
-        std::fs::write(&drops, b"").unwrap();
-        let dropped = request(addr, "POST", "/v1/probe", None, Some(probe)).await;
-        assert_eq!((dropped.status, dropped.code()), (500, "internal".to_owned()), "{}", dropped.body);
+        // A probe, a playback's start, and a text and a picture track's
+        // extraction, which each probe the file.
+        for (endpoint, body) in [
+            ("/v1/probe", serde_json::json!({"path": movie})),
+            ("/v1/jobs", serde_json::json!({"input": movie, "audio": {}})),
+            ("/v1/subtitles", serde_json::json!({"path": movie, "stream_index": 2})),
+            ("/v1/subtitles/mks", serde_json::json!({"path": movie, "stream_index": 2})),
+        ] {
+            let ask = || request(addr, "POST", endpoint, None, Some(body.to_string()));
+            let damaged = ask().await;
+            assert_eq!((damaged.status, damaged.code()), (500, "ffmpeg_failed".into()), "{endpoint}: {}", damaged.body);
+            std::fs::write(&drops, b"").unwrap();
+            let dropped = ask().await;
+            assert_eq!((dropped.status, dropped.code()), (500, "internal".into()), "{endpoint}: {}", dropped.body);
+            std::fs::remove_file(&drops).unwrap();
+            std::fs::rename(&away, &movie).unwrap();
+        }
     }
 
     #[tokio::test]

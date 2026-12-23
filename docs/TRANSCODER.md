@@ -445,6 +445,11 @@ subtitle file, without `stream_index`) copied as it is into a Matroska file
 of its own. It is for players that show picture subtitles (PGS, VobSub with
 its palette, DVB) next to an HLS stream.
 
+A file FFmpeg fails on answers `ffmpeg_failed`, or `internal` if it can't be
+read now ([Media](#media)). A track that took a pass over the whole file
+answers with its failure for 30 minutes rather than start another, or for a
+minute if the file couldn't be read.
+
 - Times are the original's from the start of the file (its start time taken
   off, as the HLS streams do), so the track lines up with playback.
 - A Matroska file whose Cues list the track's blocks is read through them.
