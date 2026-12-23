@@ -26,6 +26,7 @@ use transcoder_api::{
 };
 
 use crate::devices::{self, ChipHidden};
+use crate::fingerprint::{is_key, time_base};
 use crate::util::{self, resolve_executable};
 
 /// Bump when detection logic changes so stale caches are ignored.
@@ -642,14 +643,12 @@ fn reorder_frames(listing: &str, fps: f64) -> Option<u8> {
     let mut base = None;
     let mut most = None::<f64>;
     for line in listing.lines().map(str::trim) {
-        if let Some(tb) = line.strip_prefix("#tb 0:") {
-            let (num, den) = tb.trim().split_once('/')?;
-            let (num, den) = (num.parse::<i64>().ok()?, den.parse::<i64>().ok()?);
-            base = (num > 0 && den > 0).then_some((num as f64, den as f64));
+        if let Some((num, den)) = time_base(line) {
+            base = Some((num as f64, den as f64));
             continue;
         }
         // The stream, decoding and presentation times, duration, size and
-        // checksum; then the flags, where they aren't a keyframe's alone.
+        // checksum; then the flags.
         let fields: Vec<&str> = line.split(',').map(str::trim).collect();
         let ["0", dts, pts, _, _, _, ref rest @ ..] = fields[..] else { continue };
         let (Ok(dts), Ok(pts)) = (dts.parse::<i64>(), pts.parse::<i64>()) else { continue };
@@ -657,11 +656,7 @@ fn reorder_frames(listing: &str, fps: f64) -> Option<u8> {
         if dts == i64::MIN || pts == i64::MIN || dts > pts {
             return None;
         }
-        let flags = match rest.iter().find_map(|field| field.strip_prefix("F=0x")) {
-            Some(hex) => u32::from_str_radix(hex, 16).ok()?,
-            None => 1,
-        };
-        if flags & 1 == 0 {
+        if !is_key(rest.iter().copied())? {
             continue;
         }
         let (num, den) = base?;

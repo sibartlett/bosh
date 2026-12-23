@@ -1548,18 +1548,7 @@ mod tests {
             let started = Instant::now();
             let ours = keyframes(&path, None);
             let took = started.elapsed();
-            let output = std::process::Command::new("ffprobe")
-                .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,flags"])
-                .args(["-of", "csv=p=0"])
-                .arg(&path)
-                .output()
-                .unwrap();
-            let mut theirs: Vec<i64> = String::from_utf8_lossy(&output.stdout)
-                .lines()
-                .filter_map(crate::keyframes::parse_packet_line)
-                .collect();
-            theirs.sort_unstable();
-            theirs.dedup();
+            let theirs = crate::testing::ffprobe_keyframes(&path);
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
             match &ours {
                 Ok(ours) if *ours == theirs => {

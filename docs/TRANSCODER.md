@@ -1999,7 +1999,11 @@ source's keyframes. The keyframe index comes from:
   walk, fall back to a packet scan.
 - **Other containers**: a packet scan in the background, one file at a time,
   after `POST /v1/keyframes` (the server sends it when an item page opens).
-  Until the index exists, jobs transcode.
+  Until the index exists, jobs transcode. A scan a read error cuts short (a
+  share that drops, a bad sector) keeps no index: FFmpeg reads the packets, as
+  its log tells of one (6.1 and later) and FFprobe says nothing. A file whose
+  scan failed, or found no times, isn't scanned again for 10 minutes, though
+  `POST /v1/keyframes` still answers `202`.
 
 Formats are recognized by content, not by file name.
 

@@ -41,13 +41,15 @@ use tokio::sync::watch;
 use tokio::time::Instant;
 
 use crate::error::{ApiError, ApiResult};
-use crate::trickplay::read_error;
+use crate::probe::Unread;
 
 /// The longest a playback start holds background work (a process whose
 /// first segments are slow to come, a job creation probing a sleeping disk).
 pub const MAX_START: Duration = Duration::from_secs(20);
 /// The longest output line [`Background::run_reading`] hands on.
 const LINE_AT_MOST: usize = 4096;
+/// How much of the end of a log it keeps.
+const LOG_AT_MOST: usize = 256 << 10;
 /// The longest a hold asked for from outside lasts.
 pub const MAX_HOLD: Duration = Duration::from_secs(60);
 /// Background work waits this long after the last transcode ends: a job's
@@ -238,7 +240,7 @@ impl Background {
     /// transcodes or reads a player's subtitles, and paused while something
     /// does. Its output and log; an error when it fails or runs longer than
     /// `timeout`, or when a read error cut it short: FFmpeg exits as if all
-    /// were well then ([`read_error`]), and the output isn't whole. That one
+    /// were well then ([`Unread::in_log`]), and the output isn't whole. That one
     /// is [`ApiError::Internal`], not the file's failure.
     pub async fn run(&self, cmd: Command, timeout: Duration) -> ApiResult<(Vec<u8>, String)> {
         self.run_limited(cmd, timeout, usize::MAX).await
@@ -258,8 +260,8 @@ impl Background {
             tokio::join!(self.supervise(&mut child, timeout), read_up_to(stdout, limit), read_all(stderr));
         let status = status?;
         let stderr = String::from_utf8_lossy(&stderr).trim().to_owned();
-        if let Some(error) = read_error(&stderr) {
-            return Err(ApiError::Internal(anyhow::anyhow!("the file couldn't be read to its end: {error}")));
+        if let Some(unread) = Unread::in_log(&stderr) {
+            return Err(ApiError::Internal(unread.into()));
         }
         if !status.success() {
             let message = stderr.lines().last().unwrap_or("ffmpeg failed").to_owned();
@@ -271,8 +273,9 @@ impl Background {
 
     /// [`Background::run`], each line of the output handed to `line` as it
     /// comes rather than kept (FFmpeg's `-progress pipe:1`): how it ended and
-    /// its log, which may say why it failed before its last line does, or an
-    /// error when it can't run or runs longer than `timeout`.
+    /// the end of its log ([`LOG_AT_MOST`]), which may say why it failed before
+    /// its last line does, or an error when it can't run or runs longer than
+    /// `timeout`.
     pub async fn run_reading(
         &self,
         mut cmd: Command,
@@ -294,7 +297,8 @@ impl Background {
                 }
             }
         };
-        let (status, (), stderr) = tokio::join!(self.supervise(&mut child, timeout), lines, read_all(stderr));
+        let (status, (), stderr) =
+            tokio::join!(self.supervise(&mut child, timeout), lines, read_end(stderr, LOG_AT_MOST));
         Ok((status?, String::from_utf8_lossy(&stderr).trim().to_owned()))
     }
 
@@ -422,6 +426,18 @@ async fn read_all(mut pipe: impl AsyncRead + Unpin) -> Vec<u8> {
     out
 }
 
+/// The last of a pipe, `limit` bytes of it at least: a damaged file may have
+/// FFmpeg say so for hours.
+async fn read_end(mut pipe: impl AsyncRead + Unpin, limit: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    while matches!(pipe.read_buf(&mut out).await, Ok(1..)) {
+        if out.len() > 2 * limit {
+            out.drain(..out.len() - limit);
+        }
+    }
+    out
+}
+
 /// All of a pipe, or `None` when it gives more than `limit` bytes: the rest
 /// is read and dropped.
 async fn read_up_to(pipe: impl AsyncRead + Unpin, limit: usize) -> Option<Vec<u8>> {
@@ -472,6 +488,14 @@ mod tests {
     use super::*;
     #[cfg(any(windows, target_os = "linux"))]
     use tokio::io::{AsyncBufReadExt, BufReader};
+
+    #[tokio::test]
+    async fn a_long_log_keeps_its_end() {
+        assert_eq!(read_end(&b"said"[..], 4).await, b"said");
+        let log = [vec![b'.'; 1 << 20], b"the end".to_vec()].concat();
+        let kept = read_end(&log[..], 1 << 10).await;
+        assert!((1 << 10..=2 << 10).contains(&kept.len()) && kept.ends_with(b"the end"), "{}", kept.len());
+    }
 
     #[tokio::test]
     async fn output_over_its_limit_is_none() {

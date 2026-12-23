@@ -217,20 +217,31 @@ fn parse_srt(srt: &str, offset_ms: i64) -> Vec<Cue> {
     cues
 }
 
+/// The time base a line of a `framecrc` listing gives its first stream.
+pub(crate) fn time_base(line: &str) -> Option<(i64, i64)> {
+    let (num, den) = line.trim().strip_prefix("#tb 0:")?.trim().split_once('/')?;
+    let base = (num.parse().ok()?, den.parse().ok()?);
+    (base.0 > 0 && base.1 > 0).then_some(base)
+}
+
+/// Whether a packet a `framecrc` listing gives is a keyframe, by the `fields`
+/// past its size: its flags (`F=0x1`) are left out where they are a
+/// keyframe's alone. `None` where they make no sense.
+pub(crate) fn is_key<'a>(mut fields: impl Iterator<Item = &'a str>) -> Option<bool> {
+    match fields.find_map(|field| field.strip_prefix("F=0x")) {
+        Some(flags) => Some(u32::from_str_radix(flags, 16).ok()? & 1 == 1),
+        None => Some(true),
+    }
+}
+
 /// `(ms, size)` of each packet of a `framecrc` listing of one stream, its
 /// `#tb` time base turned into ms and `offset_ms` added.
 fn parse_framecrc(listing: &str, offset_ms: i64) -> Vec<(i64, usize)> {
     let mut base = (1_i64, 1_000_i64);
     let mut packets = Vec::new();
     for line in listing.lines().map(str::trim) {
-        if let Some(tb) = line.strip_prefix("#tb 0:") {
-            if let Some((num, den)) = tb.trim().split_once('/')
-                && let (Ok(num), Ok(den)) = (num.parse::<i64>(), den.parse::<i64>())
-                && num > 0
-                && den > 0
-            {
-                base = (num, den);
-            }
+        if let Some(said) = time_base(line) {
+            base = said;
             continue;
         }
         let fields: Vec<&str> = line.split(',').map(str::trim).collect();
