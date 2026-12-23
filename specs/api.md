@@ -723,11 +723,15 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   their device), which a device doesn't check in for.
   However many changes come at once, each is told.
 - When a library is added, changed or removed, those who see it get
-  `library_changed` with its `library`. When works change after their
+  `library_changed` with its `library`, and `files` (true) when an
+  administrator added or removed a folder of its, forgot files or removed
+  the library. When works change after their
   scan, as matching finds them, they're refreshed in their library's
   language ([scanning.md](scanning.md#refreshing)) or their pictures are
-  fetched, as a move brings edits, labels, pictures or dates added, or
-  when an administrator changes a title's labels,
+  fetched, as a move brings edits, labels, pictures or dates added,
+  when an administrator changes a title's labels, or when files are
+  forgotten or removed with their folder or library (naming the other
+  libraries with those titles too, which may be unavailable there now),
   one `works_changed` names every library they're in,
   `libraries`: changes that come within a second of the first are told
   together, and a picture run tells of what it fetched every few seconds

@@ -89,10 +89,14 @@ pub enum EventType {
     /// A connection's health changed: its `connection` id and `health`
     /// (administrators only).
     ConnectionHealth,
-    /// A library was added, changed or removed: its `library` id.
+    /// A library was added, changed or removed: its `library` id, with
+    /// `files` true when its folders or the files in them did: its works
+    /// that changed with them have a `works_changed`, or a scan's end, of
+    /// their own.
     LibraryChanged,
     /// Works changed after their scan (matched, refreshed in their
-    /// library's language, or their pictures fetched): `libraries`, the
+    /// library's language, their pictures fetched, or their files forgotten
+    /// or removed with their folder or library): `libraries`, the
     /// ids of those they're in that the viewer sees (empty when only works
     /// in no library changed), and `library` too when that's one and only
     /// works in it changed; or, without `libraries`, works in any library
@@ -348,10 +352,19 @@ impl Event {
         Self::new(EventType::LibraryChanged, Audience::Library(library), data)
     }
 
+    /// A library's folders, or the files in them, changed: a
+    /// `library_changed` that says so (`files`), for what lists them.
+    pub fn library_files_changed(library: Uuid) -> Self {
+        let mut data = Map::new();
+        data.insert("library".to_owned(), Value::from(library.to_string()));
+        data.insert("files".to_owned(), Value::from(true));
+        Self::new(EventType::LibraryChanged, Audience::Library(library), data)
+    }
+
     /// Works changed after their scan (matched, refreshed in their
-    /// library's language, their pictures fetched): one `works_changed`
-    /// naming every library they're in (`libraries`), for those who see
-    /// any of them; for everyone when `elsewhere`, some are in no library.
+    /// library's language, their pictures fetched, their files forgotten
+    /// or removed): one `works_changed` naming every library they're in
+    /// (`libraries`), for those who see any of them; for everyone when `elsewhere`, some are in no library.
     /// Each viewer is told only of the libraries it sees. None when
     /// there's nothing to tell.
     pub fn works_changed(libraries: &[Uuid], elsewhere: bool) -> Option<Self> {
