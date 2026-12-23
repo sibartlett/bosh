@@ -317,17 +317,12 @@ pub(crate) enum ArtworkPick {
 /// The picture `hash` added, if it's in the blob store and one that can be
 /// read: its size. It's about to be chosen, so it's kept from being cleared
 /// away from before it's looked for until the choice names it.
-pub(crate) async fn added(state: &AppState, hash: &str) -> Option<(i64, i64)> {
-    if !metadata::blobs::is_hash(hash) {
-        return None;
-    }
-    let blobs = state.blobs.get()?;
+pub(crate) async fn added(state: &AppState, hash: &str) -> Result<Option<(i64, i64)>, catalog::CatalogError> {
+    let Some(blobs) = state.blobs.get().filter(|_| metadata::blobs::is_hash(hash)) else { return Ok(None) };
     blobs.hold(hash);
-    let bytes = blobs.read(hash).await.ok().flatten()?;
-    if let Err(err) = state.catalog.picture_added(hash).await {
-        tracing::error!("a picture being chosen can't be noted: {err}");
-        return None;
-    }
-    let seen = tokio::task::spawn_blocking(move || metadata::resize::seen(&bytes)).await.ok().flatten()?;
-    Some((i64::from(seen.1), i64::from(seen.2)))
+    let read = blobs.read(hash).await.inspect_err(|err| tracing::warn!("a picture being chosen can't be read: {err}"));
+    let Some(bytes) = read.ok().flatten() else { return Ok(None) };
+    state.catalog.picture_added(hash).await?;
+    let seen = tokio::task::spawn_blocking(move || metadata::resize::seen(&bytes)).await.ok().flatten();
+    Ok(seen.map(|(_, width, height)| (i64::from(width), i64::from(height))))
 }

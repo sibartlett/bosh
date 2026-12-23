@@ -438,8 +438,10 @@ pub(crate) async fn change(
     let mut picks = Vec::new();
     for (kind, pick) in [("poster", request.poster), ("backdrop", request.backdrop)] {
         let Some(pick) = pick else { continue };
-        let Some(art) = box_set_art(&state, pick).await else {
-            return ApiError::invalid(kind, "boxSets.noSuchArtwork").into_response();
+        let art = match box_set_art(&state, pick).await {
+            Ok(Some(art)) => art,
+            Ok(None) => return ApiError::invalid(kind, "boxSets.noSuchArtwork").into_response(),
+            Err(err) => return internal(&err),
         };
         picks.push((kind, art));
     }
@@ -479,19 +481,22 @@ pub(crate) async fn change(
 
 /// A pick as the catalog takes it; `None` when it names a picture that
 /// isn't one added, or isn't a box set's choice (Plex's).
-async fn box_set_art(state: &AppState, pick: crate::pictures::ArtworkPick) -> Option<BoxSetArt> {
+async fn box_set_art(
+    state: &AppState,
+    pick: crate::pictures::ArtworkPick,
+) -> Result<Option<BoxSetArt>, catalog::CatalogError> {
     use crate::pictures::ArtworkPick;
-    Some(match pick {
+    Ok(Some(match pick {
         ArtworkPick::Tmdb => BoxSetArt::Tmdb,
         ArtworkPick::Automatic => BoxSetArt::Automatic,
         ArtworkPick::None => BoxSetArt::None,
         ArtworkPick::Work { work } => BoxSetArt::Film(work),
-        ArtworkPick::Plex => return None,
+        ArtworkPick::Plex => return Ok(None),
         ArtworkPick::Picture { picture, .. } => {
-            let (width, height) = crate::pictures::added(state, &picture).await?;
+            let Some((width, height)) = crate::pictures::added(state, &picture).await? else { return Ok(None) };
             BoxSetArt::Own { hash: picture, width: Some(width), height: Some(height) }
         }
-    })
+    }))
 }
 
 /// A box set's poster and backdrop to choose from, and what's chosen: its
