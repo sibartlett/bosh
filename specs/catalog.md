@@ -1348,10 +1348,13 @@ Added is higher on Home get theirs. Administrators move or remove it as
 any row. Collections with one name
 on Home are one row, so Movies' and TV Shows' are one "Top Unwatched".
 
-Music and audiobook libraries have Recently Added only. Built-in names
-are in each profile's language until an administrator renames them. Built
-for movie and show libraries: each library's are made with it, and one
-deleted stays deleted until New collection makes it again.
+Music and audiobook libraries have Recently Added only (planned). Built-in
+names are in each profile's language until an administrator renames them.
+Built for movie and show libraries: each library's are made with it, and
+one deleted stays deleted until New collection makes it again. No other
+kind of library has a built-in collection yet, as collections hold only
+movies, shows and episodes; Home gives each of these libraries a Recently
+Added row of its own meanwhile ([Pinned rows](#pinned-rows)).
 
 ### Pinned rows
 
