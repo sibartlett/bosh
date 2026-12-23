@@ -436,7 +436,10 @@ async fn a_nights_count_has_an_item_several_of_its_runs_named_once_as_the_last_h
     assert_eq!(jobs.named_again(&first).await.unwrap(), again);
     assert!(jobs.named_again(&[]).await.unwrap().is_empty());
 
-    let nights = jobs.stats(1).await.unwrap().remove(0).nights.unwrap();
+    let stats = jobs.stats(7).await.unwrap().remove(0);
+    // Run 1's failures are run 2's to tell; run 4 failed itself.
+    assert_eq!((stats.runs, stats.failed_runs), (5, 2));
+    let nights = stats.nights.unwrap();
     // Job 100's 1, 3, 5 and 6 made, 2 and 4 not; job 200's 5; and the failed run's 6.
     assert_eq!((nights[6].runs, nights[6].done, nights[6].failed), (4, 6, 2));
     assert_eq!((nights[5].runs, nights[5].done, nights[5].failed), (1, 2, 0));

@@ -1049,7 +1049,8 @@ impl Jobs {
         // find nothing, and isn't a run then.
         kept.extend(self.running_runs(now).into_iter().filter(|r| r.done + r.failed + r.skipped > 0));
         let first = nights.first().copied().unwrap_or(now);
-        let idle = kept.iter().filter(|r| r.class == Class::Idle && r.started >= first);
+        // Older nights aren't counted, only whether their failures were made since.
+        let idle = kept.iter().filter(|r| r.class == Class::Idle && (r.started >= first || r.failed > 0));
         let again = self.named_again(idle).await?;
         let checks = runs::check_days(&self.inner.db, days.first().copied().unwrap_or(now)).await?;
         Ok(runs::stats(&kept, &again, &checks, &days, &nights, now))

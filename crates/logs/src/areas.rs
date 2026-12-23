@@ -57,7 +57,10 @@ pub struct Area {
 /// libraries in no area stay at the level for everything.
 pub const SERVER: &[Area] = &[
     Area { id: "requests", targets: &["api", "jellyfin", "tower_http", "hyper", "axum"] },
-    Area { id: "signin", targets: &["accounts", "api::auth", "api::gate", "api::invitations", "api::quick_connect"] },
+    Area {
+        id: "signin",
+        targets: &["accounts", "audit", "api::auth", "api::gate", "api::invitations", "api::quick_connect"],
+    },
     Area { id: "scan", targets: &["scan", "sources_api", "sources_local", "catalog", "disks"] },
     Area { id: "metadata", targets: &["metadata", "metadata_api", "metadata_tmdb", "targets"] },
     Area { id: "playback", targets: &["playback", "cast", "limits", "transcoder_api"] },
@@ -177,5 +180,7 @@ mod tests {
             assert!(named(&name), "add `{name}` to an area");
         }
         assert!(found > 30, "{found} crates found");
+        // Single sign-on's lines have a target of their own.
+        assert_eq!(area_of(Log::Server, "audit"), "signin");
     }
 }

@@ -234,6 +234,10 @@ impl File {
 
     /// Its bytes from `offset` on.
     fn read_from(&self, offset: u64) -> io::Result<Vec<u8>> {
+        // A place someone made up can be past what can be sought.
+        if offset > self.len()? {
+            return Ok(Vec::new());
+        }
         let mut file = &self.file;
         file.seek(io::SeekFrom::Start(offset))?;
         let mut bytes = Vec::new();
@@ -709,6 +713,9 @@ mod tests {
         std::fs::rename(&base, sibling(&base, 1)).unwrap();
         std::fs::write(&base, line(102, Level::Info, "scan")).unwrap();
         assert_eq!(numbers(&tail.read(100).unwrap()), vec![101, 102]);
+        // From a place past its end, nothing.
+        let past = Pos { offset: u64::MAX, ..tail.pos };
+        assert!(Tail::new(&base, Log::Server, past).read(100).unwrap().is_empty());
         // The earlier page's place is still found.
         let again = page(&base, Log::Server, &Filters::default(), first.earlier, 5, None).unwrap();
         assert_eq!(numbers(&again.lines), (85..90).collect::<Vec<_>>());

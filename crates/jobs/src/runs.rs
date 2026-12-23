@@ -665,7 +665,8 @@ impl Bucket {
 pub struct KindStats {
     pub kind: String,
     /// Runs, and of them those that failed (once or for good) or had
-    /// items that failed.
+    /// items that failed, not counting a backlog's run whose failed items a
+    /// later one named again the same night.
     pub runs: u64,
     pub failed_runs: u64,
     /// Items done, failed and left for later.
@@ -753,6 +754,7 @@ pub(crate) fn stats(
         stats.checks += n;
     }
     for run in runs {
+        let again = again.get(&run.id).copied().unwrap_or_default();
         let (stats, item_ms, items, idle) = kinds.entry(run.kind.as_str()).or_insert_with(|| fresh(&run.kind));
         if run.class == Class::Idle
             && let Some(i) = index(nights, run.started)
@@ -760,7 +762,6 @@ pub(crate) fn stats(
         {
             *idle = true;
             night.add(run);
-            let again = again.get(&run.id).copied().unwrap_or_default();
             night.done = night.done.saturating_sub(again.done);
             night.failed = night.failed.saturating_sub(again.failed);
         }
@@ -773,8 +774,11 @@ pub(crate) fn stats(
         let took = run.ended.saturating_sub(run.started).max(0);
         stats.runs += 1;
         // A run that only tried an item again isn't listed: the item's row
-        // says what came of it, so the list's Failed count leaves it out.
-        stats.failed_runs += u64::from(run.has_failures() && !run.tried_again);
+        // says what came of it, so the list's Failed count leaves it out. It
+        // leaves out one whose failures a later run named again too: that
+        // run has those that failed again.
+        let elsewhere = run.tried_again || (run.failed > 0 && again.failed >= run.failed);
+        stats.failed_runs += u64::from(run.has_failures() && !elsewhere);
         stats.done += run.done;
         stats.failed += run.failed;
         stats.skipped += run.skipped;
