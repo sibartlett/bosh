@@ -233,7 +233,7 @@
     "subtitles_left_out": "The subtitles chosen can't be shown on the player."
   },
   "stop": {
-    "title": "Stop {{name}}'s {{title}}?",
+    "title": "Stop {{name, possessive}} {{title}}?",
     "lede": "It stops on {{device}}, where it is. {{name}} can play it again from there.",
     "messageFor": "A message for {{name}}",
     "none": "No message",

@@ -65,7 +65,7 @@ test("a move from Plex leads the strip, with the first scan it waits on as its p
   const strip = await screen.findByRole("region", { name: "Moving in from Plex" });
   expect(strip.textContent).toContain("finding titles here (step 5 of 13)");
   stream.send("scan_started", { library: "l2", location: "o2", scan: 2 });
-  const bar = await within(strip).findByRole("progressbar", { name: "TV Shows's first scan, files ready" });
+  const bar = await within(strip).findByRole("progressbar", { name: "TV Shows' first scan, files ready" });
   expect((bar as HTMLProgressElement).value).toBeCloseTo(595 / 6638);
   expect(within(strip).getByText("595 / 6,638")).toBeTruthy();
   expect(within(strip).getByText("~9 min")).toBeTruthy();
@@ -155,7 +155,7 @@ test("a profile whose Plex history is coming sees one quiet line, with the first
   const strip = await screen.findByRole("region", { name: "From Plex" });
   expect(within(strip).getByText("What you watched on Plex is on its way.")).toBeTruthy();
   stream.send("scan_started", { library: "l2", location: "o2", scan: 2 });
-  expect(await within(strip).findByRole("progressbar", { name: "TV Shows's first scan, files ready" })).toBeTruthy();
+  expect(await within(strip).findByRole("progressbar", { name: "TV Shows' first scan, files ready" })).toBeTruthy();
   expect(strips()).toHaveLength(1);
   expect(within(strip).queryByRole("link")).toBeNull();
 });

@@ -76,7 +76,7 @@
     "title": "Your server",
     "lede": "A few basics. You can change them later in Settings.",
     "fanart": "Artwork also comes from fanart.tv.",
-    "suggested": "{{name}}'s server",
+    "suggested": "{{name, possessive}} server",
     "name": "Name",
     "nameMissing": "Name your server, or skip this step to name it later.",
     "nameHint": "People see it when they sign in, and in their apps.",

@@ -39,9 +39,9 @@
     "yours": "Yours",
     "version": "Plex {{version}}",
     "away": "Not answering",
-    "addressOf": "{{name}}'s address",
+    "addressOf": "{{name, possessive}} address",
     "addressHint": "Plex couldn't say where it is. Type its address with its port, such as http://192.168.1.20:32400.",
-    "addressMissing": "Enter {{name}}'s address, or choose another server.",
+    "addressMissing": "Enter {{name, possessive}} address, or choose another server.",
     "look": "Continue with {{name}}",
     "choosing": "Connecting…",
     "unreachableTitle": "{{name}} isn't answering",
@@ -195,11 +195,11 @@
     },
     "joinHint": "{{name}} keeps its own limits here.",
     "accountHint": "{{name}} signs in with their own email and password. Set the password in Users once you've moved in.",
-    "leaveOutHint": "{{name}}'s history stays on Plex.",
+    "leaveOutHint": "{{name, possessive}} history stays on Plex.",
     "needsPin": "Needs a PIN"
   },
   "limits": {
-    "label": "{{name}}'s limits from Plex",
+    "label": "{{name, possessive}} limits from Plex",
     "none": "No limits",
     "age": "Up to age {{age}}",
     "agePreset": "Up to age {{age}} ({{preset}})",
@@ -220,18 +220,18 @@
     }
   },
   "pin": {
-    "label": "{{name}}'s Plex PIN",
+    "label": "{{name, possessive}} Plex PIN",
     "hint": "Plex keeps {{name}} locked with a PIN. Type it to bring their history; it becomes their PIN here.",
     "hintAccount": "Plex keeps {{name}} locked with a PIN. Type it to bring their history.",
     "shape": "Type Plex's PIN: 4 digits.",
     "check": "Check with Plex",
     "checking": "Checking…",
-    "checked": "{{name}}'s PIN is right. It becomes their profile's PIN here.",
-    "checkedJoin": "{{name}}'s PIN is right. {{profile}} keeps its own PIN.",
-    "checkedAccount": "{{name}}'s PIN is right.",
-    "checkedSaid": "Plex says that's {{name}}'s PIN.",
+    "checked": "{{name, possessive}} PIN is right. It becomes their profile's PIN here.",
+    "checkedJoin": "{{name, possessive}} PIN is right. {{profile}} keeps its own PIN.",
+    "checkedAccount": "{{name, possessive}} PIN is right.",
+    "checkedSaid": "Plex says that's {{name, possessive}} PIN.",
     "change": "Change",
-    "changeOf": "Change {{name}}'s PIN"
+    "changeOf": "Change {{name, possessive}} PIN"
   },
   "bring": {
     "parts": {
@@ -327,7 +327,7 @@
     "waitingFiles": "Waiting for some files: they're still being copied here.",
     "soFar": "So far: {{what}}",
     "personRead": "{{watched}} watched, {{resume}} in progress, {{ratings}} ratings.",
-    "personReading": "Reading {{name}}'s history…",
+    "personReading": "Reading {{name, possessive}} history…",
     "personNext": "Next."
   },
   "brought": {
@@ -420,8 +420,8 @@
     "libraryNew": "Becomes a new library, {{name}}",
     "pinsTitle": "PINs",
     "pinsLine": "Type the PIN and choose Move in again to bring their history; it wasn't typed before.",
-    "pinHint": "Bosh never keeps Plex PINs, so {{name}}'s is asked again.",
-    "theirHistory": "{{name}}'s history",
+    "pinHint": "Bosh never keeps Plex PINs, so {{name, possessive}} is asked again.",
+    "theirHistory": "{{name, possessive}} history",
     "stillTitle": "Still to do",
     "stillToDo": "Still to do: {{what}}.",
     "nothingTwice": "Nothing comes twice: what's already here stays as it is.",
@@ -596,37 +596,37 @@
     "other": "Check that its file is here, then move in again."
   },
   "libraryProblem": {
-    "folder_missing": "{{library}}'s folder wasn't found here. Check where it is in Libraries, then move in again.",
+    "folder_missing": "{{library, possessive}} folder wasn't found here. Check where it is in Libraries, then move in again.",
     "library_gone": "{{library}} was removed from Plex during the move.",
     "cant_make": "{{library}} couldn't be made here. Try again, or make it in Libraries and move in again.",
-    "plex_unreadable": "Plex wouldn't give {{library}}'s contents. Check Plex, then move in again.",
+    "plex_unreadable": "Plex wouldn't give {{library, possessive}} contents. Check Plex, then move in again.",
     "other": "Something went wrong with {{library}}. Move in again to try once more."
   },
   "personWhy": {
-    "needs_pin": "{{name}}'s history didn't come: Plex needs their PIN. Type it and choose Move in again.",
-    "plex_refused": "Plex wouldn't give {{name}}'s history. Move in again to try once more.",
+    "needs_pin": "{{name, possessive}} history didn't come: Plex needs their PIN. Type it and choose Move in again.",
+    "plex_refused": "Plex wouldn't give {{name, possessive}} history. Move in again to try once more.",
     "too_many_profiles": "{{name}} couldn't be made: your account has as many profiles as it can hold. Make them an account of their own, then move in again.",
     "cant_make": "{{name}} couldn't be made here. Move in again to try once more.",
     "other": "Something went wrong with {{name}}. Move in again to try once more."
   },
   "personNotKept": {
-    "plex_limits_unread": "Plex wouldn't say what {{name}}'s limits are: set them in Users.",
+    "plex_limits_unread": "Plex wouldn't say what {{name, possessive}} limits are: set them in Users.",
     "only_libraries_brought": "{{name}} only opens the libraries you brought; open others in Users.",
-    "libraries_closed": "Some libraries Plex shares with {{name}} aren't open to them here: they were left out, or hold more here than on Plex. Check {{name}}'s limits.",
-    "history_unread": "Plex wouldn't give {{name}}'s history. Move in again to try once more.",
-    "plays_unread": "Plex wouldn't give {{name}}'s plays. Move in again to try once more.",
-    "playlists_unread": "Plex wouldn't give {{name}}'s playlists. Move in again to try once more.",
-    "picture_unread": "Bosh couldn't load {{name}}'s picture. Move in again to try once more.",
-    "picture_unsupported": "{{name}}'s Plex picture can't be a profile picture here: choose one in Users.",
-    "limits": "{{name}}'s limits couldn't be set. Set them in Users.",
-    "other": "Some of {{name}}'s Plex limits didn't carry over exactly. Check them in Users."
+    "libraries_closed": "Some libraries Plex shares with {{name}} aren't open to them here: they were left out, or hold more here than on Plex. Check {{name, possessive}} limits.",
+    "history_unread": "Plex wouldn't give {{name, possessive}} history. Move in again to try once more.",
+    "plays_unread": "Plex wouldn't give {{name, possessive}} plays. Move in again to try once more.",
+    "playlists_unread": "Plex wouldn't give {{name, possessive}} playlists. Move in again to try once more.",
+    "picture_unread": "Bosh couldn't load {{name, possessive}} picture. Move in again to try once more.",
+    "picture_unsupported": "{{name, possessive}} Plex picture can't be a profile picture here: choose one in Users.",
+    "limits": "{{name, possessive}} limits couldn't be set. Set them in Users.",
+    "other": "Some of {{name, possessive}} Plex limits didn't carry over exactly. Check them in Users."
   },
   "pinOutcome": {
-    "kept": "{{name}}'s Plex PIN is their PIN here.",
+    "kept": "{{name, possessive}} Plex PIN is their PIN here.",
     "had_pin": "{{name}} already had a PIN here, and kept it.",
-    "not_typed": "{{name}}'s PIN wasn't typed, so their history didn't come. Type it and choose Move in again.",
+    "not_typed": "{{name, possessive}} PIN wasn't typed, so their history didn't come. Type it and choose Move in again.",
     "not_this_profile": "{{name}} joined a profile, which keeps its own PIN.",
-    "other": "{{name}}'s PIN: check it in Users."
+    "other": "{{name, possessive}} PIN: check it in Users."
   },
   "plexSorts": {
     "userRating": "your rating",

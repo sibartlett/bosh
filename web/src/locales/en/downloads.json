@@ -117,7 +117,7 @@
     "converting": "Converting on the server · {{pct, number}}%",
     "behind": "Waiting · it downloads once the one before it is done",
     "behindOther": "Waiting · it downloads once another profile’s download is done",
-    "behindNamed": "Waiting · it downloads once {{name}}’s download is done",
+    "behindNamed": "Waiting · it downloads once {{name, possessive(mark: ’)}} download is done",
     "waitingFor": "Ready. It comes to {{device}} the next time Bosh opens there.",
     "cleared": "Its file was cleared, so it’s being made again.",
     "clearedOffline": "Made again when Bosh is reached.",
@@ -203,7 +203,7 @@
   },
   "offline": {
     "unreached": "The server can’t be reached.",
-    "unreachedOwner": "{{owner}}’s server can’t be reached.",
+    "unreachedOwner": "{{owner, possessive(mark: ’)}} server can’t be reached.",
     "goesOn": "These go on when Bosh is reachable.",
     "missing": "This download is no longer in this browser’s storage.",
     "nothingMore": "Nothing more of {{show}} is downloaded here, and Bosh can’t be reached."
@@ -211,7 +211,7 @@
   "removeAllYours": "Remove all of yours from this device",
   "undo": "Undo",
   "you": "You",
-  "whose": "{{name}}’s",
+  "whose": "{{name, possessive(mark: ’)}}",
   "refused": {
     "device": "{{device}} isn’t one of your download devices any more.",
     "send": "Starting downloads from another device is off for you now.",
@@ -257,8 +257,8 @@
   "split": {
     "yours_one": "{{count, number}} of yours",
     "yours_other": "{{count, number}} of yours",
-    "theirs_one": "{{count, number}} of {{name}}’s",
-    "theirs_other": "{{count, number}} of {{name}}’s",
+    "theirs_one": "{{count, number}} of {{name, possessive(mark: ’)}}",
+    "theirs_other": "{{count, number}} of {{name, possessive(mark: ’)}}",
     "you": "Yours",
     "yoursLabel": "yours",
     "others": "Other profiles",
