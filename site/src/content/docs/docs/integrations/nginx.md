@@ -5,6 +5,9 @@ sidebar:
   order: 4
 ---
 
+If you manage proxy hosts in a web interface, follow the
+[Nginx Proxy Manager guide](/docs/integrations/nginx-proxy-manager/).
+
 ## Prepare the server
 
 This setup puts your sign-in page on the internet. It uses nginx on a

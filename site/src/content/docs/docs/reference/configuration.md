@@ -103,16 +103,25 @@ use `BOSH_TMDB_API_KEY_FILE` with
 
 ## Notifications
 
-To offer email alerts, [connect a mail server](#mail-server) and open
-**Settings → Connections → Email notifications**. For other services,
-choose **Add ntfy** or **Add Discord** in **Connections**. For ntfy,
-enter the HTTPS address of the server without a topic. Choose who can
-use the service under **Available to**, then choose **Add**.
+You’ll need an administrator account. If you’re
+[moving to another ntfy server](/docs/integrations/ntfy/#change-the-ntfy-server),
+follow those steps before turning delivery back on.
 
-Manage these services in **Settings → Notifications**. Each starts
-**Off**. Choose **Administrators only** or **Everyone**. Only main
-profiles with a verified address can receive email. People can now
-[choose their alerts](/docs/using-bosh/lists-and-playlists/#hear-about-new-episodes).
+- For email, [connect a mail server](#mail-server), then choose
+  **Notification settings** on the mail server page. This opens
+  **Email notifications**. Only main profiles with a verified address
+  can receive email.
+- To connect your first ntfy or Discord service, open **Settings →
+  Connections**. Under **Notifications**, choose **Add ntfy** or
+  **Add Discord**.
+- If ntfy or Discord is already connected, open **Settings →
+  Notifications** to manage it or add the other service.
+
+Under **Available to**, choose **Administrators only** or **Everyone**
+to turn on delivery. The default is **Off**. When adding ntfy, enter
+the server’s HTTPS address without a topic. Choose **Add** for a new
+ntfy or Discord connection. People can now
+[choose their alerts](/docs/using-bosh/manage-notifications/#get-alerts-by-email-ntfy-or-discord).
 
 For shared server alerts, set up a topic or webhook under **Server alerts
 for administrators**. Choose **Test and save** and look for the test in
@@ -122,6 +131,7 @@ Account security alerts never go there.
 Turning a service off pauses delivery and keeps saved destinations.
 Changing the ntfy server removes all saved topics and access tokens.
 Everyone who used ntfy will need to set it up again.
+[Set up private topics and test both destinations](/docs/integrations/ntfy/).
 
 ## Data folder
 
