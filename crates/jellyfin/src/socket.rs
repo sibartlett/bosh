@@ -280,10 +280,13 @@ impl Socket {
         let (outbox, mut inbox) = mpsc::channel(OUTBOX);
         let number = self.jellyfin.socket_opened(&self.token, &self.client, outbox);
         let opened = Opened { jellyfin: self.jellyfin.clone(), token: self.token.id, number };
-        self.jellyfin.app_device_named(&self.token).await;
         let mut people = self.jellyfin.inner.catalog.people_changes();
         let mut libraries = self.jellyfin.inner.library_changes.subscribe();
         let mut stopping = self.jellyfin.inner.stopping.subscribe();
+        // Beside the socket, which a slow read mustn't hold up: it may be
+        // listed by its own name for a moment.
+        let (jellyfin, token) = (self.jellyfin.clone(), self.token.clone());
+        tokio::spawn(async move { jellyfin.app_device_named(&token).await });
         let mut check = tokio::time::interval(self.check_every());
         check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         check.reset();
