@@ -1,0 +1,118 @@
+---
+title: Manage background work
+description: Follow a new movie from the folder scan to its poster, and choose when Bosh makes seek previews.
+sidebar:
+  order: 2.4
+---
+
+As an administrator, open **Activity → Tasks**. The page groups work
+by what Bosh is doing. A scan can finish while the movie is still
+waiting for its artwork.
+
+## Where’s the movie I added?
+
+1. If you haven’t started a scan, open **Settings → Libraries** and
+   check that the folder is **Online**. Wait at least a minute after
+   copying finishes, then choose **Scan now**.
+2. In **Activity → Tasks**, check **Scans** for progress
+   or the last result. **Reading files** covers the next step, when
+   Bosh checks the video and audio tracks.
+   If the file is missing, [check the scan results](/docs/troubleshooting/missing-media/#check-a-single-file).
+3. During **Identifying**, Bosh looks up the movie on TMDB. If the
+   movie still appears under its file name, check **Settings → Connections**.
+   - If TMDB says **No key**, [connect TMDB](/docs/integrations/tmdb/).
+     Until then, movies play under their file names.
+   - If TMDB says **Working** but Bosh can’t identify the movie,
+     open **Settings → Libraries → Needs a match** and
+     [choose the right movie](/docs/managing-your-server/libraries/#correct-a-match).
+4. Look under **Artwork** while Bosh fetches pictures. Open the movie and check the title,
+   year and poster. If only the poster is missing, [check the artwork source](/docs/integrations/tmdb/#missing-posters).
+
+## Should I wait or step in?
+
+- **Waiting its turn** means other work goes first. **Scheduled**
+  includes work waiting for quiet hours. If Bosh gives a time for
+  another try, it will retry on its own.
+- **Paused** can mean an administrator paused the work or switched
+  it off. Check why before choosing **Resume** if available.
+- **Needs attention** can mean a folder is unreadable or the
+  transcoder is unavailable. Reconnect the folder or check
+  **Settings → Playback → Transcoder** before retrying.
+
+To investigate a failure in **Activity → Tasks**, follow these steps.
+
+1. Under **Past runs**, choose the **Kind** of work and select **Failed**.
+2. Find the failure and read the reason.
+   - If **Reading files** shows **Which**, open it to see the files
+     Bosh couldn’t read.
+   - For **Seek previews**, look for a separate row with the video’s
+     file path. On the nightly summary, **Which** lists only videos
+     whose previews Bosh made that night.
+3. Fix the cause, then choose **Try again** if it’s available beside
+   the failed job or video. For **Reading files**, **Try them again**
+   under **Which** retries all eligible files from that run together.
+4. Switch back to **Everything** to check the result.
+
+## Choose server quiet hours
+
+Seek previews are the small pictures you see as you move along the
+timeline. Making them can mean reading whole movies. Bosh saves the
+backlog for quiet hours, even if new movies are still arriving.
+
+On a server with a transcoder, open **Settings → Server → Quiet hours**.
+Choose one schedule for all libraries. **Each change saves immediately.**
+
+- **Learn them from when things play** uses the four consecutive hours
+  with the fewest playback starts over the last 30 days. With no plays
+  to go by, Bosh starts with 2 AM to 6 AM.
+- **These hours** keeps a fixed schedule. Set different start and end
+  hours on the server’s clock. For example, choose 11 PM to 5 AM to
+  run overnight.
+
+<figure>
+
+![Learn them from when things play is selected. The current hours are 2 AM to 6 AM, and the server clock uses UTC.](../../../../assets/docs/quiet-hours.webp)
+
+<figcaption>The sample server learns its schedule. Choose **These hours** to keep the same times as viewing habits change.</figcaption>
+</figure>
+
+The [quiet hours in Account → Notifications](/docs/using-bosh/manage-notifications/#set-quiet-hours)
+delay routine alerts outside Bosh. They don’t schedule server work.
+
+## When will seek previews be ready?
+
+In **Activity → Tasks**, find **Seek previews**. Compare the number
+made with the number left. If you see an estimate in nights, it’s
+based on the last week’s pace. In **Past runs**, choose **Seek previews**
+to see how much Bosh made each night and when playback interrupted it.
+
+- Opening a title moves its previews to the front, even outside quiet
+  hours. The rest wait while something plays and for a minute afterward.
+  A scan using the same disk can also hold them up.
+- If **Make them now** is available, it starts the backlog for all
+  libraries with previews on. Playback still takes priority. Choose
+  **Back to quiet hours** to return to the schedule.
+- Files that point to a stream (`.strm`) don’t get previews. The
+  transcoder needs a file it can read directly from a folder on the server.
+
+## Keep or remove a library’s previews
+
+Bosh stores previews in its data folder. To stop making them for one
+library, open **Settings → Libraries**, choose **Edit** beside the
+library and turn off **Seek previews** under **Background work**.
+
+Bosh shows how much disk space the previews use. Turn previews back on to reuse them.
+To reclaim the space, leave them off, check the size on the removal
+button and confirm removal. The movies stay in place. If you turn
+previews on later, Bosh will need to make them again.
+
+## When disk space is low
+
+Check **Activity → Dashboard → Free space**. Bosh warns when a disk
+has less than 5 GB or 5% free, whichever is smaller.
+
+On the data disk, Bosh can clear server copies of downloads that
+devices have already collected. If space is still low, new conversions
+for downloads wait. Below 1 GB free (or the warning threshold if lower),
+even a conversion in progress goes back in the queue. Make room on
+that disk, then [check the download again](/docs/managing-your-server/monitor-your-server/#has-a-download-reached-the-device).

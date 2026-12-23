@@ -59,7 +59,21 @@ start a new login session before starting Bosh again.
 
 ## Check a conversion
 
-Return to **Settings → Playback** and check **Hardware found** again.
-With **Video conversion** on, play a movie and choose a lower resolution
-in the player’s **Settings → Quality**. Check **Activity** for the conversion. If your hardware can’t
-encode the format you need, Bosh can still use the processor.
+1. Return to **Settings → Playback**. Check **Hardware found** and
+   make sure **Video conversion** is on.
+2. Stream a 1080p movie in the Bosh web player. If a download starts
+   playing, choose **Settings → Stream instead** while connected to Bosh.
+3. Open **Settings → Quality** in the player. Bosh remembers your
+   choice for this profile on this device. Note the current setting,
+   then choose **4 Mbps 720p**.
+4. While the movie plays, open [Activity → Now playing](/docs/managing-your-server/monitor-your-server/#whos-watching-right-now)
+   in another tab. Find your device and look for **Video Transcoding**
+   or **Video and Audio Transcoding**.
+5. Return to **Settings → Quality** in the player and restore your
+   previous setting.
+
+Either label confirms that Bosh is converting the video. If the
+hardware can’t encode the format you need, Bosh can still use the processor. The
+[Dashboard](/docs/managing-your-server/monitor-your-server/#was-the-server-busy-when-playback-stalled)
+shows hardware use across the server. It can’t tell you which encoder
+handled this movie.

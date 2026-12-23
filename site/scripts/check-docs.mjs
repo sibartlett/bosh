@@ -143,6 +143,9 @@ try {
   await page.waitForURL("**/docs/using-bosh/watch-on-tv/");
   await page.keyboard.press("/");
   for (const [query, guide] of [
+    ["now playing", "managing-your-server/monitor-your-server"],
+    ["seek previews", "managing-your-server/manage-background-work"],
+    ["audio transcoding", "reference/playback-and-transcoding"],
     ["buffering", "troubleshooting/playback"],
     ["mismatched", "troubleshooting/missing-media"],
     ["request id", "troubleshooting/logs"],
