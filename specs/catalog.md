@@ -949,29 +949,29 @@ places, show orders, Next up or Continue Watching is checked against it.
 
 What a collection or a playlist shows as its picture, the same in the web
 client and through the Jellyfin-compatible API (the look is DESIGN.md's,
-"A collection's cover"). Built for collections and box sets; a
-playlist's square 2×2 is still drawn by the web client from its first
-works' posters (not yet composed by the server).
+"A collection's cover"). Built for collections, box sets and playlists.
+Jellyfin apps get a playlist's square 2×2 composed by the server; the web
+client still draws the same one itself, from the posters its listing gives.
 
 - **Chosen first**: a collection's chosen poster (uploaded, fetched from a
   link, picked from its works', or brought from Plex) is its picture.
   Otherwise the server **composes** one from the posters of its cover works
   ([Its works](#a-collections-cover), below) as the profile sees them; one the profile sees no work of has
   **no picture** ([below](#a-collections-cover)). A playlist has no chosen
-  poster: its four first works' posters make a square 2×2, or its first
-  alone, and an empty one has none.
+  poster: the posters of its first four works (each once, an episode as
+  its show) make a square 2×2. With fewer than four, the first fills the
+  square alone, cropped to its middle. An empty one has none.
 - **Composed once, shared**: the composed picture is one JPEG (2:3 at
   960×1440 for a collection, 1440 square for a playlist), stored in the
   blob store by its SHA-256 like any picture, and recorded under a key:
-  the layout's version and the hashes of the posters it was made from, in
-  order. Asked again with the same key, it's served, not made again, so
+  the layout's version, for its shape, and the hashes of the posters it was
+  made from, in order. Asked again with the same key, it's served, not made again, so
   profiles left the same first works (a collection made for whoever is
   looking, say) share one picture, and it's remade only when one of those
   posters or the layout changes. Each key records when a listing last
   named it or a request was served it, to the day; when a cover is made,
   keys neither has touched for 30 days are forgotten, and their pictures leave the blob store
-  unless something else names the same blob. (The blob store has no
-  wider cleaning of unreferenced pictures yet.)
+  unless something else names the same blob.
 - **Derived, so not backed up**: a composed cover is made from what the
   server has, like a resized copy, so it isn't kept. Its key records live
   in their own table (`composed_covers`: key, the posters' hashes, the
@@ -1009,7 +1009,8 @@ works' posters (not yet composed by the server).
   so its posters' 480-pixel card copies serve as they are (four small
   decodes); the wider places, the third work across the foot (960), two
   works' full-height strips (cut from 960-wide), a lone work (730) and a
-  playlist's quarters (720), come from the poster as stored. A few decodes,
+  playlist's quarters (719, with the same 2-pixel line of `night` between
+  them), come from the poster as stored. A few decodes,
   scaled copies and one encode: tens of milliseconds on one core. A lone work's blurred field is its
   poster scaled down to 32 pixels wide and back up, not a blur filter.
 - **Its works**: each collection's cover works (four) are picked once,
@@ -1027,7 +1028,8 @@ works' posters (not yet composed by the server).
 - **Never a work the viewer can't see**: composed for a profile, a cover
   holds only works that profile sees; without one (a Jellyfin app loading
   a picture without a token, [jellyfin.md](jellyfin.md#collections-playlists-and-editing)),
-  only works every profile on the server sees.
+  only works that every profile shown the collection sees. A playlist is
+  its profile's alone, so its cover is that profile's.
 - **Its backdrop**: the one an administrator chose (uploaded, fetched
   from a link, picked from a work's, or brought from Plex), else its first
   work's (the first of its first eight with one, in the collection's own

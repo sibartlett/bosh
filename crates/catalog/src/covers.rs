@@ -1,5 +1,5 @@
 //! A collection's cover and backdrop (catalog.md#a-collections-cover), and
-//! the covers the server composes for collections and box sets.
+//! the covers the server composes for collections, box sets and playlists.
 //!
 //! - **Chosen first**: a collection's chosen poster (uploaded, fetched from
 //!   a link, brought from Plex, or one of its works' posters) is its
@@ -14,9 +14,12 @@
 //! - **Its backdrop**: the chosen one (none, if so chosen), else its first
 //!   work's the viewer sees, of its first eight, in its own order.
 //!
-//! A composed cover is kept in `composed_covers` under its key (the
-//! layout's version and its posters' hashes in order), with the posters to
-//! make it from: derived, so never in a backup, and safe to clear.
+//! - **A playlist's** is square, composed of its first works' posters
+//!   ([`Catalog::playlist_cover`]): the web client draws the same itself.
+//!
+//! A composed cover is kept in `composed_covers` under its key (its shape,
+//! the layout's version and its posters' hashes in order), with the posters
+//! to make it from: derived, so never in a backup, and safe to clear.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, PoisonError};
@@ -26,11 +29,13 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::artwork::{blob_of, hash_of};
-use crate::{Access, Catalog, CatalogError, Collection, Picture, invalid, next_seq};
+use crate::{Access, Catalog, CatalogError, Collection, Picture, PlaylistEntry, invalid, next_seq};
 
 /// The composed cover's layout: a change to how covers are drawn bumps it,
 /// so every cover is made again.
 pub const COVER_LAYOUT: u32 = 1;
+/// The same, of a playlist's square cover.
+pub const SQUARE_LAYOUT: u32 = 1;
 /// The most works a composed cover shows.
 pub const COVER_WORKS: usize = 4;
 /// A collection's cover works and backdrop come from its first works with
@@ -43,18 +48,34 @@ const FIRST_READ: u32 = 16;
 /// changes first.
 const PICKS_KEPT_MS: i64 = 60_000;
 
-/// The key a cover composed of posters `hashes` (in order) is kept under:
-/// the layout's version and the hashes, hashed, as 64 hex characters.
-pub fn cover_key(hashes: &[String]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(format!("cover:{COVER_LAYOUT}:").as_bytes());
-    for (n, poster) in hashes.iter().enumerate() {
-        if n > 0 {
-            hash.update(b",");
+/// How a composed cover is laid out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CoverShape {
+    /// 2:3, as a poster: a collection's or a box set's.
+    Poster,
+    /// Square: a playlist's.
+    Square,
+}
+
+impl CoverShape {
+    /// The key a cover composed of posters `hashes` (in order) is kept
+    /// under: the shape, its layout's version and the hashes, hashed, as 64
+    /// hex characters.
+    pub fn key(self, hashes: &[String]) -> String {
+        let layout = match self {
+            Self::Poster => format!("cover:{COVER_LAYOUT}:"),
+            Self::Square => format!("square:{SQUARE_LAYOUT}:"),
+        };
+        let mut hash = Sha256::new();
+        hash.update(layout.as_bytes());
+        for (n, poster) in hashes.iter().enumerate() {
+            if n > 0 {
+                hash.update(b",");
+            }
+            hash.update(poster.as_bytes());
         }
-        hash.update(poster.as_bytes());
+        hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
     }
-    hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// What was chosen for a collection's poster or backdrop.
@@ -103,7 +124,8 @@ pub enum ArtSet {
 /// A cover composed from posters.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ComposedCover {
-    /// [`cover_key`] of `posters`.
+    pub shape: CoverShape,
+    /// [`CoverShape::key`] of `posters`.
     pub key: String,
     /// The posters' hashes, in order: one to [`COVER_WORKS`].
     pub posters: Vec<String>,
@@ -111,7 +133,23 @@ pub struct ComposedCover {
     pub works: Vec<Uuid>,
 }
 
-/// A collection's or a box set's poster or backdrop, as a viewer sees it.
+impl ComposedCover {
+    /// The cover of `works`, from their `posters`' hashes.
+    pub fn new(shape: CoverShape, posters: Vec<String>, works: Vec<Uuid>) -> Self {
+        Self { shape, key: shape.key(&posters), posters, works }
+    }
+
+    /// The cover kept under `key`, made from `posters`: its key says its
+    /// shape.
+    fn kept(key: &str, posters: Vec<String>) -> Self {
+        let square = CoverShape::Square.key(&posters) == key;
+        let shape = if square { CoverShape::Square } else { CoverShape::Poster };
+        Self { shape, key: key.to_owned(), posters, works: Vec::new() }
+    }
+}
+
+/// A collection's, a box set's or a playlist's poster or backdrop, as a
+/// viewer sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Cover {
     /// A picture of its own: chosen, brought, or a box set's from TMDB.
@@ -254,7 +292,22 @@ pub(crate) fn composed(works: Vec<Uuid>, posters: &HashMap<Uuid, Picture>) -> Op
     if hashes.is_empty() {
         return None;
     }
-    Some(Cover::Composed(ComposedCover { key: cover_key(&hashes), posters: hashes, works }))
+    Some(Cover::Composed(ComposedCover::new(CoverShape::Poster, hashes, works)))
+}
+
+/// The works a playlist's cover is made from: the first [`COVER_WORKS`] of
+/// its `entries`, each once.
+pub fn first_works(entries: &[PlaylistEntry]) -> Vec<Uuid> {
+    let mut firsts = Vec::with_capacity(COVER_WORKS);
+    for entry in entries {
+        if !firsts.contains(&entry.work) {
+            firsts.push(entry.work);
+        }
+        if firsts.len() == COVER_WORKS {
+            break;
+        }
+    }
+    firsts
 }
 
 impl Catalog {
@@ -546,15 +599,43 @@ impl Catalog {
         })
     }
 
-    /// A composed cover's posters, and the picture made of them if it's
-    /// been made.
-    pub async fn composed_cover(&self, key: &str) -> Result<Option<(Vec<String>, Option<String>)>, CatalogError> {
+    /// The cover of a playlist holding `entries`, those the viewer sees
+    /// through `access`: the posters of its first works ([`first_works`]),
+    /// an episode's being its show's. Four make a 2×2; with fewer, the
+    /// first is the cover; without any there's none.
+    pub async fn playlist_cover(
+        &self,
+        access: &Access,
+        entries: &[PlaylistEntry],
+    ) -> Result<Option<ComposedCover>, CatalogError> {
+        let works = first_works(entries);
+        if works.is_empty() {
+            return Ok(None);
+        }
+        let shows = self.episode_places(access, &works).await?;
+        let pictured: Vec<Uuid> = works.iter().map(|w| shows.get(w).map_or(*w, |place| place.show)).collect();
+        let posters = self.chosen_pictures(&pictured, "poster").await?;
+        let (mut works, mut hashes): (Vec<Uuid>, Vec<String>) =
+            works.into_iter().zip(&pictured).filter_map(|(w, of)| Some((w, posters.get(of)?.hash.clone()))).unzip();
+        if hashes.is_empty() {
+            return Ok(None);
+        }
+        if hashes.len() < COVER_WORKS {
+            works.truncate(1);
+            hashes.truncate(1);
+        }
+        Ok(Some(ComposedCover::new(CoverShape::Square, hashes, works)))
+    }
+
+    /// The composed cover kept under `key`, and the picture made of it if
+    /// it's been made.
+    pub async fn composed_cover(&self, key: &str) -> Result<Option<(ComposedCover, Option<String>)>, CatalogError> {
         let row = sqlx::query!("SELECT posters, blob FROM composed_covers WHERE key = ?1", key)
             .fetch_optional(self.db.read())
             .await?;
         Ok(row.map(|r| {
             let posters: Vec<String> = serde_json::from_str(&r.posters).unwrap_or_default();
-            (posters, r.blob.as_deref().and_then(hash_of).map(str::to_owned))
+            (ComposedCover::kept(key, posters), r.blob.as_deref().and_then(hash_of).map(str::to_owned))
         }))
     }
 
@@ -704,8 +785,14 @@ mod tests {
     #[test]
     fn a_cover_key_follows_its_posters_and_their_order() {
         let (a, b) = ("a".repeat(64), "b".repeat(64));
-        assert_eq!(cover_key(&[a.clone(), b.clone()]), cover_key(&[a.clone(), b.clone()]));
-        assert_ne!(cover_key(&[a.clone(), b.clone()]), cover_key(&[b, a.clone()]));
-        assert_eq!(cover_key(&[a]).len(), 64);
+        let (key, square) = (|h: &[String]| CoverShape::Poster.key(h), |h: &[String]| CoverShape::Square.key(h));
+        assert_eq!(key(&[a.clone(), b.clone()]), key(&[a.clone(), b.clone()]));
+        assert_ne!(key(&[a.clone(), b.clone()]), key(&[b, a.clone()]));
+        assert_ne!(key(std::slice::from_ref(&a)), square(std::slice::from_ref(&a)));
+        for shape in [CoverShape::Poster, CoverShape::Square] {
+            let cover = ComposedCover::new(shape, vec![a.clone()], Vec::new());
+            assert_eq!(cover.key.len(), 64);
+            assert_eq!(ComposedCover::kept(&cover.key, cover.posters.clone()), cover);
+        }
     }
 }

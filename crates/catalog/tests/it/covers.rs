@@ -216,16 +216,16 @@ async fn a_composed_cover_is_kept_by_its_key_until_made() {
     let collection = f.collection("Kept", vec![a]).await;
     let look = f.look(&Access::everything(), &collection).await;
     let Some(Cover::Composed(cover)) = look.poster else { panic!("composed") };
-    assert_eq!(cover.key, catalog::cover_key(&cover.posters));
+    assert_eq!(cover.key, catalog::CoverShape::Poster.key(&cover.posters));
     assert!(f.catalog.composed_cover(&cover.key).await.unwrap().is_none());
     f.catalog.remember_covers(&[&cover]).await.unwrap();
     f.catalog.remember_covers(&[&cover]).await.unwrap();
-    assert_eq!(f.catalog.composed_cover(&cover.key).await.unwrap(), Some((vec!["p1".to_owned()], None)));
+    // The works aren't kept with it.
+    let kept = catalog::ComposedCover { works: Vec::new(), ..cover.clone() };
+    assert_eq!(kept.posters, ["p1"]);
+    assert_eq!(f.catalog.composed_cover(&cover.key).await.unwrap(), Some((kept.clone(), None)));
     f.catalog.cover_made(&cover.key, &cover.posters, Some("made")).await.unwrap();
-    assert_eq!(
-        f.catalog.composed_cover(&cover.key).await.unwrap(),
-        Some((vec!["p1".to_owned()], Some("made".to_owned())))
-    );
+    assert_eq!(f.catalog.composed_cover(&cover.key).await.unwrap(), Some((kept, Some("made".to_owned()))));
 }
 
 #[tokio::test]
@@ -253,4 +253,76 @@ async fn covers_no_listing_names_for_a_month_are_forgotten_with_their_pictures()
     assert_eq!(f.catalog.forget_unseen_covers().await.unwrap(), vec![hash('a')]);
     assert!(f.catalog.composed_cover(&old.key).await.unwrap().is_none());
     assert!(f.catalog.composed_cover(&still.key).await.unwrap().is_some());
+}
+
+/// A playlist's cover is of its first four works, each once, an episode as
+/// its show: four posters, or with fewer the first alone.
+#[tokio::test]
+async fn a_playlists_cover_is_its_first_four_posters_or_the_first_alone() {
+    let f = fixture().await;
+    let mut films = Vec::new();
+    for n in 1..=5 {
+        films.push(f.film(n, 0, MOVIES, false).await);
+    }
+    let bare = f.film(6, 0, MOVIES, false).await;
+    let show = f.film(7, 0, MOVIES, false).await;
+    let episode = Uuid::from_u128(8);
+    let mut tx = f.db.write().await.unwrap();
+    sqlx::query("DELETE FROM artwork WHERE work_id = ?1").bind(bare).execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE works SET kind = 'show' WHERE id = ?1").bind(show).execute(&mut *tx).await.unwrap();
+    sqlx::query(
+        "INSERT INTO works (id, kind, parent_id, root_id, language, title, sort_title, origin, seq)
+         VALUES (?1, 'episode', ?2, ?2, 'en', 'E', 'e', 'provider', 0)",
+    )
+    .bind(episode)
+    .bind(show)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let cover = async |works: &[Uuid]| {
+        let entries: Vec<_> =
+            works.iter().map(|w| catalog::PlaylistEntry { id: Uuid::from_u128(99), work: *w }).collect();
+        let cover = f.catalog.playlist_cover(&Access::everything(), &entries).await.unwrap()?;
+        assert_eq!(cover.shape, catalog::CoverShape::Square);
+        Some(cover.posters)
+    };
+    let [a, b, c, d, e] = films[..] else { panic!("five films") };
+    assert_eq!(cover(&[a, b, a, episode, c, d]).await.unwrap(), ["p1", "p2", "p7", "p3"]);
+    assert_eq!(cover(&[a, b, c]).await.unwrap(), ["p1"]);
+    // A work with no poster among the first four leaves three: the first.
+    assert_eq!(cover(&[bare, b, c, d, e]).await.unwrap(), ["p2"]);
+    assert_eq!(cover(&[bare]).await, None);
+    assert_eq!(cover(&[]).await, None);
+}
+
+/// A forgotten cover's picture that's also a picture beside a file, or one
+/// an administrator added and hasn't chosen yet, stays in the blob store.
+#[tokio::test]
+async fn a_forgotten_covers_picture_stays_while_something_else_has_it() {
+    let f = fixture().await;
+    let hash = |c: char| c.to_string().repeat(64);
+    let (only, sidecar, added) = (hash('a'), hash('b'), hash('c'));
+    for (key, made) in [("k1", &only), ("k2", &sidecar), ("k3", &added)] {
+        f.catalog.cover_made(key, &["p1".to_owned()], Some(made)).await.unwrap();
+    }
+    let mut tx = f.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO locations (id, library_id, connection_id, root, position) VALUES (X'01', ?1, X'02', '/', 0)",
+    )
+    .bind(MOVIES)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO files (id, location_id, path, size, sidecars, change_seq, added) VALUES (X'03', X'01', 'a', 1, ?1, 0, 0)",
+    )
+    .bind(format!(r#"[{{"kind":"artwork","art":"poster","hash":"{sidecar}"}}]"#))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    f.clock.advance(std::time::Duration::from_secs(40 * 86_400));
+    f.catalog.picture_added(&added).await.unwrap();
+    assert_eq!(f.catalog.forget_unseen_covers().await.unwrap(), vec![only]);
 }

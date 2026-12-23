@@ -546,8 +546,7 @@ async fn choices(state: &AppState, id: Uuid) -> Result<Option<BoxSetArtwork>, Ca
             if hashes.is_empty() {
                 None
             } else {
-                let composed =
-                    catalog::ComposedCover { key: catalog::cover_key(&hashes), posters: hashes, works: first };
+                let composed = catalog::ComposedCover::new(catalog::CoverShape::Poster, hashes, first);
                 catalog.remember_covers(&[&composed]).await?;
                 Some(crate::pictures::cover_admin_info(&composed, kind))
             }

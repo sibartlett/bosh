@@ -268,15 +268,14 @@ pub(crate) async fn cover(
         return *response;
     }
     let Ok(Path(key)) = key else { return ApiError::not_found().into_response() };
-    let posters = match state.catalog.composed_cover(&key).await {
-        Ok(Some((posters, _))) => posters,
+    let cover = match state.catalog.composed_cover(&key).await {
+        Ok(Some((cover, _))) => Cover::Composed(cover),
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => {
             tracing::error!("a cover can't be read: {err}");
             return ApiError::new(ErrorCode::Internal, "errors.internal").into_response();
         }
     };
-    let cover = Cover::Composed(catalog::ComposedCover { key, posters, works: Vec::new() });
     serve_cover(&state, &headers, Some(cover), PictureQuery::of(query)).await
 }
 

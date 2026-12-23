@@ -85,8 +85,8 @@ pub use collections::{
     NewCollection, ROWS_AT_MOST, RowPlace, SUMMARY_AT_MOST, TITLE_AT_MOST, built_in_rule, built_in_title,
 };
 pub use covers::{
-    ArtChoice, ArtSet, COVER_LAYOUT, COVER_WORKS, CollectionArt, CollectionLook, ComposedCover, Cover,
-    FIRST_WITH_PICTURES, cover_key,
+    ArtChoice, ArtSet, COVER_LAYOUT, COVER_WORKS, CollectionArt, CollectionLook, ComposedCover, Cover, CoverShape,
+    FIRST_WITH_PICTURES, SQUARE_LAYOUT, first_works,
 };
 pub use edits::{ArtworkChoice, ArtworkOption, EDITABLE, Edit, FieldValue, Replaced};
 pub use filtered::{GenreCount, WatchStatus, WorksFilter};
