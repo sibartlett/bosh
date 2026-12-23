@@ -1018,6 +1018,12 @@
     .jump-bar button:enabled:is(:hover, :focus-visible) {
       background: var(--color-tint-soft);
     }
+    @media (pointer: coarse) {
+      .jump-bar button {
+        min-width: 44px;
+        height: 44px;
+      }
+    }
     @media (min-width: 1024px) {
       html:not(.tv) main.library:has(.jump-alphabet) {
         padding-right: max(65px, var(--space-gutter));
@@ -1036,6 +1042,7 @@
       }
       html:not(.tv) .jump-alphabet button {
         flex: 0 0 clamp(24px, calc((100dvh - 92px) / 27), 30px);
+        min-width: 32px;
         padding: 0;
         font-size: var(--text-sm);
       }
@@ -1510,6 +1517,22 @@
     #choices button[data-remove] {
       background: var(--color-well);
     }
+    @media (pointer: coarse) {
+      .movie-filters :is(select, button:not(#direction)),
+      #facet-panel select,
+      #choices button {
+        min-height: 44px;
+      }
+      .movie-filters #direction {
+        position: relative;
+        min-width: 35px; /* wide enough that its target ends before its neighbors */
+      }
+      .movie-filters #direction::before {
+        position: absolute;
+        inset: calc(50% - 22px);
+        content: "";
+      }
+    }
     @media (max-width: 680px) {
       .movie-filters {
         gap: 6px;
@@ -1847,6 +1870,11 @@
     }
     .empty-state :is(button, a):hover {
       background: var(--color-primary-hover);
+    }
+    @media (pointer: coarse) {
+      .empty-state :is(button, a) {
+        padding-block: 12px;
+      }
     }
     .empty-state .empty-link {
       margin-left: 8px;
@@ -3063,6 +3091,17 @@
     .library-sections a {
       flex: none;
       white-space: nowrap;
+    }
+    @media (pointer: coarse) {
+      /* Extend the 40px tabs into the strip's padding without moving the labels. */
+      .library-sections a {
+        position: relative;
+      }
+      .library-sections a::before {
+        position: absolute;
+        inset: -2px 0;
+        content: "";
+      }
     }
     @media (max-width: 680px) {
       .library-sections {

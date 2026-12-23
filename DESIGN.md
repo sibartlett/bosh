@@ -608,8 +608,8 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
     even when the poster is halfway along a row.
   - **Horizontal bars**. Keep years on every screen and the alphabet on
     smaller screens and TV between the active filters and the posters.
-    Swipe along the line on a phone (44px or more per stop). On TV give
-    each stop at least 48 × 52px.
+    Swipe along the line on a phone. On any touch screen give each stop
+    at least 44 × 44px, on TV at least 48 × 52px.
   - Tab visits the bar once. Up and Down move through the desktop
     alphabet, Left and Right through a horizontal bar. On desktop Right
     from the last poster in a row reaches the alphabet, and Up and Down
@@ -2148,8 +2148,10 @@ request sees its Request.
 
 On a touch screen (`pointer: coarse`) every control is at least 44px
 tall: buttons (40px, and 36px small, on the desk), segmented choices,
-checkbox, radio and switch rows, and back links, the drawn size staying
-where it is and the target growing around it.
+checkbox, radio and switch rows, and back links. Where a taller or wider
+control would move what's around it, the drawn size stays and the target
+grows around it. The desktop alphabet's letters are the exception, so
+that all 27 fit.
 
 ### Menus and dialogs
 
