@@ -7,7 +7,7 @@ import { artworkMedia } from "./series";
 import { liveLineup } from "./schedule";
 import { ownerId, profileAge } from "./household";
 import { load, save } from "./state";
-import { createDemoClock, demoStorageKey, type DemoClock } from "./clock";
+import { createDemoClock, demoStorageKey, hour, type DemoClock } from "./clock";
 
 const assets = Object.fromEntries(
   media.map(({ id }) => [
@@ -2015,5 +2015,84 @@ test("changing a series' channels replans its airings and clears skips on exclud
     later(35 * 60_000);
     await change("/live/rules/demo-recording-rule", "PATCH", { priority: "highest" });
     expect((await mine())[0].state).toBe("recording");
+  }, atFive);
+});
+
+/** Caminandes Marathon's next airing on one channel. */
+const nextMarathon = { channel: "blender-classics", start: Date.parse("2026-12-22T12:30:00Z") };
+function recorderVisit() {
+  const visit = libraryVisit();
+  const { get, change } = visit;
+  const record = (kind: string, at: { channel: string; start: number }, only_this_channel = false) =>
+    change("/live/rules", "POST", { kind, channel: at.channel, start: at.start, library: "shows", only_this_channel });
+  const scheduled = async (rule: string) =>
+    (await get("/live/schedule")).items.filter((item: { rule: string }) => item.rule === rule);
+  return { ...visit, record, scheduled };
+}
+
+test("a series on any channel never needs two connections of its own", async () => {
+  await timed(async () => {
+    const { change, get, record, scheduled } = recorderVisit();
+    await change("/live/rules/demo-recording-rule", "DELETE");
+    const { rows } = await get(`/live/guide?from=${Date.now()}&to=${Date.now() + 4 * hour}`);
+    const tried = new Set<string>();
+    for (const { channel, programs } of rows)
+      for (const program of programs) {
+        if (program.start < Date.now() || tried.has(program.title)) continue;
+        tried.add(program.title);
+        const rule = await record("series", { channel: channel.id, start: program.start });
+        const mine = await scheduled(rule.id);
+        expect(mine).toHaveLength(3);
+        expect(mine.map((item: { state: string }) => item.state)).toEqual(Array(3).fill("scheduled"));
+        // The airing it was made from, whichever other channels show it then too.
+        expect(mine[0]).toMatchObject({ channel: channel.id, program_start: program.start });
+        // Longer recordings can run into each other: then it moves on to a later airing.
+        await change("/live/rules/" + rule.id, "PATCH", { padding_after: 1800 });
+        expect((await scheduled(rule.id)).map((item: { state: string }) => item.state)).not.toContain("conflict");
+        await change("/live/rules/" + rule.id, "DELETE");
+      }
+    expect(tried.size).toBeGreaterThan(5);
+  }, atFive);
+});
+
+test("a series takes back its airing when the rule that had it goes", async () => {
+  await timed(async () => {
+    const { change, record, scheduled } = recorderVisit();
+    const once = await record("program", nextMarathon);
+    const series = await record("series", nextMarathon, true);
+    const starts = async () =>
+      (await scheduled(series.id)).map((item: { program_start: number }) => item.program_start);
+    const without = await starts();
+    expect(without).not.toContain(nextMarathon.start);
+    await change("/live/rules/" + once.id, "DELETE");
+    expect(await starts()).toEqual([nextMarathon.start, ...without.slice(0, 2)]);
+  }, atFive);
+});
+
+test("a recording under way outlives its rule until it's stopped", async () => {
+  await timed(async () => {
+    const { get, send, change, record } = recorderVisit();
+    const { rows } = await get(`/live/guide?from=${Date.now()}&to=${Date.now() + 1}`);
+    const { channel, programs } = rows[1];
+    const rule = await record("program", { channel: channel.id, start: programs[0].start });
+    const running = async () =>
+      (await get("/live/schedule")).items.filter((item: { state: string }) => item.state === "recording");
+    const [item] = await running();
+    expect(item).toMatchObject({ rule: rule.id, channel: channel.id });
+    await change("/live/rules/" + rule.id, "DELETE");
+    expect(await running()).toMatchObject([{ id: item.id, rule: null }]);
+    await change("/live/recordings/" + item.id, "DELETE");
+    expect(await running()).toEqual([]);
+    expect((await send("/live/recordings/" + item.id + "/restore", "POST")).status).toBe(404);
+  }, atFive);
+});
+
+test("every episode and new episodes only are separate rules, each once", async () => {
+  await timed(async () => {
+    const { send, record } = recorderVisit();
+    await record("series", nextMarathon, true);
+    await record("new", nextMarathon, true);
+    const again = { kind: "new", ...nextMarathon, library: "shows", only_this_channel: true };
+    expect((await send("/live/rules", "POST", again)).status).toBe(422);
   }, atFive);
 });

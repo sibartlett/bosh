@@ -85,52 +85,69 @@ export function demoRecordings(
     recurring(rule) &&
     [...rules.values()].some(
       (other) =>
-        other.id !== rule.id && recurring(other) && other.title === rule.title && other.channel === rule.channel,
+        other.id !== rule.id &&
+        other.kind === rule.kind &&
+        other.title === rule.title &&
+        other.channel === rule.channel,
     );
   const ruleExists = () => invalid("kind", "This profile already has a rule for that, on that channel or any.");
-  // Keep a short rolling schedule for each series. An explicit skip survives replanning.
+  /** Whether two recordings would need a connection each at once: those of one channel share theirs. */
+  const overlap = (a: Recording, b: Recording) => a.channel !== b.channel && a.start < b.stop && a.stop > b.start;
+  /**
+   * Works out each series' next three airings afresh, its skips among them, as the server does. What's started stays
+   * until it ends, the airing a rule was made from comes first, and a rule never asks for two channels at once.
+   */
   function refresh() {
     const now = Date.now();
     scheduled = scheduled.filter((item) => item.stop > now);
     for (const [id, item] of skipped) if (item.stop <= now) skipped.delete(id);
     for (const r of rules.values()) {
       if (!recurring(r)) continue;
-      const pending = [...scheduled, ...skipped.values()].filter((item) => item.rule === r.id);
-      const slots = 3 - pending.length;
-      if (slots <= 0) continue;
-      const from = Math.max(now, picks.get(r.id)!.start);
+      const pick = picks.get(r.id)!;
+      const from = Math.max(now, pick.start);
+      const own = scheduled.filter((item) => item.rule === r.id);
+      const others = scheduled.filter((item) => item.rule !== r.id);
+      const taken = [
+        ...own.filter(
+          (item) => item.state === "recording" || (item.start <= now && (!r.channel || item.channel === r.channel)),
+        ),
+        ...[...skipped.values()].filter((item) => item.rule === r.id),
+      ];
       const options = lineup
         .filter((c) => (!r.channel || c.id === r.channel) && c.blocks.some((block) => block.title === r.title))
         .flatMap((c) =>
           programs(c.id, from, from + 2 * day)
-            .filter(
-              (p) =>
-                p.start > from &&
-                p.title === r.title &&
-                (r.kind !== "new" || p.new) &&
-                ![...pending, ...scheduled].some(airs(c.id, p.start)),
-            )
-            .map((p) => ({ c, p })),
+            .filter((p) => p.start >= from && p.title === r.title && (r.kind !== "new" || p.new))
+            .filter((p) => !others.some(airs(c.id, p.start)))
+            .map((p) => own.find(airs(c.id, p.start)) ?? make(r, c, p)),
         );
-      options.sort((a, b) => a.p.start - b.p.start);
-      for (const { c, p } of options.slice(0, slots)) scheduled.push(make(r, c, p));
+      const picked = (item: Recording) => Number(airs(pick.channel, pick.start)(item));
+      options.sort((a, b) => a.program_start - b.program_start || picked(b) - picked(a));
+      for (const item of options) {
+        if (taken.length >= 3) break;
+        if (!taken.some((other) => overlap(item, other) || airs(item.channel, item.program_start)(other)))
+          taken.push(item);
+      }
+      scheduled = [...others, ...taken.filter((item) => !skipped.has(item.id))];
     }
   }
 
   // The sample recorder has one connection. Raising priority cannot displace a recording already running.
   function plan(change?: { rule: string; priority: Rule["priority"] }) {
+    // One under way can outlive its rule.
+    const ruleOf = (r: Recording) => (r.rule ? rules.get(r.rule) : undefined);
     const rank = (r: Recording) =>
-      priorities.indexOf(change && change.rule === r.rule ? change.priority : rules.get(r.rule!)!.priority);
+      priorities.indexOf(change && change.rule === r.rule ? change.priority : (ruleOf(r)?.priority ?? "normal"));
     const order = [...scheduled].sort(
       (a, b) =>
         Number(b.state === "recording") - Number(a.state === "recording") ||
         rank(b) - rank(a) ||
         byStart(a, b) ||
-        rules.get(a.rule!)!.created - rules.get(b.rule!)!.created,
+        (ruleOf(a)?.created ?? 0) - (ruleOf(b)?.created ?? 0),
     );
     const accepted: Recording[] = [];
     const result = order.map((item): Recording => {
-      const clashes = accepted.filter((r) => r.start < item.stop && r.stop > item.start && r.channel !== item.channel);
+      const clashes = accepted.filter((r) => overlap(r, item));
       if (!clashes.length) {
         accepted.push(item);
         return item;
@@ -253,10 +270,6 @@ export function demoRecordings(
         if (duplicate({ ...r, channel })) return ruleExists();
         r.channel = channel;
         r.channel_name = station?.name ?? null;
-        // Refill the earliest matching slots, keeping the chosen airing and any recording under way.
-        scheduled = scheduled.filter(
-          (item) => item.rule !== id || item.state === "recording" || item.program_start === pick.start,
-        );
         for (const [key, item] of skipped)
           if (item.rule === id && channel && item.channel !== channel) skipped.delete(key);
       }
@@ -277,7 +290,9 @@ export function demoRecordings(
     if (method === "DELETE" && kind === "rules") {
       picks.delete(id);
       if (!rules.delete(id)) return missing();
-      scheduled = scheduled.filter((item) => item.rule !== id);
+      // One under way is left recording: stopping it is the recording's own (the client's `unrecord`).
+      scheduled = scheduled.filter((item) => item.rule !== id || item.state === "recording");
+      for (const item of scheduled) if (item.rule === id) item.rule = null;
       for (const [key, item] of skipped) if (item.rule === id) skipped.delete(key);
       for (const item of recorded) if (item.rule === id) item.rule = null;
       return empty();
@@ -286,7 +301,8 @@ export function demoRecordings(
     if (method === "DELETE" && !restore) {
       const upcoming = scheduled.findIndex((r) => r.id === id);
       if (upcoming >= 0) {
-        skipped.set(id, scheduled.splice(upcoming, 1)[0]!);
+        const item = scheduled.splice(upcoming, 1)[0]!;
+        if (item.rule) skipped.set(id, item);
         return empty();
       }
       const completed = recorded.findIndex((r) => r.id === id);
