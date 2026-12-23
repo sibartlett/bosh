@@ -48,7 +48,8 @@ and audio are encoded. Two MP4 files can play differently if one uses
 H.264 video and the other uses HEVC.
 
 While streaming, open **Settings → How it plays** in the player
-to see which tracks changed.
+to see which tracks changed. [Compare playback examples](/docs/reference/playback-and-transcoding/)
+to see why Bosh might convert just the sound.
 
 - **Direct Play** sends the original file to the player.
 - **Direct Stream** repackages the tracks for streaming. Bosh can keep

@@ -51,6 +51,7 @@ If you manage Bosh, open **Settings → Playback**. Check that the
 **Video conversion** needs to be on. Check **Activity** for other
 streams if the server has reached a limit.
 
+For repeated stalls, [compare the player with Activity](/docs/reference/playback-and-transcoding/#track-down-buffering).
 If several conversions slow the server down, [check hardware acceleration](/docs/managing-your-server/hardware-acceleration/).
 If you can repeat the problem, [collect playback details](/docs/troubleshooting/logs/)
 before restarting the server.

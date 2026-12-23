@@ -102,12 +102,81 @@ const features = [
 ];
 
 // Keep the examples in the household guides on the same sample profile.
-const maya = { path: "account/profiles/demo-jamie", title: "Maya", width: 1440, height: 960 };
+const maya = { path: "account/profiles/demo-jamie", title: "Maya", width: 1440, height: 960, pad: true };
+
+// Point out the detail named in each caption without moving the controls.
+async function highlight(locator) {
+  await locator.evaluate((element) => {
+    element.style.outline = "3px solid #ffd267";
+    element.style.outlineOffset = "3px";
+    element.style.borderRadius = "5px";
+  });
+}
+
 const guides = [
+  {
+    name: "now-playing",
+    path: "activity",
+    title: "Activity",
+    width: 1152,
+    height: 900,
+    scale: 2,
+    async subject(page) {
+      const session = page.getByRole("listitem", { name: /Riley on Kitchen iPad/ });
+      await highlight(session.getByRole("button", { name: "How it plays" }));
+      return session;
+    },
+  },
+  {
+    name: "ready-download",
+    path: "activity/downloads",
+    title: "Activity",
+    width: 390,
+    height: 900,
+    scale: 2,
+    pad: true,
+    async subject(page) {
+      const movie = page.getByRole("listitem").filter({ hasText: "Sprite Fright" });
+      await highlight(movie.getByText("Ready", { exact: true }));
+      return movie;
+    },
+  },
+  {
+    name: "quiet-hours",
+    path: "settings/server",
+    title: "Server",
+    pad: true,
+    width: 390,
+    height: 900,
+    scale: 2,
+    async subject(page) {
+      const hours = page.getByRole("group", { name: "Quiet hours" });
+      await highlight(hours.locator("label").filter({ hasText: "The four quietest hours" }));
+      return hours;
+    },
+  },
+  {
+    name: "how-it-plays",
+    path: "play/llama-drama",
+    title: "Caminandes",
+    // Keep the track comparison above the live playback counters.
+    clip: { x: 692, y: 0, width: 460, height: 320 },
+    width: 1152,
+    height: 900,
+    scale: 2,
+    async subject(page) {
+      await page.getByRole("button", { name: /^Settings:/ }).click();
+      await page
+        .getByRole("dialog", { name: "Settings" })
+        .getByRole("button", { name: /How it plays/ })
+        .click();
+      const panel = page.getByRole("complementary", { name: "How it plays" });
+      await highlight(panel.getByRole("row", { name: /Video.*Direct Play/ }));
+    },
+  },
   {
     ...maya,
     name: "check-title",
-    file: "check-title.webp",
     async subject(page) {
       const search = page.getByRole("searchbox", { name: "Check a title" });
       await search.fill("Tears of Steel");
@@ -124,14 +193,13 @@ const guides = [
     path: maya.path + "/can-do",
     width: 390,
     name: "download-permissions",
-    file: "download-permissions.webp",
     async subject(page) {
       const downloads = page.getByRole("region", { name: "Downloads" });
       await downloads.getByRole("checkbox", { name: /^iPad/, checked: true }).waitFor();
       return downloads.locator("fieldset");
     },
   },
-];
+].map((guide) => ({ ...guide, file: `${guide.name}.webp` }));
 
 // Capture Home once the featured logo has replaced the text title.
 async function showFeaturedLogo(page) {
@@ -353,7 +421,7 @@ async function takeScreenshot(browser, capture, fixture, directory, encoder) {
     if (path === "live" && fixture.artwork) await page.getByText("Northline 6", { exact: true }).first().waitFor();
     const subject = capture.subject ? await capture.subject(page) : null;
     // Leave room around the controls when the article rounds the image corners.
-    if (subject && guides.includes(capture)) {
+    if (subject && capture.pad) {
       await subject.evaluate((element) => {
         element.style.padding = "16px";
         element.style.marginInline = "-16px";

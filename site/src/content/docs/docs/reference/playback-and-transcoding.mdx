@@ -1,0 +1,96 @@
+---
+title: Understand playback and transcoding
+description: Find out why the same movie plays directly on a TV but needs conversion on a phone.
+sidebar:
+  order: 2.5
+---
+
+## See what your device receives
+
+1. Stream a movie or episode in the Bosh web player. These details
+   aren’t available when you play a download.
+2. Tap the screen or move the pointer and open **Settings → How it plays**.
+   Check **Why** for the reason Bosh chose this method.
+3. Under **What goes in and comes out**, compare **In** (the file)
+   with **Out** (what reaches your player). Check **Video** and
+   **Audio** separately. Transcoding means converting a track as you watch.
+
+<figure>
+
+![How it plays shows 1280 by 720 SDR video going in and Direct Play going out. Audio also says Direct Play.](../../../../assets/docs/how-it-plays.webp)
+
+<figcaption>The highlighted row shows the original picture reaching the browser unchanged. [Play *Llama Drama*](/demo/play/llama-drama) to see the simulated decision.</figcaption>
+</figure>
+
+## What can stay the same?
+
+Suppose you have a movie with H.264 video and AAC sound. Those names
+tell you how the picture and sound are encoded. The container, such
+as MP4 or MKV, holds the tracks together.
+
+- With **Direct Play**, your TV can open the MP4 and play both tracks.
+  Bosh sends the original file.
+- Now try an MKV copy in a browser that can play both tracks but
+  can’t open the container. With **Direct Stream**, Bosh repackages
+  the tracks without changing the picture or sound.
+- Switch to a surround soundtrack the browser can’t play. If you
+  see **Direct Stream · Audio Transcoding**, Bosh can send the original
+  video and convert just the sound to a format such as AAC. Switch
+  back to the compatible track and check **Audio** again.
+
+See [Media formats](/docs/reference/media-formats/) for file extensions
+and subtitle formats.
+
+## Why did the picture change?
+
+**Video Transcoding** means Bosh is making a new picture. For example,
+if you choose 720p for a 1080p movie under **Settings → Quality**, the
+server scales the video down. If the soundtrack needs conversion too,
+you’ll see **Video and Audio Transcoding**.
+
+Two other changes can require video conversion even at the original
+resolution.
+
+- A movie uses high dynamic range (HDR) for bright
+  highlights and deep shadows. On a screen that can only show
+  standard dynamic range (SDR), Bosh can adjust the brightness and
+  colors to fit. This is called tone mapping. Look for **HDR to SDR**.
+- If a player can’t display picture subtitles, Bosh may need to add
+  them to every frame. This is **subtitle burn-in**. Look for
+  **Drawn into the video** under **Subtitles**. Try a [text track](/docs/using-bosh/playback/#change-the-audio-or-subtitles)
+  the player can draw itself. If subtitles were the only reason for
+  conversion, the original video can play again.
+
+## Is the server using hardware or software?
+
+A server can use a dedicated video encoder on its graphics hardware
+or run a software encoder on its main processor. Software conversion
+can use much more processor time, especially for several movies at once.
+
+An administrator can check **Activity → Dashboard → The transcoder’s
+video conversions** for the share handled by hardware when available.
+That figure covers the selected period. To check which encoders Bosh
+found on this server, see [Use hardware acceleration](/docs/managing-your-server/hardware-acceleration/).
+
+## Track down buffering
+
+1. While the picture stalls, check **Right now** in **How it plays**.
+   If **Loaded** keeps saying **Waiting for data**, the player is
+   running out of video. If several seconds are loaded but **Dropped
+   frames** keeps climbing, try the same scene on another device.
+   The first device may be struggling to display the picture.
+2. For repeated waits, note the time, title, device and playback method.
+   Ask an administrator to find that device in [Activity → Now playing](/docs/managing-your-server/monitor-your-server/#whos-watching-right-now)
+   and open **How it plays** while you’re still watching.
+3. Ask the administrator to check **Activity → Dashboard** while
+   you try the same scene again.
+   - For **Direct Play** away from home, have them check **Sending now**
+     for other traffic sharing the server’s upload. Try a stronger connection.
+   - For **Video Transcoding**, have them compare **The processor**
+     and the video conversion chart for that hour. Try a compatible
+     copy and check whether the load drops.
+4. Change one thing at a time and replay the scene. Check whether
+   **Loaded** stays ahead. Lowering quality can save bandwidth but
+   make the server convert video. Check **Why** again after the change.
+
+If the movie still pauses or never starts, follow [Fix playback problems](/docs/troubleshooting/playback/).

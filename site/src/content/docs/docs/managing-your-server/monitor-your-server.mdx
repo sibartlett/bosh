@@ -1,0 +1,110 @@
+---
+title: Monitor your server
+description: Use Activity to see who’s watching, what’s using bandwidth and why a download hasn’t reached its device.
+sidebar:
+  order: 2.2
+---
+
+As an administrator, open **Activity** in the sidebar.
+On a phone, tap your profile picture and choose **Activity**.
+Confirm your identity if asked. **Live** means updates are arriving.
+If they stop, choose **Try now**.
+
+## Who’s watching right now?
+
+1. In **Now playing**, find the title. Check the profile, device and
+   app to tell two people watching the same episode apart. Look for
+   **Paused** or **Buffering** above the progress bar.
+2. Check whether the device is at home or away. Read the playback
+   method beside the quality. For example, **Direct Play** means the
+   device can play the file as it is.
+3. Select **How it plays**. Compare **Chosen** with **Playing** to see
+   whether the quality changed. **Why** explains the playback method.
+   [Compare the original and outgoing tracks](/docs/reference/playback-and-transcoding/) to see what changed.
+
+<figure>
+
+![Riley has paused Llama Drama at 0:34 on the Kitchen iPad. How it plays is highlighted below Direct Play.](../../../../assets/docs/now-playing.webp)
+
+<figcaption>In the [demo’s simulated session](/demo/activity), open **How it plays** to check Riley’s stream without interrupting it.</figcaption>
+</figure>
+
+Above the cards, **Sending** shows the rate for the visible streams
+in megabits per second (Mbps). **Transcoder** counts sessions using
+the transcoder and shows how many convert video. Repackaging a file
+can use the transcoder without converting the picture.
+
+## Why don’t the totals match?
+
+The owner sees everyone’s sessions, downloads and plays. Other
+administrators see only their own account and member accounts. The
+owner’s and other administrators’ sessions stay private.
+
+The totals in **Now playing** follow those same rules. The machine’s
+processor use and conversion counts on **Dashboard** include work for
+everyone. For example, a conversion can show up on the chart even
+when every card you can see says **Direct Play**.
+
+## What else is running?
+
+Open **Tasks** to see whether Bosh is scanning a folder or making
+pictures for the player’s seek bar. Look at **Past runs**
+for work that’s already finished. If the same files keep failing,
+[check what needs attention](/docs/managing-your-server/manage-background-work/#should-i-wait-or-step-in).
+
+## Has a download reached the device?
+
+1. Open **Activity → Downloads** and find the title, profile and
+   destination device. **Queued** means the job is in line.
+   **Converting** shows how much of the file the server has prepared.
+2. When it says **Ready**, ask the person to open Bosh on that device
+   and stay connected. **Downloading** shows the transfer to the device.
+3. On the receiving device, open **Downloads → This device**.
+   Wait for the title to appear under **On this device** before
+   [going offline](/docs/using-bosh/watch-offline/#find-your-downloads).
+
+<figure>
+
+![Sprite Fright is marked Ready for Alex’s iPhone to collect.](../../../../assets/docs/ready-download.webp)
+
+<figcaption>In the [simulated download queue](/demo/activity/downloads), Alex still needs to open Bosh on the iPhone to collect *Sprite Fright*.</figcaption>
+</figure>
+
+Bosh clears uncollected files after seven days, or sooner if the space
+for downloads fills up. If the row says **Waiting for** the device,
+open Bosh there to restart conversion.
+
+## Was the server busy when playback stalled?
+
+Open **Dashboard** and choose **24 hours** to compare hours, or **7 days**
+or **30 days** to compare days. Choose **Show as a table** below a chart
+to compare exact values.
+
+- **The processor** compares Bosh with the whole computer. If the
+  computer was busy but Bosh used very little, check what else was
+  running. Compare **Memory** the same way.
+- **The transcoder’s video conversions** shows how many ran at once.
+  Check whether they reached the configured limit and, when shown,
+  how much work used [hardware acceleration](/docs/managing-your-server/hardware-acceleration/).
+- **The network** shows how much data Bosh sent at home and away.
+  For a problem happening now, check **Sending now** for the busiest
+  clients over the last ten seconds. Downloads also use bandwidth.
+- **Free space** shows what each disk holds and how much room it has
+  now. If downloads are waiting, [check the disk with the data folder](/docs/managing-your-server/manage-background-work/#when-disk-space-is-low).
+
+## What played earlier?
+
+1. Open **History**. Choose a **Profile**, **Library** or **Device**.
+   For example, choose the TV under **Device** to see what played
+   there across profiles.
+2. Check when the play started, how it played and whether it finished.
+   Scroll for earlier plays. If a title is missing, choose **Clear filters**
+   and check how long Bosh keeps plays.
+
+Under **Settings → Server → History**, **Keep plays for** defaults to
+**1 year**. You can also choose **3 months**, **2 years** or **Forever**.
+
+Shortening this period affects **every account**, including plays you
+can’t see. Check the cutoff date before confirming removal. Extending
+the period later won’t bring those plays back. Removing old plays from
+Activity leaves watched marks and resume points in place.

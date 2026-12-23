@@ -111,6 +111,18 @@ their links. Leave section links on the guide itself.
 **Managing your server.** Below the two starting paths, list the server
 guides in two columns, reading across each row. Use one column on phones.
 
+**Monitor your server.** Start with a session in Activity. Highlight
+How it plays on Riley’s iPad and show why Alex’s ready download still
+needs the phone. Separate visible sessions from whole-server numbers.
+
+**Manage background work.** Follow a movie from scan to poster.
+Show the learned hours beside the manual option. Explain when to wait,
+retry or make previews now, and what stays when previews are off.
+
+**Understand playback and transcoding.** Keep this reference beside
+Media formats. Highlight the video row in the player, change one track
+at a time and pair a viewer’s symptoms with the administrator’s checks.
+
 **Create and manage collections.** Keep this guide beside My List and
 playlists in Watching Bosh. Use one smart collection to show how watch
 history, viewing limits and the library change what each person sees.

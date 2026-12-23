@@ -18,7 +18,8 @@ see the new files before you add them.
   After adding it, [check who has access](/docs/managing-your-household/viewing-limits/).
 
 If you’ve added files to a folder Bosh already watches, choose **Scan now**
-to find them right away. If a file is missing, [check the scan results](/docs/troubleshooting/missing-media/#check-a-single-file).
+to find them right away. To follow identification and artwork after the scan, [check Activity → Tasks](/docs/managing-your-server/manage-background-work/).
+If a file is missing, [check the scan results](/docs/troubleshooting/missing-media/#check-a-single-file).
 If the whole folder is **Offline**, reconnect the drive and choose **Check again**.
 If you deleted files and their titles still show, [forget the files](/docs/troubleshooting/missing-media/#when-a-title-says-it-cant-play).
 

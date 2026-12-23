@@ -61,5 +61,5 @@ start a new login session before starting Bosh again.
 
 Return to **Settings → Playback** and check **Hardware found** again.
 With **Video conversion** on, play a movie and choose a lower resolution
-in the player’s **Settings → Quality**. Check **Activity** for the conversion. If your hardware can’t
+in the player’s **Settings → Quality**. [Find the conversion in Activity](/docs/managing-your-server/monitor-your-server/#was-the-server-busy-when-playback-stalled). If your hardware can’t
 encode the format you need, Bosh can still use the processor.
