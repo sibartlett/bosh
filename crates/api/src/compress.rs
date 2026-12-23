@@ -9,12 +9,12 @@
 //! who sees the answers' sizes guess it, a byte at a time (BREACH).
 
 use std::io::Write;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use axum::body::{Body, Bytes};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use http_body::Body as _;
@@ -104,7 +104,7 @@ pub(crate) fn vary(headers: &mut HeaderMap) {
 /// sent, and carries no secret (no keys, tokens, codes, sessions or stream
 /// addresses). A route added later, even beside these, stays as it is
 /// until it's listed here.
-const COMPRESSED: [&str; 31] = [
+const COMPRESSED: [&str; 30] = [
     "/api/v1/home",
     "/api/v1/requests/rows",
     "/api/v1/requests/rows/{}",
@@ -135,7 +135,6 @@ const COMPRESSED: [&str; 31] = [
     "/api/v1/live/channels",
     "/api/v1/live/start",
     "/api/v1/live/groups",
-    "/api/v1/openapi.json",
 ];
 
 /// Whether `path` is the route `pattern`, segment by segment.
@@ -204,6 +203,37 @@ fn gzip(bytes: &[u8]) -> Option<Vec<u8>> {
     encoder.write_all(bytes).and_then(|()| encoder.finish()).ok().filter(|zipped| zipped.len() < bytes.len())
 }
 
+/// A JSON document that stays the same while the server runs, gzipped when
+/// first asked for so and kept.
+pub(crate) struct Fixed {
+    plain: Bytes,
+    zipped: OnceLock<Bytes>,
+}
+
+impl Fixed {
+    pub(crate) fn new(document: String) -> Self {
+        Self { plain: document.into(), zipped: OnceLock::new() }
+    }
+
+    /// The answer to `request`, gzipped if it accepts that. The first takes
+    /// a turn of `large`'s, and is sent as it is when none comes.
+    pub(crate) async fn answer(&self, request: &HeaderMap, large: &Gzips) -> Response {
+        let zipped = match self.zipped.get() {
+            _ if chosen(request, &[Coding::Gzip]).is_none() => None,
+            Some(kept) => Some(kept.clone()),
+            None => {
+                let made = large.gzip(self.plain.clone()).await;
+                // Boxed, so it's kept without its buffer's spare room.
+                made.map(|zipped| self.zipped.get_or_init(|| zipped.into_boxed_slice().into()).clone())
+            }
+        };
+        let gzip = zipped.is_some().then_some([(header::CONTENT_ENCODING, "gzip")]);
+        let body = zipped.unwrap_or_else(|| self.plain.clone());
+        let headers = [(header::CONTENT_TYPE, "application/json"), (header::VARY, "accept-encoding")];
+        (headers, gzip, body).into_response()
+    }
+}
+
 /// `response`, gzipped when the request accepts it and it's JSON, whole
 /// (its length known) and at least [`AT_LEAST`]. A large one takes a turn
 /// of `large`'s.
@@ -242,7 +272,6 @@ mod tests {
     use std::io::Read;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use axum::response::IntoResponse;
     use flate2::read::GzDecoder;
     use futures_util::FutureExt;
 
@@ -370,9 +399,43 @@ mod tests {
         assert_eq!(bytes(answer).await, bytes(json_answer(LARGE)).await, "whole");
     }
 
+    #[tokio::test]
+    async fn a_document_that_stays_the_same_is_gzipped_once() {
+        let document = Fixed::new(json_text(LARGE));
+        let large = turns();
+        // No turn: as it is, and nothing's kept.
+        tokio::time::pause();
+        let busy = large.turns.clone().acquire_owned().await.unwrap();
+        let plain = document.answer(&accepting("gzip"), &large).await;
+        assert!(plain.headers().get(header::CONTENT_ENCODING).is_none());
+        assert_eq!(bytes(plain).await, json_text(LARGE).as_bytes());
+        drop(busy);
+        tokio::time::resume();
+        let first = document.answer(&accepting("gzip"), &large).await;
+        assert_eq!(first.headers()[header::CONTENT_ENCODING], "gzip");
+        let first = bytes(first).await;
+        let mut back = Vec::new();
+        GzDecoder::new(&first[..]).read_to_end(&mut back).unwrap();
+        assert_eq!(back, json_text(LARGE).as_bytes());
+
+        // Kept: the next needs no turn.
+        let _busy = large.turns.clone().acquire_owned().await.unwrap();
+        let next = document.answer(&accepting("gzip"), &large).now_or_never().expect("it was gzipped again");
+        assert_eq!(next.headers()[header::CONTENT_ENCODING], "gzip");
+        assert_eq!(next.headers()[header::VARY], "accept-encoding");
+        assert_eq!(bytes(next).await, first);
+        let unasked = document.answer(&HeaderMap::new(), &large).await;
+        assert!(unasked.headers().get(header::CONTENT_ENCODING).is_none());
+        assert_eq!(unasked.headers()[header::VARY], "accept-encoding");
+        assert_eq!(bytes(unasked).await, json_text(LARGE).as_bytes());
+    }
+
+    fn json_text(size: usize) -> String {
+        format!("[{}]", vec!["\"same words again\""; size / 19].join(","))
+    }
+
     fn json_answer(size: usize) -> Response {
-        let text = format!("[{}]", vec!["\"same words again\""; size / 19].join(","));
-        ([(header::CONTENT_TYPE, "application/json")], text).into_response()
+        ([(header::CONTENT_TYPE, "application/json")], json_text(size)).into_response()
     }
 
     async fn bytes(response: Response) -> Vec<u8> {
