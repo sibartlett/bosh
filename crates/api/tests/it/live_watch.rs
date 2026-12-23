@@ -65,6 +65,7 @@ struct Server {
     db: db::Db,
     base: String,
     tuning: live::tuning::Tuning,
+    downloads: playback::Downloads,
 }
 
 async fn server() -> Server {
@@ -117,7 +118,17 @@ async fn server() -> Server {
     let live = live::Live::with(context.clone(), db.clone(), connections.clone(), None, Vec::new());
     let tuning =
         live::tuning::Tuning::new(live.clone(), dir.path().join("cache/live"), None, live::tuning::Timings::default());
+    // The accounts' devices are kept with downloads.
+    let playback = playback::Playback::new(
+        context.clone(),
+        db.clone(),
+        catalog.clone(),
+        connections.clone(),
+        playback::Transcoders::new(),
+    );
+    let downloads = playback::Downloads::new(playback, dir.path().join("conversions"));
     let api = Api::new(context, db.clone(), accounts, catalog, connections, jobs, Arc::new(As))
+        .with_downloads(downloads.clone())
         .with_live(live.clone())
         .with_tuning(tuning.clone());
 
@@ -132,7 +143,7 @@ async fn server() -> Server {
     live.refresh(info.id).await.unwrap();
     let change = live::ProviderChange { connection_limit: Some(1), ..Default::default() };
     live.change_provider(info.id, change).await.unwrap();
-    Server { _dir: dir, api, db, base, tuning }
+    Server { _dir: dir, api, db, base, tuning, downloads }
 }
 
 impl Server {
@@ -417,6 +428,32 @@ async fn no_connection_free_says_what_holds_it_and_an_administrator_takes_it_ove
     assert_eq!(held["can_take_over"], false);
     let (status, refused) = s.watch("sam", &news, 1, Some(&held["connection"])).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+}
+
+/// What holds a connection is named as it is now, not as it was when the
+/// watch started, to whoever may see it.
+#[tokio::test]
+async fn a_device_renamed_while_it_watches_holds_its_connection_by_its_new_name() {
+    let s = server().await;
+    let (cbeebies, news) = (s.channel("CBeebies").await, s.channel("News 24").await);
+    let device = Uuid::from_u128(1);
+    s.downloads.browser_connected(SAM.account, device, "Firefox on Mac").await.unwrap();
+    let named = async |name: Option<&str>| {
+        let name = playback::downloads::DeviceChange { name: Some(name.map(str::to_owned)), remove_watched: None };
+        s.downloads.change_device(SAM.account, device, name).await.unwrap();
+    };
+    named(Some("Den")).await;
+    assert_eq!(s.watch("sam", &news, 1, None).await.0, StatusCode::CREATED);
+    let held_on = async |who| {
+        let (status, full) = s.watch(who, &cbeebies, 2, None).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{full}");
+        full["details"]["connections"][0]["viewers"][0]["device"].clone()
+    };
+    assert_eq!(held_on("kid").await, "Den");
+    named(Some("Studio")).await;
+    assert_eq!((held_on("kid").await, held_on("owner").await), (json!("Studio"), json!("Studio")));
+    named(None).await;
+    assert_eq!(held_on("kid").await, Value::Null, "worded as a browser not named");
 }
 
 #[tokio::test]

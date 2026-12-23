@@ -399,14 +399,13 @@ pub(crate) async fn kept_out(
 
 /// Says what the browser `headers` come from is, as History names it:
 /// `named`, the name the person gave it, else its browser and system
-/// ("Firefox on Windows", in the server's language), for plays on the
-/// account's `device`. A failure only leaves the play's device unnamed.
-pub(crate) async fn describe_browser(state: &AppState, headers: &HeaderMap, device: Uuid, named: Option<String>) {
+/// ("Firefox on Windows", in the server's language), for `who`'s plays. A failure only leaves the play's device unnamed.
+pub(crate) async fn describe_browser(state: &AppState, headers: &HeaderMap, who: playback::Who, named: Option<String>) {
     let Some(playback) = state.playback.get() else { return };
     let name = named_or_worded(state, headers, named).await;
     let about =
         playback::DeviceAbout { kind: playback::DeviceKind::Browser, name, app: "Bosh".into(), version: String::new() };
-    if let Err(err) = playback.describe_device(device, &about).await {
+    if let Err(err) = playback.describe_device(who, &about).await {
         tracing::warn!("a browser playing can't be named for History: {err}");
     }
 }

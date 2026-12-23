@@ -627,7 +627,9 @@ The rules that follow from that order:
 ### Taking over, among local viewers
 
 As in Pley: when every connection is held by local viewers, the server says
-which channels hold them and who watches (names only to administrators). A
+which channels hold them and who watches (names only to administrators),
+on which device by the name it has now
+([playback.md](playback.md#an-accounts-devices)). A
 viewer may take over a connection only they watch; an administrator may take
 one no other administrator watches. Everyone ended by a take-over is told,
 in words that name the taker only to people in the same home. A recording

@@ -22,6 +22,7 @@ use std::time::Duration;
 use jobs::{BoxFuture, Class, Done, Handler, JobCx, JobError, Schedule};
 use uuid::Uuid;
 
+use crate::Who;
 use crate::sessions::{PlayState, Playback};
 
 /// The pruning job's kind: plays older than the setting, and the
@@ -305,18 +306,21 @@ pub struct Pruned {
 }
 
 impl Playback {
-    /// Says what `device` is, as the app playing on it names it: History's
-    /// rows name it so. Written as each play is asked for, before it.
-    pub async fn describe_device(&self, device: Uuid, about: &DeviceAbout) -> Result<(), db::DbError> {
+    /// Says what the device `who` plays on is, as the app playing on it
+    /// names it: History's rows of the profile's plays name it so. Written
+    /// as each play is asked for, before it.
+    pub async fn describe_device(&self, who: Who, about: &DeviceAbout) -> Result<(), db::DbError> {
         let now = self.wall_ms();
         let kind = about.kind.as_str();
         let (name, app, version) = (bounded(&about.name), bounded(&about.app), bounded(&about.version));
         let mut tx = self.db().write().await?;
         sqlx::query!(
-            "INSERT INTO play_devices (id, kind, name, app, app_version, seen) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-             ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, name = excluded.name, app = excluded.app,
+            "INSERT INTO play_devices (profile_id, id, kind, name, app, app_version, seen)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT (profile_id, id) DO UPDATE SET kind = excluded.kind, name = excluded.name, app = excluded.app,
                  app_version = excluded.app_version, seen = excluded.seen",
-            device,
+            who.profile,
+            who.device,
             kind,
             name,
             app,
@@ -365,7 +369,7 @@ impl Playback {
                           (SELECT l.library_id FROM copy_parts p JOIN files f ON f.id = p.file_id
                              JOIN locations l ON l.id = f.location_id WHERE p.copy_id = ?4 ORDER BY p.position LIMIT 1),
                           ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13
-                   FROM (SELECT 1) LEFT JOIN play_devices d ON d.id = ?5
+                   FROM (SELECT 1) LEFT JOIN play_devices d ON d.profile_id = ?2 AND d.id = ?5
                    WHERE EXISTS (SELECT 1 FROM works WHERE id = ?3)"#,
                 row.id,
                 row.profile,

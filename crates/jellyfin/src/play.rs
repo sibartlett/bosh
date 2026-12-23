@@ -375,10 +375,11 @@ async fn start(
         app: token.app.clone(),
         version: token.version.clone(),
     };
-    if let Err(err) = jellyfin.inner.playback.describe_device(device, &about).await {
+    let who = Who { profile: token.profile, device };
+    if let Err(err) = jellyfin.inner.playback.describe_device(who, &about).await {
         tracing::warn!("a Jellyfin app's device can't be named for History: {err}");
     }
-    let played = jellyfin.inner.playback.play(Who { profile: token.profile, device }, request).await?;
+    let played = jellyfin.inner.playback.play(who, request).await?;
     // One thing plays on a device: its channel ends.
     jellyfin.end_live_on(token.profile, device);
     let play = Play {

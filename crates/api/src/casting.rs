@@ -460,12 +460,12 @@ async fn channel_caster(
     Ok((casting, viewer, who))
 }
 
-fn channel_error(err: cast::ChannelError, viewer: &Viewer) -> Response {
+async fn channel_error(state: &AppState, err: cast::ChannelError, viewer: &Viewer) -> Response {
     match err {
         cast::ChannelError::Cast(err) => cast_error(err),
         cast::ChannelError::NotAllowed => ApiError::new(ErrorCode::Forbidden, "liveTv.notAllowed").into_response(),
         cast::ChannelError::NoConnectionFree { channel, busy } => {
-            let busy: Vec<_> = busy.into_iter().map(|b| crate::live_watch::busy_view(b, viewer)).collect();
+            let busy = crate::live_watch::busy_views(state, busy, viewer).await;
             ApiError::new(ErrorCode::NoConnectionFree, "liveTv.noConnectionFree")
                 .with_details(serde_json::json!({
                     "connections": busy,
@@ -473,7 +473,7 @@ fn channel_error(err: cast::ChannelError, viewer: &Viewer) -> Response {
                 }))
                 .into_response()
         }
-        cast::ChannelError::Tune(err) => crate::live_watch::tune_error(err, viewer),
+        cast::ChannelError::Tune(err) => crate::live_watch::tune_error(state, err, viewer).await,
     }
 }
 
@@ -538,7 +538,7 @@ pub(crate) async fn cast_channel(
     };
     match casting.cast_channel(who, request).await {
         Ok(started) => channel_started(started),
-        Err(err) => channel_error(err, &viewer),
+        Err(err) => channel_error(&state, err, &viewer).await,
     }
 }
 
@@ -579,7 +579,7 @@ pub(crate) async fn step_channel(
     let key = casting.device_key(&body.device);
     match casting.step_channel(who, &key, body.direction == StepDirection::Next, body.take_over).await {
         Ok(started) => channel_started(started),
-        Err(err) => channel_error(err, &viewer),
+        Err(err) => channel_error(&state, err, &viewer).await,
     }
 }
 

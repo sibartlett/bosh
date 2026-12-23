@@ -26,6 +26,7 @@ use transcoder_api::codec_display_name;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
+use crate::activity::Names;
 use crate::auth::PeerAddress;
 use crate::error::{ApiError, ErrorCode};
 use crate::events::{Audience, Event, EventType, Hub};
@@ -185,7 +186,15 @@ pub(crate) struct BusyViewerView {
     small: bool,
 }
 
-pub(crate) fn busy_view(busy: Busy, caller: &Caller) -> BusyConnection {
+/// What holds each connection, as `caller` may see it: a device by the name
+/// it has now, as Activity calls it.
+pub(crate) async fn busy_views(state: &AppState, busy: Vec<Busy>, caller: &Caller) -> Vec<BusyConnection> {
+    let accounts = busy.iter().flat_map(|b| b.viewers.iter().map(|v| v.account)).collect();
+    let names = Names::read(state, caller.account, accounts).await;
+    busy.into_iter().map(|b| busy_view(b, caller, &names)).collect()
+}
+
+fn busy_view(busy: Busy, caller: &Caller, names: &Names) -> BusyConnection {
     let yours = busy.viewers.iter().any(|v| v.account == caller.account);
     let people = busy.viewers.iter().map(|v| v.profile).collect::<std::collections::HashSet<_>>().len();
     let viewers = busy
@@ -193,11 +202,8 @@ pub(crate) fn busy_view(busy: Busy, caller: &Caller) -> BusyConnection {
         .into_iter()
         .map(|v| {
             let shown = caller.admin || v.account == caller.account;
-            BusyViewerView {
-                name: shown.then_some(v.name),
-                device: shown.then_some(v.device).filter(|d| !d.is_empty()),
-                small: v.small,
-            }
+            let device = names.of(Some(v.account), v.client.kind, v.client.account_device, v.client.device);
+            BusyViewerView { name: shown.then_some(v.name), device: device.filter(|_| shown), small: v.small }
         })
         .collect();
     BusyConnection {
@@ -232,7 +238,7 @@ fn no_transcoder(unplayed: Unplayed) -> ApiError {
     error.with_details(serde_json::json!({ "video": unplayed.video, "audio": unplayed.audio }))
 }
 
-pub(crate) fn tune_error(err: TuneError, caller: &Caller) -> Response {
+pub(crate) async fn tune_error(state: &AppState, err: TuneError, caller: &Caller) -> Response {
     match err {
         TuneError::NotFound => ApiError::not_found().into_response(),
         // Marked, so a client tells it from the server having no Live TV, or stopping.
@@ -240,7 +246,7 @@ pub(crate) fn tune_error(err: TuneError, caller: &Caller) -> Response {
             .with_details(serde_json::json!({ "reason": "offline" }))
             .into_response(),
         TuneError::NoConnectionFree(busy) => {
-            let busy: Vec<BusyConnection> = busy.into_iter().map(|b| busy_view(b, caller)).collect();
+            let busy = busy_views(state, busy, caller).await;
             ApiError::new(ErrorCode::NoConnectionFree, "liveTv.noConnectionFree")
                 .with_details(serde_json::json!({ "connections": busy }))
                 .into_response()
@@ -353,10 +359,11 @@ pub(crate) async fn watch(
     let effective = take!(crate::profile_limits::effective(&state, &caller).await);
     let streams = effective.playing.streams_at_once();
     if let Err(err) = tuning.fits(caller.profile, body.device, streams) {
-        return tune_error(err, &caller);
+        return tune_error(&state, err, &caller).await;
     }
     let named = crate::history::chosen_name(&state, caller.account, body.device).await;
-    crate::history::describe_browser(&state, &headers, body.device, named.clone()).await;
+    let who = playback::Who { profile: caller.profile, device: body.device };
+    crate::history::describe_browser(&state, &headers, who, named.clone()).await;
     // A feed no bigger than its network carries, away from home.
     let mut plays = body.profile.live_plays();
     plays.max_kbps = state
@@ -385,7 +392,7 @@ pub(crate) async fn watch(
     };
     let watching = match tuning.watch(request).await {
         Ok(watching) => watching,
-        Err(err) => return tune_error(err, &caller),
+        Err(err) => return tune_error(&state, err, &caller).await,
     };
     // One thing plays on a device: its film ends once the channel plays, so
     // a channel that fails to start leaves the film playing (as a change of
