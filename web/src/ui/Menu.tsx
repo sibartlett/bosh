@@ -6,6 +6,7 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { cx } from "./cx";
+import { markOpened } from "./modal";
 
 /** The menus open now, newest last: Escape closes only the newest. */
 const opened: object[] = [];
@@ -108,6 +109,7 @@ export function Menu(props: {
   useEffect(() => {
     const menu = panel.current;
     if (!props.open || !menu) return;
+    markOpened(menu);
     // With a remote or a controller, the menu comes into sight whole, below
     // the top bar, and focus then moves within it (shell/tv.ts).
     const remote = document.documentElement.matches(".tv, [data-pad-focus]");

@@ -201,6 +201,7 @@ function Browser(props: {
       ref={panel}
       id={props.id}
       tabIndex={-1}
+      data-nav-dismiss=""
       aria-label={props.label}
       onKeyDown={onKeyDown}
       className="flex flex-col gap-2 rounded-md border border-line-control bg-paper p-3"

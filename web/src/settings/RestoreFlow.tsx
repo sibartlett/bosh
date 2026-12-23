@@ -485,7 +485,7 @@ export function RestoreScreen(props: {
       // Shut by the browser all the same (a second Escape): the restore goes on, so it's shown again.
       onClose={(event) => {
         const element = event.currentTarget;
-        if (!element.open && typeof element.showModal === "function") element.showModal();
+        if (!element.open) showModal(element);
       }}
       className="restore-screen fixed inset-0 m-0 grid h-dvh max-h-none w-screen max-w-none place-items-center overflow-auto border-0 bg-paper px-4 py-6 text-ink"
     >

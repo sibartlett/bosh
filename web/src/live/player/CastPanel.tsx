@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { PIcon } from "../../player/icons";
 import type { Target } from "../../remote/socket";
 import { playingLine } from "../../shell/DeviceMenu";
+import { markOpened } from "../../ui/modal";
 import { kindName } from "../cast";
 import { behindWords } from "./data";
 
@@ -63,6 +64,7 @@ export function CastPanel(props: {
   const { t } = useTranslation(["live", "player"]);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    if (ref.current) markOpened(ref.current);
     ref.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
   }, []);
   const here = props.on === null;

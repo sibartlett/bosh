@@ -8,6 +8,7 @@ import { clock, count, decimal, rangeName, resolution } from "../format";
 import { i18n } from "../i18n";
 import { qualityLabel, type QualityName } from "../quality";
 import type { components } from "../schema";
+import { markOpened } from "../ui/modal";
 import { PIcon } from "./icons";
 import { chapterAt, type Chapter } from "./markers";
 import { offsetLabel, speedLabel, SPEEDS, SUB_BACKS, SUB_COLORS, SUB_SIZES, type SubtitleStyle } from "./prefs";
@@ -89,6 +90,7 @@ function Panel(props: { id: string; label: string; view: string; wide?: boolean;
   useEffect(() => {
     const panel = ref.current;
     if (!panel) return;
+    markOpened(panel);
     const target =
       panel.querySelector<HTMLElement>("input:checked") ?? panel.querySelector<HTMLElement>("button, input");
     target?.focus({ preventScroll: true });

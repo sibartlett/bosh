@@ -7,7 +7,7 @@
 // from it (a recording rule's).
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { closeModal, showModal } from "./modal";
+import { closeModal, lastOpened, showModal } from "./modal";
 
 export type BackOutOptions = {
   /** Something has changed since it opened. */
@@ -18,10 +18,6 @@ export type BackOutOptions = {
   onClose: () => void;
 };
 
-/** The topmost open modal dialog: the one Escape and Back are for. */
-function topmost(): HTMLDialogElement | null {
-  return [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")].pop() ?? null;
-}
 
 /**
  * The back-out rules for `dialog` while it's `open`: what Cancel and the
@@ -58,7 +54,7 @@ export function useBackOut(dialog: RefObject<HTMLDialogElement | null>, open: bo
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       const element = dialog.current;
-      if (!element || topmost() !== element) return;
+      if (!element || lastOpened("dialog[open]") !== element) return;
       const { dirty, saving } = now.current;
       const composing = event.isComposing || event.keyCode === 229;
       if (composing || saving || (dirty && event.repeat)) {

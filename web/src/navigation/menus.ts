@@ -1,14 +1,29 @@
 // A controller cannot operate the browser's native popup. Show the same
 // choices in a modal and commit only on OK, so Back leaves the field alone.
-import { closeModal, showModal } from "../ui/modal";
+import { closeModal, lastOpened, showModal } from "../ui/modal";
 const unavailable = ":disabled, [hidden], optgroup[hidden] *, optgroup:disabled *";
 
-export function activeMenu() {
-  return [...document.querySelectorAll("dialog[open], [role=dialog]")].pop();
+/** The dialog or menu the arrows keep to: the last opened. */
+export const activeMenu = () => lastOpened("dialog[open], [role=dialog]");
+
+/**
+ * What's open in place on the page or in its open dialog, and closes on
+ * Escape (`data-nav-dismiss`, the folder picker): the one focus is in,
+ * else the last.
+ */
+function openInPlace(within: ParentNode) {
+  const all = [...within.querySelectorAll("[data-nav-dismiss]")];
+  return all.find((el) => el.contains(document.activeElement)) ?? all.at(-1);
 }
 
+/** Back: closes what's open, the innermost first, as Escape does. Whether anything was. */
 export function dismissMenu(escape: () => void) {
   const open = activeMenu();
+  const inPlace = openInPlace(open ?? document);
+  if (inPlace) {
+    inPlace.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    return true;
+  }
   if (!open) return false;
   if (open instanceof HTMLDialogElement) {
     if (open.dispatchEvent(new Event("cancel", { cancelable: true }))) closeModal(open);
