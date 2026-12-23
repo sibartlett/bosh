@@ -101,7 +101,9 @@ choose **Remove address**.
 Open the profile menu and switch to the new profile. Check that its Home
 page shows the titles you expect.
 [Try switching between Alex and Maya in the demo](/demo/). The demo uses
-sample profiles and doesn’t send invitations.
+sample profiles and doesn’t send invitations. In **Account → Profile**,
+change a name or subtitle preference, then switch profiles to see which
+settings belong to each person.
 
 ## Protect a profile with a PIN
 

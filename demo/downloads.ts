@@ -2,12 +2,11 @@
 // devices (Alex's iPhone, iPad and an older iPhone of the same name, and
 // Swiftfin on the kitchen iPad), each profile's downloads in several
 // states, and who may download where (Alex manages and sends; Riley
-// downloads anywhere; Maya only on the iPad). The demo converts nothing,
-// so nothing moves on; what's asked for waits in the queue, and this
-// browser's own check-ins collect nothing. This browser is one of the
+// downloads anywhere; Maya only on the iPad). This browser is one of the
 // devices too, recorded as it's first asked about, so any profile names it.
 import type { components } from "../web/src/schema";
 import { day, hour } from "./clock";
+import type { Arrival } from "./notices";
 import { json } from "./respond";
 import films from "./media.json";
 
@@ -30,6 +29,8 @@ interface Device {
 interface Held {
   profile: string;
   download: Download;
+  /** When a sample device's simulated transfer began: none for one that has ended, or never moves. */
+  start?: number;
 }
 
 /** Who may download where: on any device, or only these; sending; managing. */
@@ -44,9 +45,17 @@ const IPAD = "0193a000-0000-7000-8000-00000000d002";
 const OLD_IPHONE = "0193a000-0000-7000-8000-00000000d003";
 const SWIFTFIN = "0193a000-0000-7000-8000-00000000d004";
 
+/** The sample devices downloads are sent to. Nothing is sent to this browser. */
+const COLLECTING = [IPHONE, IPAD, OLD_IPHONE];
+/** How long after it's asked for a download starts converting, is ready, starts to be collected, and is on its device. */
+const CONVERTS = 4_000;
+const READY = 14_000;
+const COLLECTS = 18_000;
+const COLLECTED = 26_000;
+
 export function createDownloads(
   startedAt: number,
-  profiles: { id: string; name: string; picture: string | null }[],
+  profiles: { id: string; name: string; picture?: string | null }[],
   ids: { owner: string; riley: string; child: string },
   sees: (profile: string, work: string) => boolean,
 ) {
@@ -124,6 +133,49 @@ export function createDownloads(
     made(ids.child, "glass-half", IPAD, "queued"),
   ];
 
+  // How far the samples are as the visit starts, as the progress each is made with says. By the tab's own clock, so
+  // a reload finds them where they'd got to, their notices read or not.
+  const begun: Partial<Record<Download["state"], number>> = { queued: 0, converting: 8_200, collecting: 21_000 };
+  for (const item of held) {
+    const elapsed = begun[item.download.state];
+    if (elapsed !== undefined) item.start = startedAt - elapsed;
+  }
+  /** Moves each transfer on to where it would be now. */
+  function advance() {
+    const now = Date.now();
+    for (const item of held) {
+      const { start } = item;
+      if (start === undefined) continue;
+      const d = item.download;
+      const elapsed = now - start;
+      if (elapsed < CONVERTS) continue;
+      if (elapsed < READY) {
+        d.state = "converting";
+        d.progress = (elapsed - CONVERTS) / (READY - CONVERTS);
+        continue;
+      }
+      d.progress = null;
+      d.ready = start + READY;
+      d.bytes ??= 180_000_000;
+      if (elapsed < COLLECTS) d.state = "ready";
+      else if (elapsed < COLLECTED) {
+        d.state = "collecting";
+        d.fetched_bytes = Math.floor((d.bytes * (elapsed - COLLECTS)) / (COLLECTED - COLLECTS));
+      } else {
+        d.state = "on_device";
+        d.collected = start + COLLECTED;
+        d.fetched_bytes = d.bytes;
+        delete item.start;
+      }
+    }
+  }
+  /** The profile's downloads that became ready during this visit, not the samples ready before it. */
+  function arrivals(profile: string): Arrival[] {
+    advance();
+    return held.flatMap(({ profile: whose, download: { work, ready } }) =>
+      whose === profile && ready != null && ready >= startedAt ? [{ kind: "download_ready", work, time: ready }] : [],
+    );
+  }
   const nameOf = (profile: string) => profiles.find((p) => p.id === profile)?.name ?? "";
   const manages = (profile: string) => rights[profile]?.manage ?? false;
   const mayOn = (profile: string, device: string) => {
@@ -185,6 +237,7 @@ export function createDownloads(
     detailOf: (work: string) => Schema["WorkDetail"] | undefined,
   ): Promise<Response | undefined> {
     const path = url.pathname;
+    advance();
     const { method } = request;
     // By the name its page has now: Alex can have edited it since.
     const named = ({ download }: Held): Download => ({
@@ -205,9 +258,13 @@ export function createDownloads(
       const body = (await request.json()) as Schema["DownloadAskBody"];
       const r = rights[viewer];
       if (!r || !mayOn(viewer, body.device)) return refuse(403, "not_there", "Not one of your download devices.");
-      if (!body.works.every((work) => sees(viewer, work))) return refuse(404, "not_found", "Title not found.");
+      if (!body.works.every((work) => sees(viewer, work) && detailOf(work)?.available))
+        return refuse(404, "not_found", "Title not found.");
       const added = body.works.map((work) => made(viewer, work, body.device, "queued", { size: body.size }));
-      for (const h of added) h.download.asked = Date.now();
+      for (const h of added) {
+        h.download.asked = Date.now();
+        if (COLLECTING.includes(body.device)) h.start = h.download.asked;
+      }
       held.push(...added);
       return json({ downloads: added.map(named) } satisfies Schema["DownloadsView"], { status: 201 });
     }
@@ -234,7 +291,7 @@ export function createDownloads(
     const device = /^\/api\/v1\/devices\/([^/]+)(\/downloads)?$/.exec(path);
     if (device) {
       const id = device[1]!;
-      // This browser: said what it is, and its check-ins collect nothing, as the demo converts nothing.
+      // This browser: said what it is, and its check-ins collect nothing: only the sample devices do.
       if (method === "PUT") {
         here(id).keeps = true;
         return empty();
@@ -327,5 +384,5 @@ export function createDownloads(
       .map((d) => ({ id: d.id, kind: d.kind, name: deviceName(d), seen: d.seen }));
   }
 
-  return { request, limitsOf, limitsDevices };
+  return { request, limitsOf, limitsDevices, arrivals, moving: () => held.some((item) => item.start !== undefined) };
 }

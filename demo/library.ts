@@ -5,7 +5,7 @@ import { badRequest, invalid } from "./respond";
 import { keep } from "./storage";
 
 type Schema = components["schemas"];
-type Selection = Pick<Schema["Limits"], "libraries" | "hidden" | "shown" | "show" | "unrated">;
+type Selection = Pick<Schema["Limits"], "libraries" | "hidden" | "shown" | "show" | "unrated" | "wanting">;
 export type Collection = Pick<Schema["CollectionInfo"], "id" | "title" | "library" | "summary" | "sort"> & {
   works: string[];
   /** When it was made and last changed, for the Collections tab's sorts: 0 for the sample. */
@@ -17,9 +17,13 @@ type Edit = {
   fields?: Partial<Pick<Schema["WorkDetail"], "title" | "date" | "content_rating" | "genres" | "summary">>;
   artwork?: Record<string, string>;
 };
-/** What limits a profile's viewing, with its age today. */
-export type Limits = Selection & { age: number | null };
+/** What limits a profile's viewing, with its age today and its name, for saying why a title is hidden. */
+export type Limits = Selection & { age: number | null; name: string };
 export interface LibraryState {
+  /** The request for the one title that isn't here. Dismissed, it's off Requests with the title kept. */
+  request: { profile: string; made: number; dismissed?: boolean } | null;
+  /** Whether the sample request for Spring was taken off Requests. */
+  sampleDismissed: boolean;
   labels: Record<string, string[]>;
   edits: Record<string, Edit>;
   order: string[];
@@ -28,9 +32,20 @@ export interface LibraryState {
   child: Selection;
 }
 
+/** The one title that isn't here to begin with, for a visitor to request. */
+export const requestableMovie = "the-daily-dweebs";
+/** When a request made at `made` has its title here. */
+export const arrivesAt = (made: number) => made + 20_000;
+/** Whether a title is in the library: the requestable one only once its request has come in. */
+export const isHere = ({ request }: LibraryState, id: string) =>
+  id !== requestableMovie || (!!request && Date.now() >= arrivesAt(request.made));
+export const onItsWay = (lib: LibraryState) => !!lib.request && !isHere(lib, requestableMovie);
+
 const key = demoStorageKey + ":library";
 export function loadLibrary(movies: string[], labels: LibraryState["labels"]) {
   const initial = (): LibraryState => ({
+    request: null,
+    sampleDismissed: false,
     labels: { ...labels },
     edits: {},
     order: ["movies", "shows"],
@@ -46,7 +61,7 @@ export function loadLibrary(movies: string[], labels: LibraryState["labels"]) {
       },
     ],
     rows: { home: [], movies: [], shows: [] },
-    child: { libraries: null, hidden: [], shown: [], show: "as_well", unrated: false },
+    child: { libraries: null, hidden: [], shown: [], show: "as_well", unrated: false, wanting: false },
   });
   const lib = initial();
   let last: string | null = null;
@@ -55,7 +70,10 @@ export function loadLibrary(movies: string[], labels: LibraryState["labels"]) {
     try {
       const saved = localStorage.getItem(key);
       if (saved === last) return false;
-      Object.assign(lib, saved ? JSON.parse(saved) : initial());
+      const fresh = initial();
+      const kept: Partial<LibraryState> = saved ? JSON.parse(saved) : {};
+      // A limit added since it was saved starts as it does for a new visitor.
+      Object.assign(lib, fresh, kept, { child: { ...fresh.child, ...kept.child } });
       last = saved;
       return true;
     } catch {

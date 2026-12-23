@@ -1,5 +1,6 @@
 import type { components } from "../web/src/schema";
 import { sampleEpisode, smallHeight, videoHeight, videoFile } from "./media-format";
+import type { State } from "./state";
 
 type Schema = components["schemas"];
 export const subtitlesPath = `/api/v1/demo/${sampleEpisode}.vtt`;
@@ -61,6 +62,18 @@ export const chosenBy = (body: Schema["PlayBody"], before: Choices = {}): Choice
   subtitles: body.subtitles === undefined ? before.subtitles : body.subtitles,
   quality: body.quality ?? before.quality,
 });
+
+/**
+ * What Llama Drama plays with: what the profile chose for it, else its subtitle settings, whose language is the
+ * profile's own where none is chosen.
+ */
+export function sampleChoicesOf({ details, sampleChoices = {} }: State): Choices {
+  const [language] = (details?.subtitle_language ?? details?.language ?? "en").split("-");
+  const english = language === "en" || language === "eng";
+  const usual = details?.subtitles === "always" && english ? descriptionTrack : null;
+  const { subtitles = usual, quality } = sampleChoices;
+  return { subtitles, quality };
+}
 
 const subtitlesOf = ({ subtitles }: Choices) => (subtitles === descriptionTrack ? descriptionTrack : null);
 

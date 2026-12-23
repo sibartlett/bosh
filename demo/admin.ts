@@ -1,4 +1,5 @@
 import type { components, paths } from "../web/src/schema";
+import type { activity } from "./activity";
 import { casting, devices } from "./devices";
 import { libraries, ownerId, serverName, zone } from "./household";
 import { episodeCount, movies, showTitle } from "./catalog";
@@ -14,7 +15,13 @@ type ReadFixtures = { [Path in keyof paths]?: ReadBody<paths[Path]> };
 const emptyPage = { items: [], total: 0 };
 
 /** The server's administration pages' answers, for the libraries the profile sees. */
-export function serverRead(url: URL, startedAt: number, shown: typeof libraries): unknown {
+export function serverRead(
+  url: URL,
+  startedAt: number,
+  shown: typeof libraries,
+  plays: ReturnType<typeof activity>,
+  name: (id: string) => string,
+): unknown {
   const path = url.pathname;
   const timeFrom = relativeTime(startedAt);
   const now = new Date();
@@ -23,7 +30,7 @@ export function serverRead(url: URL, startedAt: number, shown: typeof libraries)
   if (nextBackup <= now) nextBackup.setDate(nextBackup.getDate() + 1);
   const watching: Schema["ActivitySession"] = {
     id: "demo-activity-session",
-    profile: { id: "demo-riley", name: "Riley" },
+    profile: { id: "demo-riley", name: name("demo-riley") },
     device: { kind: "jellyfin", name: "Kitchen iPad", app: "Swiftfin" },
     work: {
       id: "llama-drama",
@@ -45,6 +52,29 @@ export function serverRead(url: URL, startedAt: number, shown: typeof libraries)
     quality: { chosen: "original", playing: "original" },
     copy: { id: "llama-drama-copy" },
   };
+  // Under each profile's name now: it can have changed since.
+  const named = <T extends { profile: { id: string; name: string } }>(play: T): T => ({
+    ...play,
+    profile: { ...play.profile, name: name(play.profile.id) },
+  });
+  const sessions = plays.sessions().map(named);
+  const samplePlay: Schema["PlayView"] = {
+    id: "demo-play",
+    profile: { id: ownerId, name: name(ownerId) },
+    work: { id: "coffee-run", kind: "movie", title: "Coffee Run", year: 2020 },
+    library: libraries[0]!,
+    device: { name: "Den TV", kind: "cast", app: "", version: "" },
+    method: "direct",
+    started: timeFrom(-2 * hour),
+    ended: timeFrom(-2 * hour + 184_000),
+    played_ms: 184_000,
+    finished: true,
+  };
+  const history = [...plays.history().map(named), samplePlay];
+  /** Each value once, in the order they were last played with. */
+  const each = <T>(values: T[]) => [...new Set(values)];
+  const matches = (key: string, value: string | null | undefined) =>
+    !url.searchParams.has(key) || url.searchParams.get(key) === value;
   const range = url.searchParams.get("range") ?? "24h";
   const buckets = range === "7d" ? 7 : range === "30d" ? 30 : 24;
   const bucketSize = range === "24h" ? hour : day;
@@ -149,12 +179,12 @@ export function serverRead(url: URL, startedAt: number, shown: typeof libraries)
       ],
     },
     "/api/v1/network/settings": casting,
-    "/api/v1/network/proxies": { changes: true, owner: "Alex", proxies: [] } satisfies Schema["TrustedProxies"],
+    "/api/v1/network/proxies": { changes: true, owner: name(ownerId), proxies: [] } satisfies Schema["TrustedProxies"],
     // Bosh's address: at home only, as a new server starts; the checks need a real one.
     "/api/v1/network/address": {
       way: "home",
       changes: true,
-      owner: "Alex",
+      owner: name(ownerId),
       local: "http://192.0.2.10:2674",
       browser: { at: "home", address: "192.0.2.30" },
     },
@@ -255,8 +285,15 @@ export function serverRead(url: URL, startedAt: number, shown: typeof libraries)
     "/api/v1/jobs/stats": { time_zone: zone, days: 7, items: [] },
     "/api/v1/jobs": { coming: [], retrying: [], retrying_total: 0, running: [], waiting: [] },
     "/api/v1/activity/sessions": {
-      items: [watching],
-      totals: { playing: 0, paused: 1, kbps: 0, away_kbps: 0, transcoder: 0, converting_video: 0 },
+      items: [...sessions, watching],
+      totals: {
+        playing: sessions.filter((s) => s.state !== "paused").length,
+        paused: 1 + sessions.filter((s) => s.state === "paused").length,
+        kbps: 0,
+        away_kbps: 0,
+        transcoder: 0,
+        converting_video: 0,
+      },
     },
     "/api/v1/activity/sending": { items: [], clients: 0, kbps: 0 },
     "/api/v1/activity/server": {
@@ -281,25 +318,20 @@ export function serverRead(url: URL, startedAt: number, shown: typeof libraries)
     },
     "/api/v1/activity/history": {
       kept: "forever",
-      choices: { profiles: [{ id: ownerId, name: "Alex" }], libraries, devices: ["Den TV"] },
+      choices: {
+        profiles: each(history.map((play) => play.profile.id)).map((id) => ({ id, name: name(id) })),
+        libraries,
+        devices: each(history.map((play) => play.device.name ?? "")),
+      },
       items:
-        url.searchParams.has("before") ||
-        (url.searchParams.has("profile") && url.searchParams.get("profile") !== ownerId)
+        url.searchParams.has("before") || url.searchParams.has("after")
           ? []
-          : [
-              {
-                id: "demo-play",
-                profile: { id: ownerId, name: "Alex" },
-                work: { id: "coffee-run", kind: "movie", title: "Coffee Run", year: 2020 },
-                library: libraries[0]!,
-                device: { name: "Den TV", kind: "cast", app: "", version: "" },
-                method: "direct",
-                started: timeFrom(-2 * hour),
-                ended: timeFrom(-2 * hour + 184_000),
-                played_ms: 184_000,
-                finished: true,
-              },
-            ],
+          : history.filter(
+              (play) =>
+                matches("profile", play.profile.id) &&
+                matches("device", play.device.name) &&
+                matches("library", play.library?.id),
+            ),
     },
     "/api/v1/server/backups": {
       folder: "/data/bosh/backups",

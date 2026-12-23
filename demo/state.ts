@@ -13,6 +13,16 @@ export interface WatchState {
   at?: number;
 }
 
+/** What Account → Profile changes of a profile, beside its look and autoplay. */
+export const profileFields = [
+  "name",
+  "language",
+  "interface_language",
+  "audio_language",
+  "subtitle_language",
+  "subtitles",
+] as const;
+
 export interface State {
   watch: Record<string, WatchState>;
   list: string[];
@@ -21,12 +31,16 @@ export interface State {
   read?: Record<number, boolean>;
   /** Explicit choice for Caminandes, the only show. */
   following?: boolean | null;
+  /** When a new episode of the show arrives, set as the profile starts to follow it; 0 once the profile began it first. */
+  episodeArrivesAt?: number;
   playlists?: DemoPlaylist[];
   /** The profile's own ratings, 1 to 10, by work. */
   ratings?: Record<string, number>;
   /** Its look and whether it plays on, as Settings → Appearance and the queue set them. */
   appearance?: Partial<components["schemas"]["AppearanceView"]>;
   autoplay?: boolean;
+  /** Its details as Account → Profile set them. */
+  details?: Partial<Pick<components["schemas"]["ProfileView"], (typeof profileFields)[number]>>;
   /** The subtitles and quality it chose for the sample episode, the one title with any to choose. */
   sampleChoices?: Choices;
   /** Live TV: its starred channels, and those it watched, most recent first. */

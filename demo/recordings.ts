@@ -15,8 +15,9 @@ export function demoRecordings(
   startedAt: number,
   programs: (channel: string, from: number, to: number) => Program[],
   sampleDuration: number,
+  ownerName: () => string,
 ) {
-  const owner = { profile: ownerId, profile_name: "Alex" };
+  const owner = { profile: ownerId, profile_name: ownerName() };
   const rule: Rule = {
     ...owner,
     id: "demo-recording-rule",
@@ -79,6 +80,10 @@ export function demoRecordings(
     if (!match) return;
     const [, kind, id, restore] = match;
     refresh();
+    // Under the owner's name now: it can have changed since.
+    owner.profile_name = ownerName();
+    for (const item of [...rules.values(), ...scheduled, ...skipped.values(), ...recorded])
+      item.profile_name = owner.profile_name;
     const { method } = request;
     const owns = profile === ownerId;
     const ruleView = (r: Rule): Rule => ({
@@ -101,7 +106,10 @@ export function demoRecordings(
       return json({ items, total: owns ? recorded.length : 0 });
     }
     if (!owns)
-      return json({ code: "forbidden", message: "Only Alex can schedule recordings in the demo." }, { status: 403 });
+      return json(
+        { code: "forbidden", message: `Only ${owner.profile_name} can schedule recordings in the demo.` },
+        { status: 403 },
+      );
 
     if (method === "POST" && kind === "rules" && !id) {
       const body = (await request.json()) as Schema["NewRule"];

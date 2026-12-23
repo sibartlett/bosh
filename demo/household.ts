@@ -6,6 +6,7 @@ import { invalid, json } from "./respond";
 import { cleanLabels, orderedLibraries, type LibraryState, type Limits } from "./library";
 import { ratingSystems, titleMetadata, withinAge } from "./metadata";
 import { liveLineup } from "./schedule";
+import type { State } from "./state";
 
 type Schema = components["schemas"];
 export const libraries = [movies, shows];
@@ -65,10 +66,7 @@ export function ageAllowsLive(age: number | null) {
 }
 
 /** What a profile chose for itself: its look, and whether it plays on. */
-type Chosen = {
-  appearance?: Partial<Schema["AppearanceView"]>;
-  autoplay?: boolean;
-};
+type Chosen = Pick<State, "appearance" | "autoplay" | "details">;
 
 export function createHousehold(
   clock: DemoClock,
@@ -86,7 +84,7 @@ export function createHousehold(
   const ageOfProfile = (id: string, now = currentMonth()) => profileAge(id, childLimit(), now);
   // Only Maya's viewing is limited.
   const limitsOf = (id: string, now = currentMonth()): Limits | null =>
-    id === childId ? { ...lib.child, age: ageOfProfile(id, now) } : null;
+    id === childId ? { ...lib.child, age: ageOfProfile(id, now), name: householdProfile(id)!.name } : null;
   const timeFrom = relativeTime(clock.startedAt);
   const created = timeFrom(-48 * day);
 
@@ -117,6 +115,7 @@ export function createHousehold(
   const guest = profile("demo-sam", "Sam", guestId, true, "member");
   // Each view is shared by every answer that holds it, so a change shows everywhere at once.
   const choose = (view: Schema["ProfileView"], change: Chosen) => {
+    Object.assign(view, change.details);
     view.appearance = { ...view.appearance, ...change.appearance };
     if (change.autoplay !== undefined) view.playing = { autoplay: change.autoplay };
   };
@@ -146,7 +145,7 @@ export function createHousehold(
   const householdProfile = (id: string) => household.find((profile) => profile.id === id);
   const downloads = createDownloads(
     clock.startedAt,
-    household.map(({ id, name, picture }) => ({ id, name, picture: picture ?? null })),
+    household,
     { owner: ownerId, riley: "demo-riley", child: childId },
     (id, work) => !reasonHidden(lib, limitsOf(id), work),
   );
@@ -164,9 +163,9 @@ export function createHousehold(
         recovery_codes_due: false,
         two_step_offer: false,
       },
-      // Downloads show, with a sample of each profile's; the demo converts nothing, so none moves on.
+      // Each profile starts with sample downloads.
       profile: { ...(householdProfile(id) ?? household[0]!), downloads: true },
-      server: { owner: "Alex", country: "CA", home: true },
+      server: { owner: household[0]!.name, country: "CA", home: true },
     };
   }
 
@@ -201,10 +200,9 @@ export function createHousehold(
         live_tv: { watch: ageAllowsLive(ageOfProfile(found.id, month)), record: found.role === "owner" },
         streams: 3,
         subtitles: true,
-        wanting: found.role === "owner",
         ...(found.id === childId
           ? lib.child
-          : { libraries: null, hidden: [], shown: [], show: "as_well", unrated: true }),
+          : { wanting: true, libraries: null, hidden: [], shown: [], show: "as_well", unrated: true }),
       },
       month,
     };
@@ -316,7 +314,7 @@ export function createHousehold(
             expires: timeFrom(2 * day),
             home: false,
             note: "Movie night",
-            made_by: "Alex",
+            made_by: household[0]!.name,
             role: "member",
             state: "waiting",
             limits: {},
@@ -384,15 +382,15 @@ export function createHousehold(
     if (
       Object.entries(body).some(
         ([key, value]) =>
-          !["age", "hidden", "shown", "show", "libraries", "unrated"].includes(key) &&
+          !["age", "hidden", "shown", "show", "libraries", "unrated", "wanting"].includes(key) &&
           JSON.stringify(value) !== JSON.stringify(original[key]),
       )
     )
       return json(
-        { code: "forbidden", message: "The demo supports changes to Maya’s viewing limits." },
+        { code: "forbidden", message: `The demo supports changes to ${maya.name}’s viewing and request limits.` },
         { status: 403 },
       );
-    const { libraries: allowed, show, unrated, ...next } = { ...before.limits, ...body } as Schema["Limits"];
+    const { libraries: allowed, show, unrated, wanting, ...next } = { ...before.limits, ...body } as Schema["Limits"];
     if (allowed !== null && (!Array.isArray(allowed) || !allowed.every((id) => lib.order.includes(id))))
       return invalid("libraries", "Choose sample libraries.");
     const hidden = cleanLabels(next.hidden, "hidden");
@@ -401,7 +399,8 @@ export function createHousehold(
     if (shown instanceof Response) return shown;
     if (show !== "instead" && show !== "as_well") return invalid("show", "Choose how the labels apply.");
     if (typeof unrated !== "boolean") return invalid("unrated", "Choose whether unrated works show.");
-    lib.child = { libraries: allowed, hidden, shown, show, unrated };
+    if (typeof wanting !== "boolean") return invalid("wanting", "Choose whether it can request titles.");
+    lib.child = { libraries: allowed, hidden, shown, show, unrated, wanting };
     setHere = ages.keep(childId, age) ? undefined : { limit: age };
     return json(limitsInfo(maya));
   }
