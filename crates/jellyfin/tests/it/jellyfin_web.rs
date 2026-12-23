@@ -4,13 +4,16 @@
 
 #![allow(clippy::unwrap_used)]
 
+use axum::body::Body;
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use uuid::Uuid;
 
+use crate::cast_receiver::{any_origin_reads, closed_to_others};
 use crate::shapes;
 use crate::swiftfin::{
-    Server, box_set_of, check_item, film, hex, hiding, json, limit, names, run, season, server, work,
+    PASSWORD, Server, box_set_of, check_item, film, hex, hiding, json, limit, names, run, season, server, work,
 };
 
 /// Another library, of films, as the catalog keeps it: its id.
@@ -470,4 +473,55 @@ async fn every_library_is_listed_whatever_page_is_asked_for() {
             assert_eq!(counts(&answer), (3, 3, start), "{uri}");
         }
     }
+}
+
+/// Jellyfin's app for Samsung's TVs (`jellyfin-tizen`) opens its own copy of
+/// the web client from a file, whose requests name no origin, `null` or
+/// `file://`. None is refused for that.
+#[tokio::test]
+async fn a_copy_opened_from_a_file_is_answered_whatever_origin_it_names() {
+    let s = server().await;
+    let episode = hex(work(&s.db, "episode", "Half Loop").await);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let served = tokio::spawn(axum::serve(listener, s.router.clone()).into_future());
+    for (n, origin) in [None, Some("null"), Some("file://")].into_iter().enumerate() {
+        let app = format!(
+            r#"MediaBrowser Client="Jellyfin for Tizen", Device="Samsung Smart TV", DeviceId="tv-{n}", Version="12.4.0""#
+        );
+        let send = async |method: Method, uri: &str, token: Option<&str>, body: Value| {
+            let authorization = token.map_or_else(|| app.clone(), |token| format!(r#"{app}, Token="{token}""#));
+            let headers = [("authorization", authorization.as_str()), ("content-type", "application/json")];
+            let body = if body.is_null() { Body::empty() } else { Body::from(body.to_string()) };
+            let answer = s.answer_from(origin, method, uri, &headers, body).await;
+            assert_eq!(answer.status(), StatusCode::OK, "{uri} from {origin:?}");
+            answer
+        };
+        // The server found, and how it can be signed in to.
+        for uri in ["/System/Info/Public", "/Branding/Configuration"] {
+            any_origin_reads(uri, send(Method::GET, uri, None, Value::Null).await.headers());
+        }
+        let uri = "/QuickConnect/Enabled";
+        closed_to_others(uri, send(Method::GET, uri, None, Value::Null).await.headers());
+        let (uri, password) = ("/Users/AuthenticateByName", json!({ "Username": "sam", "Pw": PASSWORD }));
+        let signed_in = send(Method::POST, uri, None, password).await;
+        closed_to_others(uri, signed_in.headers());
+        let signed_in = json(signed_in).await;
+        let (token, user) = (signed_in["AccessToken"].as_str().unwrap(), signed_in["User"]["Id"].as_str().unwrap());
+        // Its calls, the socket and a file.
+        let uri = format!("/UserViews?userId={user}");
+        any_origin_reads(&uri, send(Method::GET, &uri, Some(token), Value::Null).await.headers());
+        let mut socket =
+            format!("ws://{address}/socket?api_key={token}&deviceId=tv-{n}").into_client_request().unwrap();
+        if let Some(origin) = origin {
+            socket.headers_mut().insert("origin", origin.parse().unwrap());
+        }
+        let (_socket, answer) = tokio_tungstenite::connect_async(socket).await.unwrap();
+        assert_eq!(answer.status(), StatusCode::SWITCHING_PROTOCOLS, "from {origin:?}");
+        let playing = send(Method::POST, &format!("/Items/{episode}/PlaybackInfo"), Some(token), json!({})).await;
+        let source = json(playing).await["MediaSources"][0]["Id"].as_str().unwrap().to_owned();
+        let uri = format!("/Videos/{episode}/stream?static=true&mediaSourceId={source}&api_key={token}");
+        any_origin_reads(&uri, send(Method::GET, &uri, None, Value::Null).await.headers());
+    }
+    served.abort();
 }

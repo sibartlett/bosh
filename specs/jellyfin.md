@@ -122,6 +122,11 @@ lets it read only what allows that
   app's token, so it needs none of them. Open, any site could have its
   visitors' browsers guess passwords from their homes' addresses, which
   counts against the account's sign-in limits.
+- **An app that carries its own web pages** names its origin as `null` or
+  `file://`, or not at all. No request is refused for that, the socket's
+  included, but `null` gets no more than any other origin, since any site
+  can send it. So the app signs in only where what runs it doesn't enforce
+  these rules.
 
 ## Signing in
 
@@ -1656,7 +1661,11 @@ join the other's.
   that carries its own copy is answered as any other; what jellyfin-web
   asks beyond what other apps do is mostly administration.
 - Jellyfin's Samsung (Tizen) and LG (webOS) apps. The [Tizen app](https://github.com/jellyfin/jellyfin-tizen#build-jellyfin-web)
-  bundles jellyfin-web, and hasn't been tried. The [webOS app](https://github.com/jellyfin/jellyfin-webos#usage)
+  bundles jellyfin-web, and hasn't been tried on a TV. The source of
+  [Tizen's web runtime](https://github.com/crosswalk-project/crosswalk-tizen)
+  turns off the rules on [other origins](#other-origins) for an app's own
+  files, and requests replayed with the origins it may name are answered,
+  so signing in should work. The [webOS app](https://github.com/jellyfin/jellyfin-webos#usage)
   loads it from the server, which doesn't serve it. Until native apps
   arrive in phase 6b, people can open Bosh in the TV's browser or
   [cast to the TV](casting.md).
@@ -1781,7 +1790,10 @@ which its SDKs are generated from):
   to other origins;
 - Jellyfin Web's calls that other apps don't make (`jellyfin_web.rs`):
   genres, studios and artists, a genre opened by its id, where a title is
-  and what it's in, the settings it saves, and what's answered empty;
+  and what it's in, Home's three rows of what's begun, what it asks to play
+  of a genre or a folder, the settings it saves, and what's answered empty;
+  and signing in, the socket and a file for a copy opened from a file, by
+  each origin it may name;
 - Moonfin's and Swiftfin's sessions and remote control (`remote.rs`),
   discovery over real UDP sockets (`discovery.rs`), and apps behind a
   named proxy (`trusted_proxies.rs`).
