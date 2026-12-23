@@ -39,6 +39,9 @@ pub(super) struct InUse {
     provider: ConfiguredProvider,
     /// Bosh's address, where its sign-ins start and end.
     address: Option<String>,
+    /// How it answered since the start, and when: a start may bring another
+    /// secret, and Settings' own provider keeps its own state.
+    answered: Option<(ProviderState, i64)>,
 }
 
 impl InUse {
@@ -54,6 +57,7 @@ impl InUse {
         if let Some(address) = &self.address {
             row.address.clone_from(address);
         }
+        (row.state, row.state_at) = self.answered.unzip();
     }
 }
 
@@ -128,7 +132,7 @@ impl Accounts {
             }
         }
         *lock(&self.sso().configured) =
-            id.zip(configured).map(|(row, provider)| InUse { row, provider, address: None });
+            id.zip(configured).map(|(row, provider)| InUse { row, provider, address: None, answered: None });
         Ok(())
     }
 
@@ -153,7 +157,14 @@ impl Accounts {
     pub(super) async fn ask_provider(&self, row: &ProviderRow) -> Result<(), KindError> {
         let Some(kind) = self.kind(&row.kind) else { return Err(KindError::Setting("kind")) };
         let answer = kind.check(&row.settings).await;
-        let state = answer.as_ref().map_or_else(ProviderState::of, |_| Some(ProviderState::Working));
+        let state = match &answer {
+            // A check doesn't use the client secret: only a sign-in shows
+            // that it's taken again.
+            Ok(_) if row.state == Some(ProviderState::TurnedDown) => None,
+            Ok(_) => Some(ProviderState::Working),
+            Err(KindError::Refused(_)) => Some(ProviderState::Unsuitable),
+            Err(err) => ProviderState::of(err),
+        };
         self.provider_answered(row, state).await;
         answer.map(drop)
     }
@@ -166,6 +177,7 @@ impl Accounts {
     ) -> Result<super::ProviderView, AccountsError> {
         self.owner_only(viewer).await?;
         let row = self.provider_row(id).await?.ok_or(AccountsError::NotFound)?;
+        self.open_secret(&row)?;
         self.ask_provider(&row).await.map_err(AccountsError::Provider)?;
         let row = self.provider_row(id).await?.ok_or(AccountsError::NotFound)?;
         self.provider_view(row).await
@@ -193,6 +205,15 @@ impl Accounts {
                 false
             }
         }
+    }
+
+    /// Notes how the configured provider answered: false when `provider`
+    /// isn't it.
+    pub(super) fn configured_answered(&self, provider: Uuid, state: ProviderState) -> bool {
+        let now = self.now();
+        let mut configured = lock(&self.sso().configured);
+        let in_use = configured.as_mut().filter(|c| c.row == provider);
+        in_use.map(|c| c.answered = Some((state, now))).is_some()
     }
 
     /// The name the environment gives `provider`, when it sets it.

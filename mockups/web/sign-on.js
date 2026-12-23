@@ -119,6 +119,7 @@
       working: '<span class="pill ok">Working</span>',
       unreachable: '<span class="pill bad">Can’t reach it</span>',
       refused: '<span class="pill bad">Not working</span>',
+      unsuitable: '<span class="pill bad">Not working</span>',
       off: '<span class="pill">Off</span>',
     }[p];
     if (p === "none")
@@ -133,13 +134,16 @@
       refused: `<div class="notice problem so-trouble">${svg("alert")}<div><p><strong>${esc(SO.name)} turned down Bosh's client id or secret</strong> at a sign-in 20 minutes ago, so nobody could sign in with it.</p>
           <p>Check that:</p><ul><li>the client id and secret are the ones ${esc(SO.name)} gives for Bosh${SO.env ? "" : " (Change… to enter them again)"};</li><li>${esc(SO.name)}'s application for Bosh has the redirect address below.</li></ul>
           ${owner && !SO.env ? '<a class="btn secondary" href="#settings/users/sign-in/provider">Change…</a>' : ""}</div></div>`,
+      unsuitable: `<div class="notice problem so-trouble">${svg("alert")}<div><p><strong>${esc(SO.name)} doesn't offer what Bosh needs</strong>, so nobody can sign in with it (3 minutes ago).</p>
+          <p>Its application for Bosh must allow the authorization code flow with PKCE (S256). The server's log says what's missing.</p>
+          ${owner ? '<button type="button" class="btn secondary" data-so-check>Check again</button>' : ""}</div></div>`,
       off: stuck.length
         ? `<div class="notice trouble so-trouble">${svg("alert")}<div><p><strong>${names(stuck)} ${stuck.length === 1 ? "has" : "have"} no password</strong>, so can't sign in until it's on again, or until ${stuck.length === 1 ? "they have" : "each has"} one.</p></div></div>`
         : "",
     }[p];
     const env = {
-      issuer: `<div class="notice trouble so-trouble">${svg("alert")}<div><p><strong>3 accounts are linked through another provider, which isn't used now.</strong> Their links are kept in case that provider is used again.</p>
-          <p>Priya has no password, so can't sign in until you set one on their account.</p></div></div>`,
+      issuer: `<div class="notice trouble so-trouble">${svg("alert")}<div><p><strong>Priya can't sign in: they have no password, and the provider they're linked through isn't used now.</strong></p>
+          <p>Set a password on their account, or use that provider again: their link is kept.</p></div></div>`,
       address: `<div class="notice trouble so-trouble">${svg("alert")}<div><p><strong>Nobody can sign in with ${esc(SO.name)} until Bosh has an address.</strong> ${esc(SO.name)} sends people back to it.</p>
           ${owner ? `<a class="btn secondary" href="#settings/network/address">Set Bosh's address…</a>` : ""}</div></div>`,
     }[SO.env];
@@ -153,7 +157,7 @@
           <div><dt>Client id</dt><dd class="mono">${esc(SO.client)}</dd></div>
           <div><dt>Client secret</dt><dd>${SO.env ? "Set" : "Kept with the server's keys"}</dd></div>
           ${SO.env === "address" ? "" : `<div><dt>Redirect address</dt><dd class="mono so-wrap">${esc(redirect())}</dd></div>`}
-          <div><dt>Linked</dt><dd>${["issuer", "address"].includes(SO.env) ? "0 accounts" : count(linkedCount("sso"), "account")}${noPasswordAccounts().length ? `, ${noPasswordAccounts().length} with no password` : ""}</dd></div>
+          <div><dt>Linked</dt><dd>${["issuer", "address"].includes(SO.env) ? "0 accounts" : `${count(linkedCount("sso"), "account")}${noPasswordAccounts().length ? `, ${noPasswordAccounts().length} with no password` : ""}`}</dd></div>
           ${p === "working" ? `<div><dt>Last answered</dt><dd>${A.cap(A.when(SO.checked))}</dd></div>` : ""}
         </dl>
         ${SO.env ? `<p class="rp-locked">${svg("lock")}<span>Set by the <span class="mono">BOSH_OIDC_…</span> variables in the server’s environment.</span></p>` : ""}
@@ -755,6 +759,7 @@
       ["working", "Set up and working"],
       ["unreachable", "Can't be reached"],
       ["refused", "Turned down the client"],
+      ["unsuitable", "Lacks what Bosh needs"],
       ["off", "Turned off"],
     ]
       .map(([v, t]) => `<option value="${v}"${SO.provider === v ? " selected" : ""}>${t}</option>`)

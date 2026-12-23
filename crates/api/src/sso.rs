@@ -880,7 +880,8 @@ pub(crate) struct NewAccountsView {
 /// How the provider last answered.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct ProviderStateView {
-    /// `working`, `unreachable` or `turned_down`.
+    /// `working`, `unreachable`, `turned_down`, or `unsuitable`: it doesn't
+    /// offer what a sign-in here needs.
     state: String,
     at: String,
 }
@@ -920,16 +921,6 @@ pub(crate) struct ProviderSettingsView {
     /// The accounts linked through it with no password, by name: they sign
     /// in only through it.
     without_password: Vec<String>,
-    /// Accounts linked only through a provider that isn't used now, as the
-    /// environment sets another: their links are kept.
-    unused: UnusedLinksView,
-}
-
-#[derive(Serialize, ToSchema)]
-pub(crate) struct UnusedLinksView {
-    linked: i64,
-    /// Those with no password, by name: they can't sign in.
-    without_password: Vec<String>,
 }
 
 impl From<ProviderView> for ProviderSettingsView {
@@ -960,7 +951,6 @@ impl From<ProviderView> for ProviderSettingsView {
             state: p.state.map(|(state, at)| ProviderStateView { state: state.name().to_owned(), at: rfc3339(at) }),
             linked: p.linked,
             without_password: p.without_password,
-            unused: UnusedLinksView { linked: p.unused.linked, without_password: p.unused.without_password },
         }
     }
 }
@@ -969,6 +959,10 @@ impl From<ProviderView> for ProviderSettingsView {
 pub(crate) struct MaybeProvider {
     /// None until the owner sets one up.
     provider: Option<ProviderSettingsView>,
+    /// The accounts that can't sign in, as they're linked only through a
+    /// provider that isn't used now (the environment set, or sets, another)
+    /// and have no password or passkey, by name. Their links are kept.
+    stranded: Vec<String>,
 }
 
 /// The provider of `kind` (`oidc`), for administrators; only the owner
@@ -992,8 +986,12 @@ pub(crate) async fn get_provider(
 ) -> Response {
     take!(only_oidc(&kind));
     let viewer = with_session!(state, headers);
-    match state.accounts.sign_in_provider(&viewer, &kind).await {
-        Ok(p) => Json(MaybeProvider { provider: p.map(Into::into) }).into_response(),
+    let provider = match state.accounts.sign_in_provider(&viewer, &kind).await {
+        Ok(provider) => provider.map(Into::into),
+        Err(err) => return error(err),
+    };
+    match state.accounts.stranded(&viewer, &kind).await {
+        Ok(stranded) => Json(MaybeProvider { provider, stranded }).into_response(),
         Err(err) => error(err),
     }
 }

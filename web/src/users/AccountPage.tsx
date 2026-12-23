@@ -284,7 +284,7 @@ function SigningIn({
           {account.password_change_needed && <span className="text-sm text-muted">{t("signing.changeNeeded")}</span>}
           {account.password === false && (
             <span className="text-ink-soft">
-              {t("signIn.links.none", { provider: providerName || t("signin:sso.yourProvider") })}
+              {link ? t("signIn.links.none", { provider: providerName }) : t("signIn.links.noneAtAll")}
             </span>
           )}
           {own ? (

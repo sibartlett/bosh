@@ -36,6 +36,7 @@ impl Kind for Fake {
         Box::pin(async move {
             match settings["issuer"].as_str() {
                 Some("https://down.example") => Err(KindError::Unreachable("refused".into())),
+                Some("https://unsuitable.example") => Err(KindError::Refused("no PKCE".into())),
                 Some(_) => Ok(settings.clone()),
                 None => Err(KindError::Setting("issuer")),
             }

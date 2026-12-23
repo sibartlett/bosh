@@ -965,19 +965,26 @@ environment](ops.md#settings-from-the-environment) is. All four or none.
   accounts for nobody and no administrators' group, as those were chosen
   for the old one. No one is there to agree to unlinking anyone, so the
   old one's links are kept, unused: they sign nobody in, give no
-  administration and aren't shown on accounts. Settings says how many
-  accounts that leaves out, and names those with no password. They're used
+  administration and aren't shown on accounts. Settings names the
+  accounts that can't sign in for it (no password, no passkey that works
+  and no link in use), with a provider set up or none. The links are used
   again when that provider is, from the variables, from Settings, or by
   taking the variables out.
 - **Password sign-in** turns back on when an account is left with only its
-  password, as when the provider is turned off.
+  password, as when the provider is turned off, and stays on until the
+  owner turns it off again.
 - **Each provider has a row** (`in_use`, and `saved` for one Settings
-  saved), as links need one. One only the environment has set holds its issuer,
-  never its secret. Which is in use is settled at
-  each start, before anyone signs in.
+  saved), as links need one. One only the environment has set
+  holds its issuer, never its secret. Which is in use is settled at each
+  start, before anyone signs in.
 - **After a start** Bosh asks the provider, a few times over the first
   minutes while it doesn't answer, as both may be starting together. A
-  provider that can't be reached never stops the start.
+  provider that can't be reached never stops the start. Settings says so,
+  or that the provider doesn't offer what a sign-in needs, which saving in
+  Settings would have refused. How it answered is kept until the next
+  start, which may bring another secret, and apart from how Settings' own
+  did. A check doesn't use the secret, so one that passes doesn't clear
+  that the client was turned down: a sign-in does.
 
 ### Tailscale
 

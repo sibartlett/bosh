@@ -81,7 +81,6 @@ const provider = (more: Record<string, unknown> = {}) => ({
   state: { state: "working", at: new Date().toISOString() },
   linked: 2,
   without_password: ["Priya"],
-  unused: { linked: 0, without_password: [] },
   ...more,
 });
 
@@ -617,8 +616,16 @@ test("back from the provider, confirming is done; someone else signed in confirm
 
 /* ---------- Settings → Users → Sign-in ---------- */
 
-const settings = (answer: unknown, more: Record<string, Handler> = {}, who: unknown = ownerMe) =>
-  server({ "GET /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: { provider: answer } }), ...more }, who);
+const settings = (
+  answer: unknown,
+  more: Record<string, Handler> = {},
+  who: unknown = ownerMe,
+  stranded: string[] = [],
+) =>
+  server(
+    { "GET /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: { provider: answer, stranded } }), ...more },
+    who,
+  );
 
 test("with no provider, the owner sets one up; another administrator is told who does", async () => {
   settings(null);
@@ -662,7 +669,7 @@ test("another administrator reads it all, and changes nothing", async () => {
 test("a provider Bosh can't reach says what to check, and Check again asks it", async () => {
   let now: unknown = provider({ state: { state: "unreachable", at: new Date().toISOString() } });
   const sent = settings(now, {
-    "GET /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: { provider: now } }),
+    "GET /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: { provider: now, stranded: [] } }),
     "POST /api/v1/sign-in/providers/oidc/check": () => ({ status: 200, body: (now = provider()) }),
   });
   start("/settings/users/sign-in");
@@ -702,13 +709,24 @@ test("a provider from the environment waits for Bosh to have an address", async 
   expect(screen.queryByRole("button", { name: "Try a sign-in" })).toBeNull();
 });
 
-test("links through a provider not used now are said, with who has no password", async () => {
-  settings(provider({ unused: { linked: 2, without_password: ["leo"] } }));
+test("who can't sign in as another provider is used now is said, with one set up or none", async () => {
+  const said = "leo can't sign in: they have no password, and the provider they're linked through isn't used now.";
+  settings(provider(), {}, ownerMe, ["leo"]);
   start("/settings/users/sign-in");
-  expect(await screen.findByText("2 accounts are linked through another provider, which isn't used now.")).toBeTruthy();
-  expect(screen.getByText("leo has no password").parentElement!.textContent).toBe(
-    "leo has no password, so can't sign in until you set one on their account.",
-  );
+  expect(await screen.findByText(said)).toBeTruthy();
+  cleanup();
+  settings(null, {}, ownerMe, ["leo"]);
+  start("/settings/users/sign-in");
+  expect(await screen.findByText(said)).toBeTruthy();
+});
+
+test("a provider without what Bosh needs says so, and can be checked again", async () => {
+  settings(provider({ set_by: "environment", state: { state: "unsuitable", at: new Date().toISOString() } }));
+  start("/settings/users/sign-in");
+  expect(
+    await screen.findByText(/^Authentik doesn't offer what Bosh needs, so nobody can sign in with it/),
+  ).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Check again" })).toBeTruthy();
 });
 
 test("a provider that turned the client down says so, with Change…", async () => {
@@ -722,7 +740,7 @@ test("a provider that turned the client down says so, with Change…", async () 
 test("turned off, it says who can't sign in, and turning it on again is saved", async () => {
   let now: unknown = provider({ enabled: false });
   const sent = settings(now, {
-    "GET /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: { provider: now } }),
+    "GET /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: { provider: now, stranded: [] } }),
     "PATCH /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: (now = provider()) }),
   });
   start("/settings/users/sign-in");
@@ -777,7 +795,7 @@ test("a try goes through the provider and back, showing what it sent", async () 
 test("removing it asks first, naming who has no password", async () => {
   let now: unknown = provider();
   const sent = settings(now, {
-    "GET /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: { provider: now } }),
+    "GET /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: { provider: now, stranded: [] } }),
     "DELETE /api/v1/sign-in/providers/oidc": () => {
       now = null;
       return { status: 204 };
@@ -797,7 +815,7 @@ test("removing it asks first, naming who has no password", async () => {
 test("accounts for anyone are confirmed under their choice; a group's name is asked for under its own", async () => {
   let now = provider();
   const sent = settings(now, {
-    "GET /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: { provider: now } }),
+    "GET /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: { provider: now, stranded: [] } }),
     "PATCH /api/v1/sign-in/providers/oidc": (body) => {
       const change = (body as { new_accounts: { who: string; group: string | null } }).new_accounts;
       now = provider({ new_accounts: { who: change.who, group: change.group, starting: now.new_accounts.starting } });

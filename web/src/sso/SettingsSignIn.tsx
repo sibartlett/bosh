@@ -24,7 +24,9 @@ import {
   goThrough,
   providerChanged,
   providerPath,
+  providerNow,
   providerQuery,
+  strandedQuery,
   trimSlash,
   useArrival,
   useShownAgain,
@@ -67,6 +69,7 @@ function NotSetUp({ owner, ownersName }: { owner: boolean; ownersName: string })
   const { t } = useTranslation(["users", "signin"]);
   return (
     <Section id="sso-h" title={t("signIn.title")}>
+      <Stranded />
       <p className="text-base text-ink-soft">{t("signIn.none")}</p>
       {owner ? (
         <Link to={`${PAGE}/provider`} className={buttonClass("primary", "self-start")}>
@@ -121,6 +124,7 @@ function StatePill({ provider }: { provider: Provider }) {
     case "unreachable":
       return <Badge tone="bad">{t("signIn.state.unreachable")}</Badge>;
     case "turned_down":
+    case "unsuitable":
       return <Badge tone="bad">{t("signIn.state.turnedDown")}</Badge>;
     case "working":
       return <Badge tone="ok">{t("signIn.state.working")}</Badge>;
@@ -188,7 +192,7 @@ function SingleSignOn({ provider, owner, ownersName }: { provider: Provider; own
       }
     >
       <Trouble provider={provider} owner={owner} />
-      <UnusedLinks provider={provider} />
+      <Stranded />
       <dl className="grid gap-x-6 gap-y-3 text-base sm:grid-cols-[12rem_1fr]">
         {facts.map(([term, value, look]) => (
           <div key={term} className="contents">
@@ -287,6 +291,13 @@ function Trouble({ provider, owner }: { provider: Provider; owner: boolean }) {
         {owner && <CheckAgain provider={provider} />}
       </Notice>
     );
+  if (provider.state?.state === "unsuitable")
+    return (
+      <Notice tone="problem" title={t("signIn.trouble.unsuitable", { name, at })}>
+        <p>{t("signIn.trouble.unsuitableMore", { name })}</p>
+        {owner && <CheckAgain provider={provider} />}
+      </Notice>
+    );
   if (provider.state?.state === "turned_down")
     return (
       <Notice tone="problem" title={t("signIn.trouble.turnedDown", { name, at })}>
@@ -305,27 +316,15 @@ function Trouble({ provider, owner }: { provider: Provider; owner: boolean }) {
   return null;
 }
 
-/** Who would have no way left to sign in, if anyone. */
-function CantSignIn({ names }: { names: string[] }) {
+/** Who can't sign in, as the server's environment sets, or set, another provider than theirs. */
+function Stranded() {
   const { t } = useTranslation(["users", "signin"]);
-  if (names.length === 0) return null;
+  const names = useQuery(strandedQuery).data ?? [];
+  if (!names.length) return null;
+  const said = { names: andList(names), count: names.length };
   return (
-    <p>
-      <strong>{t("signIn.noPasswordNames", { names: andList(names), count: names.length })}</strong>
-      {t("signIn.removeStuck", { count: names.length })}
-    </p>
-  );
-}
-
-/** Accounts linked only through a provider that isn't used now, as the server's environment sets another. */
-function UnusedLinks({ provider }: { provider: Provider }) {
-  const { t } = useTranslation(["users", "signin"]);
-  const { linked, without_password: stuck } = provider.unused;
-  if (!linked) return null;
-  return (
-    <Notice tone="trouble" icon="alert" title={t("signIn.trouble.unused", { count: linked })}>
-      <p>{t("signIn.trouble.unusedMore", { count: linked })}</p>
-      <CantSignIn names={stuck} />
+    <Notice tone="trouble" icon="alert" title={t("signIn.trouble.stranded", said)}>
+      <p>{t("signIn.trouble.strandedMore", said)}</p>
     </Notice>
   );
 }
@@ -492,7 +491,7 @@ function Remove({ provider, onClose }: { provider: Provider; onClose: () => void
   const remove = useMutation({
     mutationFn: () => call(api.DELETE("/api/v1/sign-in/providers/{kind}", providerPath)),
     onSuccess: () => {
-      client.setQueryData(providerQuery.queryKey, null);
+      providerChanged(client, null);
       void client.invalidateQueries({ queryKey: ["sso"] });
       void client.invalidateQueries({ queryKey: ["accounts"] });
       void client.invalidateQueries({ queryKey: signInSettingsQuery.queryKey });
@@ -513,7 +512,12 @@ function Remove({ provider, onClose }: { provider: Provider; onClose: () => void
     >
       <p>{t("signIn.removeLine", { count: provider.linked })}</p>
       {passwordsOff && <p>{t("signIn.passwordsBackAsk")}</p>}
-      <CantSignIn names={stuck} />
+      {stuck.length > 0 && (
+        <p>
+          <strong>{t("signIn.noPasswordNames", { names: andList(stuck), count: stuck.length })}</strong>
+          {t("signIn.removeStuck", { count: stuck.length })}
+        </p>
+      )}
     </AskFirst>
   );
 }
@@ -578,7 +582,7 @@ function NewAccounts({ provider, owner }: { provider: Provider; owner: boolean }
   const fire = (parts: Part[]) => {
     const q = queue.current;
     q.busy = true;
-    const now = client.getQueryData<Provider>(providerQuery.queryKey)?.new_accounts ?? saved;
+    const now = providerNow(client)?.new_accounts ?? saved;
     const body: NewAccountsBody = {
       who: now.who,
       group: now.group ?? null,

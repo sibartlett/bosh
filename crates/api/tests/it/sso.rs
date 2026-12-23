@@ -256,7 +256,7 @@ async fn a_provider_from_the_environment_is_shown_checked_and_not_changed_here()
     let provider = &shown["provider"];
     assert_eq!((&provider["set_by"], &provider["name"]), (&json!("environment"), &json!("Keycloak")));
     assert_eq!((&provider["issuer"], &provider["address"]), (&json!("https://new.example"), &json!(ADDRESS)));
-    assert_eq!(provider["unused"], json!({ "linked": 0, "without_password": [] }));
+    assert_eq!(shown["stranded"], json!([]));
 
     let body = json!({
         "name": "Authelia", "address": ADDRESS, "issuer": "https://id.example", "client_id": "bosh",

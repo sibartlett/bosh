@@ -38,7 +38,7 @@ pub use finish::{Answered, Finished, Refusal};
 pub(crate) use finish::{SessionStart, effective_role, session_start_through};
 pub use flows::{Binding, Joining, Start, Started, Tried};
 pub use providers::{
-    GROUP_AT_MOST, LinkView, NewAccountsChange, OwnSignIn, ProviderChange, ProviderForm, ProviderView, Unused, Way,
+    GROUP_AT_MOST, LinkView, NewAccountsChange, OwnSignIn, ProviderChange, ProviderForm, ProviderView, Way,
 };
 
 /// A flow lasts this long from its start, and is used once
@@ -260,6 +260,9 @@ pub enum ProviderState {
     Unreachable,
     /// It turned the client down.
     TurnedDown,
+    /// It answers, but doesn't offer what a sign-in here needs: a check
+    /// found so.
+    Unsuitable,
 }
 
 impl ProviderState {
@@ -268,6 +271,7 @@ impl ProviderState {
             Self::Working => "working",
             Self::Unreachable => "unreachable",
             Self::TurnedDown => "turned_down",
+            Self::Unsuitable => "unsuitable",
         }
     }
 
@@ -276,6 +280,7 @@ impl ProviderState {
             "working" => Some(Self::Working),
             "unreachable" => Some(Self::Unreachable),
             "turned_down" => Some(Self::TurnedDown),
+            "unsuitable" => Some(Self::Unsuitable),
             _ => None,
         }
     }

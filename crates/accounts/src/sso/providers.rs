@@ -37,8 +37,8 @@ pub(crate) struct ProviderRow {
     pub(crate) starting: StartingLimits,
     pub(crate) admin_group: Option<String>,
     pub(crate) sign_out_there: bool,
-    state: Option<ProviderState>,
-    state_at: Option<i64>,
+    pub(super) state: Option<ProviderState>,
+    pub(super) state_at: Option<i64>,
 }
 
 /// A provider, as Settings → Users → Sign-in shows it: never its secret.
@@ -73,16 +73,6 @@ pub struct ProviderView {
     pub linked: i64,
     /// The accounts linked through it with no password, by name: they sign
     /// in only through it.
-    pub without_password: Vec<String>,
-    /// The accounts linked only through a provider that isn't in use.
-    pub unused: Unused,
-}
-
-/// Accounts whose links aren't used, as another provider is.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Unused {
-    pub linked: i64,
-    /// Those with no password, by name: they can't sign in.
     pub without_password: Vec<String>,
 }
 
@@ -269,7 +259,6 @@ impl Accounts {
             .fetch_one(self.inner.db.read())
             .await?;
         let without_password = self.passwordless_linked(row.id).await?;
-        let unused = self.unused_links(&row).await?;
         Ok(ProviderView {
             redirect: if row.address.is_empty() { String::new() } else { redirect_address(&row.address) },
             configured: row.configured.is_some(),
@@ -288,28 +277,27 @@ impl Accounts {
             state: row.state.zip(row.state_at),
             linked,
             without_password,
-            unused,
         })
     }
 
-    /// The accounts linked through another provider of `row`'s kind, set
-    /// aside for it, and not through it.
-    async fn unused_links(&self, row: &ProviderRow) -> Result<Unused, AccountsError> {
-        let rows = sqlx::query!(
-            r#"SELECT a.name, a.password_hash IS NOT NULL AS "password!: bool" FROM accounts a
-               WHERE EXISTS (SELECT 1 FROM sign_in_links l JOIN sign_in_providers p ON p.id = l.provider_id
-                             WHERE l.account_id = a.id AND p.kind = ?2 AND p.in_use = 0)
-                 AND NOT EXISTS (SELECT 1 FROM sign_in_links l WHERE l.account_id = a.id AND l.provider_id = ?1)
-               ORDER BY a.name"#,
-            row.id,
-            row.kind
+    /// The accounts that can't sign in as the provider of `kind` they're
+    /// linked through isn't used now, by name: they have no password, no
+    /// passkey and no other link.
+    pub async fn stranded(&self, viewer: &SessionViewer, kind: &str) -> Result<Vec<String>, AccountsError> {
+        self.administration(viewer).await?;
+        Ok(sqlx::query_scalar!(
+            "SELECT a.name FROM accounts a
+             WHERE a.password_hash IS NULL AND a.disabled = 0
+               AND EXISTS (SELECT 1 FROM sign_in_links l JOIN sign_in_providers p ON p.id = l.provider_id
+                           WHERE l.account_id = a.id AND p.kind = ?1 AND p.in_use = 0)
+               AND NOT EXISTS (SELECT 1 FROM sign_in_links l JOIN sign_in_providers p ON p.id = l.provider_id
+                               WHERE l.account_id = a.id AND p.in_use = 1)
+               AND NOT EXISTS (SELECT 1 FROM working_passkeys k WHERE k.account_id = a.id)
+             ORDER BY a.name",
+            kind
         )
         .fetch_all(self.inner.db.read())
-        .await?;
-        Ok(Unused {
-            linked: i64::try_from(rows.len()).unwrap_or(i64::MAX),
-            without_password: rows.into_iter().filter(|r| !r.password).map(|r| r.name).collect(),
-        })
+        .await?)
     }
 
     /// The accounts linked through `provider` that have no password, by
@@ -355,8 +343,11 @@ impl Accounts {
     /// that changed (since when it's been so): a note that can't be
     /// written is let go.
     pub(crate) async fn provider_answered(&self, row: &ProviderRow, state: Option<ProviderState>) {
-        let Some(state) = state.filter(|s| row.state != Some(*s)).map(ProviderState::name) else { return };
-        let provider = row.id;
+        let Some(state) = state.filter(|s| row.state != Some(*s)) else { return };
+        if self.configured_answered(row.id, state) {
+            return;
+        }
+        let (provider, state) = (row.id, state.name());
         let now = self.now();
         let written = async {
             let mut tx = self.inner.db.write().await?;

@@ -40809,6 +40809,9 @@
       },
       "MaybeProvider": {
         "type": "object",
+        "required": [
+          "stranded"
+        ],
         "properties": {
           "provider": {
             "oneOf": [
@@ -40820,6 +40823,13 @@
                 "type": "null"
               }
             ]
+          },
+          "stranded": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The accounts that can't sign in, as they're linked only through a\nprovider that isn't used now (the environment set, or sets, another)\nand have no password or passkey, by name. Their links are kept."
           }
         }
       },
@@ -45874,8 +45884,7 @@
           "new_accounts",
           "sign_out_there",
           "linked",
-          "without_password",
-          "unused"
+          "without_password"
         ],
         "properties": {
           "address": {
@@ -45951,10 +45960,6 @@
               }
             ]
           },
-          "unused": {
-            "$ref": "#/components/schemas/UnusedLinksView",
-            "description": "Accounts linked only through a provider that isn't used now, as the\nenvironment sets another: their links are kept."
-          },
           "without_password": {
             "type": "array",
             "items": {
@@ -45977,7 +45982,7 @@
           },
           "state": {
             "type": "string",
-            "description": "`working`, `unreachable` or `turned_down`."
+            "description": "`working`, `unreachable`, `turned_down`, or `unsuitable`: it doesn't\noffer what a sign-in here needs."
           }
         }
       },
@@ -53021,26 +53026,6 @@
             "type": "integer",
             "format": "int64",
             "description": "Its copies with a file that plays now, which Forget leaves."
-          }
-        }
-      },
-      "UnusedLinksView": {
-        "type": "object",
-        "required": [
-          "linked",
-          "without_password"
-        ],
-        "properties": {
-          "linked": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "without_password": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Those with no password, by name: they can't sign in."
           }
         }
       },

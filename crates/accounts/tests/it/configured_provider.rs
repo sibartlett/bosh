@@ -6,7 +6,9 @@
 
 use accounts::invitations::JoinProfile;
 use accounts::passkeys::Follow;
-use accounts::sso::{ConfiguredProvider, Finished, NewAccounts, ProviderChange, ProviderForm, ProviderView, Start};
+use accounts::sso::{
+    ConfiguredProvider, Finished, KindError, NewAccounts, ProviderChange, ProviderForm, ProviderView, Start,
+};
 use accounts::two_step::SignInSettingsChange;
 use accounts::{AccountsError, Clash, Role};
 use uuid::Uuid;
@@ -33,6 +35,12 @@ impl Setup {
         let view = self.view().await;
         self.provider = view.id;
         view
+    }
+
+    /// A sign-in the provider turned the client down at.
+    async fn turned_down(&self) {
+        let answer = Err(KindError::TurnedDown("invalid_client".into()));
+        assert!(!signed_in(&self.through(Start::SignIn { device: &device() }, answer, None).await.0));
     }
 
     async fn view(&self) -> ProviderView {
@@ -62,7 +70,7 @@ async fn another_issuer_leaves_the_saved_ones_links_unused_and_never_deletes_the
     assert_ne!(set.id, saved);
     assert!(set.configured && set.enabled && set.has_secret);
     assert_eq!((set.name.as_str(), set.address.as_str(), set.linked), ("Keycloak", BOSH, 0));
-    assert_eq!((set.unused.linked, set.unused.without_password), (1, vec!["mia".to_owned()]));
+    assert_eq!(s.accounts.stranded(&s.owner, "oidc").await.unwrap(), ["mia"]);
     assert_eq!((set.new_accounts, set.admin_group), (NewAccounts::Nobody, None), "chosen for the other provider");
     assert_eq!(s.ways().await, [(set.id, "Keycloak".into(), BOSH.into())]);
     let old = s.accounts.sso_start(saved, Start::SignIn { device: &device() }, None, false).await;
@@ -81,7 +89,8 @@ async fn another_issuer_leaves_the_saved_ones_links_unused_and_never_deletes_the
     let back = s.started_with(None).await;
     assert_eq!((back.id, back.name.as_str(), back.linked), (saved, "Authentik", 1));
     assert_eq!((back.new_accounts, back.admin_group.as_deref()), (NewAccounts::Anyone, Some("admins")));
-    assert_eq!((back.configured, back.unused.linked), (false, 1));
+    assert!(!back.configured);
+    assert_eq!(s.accounts.stranded(&s.owner, "oidc").await.unwrap(), ["leo"]);
     assert_eq!(s.viewer(&s.sign_in(identity("sub-1", "mia", &[])).await).await.account, mia.account);
 
     // And with them again, the links made meanwhile are there.
@@ -99,7 +108,8 @@ async fn the_saved_issuer_keeps_its_links_and_gets_its_own_settings_back() {
     // The environment's secret is the one used, not the one saved.
     s.tamper("UPDATE sign_in_providers SET secret_sealed = x'00'").await;
     let set = s.started_with(Some("https://idp.example/")).await;
-    assert_eq!((set.id, set.linked, set.unused.linked), (saved, 1, 0));
+    assert_eq!((set.id, set.linked), (saved, 1));
+    assert!(s.accounts.stranded(&s.owner, "oidc").await.unwrap().is_empty());
     assert_eq!((set.name.as_str(), &set.settings["client_id"]), ("Keycloak", &"from-the-environment".into()));
     let mia = s.viewer(&s.sign_in(identity("sub-1", "mia", &[])).await).await;
     let links = s.accounts.account_links(&s.owner, mia.account).await.unwrap();
@@ -196,4 +206,25 @@ async fn one_that_doesnt_answer_only_shows_so() {
     assert_eq!(s.view().await.state.unwrap().0.name(), "working");
     s.started_with(None).await;
     assert!(s.accounts.check_configured_provider().await, "none to check");
+}
+
+#[tokio::test]
+async fn how_it_answered_is_said_until_the_next_start_and_never_of_settings_own() {
+    let mut s = setup().await;
+    s.started_with(Some("https://idp.example")).await;
+    s.turned_down().await;
+    assert_eq!(s.view().await.state.unwrap().0.name(), "turned_down");
+    // A check doesn't use the client, so it can't say it's taken again.
+    assert!(s.accounts.check_configured_provider().await);
+    assert_eq!(s.view().await.state.unwrap().0.name(), "turned_down");
+    // The next start may have brought the right secret.
+    assert_eq!(s.started_with(Some("https://idp.example")).await.state, None);
+    s.turned_down().await;
+    let own = s.started_with(None).await;
+    assert_eq!(own.state.unwrap().0.name(), "working", "as Settings' own answered");
+
+    let set = s.started_with(Some("https://unsuitable.example")).await;
+    assert!(!s.accounts.check_configured_provider().await);
+    assert_eq!(s.view().await.state.unwrap().0.name(), "unsuitable");
+    assert!(s.accounts.check_sign_in_provider(&s.owner, set.id).await.is_err());
 }

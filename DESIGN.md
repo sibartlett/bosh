@@ -3852,10 +3852,11 @@ page in the order the work is done.
     mail server](#settings--connections--mail-server) has. Try a sign-in, the
     switch and the sections below stay; Change… and Remove… go, and the
     provider's form shows this page. A `trouble` notice leads when
-    accounts are linked only through a provider not used now (how many,
-    that the links are kept, and who has no password), or when Bosh has
-    no address for the provider to send people back to, with **Set Bosh's
-    address…** and no redirect address.
+    Bosh has no address for the provider to send people back to, with
+    **Set Bosh's address…** and no redirect address, and one names who
+    can't sign in as they're linked only through a provider not used now
+    (on the page with none set up too). A `problem` notice says when the
+    provider doesn't offer what Bosh needs, with **Check again**.
   - **What a try read** (`.so-tried`): a `raised` card under the
     actions, "Authentik signed in simon", the provider's id for them in
     mono, name, groups as small mono chips, second factor, and what it
