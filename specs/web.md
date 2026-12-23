@@ -2564,8 +2564,10 @@ confirmed web-client session:
   ([jellyfin.md](jellyfin.md)). Samsung's and LG's built-in browsers,
   the stopgap until their native apps in phase 6b, get a layout that fits
   the screen and works with the remote's arrows, but no tuning beyond
-  that. Up from the top of the page reaches the top bar. Skip to content
-  stays in the keyboard Tab order, outside directional navigation.
+  that. They haven't been checked by hand on a TV, and no [hand
+  check](hand-checks.md) covers them. Up from the top of the page reaches
+  the top bar. Skip to content stays in the keyboard Tab order, outside
+  directional navigation.
 - **Sidebar**: with a remote, desktop arrows or a controller, opening a
   destination keeps focus on its sidebar link. Up and Down continue through
   the menu, and Right moves into the page: to the control the sidebar

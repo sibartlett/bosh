@@ -803,15 +803,15 @@ Against the Synology unless the results say otherwise.
 - Covers: [live.md: as built: tuning](live.md#as-built-tuning),
   [web.md: Live TV](web.md#live-tv).
 
-**CLI-21 · A game controller on a TV's browser**
-- Set up: a desktop browser and a TV browser with a game controller.
+**CLI-21 · A game controller**
+- Set up: a desktop browser with a game controller.
 - Do: connect it, leave it idle, then move about Home and a long library with the stick and
   the d-pad, open a title with A and go back with B, then use the
   shoulder buttons and triggers in the player.
 - Pass: connecting leaves layout and focus unchanged. The first input
-  enables TV mode unless explicitly disabled. Focus moves as the remote's
-  arrows move it. A presses and B goes back. Note the TV, its browser
-  and the controller.
+  enables TV mode unless explicitly disabled. Focus moves as the arrow
+  keys move it. A presses and B goes back. Note the browser and the
+  controller.
 - Covers: [DESIGN.md: focus and keyboard](../DESIGN.md#focus-and-keyboard).
 
 **CLI-22 · Offline files on an iPhone**
@@ -903,21 +903,27 @@ Against the Synology unless the results say otherwise.
   [playback.md: progress and
   markers](playback.md#progress-and-markers).
 
-**CLI-27 · Arrows on a TV's remote and a controller**
-- Set up: a Samsung TV's and an LG TV's browser with their remotes, and
-  a desktop browser with a game controller and the TV layout turned
-  off; a server with Live TV and a library with long shelves.
+**CLI-27 · Arrows in TV mode and on a controller**
+- Set up: a desktop browser, once in TV mode with only the keyboard's
+  arrows and Enter, and Escape or the browser's Back for Back, and once
+  with a game controller and TV mode turned off; a server with Live TV
+  and a library with long shelves.
+  No TV's own browser or remote is covered
+  ([web.md](web.md#browsers-and-devices)).
 - Do, with each: open a later program in the guide, go Back, then press
   Right. Hold Right across a long shelf, let go, then go the other way.
   In a library with several pages, move along the alphabet, choose a
   late letter, choose Show earlier titles and move up through earlier rows. Try a year in Release date.
-  Open the player's queue, move inside it and go Back once.
+  Open the player's queue, move inside it and go Back once. In Settings,
+  open an area, a dialog, a dropdown and the folder picker, and go Back
+  from each.
 - Pass: Right lands on the next program on the same channel. The
   focused title and its whole ring stay in view. The bars skip empty
   stops and focus the first matching title. Loading earlier rows keeps
   focus on the same title. Playback stays open
   after Back, and the next arrow moves from a player control in sight.
-  Note the TV, its browser and the controller.
+  In Settings, the arrows reach every control in sight, and Back closes
+  only what's open. Note the browser and the controller.
 - Covers: [DESIGN.md: focus and keyboard](../DESIGN.md#focus-and-keyboard),
   [web.md: browsers and devices](web.md#browsers-and-devices).
 
@@ -1283,7 +1289,7 @@ diagnose problems before the reference run.
   VAAPI).
 - **Live TV's 1080p feed**: CLI-20.
 - **Game controllers**: CLI-21.
-- **Arrows on a remote and a controller**: CLI-27.
+- **Arrows in TV mode and on a controller**: CLI-27.
 - **Places for addresses**: SVC-2.
 - **Signing in with Tailscale**: SVC-3.
 - **Mail server sign-in**: SVC-5.
