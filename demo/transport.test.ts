@@ -1911,39 +1911,77 @@ test("ratings follow matches and repeat watches count once per play, including a
 });
 
 test("a recurring series can lose the sample connection, take priority, or skip just one airing", async () => {
-  const { get, change, send, switchTo } = libraryVisit();
-  const schedule = async () => (await get("/live/schedule")).items;
-  const first = (await schedule())[0];
-  const rows = (await get(`/live/guide?from=${first.start}&to=${first.stop}`)).rows;
-  const row = rows.find((row) => row.channel.id !== first.channel && row.programs.some((p) => p.start >= first.start));
-  const program = row.programs.find((p) => p.start >= first.start);
-  const rule = await change("/live/rules", "POST", {
-    kind: "series",
-    channel: row.channel.id,
-    start: program.start,
-    library: "shows",
-    only_this_channel: true,
+  await timed(async (later) => {
+    const initial = Date.now();
+    later(Date.parse("2026-12-22T12:05:00Z") - initial);
+    const { get, change, send, switchTo } = libraryVisit();
+    const schedule = async () => (await get("/live/schedule")).items;
+    const first = (await schedule())[0];
+    const rows = (await get(`/live/guide?from=${first.start}&to=${first.stop}`)).rows;
+    const row = rows.find(
+      (row) => row.channel.id !== first.channel && row.programs.some((p) => p.start >= first.start),
+    );
+    const program = row.programs.find((p) => p.start >= first.start);
+    const rule = await change("/live/rules", "POST", {
+      kind: "series",
+      channel: row.channel.id,
+      start: program.start,
+      library: "shows",
+      only_this_channel: true,
+    });
+    const mine = async () => (await schedule()).filter((item) => item.rule === rule.id);
+    expect(await mine()).toHaveLength(3);
+    const clash = (await mine())[0];
+    expect(clash).toMatchObject({ state: "conflict", conflicts: [{ recording: first.id }] });
+    const path = "/live/recordings/" + clash.id;
+    expect((await get(path)).priority_preview).toMatchObject({ records: true, priority: "high" });
+    await change("/live/rules/" + rule.id, "PATCH", { priority: "high" });
+    expect((await mine())[0].state).toBe("scheduled");
+    expect((await get("/live/recordings/" + first.id)).state).toBe("conflict");
+    await change(path, "DELETE");
+    expect(await mine()).toHaveLength(2);
+    expect((await get("/live/recordings/" + first.id)).state).toBe("scheduled");
+    await change(path + "/restore", "POST");
+    expect(await mine()).toHaveLength(3);
+    await change("/live/rules/" + rule.id, "DELETE");
+    expect(await mine()).toEqual([]);
+    const recorded = await get("/live/recordings");
+    expect(recorded.total).toBe(3);
+    for (const { work, copy } of recorded.items)
+      expect((await change("/play", "POST", { work, copy })).copy).toBe(copy);
+    await switchTo("demo-riley");
+    expect((await schedule()).length).toBe(0);
+    expect((await send("/live/rules/demo-recording-rule", "PATCH", { priority: "low" })).status).toBe(403);
   });
-  const mine = async () => (await schedule()).filter((item) => item.rule === rule.id);
-  expect(await mine()).toHaveLength(3);
-  const clash = (await mine())[0];
-  expect(clash).toMatchObject({ state: "conflict", conflicts: [{ recording: first.id }] });
-  const path = "/live/recordings/" + clash.id;
-  expect((await get(path)).priority_preview).toMatchObject({ records: true, priority: "high" });
-  await change("/live/rules/" + rule.id, "PATCH", { priority: "high" });
-  expect((await mine())[0].state).toBe("scheduled");
-  expect((await get("/live/recordings/" + first.id)).state).toBe("conflict");
-  await change(path, "DELETE");
-  expect(await mine()).toHaveLength(2);
-  expect((await get("/live/recordings/" + first.id)).state).toBe("scheduled");
-  await change(path + "/restore", "POST");
-  expect(await mine()).toHaveLength(3);
-  await change("/live/rules/" + rule.id, "DELETE");
-  expect(await mine()).toEqual([]);
-  const recorded = await get("/live/recordings");
-  expect(recorded.total).toBe(3);
-  for (const { work, copy } of recorded.items) expect((await change("/play", "POST", { work, copy })).copy).toBe(copy);
-  await switchTo("demo-riley");
-  expect((await schedule()).length).toBe(0);
-  expect((await send("/live/rules/demo-recording-rule", "PATCH", { priority: "low" })).status).toBe(403);
+});
+
+test("changing a series' channels replans its airings and clears skips on excluded channels", async () => {
+  await timed(async (later) => {
+    const initial = Date.now();
+    later(Date.parse("2026-12-22T12:05:00Z") - initial);
+    const { get, change, send } = libraryVisit();
+    const body = {
+      kind: "series",
+      channel: "blender-classics",
+      start: Date.parse("2026-12-22T12:30:00Z"),
+      library: "shows",
+      only_this_channel: true,
+    };
+    const rule = await change("/live/rules", "POST", body);
+    const path = "/live/rules/" + rule.id;
+    const mine = async () => (await get("/live/schedule")).items.filter((item) => item.rule === rule.id);
+    expect((await send("/live/rules", "POST", body)).status).toBe(422);
+    expect((await mine())[0].state).toBe("scheduled");
+    await change(path, "PATCH", { only_this_channel: false });
+    const other = (await mine()).find((item) => item.channel !== body.channel);
+    const airing = "/live/recordings/" + other.id;
+    await change(airing, "DELETE");
+    await change(path, "PATCH", { only_this_channel: true });
+    expect((await mine()).map((r) => r.channel)).toEqual(Array(3).fill(body.channel));
+    expect((await send(airing + "/restore", "POST")).status).toBe(404);
+
+    later(Date.parse("2026-12-22T12:40:00Z") - initial);
+    await change("/live/rules/demo-recording-rule", "PATCH", { priority: "highest" });
+    expect((await mine())[0].state).toBe("recording");
+  });
 });

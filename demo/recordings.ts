@@ -5,7 +5,7 @@ import films from "./media.json";
 import { day } from "./clock";
 import { libraries, ownerId } from "./household";
 import { channel } from "./live";
-import { json, noContent as empty, notFound } from "./respond";
+import { invalid, json, noContent as empty, notFound } from "./respond";
 import { lineup } from "./schedule";
 
 type Schema = components["schemas"];
@@ -68,9 +68,16 @@ export function demoRecordings(
   const scheduled: Recording[] = [];
   const rules = new Map([[rule.id, rule]]);
   const skipped = new Map<string, Recording>();
-  const stations = new Map([[rule.id, channel.id]]);
+  const picks = new Map([[rule.id, { channel: channel.id, start: startedAt }]]);
   const byStart = (a: Recording, b: Recording) => a.start - b.start;
   const recurring = (r: Rule) => r.kind === "series" || r.kind === "new";
+  const duplicate = (rule: Rule) =>
+    recurring(rule) &&
+    [...rules.values()].some(
+      (other) =>
+        other.id !== rule.id && recurring(other) && other.title === rule.title && other.channel === rule.channel,
+    );
+  const ruleExists = () => invalid("kind", "This profile already has a rule for that, on that channel or any.");
   // Keep a short rolling schedule for each series. An explicit skip survives replanning.
   function refresh() {
     const now = Date.now();
@@ -81,7 +88,7 @@ export function demoRecordings(
       const pending = [...scheduled, ...skipped.values()].filter((item) => item.rule === r.id);
       const slots = 3 - pending.length;
       if (slots <= 0) continue;
-      const from = Math.max(now, ...pending.map((item) => item.program_start));
+      const from = Math.max(now, picks.get(r.id)!.start);
       const options = lineup
         .filter((c) => (!r.channel || c.id === r.channel) && c.blocks.some((block) => block.title === r.title))
         .flatMap((c) =>
@@ -91,6 +98,7 @@ export function demoRecordings(
                 p.start > from &&
                 p.title === r.title &&
                 (r.kind !== "new" || p.new) &&
+                !pending.some((item) => item.channel === c.id && item.program_start === p.start) &&
                 !scheduled.some((item) => item.channel === c.id && item.program_start === p.start),
             )
             .map((p) => ({ c, p })),
@@ -101,27 +109,36 @@ export function demoRecordings(
     scheduled.sort(byStart);
   }
 
-  // The sample recorder has one connection. Ties go to the older rule.
+  // The sample recorder has one connection. Raising priority cannot displace a recording already running.
   const priorities: Schema["Priority"][] = ["lowest", "low", "normal", "high", "highest"];
   function plan(change?: { rule: string; priority: Rule["priority"] }) {
+    const now = Date.now();
     const rank = (r: Recording) =>
       priorities.indexOf(change && change.rule === r.rule ? change.priority : rules.get(r.rule!)!.priority);
     const order = [...scheduled].sort(
-      (a, b) => rank(b) - rank(a) || rules.get(a.rule!)!.created - rules.get(b.rule!)!.created || byStart(a, b),
+      (a, b) =>
+        Number(b.state === "recording") - Number(a.state === "recording") ||
+        rank(b) - rank(a) ||
+        byStart(a, b) ||
+        rules.get(a.rule!)!.created - rules.get(b.rule!)!.created,
     );
     const accepted: Recording[] = [];
     const result = order.map((item): Recording => {
       const clashes = accepted.filter((r) => r.start < item.stop && r.stop > item.start && r.channel !== item.channel);
       if (!clashes.length) {
         accepted.push(item);
-        return item.start <= Date.now() ? { ...item, state: "recording" } : item;
+        if (!change && item.start <= now) item.state = "recording";
+        return item;
       }
+      const at = Math.max(item.start, Math.min(...clashes.map((r) => r.start)));
       return {
         ...item,
         state: "conflict",
         reason: "conflict",
-        shortage: { at: Math.max(item.start, clashes[0]!.start), required: 2, available: 1 },
-        conflicts: clashes.map((r) => ({ yours: true, recording: r.id, title: r.title, channel_name: r.channel_name })),
+        shortage: { at, required: 2, available: 1 },
+        conflicts: clashes
+          .filter((r) => r.start <= at && at < r.stop)
+          .map((r) => ({ yours: true, recording: r.id, title: r.title, channel_name: r.channel_name })),
       };
     });
     return result.sort(byStart);
@@ -150,9 +167,11 @@ export function demoRecordings(
       item.profile_name = owner.profile_name;
     const { method } = request;
     const owns = profile === ownerId;
+    // Settle which airings have started before applying any rule changes.
+    let current = plan();
     const ruleView = (r: Rule): Rule => ({
       ...r,
-      next: scheduled.find((item) => item.rule === r.id)?.start ?? null,
+      next: current.find((item) => item.rule === r.id && item.state === "scheduled")?.start ?? null,
     });
 
     if (method === "GET") {
@@ -164,7 +183,7 @@ export function demoRecordings(
         const found = owns ? detail(id) : undefined;
         return found ? json(found) : missing();
       }
-      if (kind === "schedule") return json({ items: owns ? plan() : [] });
+      if (kind === "schedule") return json({ items: owns ? current : [] });
       if (kind === "rules") return json({ items: owns ? [...rules.values()].map(ruleView) : [] });
       const items = owns && !url.searchParams.has("after") ? recorded : [];
       return json({ items, total: owns ? recorded.length : 0 });
@@ -186,7 +205,7 @@ export function demoRecordings(
         return missing();
       const existing = scheduled.find((r) => r.channel === station.id && r.program_start === program.start);
       const existingRule = existing?.rule && rules.get(existing.rule);
-      if (existingRule) return json(ruleView(existingRule), { status: 201 });
+      if (existingRule && !["series", "new"].includes(body.kind)) return json(ruleView(existingRule), { status: 201 });
       const here = body.only_this_channel || body.kind === "program" || body.kind === "movie";
       const added: Rule = {
         ...owner,
@@ -203,10 +222,12 @@ export function demoRecordings(
         keep_latest: body.keep_latest,
         created: Date.now(),
       };
+      if (duplicate(added)) return ruleExists();
       rules.set(added.id, added);
-      stations.set(added.id, station.id);
-      if (added.kind !== "new" || program.new) scheduled.push(make(added, station, program));
+      picks.set(added.id, { channel: station.id, start: program.start });
+      if (!existing && (added.kind !== "new" || program.new)) scheduled.push(make(added, station, program));
       refresh();
+      current = plan();
       return json(ruleView(added), { status: 201 });
     }
     if (!id) return;
@@ -215,32 +236,40 @@ export function demoRecordings(
       if (!r) return missing();
       const body = (await request.json()) as Schema["RuleChange"];
       if (body.library && !libraries.some((l) => l.id === body.library)) return missing();
+      if (recurring(r) && body.only_this_channel != null && body.only_this_channel !== !!r.channel) {
+        const pick = picks.get(id)!;
+        const station = body.only_this_channel ? lineup.find((c) => c.id === pick.channel) : undefined;
+        const channel = station?.id ?? null;
+        if (duplicate({ ...r, channel })) return ruleExists();
+        r.channel = channel;
+        r.channel_name = station?.name ?? null;
+        // Refill the earliest matching slots, keeping the chosen airing and any recording under way.
+        for (let i = scheduled.length - 1; i >= 0; i--) {
+          const item = scheduled[i]!;
+          if (item.rule === id && item.state !== "recording" && item.program_start !== pick.start)
+            scheduled.splice(i, 1);
+        }
+        for (const [key, item] of skipped)
+          if (item.rule === id && channel && item.channel !== channel) skipped.delete(key);
+      }
       r.library = body.library ?? r.library;
       r.priority = body.priority ?? r.priority;
       r.padding_before = body.padding_before ?? r.padding_before;
       r.padding_after = body.padding_after ?? r.padding_after;
       r.keep = body.keep ?? r.keep;
       if (body.keep_latest !== undefined) r.keep_latest = body.keep_latest;
-      if (recurring(r) && body.only_this_channel != null) {
-        const station = lineup.find((c) => c.id === stations.get(id))!;
-        r.channel = body.only_this_channel ? station.id : null;
-        r.channel_name = body.only_this_channel ? station.name : null;
-      }
-      for (let i = scheduled.length - 1; i >= 0; i--) {
-        const item = scheduled[i]!;
-        if (item.rule === id && r.channel && item.channel !== r.channel) scheduled.splice(i, 1);
-      }
       for (const item of [...scheduled, ...skipped.values()])
-        if (item.rule === id) {
+        if (item.rule === id && item.state !== "recording") {
           item.library = r.library;
           item.start = item.program_start - r.padding_before * 1000;
           item.stop = item.program_stop + r.padding_after * 1000;
         }
       refresh();
+      current = plan();
       return json(ruleView(r));
     }
     if (method === "DELETE" && kind === "rules") {
-      stations.delete(id);
+      picks.delete(id);
       if (!rules.delete(id)) return missing();
       for (let i = scheduled.length - 1; i >= 0; i--) if (scheduled[i]!.rule === id) scheduled.splice(i, 1);
       for (const [key, item] of skipped) if (item.rule === id) skipped.delete(key);
