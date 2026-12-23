@@ -20,8 +20,9 @@ player's Up next queue also supports manual changes during playback.
 
 ## Browse the samples
 
-Open *Short Takes* in TV Shows. This two-season anthology reuses four movies
-as episodes with their own progress. Play *Big Buck Bunny* at the end of
+Open *Short Takes* in TV Shows. Both seasons share the show’s
+[illustrated poster](public/short-takes.webp). The four episodes reuse movie
+files and keep their own progress. Play *Big Buck Bunny* at the end of
 season one. *Coffee Run* starts season two. Follow either show or add it
 to My List and check Coming soon on Home.
 

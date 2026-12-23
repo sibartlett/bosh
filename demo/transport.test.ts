@@ -1807,6 +1807,22 @@ test("Requests goes once a member who may no longer ask has watched what came", 
   });
 });
 
+test("Short Takes shares its illustrated poster across seasons and lets Alex restore it", async () => {
+  const { get, change } = libraryVisit();
+  const poster = { address: "/demo/short-takes.webp", width: 600, height: 900 };
+  const show = "/shows/short-takes";
+  const artwork = "/works/short-takes/artwork";
+  const detail = await get(show);
+  expect(detail.poster).toMatchObject(poster);
+  expect(detail.seasons).toMatchObject([{ poster }, { poster }]);
+  const [choices] = (await get(artwork)).kinds;
+  const frame = choices.options.find((option) => option.source === "generated");
+  await change(artwork, "PATCH", { choose: { poster: frame.id } });
+  expect((await get(show + "/seasons/2")).poster.address).toBe(frame.address);
+  await change(artwork, "PATCH", { choose: { poster: null } });
+  expect((await get(show + "/seasons/2")).poster).toMatchObject(poster);
+});
+
 test("the anthology plays across seasons without changing the movie or the other show", async () => {
   const { get, change, send } = libraryVisit();
   expect(ids((await get("/libraries/shows/works")).items)).toEqual(["caminandes", "short-takes"]);

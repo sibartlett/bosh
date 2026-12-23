@@ -49,6 +49,9 @@ const artworkPicture = (picture: (typeof artwork)[number], width = 0, height = 0
   const file = artworkFile(picture);
   return { address: mediaUrl(file), hash: file, width: picture.width ?? width, height: picture.height ?? height };
 };
+/** The demo’s own illustrations ship with the app, outside the media bucket. */
+export const bundledPoster = (file: string) => ({ address: demoUrl(file), hash: file, width: 600, height: 900 });
+
 // Original project logos, with tone measured as in specs/catalog.md.
 const logos = new Map(
   artwork
@@ -66,6 +69,7 @@ const posters = new Map(
     .filter(({ kind }) => !kind || kind === "poster")
     .map((picture) => [picture.id, artworkPicture(picture, 600, 900)]),
 );
+posters.set("short-takes", bundledPoster("short-takes.webp"));
 const backdrops = new Map(
   artwork.filter(({ kind }) => kind === "backdrop").map((picture) => [picture.id, artworkPicture(picture, 1280, 720)]),
 );

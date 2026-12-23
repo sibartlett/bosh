@@ -1,16 +1,11 @@
 import type { components } from "../web/src/schema";
-import { demoUrl, type catalog } from "./catalog";
+import { bundledPoster, type catalog } from "./catalog";
 import type { LibraryState } from "./library";
 
 type Schema = components["schemas"];
 export const setId = "open-worlds";
 export const coverFile = `${setId}.webp`;
-const cover = {
-  address: demoUrl(coverFile),
-  hash: coverFile,
-  width: 600,
-  height: 900,
-};
+const cover = bundledPoster(coverFile);
 // A local sample series, in release order. A part follows the match, not the file.
 const parts = ["big-buck-bunny", "sintel", "spring", "wing-it"];
 
