@@ -612,10 +612,10 @@
         p.role = "member";
         p.limits ||= H.limits({}, !!p.main);
         U.flash = `${esc(p.name)} is a member again, with the limits below.`;
-        // Its limits are on Sees, the profile's own address.
+        // Its limits are on Sees, the profile's own address, where focus goes.
         const at = location.hash.split("/").slice(0, 5).join("/");
         if (location.hash !== at) location.hash = at;
-        else rerender("h1");
+        else rerender(".lim-tabs [aria-current]");
       }
       return;
     }

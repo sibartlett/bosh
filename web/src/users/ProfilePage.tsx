@@ -5,7 +5,7 @@
 // limits editor's three tabs (Sees, Can do, Profile, where the role, PIN
 // and deleting are); one without limits is a single page.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState, type FormEvent } from "react";
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, useNavigate } from "react-router";
 import { andList } from "../format";
@@ -82,11 +82,24 @@ function Page({
   const main = mainOf(account);
   const holder = nameOf(account);
   const manage = mayManage(me, account);
+  // Made a member here, the page is drawn again in tabs, on Sees, without the choice that had
+  // focus: the tab takes it, unless focus has gone elsewhere since.
+  const tabs = useRef<HTMLDivElement>(null);
+  const madeMember = useRef(false);
+  const member = profile.role === "member";
+  useLayoutEffect(() => {
+    if (!member || !madeMember.current) return;
+    madeMember.current = false;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    // At the top, as arriving on a tab is.
+    window.scrollTo(0, 0);
+    tabs.current?.querySelector<HTMLElement>("[aria-current=page]")?.focus({ preventScroll: true });
+  }, [member]);
   const head = (
     <div className="flex flex-col gap-3">
       <AreaHead
         area="users"
-        guide={profile.role === "member" && tab !== "profile" ? tab : "users"}
+        guide={member && tab !== "profile" ? tab : "users"}
         title={profile.name}
         back={{
           to: `/settings/users/a/${account.id}`,
@@ -104,12 +117,20 @@ function Page({
   );
   const parts = (
     <>
-      <RolePart me={me} account={account} profile={profile} main={main} />
+      <RolePart
+        me={me}
+        account={account}
+        profile={profile}
+        main={main}
+        onMember={() => {
+          madeMember.current = true;
+        }}
+      />
       <PinPart profile={profile} holder={main?.name ?? holder} manage={manage} />
     </>
   );
   const danger = profile.main || !manage ? null : <DeletePart account={account} profile={profile} />;
-  if (profile.role !== "member") {
+  if (!member) {
     return (
       <div className="flex flex-col gap-section">
         {head}
@@ -132,7 +153,9 @@ function Page({
     <div className="flex flex-col gap-section">
       <div className="flex flex-col gap-6">
         {head}
-        <LimitsTabs base={base} name={profile.name} />
+        <div ref={tabs}>
+          <LimitsTabs base={base} name={profile.name} />
+        </div>
       </div>
       {flash && <Notice tone="good" title={flash} className="max-w-[44rem]" />}
       <LimitsLayout
@@ -158,11 +181,14 @@ function RolePart({
   account,
   profile,
   main,
+  onMember,
 }: {
   me: Me;
   account: Account;
   profile: Profile;
   main: Profile | undefined;
+  /** An administrator was made a member: the page is about to change under it. */
+  onMember: () => void;
 }) {
   const { t } = useTranslation(["users", "common"]);
   const client = useQueryClient();
@@ -182,6 +208,7 @@ function RolePart({
     mutationFn: (role: Role) =>
       call(api.PUT("/api/v1/profiles/{id}/role", { params: { path: { id: profile.id } }, body: { role } })),
     onSuccess: (_, role) => {
+      if (role === "member") onMember();
       void client.invalidateQueries({ queryKey: ["accounts"] });
       void client.invalidateQueries({ queryKey: ["limits", profile.id] });
       setAsking(null);
