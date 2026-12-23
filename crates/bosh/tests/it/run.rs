@@ -156,7 +156,10 @@ fn the_server_answers_on_its_address() {
     match option_env!("BOSH_BUILT_FROM") {
         None => {
             assert!(!server.contains("\"commit\""), "{server}");
-            assert!(!Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.git").exists(), "the build missed its commit");
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+            let git = Command::new("git").args(["rev-parse", "HEAD"]).current_dir(&root).output();
+            let known = root.join(".git").exists() && git.is_ok_and(|out| out.status.success());
+            assert!(!known, "the build missed its commit");
         }
         Some(commit) => assert!(server.contains(&format!("\"commit\":\"{commit}\"")), "{server}"),
     }

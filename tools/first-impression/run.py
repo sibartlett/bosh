@@ -592,7 +592,10 @@ class Run:
             )
         server = self.bench.api("GET", "/api/v1/server").json()
         bosh = {"version": server.get("version")}
-        commit = server.get("commit") or self.args.commit
+        commit, given = server.get("commit"), self.args.commit
+        if commit and given and not given.startswith(commit) and not commit.startswith(given):
+            self.log(f"The server says it was built from {commit}, not {given}: recording {commit}")
+        commit = commit or given
         if commit:
             bosh["commit"] = commit
         facts = self.ssh.facts() if self.ssh.enabled() else {}

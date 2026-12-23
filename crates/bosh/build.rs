@@ -32,9 +32,9 @@ fn from_git() -> Option<String> {
     if !Path::new("../../.git").exists() {
         return None;
     }
-    // Built again when HEAD moves, which its log notes each time, or its
-    // branch's own file without a log. A file that isn't there would count
-    // as changed at every build.
+    // Built again when HEAD moves, which its log notes each time; where logs
+    // are off, its branch's file does, once it has one. A file that isn't
+    // there would count as changed at every build.
     let branch = git(&["symbolic-ref", "-q", "HEAD"]);
     for watched in ["HEAD", "logs/HEAD"].into_iter().chain(branch.as_deref()) {
         if let Some(path) = git(&["rev-parse", "--git-path", watched]).filter(|p| Path::new(p).exists()) {
