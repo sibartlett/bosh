@@ -170,6 +170,49 @@ test("a library's Collections: Down from the tabs reaches Sort, and its tools mo
   ]);
 });
 
+test("on a desktop, Down from a library's tabs passes a Sort that's its only tool", () => {
+  setTvMode(false);
+  render(
+    <main className="library" data-browse="">
+      <nav className="library-sections">
+        <a href="/collections" aria-current="page" data-at="100 0 100 40">
+          Collections
+        </a>
+      </nav>
+      <div data-nav-toolbar="">
+        <select aria-label="Sort" data-at="100 60 100 40" />
+      </div>
+      <a href="/c/1" className="entry" data-at="100 120 100 100">
+        Film night
+      </a>
+    </main>,
+  );
+  named("Collections").focus();
+  expect(press("ArrowDown")).toEqual(["Film night"]);
+});
+
+test("Up comes back to a poster read on from, before the row above it", () => {
+  render(
+    <main data-at="0 0 900 1400">
+      <ul className="poster-grid">
+        {["One", "Two"].map((name, i) => (
+          <li key={name}>
+            <a href={`/${name}`} className="entry" data-at={`0 ${50 + i * 110} 100 100`}>
+              {name}
+            </a>
+          </li>
+        ))}
+      </ul>
+      <p data-at="0 1200 900 100">What this library leaves out</p>
+    </main>,
+  );
+  named("Two").focus();
+  press("ArrowDown", "ArrowDown", "ArrowDown");
+  expect(scrolled).toBe(360);
+  // From 160, it's in sight again below the top after two.
+  expect(press("ArrowUp", "ArrowUp", "ArrowUp")).toEqual(["Two", "Two", "One"]);
+});
+
 test("a library's tools move sideways past what's nearer above and below them", () => {
   render(
     <main className="library">

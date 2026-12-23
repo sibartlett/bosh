@@ -1,4 +1,4 @@
-import { shown } from "../ui/focusable";
+import { focusable, remote, shown } from "../ui/focusable";
 import { across, edge, outward, type Handler } from "./direction";
 import { cards, playable, remembered, shelfRow } from "./shelf";
 import { tools } from "./toolbar";
@@ -38,6 +38,13 @@ export const library: Handler = ({ from, key, nearest, rail }) => {
       const bar = page.querySelector("[data-nav-toolbar]");
       const first = bar && tools(bar)[0];
       if (first) return first;
+      // A desktop's arrows would stop in Sort, when it's the only one: on past it.
+      if (bar && !remote()) {
+        const past = [...page.querySelectorAll<HTMLElement>(focusable)].filter(
+          (el) => !strip.contains(el) && !bar.contains(el) && shown(el),
+        );
+        return nearest(past) ?? "handled";
+      }
     }
     if (from.closest(".filter-tools") && !page.querySelector(".filter-panel:not([hidden]), .filter-chips")) {
       const bar = page.querySelector<HTMLElement>(".jump-bar");

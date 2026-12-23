@@ -369,7 +369,8 @@
       const next = closest(
         from,
         key,
-        all.filter((el) => tools.contains(el)),
+        // A desktop's arrows would stop in a dropdown, which keeps them.
+        all.filter((el) => tools.contains(el) && (on || padMode || !el.matches("select"))),
       );
       return next || (outward(key) ? railHere() || null : null);
     }

@@ -12,10 +12,11 @@ import { reading } from "./scroll";
 import { toolbar } from "./toolbar";
 
 const handlers: Handler[] = [
+  // First: a grid or a shelf would move on from the control reading began at.
+  reading,
   guide,
   grid,
   search,
-  reading,
   disclosure,
   library,
   localDirection,
