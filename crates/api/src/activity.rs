@@ -577,9 +577,10 @@ struct Names<'a> {
     /// The account Activity is shown to.
     viewer: Uuid,
     profiles: &'a HashMap<Uuid, Profile>,
-    /// Each account's, by the device's id.
+    /// Each account's, by the device's id and whether it's an app's: a
+    /// browser saying an app's id never goes by its name.
     /// None for an account whose devices can't be read now.
-    chosen: HashMap<Uuid, HashMap<Uuid, String>>,
+    chosen: HashMap<Uuid, HashMap<(Uuid, bool), String>>,
 }
 
 impl<'a> Names<'a> {
@@ -608,7 +609,7 @@ impl<'a> Names<'a> {
         let account = profile.and_then(|id| Some(self.profiles.get(&id)?.account));
         let account = account.filter(|account| kind == ClientKind::Browser || *account == self.viewer);
         let read = account.and_then(|account| self.chosen.get(&account)).zip(device);
-        let name = match read.map(|(chosen, device)| chosen.get(&device)) {
+        let name = match read.map(|(chosen, device)| chosen.get(&(device, kind != ClientKind::Browser))) {
             Some(Some(chosen)) => chosen.clone(),
             // `said` is the name it had as it started.
             Some(None) if kind == ClientKind::Browser => String::new(),

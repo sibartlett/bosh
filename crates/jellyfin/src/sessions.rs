@@ -712,7 +712,7 @@ impl targets::Target for AppTarget {
     }
 
     fn on(&self) -> Option<targets::AccountDevice> {
-        Some((self.who.account, self.app_device))
+        Some(targets::AccountDevice { account: self.who.account, id: self.app_device, app: true })
     }
 
     fn send(&self, command: Command, from: Who) -> Sent<'_> {
@@ -1004,7 +1004,8 @@ impl Jellyfin {
     /// meanwhile isn't missed.
     pub(crate) async fn app_device_named(&self, token: &accounts::TokenViewer) {
         if let Some(naming) = self.app_device_naming(token).await {
-            self.targets().name_device((token.account, self.app_device(token)), naming.chosen, naming.version);
+            let device = targets::AccountDevice { account: token.account, id: self.app_device(token), app: true };
+            self.targets().name_device(device, naming.chosen, naming.version);
         }
     }
 

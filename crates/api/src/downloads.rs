@@ -24,6 +24,7 @@ use playback::downloads::{
     Naming, OnDevice, PlayedOffline, Reported, Size, State as Kept,
 };
 use serde::{Deserialize, Serialize};
+use targets::{AccountDevice, Who};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -852,7 +853,7 @@ pub(crate) async fn change_device(
     // Any profile names the browser it's using, and changes nothing else.
     let own = body.remove_watched.is_none()
         && body.name.is_some()
-        && state.targets.uses_browser(&targets::Who { account: viewer.account, profile: viewer.profile }, browser);
+        && state.targets.uses_browser(&Who { account: viewer.account, profile: viewer.profile }, browser);
     if !manage && !own {
         return forbidden("downloads.notManager", "not_manager");
     }
@@ -870,16 +871,17 @@ pub(crate) async fn change_device(
         Err(err) => return failed(&err),
     };
     if let Some(naming) = naming {
-        renamed(&state, viewer.account, id, naming).await;
+        let named = AccountDevice { account: viewer.account, id, app: device.app.is_some() };
+        renamed(&state, named, naming).await;
     }
     device_view(downloads, &viewer, &effective, device).await
 }
 
-/// What's connected on `account`'s `device`, and what plays there, is
-/// listed by its new name.
-async fn renamed(state: &AppState, account: Uuid, device: Uuid, naming: Naming) {
-    state.targets.name_device((account, device), naming.chosen, naming.version);
-    crate::activity::device_renamed(state, account, device).await;
+/// What's connected on `device`, and what plays there, is listed by its new
+/// name.
+async fn renamed(state: &AppState, device: AccountDevice, naming: Naming) {
+    state.targets.name_device(device, naming.chosen, naming.version);
+    crate::activity::device_renamed(state, device.account, device.id).await;
 }
 
 /// Removes one of the account's devices: its downloads end, those under
@@ -914,7 +916,8 @@ pub(crate) async fn remove_device(
         Err(err) => return failed(&err),
     };
     // Its name goes with it: should it connect again, it's new.
-    renamed(&state, viewer.account, id, removed.naming).await;
+    let gone = AccountDevice { account: viewer.account, id, app: removed.app_device_id.is_some() };
+    renamed(&state, gone, removed.naming).await;
     unchoose(&state, viewer.account, id).await;
     // An app's device signs the app out there, as ending it in Apps and
     // devices does (jellyfin.md#downloads).

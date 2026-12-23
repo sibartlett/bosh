@@ -526,7 +526,7 @@ fn with_downloads(s: Server) -> (Server, playback::Downloads) {
 async fn a_browser_the_person_named_is_called_so_where_it_plays() {
     let s = server().await;
     let (sam, _, _) = household(&s).await;
-    let (s, _) = with_downloads(s);
+    let (s, downloads) = with_downloads(s);
     let (_, me) = s.call(Method::GET, "/api/v1/me", &sam, None).await;
     let account: Uuid = me["account"]["id"].as_str().unwrap().parse().unwrap();
     let mut tx = s.db.write().await.unwrap();
@@ -537,14 +537,19 @@ async fn a_browser_the_person_named_is_called_so_where_it_plays() {
         .await
         .unwrap();
     tx.commit().await.unwrap();
+    // An app's device, whose id a browser says is its own.
+    downloads.app_device(account, Uuid::from_u128(3), "Swiftfin", "iPad", "ipad-1").await.unwrap();
+    let name = playback::downloads::DeviceChange { name: Some(Some("Kitchen".into())), remove_watched: None };
+    downloads.change_device(account, Uuid::from_u128(3), name).await.unwrap();
 
-    s.play(&sam, 1).await;
-    s.play(&sam, 2).await;
+    for device in 1..=3 {
+        s.play(&sam, device).await;
+    }
     let (_, list) = s.call(Method::GET, "/api/v1/activity/sessions", &sam, None).await;
     let mut names: Vec<Value> = list["items"].as_array().unwrap().iter().map(|i| i["device"]["name"].clone()).collect();
     names.sort_by_key(Value::to_string);
-    // The one not named is worded from its user agent by the client.
-    assert_eq!(names, vec![json!("Studio Mac"), Value::Null], "{list}");
+    // One not named is worded from its user agent by the client.
+    assert_eq!(names, vec![json!("Studio Mac"), Value::Null, Value::Null], "{list}");
 }
 
 /// A device renamed as it plays is called so at once, and Activity told;

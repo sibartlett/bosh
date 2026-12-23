@@ -718,9 +718,15 @@ impl Listed {
     }
 }
 
-/// A device of an account's (playback.md#an-accounts-devices): the
-/// account, and the device's id in it.
-pub type AccountDevice = (Uuid, Uuid);
+/// A device of an account's (playback.md#an-accounts-devices). A browser
+/// says its own id, which may be an app's: they're never the same device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct AccountDevice {
+    pub account: Uuid,
+    pub id: Uuid,
+    /// A Jellyfin app's, not a browser.
+    pub app: bool,
+}
 
 /// A change to the targets: listeners ask again for the one named (it may
 /// be gone, or not theirs to see).
@@ -1292,7 +1298,7 @@ mod tests {
             Some(self.browser)
         }
         fn on(&self) -> Option<AccountDevice> {
-            Some((SAM.account, self.browser))
+            Some(AccountDevice { account: SAM.account, id: self.browser, app: false })
         }
         fn focused(&self) -> u64 {
             self.focused
@@ -1348,7 +1354,7 @@ mod tests {
         assert!(old_got.got.lock().unwrap().is_empty());
 
         // Named while a tab is there; a tab going changes it, the last takes it away.
-        targets.name_device((SAM.account, browser), Some("Studio".into()), 1);
+        targets.name_device(AccountDevice { account: SAM.account, id: browser, app: false }, Some("Studio".into()), 1);
         assert_eq!(changes.try_recv().unwrap(), Change::Changed(browser));
         assert_eq!(targets.find(&SAM, browser).unwrap().description.name, "Studio");
         drop(c);
@@ -1395,7 +1401,7 @@ mod tests {
     fn the_latest_name_of_a_device_stands_in_whatever_order_they_come() {
         let targets = Targets::new();
         let browser = Uuid::from_u128(50);
-        let device = (SAM.account, browser);
+        let device = AccountDevice { account: SAM.account, id: browser, app: false };
         let name = || targets.find(&SAM, browser).unwrap().description.name;
         let (one, _) = tab(SAM, 50, false, 1);
         let a = targets.add(Uuid::from_u128(10), one);
@@ -1457,7 +1463,7 @@ mod tests {
     #[test]
     fn every_target_on_a_device_goes_by_its_name_and_only_for_its_account() {
         let targets = Targets::new();
-        let device = (SAM.account, Uuid::from_u128(60));
+        let device = AccountDevice { account: SAM.account, id: Uuid::from_u128(60), app: true };
         let app = |owner| Arc::new(App { fake: fake(owner, "iPad"), device });
         let sams = targets.add(Uuid::from_u128(20), app(SAM));
         let _childs = targets.add(Uuid::from_u128(21), app(SAMS_CHILD));
@@ -1472,6 +1478,15 @@ mod tests {
         let names = |who| targets.list(&who).into_iter().map(|l| l.description.name).collect::<Vec<_>>();
         assert_eq!(names(SAM), ["Kitchen", "Kitchen"]);
         assert!(names(ALEX).is_empty(), "never another account's");
+
+        // A browser saying its id is another device.
+        let (saying, _) = tab(SAM, 60, false, 1);
+        let _tab = targets.add(Uuid::from_u128(22), saying);
+        let browser = AccountDevice { app: false, ..device };
+        targets.name_device(browser, None, 9);
+        assert_eq!(targets.find(&SAM, browser.id).unwrap().description.name, "Safari on Mac");
+        assert_eq!(targets.find(&SAM, Uuid::from_u128(21)).unwrap().description.name, "Kitchen");
+        drop(_tab);
         drop(sams);
         assert_eq!(names(SAM), ["Kitchen"], "kept while a sign-in on it is there");
     }

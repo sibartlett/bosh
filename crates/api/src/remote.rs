@@ -1394,7 +1394,7 @@ impl Remote {
             answer_within: self.state.answer_within(),
             playback: self.state.playback.get().cloned(),
             browser: browser_id(self.who.account, hello.device),
-            device: (self.who.account, hello.device),
+            device: targets::AccountDevice { account: self.who.account, id: hello.device, app: false },
             focused: AtomicU64::new(0),
             used: AtomicI64::new(hello.used),
             used_told: AtomicI64::new(hello.used),
@@ -1417,7 +1417,7 @@ impl Remote {
         if let Some(downloads) = self.state.downloads.get() {
             let (downloads, targets) = (downloads.clone(), targets.clone());
             tokio::spawn(async move {
-                match downloads.naming(device.0, device.1, false).await {
+                match downloads.naming(device.account, device.id, device.app).await {
                     Ok(naming) => targets.name_device(device, naming.chosen, naming.version),
                     Err(err) => tracing::warn!("a browser's name can't be read: {err}"),
                 }
@@ -1691,7 +1691,7 @@ mod tests {
             answer_within: ANSWER_WITHIN,
             playback: None,
             browser: Uuid::from_u128(9),
-            device: (who.account, Uuid::from_u128(9)),
+            device: targets::AccountDevice { account: who.account, id: Uuid::from_u128(9), app: false },
             focused: AtomicU64::new(0),
             used: AtomicI64::new(0),
             used_told: AtomicI64::new(0),

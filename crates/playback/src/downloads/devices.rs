@@ -303,18 +303,19 @@ impl Downloads {
         .await?)
     }
 
-    /// The names the person gave `account`'s devices, by the device: what
-    /// Activity calls them.
-    pub async fn chosen_names(&self, account: Uuid) -> Result<HashMap<Uuid, String>, DbError> {
+    /// The names the person gave `account`'s devices, by the device's id and
+    /// whether it's a Jellyfin app's: what Activity calls them.
+    pub async fn chosen_names(&self, account: Uuid) -> Result<HashMap<(Uuid, bool), String>, DbError> {
         Ok(sqlx::query!(
-            r#"SELECT id AS "id!: Uuid", chosen AS "chosen!: String" FROM account_devices
+            r#"SELECT id AS "id!: Uuid", app IS NOT NULL AS "app!: bool", chosen AS "chosen!: String"
+               FROM account_devices
                WHERE account_id = ?1 AND chosen IS NOT NULL"#,
             account
         )
         .fetch_all(self.db().read())
         .await?
         .into_iter()
-        .map(|r| (r.id, r.chosen))
+        .map(|r| ((r.id, r.app), r.chosen))
         .collect())
     }
 

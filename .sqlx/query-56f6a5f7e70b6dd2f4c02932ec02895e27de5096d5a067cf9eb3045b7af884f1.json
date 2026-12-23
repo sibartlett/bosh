@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!: Uuid\", chosen AS \"chosen!: String\" FROM account_devices\n               WHERE account_id = ?1 AND chosen IS NOT NULL",
+  "query": "SELECT id AS \"id!: Uuid\", app IS NOT NULL AS \"app!: bool\", chosen AS \"chosen!: String\"\n               FROM account_devices\n               WHERE account_id = ?1 AND chosen IS NOT NULL",
   "describe": {
     "columns": [
       {
@@ -15,8 +15,14 @@
         }
       },
       {
-        "name": "chosen!: String",
+        "name": "app!: bool",
         "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "chosen!: String",
+        "ordinal": 2,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -31,8 +37,9 @@
     },
     "nullable": [
       false,
+      false,
       true
     ]
   },
-  "hash": "5133e5a30f67286662ab46db804575f97b94f22156ca26db12f8cb2ba1413ab6"
+  "hash": "56f6a5f7e70b6dd2f4c02932ec02895e27de5096d5a067cf9eb3045b7af884f1"
 }
