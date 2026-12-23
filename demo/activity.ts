@@ -2,29 +2,54 @@ import type { components } from "../web/src/schema";
 
 type Schema = components["schemas"];
 
+interface Play {
+  play: Schema["PlayView"];
+  session: Schema["ActivitySession"];
+  /** The session playing on while this one, another quality or track of it, gets ready. */
+  from?: string;
+  /** Another play took its place, or the profile left: it says no more. */
+  closed?: boolean;
+}
+
 /** What this visit played, for Activity: a play stays in its history after it ends, whoever is signed in then. */
 export function activity() {
-  // By session. Closed, another play took its place, or the profile left: it says no more.
-  const plays = new Map<string, { play: Schema["PlayView"]; session: Schema["ActivitySession"]; closed?: boolean }>();
+  const plays = new Map<string, Play>();
   function stop(id: string) {
     const found = plays.get(id);
     if (!found) return;
     found.closed = true;
     found.play.ended ??= new Date().toISOString();
   }
+  /** Carries the play of the session it comes from on, as the server's history does. */
+  function takeOver(found: Play) {
+    const before = plays.get(found.from!);
+    if (before) {
+      // Its position too: what it played while this one got ready is counted already.
+      const { id, started, position_ms, played_ms, finished } = before.play;
+      Object.assign(found.play, { id, started, position_ms, played_ms, finished });
+      plays.delete(found.from!);
+    }
+    delete found.from;
+  }
+  /** The session heard on `id`'s device: the one before it, while it only gets ready. */
+  const heard = (id?: string | null) => (id ? (plays.get(id)?.from ?? id) : undefined);
+  /** Starts a session: `last` is its device's, and it plays `beside` the one it `replaces` until it's ready. */
   function start(
     id: string,
     profile: Schema["ProfileView"],
     work: Schema["WorkDetail"],
     position: number,
     options: Pick<Schema["Decision"], "quality" | "reasons">,
-    replaces?: string | null,
+    { last, replaces, beside }: { last?: string; replaces?: string | null; beside?: boolean },
   ) {
-    // Another quality or track carries the same play on, as the server's history has it.
-    const before = replaces ? plays.get(replaces) : undefined;
-    const carried = before?.play.work.id === work.id && before.play.profile.id === profile.id ? before.play : undefined;
-    if (replaces && carried) plays.delete(replaces);
-    else if (replaces) stop(replaces);
+    const old = heard(replaces);
+    const playing = heard(last);
+    // One that never got ready was never a play.
+    for (const tried of [last, replaces]) if (tried && plays.get(tried)?.from) plays.delete(tried);
+    if (playing && playing !== old) stop(playing);
+    const before = old ? plays.get(old)?.play : undefined;
+    const carried = before && !before.ended && before.work.id === work.id && before.profile.id === profile.id;
+    if (old && !carried) stop(old);
     const title = {
       id: work.id,
       kind: work.kind,
@@ -35,7 +60,7 @@ export function activity() {
     };
     const common = {
       id,
-      started: carried?.started ?? new Date().toISOString(),
+      started: new Date().toISOString(),
       profile: { id: profile.id, name: profile.name },
       device: { kind: "browser" as const, name: "This browser", app: "", version: "" },
       method: "direct" as const,
@@ -55,17 +80,20 @@ export function activity() {
       },
       play: {
         ...common,
-        id: carried?.id ?? id,
         work: { ...title, show: work.show && { id: work.show.id, name: work.show.title } },
         library: work.library,
-        played_ms: carried?.played_ms ?? 0,
-        finished: carried?.finished ?? false,
+        played_ms: 0,
+        finished: false,
       },
+      from: carried ? old : undefined,
     });
+    if (carried && !beside) takeOver(plays.get(id)!);
   }
   function report(id: string, body: Schema["ReportBody"], finished: boolean) {
     const found = plays.get(id);
     if (!found || found.closed) return;
+    // A player says nothing until it's the one heard.
+    if (found.from) takeOver(found);
     const { play, session } = found;
     // Skipping ahead isn't time played: never more than has passed since it started.
     play.played_ms += Math.max(
@@ -81,12 +109,19 @@ export function activity() {
       session.state = body.state;
     }
   }
+  const shown = () => [...plays.values()].filter(({ from }) => !from);
   return {
     start,
     stop,
     report,
     stopAll: () => [...plays.keys()].forEach(stop),
-    sessions: () => [...plays.values()].filter(({ play }) => !play.ended).map(({ session }) => session),
-    history: () => [...plays.values()].map(({ play }) => play).reverse(),
+    sessions: () =>
+      shown()
+        .filter(({ play }) => !play.ended)
+        .map(({ session }) => session),
+    history: () =>
+      shown()
+        .map(({ play }) => play)
+        .reverse(),
   };
 }

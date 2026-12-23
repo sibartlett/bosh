@@ -679,7 +679,6 @@ export function createTransport(
       const kept =
         !body.replaces && !body.queue_from && !body.entry && queue.next.length ? queue.next.length : undefined;
       const last = deviceSessions.get(body.device);
-      if (last && last !== body.replaces) plays.stop(last);
       const start = Math.min(film.duration, Math.max(0, body.start_ms ?? data.resume(film.id)?.position_ms ?? 0));
       sessions.set(session, queue);
       deviceSessions.set(body.device, session);
@@ -689,7 +688,11 @@ export function createTransport(
         refresh();
       }
       const { file, ...options } = playback(body, sampleChoicesOf(state));
-      plays.start(session, householdProfile(profile)!, data.detail(body.work)!, start, options, body.replaces);
+      plays.start(session, householdProfile(profile)!, data.detail(body.work)!, start, options, {
+        last,
+        replaces: body.replaces,
+        beside: body.keep_previous,
+      });
       const shown = assets[film.id]?.previews;
       run.count = body.autoplayed ? run.count + 1 : film.id === run.work ? run.count : 0;
       run.work = film.id;

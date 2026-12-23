@@ -1669,3 +1669,46 @@ test("an episode being watched isn't announced as new, and the bell lists the la
     expect(times).toEqual([...times].sort((a, b) => b - a));
   });
 });
+
+test("a quality that never gets ready leaves the play to the one still heard", async () => {
+  await timed(async (later) => {
+    const { get, change } = libraryVisit();
+    const play = (options: object) =>
+      change("/play", "POST", { work: "llama-drama", device: "browser", quality: "2m", ...options });
+    const report = (session: string, state: string, position_ms: number) =>
+      change(`/playback/${session}/report`, "POST", { state, position_ms });
+    const history = async () => (await get("/activity/history")).items;
+    const playing = async () => (await get("/activity/sessions")).items.map((item: { id: string }) => item.id);
+    const before = (await history()).length;
+    const first = await play({ quality: "original", start_ms: 0 });
+    const beside = { replaces: first.session, keep_previous: true, start_ms: 10_000 };
+    await play(beside);
+    later(10_000);
+    await report(first.session, "playing", 10_000);
+    expect(await playing()).toContain(first.session);
+    // Asked again, it's ready this time.
+    const second = await play(beside);
+    expect(await history()).toHaveLength(before + 1);
+    later(12_000);
+    await report(second.session, "playing", 12_000);
+    expect(await playing()).toContain(second.session);
+    expect(await playing()).not.toContain(first.session);
+    expect((await history())[0]).toMatchObject({ id: first.session, played_ms: 12_000 });
+    // A pause, then a change: what the old one played meanwhile counts once.
+    later(60_000);
+    const third = await play({ replaces: second.session, keep_previous: true, start_ms: 12_000 });
+    later(64_000);
+    await report(second.session, "playing", 16_000);
+    await report(third.session, "playing", 16_000);
+    expect((await history())[0]).toMatchObject({ id: first.session, played_ms: 16_000 });
+    // Left while another gets ready.
+    await play({ replaces: third.session, keep_previous: true });
+    await report(third.session, "stopped", 16_000);
+    expect(await playing()).toHaveLength(1);
+    expect(await history()).toHaveLength(before + 1);
+    expect((await history())[0].ended).toBeString();
+    // The same title again, from the queue, is a play of its own.
+    await play({ replaces: third.session });
+    expect(await history()).toHaveLength(before + 2);
+  });
+});
