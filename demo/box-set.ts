@@ -1,0 +1,47 @@
+import type { components } from "../web/src/schema";
+import type { catalog } from "./catalog";
+import type { LibraryState } from "./library";
+
+type Schema = components["schemas"];
+export const setId = "open-worlds";
+// A local sample series, in release order. A part follows the match, not the file.
+const parts = ["big-buck-bunny", "sintel", "spring", "wing-it"];
+
+export function boxSet(data: ReturnType<typeof catalog>, lib: LibraryState, owner: boolean, limited: boolean) {
+  const { hidden, poster, backdrop } = lib.box;
+  const works = parts.flatMap((part) => {
+    const id = data.movieIds.find((id) => data.filmById(id)?.source === part);
+    return id ? [data.card(id)] : [];
+  });
+  const first = works[0];
+  if (!first || (hidden && !owner)) return;
+  const chosen = works.find((work) => work.id === poster);
+  const card: Schema["BoxSetCard"] = {
+    id: setId,
+    name: "Open Worlds Collection",
+    have: works.length,
+    hidden: owner ? hidden : undefined,
+    poster: chosen?.poster ?? first.poster,
+  };
+  const page = (current?: string): Schema["BoxSetPage"] => ({
+    ...card,
+    library: data.detail(first.id)!.library,
+    summary: "Animated journeys through forests, mountains and outer space.",
+    backdrop: backdrop ? first.backdrop : null,
+    runtime_minutes: Math.round(
+      works.reduce((total, work) => total + (data.filmById(work.id)?.duration ?? 0), 0) / 60000,
+    ),
+    parts: works.map((work) => ({ work, current: work.id === current })),
+    of: limited ? undefined : works.length,
+  });
+  const artwork = (): Schema["BoxSetArtwork"] => ({
+    poster: {
+      chosen: chosen ? "work" : "automatic",
+      work: chosen?.id,
+      automatic: first.poster,
+      works: works.flatMap((work) => (work.poster ? [{ work: work.id, title: work.title, picture: work.poster }] : [])),
+    },
+    backdrop: { chosen: backdrop ? "automatic" : "none", automatic: first.backdrop, works: [] },
+  });
+  return { card, page, artwork, works };
+}

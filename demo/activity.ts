@@ -101,6 +101,7 @@ export function activity() {
       Math.min(body.position_ms - (play.position_ms ?? 0), Date.now() - Date.parse(play.started) - play.played_ms),
     );
     play.position_ms = session.position_ms = body.position_ms;
+    const completed = finished && !play.finished;
     play.finished ||= finished;
     // A player still open can go on after it said it stopped (Strict Mode, or Back to a page the browser kept).
     if (body.state === "stopped") play.ended = new Date().toISOString();
@@ -108,6 +109,7 @@ export function activity() {
       delete play.ended;
       session.state = body.state;
     }
+    return completed;
   }
   const shown = () => [...plays.values()].filter(({ from }) => !from);
   return {

@@ -197,7 +197,7 @@ test("Maya's birthday limits browsing and playback without exposing the birthday
     expect(profileAge(maya, clock.birthday, { month: 11, year: 2027 })).toBe(8);
     expect(profileAge(maya, clock.birthday, { month: 12, year: 2027 })).toBe(9);
     expect(profileAge(maya, clock.birthday, { month: 12, year: 2039 })).toBeNull();
-    expect(await get(`/profiles/${maya}/sees`)).toMatchObject({ name: "Maya", works: 8, of: 16 });
+    expect(await get(`/profiles/${maya}/sees`)).toMatchObject({ name: "Maya", works: 9, of: 17 });
     expect((await get(`/profiles/${maya}/sees/check?q=sprite`)).items[0]).toMatchObject({
       id: "sprite-fright",
       sees: false,
@@ -419,7 +419,7 @@ test("every title has an age rating and credits that link back to its work", asy
     id: "hjalti-hjalmarsson",
     name: "Hjalti Hjálmarsson",
     role: "director",
-    works: 6,
+    works: 8,
   });
   const tears = await get("/works/tears-of-steel");
   expect(tears.credits[0]).toMatchObject({ name: "Derek de Lint", role: "cast", character: "Old Thom" });
@@ -818,7 +818,7 @@ test("Home's Because you watched follows the latest film watched, and a local li
     ((await get("/home")).rows as components["schemas"]["HomeRow"][]).find(
       ({ kind }) => kind === "because_you_watched",
     );
-  expect(await because()).toBeUndefined();
+  expect((await because())?.from).toBe("wing-it");
   await put("/works/sintel/watched", { watched: true });
   const row = await because();
   expect(row?.title).toBe("Because you watched Sintel");
@@ -1796,6 +1796,109 @@ test("Requests goes once a member who may no longer ask has watched what came", 
     expect(await get("/requests/options")).toMatchObject({ may: false, requests: true });
     await change(`/works/${requestable}/watched`, "PUT", { watched: true });
     expect(await get("/requests/options")).toMatchObject({ may: false, requests: false });
+  });
+});
+
+test("the anthology plays across seasons without changing the movie or the other show", async () => {
+  const { get, change, send } = libraryVisit();
+  expect(ids((await get("/libraries/shows/works")).items)).toEqual(["caminandes", "short-takes"]);
+  const show = "/shows/short-takes";
+  expect((await get(show)).seasons).toMatchObject([
+    { number: 1, aired: 2 },
+    { number: 2, aired: 2 },
+  ]);
+  const end = (await get(show + "/seasons/1")).episodes.at(-1);
+  const next = (await get(show + "/seasons/2")).episodes[0];
+  const play = await change("/play", "POST", { work: end.id });
+  expect(play.url).toEndWith("/big-buck-bunny-720p.mp4");
+  const source = (await get("/playback/" + play.session + "/queue")).source;
+  expect(source.id).toBe("short-takes");
+  expect(source.next.map((e) => e.work)).toEqual([next.id, "short-takes-wing-it"]);
+  await change(show + "/seasons/1/watched", "PUT", { watched: true });
+  expect((await get(show)).next).toMatchObject({ id: next.id, season: 2, number: 1 });
+  expect((await get("/shows/caminandes")).next.id).toBe("gran-dillama");
+  expect((await get("/works/coffee-run")).resume.position_ms).toBe(47000);
+  await change("/works/short-takes-coffee-run/labels", "PUT", { labels: ["Hidden"] });
+  await change(mayaLimits, "PUT", { ...(await get(mayaLimits)).limits, hidden: ["Hidden"] });
+  await change("/auth/switch", "POST", { profile: "demo-jamie" });
+  expect((await send("/play", "POST", { work: next.id })).status).toBe(404);
+  expect((await get(show + "/seasons/2")).episodes[0].number).toBe(2);
+});
+
+test("following each show independently updates My List, Coming soon and episode alerts", async () => {
+  await timed(async (later) => {
+    const { get, change, switchTo } = libraryVisit();
+    const coming = async () =>
+      ((await get("/home")).rows.find((row) => row.kind === "coming_soon")?.episodes ?? []).map((e) => e.show.id);
+    await change("/works/short-takes/my-list", "PUT", { listed: true });
+    expect(await coming()).toEqual(["caminandes", "short-takes"]);
+    await change("/works/caminandes/follow", "PUT", { following: false });
+    expect(await coming()).toEqual(["short-takes"]);
+    later(13000);
+    expect((await get("/notifications")).items[0]).toMatchObject({
+      body: "Short Takes · S2 E2",
+      link: "/works/short-takes",
+    });
+    await change("/works/short-takes/follow", "PUT", { following: false });
+    expect(await coming()).toEqual([]);
+    expect(ids((await get("/my-list")).items)).toContain("short-takes");
+    await switchTo("demo-riley");
+    expect(await coming()).toEqual([]);
+    expect(ids((await get("/my-list")).items)).not.toContain("short-takes");
+  });
+});
+
+test("a sample box set links the library, search, movie pages and queue with each profile's limits", async () => {
+  const { get, send, change, switchTo } = libraryVisit();
+  const path = "/box-sets/open-worlds";
+  const list = "/libraries/movies/box-sets";
+  const { items } = await get(list);
+  expect(items).toMatchObject([{ id: "open-worlds", have: 4 }]);
+  expect((await get("/search?q=open+worlds")).box_sets).toEqual(items);
+  expect((await get("/works/sintel/box-set")).parts[1]).toMatchObject({ work: { id: "sintel" }, current: true });
+  const play = await change("/play", "POST", { work: "sintel", from: { kind: "box_set", id: "open-worlds", at: 1 } });
+  expect((await get("/playback/" + play.session + "/queue")).source.next.map((e) => e.work)).toEqual([
+    "spring",
+    "wing-it",
+  ]);
+  await change(path, "PATCH", { poster: { kind: "work", work: "sintel" } });
+  expect((await get(path)).poster.address).toContain("sintel");
+  await switchTo("demo-jamie");
+  const limited = await get(path);
+  expect(limited.have).toBe(3);
+  expect(limited.of).toBeUndefined();
+  expect(JSON.stringify(limited)).not.toContain("sintel");
+  expect((await send(path, "PATCH", { hidden: true })).status).toBe(403);
+  await switchTo("demo-profile");
+  await change(path, "PATCH", { hidden: true });
+  expect((await get("/search?q=open")).box_sets).toEqual([]);
+  await switchTo("demo-riley");
+  expect((await send(path)).status).toBe(404);
+  expect((await get(list)).total).toBe(0);
+});
+
+test("ratings follow matches and repeat watches count once per play, including after undo", async () => {
+  const { get, change } = libraryVisit();
+  const sorted = async (sort: string) => ids((await get("/libraries/movies/works?descending=true&sort=" + sort)).items);
+  expect((await sorted("audience_rating"))[0]).toBe("big-buck-bunny");
+  expect((await sorted("critic_rating"))[0]).toBe("sintel");
+  expect((await sorted("times_watched")).slice(0, 2)).toEqual(["big-buck-bunny", "wing-it"]);
+  const path = "/works/big-buck-bunny/watched";
+  const unmark = await change(path, "PUT", { watched: false });
+  expect((await sorted("times_watched"))[0]).toBe("wing-it");
+  await change(path, "PUT", { restore: unmark.undo });
+  for (let i = 0; i < 3; i++) {
+    const { session } = await change("/play", "POST", { work: "wing-it" });
+    for (const state of ["playing", "stopped"])
+      await change("/playback/" + session + "/report", "POST", { position_ms: 100000, state });
+    expect((await sorted("times_watched"))[0]).toBe(i === 2 ? "wing-it" : "big-buck-bunny");
+  }
+  const work = await get("/works/spring");
+  expect(work.ids).toEqual([{ provider: "local", value: "spring" }]);
+  await change("/works/spring/match", "POST", { provider: "local", id: "charge" });
+  expect(await get("/works/spring")).toMatchObject({
+    ids: [{ provider: "local", value: "charge" }],
+    audience_rating: (await get("/works/charge")).audience_rating,
   });
 });
 

@@ -1,14 +1,16 @@
 import type { components } from "../web/src/schema";
 import type { Choices } from "./playback";
 import type { DemoPlaylist } from "./playlists";
+import { showId } from "./series";
 import { ownerId } from "./household";
-import { clearDemoClock, demoStorageKey as key } from "./clock";
+import { clearDemoClock, day, demoStorageKey as key } from "./clock";
 import { keep, stopKeeping } from "./storage";
 
 export interface WatchState {
   position: number;
   watched: boolean;
   hidden?: boolean;
+  times?: number;
   /** When it was last marked or played to its end, for Home's Because you watched. */
   at?: number;
 }
@@ -29,10 +31,9 @@ export interface State {
   /** Whether the sample films were put in My List. */
   listed?: boolean;
   read?: Record<number, boolean>;
-  /** Explicit choice for Caminandes, the only show. */
-  following?: boolean | null;
-  /** When a new episode of the show arrives, set as the profile starts to follow it; 0 once the profile began it first. */
-  episodeArrivesAt?: number;
+  follows?: Record<string, boolean | null>;
+  /** When each followed show's last episode arrives. Zero while the viewer has begun it first. */
+  arrivals?: Record<string, number>;
   playlists?: DemoPlaylist[];
   /** The profile's own ratings, 1 to 10, by work. */
   ratings?: Record<string, number>;
@@ -53,9 +54,11 @@ const listed = ["wing-it", "charge", "spring"];
 
 const fresh = (): State => ({
   watch: {
+    "big-buck-bunny": { position: 0, watched: true, times: 4, at: Date.now() - 7 * day },
+    "wing-it": { position: 0, watched: true, times: 2, at: Date.now() - day },
     "coffee-run": { position: 47_000, watched: false },
     sintel: { position: 302_000, watched: false },
-    "llama-drama": { position: 0, watched: true },
+    "llama-drama": { position: 0, watched: true, times: 1, at: Date.now() - 2 * day },
     "gran-dillama": { position: 62_000, watched: false },
   },
   list: [],
@@ -91,7 +94,13 @@ function stored(id: string): State {
 }
 
 export function load(id: string): State {
-  const state = stored(id);
+  // The first demo kept these choices for Caminandes alone.
+  const { following, episodeArrivesAt, ...state } = stored(id) as State & {
+    following?: boolean | null;
+    episodeArrivesAt?: number;
+  };
+  if (following != null) state.follows = { [showId]: following };
+  if (episodeArrivesAt != null) state.arrivals = { [showId]: episodeArrivesAt };
   // Once, so a film taken off stays off, and for a visit saved before there were any too.
   if (!state.listed) {
     state.list.push(...listed.filter((work) => !state.list.includes(work)));

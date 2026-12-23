@@ -2,7 +2,8 @@ import type { components, paths } from "../web/src/schema";
 import type { activity } from "./activity";
 import { casting, devices } from "./devices";
 import { libraries, ownerId, serverName, zone } from "./household";
-import { episodeCount, movies, showTitle } from "./catalog";
+import { movies } from "./catalog";
+import { episodes, showTitle } from "./series";
 import { day, hour, noItems, relativeTime } from "./clock";
 import { channel, channelArtwork } from "./live";
 import { channelGroups, lineup as channels } from "./schedule";
@@ -452,7 +453,7 @@ export function serverRead(
   const library = /^\/api\/v1\/libraries\/([^/]+)(\/scan)?$/.exec(path);
   const info = shown.find(({ id }) => id === library?.[1]);
   if (info) {
-    const files = info.id === movies.id ? info.works : episodeCount;
+    const files = info.id === movies.id ? info.works : episodes.length;
     if (library?.[2])
       return {
         fetched: 0,

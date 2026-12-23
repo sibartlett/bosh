@@ -1,6 +1,8 @@
 import type { components } from "../web/src/schema";
 import { newUuid } from "../web/src/profile";
-import { catalog, allMovieIds, episodeIds, mediaUrl, movies, showId, type Assets } from "./catalog";
+import { episodesOf, mediaOf } from "./series";
+import { boxSet, setId } from "./box-set";
+import { catalog, allMovieIds, mediaUrl, movies, type Assets } from "./catalog";
 import type { LiveCasting } from "./cast-controls";
 import { activity } from "./activity";
 import { serverRead } from "./admin";
@@ -19,7 +21,7 @@ import { createPlaylist, playlistPath, playlistRequest, playlistsOf, visibleEntr
 import { changeQueue, queuePath, queueView, type DemoQueue } from "./queue";
 import { history, noticesRequest } from "./notices";
 import { requestArrivals, requests } from "./requests";
-import { badRequest, invalid, isObject, json } from "./respond";
+import { badRequest, invalid, isObject, json, noContent } from "./respond";
 import {
   load,
   loadAgeLimit,
@@ -136,27 +138,26 @@ export function createTransport(
     return { data, views: collections(lib, data, owner) };
   };
   let { data, views } = rebuild();
-  const follows = () => !!data.detail(showId)?.following;
+  const follows = () => new Set(data.visibleShows.filter(data.following));
   let followed = follows();
   const refresh = () => {
     age = ageOfProfile(profile);
     ({ data, views } = rebuild());
     followed = follows();
   };
-  /**
-   * Keeps the profile's state. A change that starts it following the show, as its Follow button, My List or an episode
-   * watched can, has its last episode arrive soon after; one that stops it before then has none. Beginning that episode, or `playing`
-   * it from the start, puts the arrival off until it's as it was.
-   */
+  // Each new follow schedules its own episode alert, unless the viewer begins that episode first.
   const keepState = (playing?: string) => {
     const following = follows();
-    const last = episodeIds.at(-1)!;
-    const pending = (state.episodeArrivesAt ?? 0) > Date.now();
-    if (!following) {
-      if (pending) delete state.episodeArrivesAt;
-    } else if (playing === last || state.watch[last]?.watched || data.resume(last)) {
-      if (pending) state.episodeArrivesAt = 0;
-    } else if (!followed || state.episodeArrivesAt === 0) state.episodeArrivesAt ||= Date.now() + episodeAfter;
+    const arrivals = (state.arrivals ??= {});
+    for (const id of data.visibleShows) {
+      const last = episodesOf(id).at(-1)!.id;
+      const pending = (arrivals[id] ?? 0) > Date.now();
+      if (!following.has(id)) {
+        if (pending) delete arrivals[id];
+      } else if (playing === last || state.watch[last]?.watched || data.resume(last)) {
+        if (pending) arrivals[id] = 0;
+      } else if (!followed.has(id) || arrivals[id] === 0) arrivals[id] ||= Date.now() + episodeAfter;
+    }
     followed = following;
     save(state, profile);
   };
@@ -195,11 +196,23 @@ export function createTransport(
     };
   };
   const queueEntry = (work: string, key = newUuid()) => {
-    const id = work === showId && data.detail(showId) ? (data.show().next?.id ?? work) : work;
+    const id = data.visibleShows.includes(work) ? (data.show(work).next?.id ?? work) : work;
     return data.filmById(id) ? entry(id, key) : null;
   };
+  const box = () => boxSet(data, lib, profile === ownerId, !!limitsOf(profile));
   const lists = () => playlistsOf(state, clock.startedAt);
   function sourceOf(from: Schema["PlayBody"]["from"], work: string): Schema["SourceAnswer"] | null {
+    if (from?.kind === "box_set" && from.id === setId && !lib.box.hidden) {
+      const set = box();
+      const at = set?.works.findIndex((item) => item.id === work) ?? -1;
+      if (set && at >= 0)
+        return {
+          kind: "box_set",
+          id: setId,
+          title: set.card.name,
+          next: set.works.slice(at + 1).map((item) => entry(item.id)),
+        };
+    }
     const list = from?.kind === "playlist" ? lists().find((list) => list.id === from.id) : undefined;
     const collection = from?.kind === "collection" ? views.find(from.id) : undefined;
     if (list || collection) {
@@ -215,15 +228,11 @@ export function createTransport(
         next: start < 0 ? [] : items.slice(start + 1),
       };
     }
-    const episode = data.filmById(work)?.episode;
-    return episode
-      ? {
-          id: showId,
-          kind: "show",
-          title: data.detail(showId)!.title,
-          next: data.episodes.filter((film) => film.episode!.number > episode.number).map((film) => entry(film.id)),
-        }
-      : null;
+    const film = data.filmById(work);
+    if (!film?.episode) return null;
+    const { id, title } = film.episode;
+    const episodes = data.inShow(id);
+    return { id, title, kind: "show", next: episodes.slice(episodes.indexOf(film) + 1).map((item) => entry(item.id)) };
   }
 
   /** A session's queue, trimmed to what the profile can see now: its limit can have changed since. */
@@ -261,9 +270,12 @@ export function createTransport(
       version: earlier?.version ?? 0,
     };
   }
-  const watchedNow = (id: string) => state.watch[id]?.watched ?? false;
-  // Each mark's undo: each work's watched mark before it, and after.
-  const undo = new Map<string, Map<string, { before: boolean; after: boolean }>>();
+  const markOf = (id: string) => {
+    const { watched = false, times = Number(watched), at } = state.watch[id] ?? {};
+    return { watched, times, at };
+  };
+  type Mark = ReturnType<typeof markOf>;
+  const undo = new Map<string, Map<string, { before: Mark; after: Mark }>>();
   /**
    * Marks `ids` watched or not, or puts an earlier mark back, as the server
    * does: only the mark changes, each work keeping its place and whether it's
@@ -280,25 +292,28 @@ export function createTransport(
     const restored = restoring ? undo.get(change.restore!) : undefined;
     if (restoring && !restored) return { refused: "This can no longer be undone." };
     if (!restoring && typeof change.watched !== "boolean") return { refused: "Say whether it's watched." };
-    const marks = new Map<string, boolean>();
+    const marks = new Map<string, { before: Mark; after: Mark }>();
     for (const id of ids) {
       const was = restored?.get(id);
-      if (restored && (!was || was.after !== watchedNow(id))) {
+      const before = markOf(id);
+      if (
+        restored &&
+        (!was || was.after.watched !== before.watched || was.after.times !== before.times || was.after.at !== before.at)
+      ) {
         if (together) return { refused: "This changed since, so it can't be undone." };
         continue;
       }
-      marks.set(id, was ? was.before : change.watched!);
+      const after =
+        was?.before ??
+        (before.watched === change.watched
+          ? before
+          : { watched: change.watched!, times: change.watched ? 1 : 0, at: change.watched ? Date.now() : undefined });
+      marks.set(id, { before, after });
     }
     if (restoring) undo.delete(change.restore!);
     const token = newUuid();
-    undo.set(token, new Map([...marks].map(([id, after]) => [id, { before: watchedNow(id), after }])));
-    for (const [id, watched] of marks)
-      state.watch[id] = {
-        position: 0,
-        ...state.watch[id],
-        watched,
-        ...(watched && !restoring ? { at: Date.now() } : {}),
-      };
+    undo.set(token, marks);
+    for (const [id, { after }] of marks) state.watch[id] = { position: 0, ...state.watch[id], ...after };
     keepState();
     return { undo: token };
   };
@@ -337,6 +352,30 @@ export function createTransport(
       lib.order = ids;
       saved();
       return libraryList();
+    }
+    const boxPath = `/api/v1/box-sets/${setId}`;
+    if (path === boxPath || path === boxPath + "/artwork") {
+      const set = box();
+      if (!set) return missing();
+      if (path !== boxPath) return owner && method === "GET" ? json(set.artwork()) : unavailable();
+      if (method === "GET") return json(set.page());
+      if (!owner || method !== "PATCH") return unavailable();
+      const body = await readObject(request);
+      if (body instanceof Response) return body;
+      const { poster, backdrop, hidden } = body as Schema["BoxSetChange"];
+      if (
+        poster &&
+        poster.kind !== "automatic" &&
+        !(poster.kind === "work" && set.works.some((w) => w.id === poster.work))
+      )
+        return invalid("poster", "Choose a poster from the set.");
+      if (backdrop && backdrop.kind !== "automatic" && backdrop.kind !== "none")
+        return invalid("backdrop", "Choose the automatic backdrop or none.");
+      if (poster) lib.box.poster = poster.kind === "work" ? poster.work : undefined;
+      if (backdrop) lib.box.backdrop = backdrop.kind === "automatic";
+      if (typeof hidden === "boolean") lib.box.hidden = hidden;
+      saved();
+      return json(box()!.page());
     }
     const collection = collectionPath.exec(path);
     const title = /^\/api\/v1\/works\/([^/]+)\/(labels|fields|artwork|match)$/.exec(path);
@@ -382,14 +421,17 @@ export function createTransport(
       const answer = noticesRequest(method, url, body, notices, state, () => keepState());
       if (answer) return answer;
     }
-    if (method === "PUT" && path === `/api/v1/works/${showId}/follow`) {
+    const follow = /^\/api\/v1\/works\/([^/]+)\/follow$/.exec(path);
+    if (method === "PUT" && follow) {
+      const showId = follow[1]!;
       const body = await readObject(request);
       if (body instanceof Response) return body;
-      if (!data.detail(showId)) return missing();
+      if (!data.visibleShows.includes(showId)) return missing();
       const { following } = body;
       if (following !== null && typeof following !== "boolean") return badRequest("Choose whether to follow.");
-      const was_following = state.following ?? null;
-      state.following = following;
+      const choices = (state.follows ??= {});
+      const was_following = choices[showId] ?? null;
+      choices[showId] = following;
       keepState();
       return json({ following, was_following } satisfies Schema["FollowState"]);
     }
@@ -581,17 +623,25 @@ export function createTransport(
           return json({ devices, status: casting } satisfies Schema["CastDevices"]);
         case "/api/v1/search": {
           const query = url.searchParams.get("q")?.toLowerCase().trim() ?? "";
+          const set = box();
           const titles = [...data.top, ...data.episodes.map((film) => film.id)].map((id) => data.detail(id)!);
           return json({
             titles: query ? titles.filter((work) => work.title.toLowerCase().includes(query)) : [],
             people: data.findPeople(query),
-            box_sets: [],
+            box_sets:
+              query && set && set.card.have >= 2 && !set.card.hidden && set.card.name.toLowerCase().includes(query)
+                ? [set.card]
+                : [],
           } satisfies Schema["SearchResults"]);
         }
-        case `/api/v1/shows/${showId}`:
-          return data.detail(showId) ? json(data.show()) : missing();
-        case `/api/v1/shows/${showId}/seasons/1`:
-          return data.detail(showId) ? json(data.season()) : missing();
+      }
+      const series = /^\/api\/v1\/shows\/([^/]+)(?:\/seasons\/(\d+))?$/.exec(path);
+      if (series) {
+        const id = series[1]!;
+        if (!data.visibleShows.includes(id)) return missing();
+        if (!series[2]) return json(data.show(id));
+        const number = Number(series[2]);
+        return data.inShow(id, number).length ? json(data.season(id, number)) : missing();
       }
       const personPath = /^\/api\/v1\/people\/([^/]+)$/.exec(path);
       if (personPath) {
@@ -603,8 +653,12 @@ export function createTransport(
         const id = library[1]!;
         if (!data.libraries.some((l) => l.id === id)) return missing();
         if (library[2] === "home") return json(data.home(id, views.shelves(id)));
-        if (library[2] === "box-sets") return json({ items: [], total: 0 });
-        const ids = id === movies.id ? data.movieIds : data.top.filter((work) => work === showId);
+        if (library[2] === "box-sets") {
+          const set = id === movies.id ? box() : undefined;
+          const items = set && set.card.have >= 2 ? [set.card] : [];
+          return json({ items, total: items.length });
+        }
+        const ids = id === movies.id ? data.movieIds : data.visibleShows;
         if (library[2] === "genres") {
           const counts = new Map<string, number>();
           for (const id of ids) {
@@ -645,8 +699,12 @@ export function createTransport(
                 .filter((list) => list.entries.some(({ work }) => work === detail.id))
                 .map(({ id }) => id),
             } satisfies Schema["WorkPlaylists"]);
-          case "box-set":
-            return new Response(null, { status: 204 });
+          case "box-set": {
+            const set = box();
+            return set && !set.card.hidden && set.works.some((w) => w.id === detail.id)
+              ? json(set.page(detail.id))
+              : noContent();
+          }
           case "related": {
             const limit = Number(url.searchParams.get("limit") ?? 20);
             if (!Number.isInteger(limit) || limit < 1 || limit > 60)
@@ -656,7 +714,7 @@ export function createTransport(
             } satisfies Schema["RelatedWorks"]);
           }
           case "previews": {
-            const made = assets[detail.id]?.previews;
+            const made = assets[mediaOf(detail.id)]?.previews;
             return json({
               items: made
                 ? [{ copy: `${detail.id}-copy`, file: `${detail.id}-file`, state: "made", sheets: made.sheets }]
@@ -690,13 +748,13 @@ export function createTransport(
         keepState();
         refresh();
       }
-      const { file, ...options } = playback(body, sampleChoicesOf(state));
+      const { file, ...options } = playback({ ...body, work: film.media }, sampleChoicesOf(state));
       plays.start(session, householdProfile(profile)!, data.detail(body.work)!, start, options, {
         last,
         replaces: body.replaces,
         beside: body.keep_previous,
       });
-      const shown = assets[film.id]?.previews;
+      const shown = assets[film.media]?.previews;
       run.count = body.autoplayed ? run.count + 1 : film.id === run.work ? run.count : 0;
       run.work = film.id;
       return json({
@@ -721,7 +779,7 @@ export function createTransport(
               rows: previewRows,
               count: shown.count,
               sheets: Array.from({ length: shown.sheets }, (_, sheet) =>
-                mediaUrl(`${previewSet(film.id, shown.interval, shown.width)}/${sheet}.jpg`),
+                mediaUrl(`${previewSet(film.media, shown.interval, shown.width)}/${sheet}.jpg`),
               ),
             }
           : null,
@@ -738,15 +796,16 @@ export function createTransport(
       // Someone pressed something, or paused: autoplay's run starts again.
       if (body.touched || body.state === "paused") run.count = 0;
       const watched = body.position_ms >= film.duration - 1000;
-      plays.report(report[1]!, body, watched);
+      const completed = plays.report(report[1]!, body, watched);
       const previous = state.watch[film.id];
-      if (film.episode && state.watch[showId]?.hidden) state.watch[showId].hidden = false;
+      const showWatch = film.episode && state.watch[film.episode.id];
+      if (showWatch) showWatch.hidden = false;
       state.watch[film.id] = {
         ...previous,
         hidden: false,
         position: watched ? 0 : body.position_ms,
-        watched: watched || !!previous?.watched,
-        ...(watched ? { at: Date.now() } : {}),
+        watched: !!completed || !!previous?.watched,
+        ...(completed ? { times: markOf(film.id).times + 1, at: Date.now() } : {}),
       };
       keepState(body.state === "stopped" ? undefined : film.id);
       const following = queue?.next[0] ?? queue?.source?.next[0];
@@ -762,10 +821,13 @@ export function createTransport(
         },
       } satisfies Schema["ReportAnswer"]);
     }
-    const episodesMark = new RegExp(`^/api/v1/shows/${showId}(?:/seasons/1)?/watched$`).test(path);
-    if (method === "PUT" && episodesMark && data.detail(showId)) {
+    const episodesMark = /^\/api\/v1\/shows\/([^/]+)(?:\/seasons\/(\d+))?\/watched$/.exec(path);
+    if (method === "PUT" && episodesMark) {
       const body = (await request.json()) as Schema["EpisodesChange"];
-      const ids = data.episodes.map((film) => film.id);
+      const ids = data
+        .inShow(episodesMark[1]!, episodesMark[2] ? Number(episodesMark[2]) : undefined)
+        .map((film) => film.id);
+      if (!ids.length) return missing();
       const marked = mark(ids, body, false);
       if ("refused" in marked) return badRequest(marked.refused);
       return json({
@@ -790,7 +852,7 @@ export function createTransport(
       if (change[2] === "hidden") {
         if (typeof body.hidden !== "boolean") return badRequest("Say whether it's hidden.");
         // Removing an episode hides the show, including the next episode.
-        const target = data.filmById(id)?.episode ? showId : id;
+        const target = data.filmById(id)?.episode?.id ?? id;
         const was = state.watch[target];
         state.watch[target] = { position: 0, watched: false, ...was, hidden: body.hidden };
         keepState();
@@ -822,7 +884,7 @@ export function createTransport(
   function moving() {
     const coming = onItsWay(lib);
     return {
-      any: coming || downloads.moving() || (state.episodeArrivesAt ?? 0) > Date.now(),
+      any: coming || downloads.moving() || Object.values(state.arrivals ?? {}).some((time) => time > Date.now()),
       arrived: coming ? 0 : (lib.request?.made ?? 0),
     };
   }
