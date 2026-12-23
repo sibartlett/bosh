@@ -21,7 +21,8 @@
 //!   with the picture by their timestamps (RFC 8216, 6.3.2 and 6.2.4); its
 //!   numbers are only where it's first looked for. Sound picked up again is
 //!   lined up the same way, but the picture doesn't wait for it. How far the
-//!   sound was read goes by them too: the two may be cut at other places.
+//!   sound was read goes by them too: the two may be cut at other places, and
+//!   their durations rounded.
 //! - The picture leads. Audio is read alongside it, given about a segment's
 //!   time, and let be for a while after failing a few times in a row: a
 //!   provider whose audio doesn't answer leaves gaps in the sound, not in the
@@ -43,8 +44,10 @@ type Packet = [u8; TS_PACKET];
 pub(super) const SEGMENT_BYTES: usize = 2 << 20;
 /// The most audio segments, and bytes of them, read for one segment of the
 /// picture: enough to catch up after a gap. Segments that came before
-/// ([`Numbering::came_before`]) count among the bytes alone.
+/// ([`Numbering::came_before`]) count among the bytes alone. Of shorter ones,
+/// as many as the picture's takes and one more, but no more than so many.
 const ROUND_SEGMENTS: usize = 4;
+pub(super) const SHORT_SEGMENTS: usize = 12;
 pub(super) const ROUND_BYTES: usize = 8 << 20;
 /// The most audio packets put into one segment of the picture (packing
 /// makes tiny frames a packet each).
@@ -59,15 +62,22 @@ pub(super) const PAUSE: Duration = Duration::from_secs(30);
 /// How long the first segment of the picture waits for its sound: the
 /// transcoder decides from it whether the channel has any.
 pub(super) const FIRST_SOUND_WAIT: Duration = Duration::from_secs(5);
-/// Sound that ends more seconds than this before the picture isn't on the
-/// picture's clock: when it plays can't be told.
-const EARLY_AT_MOST: f64 = 60.0;
+/// How much of that goes on sound from further back, with some there already.
+pub(super) const FURTHER_BACK_WAIT: Duration = Duration::from_secs(2);
+/// Sound that ends more seconds than this before the picture, or starts more
+/// than this after it, isn't on the picture's clock: when it plays can't be
+/// told.
+const APART_AT_MOST: f64 = 60.0;
 /// How much of the picture may go by, in seconds, while sound picked up again
 /// is passed over to line it up: after it, the sound is taken as it comes.
 const LINE_UP_AT_MOST: f64 = 15.0;
 /// Seconds the sound may be further behind than its durations add up to:
 /// they're rounded, and it isn't cut where the picture is.
 const ROUNDED: f64 = 0.5;
+/// Seconds a segment may last longer than its duration, or less long: one cut
+/// to whole seconds is off by one at most, and a frame. More is a break in the
+/// timestamps.
+const LONGER_AT_MOST: f64 = 1.1;
 /// How far into a segment of the picture its first timestamp is looked for.
 const TIMED_WITHIN: usize = 2 << 20;
 /// Packed audio segments without a timestamp, before any had one, after
@@ -155,19 +165,67 @@ struct Position {
     /// The next segment to read; set by the picture's first segment.
     next: Option<u64>,
     /// The last segment read, to tell whether the next follows it.
-    last: Option<u64>,
+    last: Option<Timed>,
+    /// The picture's last segment, the same way.
+    picture: Option<Timed>,
     /// Seconds of audio read less those of the picture.
     ahead: f64,
     /// Seconds the timestamps took off that.
     lowered: f64,
-    /// Sound from before the picture is passed over, for so many more
-    /// seconds of it; `None` once the two are lined up.
-    lining_up: Option<f64>,
+    /// Seconds to add to that once it's known how much longer than its duration
+    /// the picture's last segment lasted: how much longer the sound put in it
+    /// did, but for the last of it. The two may be rounded alike.
+    held: f64,
+    /// Until the two are lined up.
+    lining_up: Option<LiningUp>,
+}
+
+/// Sound that's to start with the picture.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct LiningUp {
+    /// What's from before the picture is passed over, for so many more seconds
+    /// of it.
+    left: f64,
+    /// It isn't looked for further back any more, but from this segment on
+    /// should one before it not come.
+    from: Option<u64>,
+}
+
+/// A segment read, of the sound or the picture.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Timed {
+    pub(super) sequence: u64,
+    /// When it starts, by its first timestamp.
+    pub(super) starts: Option<u64>,
+    /// Its `#EXTINF`, in seconds.
+    pub(super) duration: f64,
+}
+
+impl Timed {
+    fn is_before(&self, next: &Self) -> bool {
+        self.sequence.checked_add(1) == Some(next.sequence)
+    }
+
+    /// Seconds it lasts longer than its duration says (below 0: less long),
+    /// by when `next` starts; `None` when that can't be told.
+    fn longer(&self, next: &Self) -> Option<f64> {
+        let lasts = next.starts.zip(self.starts).filter(|_| self.is_before(next));
+        let longer = lasts.map(|(next, this)| apart(next, this) - self.duration);
+        longer.filter(|longer| longer.abs() <= LONGER_AT_MOST)
+    }
 }
 
 impl Position {
     /// Looked for beside the picture's next segment, and lined up with it.
-    const AFRESH: Self = Self { next: None, last: None, ahead: 0.0, lowered: 0.0, lining_up: Some(LINE_UP_AT_MOST) };
+    const AFRESH: Self = Self {
+        next: None,
+        last: None,
+        picture: None,
+        ahead: 0.0,
+        lowered: 0.0,
+        held: 0.0,
+        lining_up: Some(LiningUp { left: LINE_UP_AT_MOST, from: None }),
+    };
 }
 
 impl Rendition {
@@ -240,13 +298,13 @@ impl Rendition {
     }
 
     /// The audio segments that cover `seconds` more of the picture, whose
-    /// segment `sequence` is read alongside, with `behind` more after it in
+    /// `beside` is read alongside, with `behind` more after it in
     /// the picture's playlist: as many as come by `by`. Each may take about
     /// its own length; one that fails is read again next time.
     pub(super) async fn take(
         &mut self,
         fetch: &Fetch,
-        sequence: u64,
+        beside: &Segment,
         behind: u64,
         seconds: f64,
         by: Duration,
@@ -262,11 +320,13 @@ impl Rendition {
         self.at.ahead -= seconds;
         let mut out = Vec::new();
         let mut bytes = 0;
-        let mut left = ROUND_SEGMENTS;
-        while left > 0
-            && let Some(segment) = self.due(sequence, behind).into_iter().next()
-        {
-            left -= 1;
+        let mut read = 0;
+        while let Some(segment) = self.due(beside.sequence, behind).into_iter().next() {
+            let short = (beside.duration / segment.duration).ceil() as usize;
+            if read >= short.saturating_add(1).clamp(ROUND_SEGMENTS, SHORT_SEGMENTS) {
+                break;
+            }
+            read += 1;
             let Ok(url) = self.url.join(&segment.uri) else {
                 self.read(&segment);
                 continue;
@@ -274,29 +334,32 @@ impl Rendition {
             let Some(wait) = within(Duration::from_secs_f64(segment.duration.clamp(2.0, 10.0)), by, fetch.now()) else {
                 break;
             };
-            let read = fetch.segment(&url, wait, SEGMENT_BYTES).await;
-            match read {
+            match fetch.segment(&url, wait, SEGMENT_BYTES).await {
                 Ok(data) => {
                     self.failures = 0;
                     bytes += data.len();
                     if self.numbering.came_before(&segment, &data) {
                         // The one after it is due in its place.
                         self.at.next = Some(segment.sequence.saturating_add(1));
-                        left += 1;
+                        read -= 1;
                         if bytes >= ROUND_BYTES {
                             break;
                         }
                         continue;
                     }
-                    let follows = self.at.last.is_some_and(|last| last.checked_add(1) == Some(segment.sequence));
-                    self.at.last = Some(segment.sequence);
+                    let sound = Sound::new(data, &segment, self.at.last);
+                    self.at.last = Some(sound.timed);
                     self.read(&segment);
-                    out.push(Sound { data, duration: segment.duration, follows });
+                    out.push(sound);
                     if bytes >= ROUND_BYTES {
                         break;
                     }
                 }
                 Err(why) => {
+                    if out.is_empty() {
+                        // What was found before looking further back is there.
+                        self.at.next = self.at.next.max(self.at.lining_up.and_then(|lining_up| lining_up.from));
+                    }
                     self.failed(fetch.now(), &why);
                     break;
                 }
@@ -336,19 +399,19 @@ impl Rendition {
             .collect()
     }
 
-    /// Takes the sound that ends before the picture's segment, which `starts`
-    /// then and lasts `seconds`, out of `heard`, until the two are lined up,
-    /// and gives back the last of it: it covers none of the picture, whose
-    /// own is read after it. What doesn't say when it plays is left.
-    pub(super) fn line_up(&mut self, heard: &mut Vec<Sound>, starts: Option<u64>, seconds: f64) -> Option<Sound> {
-        if self.at.lining_up.is_none() || heard.is_empty() {
-            return None;
-        }
-        let early = starts.map_or(0, |starts| heard.iter().take_while(|sound| sound.ends_before(starts)).count());
+    /// Takes the sound that ends before the `picture`'s segment out of
+    /// `heard`, until the two are lined up, and gives back the last of it: it
+    /// covers none of the picture, whose own is read after it. What doesn't say
+    /// when it plays is left.
+    pub(super) fn line_up(&mut self, heard: &mut Vec<Sound>, picture: Timed) -> Option<Sound> {
+        let lining_up = self.at.lining_up.as_mut().filter(|_| !heard.is_empty())?;
+        let early =
+            picture.starts.map_or(0, |starts| heard.iter().take_while(|sound| sound.ends_before(starts)).count());
         let mut passed = None;
         let continuity = self.join.continuity;
         for sound in heard.drain(..early) {
-            self.at.ahead -= sound.duration;
+            self.at.ahead -= sound.timed.duration;
+            lining_up.from.get_or_insert(sound.timed.sequence);
             // One after it may be timed from it alone.
             let _ = self.join.audio_packets(&sound.data, 0, &mut Vec::new());
             passed = Some(sound);
@@ -357,10 +420,45 @@ impl Rendition {
         self.join.continuity = continuity;
         if !heard.is_empty() {
             // The picture that went by without is made up for by none.
-            self.at.ahead = heard.iter().map(|sound| sound.duration).sum::<f64>() - seconds;
+            self.at.ahead = heard.iter().map(|sound| sound.timed.duration).sum::<f64>() - picture.duration;
+            (self.at.picture, self.at.held) = (None, 0.0);
             self.at.lining_up = None;
         }
         passed
+    }
+
+    /// Goes further back for the sound that plays at `from`, when what was
+    /// `heard` first starts later by a segment of it or more, and gives back how
+    /// far was read before. The two may be cut into segments of other lengths,
+    /// so what's as many behind the live edge isn't at the same time. All since
+    /// `read` is then to be read again, for `seconds` of the picture.
+    pub(super) fn go_further_back(
+        &mut self,
+        heard: &[Sound],
+        from: Option<u64>,
+        seconds: f64,
+        read: ReadSoFar,
+    ) -> Option<ReadSoFar> {
+        let found = self.read_so_far();
+        let lining_up = self.at.lining_up.as_mut().filter(|lining_up| lining_up.from.is_none())?;
+        let first = heard.first()?.timed;
+        let mut left = Some(apart(first.starts?, from?)).filter(|left| *left <= APART_AT_MOST)?;
+        let mut back = None;
+        for segment in self.playlist.as_ref()?.segments.iter().rev().filter(|s| s.sequence < first.sequence) {
+            let rounded = rounded(segment.duration);
+            // Part of one alone isn't worth reading it all again for.
+            let more = if back.is_none() { left + rounded >= segment.duration } else { left > rounded };
+            if !more {
+                break;
+            }
+            left -= segment.duration;
+            back = Some(segment.sequence);
+        }
+        self.at.next = Some(back?);
+        self.at.ahead = -seconds;
+        lining_up.from = Some(first.sequence);
+        self.numbering.contents = read.contents;
+        Some(found)
     }
 
     /// The picture's first segment waited for its sound in vain. The sound is
@@ -372,18 +470,27 @@ impl Rendition {
         }
     }
 
-    /// Lines up sound picked up again with the picture's segment, which
-    /// `starts` then, lasts `seconds` and doesn't wait for it: what covers it
-    /// may come with the next. When the newest there is ended before the
-    /// picture starts, the sound is always so far behind, and goes on from
-    /// there.
-    pub(super) fn line_up_again(&mut self, heard: &mut Vec<Sound>, starts: Option<u64>, seconds: f64) {
-        let Some(newest) = self.line_up(heard, starts, seconds) else { return };
+    /// Lines up sound picked up again with the `picture`'s segment, which
+    /// doesn't wait for it: what covers it may come with the next. When the
+    /// newest there is ended before the picture starts, the sound is always so
+    /// far behind, and goes on from there. When it starts after the picture's
+    /// segment is over, what its playlist lists before it is read for the next.
+    pub(super) fn line_up_again(&mut self, heard: &mut Vec<Sound>, picture: Timed, read: ReadSoFar) {
+        let ends = picture.starts.map(|starts| starts.wrapping_add((picture.duration * 90_000.0) as u64) & PTS_MASK);
+        if self.go_further_back(heard, ends, 0.0, read).is_some() {
+            heard.clear();
+        }
+        let Some(newest) = self.line_up(heard, picture) else { return };
         if heard.is_empty() && self.read_all() {
             heard.push(newest);
             self.at.lining_up = None;
         }
-        self.at.lining_up = self.at.lining_up.map(|left| left - seconds).filter(|left| *left > 0.0);
+        if let Some(lining_up) = &mut self.at.lining_up {
+            lining_up.left -= picture.duration;
+            if lining_up.left <= 0.0 {
+                self.at.lining_up = None;
+            }
+        }
     }
 
     /// Whether every segment its playlist lists was read.
@@ -392,19 +499,35 @@ impl Rendition {
         self.at.next.zip(last).is_some_and(|(next, last)| next > last)
     }
 
-    /// Sees by the timestamps how far the `last` of the sound reaches past the
-    /// picture's segment, which `starts` then and lasts `seconds`: less far
-    /// than its durations say when it started before the picture did, and the
-    /// next is then due sooner. It's never due later than by its durations,
-    /// and they're off by no more than a segment at once: anything else is
-    /// sound on another clock, or one of the two past a break in it.
-    fn measure(&mut self, last: &Sound, starts: Option<u64>, seconds: f64) {
-        let Some(on) = last.starts().zip(starts).map(|(sound, picture)| apart(sound, picture)) else { return };
-        let off = on + last.duration - seconds - self.at.ahead;
+    /// Sees by the timestamps how far the last of the `audio` reaches past the
+    /// `picture`'s segment: less far than its durations say when it started
+    /// before the picture did, and the next is then due sooner. They're off by
+    /// no more than a segment at once: anything else is sound on another clock,
+    /// or one of the two past a break in it. The next is due later than the
+    /// durations say only by what its own timestamps say they leave out, more
+    /// than the picture's do.
+    fn measure(&mut self, audio: &[Sound], picture: Timed) {
+        let at = &mut self.at;
+        let on = at.last.and_then(|last| last.starts).zip(picture.starts).map(|(sound, picture)| apart(sound, picture));
+        let one_clock = on.is_some_and(|on| on.abs() <= APART_AT_MOST);
+        let before = at.picture.replace(picture);
+        if one_clock {
+            // When the picture's can't be told, it may be as much again.
+            if let Some(longer) = before.and_then(|before| before.longer(&picture)) {
+                // The first tells of the last put in before.
+                at.ahead += at.held + audio.first().map_or(0.0, |sound| sound.longer) - longer;
+            }
+            let longer = audio.iter().skip(1).map(|sound| sound.longer).sum::<f64>();
+            // Sooner needn't wait.
+            at.ahead += longer.min(0.0);
+            at.held = longer.max(0.0);
+        }
+        let (Some(last), Some(on)) = (audio.last().map(|sound| sound.timed), on) else { return };
+        let off = on + last.duration - picture.duration - at.ahead - at.held;
         if (ROUNDED..=last.duration + ROUNDED).contains(&off.abs()) {
-            let off = off.min(self.at.lowered);
-            self.at.ahead += off;
-            self.at.lowered -= off;
+            let off = off.min(at.lowered);
+            at.ahead += off;
+            at.lowered -= off;
         }
     }
 
@@ -445,12 +568,10 @@ impl Rendition {
         }
     }
 
-    /// The picture's segment, which `starts` then and lasts `seconds`, with
-    /// `audio` put in; as it is when the audio can't be.
-    pub(super) fn join(&mut self, video: &[u8], starts: Option<u64>, seconds: f64, audio: &[Sound]) -> Vec<u8> {
-        if let Some(last) = audio.last() {
-            self.measure(last, starts, seconds);
-        }
+    /// The picture's segment `video` with `audio` put in; as it is when the
+    /// audio can't be.
+    pub(super) fn join(&mut self, video: &[u8], picture: Timed, audio: &[Sound]) -> Vec<u8> {
+        self.measure(audio, picture);
         match self.join.join(video, audio) {
             Ok(joined) => joined,
             Err(Unsupported(why)) => {
@@ -477,27 +598,35 @@ pub(super) struct ReadSoFar {
 /// that doesn't (after a gap or a pause) isn't timed from it.
 pub(super) struct Sound {
     data: Vec<u8>,
-    /// Its `#EXTINF`, in seconds.
-    duration: f64,
+    timed: Timed,
     follows: bool,
+    /// Seconds the one it follows lasts longer than its duration says.
+    longer: f64,
 }
 
 impl Sound {
-    /// When it starts, by its first timestamp.
-    fn starts(&self) -> Option<u64> {
-        let (timestamp, data) = id3_timestamp(&self.data);
-        timestamp.or_else(|| first_pts(data, |id| !is_video_stream(id)))
+    /// The `segment`, read after `last`.
+    fn new(data: Vec<u8>, segment: &Segment, last: Option<Timed>) -> Self {
+        let (timestamp, packets) = id3_timestamp(&data);
+        let starts = timestamp.or_else(|| first_pts(packets, |id| !is_video_stream(id)));
+        let timed = Timed { sequence: segment.sequence, starts, duration: segment.duration };
+        let follows = last.is_some_and(|last| last.is_before(&timed));
+        Self { data, timed, follows, longer: last.and_then(|last| last.longer(&timed)).unwrap_or(0.0) }
     }
 
-    /// Whether it's over by `starts`, or a few frames after: a segment is
-    /// cut where a frame of sound ends. A duration in whole seconds may be
-    /// rounded, by half a one.
+    /// Whether it's over by `starts`, give or take what's [`rounded`].
     fn ends_before(&self, starts: u64) -> bool {
-        let Some(from) = self.starts() else { return false };
-        let at_most = if self.duration.fract() == 0.0 { 0.5 } else { 0.1 };
-        let after = (self.duration / 4.0).min(at_most);
-        (0.0..=EARLY_AT_MOST).contains(&(apart(starts, from) - self.duration + after))
+        let Timed { starts: Some(from), duration, .. } = self.timed else { return false };
+        (0.0..=APART_AT_MOST).contains(&(apart(starts, from) - duration + rounded(duration)))
     }
+}
+
+/// Seconds a segment of sound may be shorter than its `duration` says: a few
+/// frames, as it's cut where one ends. One in whole seconds may be rounded, by
+/// half a one.
+fn rounded(duration: f64) -> f64 {
+    let at_most = if duration.fract() == 0.0 { 0.5 } else { 0.1 };
+    (duration / 4.0).min(at_most)
 }
 
 /// When a segment of the picture starts, by its first timestamp, which is
@@ -1022,14 +1151,23 @@ mod tests {
         assert_eq!(start(16, 2), Some(13), "further behind, its numbers are others");
     }
 
+    fn timed(sequence: u64) -> Option<Timed> {
+        Some(Timed { sequence, starts: None, duration: 2.0 })
+    }
+
+    /// Segment 1 of the sound, read after segment `last`.
+    fn sound(data: Vec<u8>, duration: f64, last: Option<u64>) -> Sound {
+        Sound::new(data, &Segment { sequence: 1, duration, uri: String::new() }, last.and_then(timed))
+    }
+
     #[test]
     fn audio_read_for_a_picture_that_didnt_come_is_read_again() {
         let mut r = Rendition::new("http://provider.invalid/a.m3u8".parse().unwrap());
-        (r.at.next, r.at.last, r.at.ahead) = (Some(8), Some(7), 0.5);
+        (r.at.next, r.at.last, r.at.ahead) = (Some(8), timed(7), 0.5);
         let read = r.read_so_far();
-        (r.at.next, r.at.last, r.at.ahead) = (Some(9), Some(8), 0.4);
+        (r.at.next, r.at.last, r.at.ahead) = (Some(9), timed(8), 0.4);
         r.go_back(read);
-        assert_eq!((r.at.next, r.at.last, r.at.ahead), (Some(8), Some(7), 0.5));
+        assert_eq!((r.at.next, r.at.last, r.at.ahead), (Some(8), timed(7), 0.5));
         // Let be meanwhile: it's picked up at its live edge all the same.
         for _ in 0..FAILURES {
             r.failed(Duration::from_secs(100), "timed out");
@@ -1041,10 +1179,8 @@ mod tests {
     #[test]
     fn sound_ends_by_the_picture_give_or_take_its_cut_and_rounding() {
         // It starts at 0.
-        let ends_before = |duration, seconds: f64| {
-            let sound = Sound { data: id3(0), duration, follows: false };
-            sound.ends_before((seconds * 90_000.0) as u64)
-        };
+        let ends_before =
+            |duration, seconds: f64| sound(id3(0), duration, None).ends_before((seconds * 90_000.0) as u64);
         // 5.76 s, said exactly, or rounded; cut a frame late.
         assert!(ends_before(5.76, 5.76) && ends_before(6.0, 5.76) && ends_before(5.78, 5.76));
         assert!(!ends_before(5.76, 5.5) && !ends_before(6.0, 5.4) && !ends_before(0.2, 0.1));
@@ -1137,7 +1273,7 @@ mod tests {
     }
 
     fn heard(data: Vec<u8>) -> Sound {
-        Sound { data, duration: 2.0, follows: true }
+        sound(data, 2.0, Some(0))
     }
 
     fn packets(data: &[u8]) -> Vec<Packet> {
@@ -1323,7 +1459,7 @@ mod tests {
         join.join(&video, &[heard([id3(0), adts(3, &[0; 4])].concat())]).unwrap();
         assert_eq!(join.next_pts, Some(1920));
         // A segment without a timestamp after a gap is left out.
-        let gap = Sound { data: adts(3, &[0; 4]), duration: 2.0, follows: false };
+        let gap = sound(adts(3, &[0; 4]), 2.0, None);
         assert_eq!(join.join(&video, &[gap]).unwrap().len(), video.len());
         assert_eq!(join.next_pts, None);
     }

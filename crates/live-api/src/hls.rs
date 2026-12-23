@@ -335,7 +335,7 @@ async fn read_segment(
     let round = started + Duration::from_secs_f64(segment.duration.clamp(2.0, 10.0));
     let read = rendition.read_so_far();
     let (video, mut heard) =
-        tokio::join!(video, rendition.take(fetch, segment.sequence, behind, lacked + segment.duration, round));
+        tokio::join!(video, rendition.take(fetch, segment, behind, lacked + segment.duration, round));
     let video = video.inspect_err(|_| rendition.go_back(read))?;
     if numbering.came_before(segment, &video) {
         rendition.go_back(read);
@@ -345,13 +345,23 @@ async fn read_segment(
     // sound: the first segment waits a little for its own, unless it has
     // sound of its own.
     let starts = audio::picture_starts(&video);
+    let picture = audio::Timed { sequence: segment.sequence, starts, duration: segment.duration };
     if rendition.is_first(&video) {
         let by = started + audio::FIRST_SOUND_WAIT;
         // Sound from before the picture is passed over, but there if no
         // other comes in time.
         let mut early = None;
         loop {
-            let passed = rendition.line_up(&mut heard, starts, segment.duration);
+            if let Some(found) = rendition.go_further_back(&heard, picture.starts, picture.duration, read) {
+                let by = by.min(fetch.now() + audio::FURTHER_BACK_WAIT);
+                let further = rendition.take(fetch, segment, behind, 0.0, by).await;
+                if further.is_empty() {
+                    rendition.go_back(found);
+                } else {
+                    heard = further;
+                }
+            }
+            let passed = rendition.line_up(&mut heard, picture);
             // There may be more listed already after what was passed over.
             let more = passed.is_some();
             early = passed.or(early);
@@ -362,7 +372,7 @@ async fn read_segment(
                 tokio::time::sleep(Duration::from_millis(500)).await;
                 rendition.refresh(fetch, by).await;
             }
-            heard = rendition.take(fetch, segment.sequence, behind, 0.0, by).await;
+            heard = rendition.take(fetch, segment, behind, 0.0, by).await;
         }
         if heard.is_empty() {
             rendition.waited(fetch.now());
@@ -371,9 +381,9 @@ async fn read_segment(
     } else {
         // Picked up again, the sound starts with the picture too, which goes
         // on meanwhile.
-        rendition.line_up_again(&mut heard, starts, segment.duration);
+        rendition.line_up_again(&mut heard, picture, read);
     }
-    Ok(Some(rendition.join(&video, starts, segment.duration, &heard)))
+    Ok(Some(rendition.join(&video, picture, &heard)))
 }
 
 /// Reads an audio rendition's playlist again, if there is one.
