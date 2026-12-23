@@ -402,6 +402,7 @@ impl Casting {
                 Protocol::AirPlay => ClientKind::AirPlay,
             },
             device: device.name.clone(),
+            account_device: None,
             app: None,
             user_agent: None,
             path_home: None,

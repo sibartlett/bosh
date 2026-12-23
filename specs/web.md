@@ -2184,7 +2184,8 @@ as an unknown one does.
 - **Now playing**: one card per session, newest first:
   - the title's picture, its name and episode, the place and length, and
     progress; Paused or Buffering on the picture;
-  - who: the profile's picture and name; the device's name and the app
+  - who: the profile's picture and name; the device's name, as it is now
+    ([playback.md](playback.md#an-accounts-devices)), and the app
     (Bosh, a Jellyfin app by name and version, Google Cast or AirPlay, and
     who cast it);
   - how it plays, in the player's play-mode words ("Direct Play",

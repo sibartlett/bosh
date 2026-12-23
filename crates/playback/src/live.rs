@@ -18,9 +18,13 @@ pub struct Client {
     /// Home or away when the path decides it independently of the address.
     pub path_home: Option<bool>,
     /// The device's name, as the app or cast device says it ("Living Room
-    /// Apple TV"), or for a browser the name the person gave it; empty for
-    /// a browser not named, which the client words from `user_agent`.
+    /// Apple TV"), or for a browser the name the person had given it as it
+    /// started; empty for a browser not named, which the client words from
+    /// `user_agent`.
     pub device: String,
+    /// A browser's or a Jellyfin app's device among its account's devices
+    /// (playback.md#an-accounts-devices), whose name is read as it's shown.
+    pub account_device: Option<Uuid>,
     /// The app and its version, as a Jellyfin app says them ("Swiftfin
     /// 1.3").
     pub app: Option<String>,

@@ -371,6 +371,7 @@ pub(crate) async fn watch(
         client: playback::Client {
             path_home: address.path_home,
             device: named.unwrap_or_default(),
+            account_device: Some(body.device),
             user_agent: headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).map(str::to_owned),
             ..playback::Client::default()
         },

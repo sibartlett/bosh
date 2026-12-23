@@ -756,6 +756,7 @@ impl Attempt<'_> {
                     crate::devices::Protocol::Cast => playback::ClientKind::Cast,
                 },
                 device: self.device.name.clone(),
+                account_device: None,
                 app: None,
                 user_agent: None,
                 path_home: None,

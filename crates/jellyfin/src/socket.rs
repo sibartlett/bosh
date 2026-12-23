@@ -280,6 +280,7 @@ impl Socket {
         let (outbox, mut inbox) = mpsc::channel(OUTBOX);
         let number = self.jellyfin.socket_opened(&self.token, &self.client, outbox);
         let opened = Opened { jellyfin: self.jellyfin.clone(), token: self.token.id, number };
+        self.jellyfin.app_device_named(&self.token).await;
         let mut people = self.jellyfin.inner.catalog.people_changes();
         let mut libraries = self.jellyfin.inner.library_changes.subscribe();
         let mut stopping = self.jellyfin.inner.stopping.subscribe();

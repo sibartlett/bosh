@@ -540,3 +540,49 @@ async fn a_browser_the_person_named_is_called_so_where_it_plays() {
     // The one not named is worded from its user agent by the client.
     assert_eq!(names, vec![json!("Studio Mac"), Value::Null], "{list}");
 }
+
+/// A device renamed as it plays is called so at once, and Activity told;
+/// another account's browser with the same id isn't.
+#[tokio::test]
+async fn a_browser_renamed_while_it_plays_is_called_by_its_new_name_at_once() {
+    let s = server().await;
+    let (sam, _, priya) = household(&s).await;
+    let playback = playback::Playback::new(
+        s.context.clone(),
+        s.db.clone(),
+        s.catalog.clone(),
+        s.connections.clone(),
+        playback::Transcoders::new(),
+    );
+    let downloads = playback::Downloads::new(playback.clone(), s._dir.path().join("conversions"));
+    let api = s.restart(false).with_playback(playback).with_downloads(downloads.clone());
+    let s = Server { api, ..s };
+    let (_, me) = s.call(Method::GET, "/api/v1/me", &sam, None).await;
+    let account: Uuid = me["account"]["id"].as_str().unwrap().parse().unwrap();
+    let limits = limits::Limits { downloads: true, ..limits::Limits::default() };
+    let profile = me["profile"]["id"].as_str().unwrap().parse().unwrap();
+    s.api.seer().limits().set(profile, limits).await.unwrap();
+    let device = Uuid::from_u128(1);
+    downloads.browser_connected(account, device, "Firefox on Mac").await.unwrap();
+    let session = s.play(&sam, 1).await;
+    s.play(&priya, 1).await;
+    let names = async || {
+        let (_, list) = s.call(Method::GET, "/api/v1/activity/sessions", &sam, None).await;
+        let name = |who| list["items"].as_array().unwrap().iter().find(|i| i["profile"]["name"] == who).unwrap();
+        (name("Sam")["device"]["name"].clone(), name("Priya")["device"]["name"].clone())
+    };
+    assert_eq!(names().await, (Value::Null, Value::Null));
+
+    let mut events = s.send(Method::GET, "/api/v1/events", Some(&sam), None).await.into_body();
+    let path = format!("/api/v1/devices/{device}");
+    for (name, shown) in [(json!("Studio"), json!("Studio")), (json!("Den"), json!("Den")), (Value::Null, Value::Null)]
+    {
+        let (status, renamed) = s.call(Method::PATCH, &path, &sam, Some(json!({ "name": name }))).await;
+        assert_eq!(status, StatusCode::OK, "{renamed}");
+        assert_eq!(names().await, (shown, Value::Null));
+        // Of its account's session alone: Priya's would come before the next.
+        let told = tokio::time::timeout(Duration::from_secs(5), events.frame()).await.unwrap().unwrap().unwrap();
+        let told = String::from_utf8(told.into_data().unwrap().to_vec()).unwrap();
+        assert!(told.contains("event: activity_session\n") && told.contains(&session), "{told}");
+    }
+}

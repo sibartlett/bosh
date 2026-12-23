@@ -29930,7 +29930,7 @@
               "string",
               "null"
             ],
-            "description": "Its name, as the app or cast device says it, or the name the person\ngave a browser; null for a browser not named, named from\n`user_agent`."
+            "description": "The name the person gave a browser, or a Jellyfin app's device of the\ncaller's own account, as it is now, else as the app or cast device\nsays it; null for a browser not named, named from `user_agent`."
           },
           "user_agent": {
             "type": [

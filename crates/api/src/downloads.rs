@@ -873,6 +873,7 @@ pub(crate) async fn change_device(
         // Its players, and an app's sign-ins there, are listed by it.
         let named_as = if device.app.is_some() { id } else { browser };
         state.targets.name_device(named_as, naming.chosen, naming.version);
+        crate::activity::device_renamed(&state, viewer.account, id).await;
     }
     device_view(downloads, &viewer, &effective, device).await
 }
@@ -912,6 +913,7 @@ pub(crate) async fn remove_device(
     let app = removed.app_device_id.is_some();
     let named_as = if app { id } else { crate::remote::browser_id(viewer.account, id) };
     state.targets.name_device(named_as, None, removed.version);
+    crate::activity::device_renamed(&state, viewer.account, id).await;
     unchoose(&state, viewer.account, id).await;
     // An app's device signs the app out there, as ending it in Apps and
     // devices does (jellyfin.md#downloads).
