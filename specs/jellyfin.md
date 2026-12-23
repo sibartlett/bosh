@@ -1576,11 +1576,11 @@ join the other's.
 - Administration: the dashboard, changing users and libraries, plugins,
   scheduled tasks, logs.
 - jellyfin-web itself: the server's own web client takes its place.
-- Jellyfin's Samsung (Tizen) and LG (webOS) apps. They are jellyfin-web in
-  a wrapper, so they would need the server to serve jellyfin-web and answer
-  its much wider API. Those TVs wait for native apps in phase 6b; until
-  then, people use the web client in the TV's browser, or cast to the TV
-  ([casting.md](casting.md)).
+- Jellyfin's Samsung (Tizen) and LG (webOS) apps. The [Tizen app](https://github.com/jellyfin/jellyfin-tizen#build-jellyfin-web)
+  bundles jellyfin-web. The [webOS app](https://github.com/jellyfin/jellyfin-webos#usage)
+  loads it from the server. Both expect more of Jellyfin's API than Bosh
+  provides. Until native apps arrive in phase 6b, people can open Bosh
+  in the TV's browser or [cast to the TV](casting.md).
 - Lyrics, instant mixes, theme songs and videos, intros before a title.
 - Downloads converted for a device: `/Items/{id}/Download` hands over the
   file as it is ([Downloads](#downloads)). Converted downloads are the

@@ -162,7 +162,7 @@ as home. If you have no other way to connect, leave password sign-in on.
 
 People can still sign in through your provider, with a passkey or through
 Tailscale. New members join through your provider. For Jellyfin apps, use
-[Quick Connect or an app password](/docs/reference/devices/#jellyfin-apps).
+[Quick Connect or an app password](/docs/integrations/jellyfin/#choose-a-profile).
 Browsers and apps already signed in stay signed in.
 
 If your provider is down, use the home address you tested. Turning

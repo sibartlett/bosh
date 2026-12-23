@@ -10,7 +10,7 @@ sign in to Bosh. It won’t work on a fake sign-in page.
 
 Adding a passkey doesn’t remove your password. If you use two-step
 sign-in or the owner has turned off password sign-in, use
-[Quick Connect or an app password](/docs/reference/devices/#jellyfin-apps)
+[Quick Connect or an app password](/docs/integrations/jellyfin/#choose-a-profile)
 to sign in to Jellyfin apps.
 
 ## What you need

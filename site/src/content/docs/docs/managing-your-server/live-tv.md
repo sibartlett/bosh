@@ -8,20 +8,13 @@ sidebar:
 ## Add a provider
 
 Sign in as an administrator and open **Settings → Live TV → Providers**.
-Choose **Add a provider** and select the kind you have.
+Choose **Add a provider**. Follow the guide for your source to test it
+and bring in the channels you want.
 
 - **HDHomeRun** — [Scan for channels and connect your tuner](/docs/integrations/hdhomerun/).
   You can watch even if the tuner has no program listings.
-- **Xtream** — Enter the server address, user name and password from
-  your TV provider.
-- **M3U playlist** — Enter the playlist address or choose **A file on
-  the server** and enter its full path. With Docker, use the path inside
-  the container. Set **Connections at once** to your provider’s limit.
-  Keep playlist addresses private because they can include your password.
-
-Choose **Test**. When the provider answers, add it. For a large lineup,
-Bosh asks which groups to bring in first. Start with a region you watch.
-You can change the selection later under **Providers**.
+- **M3U playlist** or **Xtream** — [Set up IPTV with a playlist or
+  your provider’s sign-in details](/docs/integrations/iptv/).
 
 ## Fill in the program guide
 
@@ -47,16 +40,21 @@ Choose a guide that covers your local stations.
 Only match a channel by hand if its listings are still missing, wrong
 or too short.
 
-1. Open the XMLTV file in a text editor. If you added it by address,
-   download a copy from that address first. Unpack it if it ends in
-   `.gz`. Search for the station’s name in a `<display-name>` entry.
+1. Use the station ID your provider gave you only if it’s for the
+   guide you want to use. If you’re replacing a short schedule, look
+   up the ID in the new guide.
+
+   To find the ID, open the XMLTV file in a text editor. If you added
+   it by address, download a copy first. Unpack it if it ends in `.gz`.
+   Search for the station’s name in a `<display-name>` entry.
    Copy the ID from the `<channel>` tag just above it. If the tag says
    `<channel id="bbc1.uk">`, copy `bbc1.uk`.
 2. In **Settings → Live TV → Channels**, choose **All** and search by
    name or number. To see only channels without a guide, choose **No guide**.
-3. Choose **Edit** for the channel. Under **Guide**, select the XMLTV
-   guide. Paste the ID into **Guide channel** and choose **Save**.
-4. Check the station and program times in **Live TV → Guide**.
+3. Choose **Edit** for the channel. Under **Guide**, select the guide
+   the ID came from. Enter the ID in **Guide channel** and choose **Save**.
+4. Check the station and program times in **Live TV → Guide**. If you
+   switched guides for a longer schedule, look beyond the old end time.
 
 If a whole channel is missing, check which groups you brought in and
 whether the channel is hidden.
@@ -68,8 +66,9 @@ Leave **Recordings folder** empty to use the server’s data folder or
 enter a folder Bosh can write to and choose **Save**. Check free space
 on that drive. The default Docker media folder is read-only.
 
-Check the provider’s connection limit. If it allows one stream, a
-recording may need the connection you’d use to watch a different channel.
+If your provider allows one stream, a recording may need the connection
+you’d use to watch a different channel. For IPTV, [check the limit and
+resolve recording conflicts](/docs/integrations/iptv/#resolve-a-recording-conflict).
 
 ## Let someone watch
 
@@ -83,6 +82,7 @@ recording may need the connection you’d use to watch a different channel.
 If an option is unavailable, check the account’s main profile first.
 Other profiles can only use the groups and permissions it allows.
 
-Ask them to [watch a channel](/docs/using-bosh/live-tv/) on their profile.
-If they can record, have them schedule a program and play it back
-after it ends to check the picture and sound.
+For profiles that can record, [check which libraries they can use](/docs/managing-your-household/viewing-limits/#open-a-profiles-limits).
+They need a shows library for episodes or a movies library for movies.
+See [Watch and record live TV](/docs/using-bosh/live-tv/) for the viewing
+and recording steps.

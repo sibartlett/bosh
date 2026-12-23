@@ -114,7 +114,7 @@ instead.
 ## A Jellyfin app can’t find Bosh
 
 Enter the full address that works in your browser, including the port
-if there is one. If that works, you can [sign in to the app](/docs/reference/devices/#jellyfin-apps)
+if there is one. If that works, you can [sign in to the app](/docs/integrations/jellyfin/#choose-a-profile)
 without waiting for it to find Bosh.
 
 For automatic discovery, the app and server need to be on the same
