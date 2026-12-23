@@ -30,6 +30,9 @@ without a program guide.
    choose **HDHomeRun**.
 2. Pick the tuner by its device ID. If it’s missing, enter its local
    address, such as `192.168.1.52`, under **Not listed? Enter its address**.
+   A name such as `hdhomerun.local` works too, if the computer running Bosh
+   can find the tuner by it. In Docker, use the IP address.
+
    Docker and separate networks can keep Bosh’s discovery request from
    reaching the tuner. The server still needs to reach the tuner directly.
 3. Choose **Test**. Check the channel count and connection limit.

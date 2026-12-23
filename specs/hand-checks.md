@@ -1001,6 +1001,17 @@ Against the Synology unless the results say otherwise.
   DNS and check recovery within 15 minutes.
 - Covers [the address checks](remote.md#the-check).
 
+**SVC-8 · An HDHomeRun added by name**
+- Set up: an HDHomeRun on the same network as Bosh, whose computer finds
+  `hdhomerun.local` (or `<device id>.local`) by name.
+- Do: in Settings → Live TV → Providers, add it by that name in place of
+  its IP address. Watch a channel. Give the tuner another IP address on
+  the router, restart it, wait for it to answer by name again, refresh the
+  provider and watch again.
+- Pass: Test counts the tuner's channels, as many as when it's added by its
+  IP address, and they play before and after its address changes.
+- Covers: [live.md: providers](live.md#providers).
+
 **PLX-1 · Moving in from a real Plex server** (a Plex Media Server the
 owner's Plex account owns, with a Plex Pass for the DVR)
 - Set up: on Plex, a movie and a show library; a Home of three (a managed
@@ -1204,7 +1215,7 @@ diagnose problems before the reference run.
 - **1b2, Shows**: CLI-11.
 - **1b3, Activity**: SYN-7 and CLI-13.
 - **Live TV**: CLI-8, CLI-9, CLI-10 and SVC-1; casting a channel,
-  CLI-14 and CLI-15.
+  CLI-14 and CLI-15; an HDHomeRun added by name, SVC-8.
 - **Jellyfin apps**: CLI-10 (subtitles), CLI-12 (discovery), CLI-16
   (seek previews), CLI-28 (Google Cast), and the
   Quick Connect and Moonfin remote control checks held in issues #237 and

@@ -4,19 +4,20 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use axum::Router;
 use axum::body::Body;
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use context::Context;
 use futures_util::StreamExt;
 use integrations::{Connections, Registry, Role, SecretKey};
 use live_api::conformance::{FakeChannel, FakeStreams, Fixture};
-use live_api::{Discover, GuideChannelId, GuideSource, LiveProvider, guide_source_of, provider_of};
+use live_api::{Discover, GuideChannelId, GuideSource, LiveProvider, Place, guide_source_of, provider_of};
 use live_hdhomerun::Hdhomerun;
 use live_hdhomerun::discovery::{self, Discovery};
 use serde_json::{Value, json};
@@ -29,7 +30,12 @@ const DAY: i64 = 1_795_737_600;
 struct Fake {
     lineup: Arc<Mutex<Vec<FakeChannel>>>,
     streams: FakeStreams,
+    /// The address it names itself and its streams by.
     base: String,
+    /// The hosts its streams were asked for at.
+    asked_at: Arc<Mutex<Vec<String>>>,
+    /// It answers what it is.
+    says: Arc<AtomicBool>,
 }
 
 fn number(c: &FakeChannel) -> &'static str {
@@ -37,11 +43,15 @@ fn number(c: &FakeChannel) -> &'static str {
     c.number.unwrap_or("900")
 }
 
-async fn discover(State(fake): State<Fake>) -> axum::Json<Value> {
+async fn discover(State(fake): State<Fake>) -> Response {
+    if !fake.says.load(Ordering::SeqCst) {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
     axum::Json(json!({
         "FriendlyName": "HDHomeRun FLEX 4K", "ModelNumber": "HDFX-4K", "DeviceID": "1040ABCD",
         "DeviceAuth": AUTH, "TunerCount": 2, "BaseURL": fake.base, "LineupURL": format!("{}/lineup.json", fake.base),
     }))
+    .into_response()
 }
 
 async fn lineup(State(fake): State<Fake>) -> axum::Json<Value> {
@@ -74,7 +84,8 @@ async fn status(State(fake): State<Fake>) -> axum::Json<Value> {
     axum::Json(Value::Array(tuners))
 }
 
-async fn stream(State(fake): State<Fake>, Path(_channel): Path<String>) -> Response {
+async fn stream(State(fake): State<Fake>, Path(_channel): Path<String>, headers: HeaderMap) -> Response {
+    fake.asked_at.lock().unwrap().push(headers["host"].to_str().unwrap().to_owned());
     match fake.streams.start() {
         Some(stream) => Body::from_stream(stream).into_response(),
         // As a tuner says every tuner is busy.
@@ -135,12 +146,19 @@ impl Fixture for TunerFixture {
 }
 
 struct Setup {
+    /// Where the tuner answers.
+    at: String,
     _dir: tempfile::TempDir,
     connections: Connections,
     fake: Fake,
 }
 
 async fn setup() -> Setup {
+    setup_with(None).await
+}
+
+/// A tuner that names itself by `own`, where it isn't where it answers.
+async fn setup_with(own: Option<&str>) -> Setup {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let fake = Fake {
@@ -151,7 +169,9 @@ async fn setup() -> Setup {
             guide_id: None,
         }])),
         streams: FakeStreams::new(2),
-        base: base.clone(),
+        base: own.unwrap_or(&base).to_owned(),
+        asked_at: Arc::default(),
+        says: Arc::new(AtomicBool::new(true)),
     };
     let app = Router::new()
         .route("/discover.json", get(discover))
@@ -169,14 +189,18 @@ async fn setup() -> Setup {
     registry.register(Arc::new(Hdhomerun::with_guide_api(guide_api))).unwrap();
     let connections =
         Connections::new(Context::system(), db, registry, SecretKey::derive(&[3; 32]), dir.path().join("cache"));
-    Setup { _dir: dir, connections, fake }
+    Setup { at: base, _dir: dir, connections, fake }
 }
 
 impl Setup {
     async fn open(&self) -> uuid::Uuid {
+        self.open_at(&self.fake.base).await
+    }
+
+    async fn open_at(&self, address: &str) -> uuid::Uuid {
         let tuner = self.connections.registry().get("hdhomerun").unwrap().clone();
         let roles = [Role::LiveProvider, Role::GuideSource];
-        let settings = json!({ "address": self.fake.base, "device_id": "1040ABCD" });
+        let settings = json!({ "address": address, "device_id": "1040ABCD" });
         let info = self.connections.store().create(tuner.as_ref(), "Tuner", &roles, settings).await.unwrap();
         self.connections.open(info.id).await.unwrap();
         info.id
@@ -211,6 +235,44 @@ async fn the_tuner_says_its_tuners_and_skips_what_it_cant_play() {
 
     let elsewhere = setup.connections.test("hdhomerun", None, json!({ "address": "file:///etc" })).await;
     assert!(elsewhere.is_err(), "a tuner is on the network");
+}
+
+/// Typed by name, as `hdhomerun.local` is, a tuner still names itself and
+/// its streams by IP address.
+#[tokio::test]
+async fn a_tuner_typed_by_name_keeps_its_channels_and_reads_them_there() {
+    let setup = setup().await;
+    let named = setup.fake.base.replace("127.0.0.1", "localhost");
+    let summary = setup.connections.test("hdhomerun", None, json!({ "address": named })).await.unwrap();
+    assert_eq!(summary.facts[0].values["channels"], "1", "its own channel, and still none elsewhere");
+
+    let id = setup.open_at(&named).await;
+    let provider = provider_of(setup.connections.get(id).unwrap().as_ref()).unwrap();
+    let feeds = provider.lineup().await.unwrap().feeds;
+    assert_eq!(feeds.iter().map(|f| f.number.as_deref()).collect::<Vec<_>>(), [Some("101")]);
+    let mut tuned = provider.tune(&feeds[0].id, None, &Place::default()).await.unwrap();
+    assert!(tuned.stream.as_mut().unwrap().next().await.unwrap().is_ok());
+    let host = named.strip_prefix("http://").unwrap();
+    assert_eq!(*setup.fake.asked_at.lock().unwrap(), [host], "read at the address typed");
+
+    // Too busy to say what it is: its lineup is read by what it last said.
+    setup.fake.says.store(false, Ordering::SeqCst);
+    assert_eq!(provider.lineup().await.unwrap().feeds, feeds);
+}
+
+/// Reached by another port than its own, as one in a container is.
+#[tokio::test]
+async fn a_tuner_behind_a_mapped_port_streams_through_it() {
+    // On a host of the container's own, or the one it's published on.
+    for own in ["http://10.9.9.8:34400", "http://127.0.0.1:1"] {
+        let setup = setup_with(Some(own)).await;
+        let id = setup.open_at(&setup.at).await;
+        let provider = provider_of(setup.connections.get(id).unwrap().as_ref()).unwrap();
+        let feeds = provider.lineup().await.unwrap().feeds;
+        assert_eq!(feeds.len(), 1, "its own channel, and still none elsewhere");
+        let mut tuned = provider.tune(&feeds[0].id, None, &Place::default()).await.unwrap();
+        assert!(tuned.stream.as_mut().unwrap().next().await.unwrap().is_ok());
+    }
 }
 
 #[tokio::test]

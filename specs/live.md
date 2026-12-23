@@ -112,6 +112,13 @@ pub trait GuideSource: Send + Sync {
 
 - A provider only reports and frees connections; `live` decides who gets
   one ([Connections](#connections)).
+- An HDHomeRun lists its streams by its IP address, even when it was added
+  by name (`hdhomerun.local`). `hdhomerun` takes the streams on the address
+  typed, and those on the host the tuner names itself by (`BaseURL` in
+  `discover.json`, read with each lineup), which it asks for at the address
+  typed: at a stream's own port (5004), or at the port typed when the stream
+  has the same port as `BaseURL`. A channel whose stream is on any other
+  host is left out.
 - A tuned stream is read through the read proxy
   ([integrations.md](integrations.md#locators-and-the-read-proxy)), so the
   transcoder never sees a provider's address or credentials.
