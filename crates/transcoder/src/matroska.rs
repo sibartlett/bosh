@@ -2383,14 +2383,22 @@ pub(crate) mod tests {
         let path = pictures_every_second(600).write(dir.path());
         // Asked before each block but those around the player (0:40 to
         // 0:50), and the time it holds the readers up isn't the read's: here
-        // more than the read may take.
-        let asked = AtomicUsize::new(0);
+        // the first is held, the others behind it, until the read's time has
+        // run out, and it has back what that really took.
+        let (asked, gate) = (AtomicUsize::new(0), Mutex::new(()));
         let slow = |budget: &Budget| {
-            asked.fetch_add(1, Ordering::Relaxed);
-            std::thread::sleep(Duration::from_millis(10));
-            budget.extend(Duration::from_millis(10));
+            let _gate = gate.lock();
+            if asked.fetch_add(1, Ordering::Relaxed) > 0 {
+                return;
+            }
+            let waiting = Instant::now();
+            while budget.check().is_ok() {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            budget.extend(waiting.elapsed());
         };
-        let budget = Budget::new(64 << 20, Duration::from_millis(200));
+        // Far more than the read itself takes, on a slow computer too.
+        let budget = Budget::new(64 << 20, Duration::from_secs(2));
         let mut blocks = 0;
         picture_tracks(&path, &movie_media(), &[3], &budget, (40_000, 50_000), &slow, |found| {
             blocks += found.tracks[0].blocks.len();
