@@ -531,6 +531,8 @@ pub(crate) async fn library_home(
     }
 }
 
+/// A library's rows: Continue Watching and its pinned collections, read
+/// together, then put in order.
 async fn library_rows(
     state: &AppState,
     language: Lang,
@@ -538,29 +540,38 @@ async fn library_rows(
     access: &Access,
     library: &catalog::Library,
 ) -> Result<Vec<HomeRow>, CatalogError> {
-    let mut rows = Vec::new();
-    if matches!(library.kind.as_str(), "movies" | "shows" | "videos") {
-        let continuing = state.catalog.continue_watching(access, profile, CONTINUE_AT_MOST).await?;
-        let ids: Vec<Uuid> = continuing.iter().map(|c| c.work).collect();
-        let mut found = state.catalog.work_summaries(access, &ids).await?;
-        let works = ids.iter().filter_map(|id| found.remove(id)).collect();
-        let next: HashSet<Uuid> = continuing.iter().filter(|c| c.next).map(|c| c.work).collect();
-        let items = cards_with(state, profile, access, works, true, &next).await?;
-        if !items.is_empty() {
-            rows.push(HomeRow {
-                kind: RowKind::ContinueWatching,
-                title: language.t("rows.continueWatching"),
-                library: Some(library.id),
-                items,
-                ..HomeRow::default()
-            });
+    let continuing = async {
+        if !matches!(library.kind.as_str(), "movies" | "shows" | "videos") {
+            return Ok(None);
         }
-    }
+        let row = continue_watching(state, language, profile, access).await?;
+        Ok(row.map(|row| HomeRow { library: Some(library.id), ..row }))
+    };
+    let (continuing, pinned) =
+        tokio::try_join!(continuing, library_pinned_rows(state, language, profile, access, library))?;
+    Ok(continuing.into_iter().chain(pinned).collect())
+}
+
+/// The rows of the collections put on `library`'s home, in their order.
+async fn library_pinned_rows(
+    state: &AppState,
+    language: Lang,
+    profile: Uuid,
+    access: &Access,
+    library: &catalog::Library,
+) -> Result<Vec<HomeRow>, CatalogError> {
     let pinned = state.catalog.row_collections(catalog::RowPlace::Library(library.id)).await?;
-    let mut works = crate::collections::row_works(state, profile, access, &pinned, ROW_AT_MOST).await?;
+    let works = crate::collections::row_works(state, profile, access, &pinned, ROW_AT_MOST).await?;
+    // Every row's cards are read together, each work once however many rows
+    // show it.
+    let ids: HashSet<Uuid> = works.values().flatten().copied().collect();
+    let ids: Vec<Uuid> = ids.into_iter().collect();
+    let cards = crate::collections::in_order(state, profile, access, &ids).await?;
+    let cards: HashMap<Uuid, WorkInfo> = cards.into_iter().map(|card| (card.id, card)).collect();
+    let mut rows = Vec::new();
     for collection in &pinned {
-        let ids = works.remove(&collection.id).unwrap_or_default();
-        let items = crate::collections::in_order(state, profile, access, &ids).await?;
+        let ids = works.get(&collection.id).into_iter().flatten();
+        let items: Vec<WorkInfo> = ids.filter_map(|id| cards.get(id).cloned()).collect();
         if !items.is_empty() {
             rows.push(HomeRow {
                 kind: RowKind::Collection,
