@@ -1,8 +1,6 @@
 ---
 title: Set up HDHomeRun
 description: Watch a channel from your tuner first, then decide whether you need a longer program guide.
-sidebar:
-  order: 6
 ---
 
 ## Find channels on the tuner

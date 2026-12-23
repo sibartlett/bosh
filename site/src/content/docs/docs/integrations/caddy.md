@@ -1,8 +1,6 @@
 ---
 title: Set up HTTPS with Caddy
 description: Use one secure Bosh address for downloads and passkeys on home Wi-Fi, with the option to watch away from home.
-sidebar:
-  order: 2
 ---
 
 ## Choose a certificate

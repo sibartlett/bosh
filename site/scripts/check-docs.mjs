@@ -30,10 +30,15 @@ try {
   assert.equal(await offline.locator('[role="tabpanel"]:visible').count(), 2);
   await offline.goto(origin + "/docs/using-bosh/install-the-web-app/");
   assert.equal(await offline.locator('[role="tabpanel"]:visible ol').count(), 4);
+  await offline.goto(origin + "/docs/");
+  await offline.locator('.paths a[href$="#media-and-automation"]').click();
+  await offline.locator('.integrations a[href$="/connect-radarr-and-sonarr/"]').click();
+  await offline.waitForURL("**/docs/managing-your-server/connect-radarr-and-sonarr/");
+  await offline.locator('.sidebar a[aria-current="page"]').waitFor();
   await offline.close();
 
   const index = JSON.parse(await readFile("dist/pagefind/pagefind-entry.json", "utf8"));
-  assert.equal(index.languages.en.page_count, docs.length - 1, "Index only published guides");
+  assert.equal(index.languages.en.page_count, docs.length - 1, "Index published guides and the directory title");
 
   const ids = new Map();
   const links = new Set();
@@ -55,13 +60,23 @@ try {
         Math.abs(search.x + search.width / 2 - page.viewportSize().width / 2) < 2,
         "Center search without the sidebar",
       );
-      const automation = 'a[href="/docs/managing-your-server/connect-radarr-and-sonarr/"]';
-      const integrations = page.locator(".paths section").filter({ hasText: "Integrations" });
-      assert.equal(await integrations.locator(automation).count(), 1);
-      for (const guide of docs.filter((d) => d !== path)) {
-        assert.equal(await page.locator(`.paths a[href="${guide}"]`).count(), 1, guide);
-        assert.equal(await page.locator(`.sidebar a[href="${guide}"]`).count(), 1, guide);
-      }
+      const hrefs = (locator) => locator.evaluateAll((links) => links.map((link) => link.getAttribute("href")));
+      const home = await hrefs(page.locator('.paths a:not([href*="#"])'));
+      assert.deepEqual((await hrefs(page.locator(".sidebar a"))).sort(), docs.toSorted());
+      const categories = await page.locator('#integrations a[href*="#"]').allTextContents();
+      assert.equal(categories.length, 6);
+      await page.locator('.paths a[href="/docs/integrations/"]').click();
+      assert.deepEqual(await page.locator(".integrations h2").allTextContents(), categories);
+      const groups = page.locator(".sidebar details details");
+      assert.deepEqual(await groups.locator("summary").allTextContents(), categories);
+      const groupedLinks = (locator) =>
+        locator.evaluateAll((groups) =>
+          groups.map((group) => Array.from(group.querySelectorAll("a"), (link) => link.getAttribute("href"))),
+        );
+      const directory = await groupedLinks(page.locator(".integrations ul"));
+      assert.deepEqual(directory, await groupedLinks(groups));
+      assert.equal(directory.flat().length, 16);
+      assert.deepEqual([...home, ...directory.flat()].sort(), docs.filter((d) => d !== path).sort());
     }
   }
   const guides = JSON.parse(await readFile("../web/src/settings/guides.json", "utf8"));
@@ -85,9 +100,48 @@ try {
     assert(box && box.y >= 0 && box.y + box.height <= page.viewportSize().height, selector);
   }
 
+  // A saved collapse must not hide a guide opened outside the sidebar.
+  const media = page.locator(".sidebar summary").filter({ hasText: "Media and automation" });
+  await media.click();
+  await media.click();
+  await page.goto(origin + "/docs/integrations/tmdb/#missing-posters");
+  await page.locator('.sidebar a[aria-current="page"]').waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await page.click(".sl-menu-button");
+  await page.waitForFunction(() => {
+    const box = document.querySelector('.sidebar a[aria-current="page"]').getBoundingClientRect();
+    return box.height > 0 && box.bottom <= innerHeight;
+  });
+  await page.keyboard.press("Escape");
+  await page.locator(".sl-menu-button:focus").waitFor();
+  await page.setViewportSize({ width: 1280, height: 720 });
+
   await page.goto(origin + "/docs/");
   await page.keyboard.press("/");
   const input = page.locator("#doc-search input");
+  await page.locator("#doc-search input:focus").waitFor();
+  assert.equal(await page.locator(".suggestions a:visible").count(), 5);
+  for (const [query, target] of [
+    ["watch on Roku", "integrations/jellyfin/#watch-on-roku"],
+    ["integrations", "integrations/#_top"],
+    ["forgot password", "troubleshooting/sign-in/#_top"],
+    ["forgotten password", "troubleshooting/sign-in/#_top"],
+    ["Reset a forgotten password", "troubleshooting/sign-in/#_top"],
+    ["forgot my password", "troubleshooting/sign-in/#_top"],
+    ["I forgot my password", "troubleshooting/sign-in/#_top"],
+    ["reset my password", "troubleshooting/sign-in/#_top"],
+    ["missing posters", "integrations/tmdb/#missing-posters"],
+    ["access away from home", "managing-your-server/away-from-home/"],
+  ]) {
+    await input.fill(query);
+    await page.locator(`.matches a:first-child[href^="/docs/${target}"]`).waitFor();
+    assert.equal(await page.locator(".suggestions a:visible").count(), 0);
+  }
+  await input.fill("");
+  await input.press("Enter");
+  await page.waitForURL("**/docs/using-bosh/watch-on-tv/");
+  await page.keyboard.press("/");
   for (const [query, guide] of [
     ["buffering", "troubleshooting/playback"],
     ["mismatched", "troubleshooting/missing-media"],
@@ -140,6 +194,17 @@ try {
     assert((await page.getByRole("tabpanel").getByRole("listitem").count()) >= 3);
   }
   await page.click("#search-docs");
+  await page.setViewportSize({ width: 390, height: 420 });
+  await input.fill("https");
+  await page.locator(".matches a").nth(9).waitFor();
+  await page.locator(".matches a").last().focus();
+  await page.keyboard.press("Tab");
+  await page.locator('#doc-search a[href="/docs/"]:focus').waitFor();
+  const dialog = await page.locator("#doc-search").boundingBox();
+  assert((await input.boundingBox()).y >= dialog.y, "Keep search visible above long results");
+  await input.fill("");
+  assert.equal(await page.locator(".search-results").evaluate((el) => el.scrollTop), 0, "Reveal the first suggestion");
+  await page.setViewportSize({ width: 390, height: 844 });
   await input.fill("zzzxqzz");
   await page.getByText(/No guides found/).waitFor();
   await input.press("Escape");
@@ -180,6 +245,7 @@ try {
   await input.fill("movie");
   await page.getByText(/Search is unavailable/).waitFor();
   await page.click("#doc-search button");
+  await page.locator(".paths summary").first().click();
   await page.locator('.paths a[href$="/watch-offline/"]').click();
   await page.waitForURL("**/docs/using-bosh/watch-offline/");
   console.log("Checked documentation routes, links, images, search and mobile navigation.");

@@ -74,10 +74,9 @@ That only happens after someone entered your password, so they may know
 it. Sign in with a recovery code, change your password in
 **Account → Sign-in**, then choose **Set up your app again…**.
 
-If you’ve lost your devices and your recovery codes, ask an administrator
-to turn off your two-step sign-in. You can then sign in with your password
-and turn it on again. If you’re the owner and no other administrator can
-do it, [reset it from the server’s computer](/docs/troubleshooting/sign-in/).
+If you’ve lost your devices and your recovery codes, follow the steps for
+your role in [Get back into Bosh](/docs/troubleshooting/sign-in/). Once
+two-step sign-in is off, sign in with your password and set it up again.
 
 ## Require it of everyone
 

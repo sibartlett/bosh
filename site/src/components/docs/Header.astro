@@ -25,9 +25,16 @@ const home = Astro.locals.starlightRoute.entry.id === "docs";
     }
   };
 
-  // A direct link or search result can land below Starlight’s saved sidebar position.
-  document.fonts.ready.then(() => {
-    const current = document.querySelector('.sidebar-content a[aria-current="page"]');
-    current?.scrollIntoView({ block: "nearest" });
-  });
+  // Starlight may restore a collapsed group even when a search lands inside it.
+  const sidebar = document.querySelector(".sidebar-pane");
+  const current = sidebar?.querySelector('a[aria-current="page"]');
+  if (sidebar && current) {
+    for (const group of sidebar.querySelectorAll<HTMLDetailsElement>('details:has(a[aria-current="page"])')) {
+      group.open = true;
+    }
+    const reveal = () => current.scrollIntoView({ block: "nearest" });
+    document.fonts.ready.then(reveal);
+    // A closed mobile menu has no scroll position until it opens.
+    sidebar.addEventListener("toggle", reveal, { once: true });
+  }
 </script>

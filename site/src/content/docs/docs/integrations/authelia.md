@@ -1,8 +1,6 @@
 ---
 title: Sign in with Authelia
 description: Keep your Bosh profiles and lists when you sign in with Authelia.
-sidebar:
-  order: 5.5
 ---
 
 ## Before you start

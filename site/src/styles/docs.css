@@ -112,6 +112,16 @@
   border-radius: 12px;
   padding: 14px 22px;
 }
+#doc-search[open] {
+  display: flex;
+  flex-direction: column;
+}
+.search-results {
+  overflow-y: auto;
+}
+.search-results a:focus-visible {
+  outline-offset: -2px;
+}
 #doc-search::backdrop {
   background: rgb(8 20 12/0.65);
 }
@@ -131,6 +141,10 @@ body:has(#doc-search[open]) {
   border: 0;
   color: inherit;
   font: inherit;
+}
+#doc-search input::placeholder {
+  color: var(--sl-color-gray-3);
+  opacity: 1;
 }
 #doc-search [role="status"]:not(:empty) {
   margin-block: 16px;
@@ -194,7 +208,7 @@ h1 {
 .sidebar-content a:hover {
   color: var(--sl-color-accent);
 }
-/* On the index the sections already list all guides. Keep the mobile menu. */
+/* The index has its own navigation. Keep the mobile menu. */
 .main-frame:has(.guide-index) {
   padding-inline-start: 0;
   --sl-content-width: 62rem;
@@ -206,7 +220,7 @@ html:has(.guide-index) h1 {
 }
 .guide-index #search-docs {
   width: min(650px, 100%);
-  margin: 0 auto clamp(48px, 9vh, 100px);
+  margin: 0 auto 1rem;
   padding: 16px 20px;
   border: 1px solid var(--sl-color-gray-3);
   border-radius: 8px;
@@ -218,6 +232,28 @@ html:has(.guide-index) h1 {
 }
 .guide-index kbd {
   margin: 0 0 0 auto;
+}
+.shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem 1.75rem;
+  margin-bottom: clamp(2rem, 6vh, 4rem);
+}
+.shortcuts a {
+  padding-block: 0.4rem;
+}
+.shortcuts a,
+.paths summary {
+  color: var(--sl-color-accent);
+  font-size: 1rem;
+  font-weight: 650;
+  text-underline-offset: 0.2em;
+}
+.paths summary {
+  cursor: pointer;
+  padding-block: 14px;
+  border-top: 1px solid var(--sl-color-gray-5);
 }
 .paths {
   display: grid;
@@ -237,10 +273,15 @@ html:has(.guide-index) h1 {
 }
 @media (min-width: 50rem) {
   /* Server guides and integrations span both columns between two pairs of shorter lists. */
-  .paths section:is(:nth-child(3), :nth-child(4)) {
+  .paths :is(#managing-your-server, #integrations) {
     grid-column: 1 / -1;
     display: grid;
     grid-template-columns: subgrid;
+  }
+  #integrations > a:first-of-type {
+    grid-column: 1 / -1;
+    color: var(--sl-color-accent);
+    font-weight: 700;
   }
   body:has(.guide-index) .sidebar {
     display: none;
@@ -286,6 +327,10 @@ html:has(.guide-index) h1 {
     text-align: left;
     margin-top: 0;
   }
+  .shortcuts {
+    justify-content: flex-start;
+    column-gap: 1rem;
+  }
   .paths {
     grid-template-columns: 1fr;
     gap: 32px;
@@ -294,7 +339,6 @@ html:has(.guide-index) h1 {
     margin-bottom: 14px;
   }
   .guide-index #search-docs {
-    margin-bottom: 40px;
     padding: 12px 16px;
   }
   .sl-markdown-content {
@@ -404,4 +448,36 @@ mobile-starlight-toc .dropdown a {
   [role="tablist"]:has(> :nth-child(4)) {
     grid-template-columns: repeat(4, 1fr);
   }
+}
+
+.integrations h2 svg {
+  display: inline;
+  margin-inline-end: 0.4em;
+  vertical-align: -0.12em;
+  color: var(--sl-color-accent);
+}
+.integrations ul {
+  list-style: none;
+  padding: 0;
+}
+.integrations li {
+  margin: 0;
+  border-top: 1px solid var(--sl-color-gray-5);
+}
+.integrations li a {
+  display: block;
+  padding-block: 0.75rem;
+  font-size: 1.05rem;
+  line-height: 1.45;
+  color: var(--sl-color-gray-3);
+  text-decoration: none;
+}
+.integrations strong {
+  display: block;
+  color: var(--sl-color-accent);
+  font-size: 1.2rem;
+}
+.integrations a:hover strong {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
 }

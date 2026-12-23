@@ -1,8 +1,6 @@
 ---
 title: Sign in with Keycloak
 description: Use a Keycloak account to open your usual Bosh profiles and let a group join your server.
-sidebar:
-  order: 5.75
 ---
 
 ## Before you start

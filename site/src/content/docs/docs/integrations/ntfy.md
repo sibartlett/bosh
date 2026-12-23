@@ -1,8 +1,6 @@
 ---
 title: Send alerts with ntfy
 description: Keep show updates private and share server alerts with administrators.
-sidebar:
-  order: 7
 ---
 
 If your administrator already offers ntfy, start with

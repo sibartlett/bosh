@@ -17,6 +17,13 @@ Organize guides under Getting started, Using Bosh, Managing your household,
 Managing your server, Integrations, Troubleshooting and Reference. Link to one canonical
 guide from every relevant path. Say when an owner or a permission is needed.
 
+The docs home links directly to first setup, troubleshooting and the
+[integrations directory](../site/src/content/docs/docs/integrations/index.mdx).
+The home page, directory and sidebar group integrations by purpose.
+Readers can choose remote access and HTTPS, sign-in, players and devices,
+live TV, media and automation, or notifications and email. The directory
+describes each task and links to the guide at its existing address.
+
 Use Astro Starlight inside the existing static site and deployment. Keep
 English Markdown under `site/src/content/docs/docs/`. The first directory
 names the collection, the second supplies the public `/docs/` prefix.
@@ -33,7 +40,10 @@ translation its own locale prefix and label English fallbacks.
 
 Index published guide titles, headings and content in Pagefind for the
 selected language. Exclude navigation, marketing pages, demo data and drafts.
-A result opens the matching guide or section. Browsing must still work if
+Before the reader types, offer a few common tasks and a link to all guides.
+A result opens the matching guide or section. Use the words readers search
+for in the relevant guide, including device names and symptoms. Keep the
+current guide visible in its sidebar group. Browsing must still work if
 search fails or JavaScript is unavailable.
 
 ## Writing and checking

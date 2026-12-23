@@ -77,11 +77,13 @@ Docs sits between Features and Try Bosh and stays underlined throughout.
 Start from the device theme. The moon button switches between warm paper
 and the site's dark green without changing the header or the reading position.
 
-**Home.** Put search under Documentation. Give Watching Bosh and Running
-Bosh equal width and a short list of task links separated by fine rules.
-On phones, align the heading and search to the left and put watching first.
-The index is built from the sidebar. Set a guide's title and order in its
-front matter.
+**Home.** Put search under Documentation, followed by shortcuts to first
+setup, troubleshooting and integrations. Give Watching Bosh and Running
+Bosh equal width. Show the first four tasks in each, separated by fine
+rules, with the rest in a disclosure. Lead Running Bosh with installation
+and the first library. On phones, align the heading and search to the left
+and put watching first. The index follows the sidebar. Set a guide’s title
+and, for automatic lists, its order in front matter.
 
 **Guide.** Keep the text near 65 characters wide. Show the current guide
 underlined in the left navigation and section links on the right. Number
@@ -114,9 +116,18 @@ playlists in Watching Bosh. Use one smart collection to show how watch
 history, viewing limits and the library change what each person sees.
 Keep the demo exercise to titles chosen by hand and their rows.
 
-**Integrations.** List integrations below the server guides in the same two
-columns. Use the product name in each task title and keep the shared guide
-icons. Show the choice between Serve and Funnel for Tailscale, the home
+**Integrations.** Below the server guides, link to the full directory and
+its six sections in two columns. Use the same names and order in the sidebar.
+Collapse the individual groups until the reader opens one or visits a guide
+in it. Keep the current guide visible even after a search.
+
+On [the directory page](src/content/docs/docs/integrations/index.mdx),
+give each purpose one Starlight icon. A consistent set helps people scan
+even when a service has no logo. Start each row with the product name,
+then say what the reader can do. Make the entire row a link. Keep the
+section links and reading width of a guide.
+
+Show the choice between Serve and Funnel for Tailscale, the home
 and public certificate options for Caddy, and the redirect and group
 settings for Authentik. Keep Radarr and Sonarr here at their original
 server guide address. Link from the task where the owner makes the choice.
@@ -177,6 +188,8 @@ Integrations. Stack troubleshooting first on phones. Start with what a viewer
 can check, then the administrator’s part. Put examples beside lookup tables.
 
 **Search.** The search button or slash opens a focused search field.
-Show suggested tasks before typing, then matching links. Enter takes the
-first match. Offer a shorter search or browsing if nothing matches.
+Offer five common tasks before typing and keep All guides in view.
+Announce how many matches are shown. Scroll long results between the
+search field and All guides. Enter opens the first suggestion or match.
+Offer a shorter search or browsing if nothing matches.
 Both dialogs have a visible Close button and return focus on Escape.

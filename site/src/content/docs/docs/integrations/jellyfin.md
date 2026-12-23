@@ -1,8 +1,6 @@
 ---
 title: Watch with Jellyfin apps
 description: Start a movie in Bosh and pick it up on your TV or phone.
-sidebar:
-  order: 0.5
 ---
 
 ## Find your server
@@ -47,6 +45,12 @@ the owner gave you. Automatic discovery only works on the local network.
   [**Add Media Server**](https://support.firecore.com/hc/en-us/articles/360006462093-Streaming-from-Plex-Emby-and-Jellyfin)
   and select **Jellyfin**. Use an [app password](#use-an-app-password)
   when asked for a name and password.
+
+### Watch on Roku
+
+Try Jellyfin for Roku. Bosh doesn’t test this app before each release.
+[Find your server](#find-your-server), then [choose a profile](#choose-a-profile)
+and [check that your movie resumes](#check-playback-progress) on both devices.
 
 ## Choose a profile
 

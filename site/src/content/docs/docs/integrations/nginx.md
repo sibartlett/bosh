@@ -1,8 +1,6 @@
 ---
 title: Set up HTTPS with nginx
 description: Watch Bosh at your own domain and have Certbot renew the certificate while nginx keeps serving viewers.
-sidebar:
-  order: 4
 ---
 
 If you manage proxy hosts in a web interface, follow the
