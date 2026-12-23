@@ -32,10 +32,7 @@ use context::Context;
 use data::{DataError, DataFolder};
 
 /// The commit this was built from, as the build found it (build.rs).
-const COMMIT: Option<&str> = {
-    let commit = env!("BOSH_BUILT_FROM");
-    if commit.is_empty() { None } else { Some(commit) }
-};
+const COMMIT: Option<&str> = option_env!("BOSH_BUILT_FROM");
 
 #[derive(Parser, Debug)]
 #[command(name = "bosh", version, about = "The Bosh media server", after_help = environment::HELP)]

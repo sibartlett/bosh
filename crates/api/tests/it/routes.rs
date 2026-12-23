@@ -27,21 +27,17 @@ impl Auth for Signed {
 const SAM: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: true };
 
 async fn api_with(auth: Arc<dyn Auth>) -> (tempfile::TempDir, Api) {
-    api_on(auth, None).await
+    api_on(auth, jobs::CpuPool::for_this_computer()).await
 }
 
-/// The API with its processor work on `cpu`, or a pool of its own.
-async fn api_on(auth: Arc<dyn Auth>, cpu: Option<jobs::CpuPool>) -> (tempfile::TempDir, Api) {
+/// The API with its processor work on `cpu`.
+async fn api_on(auth: Arc<dyn Auth>, cpu: jobs::CpuPool) -> (tempfile::TempDir, Api) {
     let dir = tempfile::tempdir().unwrap();
     let db = crate::database(dir.path()).await;
     let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
     let accounts = accounts::Accounts::new(context.clone(), db.clone());
     let connections = connections(&context, &db, &dir);
-    let mut jobs = jobs::Jobs::builder(context.clone(), db.clone());
-    if let Some(cpu) = cpu {
-        jobs = jobs.cpu(cpu);
-    }
-    let jobs = jobs.build();
+    let jobs = jobs::Jobs::builder(context.clone(), db.clone()).cpu(cpu).build();
     let catalog = catalog::Catalog::new(context.clone(), db.clone());
     (dir, Api::new(context, db, accounts, catalog, connections, jobs, auth))
 }
@@ -129,7 +125,7 @@ async fn the_server_says_what_it_is_with_every_answers_headers() {
 #[tokio::test]
 async fn a_large_answer_is_gzipped_while_the_processor_pool_is_busy() {
     let cpu = jobs::CpuPool::new(1);
-    let (_dir, api) = api_on(Arc::new(NoAccounts), Some(cpu.clone())).await;
+    let (_dir, api) = api_on(Arc::new(NoAccounts), cpu.clone()).await;
     let (release, held) = std::sync::mpsc::channel::<()>();
     let busy = tokio::spawn(async move { cpu.run(move || held.recv()).await });
     let request = Request::builder().uri("/api/v1/openapi.json").header("accept-encoding", "gzip");

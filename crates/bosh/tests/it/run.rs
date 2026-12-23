@@ -153,9 +153,9 @@ fn the_server_answers_on_its_address() {
     assert!(ready.starts_with("HTTP/1.1 200"), "{ready}");
     assert!(server.starts_with("HTTP/1.1 200") && server.contains("\"api_versions\":[\"v1\"]"), "{server}");
     // As the build found it: none without git or `BOSH_COMMIT`.
-    match env!("BOSH_BUILT_FROM") {
-        "" => assert!(!server.contains("\"commit\""), "{server}"),
-        commit => assert!(server.contains(&format!("\"commit\":\"{commit}\"")), "{server}"),
+    match option_env!("BOSH_BUILT_FROM") {
+        None => assert!(!server.contains("\"commit\""), "{server}"),
+        Some(commit) => assert!(server.contains(&format!("\"commit\":\"{commit}\"")), "{server}"),
     }
 }
 

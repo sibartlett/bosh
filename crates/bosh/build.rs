@@ -10,9 +10,10 @@ use std::process::Command;
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=BOSH_COMMIT");
-    // Not `BOSH_COMMIT` itself, which rustc sees as it was given. Empty
-    // when it isn't known.
-    println!("cargo:rustc-env=BOSH_BUILT_FROM={}", commit().unwrap_or_default());
+    // Not `BOSH_COMMIT` itself, which rustc sees as it was given.
+    if let Some(commit) = commit() {
+        println!("cargo:rustc-env=BOSH_BUILT_FROM={commit}");
+    }
 }
 
 /// `BOSH_COMMIT` when set (builds without the repository, such as

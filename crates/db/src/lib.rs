@@ -708,6 +708,16 @@ mod tests {
         db.close().await;
     }
 
+    /// The steps SQLite takes for `sql`.
+    async fn plan(db: &Db, sql: &str) -> Vec<String> {
+        let rows: Vec<(i64, i64, i64, String)> =
+            sqlx::query_as(sqlx::AssertSqlSafe(format!("EXPLAIN QUERY PLAN {sql}")))
+                .fetch_all(db.read())
+                .await
+                .unwrap();
+        rows.into_iter().map(|r| r.3).collect()
+    }
+
     /// The hidden copies, which every listing leaves out, are found from
     /// the few missing files, not by reading every copy's parts: also
     /// before statistics are gathered, as during a first scan.
@@ -717,12 +727,7 @@ mod tests {
         let db = Db::open(&dir.path().join("bosh.db")).await.unwrap();
         db.migrate().await.unwrap();
         for sql in ["SELECT copy_id FROM hidden_copies", "SELECT id FROM visible_copies WHERE work_id = x'01'"] {
-            let rows: Vec<(i64, i64, i64, String)> =
-                sqlx::query_as(sqlx::AssertSqlSafe(format!("EXPLAIN QUERY PLAN {sql}")))
-                    .fetch_all(db.read())
-                    .await
-                    .unwrap();
-            let plan = rows.into_iter().map(|r| r.3).collect::<Vec<_>>().join("; ");
+            let plan = plan(&db, sql).await.join("; ");
             assert!(plan.contains("SEARCH f USING INDEX files_missing"), "{sql}: {plan}");
             assert!(plan.contains("SEARCH p USING COVERING INDEX copy_parts_by_file"), "{sql}: {plan}");
         }
@@ -736,15 +741,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = Db::open(&dir.path().join("bosh.db")).await.unwrap();
         db.migrate().await.unwrap();
-        let sql =
-            "EXPLAIN QUERY PLAN SELECT p.position, p.duration FROM resume_places p JOIN works w ON w.id = p.work_id
+        let sql = "SELECT p.position, p.duration FROM resume_places p JOIN works w ON w.id = p.work_id
                    WHERE p.profile_id = x'01' AND w.root_id = x'02' ORDER BY p.updated";
-        let rows: Vec<(i64, i64, i64, String)> = sqlx::query_as(sql).fetch_all(db.read()).await.unwrap();
-        let plan = rows.into_iter().map(|r| r.3).collect::<Vec<_>>();
-        let at =
-            |step: &str| plan.iter().position(|s| s.starts_with(step)).unwrap_or_else(|| panic!("{step}: {plan:?}"));
-        assert!(at("SEARCH p USING") < at("SEARCH w USING"), "{plan:?}");
-        assert!(at("SEARCH w USING") < at("CORRELATED SCALAR SUBQUERY"), "{plan:?}");
+        let plan = plan(&db, sql).await;
+        let at = |step: &str| plan.iter().position(|s| s.starts_with(step));
+        let (place, work, copy) = (at("SEARCH p "), at("SEARCH w "), at("CORRELATED SCALAR SUBQUERY"));
+        assert!(place.is_some() && place < work && work < copy, "{plan:?}");
         db.close().await;
     }
 

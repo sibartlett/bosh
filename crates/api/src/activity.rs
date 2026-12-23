@@ -275,13 +275,21 @@ pub(crate) async fn sessions(State(state): State<AppState>, headers: HeaderMap) 
 )]
 pub(crate) async fn sessions_count(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let viewer = take!(session(&state, &headers).await);
-    let seen: HashSet<Uuid> = match state.accounts.activity_profiles(&viewer).await {
-        Ok(profiles) => profiles.into_iter().map(|p| p.id).collect(),
-        Err(err) => return error(err),
-    };
+    if let Err(err) = state.accounts.administration_held(&viewer) {
+        return error(err);
+    }
     let mut playing = state.playback.get().map(playback::Playback::live_profiles).unwrap_or_default();
     playing.extend(state.tuning.get().map(live::tuning::Tuning::activity_profiles).unwrap_or_default());
-    let count = playing.iter().filter(|profile| seen.contains(profile)).count() as u64;
+    // Asked every minute by each open page, and mostly nothing plays: the
+    // household is read only when something does.
+    if playing.is_empty() {
+        return Json(ActivitySessionsCount { count: 0 }).into_response();
+    }
+    let profiles = match state.accounts.activity_profiles(&viewer).await {
+        Ok(profiles) => by_id(profiles),
+        Err(err) => return error(err),
+    };
+    let count = playing.iter().filter(|profile| profiles.contains_key(profile)).count() as u64;
     Json(ActivitySessionsCount { count }).into_response()
 }
 
