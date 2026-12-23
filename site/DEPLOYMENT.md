@@ -75,7 +75,8 @@ The zone redirects plain HTTP and `www.bosh.media` to `https://bosh.media`: **Al
 Use HTTPS** is on, `www` has a proxied `AAAA 100::` record, and a redirect rule sends
 it to the apex with a 301. Static responses carry HSTS, `X-Content-Type-Options: nosniff`
 and `Referrer-Policy: strict-origin-when-cross-origin` from
-[`public/_headers`](public/_headers), and the Worker adds the same three to its own.
+[`public/_headers`](public/_headers), and the Worker adds the same three to its own,
+including the empty 502 it answers when R2 fails.
 The content-hashed files under `/_astro/` and `/demo/assets/` are cached for a year
 as immutable, and demo media from R2 for a day (its `.json` files revalidate);
 everything else keeps Cloudflare's default of revalidating. Demo deep

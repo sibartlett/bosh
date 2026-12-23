@@ -5,7 +5,11 @@ const mediaPath = "/demo/media/";
 export default {
   async fetch(request, env) {
     // public/_headers covers static assets only; responses made here need its headers too.
-    const response = await route(request, env);
+    // An error from R2 or the static assets would otherwise be Cloudflare's own page, without them.
+    const response = await route(request, env).catch((error) => {
+      console.error(error);
+      return new Response(null, { status: 502 });
+    });
     const secured = new Response(response.body, response);
     secured.headers.set("Strict-Transport-Security", "max-age=31536000");
     secured.headers.set("X-Content-Type-Options", "nosniff");
