@@ -332,7 +332,7 @@ async fn a_rule_makes_the_schedule_each_profile_sees_its_own() {
 }
 
 #[tokio::test]
-async fn a_folder_a_recording_added_is_told_to_those_who_see_its_library() {
+async fn what_recordings_change_in_a_library_is_told_to_those_who_see_it() {
     let s = server().await;
     let blind = limits::Limits { libraries: Some(Vec::new()), ..Default::default() };
     s.api.seer().limits().set(KIM.profile, blind).await.unwrap();
@@ -341,13 +341,15 @@ async fn a_folder_a_recording_added_is_told_to_those_who_see_its_library() {
     let mut owners = s.events("owner").await;
     let mut kims = s.events("kim").await;
     tell.send(live::recordings::RecordingChange::Folder { library: s.shows }).unwrap();
+    tell.send(live::recordings::RecordingChange::Copies { libraries: vec![s.shows] }).unwrap();
     tell.send(live::recordings::RecordingChange::Schedule { profiles: vec![KIM.profile] }).unwrap();
     drop(tell);
     sending.await.unwrap();
-    let told = told_until(&mut owners, "event: library_changed\n").await;
+    let told = told_until(&mut owners, "event: works_changed\n").await;
+    assert!(told.contains(&format!(r#""libraries":["{0}"],"library":"{0}""#, s.shows)), "{told}");
     assert!(told.contains(&format!(r#""files":true,"library":"{}""#, s.shows)), "{told}");
     let told = told_until(&mut kims, "event: schedule_changed\n").await;
-    assert!(!told.contains("library_changed"), "a library Kim doesn't see: {told}");
+    assert!(!told.contains("library_changed") && !told.contains("works_changed"), "a library Kim doesn't see: {told}");
 }
 
 #[tokio::test]

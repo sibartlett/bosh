@@ -561,6 +561,7 @@ impl Recordings {
             };
             tx.commit().await?;
             drop(held);
+            inner.copies_changed(inner.holding(work).await.unwrap_or_else(|| vec![r.library]));
             Ok((location, imported))
         }
         .await;
@@ -610,6 +611,24 @@ impl Inner {
         for &(other, profile) in sharing {
             self.changed_copy(other, profile, RecordingState::Recorded).await;
             self.keep_of(other).await;
+        }
+    }
+
+    /// The libraries that hold `work`; none when they can't be read.
+    async fn holding(&self, work: Uuid) -> Option<Vec<Uuid>> {
+        match self.catalog.libraries_holding(&[work]).await {
+            Ok(holding) => Some(holding.libraries),
+            Err(err) => {
+                tracing::warn!(%work, "the libraries of a recording's title can't be read: {err}");
+                None
+            }
+        }
+    }
+
+    /// Tells that a copy of a title in `libraries` came or went.
+    fn copies_changed(&self, libraries: Vec<Uuid>) {
+        if !libraries.is_empty() {
+            let _ = self.changes.send(super::RecordingChange::Copies { libraries });
         }
     }
 
@@ -733,9 +752,15 @@ impl Inner {
                 file_goes = self.catalog.remove_recorded_copy(&mut tx, copy).await?;
             }
         }
+        // As they're read until this is written: the title may go with its copy.
+        let holding = match work {
+            Some(work) if file_goes => self.holding(work).await.unwrap_or_default(),
+            _ => Vec::new(),
+        };
         tx.commit().await?;
         // Told at once: nothing waited on between the write and this.
         self.changed_of(id, r.profile, RecordingState::Deleted, r.copy.map(|_| work));
+        self.copies_changed(holding);
         // Only the file the import wrote, wherever the folder was then; or
         // a failed import's, kept for this.
         let written = file_goes || (r.copy.is_none() && r.state == "failed");

@@ -2321,6 +2321,19 @@ async fn a_scan_says_when_it_starts_and_ends_however_it_ends() {
     assert!(!changes.try_recv().unwrap().running);
 }
 
+/// Another movie library, in `folder`, not yet scanned.
+async fn another_library(s: &Setup, folder: &Path) -> catalog::LibraryDetail {
+    let connection = sources_local::this_computer(&s.connections).await.unwrap();
+    let new = NewLibrary {
+        name: "Movies 4K".into(),
+        kind: "movies".into(),
+        language: "en".into(),
+        country: "US".into(),
+        locations: vec![NewLocation { connection, root: folder.to_str().unwrap().to_owned() }],
+    };
+    s.catalog.add_library(new).await.unwrap()
+}
+
 #[tokio::test]
 async fn a_scans_end_names_the_libraries_whose_titles_it_may_have_changed() {
     let s = setup().await;
@@ -2347,18 +2360,7 @@ async fn a_scans_end_names_the_libraries_whose_titles_it_may_have_changed() {
 
     // Another library with the same film loses a copy with this one's.
     let other_media = tempfile::tempdir().unwrap();
-    let connection = sources_local::this_computer(&s.connections).await.unwrap();
-    let other = s
-        .catalog
-        .add_library(NewLibrary {
-            name: "Movies 4K".into(),
-            kind: "movies".into(),
-            language: "en".into(),
-            country: "US".into(),
-            locations: vec![NewLocation { connection, root: other_media.path().to_str().unwrap().to_owned() }],
-        })
-        .await
-        .unwrap();
+    let other = another_library(&s, other_media.path()).await;
     std::fs::write(other_media.path().join("Heat (1995).mkv"), vec![1; 300_000]).unwrap();
     std::fs::write(other_media.path().join("Heat (1995).nfo"), HEAT_NFO).unwrap();
     s.scanner.scan(other.locations[0].id, || false).await.unwrap();
@@ -2370,6 +2372,32 @@ async fn a_scans_end_names_the_libraries_whose_titles_it_may_have_changed() {
     assert_eq!(ended(&mut changes).titles, both, "both show the film");
     s.scan().await;
     assert!(ended(&mut changes).titles.is_empty(), "still gone, as before");
+}
+
+#[tokio::test]
+async fn a_scan_that_fails_after_adding_a_film_names_the_other_library_that_has_it() {
+    let s = setup().await;
+    let media = tempfile::tempdir().unwrap();
+    let other = another_library(&s, media.path()).await;
+    std::fs::write(media.path().join("Heat (1995).mkv"), vec![1; 300_000]).unwrap();
+    std::fs::write(media.path().join("Heat (1995).nfo"), HEAT_NFO).unwrap();
+    s.scanner.scan(other.locations[0].id, || false).await.unwrap();
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.text("Heat (1995)/Heat (1995).nfo", HEAT_NFO, OLD);
+    // Its last write can't be made.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "CREATE TRIGGER broken BEFORE UPDATE OF scanned_at ON locations BEGIN SELECT RAISE(ABORT, 'broken'); END",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let mut changes = s.scanner.changes();
+    s.scanner.scan(s.location, || false).await.unwrap_err();
+    let mut both = vec![s.library, other.library.id];
+    both.sort_unstable();
+    assert_eq!(ended(&mut changes).titles, both);
 }
 
 #[tokio::test]

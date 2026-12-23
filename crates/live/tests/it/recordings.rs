@@ -416,15 +416,18 @@ impl Setup {
     }
 }
 
-/// The libraries `changes` has told got a folder.
-fn folders_told(changes: &mut tokio::sync::broadcast::Receiver<RecordingChange>) -> Vec<Uuid> {
-    let mut libraries = Vec::new();
+/// What `changes` has told of libraries: those that got a folder, and those
+/// whose titles got or lost a copy, each time.
+fn libraries_told(changes: &mut tokio::sync::broadcast::Receiver<RecordingChange>) -> (Vec<Uuid>, Vec<Vec<Uuid>>) {
+    let (mut folders, mut copies) = (Vec::new(), Vec::new());
     while let Ok(change) = changes.try_recv() {
-        if let RecordingChange::Folder { library } = change {
-            libraries.push(library);
+        match change {
+            RecordingChange::Folder { library } => folders.push(library),
+            RecordingChange::Copies { libraries } => copies.push(libraries),
+            RecordingChange::Changed { .. } | RecordingChange::Schedule { .. } => {}
         }
     }
-    libraries
+    (folders, copies)
 }
 
 /// Waits until `changes` tells of recording `id` reaching `state`.
@@ -642,8 +645,8 @@ async fn a_recording_fails_over_mid_way_and_is_imported_as_a_copy() {
     s.at(40).await;
     s.until_state(id, RecordingState::Recorded).await;
 
-    // The recordings' folder is one of the library's now.
-    assert_eq!(folders_told(&mut changes), [s.shows]);
+    // The recordings' folder is one of the library's now, with a title in it.
+    assert_eq!(libraries_told(&mut changes), (vec![s.shows], vec![vec![s.shows]]));
 
     let done = s.recordings.recording(&sam(), id).await.unwrap();
     assert!(!done.incomplete, "the tuner wrote on without a gap");
@@ -740,13 +743,15 @@ async fn a_rule_keeps_its_latest_or_what_its_profile_has_not_watched() {
     assert_eq!(planned.len(), 3);
     // Keeping runs once a recording's import is written, so its deletes
     // are waited for as they're told.
-    let (mut changes, mut folders) = (s.recordings.changes(), s.recordings.changes());
+    let (mut changes, mut told) = (s.recordings.changes(), s.recordings.changes());
     for &id in &planned {
         s.record_through(id).await;
     }
     // The first went once the third came.
     until_told(&mut changes, planned[0], RecordingState::Deleted).await;
-    assert_eq!(folders_told(&mut folders), [s.shows], "the first added the folder, for all three");
+    let (folders, copies) = libraries_told(&mut told);
+    assert_eq!(folders, [s.shows], "the first added the folder, for all three");
+    assert_eq!(copies, vec![vec![s.shows]; 4], "three came, and one went");
     assert_eq!(s.state_of(planned[0]).await, RecordingState::Deleted);
     assert_eq!(s.state_of(planned[1]).await, RecordingState::Recorded);
     let kept = s.recordings.recordings(&sam()).await.unwrap();

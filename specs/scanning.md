@@ -1299,8 +1299,9 @@ its first episode.
   `scan_finished`; [api.md](api.md#events)), and at its end that works
   changed, unless it finished and changed nothing (no
   file added, changed, moved, missing, back or removed, nor an NFO,
-  picture or subtitle beside one, and the location neither went offline
-  nor came back); while one runs, a client asks
+  picture or subtitle beside one; the location neither went offline nor
+  came back, nor began or stopped holding what's missing; and it wasn't
+  the location's first); while one runs, a client asks
   `GET /libraries/{id}/scan` every few seconds for the counts. That also
   says whether a scan of one of its locations is queued or under way, so
   a library scanned now shows it queued until every location's scan has

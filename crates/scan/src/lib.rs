@@ -544,8 +544,8 @@ impl Scanner {
         // Before a title in two libraries loses its last file here, and
         // isn't in this one any more.
         running.change.titles = self.catalog.libraries_sharing(target.library).await;
-        self.read_location(&target, kind, started, job, stop, scanned).await?;
-        if scanned.changed_nothing() {
+        let result = self.read_location(&target, kind, started, job, stop, scanned).await;
+        if result.is_ok() && scanned.changed_nothing() {
             running.change.titles.clear();
         } else {
             // And those that share what it added.
@@ -553,7 +553,7 @@ impl Scanner {
             running.change.titles.sort_unstable();
             running.change.titles.dedup();
         }
-        Ok(())
+        result
     }
 
     /// [`Scanner::scan_location`], said to run.
