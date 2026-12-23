@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT COUNT(*) AS \"n!: i64\", IFNULL(MAX(home_position), 0) AS \"last!: i64\"\n                       FROM collections WHERE home_position IS NOT NULL",
+  "query": "SELECT COUNT(*) AS \"n!: i64\", IFNULL(MAX(home_position), 0) AS \"last!: i64\"\n                   FROM collections WHERE home_position IS NOT NULL",
   "describe": {
     "columns": [
       {
@@ -24,5 +24,5 @@
       false
     ]
   },
-  "hash": "1a371717e8bfe31c65eec7e6b46fc2be17d522aa60d148f00040243fbaf88b05"
+  "hash": "6bb414e2e4bba203296f7888fbbba046e84d7ae1355e8b0953bfd2b14c838243"
 }

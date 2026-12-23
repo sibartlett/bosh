@@ -501,6 +501,60 @@ async fn a_rule_about_watching_judges_a_show_alike_wherever_its_read() {
     }
 }
 
+/// A change whose row is taken by another made at the same moment is
+/// refused, and saves nothing: not the name sent along either.
+#[tokio::test]
+async fn a_change_refused_for_full_rows_saves_nothing() {
+    let s = server().await;
+    let library = s.library().await;
+    let mut made = Vec::new();
+    for n in 0..=catalog::ROWS_AT_MOST {
+        let new = catalog::NewCollection {
+            library,
+            title: format!("Before {n}"),
+            summary: None,
+            rule: None,
+            works: Vec::new(),
+            builtin: None,
+            kept_by: None,
+        };
+        made.push(s.catalog.add_collection(new).await.unwrap().id);
+    }
+    // One more fits on Home, and another change is putting its own there:
+    // written, not yet committed.
+    let (rows, rest) = made.split_at(catalog::ROWS_AT_MOST - 1);
+    assert!(s.catalog.set_rows(catalog::RowPlace::Home, rows).await.unwrap());
+    let mut other = s.db.write().await.unwrap();
+    sqlx::query("UPDATE collections SET home_position = 1000 WHERE id = ?1")
+        .bind(rest[0])
+        .execute(&mut *other)
+        .await
+        .unwrap();
+    let uri = format!("/api/v1/collections/{}", rest[1]);
+    let change = json!({ "title": "After", "summary": "New", "on_library_home": true, "on_home": true });
+    let (refused, ()) = tokio::join!(s.send("owner", Method::PATCH, &uri, Some(change)), async {
+        // By now the change has read all it reads before it writes.
+        for _ in 0..5 {
+            s.ok("owner", Method::GET, "/api/v1/rows/home", None).await;
+        }
+        other.commit().await.unwrap();
+    });
+    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let refused = json(refused).await;
+    assert!(refused["details"]["fields"]["on_home"].is_string(), "{refused}");
+    let now = s.ok("owner", Method::GET, &uri, None).await;
+    assert_eq!(now["title"], format!("Before {}", catalog::ROWS_AT_MOST), "{now}");
+    assert_eq!((&now["summary"], &now["made"]["library_row"]), (&Value::Null, &Value::Null), "{now}");
+
+    // Nor is a new one made.
+    let uri = format!("/api/v1/libraries/{library}/collections");
+    let new = json!({ "title": "Another", "on_library_home": true, "on_home": true });
+    let refused = s.send("owner", Method::POST, &uri, Some(new)).await;
+    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let listed = s.ok("owner", Method::GET, &format!("{uri}?limit=200"), None).await;
+    assert!(!Server::titles(&listed).contains(&"Another".to_owned()));
+}
+
 #[tokio::test]
 async fn a_refused_rule_says_where_it_is_wrong() {
     let s = server().await;

@@ -278,6 +278,11 @@ pub struct CollectionChange {
     /// The profile making the change: a smart one made manual keeps what
     /// its rule finds for it.
     pub by: Option<(Uuid, Access)>,
+    /// Put last on Home's rows, or taken off them; one there already stays
+    /// where it is.
+    pub on_home: Option<bool>,
+    /// The same for its library's home.
+    pub on_library_home: Option<bool>,
 }
 
 /// Where a row of collections is.
@@ -672,74 +677,21 @@ impl Catalog {
         Ok(true)
     }
 
-    /// Puts collection `id` last on `place`'s rows (`on`), or takes it
-    /// off, in one change, so two at once can't put more than
-    /// [`ROWS_AT_MOST`] there. `None` when there's no such collection
-    /// (or, for a library's home, it's another library's); `Some(false)`
-    /// when the rows are full.
-    pub async fn pin_row(&self, place: RowPlace, id: Uuid, on: bool) -> Result<Option<bool>, CatalogError> {
-        let mut tx = self.db.write().await?;
-        let library = match place {
-            RowPlace::Home => None,
-            RowPlace::Library(library) => Some(library),
-        };
-        let Some(there) = sqlx::query_scalar!(
-            r#"SELECT CASE WHEN ?2 IS NULL THEN home_position ELSE library_position END IS NOT NULL AS "there!: bool"
-               FROM collections WHERE id = ?1 AND (?2 IS NULL OR library_id = ?2)"#,
-            id,
-            library
-        )
-        .fetch_optional(&mut *tx)
-        .await?
-        else {
-            return Ok(None);
-        };
-        if there == on {
-            return Ok(Some(true));
-        }
-        let (held, last) = match library {
-            None => {
-                let r = sqlx::query!(
-                    r#"SELECT COUNT(*) AS "n!: i64", IFNULL(MAX(home_position), 0) AS "last!: i64"
-                       FROM collections WHERE home_position IS NOT NULL"#
-                )
-                .fetch_one(&mut *tx)
-                .await?;
-                (r.n, r.last)
-            }
-            Some(library) => {
-                let r = sqlx::query!(
-                    r#"SELECT COUNT(*) AS "n!: i64", IFNULL(MAX(library_position), 0) AS "last!: i64"
-                       FROM collections WHERE library_id = ?1 AND library_position IS NOT NULL"#,
-                    library
-                )
-                .fetch_one(&mut *tx)
-                .await?;
-                (r.n, r.last)
-            }
-        };
-        if on && usize::try_from(held).unwrap_or(usize::MAX) >= ROWS_AT_MOST {
-            return Ok(Some(false));
-        }
-        let position = on.then_some(last + 1);
-        if library.is_none() {
-            sqlx::query!("UPDATE collections SET home_position = ?2 WHERE id = ?1", id, position)
-                .execute(&mut *tx)
-                .await?;
-        } else {
-            sqlx::query!("UPDATE collections SET library_position = ?2 WHERE id = ?1", id, position)
-                .execute(&mut *tx)
-                .await?;
-        }
-        tx.commit().await?;
-        self.rows_changed(Some(library));
-        Ok(Some(true))
-    }
-
-    /// Makes a collection, last in no row. Its title, summary and works
+    /// Makes a collection, in no row. Its title, summary and works
     /// are checked; a smart one's rule must be checked first
     /// ([`Catalog::check_rule`]).
     pub async fn add_collection(&self, new: NewCollection) -> Result<Collection, CatalogError> {
+        self.add_collection_to_rows(new, false, false).await
+    }
+
+    /// [`Self::add_collection`], put last on Home's rows, its library's
+    /// home's or both: made only if there's room on each it's to go on.
+    pub async fn add_collection_to_rows(
+        &self,
+        new: NewCollection,
+        on_home: bool,
+        on_library_home: bool,
+    ) -> Result<Collection, CatalogError> {
         let title = clean_title(&new.title, "title")?;
         let summary = clean_summary(new.summary.as_deref())?;
         if new.works.len() > CHANGED_AT_MOST {
@@ -822,11 +774,20 @@ impl Catalog {
         if rule.is_none() {
             add_works(&mut tx, id, new.library, &new.works).await?;
         }
+        if on_home {
+            place_row(&mut tx, RowPlace::Home, id, true).await?;
+        }
+        if on_library_home {
+            place_row(&mut tx, RowPlace::Library(new.library), id, true).await?;
+        }
         tx.commit().await?;
+        self.rows_changed(on_home.then_some(None));
+        self.rows_changed(on_library_home.then_some(Some(new.library)));
         self.collection(id).await?.ok_or(CatalogError::Db(sqlx::Error::RowNotFound))
     }
 
-    /// Changes a collection: `None` if there's no such collection.
+    /// Changes a collection, all of it or, when any of it is refused, none:
+    /// `None` if there's no such collection.
     pub async fn change_collection(
         &self,
         id: Uuid,
@@ -942,9 +903,20 @@ impl Catalog {
         )
         .execute(&mut *tx)
         .await?;
-        let row = if shown { row_of(&mut tx, id).await? } else { None };
+        // Where its row is changes nothing apps list, so it takes no change
+        // number.
+        let home_changed = match change.on_home {
+            Some(on) => place_row(&mut tx, RowPlace::Home, id, on).await?,
+            None => false,
+        };
+        let library_changed = match change.on_library_home {
+            Some(on) => place_row(&mut tx, RowPlace::Library(before.library), id, on).await?,
+            None => false,
+        };
+        let row_shown = shown && row_of(&mut tx, id).await?.is_some();
         tx.commit().await?;
-        self.rows_changed(row.map(Some));
+        self.rows_changed(home_changed.then_some(None));
+        self.rows_changed((library_changed || row_shown).then_some(Some(before.library)));
         self.collection(id).await
     }
 
@@ -1518,6 +1490,65 @@ pub fn merge_in_order(lists: &[Vec<RowWork>], descending: bool) -> Vec<Uuid> {
         }
     }
     merged
+}
+
+/// Puts collection `id` last on `place`'s rows (`on`), or takes it off, in
+/// the caller's transaction, so changes at once can't put more than
+/// [`ROWS_AT_MOST`] there. Refused when the rows are full, on the field a
+/// change names them by. Whether anything changed: one there already, or
+/// not there, stays as it is.
+async fn place_row(tx: &mut Tx, place: RowPlace, id: Uuid, on: bool) -> Result<bool, CatalogError> {
+    let library = match place {
+        RowPlace::Home => None,
+        RowPlace::Library(library) => Some(library),
+    };
+    let there = sqlx::query_scalar!(
+        r#"SELECT CASE WHEN ?2 IS NULL THEN home_position ELSE library_position END IS NOT NULL AS "there!: bool"
+           FROM collections WHERE id = ?1"#,
+        id,
+        library
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    if there == on {
+        return Ok(false);
+    }
+    let (held, last) = match library {
+        None => {
+            let r = sqlx::query!(
+                r#"SELECT COUNT(*) AS "n!: i64", IFNULL(MAX(home_position), 0) AS "last!: i64"
+                   FROM collections WHERE home_position IS NOT NULL"#
+            )
+            .fetch_one(&mut **tx)
+            .await?;
+            (r.n, r.last)
+        }
+        Some(library) => {
+            let r = sqlx::query!(
+                r#"SELECT COUNT(*) AS "n!: i64", IFNULL(MAX(library_position), 0) AS "last!: i64"
+                   FROM collections WHERE library_id = ?1 AND library_position IS NOT NULL"#,
+                library
+            )
+            .fetch_one(&mut **tx)
+            .await?;
+            (r.n, r.last)
+        }
+    };
+    if on && usize::try_from(held).unwrap_or(usize::MAX) >= ROWS_AT_MOST {
+        let field = if library.is_none() { "on_home" } else { "on_library_home" };
+        return Err(invalid(field, "catalog.collections.tooManyRows"));
+    }
+    let position = on.then_some(last + 1);
+    if library.is_none() {
+        sqlx::query!("UPDATE collections SET home_position = ?2 WHERE id = ?1", id, position)
+            .execute(&mut **tx)
+            .await?;
+    } else {
+        sqlx::query!("UPDATE collections SET library_position = ?2 WHERE id = ?1", id, position)
+            .execute(&mut **tx)
+            .await?;
+    }
+    Ok(true)
 }
 
 /// Adds `works` to collection `id` at its end, in order, each once: those

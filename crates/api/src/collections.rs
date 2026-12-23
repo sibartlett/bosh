@@ -601,12 +601,6 @@ pub(crate) async fn add(
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     }
-    // Checked before anything's written, so a refusal makes nothing.
-    for (place, wanted) in [(RowPlace::Home, request.on_home), (RowPlace::Library(library), request.on_library_home)] {
-        if let Err(response) = room(&state, place, wanted, false).await {
-            return *response;
-        }
-    }
     let rule = match request.rule.as_ref().map(|rule| checked_rule(&state, rule, library)) {
         Some(checked) => match checked.await {
             Ok(rule) => Some(rule),
@@ -628,22 +622,11 @@ pub(crate) async fn add(
         builtin: request.builtin,
         kept_by: None,
     };
-    let made = match state.catalog.add_collection(new).await {
+    // On its rows as it's made, so one refused a row isn't made.
+    let made = match state.catalog.add_collection_to_rows(new, request.on_home, request.on_library_home).await {
         Ok(made) => made,
         Err(err) => return failed(&err),
     };
-    if let Err(err) = pin(&state, &made, Some(request.on_home), Some(request.on_library_home)).await {
-        // Rows filled meanwhile: nothing's kept, as when they were full
-        // before. Otherwise it's made, and the error says what failed.
-        if matches!(err, CatalogError::Invalid { why: "catalog.collections.tooManyRows", .. }) {
-            if let Err(err) = state.catalog.remove_collection(made.id).await {
-                tracing::error!("a collection refused a row can't be taken back: {err}");
-            }
-        } else {
-            crate::libraries::publish(&state, library);
-        }
-        return failed(&err);
-    }
     crate::libraries::publish(&state, library);
     answer_one(&state, language, &viewer, made.id, StatusCode::CREATED).await
 }
@@ -668,44 +651,6 @@ pub(crate) fn failed(err: &CatalogError) -> Response {
     }
     tracing::error!("a collection or a playlist can't be kept: {err}");
     ApiError::new(ErrorCode::Internal, "catalog.collections.notKept").into_response()
-}
-
-/// Refused when a collection is to go on `place`'s rows, isn't there yet,
-/// and the rows are full.
-async fn room(state: &AppState, place: RowPlace, wanted: bool, there: bool) -> Result<(), Box<Response>> {
-    let field = if place == RowPlace::Home { "on_home" } else { "on_library_home" };
-    if !wanted || there {
-        return Ok(());
-    }
-    match state.catalog.row_collections(place).await {
-        Ok(rows) if rows.len() >= catalog::ROWS_AT_MOST => {
-            Err(Box::new(ApiError::invalid(field, "catalog.collections.tooManyRows").into_response()))
-        }
-        Ok(_) => Ok(()),
-        Err(err) => Err(Box::new(internal(&err))),
-    }
-}
-
-/// Puts `collection` on Home's rows or its library's home, last, or takes
-/// it off: `None` leaves it as it is. Each place is changed in one step, so
-/// pins at the same moment can't fill a place past its limit; a place
-/// found full is refused on its field.
-async fn pin(
-    state: &AppState,
-    collection: &Collection,
-    home: Option<bool>,
-    library_home: Option<bool>,
-) -> Result<(), CatalogError> {
-    for (place, wanted, there, field) in [
-        (RowPlace::Home, home, collection.home_position.is_some(), "on_home"),
-        (RowPlace::Library(collection.library), library_home, collection.library_position.is_some(), "on_library_home"),
-    ] {
-        let Some(wanted) = wanted.filter(|wanted| *wanted != there) else { continue };
-        if state.catalog.pin_row(place, collection.id, wanted).await? == Some(false) {
-            return Err(CatalogError::Invalid { field, why: "catalog.collections.tooManyRows" });
-        }
-    }
-    Ok(())
 }
 
 async fn answer_one(state: &AppState, language: Lang, viewer: &Viewer, id: Uuid, status: StatusCode) -> Response {
@@ -755,8 +700,9 @@ pub(crate) fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
 }
 
 /// Changes a collection: its name, summary, rule, order, and
-/// whether it's on Home or its library's home. One a tool keeps is changed
-/// too, and the tool puts it back at its next run.
+/// whether it's on Home or its library's home. All of it is saved, or, when
+/// any of it is refused, none. One a tool keeps is changed too, and the
+/// tool puts it back at its next run.
 #[utoipa::path(
     patch,
     path = "/collections/{id}",
@@ -791,14 +737,6 @@ pub(crate) async fn change(
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     };
-    for (place, wanted, there) in [
-        (RowPlace::Home, request.on_home, before.home_position.is_some()),
-        (RowPlace::Library(before.library), request.on_library_home, before.library_position.is_some()),
-    ] {
-        if let Err(response) = room(&state, place, wanted == Some(true), there).await {
-            return *response;
-        }
-    }
     let rule = match request.rule {
         Some(Some(rule)) => match checked_rule(&state, &rule, before.library).await {
             Ok(rule) => Some(Some(rule)),
@@ -814,18 +752,15 @@ pub(crate) async fn change(
         sort: request.sort,
         kept_by: None,
         by: Some((viewer.profile, take!(crate::profile_limits::effective(&state, &viewer).await).access)),
+        on_home: request.on_home,
+        on_library_home: request.on_library_home,
     };
     let changed = match state.catalog.change_collection(id, change).await {
         Ok(Some(changed)) => changed,
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return failed(&err),
     };
-    let pinned = pin(&state, &changed, request.on_home, request.on_library_home).await;
-    // What changed before a refusal stays changed: others are told.
     crate::libraries::publish(&state, changed.library);
-    if let Err(err) = pinned {
-        return failed(&err);
-    }
     answer_one(&state, language, &viewer, id, StatusCode::OK).await
 }
 

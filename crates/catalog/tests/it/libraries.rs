@@ -491,7 +491,14 @@ async fn a_librarys_collections_count_among_its_changes() {
 
     // Where its row is isn't a change apps list.
     for place in [catalog::RowPlace::Home, catalog::RowPlace::Library(library)] {
-        assert_eq!(catalog.pin_row(place, made.id, true).await.unwrap(), Some(true));
+        let home = place == catalog::RowPlace::Home;
+        let pin = catalog::CollectionChange {
+            on_home: home.then_some(true),
+            on_library_home: (!home).then_some(true),
+            ..catalog::CollectionChange::default()
+        };
+        catalog.change_collection(made.id, pin).await.unwrap();
+        assert_eq!(catalog.row_collections(place).await.unwrap().last().map(|c| c.id), Some(made.id));
         assert!(catalog.set_rows(place, &[made.id]).await.unwrap());
         assert!(catalog.set_rows(place, &[]).await.unwrap());
     }

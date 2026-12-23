@@ -492,39 +492,112 @@ async fn a_library_lists_its_collections_by_title_newest_or_last_changed() {
     assert_eq!(f.catalog.collection(made[0]).await.unwrap().unwrap().seq, taken.seq);
 }
 
-#[tokio::test]
-async fn pins_at_the_same_moment_never_fill_rows_past_their_limit() {
-    let (f, _) = movies().await;
-    let manual = |n: usize| NewCollection {
+/// A change that puts a collection on (or takes it off) Home's rows and its
+/// library's home's.
+fn placed(on_home: Option<bool>, on_library_home: Option<bool>) -> CollectionChange {
+    CollectionChange { on_home, on_library_home, ..CollectionChange::default() }
+}
+
+/// Whether a change was refused for full rows, and on which field.
+fn full<T: std::fmt::Debug>(changed: Result<T, CatalogError>) -> Option<&'static str> {
+    match changed {
+        Ok(_) => None,
+        Err(CatalogError::Invalid { field, why: "catalog.collections.tooManyRows" }) => Some(field),
+        Err(err) => panic!("{err}"),
+    }
+}
+
+/// `n` empty collections in Movies, by title.
+async fn many(f: &Fixture, n: usize) -> Vec<Uuid> {
+    let mut ids = Vec::new();
+    for n in 0..n {
+        ids.push(f.catalog.add_collection(manual(&format!("Pinned {n}"))).await.unwrap().id);
+    }
+    ids
+}
+
+fn manual(title: &str) -> NewCollection {
+    NewCollection {
         library: MOVIES,
-        title: format!("Pinned {n}"),
+        title: title.to_owned(),
         summary: None,
         rule: None,
         works: Vec::new(),
         builtin: None,
         kept_by: None,
-    };
-    let mut ids = Vec::new();
-    for n in 0..catalog::ROWS_AT_MOST + 2 {
-        ids.push(f.catalog.add_collection(manual(n)).await.unwrap().id);
     }
+}
+
+#[tokio::test]
+async fn pins_at_the_same_moment_never_fill_rows_past_their_limit() {
+    let (f, _) = movies().await;
+    let ids = many(&f, catalog::ROWS_AT_MOST + 2).await;
     let (first, rest) = ids.split_at(catalog::ROWS_AT_MOST - 1);
     assert!(f.catalog.set_rows(RowPlace::Home, first).await.unwrap());
     // Room for one: of three at once, one goes on, last.
-    let pin = |id: Uuid| f.catalog.pin_row(RowPlace::Home, id, true);
+    let pin = |id: Uuid| f.catalog.change_collection(id, placed(Some(true), None));
     let (a, b, c) = tokio::join!(pin(rest[0]), pin(rest[1]), pin(rest[2]));
-    let pinned = [a.unwrap(), b.unwrap(), c.unwrap()];
-    assert_eq!(pinned.iter().filter(|p| **p == Some(true)).count(), 1, "{pinned:?}");
-    assert_eq!(pinned.iter().filter(|p| **p == Some(false)).count(), 2, "{pinned:?}");
+    let mut refused = [full(a), full(b), full(c)];
+    refused.sort_unstable();
+    assert_eq!(refused, [None, Some("on_home"), Some("on_home")]);
     let home = f.catalog.row_collections(RowPlace::Home).await.unwrap();
     assert_eq!(home.len(), catalog::ROWS_AT_MOST);
     assert_eq!(&home[..first.len()].iter().map(|c| c.id).collect::<Vec<_>>(), first, "the others stay, in order");
-    // Taken off, it makes room; one there already is left as it is.
-    assert_eq!(f.catalog.pin_row(RowPlace::Home, first[0], false).await.unwrap(), Some(true));
-    assert_eq!(f.catalog.pin_row(RowPlace::Home, first[1], true).await.unwrap(), Some(true));
+    // One there already is left as it is, though the rows are full. Taken
+    // off, it makes room.
+    assert_eq!(full(f.catalog.change_collection(first[1], placed(Some(true), None)).await), None);
+    assert_eq!(f.catalog.row_collections(RowPlace::Home).await.unwrap(), home);
+    assert_eq!(full(f.catalog.change_collection(first[0], placed(Some(false), None)).await), None);
     assert_eq!(f.catalog.row_collections(RowPlace::Home).await.unwrap().len(), catalog::ROWS_AT_MOST - 1);
-    // A library's home takes only its own.
-    assert_eq!(f.catalog.pin_row(RowPlace::Library(OTHER), first[0], true).await.unwrap(), None);
+}
+
+/// A change with any part refused saves none of it, and tells no one: not
+/// its other fields, nor a place on other rows that had room.
+#[tokio::test]
+async fn a_change_refused_a_row_saves_nothing() {
+    let (f, [inception, ..]) = movies().await;
+    let ids = many(&f, catalog::ROWS_AT_MOST + 1).await;
+    let (on_library_home, rest) = ids.split_at(catalog::ROWS_AT_MOST);
+    assert!(f.catalog.set_rows(RowPlace::Library(MOVIES), on_library_home).await.unwrap());
+    let id = rest[0];
+    f.catalog.add_to_collection(id, &[inception], None).await.unwrap();
+    let before = f.catalog.collection(id).await.unwrap().unwrap();
+    let mut told = f.catalog.rows_changes();
+    // Home has room; the library's home hasn't.
+    let rule = json!({ "version": 1, "kind": "movie" });
+    let change = CollectionChange {
+        title: Some("Renamed".into()),
+        summary: Some(Some("What it's about".into())),
+        sort: Some("title".into()),
+        rule: Some(Some(SmartRule::parse(&rule).unwrap())),
+        ..placed(Some(true), Some(true))
+    };
+    let refused = f.catalog.change_collection(id, change.clone()).await;
+    assert_eq!(full(refused), Some("on_library_home"));
+    assert_eq!(f.catalog.collection(id).await.unwrap().unwrap(), before);
+    let (works, _) = f.catalog.collection_works(&Access::everything(), PROFILE, &before, None, 0, 10).await.unwrap();
+    assert_eq!(works, [inception], "its works too");
+    assert!(told.try_recv().is_err(), "no one's told");
+    // Nor is a new one made.
+    let made = f.catalog.add_collection_to_rows(manual("Another"), true, true).await;
+    assert_eq!(full(made), Some("on_library_home"));
+    let another: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM collections WHERE title = 'Another'")
+        .fetch_one(f.db.read())
+        .await
+        .unwrap();
+    assert_eq!(another, 0);
+    assert!(f.catalog.row_collections(RowPlace::Home).await.unwrap().is_empty());
+
+    // With room, all of it's saved, last on both.
+    assert_eq!(full(f.catalog.change_collection(ids[0], placed(None, Some(false))).await), None);
+    assert_eq!(told.try_recv().unwrap(), Some(MOVIES));
+    let changed = f.catalog.change_collection(id, change).await.unwrap().unwrap();
+    assert_eq!((changed.title.as_str(), changed.kind), ("Renamed", CollectionKind::Smart));
+    for place in [RowPlace::Home, RowPlace::Library(MOVIES)] {
+        assert_eq!(f.catalog.row_collections(place).await.unwrap().last().map(|c| c.id), Some(id));
+    }
+    let told: Vec<Option<Uuid>> = std::iter::from_fn(|| told.try_recv().ok()).collect();
+    assert_eq!(told, [None, Some(MOVIES)]);
 }
 
 #[tokio::test]

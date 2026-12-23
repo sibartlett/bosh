@@ -1243,6 +1243,10 @@ none answers `404`, as a work it can't see does
 - **A collection's works**: `GET /collections/{id}/works` is a listing
   ([Listings](#listings)), in the collection's order or by `sort`; the
   offset it once took is gone.
+- **Changing one**: `PATCH /collections/{id}` saves everything sent or,
+  when any of it is refused (a rule that can't be used, or `on_home` or
+  `on_library_home` when those rows are full), nothing. Making one with
+  a place on full rows makes nothing either.
 - **Moving one**: `PUT /collections/{id}/works/{work}/position` and
   `PUT /playlists/{id}/entries/{entry}/position` take `{ "index": n }`
   (from 0; past the end is last) or `{ "after": "<id>" }` (right after

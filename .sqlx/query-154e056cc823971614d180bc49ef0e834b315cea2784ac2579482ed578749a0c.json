@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT COUNT(*) AS \"n!: i64\", IFNULL(MAX(library_position), 0) AS \"last!: i64\"\n                       FROM collections WHERE library_id = ?1 AND library_position IS NOT NULL",
+  "query": "SELECT COUNT(*) AS \"n!: i64\", IFNULL(MAX(library_position), 0) AS \"last!: i64\"\n                   FROM collections WHERE library_id = ?1 AND library_position IS NOT NULL",
   "describe": {
     "columns": [
       {
@@ -24,5 +24,5 @@
       false
     ]
   },
-  "hash": "fb6fbf895f4b60088eac8062057e917a2b57b609acf74852b5e2c4e222a9f8de"
+  "hash": "154e056cc823971614d180bc49ef0e834b315cea2784ac2579482ed578749a0c"
 }
