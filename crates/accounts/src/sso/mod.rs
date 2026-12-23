@@ -14,6 +14,7 @@
 //! allow several. There are no plugins: a kind is code in Bosh, given to
 //! the accounts as the server starts ([`Accounts::with_sign_in_kind`]).
 
+mod configured;
 mod direct;
 mod finish;
 pub(crate) mod flows;
@@ -30,6 +31,7 @@ use zeroize::Zeroizing;
 
 use crate::{Accounts, AgeLimit};
 
+pub use configured::{ConfiguredProvider, provider_name};
 pub(crate) use direct::joined;
 pub use direct::{DirectProvider, LinkedTo, TAILSCALE, another_tailnet};
 pub use finish::{Answered, Finished, Refusal};
@@ -69,7 +71,7 @@ pub trait Kind: Send + Sync + 'static {
 
     /// Whether `a` and `b` are settings for the same provider: links made
     /// through one hold for the other (a new client secret keeps them; a
-    /// new issuer is another provider).
+    /// new issuer is another provider). Either may not have been checked.
     fn same_provider(&self, a: &serde_json::Value, b: &serde_json::Value) -> bool;
 
     /// The address to send the browser to, to start `flow`'s sign-in.
@@ -258,6 +260,9 @@ pub enum ProviderState {
     Unreachable,
     /// It turned the client down.
     TurnedDown,
+    /// It answers, but doesn't offer what a sign-in here needs: a check
+    /// found so.
+    Unsuitable,
 }
 
 impl ProviderState {
@@ -266,6 +271,7 @@ impl ProviderState {
             Self::Working => "working",
             Self::Unreachable => "unreachable",
             Self::TurnedDown => "turned_down",
+            Self::Unsuitable => "unsuitable",
         }
     }
 
@@ -274,6 +280,7 @@ impl ProviderState {
             "working" => Some(Self::Working),
             "unreachable" => Some(Self::Unreachable),
             "turned_down" => Some(Self::TurnedDown),
+            "unsuitable" => Some(Self::Unsuitable),
             _ => None,
         }
     }

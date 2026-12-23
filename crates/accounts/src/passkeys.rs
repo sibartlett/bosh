@@ -788,6 +788,20 @@ impl Accounts {
         Ok(stranded)
     }
 
+    /// Tells what follows Bosh's address where it is `now`: passkeys, and
+    /// sign-ins through a provider the environment sets. One that can't
+    /// follow is said in the log.
+    pub async fn boshs_address(&self, now: Option<&str>, why: Follow<'_>) {
+        if let Some(now) = now
+            && let Err(err) = self.passkeys_follow(now, why).await
+        {
+            tracing::warn!("passkeys didn't move to Bosh's address: {err}");
+        }
+        if let Err(err) = self.sign_in_at(now).await {
+            tracing::warn!("Bosh's address wasn't kept with the sign-in provider: {err}");
+        }
+    }
+
     /// Passkeys belong to Bosh's address, `now`, unless the owner chose
     /// another for them. Those that would stop working keep them where they
     /// are, unless the owner was asked.

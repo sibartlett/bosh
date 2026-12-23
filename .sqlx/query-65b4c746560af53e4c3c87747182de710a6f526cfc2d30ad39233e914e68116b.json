@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT l.provider_id AS \"provider!: Uuid\", p.kind, p.name AS provider_name, l.name, l.created,\n                      l.last_used, a.password_hash IS NOT NULL AS \"password!: bool\",\n                      a.password_hash IS NOT NULL\n                          AND ((SELECT password_sign_in FROM sign_in_settings WHERE id = 1) = 1\n                               OR EXISTS (SELECT 1 FROM password_sign_in_stays_on)\n                               OR EXISTS (SELECT 1 FROM profiles o WHERE o.account_id = a.id AND o.role = 1))\n                          AS \"password_signs_in!: bool\",\n                      (SELECT COUNT(*) FROM sessions s WHERE s.link_id = l.id AND (?2 IS NULL OR s.id != ?2)) AS \"sessions!: i64\"\n               FROM sign_in_links l JOIN sign_in_providers p ON p.id = l.provider_id JOIN accounts a ON a.id = l.account_id\n               WHERE l.account_id = ?1 ORDER BY p.created, p.id",
+  "query": "SELECT l.provider_id AS \"provider!: Uuid\", p.kind, p.name AS provider_name, l.name, l.created,\n                      l.last_used, a.password_hash IS NOT NULL AS \"password!: bool\",\n                      a.password_hash IS NOT NULL\n                          AND ((SELECT password_sign_in FROM sign_in_settings WHERE id = 1) = 1\n                               OR EXISTS (SELECT 1 FROM password_sign_in_stays_on)\n                               OR EXISTS (SELECT 1 FROM profiles o WHERE o.account_id = a.id AND o.role = 1))\n                          AS \"password_signs_in!: bool\",\n                      (SELECT COUNT(*) FROM sessions s WHERE s.link_id = l.id AND (?2 IS NULL OR s.id != ?2)) AS \"sessions!: i64\"\n               FROM sign_in_links l JOIN sign_in_providers p ON p.id = l.provider_id JOIN accounts a ON a.id = l.account_id\n               WHERE l.account_id = ?1 AND p.in_use = 1 ORDER BY p.created, p.id",
   "describe": {
     "columns": [
       {
@@ -103,5 +103,5 @@
       false
     ]
   },
-  "hash": "da37f34624279c117ff46154263551a3f17ec2b2ec5d366fb98af658cc33069c"
+  "hash": "65b4c746560af53e4c3c87747182de710a6f526cfc2d30ad39233e914e68116b"
 }

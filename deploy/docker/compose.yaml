@@ -65,6 +65,13 @@ services:
       # then only shows.
       BOSH_ADDRESS:
       BOSH_ADDRESS_WAY:
+      # The single sign-on provider (README.md), which Settings then only
+      # shows.
+      BOSH_OIDC_ISSUER:
+      BOSH_OIDC_CLIENT_ID:
+      BOSH_OIDC_CLIENT_SECRET:
+      BOSH_OIDC_CLIENT_SECRET_FILE:
+      BOSH_OIDC_NAME:
       # The mail server (README.md), which Settings then only shows.
       BOSH_SMTP_HOST:
       BOSH_SMTP_PORT:

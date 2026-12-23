@@ -41,6 +41,7 @@ places.workspace = true
 rpassword = "7.4.0"
 notifications.workspace = true
 oidc.workspace = true
+zeroize.workspace = true
 playback.workspace = true
 proxies.workspace = true
 away.workspace = true

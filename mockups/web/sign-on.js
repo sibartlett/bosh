@@ -21,6 +21,8 @@
   const SO = {
     // The provider: none | working | unreachable | refused (its client id or secret) | off
     provider: "working",
+    // Set by the server's environment: "" | set | issuer (another than the one linked accounts use) | address (Bosh has none)
+    env: "",
     name: "Authentik",
     issuer: "https://auth.example.com/application/o/bosh/",
     client: "bosh",
@@ -117,6 +119,7 @@
       working: '<span class="pill ok">Working</span>',
       unreachable: '<span class="pill bad">Can’t reach it</span>',
       refused: '<span class="pill bad">Not working</span>',
+      unsuitable: '<span class="pill bad">Not working</span>',
       off: '<span class="pill">Off</span>',
     }[p];
     if (p === "none")
@@ -129,28 +132,41 @@
           <p>Check that:</p><ul><li>the issuer address opens from the server's computer (in Docker, from inside the container);</li><li>${esc(SO.name)} is running;</li><li>its certificate is valid for that address.</li></ul>
           ${owner ? '<button type="button" class="btn secondary" data-so-check>Check again</button>' : ""}</div></div>`,
       refused: `<div class="notice problem so-trouble">${svg("alert")}<div><p><strong>${esc(SO.name)} turned down Bosh's client id or secret</strong> at a sign-in 20 minutes ago, so nobody could sign in with it.</p>
-          <p>Check that:</p><ul><li>the client id and secret are the ones ${esc(SO.name)} gives for Bosh (Change… to enter them again);</li><li>${esc(SO.name)}'s application for Bosh has the redirect address below.</li></ul>
-          ${owner ? '<a class="btn secondary" href="#settings/users/sign-in/provider">Change…</a>' : ""}</div></div>`,
+          <p>Check that:</p><ul><li>the client id and secret are the ones ${esc(SO.name)} gives for Bosh${SO.env ? "" : " (Change… to enter them again)"};</li><li>${esc(SO.name)}'s application for Bosh has the redirect address below.</li></ul>
+          ${owner && !SO.env ? '<a class="btn secondary" href="#settings/users/sign-in/provider">Change…</a>' : ""}</div></div>`,
+      unsuitable: `<div class="notice problem so-trouble">${svg("alert")}<div><p><strong>${esc(SO.name)} doesn't offer what Bosh needs</strong>, so nobody can sign in with it (3 minutes ago).</p>
+          <p>Its application for Bosh must allow the authorization code flow with PKCE (S256). The server's log says what's missing.</p>
+          ${owner ? '<button type="button" class="btn secondary" data-so-check>Check again</button>' : ""}</div></div>`,
       off: stuck.length
         ? `<div class="notice trouble so-trouble">${svg("alert")}<div><p><strong>${names(stuck)} ${stuck.length === 1 ? "has" : "have"} no password</strong>, so can't sign in until it's on again, or until ${stuck.length === 1 ? "they have" : "each has"} one.</p></div></div>`
         : "",
     }[p];
+    const left = SO.env === "issuer" ? onlyThrough() : [];
+    const env = {
+      issuer:
+        left.length &&
+        `<div class="notice trouble so-trouble">${svg("alert")}<div><p><strong>${names(left)} can't sign in: they have no password, and the provider they're linked through isn't used now.</strong></p>
+          <p>${left.length === 1 ? "Set a password on their account, or use that provider again: their link is kept." : "Set one on each of their accounts, or use that provider again: their links are kept."}</p></div></div>`,
+      address: `<div class="notice trouble so-trouble">${svg("alert")}<div><p><strong>Nobody can sign in with ${esc(SO.name)} until Bosh has an address.</strong> ${esc(SO.name)} sends people back to it.</p>
+          ${owner ? `<a class="btn secondary" href="#settings/network/address">Set Bosh's address…</a>` : ""}</div></div>`,
+    }[SO.env];
     const chosen = SO.autoPick || SO.auto;
     return `<section class="pb-section so-sec" aria-labelledby="so-h">
         <div class="pb-head"><h2 id="so-h">Single sign-on</h2>${pill}${SO.auto === "anyone" ? '<span class="pill">Accounts for anyone</span>' : ""}<span class="saved-note" id="saved-so" hidden>${svg("check")}Saved</span></div>
-        ${trouble || ""}
+        ${trouble || ""}${env || ""}
         <dl class="facts so-facts">
           <div><dt>Button</dt><dd><span class="so-preview" aria-hidden="true">${svg("enter")}<span>Sign in with ${esc(SO.name)}</span></span><span class="adm-sr">Sign in with ${esc(SO.name)}</span></dd></div>
           <div><dt>Issuer</dt><dd class="mono so-wrap">${esc(SO.issuer)}</dd></div>
           <div><dt>Client id</dt><dd class="mono">${esc(SO.client)}</dd></div>
-          <div><dt>Client secret</dt><dd>Kept with the server's keys</dd></div>
-          <div><dt>Redirect address</dt><dd class="mono so-wrap">${esc(redirect())}</dd></div>
-          <div><dt>Linked</dt><dd>${count(linkedCount("sso"), "account")}${noPasswordAccounts().length ? `, ${noPasswordAccounts().length} with no password` : ""}</dd></div>
+          <div><dt>Client secret</dt><dd>${SO.env ? "Set" : "Kept with the server's keys"}</dd></div>
+          ${SO.env === "address" ? "" : `<div><dt>Redirect address</dt><dd class="mono so-wrap">${esc(redirect())}</dd></div>`}
+          <div><dt>Linked</dt><dd>${["issuer", "address"].includes(SO.env) ? "0 accounts" : `${count(linkedCount("sso"), "account")}${noPasswordAccounts().length ? `, ${noPasswordAccounts().length} with no password` : ""}`}</dd></div>
           ${p === "working" ? `<div><dt>Last answered</dt><dd>${A.cap(A.when(SO.checked))}</dd></div>` : ""}
         </dl>
+        ${SO.env ? `<p class="rp-locked">${svg("lock")}<span>Set by the <span class="mono">BOSH_OIDC_…</span> variables in the server’s environment.</span></p>` : ""}
         ${
           owner
-            ? `<div class="row-actions">${p === "off" ? "" : '<button type="button" class="btn secondary" data-so-try>Try a sign-in</button>'}<a class="btn secondary" href="#settings/users/sign-in/provider">Change…</a><button type="button" class="btn quiet danger" data-so-remove>Remove…</button></div>`
+            ? `<div class="row-actions">${p === "off" || SO.env === "address" ? "" : '<button type="button" class="btn secondary" data-so-try>Try a sign-in</button>'}${SO.env ? "" : '<a class="btn secondary" href="#settings/users/sign-in/provider">Change…</a><button type="button" class="btn quiet danger" data-so-remove>Remove…</button>'}</div>`
             : `<p class="hint">Only ${esc(ownerName())}, the owner, changes how people sign in.</p>`
         }
         ${SO.tried ? tried() : ""}
@@ -287,10 +303,13 @@
       a.disabled || last(k)
         ? ""
         : `<button type="button" class="btn quiet small" data-admin-unlink="${a.id}:${k}" aria-label="Unlink ${esc(what)} from ${esc(mainOf(a).name)}'s account">Unlink…</button>`;
-    return `${live() ? `<div><dt>${esc(SO.name)}</dt><dd>${l.sso ? `Linked as <span class="mono">${esc(l.sso)}</span>${unlink("sso", SO.name)}` : "Not linked"}</dd></div>` : ""}
+    return `${live() ? `<div><dt>${esc(SO.name)}</dt><dd>${l.sso && SO.env !== "issuer" ? `Linked as <span class="mono">${esc(l.sso)}</span>${unlink("sso", SO.name)}` : "Not linked"}</dd></div>` : ""}
       ${SO.ts === "on" ? `<div><dt>Tailscale</dt><dd>${l.ts ? `Linked to <span class="mono">${esc(l.ts)}</span>${unlink("ts", l.ts)}` : "Not linked"}</dd></div>` : ""}`;
   }
   const hasPassword = (a) => linksOf(a.id).password;
+  // The provider signs them in with no password; not while it's off, nor through another issuer than theirs.
+  const through = (a) =>
+    !hasPassword(a) && live() && SO.provider !== "off" && SO.env !== "issuer" && Boolean(linksOf(a.id).sso);
 
   /* ---------- Account → Sign-in ---------- */
 
@@ -417,6 +436,7 @@
     C,
     linksOf,
     hasPassword,
+    through,
     settingsPage,
     providerForm,
     accountFacts,
@@ -746,10 +766,12 @@
       ["working", "Set up and working"],
       ["unreachable", "Can't be reached"],
       ["refused", "Turned down the client"],
+      ["unsuitable", "Lacks what Bosh needs"],
       ["off", "Turned off"],
     ]
       .map(([v, t]) => `<option value="${v}"${SO.provider === v ? " selected" : ""}>${t}</option>`)
       .join("")}</select></label>
+    <label>Set by the environment <select id="mock-so-env"><option value="">No</option><option value="set">Yes</option><option value="issuer">Yes, another issuer than before</option><option value="address">Yes, and Bosh has no address</option></select></label>
     <label>Tailscale on the server <select id="mock-so-ts"><option value="missing">Can't be reached</option><option value="off">Reached, sign-in off</option><option value="on" selected>Sign-in on</option></select></label>
     <a href="#settings/users/a/priya">An account with no password: Priya</a>
     <a href="#account/sign-in">Account → Sign-in: links</a>
@@ -768,6 +790,12 @@
     SO.tried = false;
     SO.form = "";
     SO.draft = null;
+    redraw();
+  };
+  group.querySelector("#mock-so-env").onchange = (e) => {
+    SO.env = e.target.value;
+    // Nothing to fall back on, to show who can't sign in.
+    linksOf("priya").ts = SO.env === "issuer" ? "" : "priya@example.com";
     redraw();
   };
   group.querySelector("#mock-so-ts").onchange = (e) => {

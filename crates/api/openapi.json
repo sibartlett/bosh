@@ -27051,7 +27051,7 @@
             }
           },
           "409": {
-            "description": "`issuer_change`",
+            "description": "`issuer_change`, or the server's environment sets it (`set_by_environment`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -27106,6 +27106,16 @@
           },
           "404": {
             "description": "None is set up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The server's environment sets it (`set_by_environment`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -27187,6 +27197,69 @@
           },
           "422": {
             "description": "A field can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/sign-in/providers/{kind}/check": {
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Checks the provider again as it's set, whatever sets it: its issuer\nanswers as itself. The owner's alone.",
+        "operationId": "check_sign_in_provider",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "`oidc`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "It answers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderSettingsView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the owner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "None is set up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The issuer doesn't answer as itself (`details.reason`: `unreachable`, `wrong_issuer`, `not_secure`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -40736,6 +40809,9 @@
       },
       "MaybeProvider": {
         "type": "object",
+        "required": [
+          "stranded"
+        ],
         "properties": {
           "provider": {
             "oneOf": [
@@ -40747,6 +40823,13 @@
                 "type": "null"
               }
             ]
+          },
+          "stranded": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The accounts that can't sign in, as they're linked only through a\nprovider that isn't used now (the environment set, or sets, another)\nand have no password or passkey, by name. Their links are kept."
           }
         }
       },
@@ -45806,7 +45889,7 @@
         "properties": {
           "address": {
             "type": "string",
-            "description": "This server's saved address."
+            "description": "This server's saved address: Bosh's own, when the environment sets\nthe provider, and empty while Bosh has none."
           },
           "admin_group": {
             "type": [
@@ -45850,7 +45933,18 @@
           },
           "redirect": {
             "type": "string",
-            "description": "The redirect address, to copy to the provider."
+            "description": "The redirect address, to copy to the provider; empty as `address`."
+          },
+          "set_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SetBy",
+                "description": "What sets it outside Settings; none when Settings does. The sign-in\nchoices, and whether it's on, stay Settings' to change."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "sign_out_there": {
             "type": "boolean",
@@ -45888,7 +45982,7 @@
           },
           "state": {
             "type": "string",
-            "description": "`working`, `unreachable` or `turned_down`."
+            "description": "`working`, `unreachable`, `turned_down`, or `unsuitable`: it doesn't\noffer what a sign-in here needs."
           }
         }
       },

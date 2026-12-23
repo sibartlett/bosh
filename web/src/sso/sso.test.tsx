@@ -616,8 +616,16 @@ test("back from the provider, confirming is done; someone else signed in confirm
 
 /* ---------- Settings → Users → Sign-in ---------- */
 
-const settings = (answer: unknown, more: Record<string, Handler> = {}, who: unknown = ownerMe) =>
-  server({ "GET /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: { provider: answer } }), ...more }, who);
+const settings = (
+  answer: unknown,
+  more: Record<string, Handler> = {},
+  who: unknown = ownerMe,
+  stranded: string[] = [],
+) =>
+  server(
+    { "GET /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: { provider: answer, stranded } }), ...more },
+    who,
+  );
 
 test("with no provider, the owner sets one up; another administrator is told who does", async () => {
   settings(null);
@@ -661,8 +669,8 @@ test("another administrator reads it all, and changes nothing", async () => {
 test("a provider Bosh can't reach says what to check, and Check again asks it", async () => {
   let now: unknown = provider({ state: { state: "unreachable", at: new Date().toISOString() } });
   const sent = settings(now, {
-    "GET /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: { provider: now } }),
-    "PUT /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: (now = provider()) }),
+    "GET /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: { provider: now, stranded: [] } }),
+    "POST /api/v1/sign-in/providers/oidc/check": () => ({ status: 200, body: (now = provider()) }),
   });
   start("/settings/users/sign-in");
   expect(await screen.findByText("Can’t reach it")).toBeTruthy();
@@ -670,12 +678,55 @@ test("a provider Bosh can't reach says what to check, and Check again asks it", 
   expect(screen.getByText("Authentik is running;")).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Check again" }));
   expect(await screen.findByText("Working")).toBeTruthy();
-  expect(sentTo(sent, "PUT /api/v1/sign-in/providers/oidc")[0]?.body).toEqual({
-    name: "Authentik",
-    address: ORIGIN,
-    issuer: "https://auth.example.com/application/o/bosh/",
-    client_id: "bosh",
-  });
+  expect(sentTo(sent, "POST /api/v1/sign-in/providers/oidc/check")).toHaveLength(1);
+});
+
+test("a provider the server's environment sets says so, and only its choices change here", async () => {
+  settings(provider({ set_by: "environment" }));
+  start("/settings/users/sign-in");
+  expect(await screen.findByText("BOSH_OIDC_…")).toBeTruthy();
+  expect(screen.queryByText("Kept with the server's keys")).toBeNull();
+  expect(screen.getByRole("button", { name: "Try a sign-in" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Change…" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Remove…" })).toBeNull();
+  expect((screen.getByRole("switch", { name: "Sign in with Authentik" }) as HTMLButtonElement).disabled).toBe(false);
+  cleanup();
+  // Turned down, there's no form to change it in.
+  const turnedDown = { state: "turned_down", at: new Date().toISOString() };
+  settings(provider({ set_by: "environment", state: turnedDown }));
+  start("/settings/users/sign-in/provider");
+  await waitFor(() => expect(at.current).toBe("/settings/users/sign-in"));
+  expect(await screen.findByText("the client id and secret are the ones Authentik gives for Bosh;")).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Change…" })).toBeNull();
+});
+
+test("a provider from the environment waits for Bosh to have an address", async () => {
+  settings(provider({ set_by: "environment", address: "", redirect: "" }));
+  start("/settings/users/sign-in");
+  expect(await screen.findByText("Nobody can sign in with Authentik until Bosh has an address.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Set Bosh's address…" })).toBeTruthy();
+  expect(screen.queryByText("Redirect address")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Try a sign-in" })).toBeNull();
+});
+
+test("who can't sign in as another provider is used now is said, with one set up or none", async () => {
+  const said = "leo can't sign in: they have no password, and the provider they're linked through isn't used now.";
+  settings(provider(), {}, ownerMe, ["leo"]);
+  start("/settings/users/sign-in");
+  expect(await screen.findByText(said)).toBeTruthy();
+  cleanup();
+  settings(null, {}, ownerMe, ["leo"]);
+  start("/settings/users/sign-in");
+  expect(await screen.findByText(said)).toBeTruthy();
+});
+
+test("a provider without what Bosh needs says so, and can be checked again", async () => {
+  settings(provider({ set_by: "environment", state: { state: "unsuitable", at: new Date().toISOString() } }));
+  start("/settings/users/sign-in");
+  expect(
+    await screen.findByText(/^Authentik doesn't offer what Bosh needs, so nobody can sign in with it/),
+  ).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Check again" })).toBeTruthy();
 });
 
 test("a provider that turned the client down says so, with Change…", async () => {
@@ -689,7 +740,7 @@ test("a provider that turned the client down says so, with Change…", async () 
 test("turned off, it says who can't sign in, and turning it on again is saved", async () => {
   let now: unknown = provider({ enabled: false });
   const sent = settings(now, {
-    "GET /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: { provider: now } }),
+    "GET /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: { provider: now, stranded: [] } }),
     "PATCH /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: (now = provider()) }),
   });
   start("/settings/users/sign-in");
@@ -744,7 +795,7 @@ test("a try goes through the provider and back, showing what it sent", async () 
 test("removing it asks first, naming who has no password", async () => {
   let now: unknown = provider();
   const sent = settings(now, {
-    "GET /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: { provider: now } }),
+    "GET /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: { provider: now, stranded: [] } }),
     "DELETE /api/v1/sign-in/providers/oidc": () => {
       now = null;
       return { status: 204 };
@@ -764,7 +815,7 @@ test("removing it asks first, naming who has no password", async () => {
 test("accounts for anyone are confirmed under their choice; a group's name is asked for under its own", async () => {
   let now = provider();
   const sent = settings(now, {
-    "GET /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: { provider: now } }),
+    "GET /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: { provider: now, stranded: [] } }),
     "PATCH /api/v1/sign-in/providers/oidc": (body) => {
       const change = (body as { new_accounts: { who: string; group: string | null } }).new_accounts;
       now = provider({ new_accounts: { who: change.who, group: change.group, starting: now.new_accounts.starting } });
@@ -972,7 +1023,7 @@ test("another administrator can't open the provider's form", async () => {
 /* ---------- An account's page ---------- */
 
 test("an account's page shows its link, a first password for one with none, and an administrator's unlink", async () => {
-  const sent = settings(provider(), {
+  const others: Record<string, Handler> = {
     [`GET /api/v1/accounts/${PRIYA_A}`]: () => ({ status: 200, body: priyaA }),
     [`GET /api/v1/accounts/${PRIYA_A}/sessions`]: () => ({ status: 200, body: [] }),
     [`GET /api/v1/accounts/${PRIYA_A}/links`]: () => ({
@@ -983,7 +1034,8 @@ test("an account's page shows its link, a first password for one with none, and 
     [`GET /api/v1/accounts/a2/sessions`]: () => ({ status: 200, body: [] }),
     [`GET /api/v1/accounts/a2/links`]: () => ({ status: 200, body: [linked({ name: "jordan", sessions: 2 })] }),
     [`DELETE /api/v1/accounts/a2/links/${PROVIDER}`]: () => ({ status: 200, body: { signed_out: 2 } }),
-  });
+  };
+  settings(provider(), others);
   start(`/settings/users/a/${PRIYA_A}`);
   expect(await screen.findByText("None: signs in with Authentik")).toBeTruthy();
   expect((await screen.findAllByText("priya")).length).toBeGreaterThan(0);
@@ -993,6 +1045,19 @@ test("an account's page shows its link, a first password for one with none, and 
   const set = await screen.findByRole("dialog", { name: "A password for Priya" });
   expect(within(set).getByText(/Priya signs in with it as well as Authentik/)).toBeTruthy();
   cleanup();
+  // Linked through another provider, which isn't used now.
+  settings(provider(), {
+    [`GET /api/v1/accounts/${PRIYA_A}`]: () => ({ status: 200, body: priyaA }),
+    [`GET /api/v1/accounts/${PRIYA_A}/sessions`]: () => ({ status: 200, body: [] }),
+    [`GET /api/v1/accounts/${PRIYA_A}/links`]: () => ({ status: 200, body: [] }),
+  });
+  start(`/settings/users/a/${PRIYA_A}`);
+  expect(await screen.findByText("None")).toBeTruthy();
+  expect(screen.queryByText(/Through Authentik/)).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Set a password…" }));
+  expect(await screen.findByText(/^Priya signs in with it, and chooses their own/)).toBeTruthy();
+  cleanup();
+  const sent = settings(provider(), others);
   start(`/settings/users/a/a2`);
   await userEvent.click(await screen.findByRole("button", { name: "Unlink Authentik from Jordan's account" }));
   const dialog = await screen.findByRole("dialog", { name: "Unlink Authentik?" });

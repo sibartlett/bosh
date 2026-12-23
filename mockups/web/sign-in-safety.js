@@ -519,7 +519,7 @@
 
   // The Two-step fact on an account's page, with turning it off for someone who's lost their phone.
   function accountFact(a) {
-    if (!hasPassword(a)) return `Through ${esc(SO().SO.name)}, which has its own`;
+    if (SO().through(a)) return `Through ${esc(SO().SO.name)}, which has its own`;
     const s = stepsOf(a);
     if (!a.twoStep && !s.passkeys) return `Off${required() ? ": sets it up at the next sign-in" : ""}`;
     const how =

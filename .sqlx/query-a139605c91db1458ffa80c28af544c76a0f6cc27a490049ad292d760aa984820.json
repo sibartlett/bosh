@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE sign_in_providers SET new_accounts = ?2, new_accounts_group = ?3,\n                                new_accounts_limits = ?4, admin_group = ?5, sign_out_there = ?6 WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "a139605c91db1458ffa80c28af544c76a0f6cc27a490049ad292d760aa984820"
+}

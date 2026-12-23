@@ -3848,6 +3848,17 @@ page in the order the work is done.
     both positions, and a notice shows only when someone is shut out
     meanwhile, naming the accounts with no password and no Tailscale
     link. Counts are singular for one ("1 account").
+    **Set by the server's environment** (the mock's own select): the same
+    facts, "Set" for the secret, over the `muted` line with a lock ("Set
+    by the BOSH_OIDC_… variables in the server's environment."), as [the
+    mail server](#settings--connections--mail-server) has. Try a sign-in, the
+    switch and the sections below stay; Change… and Remove… go, and the
+    provider's form shows this page. A `trouble` notice leads when
+    Bosh has no address for the provider to send people back to, with
+    **Set Bosh's address…** and no redirect address, and one names who
+    can't sign in as they're linked only through a provider not used now
+    (on the page with none set up too). A `problem` notice says when the
+    provider doesn't offer what Bosh needs, with **Check again**.
   - **What a try read** (`.so-tried`): a `raised` card under the
     actions, "Authentik signed in simon", the provider's id for them in
     mono, name, groups as small mono chips, second factor, and what it
@@ -3923,7 +3934,8 @@ page in the order the work is done.
   Authentik ("Linked as priya") and Tailscale ("Linked to
   priya@example.com") when each is on; with no password, the Password
   row reads "None: signs in with Authentik" beside **Set a password…**
-  (`#settings/users/a/priya`). Each link has a quiet **Unlink…** (a lost
+  (`#settings/users/a/priya`), or only "None" when it isn't linked to
+  the provider in use, or that's off. Each link has a quiet **Unlink…** (a lost
   phone's Tailscale user, a provider account that's gone), asking first
   in a primary confirm; the provider's link of an account with no
   password has none, while Tailscale's always does. Every unlink, here

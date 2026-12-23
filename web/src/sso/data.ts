@@ -36,16 +36,33 @@ export function oidcWay(ways: Way[] | undefined): Way | undefined {
 /** The provider's settings' address: `/sign-in/providers/oidc`. */
 export const providerPath = { params: { path: { kind: OIDC } } };
 
-/** The owner's provider, as Settings → Users → Sign-in shows it; null until one is set up. */
-export const providerQuery = {
+type ProviderAnswer = components["schemas"]["MaybeProvider"];
+
+const providerAnswerQuery = {
   queryKey: ["sso", "provider"],
-  queryFn: () =>
-    call(api.GET("/api/v1/sign-in/providers/{kind}", providerPath)).then((answer) => answer.provider ?? null),
+  queryFn: () => call(api.GET("/api/v1/sign-in/providers/{kind}", providerPath)),
 };
 
+/** The owner's provider, as Settings → Users → Sign-in shows it; null until one is set up. */
+export const providerQuery = {
+  ...providerAnswerQuery,
+  select: (answer: ProviderAnswer): Provider | null => answer.provider ?? null,
+};
+
+/** Who can't sign in, as the provider they're linked through isn't used now. */
+export const strandedQuery = { ...providerAnswerQuery, select: (answer: ProviderAnswer) => answer.stranded };
+
+/** The provider as last read, or changed. */
+export function providerNow(client: QueryClient): Provider | null | undefined {
+  return client.getQueryData<ProviderAnswer>(providerAnswerQuery.queryKey)?.provider;
+}
+
 /** A change's answer is the provider as it is now: kept at once, and the sign-in page's ways asked again. */
-export function providerChanged(client: QueryClient, answer: Provider) {
-  client.setQueryData(providerQuery.queryKey, answer);
+export function providerChanged(client: QueryClient, answer: Provider | null) {
+  client.setQueryData<ProviderAnswer>(providerAnswerQuery.queryKey, (old) => ({
+    stranded: old?.stranded ?? [],
+    provider: answer,
+  }));
   void client.invalidateQueries({ queryKey: waysQuery.queryKey });
 }
 

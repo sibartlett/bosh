@@ -292,7 +292,7 @@ fn boshs_address_from_the_environment_is_used_until_its_taken_out() {
 
 #[cfg(unix)]
 #[test]
-fn the_mail_servers_password_is_never_written_nor_handed_to_the_transcoder() {
+fn the_environments_secrets_are_never_written_nor_handed_to_the_transcoder() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
@@ -309,14 +309,21 @@ fn the_mail_servers_password_is_never_written_nor_handed_to_the_transcoder() {
         .env("BOSH_SMTP_PORT", "1")
         .env("BOSH_SMTP_FROM", "bosh@example.com")
         .env("BOSH_SMTP_USERNAME", "sam-the-user")
-        .env("BOSH_SMTP_PASSWORD_FILE", &password);
+        .env("BOSH_SMTP_PASSWORD_FILE", &password)
+        .env("BOSH_OIDC_ISSUER", "https://127.0.0.1:1")
+        .env("BOSH_OIDC_CLIENT_ID", "bosh")
+        .env("BOSH_OIDC_CLIENT_SECRET", "hunter2-for-sign-on")
+        .env("BOSH_OIDC_NAME", "Authentik");
     let mut child = spawn(&data, command);
     started(&data, &mut child);
+    // It goes on without the provider, saying so.
+    log_line(&data, "the sign-in provider the environment sets: the provider can't be reached");
     let given = wait_for(|| std::fs::read_to_string(dir.path().join("transcoder.env")).ok());
     child.kill().unwrap();
     child.wait().unwrap();
     let given = given.expect("the transcoder started");
     assert!(!given.contains("BOSH_SMTP") && !given.contains("sam-the-user"), "{given}");
+    assert!(!given.contains("BOSH_OIDC") && !given.contains("hunter2"), "{given}");
     assert!(given.contains("BOSH_VAAPI_DEVICE=/dev/dri/renderD129"), "{given}");
     let mut files = vec![data.clone()];
     while let Some(path) = files.pop() {
@@ -325,7 +332,7 @@ fn the_mail_servers_password_is_never_written_nor_handed_to_the_transcoder() {
             continue;
         }
         let held = std::fs::read(&path).unwrap_or_default();
-        for secret in ["hunter2-from-a-file", "sam-the-user"] {
+        for secret in ["hunter2-from-a-file", "sam-the-user", "hunter2-for-sign-on"] {
             let found = held.windows(secret.len()).any(|bytes| bytes == secret.as_bytes());
             assert!(!found, "{secret} is in {}", path.display());
         }

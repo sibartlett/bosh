@@ -283,7 +283,24 @@ async fn the_issuer_must_answer_as_itself() {
     let other = s.oidc.check(&json!({ "issuer": issuer, "client_id": CLIENT_ID })).await;
     assert_eq!(other.unwrap_err(), KindError::WrongIssuer);
     assert!(s.oidc.same_provider(&s.settings, &json!({ "issuer": issuer, "client_id": "another" })));
+    let slash = json!({ "issuer": format!("{issuer}/"), "client_id": CLIENT_ID });
+    assert!(s.oidc.same_provider(&s.settings, &slash), "a slash at its end aside");
     assert!(!s.oidc.same_provider(&s.settings, &json!({ "issuer": "http://another.example", "client_id": CLIENT_ID })));
+}
+
+/// The environment's issuer is used as typed, not as a check settled it.
+#[tokio::test]
+async fn an_issuer_typed_with_another_slash_still_signs_in() {
+    let mut s = setup().await;
+    s.settings["issuer"] = format!("{}/", s.settings["issuer"].as_str().unwrap()).into();
+    let own = s.provider.lock().unwrap().issuer.clone();
+    s.oidc.start(s.kind_provider(None), &s.flow, Ask::default()).await.unwrap();
+    s.finish(&s.callback(&[("iss", &own)])).await.unwrap();
+    // The token's and the callback's issuer are still the provider's exactly.
+    let typed = format!("{own}/");
+    assert!(matches!(s.finish(&s.callback(&[("iss", &typed)])).await, Err(KindError::Refused(_))));
+    s.set("iss", typed.into());
+    assert!(matches!(s.finish(&s.callback(&[])).await, Err(KindError::Refused(_))));
 }
 
 #[tokio::test]

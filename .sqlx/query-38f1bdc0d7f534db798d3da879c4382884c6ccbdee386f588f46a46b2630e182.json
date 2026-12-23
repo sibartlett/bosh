@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE sign_in_providers SET in_use = IIF(kind = ?1, id = ?2, saved)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "38f1bdc0d7f534db798d3da879c4382884c6ccbdee386f588f46a46b2630e182"
+}

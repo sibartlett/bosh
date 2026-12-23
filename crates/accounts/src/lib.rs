@@ -463,6 +463,8 @@ pub enum Clash {
     /// A new issuer is another provider: it unlinks the accounts linked to
     /// the old one, which the owner agrees to first.
     IssuerChange,
+    /// The server's environment sets the provider: it's changed there.
+    SetByEnvironment,
     /// Accounts for anyone the provider signs in need the owner's word that
     /// the provider limits who reaches Bosh.
     AnyoneUnconfirmed,

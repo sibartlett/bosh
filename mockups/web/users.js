@@ -233,7 +233,7 @@
         <dl class="facts">
           <div><dt>Sign-in name</dt><dd class="mono">${esc(a.sign)}</dd></div>
           <div><dt>Two-step sign-in</dt><dd>${window.boshSafety.accountFact(a)}</dd></div>
-          <div><dt>Password</dt><dd>${SO().hasPassword(a) ? "" : `<span class="acct-nopw">None: signs in with ${esc(SO().SO.name)}</span>`}<button type="button" class="btn secondary small" data-reset-pw="${a.id}"${a.disabled ? ' aria-disabled="true"' : ""}>${SO().hasPassword(a) ? "Set a new password…" : "Set a password…"}</button></dd></div>
+          <div><dt>Password</dt><dd>${SO().hasPassword(a) ? "" : `<span class="acct-nopw">None${SO().through(a) ? `: signs in with ${esc(SO().SO.name)}` : ""}</span>`}<button type="button" class="btn secondary small" data-reset-pw="${a.id}"${a.disabled ? ' aria-disabled="true"' : ""}>${SO().hasPassword(a) ? "Set a new password…" : "Set a password…"}</button></dd></div>
           ${SO().accountFacts(a)}
         </dl>
       </section>
@@ -816,7 +816,7 @@
       // An account with none gets its first: nothing was lost, so nobody is signed out.
       A.openDialog(
         first
-          ? `<h2 id="adm-dialog-title">A password for ${esc(m.name)}</h2><div class="dialog-lede"><p>${esc(m.name)} signs in with it as well as ${esc(SO().SO.name)}, and chooses their own when they first use it.</p></div>
+          ? `<h2 id="adm-dialog-title">A password for ${esc(m.name)}</h2><div class="dialog-lede"><p>${esc(m.name)} signs in with it${SO().through(a) ? ` as well as ${esc(SO().SO.name)}` : ""}, and chooses their own when they first use it.</p></div>
         <form id="reset-form" class="dialog-form" novalidate><div class="field"><label for="reset-pw">Password to give them</label><div class="control"><input id="reset-pw" type="text" class="mono" value="otter-maple-41-lantern" autocomplete="off" aria-describedby="reset-hint"></div><p class="hint" id="reset-hint">Pass it on however you like. It works once.</p></div>
         <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn primary">Set it</button></div></form>`
           : `<h2 id="adm-dialog-title">A new password for ${esc(m.name)}</h2><div class="dialog-lede"><p>${esc(m.name)} is signed out everywhere, since they may have lost control of the old one, and chooses their own when they next sign in. Tool tokens are kept.</p></div>

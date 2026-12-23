@@ -817,9 +817,10 @@ Every way in besides a password feeds one layer, written once:
   provider decides who signs in as whom, and who is an administrator.
 - **Check and save** fetches the issuer's discovery document first and
   saves only when it answers, over HTTPS (or HTTP on a private address),
-  with the same issuer exactly. The page then shows whether it's working,
+  with the same issuer, a slash at its end aside: the provider's own is
+  the one kept. The page then shows whether it's working,
   can't be reached, or turned down the client (from the last sign-in's
-  answer), each with what to check. Only the server's own calls to the
+  answer), each with what to check; **Check again** asks it once more. Only the server's own calls to the
   provider say so: an `error` in the callback comes through the browser,
   which anyone can send, so it only refuses that sign-in.
 - **Try a sign-in** goes through the provider as the administrator and
@@ -840,7 +841,7 @@ Every way in besides a password feeds one layer, written once:
   that address; at another one (a LAN address, the tailnet's) the page
   says to open Bosh at the saved address instead of offering the button.
 - **The ID token's checks**: its issuer (and the callback's `iss`, where
-  the provider sends it) is the saved issuer exactly, its audience holds
+  the provider sends it) is exactly the one its discovery document names, its audience holds
   the client id (with `azp` the client id when there are others), its
   signature is by a key from the issuer's JWKS with an asymmetric
   algorithm (never `none`, nor a shared-secret one), it hasn't expired
@@ -939,6 +940,52 @@ Every way in besides a password feeds one layer, written once:
   with it, and a linked Tailscale user still signs in; the rest get a
   password from an administrator or `reset-password`, and both pages
   name them first.
+
+### From the environment
+
+`BOSH_OIDC_ISSUER`, `BOSH_OIDC_CLIENT_ID`, `BOSH_OIDC_CLIENT_SECRET` (or its
+`_FILE`) and `BOSH_OIDC_NAME` set the OpenID Connect provider in place of
+the one saved, as [every setting from the
+environment](ops.md#settings-from-the-environment) is. All four or none.
+
+- **Settings** shows the provider, tries a sign-in and checks it again.
+  The API refuses to save another or remove it (409 `set_by_environment`).
+  What the variables don't set stays the owner's to change there: whether
+  it's on, automatic accounts, the administrators' group and signing out
+  there too.
+- **It starts and ends sign-ins at Bosh's address**
+  ([remote.md](remote.md#one-address)), as that changes, whatever address
+  was saved with the provider. Without one, it's the address saved for the
+  same issuer, or the last Bosh had; with none of these the sign-in
+  page has no button, and Settings says to set an address.
+- **The issuer saved, or set before**, is the same provider: its links and
+  choices are used. Only the name, client id and secret are the
+  environment's, and Settings' own are back without the variables.
+- **Another issuer** is another provider, with no links, and automatic
+  accounts for nobody and no administrators' group, as those were chosen
+  for the old one. No one is there to agree to unlinking anyone, so the
+  old one's links are kept, unused: they sign nobody in, give no
+  administration and aren't shown on accounts. Settings names the
+  accounts that can't sign in for it (no password, no passkey that works
+  and no link through a provider that's on), with a provider set up or
+  none. The links are used
+  again when that provider is, from the variables, from Settings, or by
+  taking the variables out.
+- **Password sign-in** turns back on when an account is left with only its
+  password, as when the provider is turned off, and stays on until the
+  owner turns it off again.
+- **Each provider has a row** (`in_use`, and `saved` for one Settings
+  saved), as links need one. One only the environment has set
+  holds its issuer, never its secret. Which is in use is settled at each
+  start, before anyone signs in.
+- **After a start** Bosh asks the provider, a few times over the first
+  minutes while it doesn't answer, as both may be starting together. A
+  provider that can't be reached never stops the start. Settings says so,
+  or that the provider doesn't offer what a sign-in needs, which saving in
+  Settings would have refused. How it answered is kept until the next
+  start, which may bring another secret, and apart from how Settings' own
+  did. A check doesn't use the secret, so one that passes doesn't clear
+  that the client was turned down: a sign-in does.
 
 ### Tailscale
 
@@ -1151,8 +1198,7 @@ What the rules above leave open, as SSO2 built it:
   keys are kept an hour, and read again, at most every 30 seconds, for
   a token none of them fits or checks (a key rotated, under the same
   `kid` or none). Signing out waits 3 seconds at most to learn where
-  to sign out at the provider; past that it signs out here only. An issuer
-  typed with or without its last slash is saved as the provider's own.
+  to sign out at the provider; past that it signs out here only.
 - **Tool tokens** aren't built yet; a group's grant works by the
   account's role as each request reads it, which they'll take.
 - **Tailscale's provider** is a row of kind `tailscale`, made the first

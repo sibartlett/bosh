@@ -1095,6 +1095,7 @@ fn people() -> OpenApiRouter<AppState> {
         .routes(routes!(sso::account_links))
         .routes(routes!(sso::unlink_account))
         .routes(routes!(sso::get_provider, sso::save_provider, sso::change_provider, sso::remove_provider))
+        .routes(routes!(sso::check_provider))
         .routes(routes!(tailscale::settings, tailscale::change))
         .routes(routes!(household::get_profile, household::change_profile, household::delete_profile))
         .routes(routes!(household::set_role))

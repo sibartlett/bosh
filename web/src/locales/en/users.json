@@ -157,6 +157,7 @@
     "set": "{{name}} has a new password, and is signed out everywhere.",
     "firstTitle": "A password for {{name}}",
     "firstLede": "{{name}} signs in with it as well as {{provider}}, and chooses their own at their next sign-in. They're signed out everywhere until then.",
+    "firstLedeAlone": "{{name}} signs in with it, and chooses their own at their next sign-in. They're signed out everywhere until then.",
     "firstSet": "{{name}} has a password, and chooses their own at their next sign-in."
   },
   "home": {
@@ -451,6 +452,7 @@
       "secret": "Client secret",
       "secretKept": "Kept with the server's keys",
       "secretNone": "None",
+      "secretSet": "Set",
       "redirect": "Redirect address",
       "linked": "Linked",
       "accounts_one": "{{count}} account",
@@ -480,7 +482,17 @@
       "certificate": "its certificate is valid for that address.",
       "turnedDown": "{{name}} turned down Bosh's client id or secret at a sign-in ({{at}}), so nobody could sign in with it.",
       "clientSecret": "the client id and secret are the ones {{name}} gives for Bosh (Change… to enter them again);",
+      "clientSecretSet": "the client id and secret are the ones {{name}} gives for Bosh;",
       "redirect": "{{name}}'s application for Bosh has the redirect address below.",
+      "noAddress": "Nobody can sign in with {{name}} until Bosh has an address.",
+      "noAddressMore": "{{name}} sends people back to it.",
+      "noAddressSet": "Set Bosh's address…",
+      "stranded_one": "{{names}} can't sign in: they have no password, and the provider they're linked through isn't used now.",
+      "stranded_other": "{{names}} can't sign in: they have no password, and the provider they're linked through isn't used now.",
+      "strandedMore_one": "Set a password on their account, or use that provider again: their link is kept.",
+      "strandedMore_other": "Set one on each of their accounts, or use that provider again: their links are kept.",
+      "unsuitable": "{{name}} doesn't offer what Bosh needs, so nobody can sign in with it ({{at}}).",
+      "unsuitableMore": "Its application for Bosh must allow the authorization code flow with PKCE (S256). The server's log says what's missing.",
       "offStuck_one": "{{names}} has no password, so can't sign in until it's on again, or until they have one.",
       "offStuck_other": "{{names}} have no password, so can't sign in until it's on again, or until each has one."
     },
@@ -587,6 +599,7 @@
     },
     "links": {
       "none": "None: signs in with {{provider}}",
+      "noneAtAll": "None",
       "setFirst": "Set a password…",
       "linkedAs": "Linked as <mono>{{name}}</mono>",
       "notLinked": "Not linked",

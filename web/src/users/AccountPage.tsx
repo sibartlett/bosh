@@ -270,6 +270,8 @@ function SigningIn({
   const links = useQuery({ ...accountLinksQuery(account.id), enabled: manage && Boolean(provider.data) });
   const providerName = provider.data?.name ?? "";
   const link = links.data?.find((l) => l.provider === provider.data?.id);
+  // What signs in an account with no password, when it's known that the provider does.
+  const through = account.password === false && link && provider.data?.enabled ? providerName : undefined;
   return (
     <Section id="account-signing-in" title={t("signing.title")}>
       <dl className="grid gap-x-6 gap-y-3 text-base sm:grid-cols-[12rem_1fr]">
@@ -277,14 +279,14 @@ function SigningIn({
         <dd className="font-mono">{account.name}</dd>
         <dt className="text-ink-soft">{t("signing.twoStep")}</dt>
         <dd className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <TwoStepFact account={account} manage={manage} own={own} provider={providerName} />
+          <TwoStepFact account={account} manage={manage} own={own} through={through} />
         </dd>
         <dt className="text-ink-soft">{t("signing.password")}</dt>
         <dd className="flex flex-col items-start gap-1">
           {account.password_change_needed && <span className="text-sm text-muted">{t("signing.changeNeeded")}</span>}
           {account.password === false && (
             <span className="text-ink-soft">
-              {t("signIn.links.none", { provider: providerName || t("signin:sso.yourProvider") })}
+              {through ? t("signIn.links.none", { provider: through }) : t("signIn.links.noneAtAll")}
             </span>
           )}
           {own ? (
@@ -333,7 +335,8 @@ function SigningIn({
       {setting && (
         <NewPassword
           account={account}
-          first={account.password === false ? providerName || t("signin:sso.yourProvider") : undefined}
+          first={account.password === false}
+          through={through}
           onClose={() => setSetting(false)}
         />
       )}
@@ -346,7 +349,7 @@ function SigningIn({
  * administrator who manages the account turns it off for someone who's
  * lost their phone and recovery codes, signing them out everywhere.
  */
-function TwoStepFact(props: { account: Account; manage: boolean; own: boolean; provider: string }) {
+function TwoStepFact(props: { account: Account; manage: boolean; own: boolean; through?: string }) {
   const { t } = useTranslation(["users", "signin"]);
   const client = useQueryClient();
   const say = useSay();
@@ -371,8 +374,7 @@ function TwoStepFact(props: { account: Account; manage: boolean; own: boolean; p
       setAsking(false);
     },
   });
-  if (account.password === false)
-    return <>{t("signing.twoStepProvider", { provider: props.provider || t("signin:sso.yourProvider") })}</>;
+  if (props.through) return <>{t("signing.twoStepProvider", { provider: props.through })}</>;
   const passkeys = account.passkeys;
   if (!account.two_step)
     return (
@@ -495,7 +497,19 @@ function UnlinkFor({ account, link, providerName }: { account: Account; link: Si
   );
 }
 
-function NewPassword({ account, first, onClose }: { account: Account; first?: string; onClose: () => void }) {
+function NewPassword({
+  account,
+  first,
+  through,
+  onClose,
+}: {
+  account: Account;
+  /** It has none yet. */
+  first: boolean;
+  /** The provider it signs in with. */
+  through?: string;
+  onClose: () => void;
+}) {
   const { t } = useTranslation(["users", "common", "limits"]);
   const client = useQueryClient();
   const say = useSay();
@@ -522,7 +536,11 @@ function NewPassword({ account, first, onClose }: { account: Account; first?: st
       onClose={held.onClose}
       editor={{ saving: set.isPending }}
       title={first ? t("password.firstTitle", { name }) : t("password.title", { name })}
-      description={first ? t("password.firstLede", { name, provider: first }) : t("password.lede", { name })}
+      description={
+        through
+          ? t("password.firstLede", { name, provider: through })
+          : t(first ? "password.firstLedeAlone" : "password.lede", { name })
+      }
     >
       <form noValidate onSubmit={submit} className="flex flex-col gap-4">
         <Field

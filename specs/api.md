@@ -267,10 +267,14 @@ Omitting the list replaces all steps. Finished progress stays fixed.
   (`?sign_out=true` signs out the sessions it signed in);
   administrators' are `/accounts/{id}/links/…`; the provider's settings,
   the owner's to change, `/sign-in/providers/oidc` (`PUT` checks and
-  saves, `PATCH` changes its choices, `DELETE` removes it). Refusals'
+  saves, `PATCH` changes its choices, `DELETE` removes it, `POST …/check`
+  asks it again; `set_by` says when the server's environment sets it, and
+  `stranded`, beside the provider, who can't sign in as theirs isn't used
+  now). Refusals'
   `details.reason`: `sso_wrong_address` (with `address`), `sso_off`,
   `already_linked`, `not_linked`, `linked_elsewhere`, `issuer_change`
-  (with `linked` and `without_password`), `anyone_unconfirmed`,
+  (with `linked` and `without_password`), `set_by_environment`,
+  `anyone_unconfirmed`,
   `only_way_in`, `no_password` (409), `confirm_through_provider` (403),
   and, for the provider's settings, `unreachable`, `wrong_issuer` and
   `not_secure` (422), or `turned_down` and `refused` (409).

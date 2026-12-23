@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use context::ms;
 use uuid::Uuid;
 
+use super::configured::InUse;
 use super::{Ask, FLOW_LASTS, FlowSecrets, Kind, KindProvider, ProviderState, VerifiedIdentity, redirect_address};
 use crate::limits::{address_key, fairest_to_drop};
 use crate::{Accounts, AccountsError, Clash, Device, Forbid, SessionViewer, hash_token, same};
@@ -35,9 +36,11 @@ pub(crate) struct Sso {
     flows: Mutex<HashMap<Vec<u8>, Flow>>,
     joins: Mutex<HashMap<Vec<u8>, Join>>,
     tries: Mutex<HashMap<Uuid, (Tried, i64)>>,
+    /// The provider the environment sets.
+    pub(super) configured: Mutex<Option<InUse>>,
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -303,10 +306,14 @@ impl Accounts {
         if !found.enabled && !matches!(purpose, Purpose::Try { .. }) {
             return Err(AccountsError::Conflict(Clash::ProviderOff));
         }
-        let kind = self.kind(&found.kind).ok_or(AccountsError::Conflict(Clash::ProviderOff))?;
-        let secret = self.open_secret(&found)?;
+        // The environment set it, and Bosh has no address to come back to yet.
+        if found.address.is_empty() {
+            return Err(AccountsError::Conflict(Clash::ProviderOff));
+        }
         let secrets = FlowSecrets { state: self.hex::<32>(), nonce: self.hex::<32>(), verifier: self.hex::<32>() };
         let binding = self.hex::<32>();
+        let kind = self.kind(&found.kind).ok_or(AccountsError::Conflict(Clash::ProviderOff))?;
+        let secret = self.open_secret(&found)?;
         let redirect = redirect_address(&found.address);
         let ask = Ask { fresh: matches!(purpose, Purpose::Confirm { .. }), show_sign_in };
         let started = kind

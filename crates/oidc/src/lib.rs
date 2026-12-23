@@ -45,6 +45,9 @@ const SETTING_AT_MOST: usize = 2048;
 /// Groups read from one identity, at most.
 const GROUPS_AT_MOST: usize = 512;
 
+/// The kind's name, as providers' rows keep it.
+pub const KIND: &str = "oidc";
+
 /// The `oidc` kind.
 pub struct Oidc {
     context: Context,
@@ -98,19 +101,12 @@ impl Settings {
                 .get(name)
                 .and_then(Value::as_str)
                 .map(str::trim)
-                .filter(|v| !v.is_empty() && v.len() <= SETTING_AT_MOST && !v.chars().any(char::is_control))
+                .filter(|v| valid_credential(v))
                 .map(str::to_owned)
                 .ok_or(KindError::Setting(name))
         };
         let issuer = field("issuer")?;
-        let url = Url::parse(&issuer).map_err(|_| KindError::Setting("issuer"))?;
-        if !matches!(url.scheme(), "http" | "https")
-            || url.host().is_none()
-            || url.query().is_some()
-            || url.fragment().is_some()
-            || !url.username().is_empty()
-            || url.password().is_some()
-        {
+        if !valid_issuer(&issuer) {
             return Err(KindError::Setting("issuer"));
         }
         Ok(Self { issuer, client_id: field("client_id")? })
@@ -119,6 +115,32 @@ impl Settings {
     fn value(&self) -> Value {
         serde_json::json!({ "issuer": self.issuer, "client_id": self.client_id })
     }
+}
+
+/// `issuer` without the slash at its end, if it has one: one typed with or
+/// without it is the same issuer.
+fn unslashed(issuer: &str) -> &str {
+    issuer.strip_suffix('/').unwrap_or(issuer)
+}
+
+/// Whether `issuer` can be a provider's issuer: an address, not checked
+/// with the provider.
+pub fn valid_issuer(issuer: &str) -> bool {
+    Url::parse(issuer).is_ok_and(|url| {
+        matches!(url.scheme(), "http" | "https")
+            && url.host().is_some()
+            && url.query().is_none()
+            && url.fragment().is_none()
+            && url.username().is_empty()
+            && url.password().is_none()
+    }) && valid_credential(issuer)
+}
+
+/// Whether `text` can be a client id or a client secret, spaces around it
+/// aside.
+pub fn valid_credential(text: &str) -> bool {
+    let text = text.trim();
+    !text.is_empty() && text.len() <= SETTING_AT_MOST && !text.chars().any(char::is_control)
 }
 
 /// A token endpoint's answer.
@@ -263,7 +285,9 @@ impl Oidc {
     async fn discover(&self, issuer: &str) -> Result<Discovery, KindError> {
         let address = format!("{}/.well-known/openid-configuration", issuer.trim_end_matches('/'));
         let discovery: Discovery = self.get_json(self.usable(&address).await?).await?;
-        if discovery.issuer != issuer {
+        // As typed, but for a slash at its end: the provider's own is the one
+        // its answers are held to.
+        if unslashed(&discovery.issuer) != unslashed(issuer) {
             return Err(KindError::WrongIssuer);
         }
         if discovery.response_types_supported.as_ref().is_some_and(|r| !r.iter().any(|r| r == "code")) {
@@ -285,14 +309,14 @@ impl Oidc {
     /// The issuer's discovery document, as last read if that's recent.
     async fn discovery(&self, issuer: &str) -> Result<Arc<Discovery>, KindError> {
         let now = self.context.now_ms();
-        if let Some(cached) = self.cache.lock().await.get(issuer)
+        if let Some(cached) = self.cache.lock().await.get(unslashed(issuer))
             && now - cached.read_at < context::ms(DISCOVERY_LASTS)
         {
             return Ok(cached.discovery.clone());
         }
         let discovery = Arc::new(self.discover(issuer).await?);
         let mut cache = self.cache.lock().await;
-        let entry = cache.entry(issuer.to_owned()).or_insert_with(|| Cached::new(discovery.clone(), now));
+        let entry = cache.entry(unslashed(issuer).to_owned()).or_insert_with(|| Cached::new(discovery.clone(), now));
         if entry.discovery.jwks_uri != discovery.jwks_uri {
             entry.keys = Arc::new(Vec::new());
             entry.keys_read_at = None;
@@ -307,7 +331,7 @@ impl Oidc {
     /// withdrawn are trusted an hour at most.
     async fn keys(&self, issuer: &str, discovery: &Discovery, again: bool) -> Result<Arc<Vec<Jwk>>, KindError> {
         let now = self.context.now_ms();
-        if let Some(cached) = self.cache.lock().await.get(issuer)
+        if let Some(cached) = self.cache.lock().await.get(unslashed(issuer))
             && let Some(read_at) = cached.keys_read_at
         {
             let fresh = now - read_at < context::ms(DISCOVERY_LASTS);
@@ -318,7 +342,7 @@ impl Oidc {
         }
         let jwks: Jwks = self.get_json(parsed(&discovery.jwks_uri)?).await?;
         let keys = Arc::new(jwks.signing());
-        if let Some(cached) = self.cache.lock().await.get_mut(issuer) {
+        if let Some(cached) = self.cache.lock().await.get_mut(unslashed(issuer)) {
             cached.keys = keys.clone();
             cached.keys_read_at = Some(now);
         }
@@ -426,12 +450,12 @@ impl Oidc {
                 _ => KindError::Refused(format!("the provider said {said}")),
             });
         }
-        // RFC 9207: where the provider names itself, it's the issuer.
-        if callback.get("iss").is_some_and(|iss| iss != settings.issuer) {
-            return Err(KindError::Refused("the callback's iss is another issuer".to_owned()));
-        }
         let code = callback.get("code").filter(|c| !c.is_empty()).ok_or(KindError::Refused("no code".to_owned()))?;
         let discovery = self.discovery(&settings.issuer).await?;
+        // RFC 9207: where the provider names itself, it's the issuer.
+        if callback.get("iss").is_some_and(|iss| iss != discovery.issuer) {
+            return Err(KindError::Refused("the callback's iss is another issuer".to_owned()));
+        }
         let tokens = self.exchange(&settings, &discovery, &provider, flow, code).await?;
         if tokens.token_type.as_deref().is_some_and(|t| !t.eq_ignore_ascii_case("bearer")) {
             return Err(KindError::Refused("the token isn't a bearer token".to_owned()));
@@ -439,7 +463,7 @@ impl Oidc {
         let id_token = tokens.id_token.ok_or(KindError::Refused("no ID token".to_owned()))?;
         let claims = self.verified(&settings.issuer, &discovery, &id_token).await?;
         let expected = Expected {
-            issuer: &settings.issuer,
+            issuer: &discovery.issuer,
             client_id: &settings.client_id,
             nonce: &flow.nonce,
             now: self.now_secs(),
@@ -512,34 +536,22 @@ impl Oidc {
 
 impl Kind for Oidc {
     fn name(&self) -> &'static str {
-        "oidc"
+        KIND
     }
 
     fn check<'a>(&'a self, settings: &'a Value) -> KindFuture<'a, Result<Value, KindError>> {
         Box::pin(async move {
             let mut settings = Settings::read(settings)?;
-            // The issuer as typed, but for a slash at its end the provider's
-            // own issuer has and it didn't (or the other way): the provider's.
-            let discovery = match self.discover(&settings.issuer).await {
-                Err(KindError::WrongIssuer) => {
-                    let other = match settings.issuer.strip_suffix('/') {
-                        Some(without) => without.to_owned(),
-                        None => format!("{}/", settings.issuer),
-                    };
-                    let found = self.discover(&other).await.map_err(|_| KindError::WrongIssuer)?;
-                    settings.issuer = other;
-                    found
-                }
-                other => other?,
-            };
+            let discovery = self.discover(&settings.issuer).await?;
+            settings.issuer.clone_from(&discovery.issuer);
             let cached = Cached::new(Arc::new(discovery), self.context.now_ms());
-            self.cache.lock().await.insert(settings.issuer.clone(), cached);
+            self.cache.lock().await.insert(unslashed(&settings.issuer).to_owned(), cached);
             Ok(settings.value())
         })
     }
 
     fn same_provider(&self, a: &Value, b: &Value) -> bool {
-        let issuer = |v: &Value| v.get("issuer").and_then(Value::as_str).map(str::to_owned);
+        let issuer = |v: &Value| v.get("issuer").and_then(Value::as_str).map(|i| unslashed(i).to_owned());
         issuer(a).is_some() && issuer(a) == issuer(b)
     }
 

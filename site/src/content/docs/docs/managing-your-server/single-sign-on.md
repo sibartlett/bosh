@@ -28,6 +28,44 @@ The test shows who the provider recognized and which groups it sent.
 It leaves accounts unchanged. If the provider rejects the redirect,
 compare the two addresses, including the port and path.
 
+### Set the provider with Docker Compose
+
+You can keep the provider with the rest of your deployment instead.
+[Set Bosh’s address](/docs/reference/configuration/#set-boshs-address-with-docker-compose)
+first, as people sign in and come back there. At your provider, register
+Bosh as in step 3 above, with this redirect address and your own host name:
+
+```text wrap
+https://bosh.example.com/api/v1/auth/sso/callback
+```
+
+Add these to [the `.env` file](/docs/reference/configuration/#with-docker-compose),
+then run `docker compose up -d`.
+
+```sh wrap
+BOSH_OIDC_ISSUER=https://auth.example.com
+BOSH_OIDC_CLIENT_ID=bosh
+BOSH_OIDC_CLIENT_SECRET='your client secret'
+BOSH_OIDC_NAME=Authentik
+```
+
+`BOSH_OIDC_NAME` is the provider’s name on the sign-in button. If Bosh
+doesn’t open afterwards, a value is missing or can’t be used, and
+[the startup log](/docs/troubleshooting/logs/#when-bosh-wont-open) names it.
+
+**Settings → Users → Sign-in** now shows this provider and says the
+environment sets it. Choose **Try a sign-in** there, and
+[decide who can join](#decide-who-can-join).
+
+If you use a different issuer from the one in Settings, accounts linked
+to the old one can’t use those links. Give anyone without a password one
+first. Bosh keeps the old links: take the variables out and run
+`docker compose up -d` to go back to the provider saved in Settings.
+
+`docker compose config` prints the client secret. To keep it in a file of
+its own, use `BOSH_OIDC_CLIENT_SECRET_FILE` with
+[a Docker secret](https://github.com/sibartlett/bosh/blob/main/deploy/docker/README.md#single-sign-on).
+
 ## Link an existing account
 
 1. Sign in to Bosh as usual. Open **Account → Sign-in** and choose

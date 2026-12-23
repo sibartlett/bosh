@@ -278,14 +278,11 @@ pub(crate) async fn set_address(
                 from = %from,
                 "Bosh's address changed: {address}",
             );
-            // Passkeys belong to it by default (accounts.md#passkeys).
+            // Passkeys belong to it by default (accounts.md#passkeys), and a
+            // sign-in provider the environment sets comes back to it.
             let before = before.url();
             let why = Follow::Saved { by: viewer.account, before: before.as_deref() };
-            if let Some(now) = address.url()
-                && let Err(err) = state.accounts.passkeys_follow(&now, why).await
-            {
-                tracing::warn!("passkeys didn't move to Bosh's address: {err}");
-            }
+            state.accounts.boshs_address(address.url().as_deref(), why).await;
         }
         Ok(false) => {}
         Err(err) => return away_error(err),

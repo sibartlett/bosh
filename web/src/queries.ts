@@ -31,6 +31,7 @@ const LIVE = [
   "profile",
   "limits",
   "invitations",
+  "sso",
   "labels",
   "logs",
   "backup-check",
