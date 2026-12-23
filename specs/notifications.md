@@ -36,7 +36,9 @@ questions](#open-questions)
 
 ## For everyone
 
-Each profile turns these on or off for itself:
+Each profile turns these on or off for itself. Not built yet
+([Phases](#phases)): `recording_done`, `recording_at_risk`, requests approved
+or declined, and titles from paired servers.
 
 | Kind | When | Default |
 |---|---|---|
@@ -79,7 +81,8 @@ The following events trigger a notice.
   where and when, except the one the account was made on;
 - password changed, a passkey added or removed, two-step sign-in turned on
   or off, recovery codes made again;
-- an app password or tool token made;
+- an app password made, or a tool token once those
+  [are built](accounts.md#apps-and-tools);
 - signed out everywhere, or disabled, by an administrator;
 - too many wrong passwords or codes on the account.
 
@@ -119,14 +122,15 @@ need.
 ## For administrators
 
 Sent to every administrator's main profile; each can turn kinds off for
-themselves, except where marked:
+themselves, except where marked. Not built yet ([Phases](#phases)):
+`subscription_expiring`, and the Live TV and Servers kinds.
 
 | Area | Kind | When |
 |---|---|---|
 | Backups | `backup_failed` (can't be turned off) | A backup failed, or none has succeeded in 2 days ([ops.md](ops.md#backups)) |
 | Disks | `disk_low` (can't be turned off) | Free space below ops.md's thresholds ([ops.md](ops.md#disk-space)) |
 | Libraries | `location_offline` | A location has been offline for 10 minutes ([scanning.md](scanning.md#finding-changes)) |
-| Libraries | `scan_problems` | Files with problems (unreadable, `.strm` addresses refused; [scanning.md](scanning.md#errors)); in the daily summary |
+| Libraries | `scan_problems` | Files with problems (unreadable, and `.strm` addresses refused once [those files](scanning.md#strm-files) are read; [scanning.md](scanning.md#errors)); in the daily summary |
 | Libraries | `move_finished` | A move from Plex finished, with its report, or failed ([moving-in.md](moving-in.md#progress-and-the-report)) |
 | Connections | `connection_unhealthy` | A connection went offline and stayed so for 10 minutes (TMDB refusing its key, an SMTP or ntfy server unreachable), and when it recovers. A [server DNS outage](ops.md#health) raises no per-connection alerts ([integrations.md](integrations.md#health)) |
 | Connections | `subscription_expiring` | An IPTV subscription expires within 7 days, where the provider says ([live.md](live.md#providers)) |
@@ -136,8 +140,8 @@ themselves, except where marked:
 | Servers | `pairing_ended` | A pairing was ended by the other server ([pairing.md](pairing.md#ending)) |
 | Servers | `pairing_unreachable` | A paired server unreachable for a day |
 | Servers | `pairing_offer` | A sharing-back offer, or a new key, received ([pairing.md](pairing.md#sharing-back)) |
-| Away | `away_unreachable` | Bosh's address failed every check for a day (its DNS lookup today, from away with pairing), or the away relay suspended it, with why ([remote.md](remote.md#the-check)) |
-| Away | `away_certificate_unexpected` (can't be turned off) | A certificate for the relay address that the server didn't ask for ([remote.md](remote.md#the-away-relay)) |
+| Away | `away_unreachable` | Bosh's address failed every check for a day (its DNS lookup today, from away with pairing; [remote.md](remote.md#the-check)). Under consideration with the [away relay](considered/away-relay.md): the relay suspended it, with why |
+| Away | `away_certificate_unexpected` (can't be turned off) | Under consideration with the [away relay](considered/away-relay.md): a certificate for the relay address that the server didn't ask for |
 | Servers | `relay_busy` | The server's own relay at its limits for an hour ([pairing.md](pairing.md#relays)) |
 | Accounts | `new_administrator` | Someone was made an administrator; not an owner who hands the server over, an administrator already |
 | Accounts | `invitation_used` | An invitation was used |
@@ -373,6 +377,7 @@ The message's shape is in [api.md](api.md#web-push-messages).
   "link": "/works/0193…",
   "count": 4,
   "push_failed": false,
+  "delivery_failures": [],
   "read": false
 }
 ```
@@ -382,11 +387,13 @@ The message's shape is in [api.md](api.md#web-push-messages).
 - **Linked** to what it's about: the episode, the connection, the backup
   page, the session to sign out.
 - **Never** a secret, a stream address, another profile's viewing, or a
-  path a member couldn't see. Push and email carry the title and body
-  only; pictures by a keyed address that expires.
-- Outside the web client, an address in a link uses the server's address
-  people use from outside, where one is set, else the one it was last
-  reached by.
+  path a member couldn't see. Email, ntfy and Discord carry the title and
+  body only. A push, encrypted for its browser, adds what the web client
+  needs to show and open it, such as the page and the profile
+  ([api.md](api.md#web-push-messages)).
+- **Not built yet**: pictures, by a keyed address that expires, and links
+  in email, ntfy and Discord, with the server's address people use from
+  outside, where one is set, else the one it was last reached by.
 
 ## The notifier role
 
@@ -437,9 +444,10 @@ pub trait Notifier: Send + Sync {
   verified address during a replacement. Recheck eligibility and the
   active verified address before sending. Availability covers every notification by email,
   including account security notices. Changing it leaves SMTP and
-  address verification intact. Verification links are independent of
-  notification preferences. Transactional email such as invitations or password recovery
-  is outside this batch. Existing account recovery rules still apply.
+  address verification intact. Verification links and
+  [email invitations](accounts.md#email-invitations) are independent of
+  availability and notification preferences. Bosh sends no email for password
+  recovery. Existing account recovery rules still apply.
 - **Personal destinations** belong to a profile. In Account →
   Notifications, a profile can set its topic and optional access token
   for the configured ntfy server, or its own Discord webhook. Each is
@@ -477,17 +485,19 @@ pub trait Notifier: Send + Sync {
 | `GET` | `/api/v1/notifications` | The profile's notifications, newest first, keyset pages. Optional `unread=true` filter. Return the profile's unread count. |
 | `POST` | `/api/v1/notifications/read` | Set selected stories read or unread. Mark all read through a cutoff. Only the active profile’s stories. |
 | `GET`, `PUT` | `/api/v1/notifications/settings` | The profile's kinds by channels, quiet hours, summary time |
-| `GET` | `/api/v1/notifications/push?device=` | The server's VAPID public key (`applicationServerKey`), and whether the profile has a subscription on this device (built) |
-| `POST`, `DELETE` | `/api/v1/notifications/push` | Adds (`{ "device", "subscription": PushSubscription.toJSON() }`) or removes (`?device=`) this browser's push subscription for one of the account's devices (built) |
+| `GET` | `/api/v1/notifications/push?device=` | The server's VAPID public key (`applicationServerKey`), and whether the profile has a subscription on this device |
+| `POST`, `DELETE` | `/api/v1/notifications/push` | Adds (`{ "device", "subscription": PushSubscription.toJSON() }`) or removes (`?device=`) this browser's push subscription for one of the account's devices |
 | `GET`, `POST` | `/api/v1/notifications/destinations` | List available and paused services, test a saved or draft target, save or remove a destination |
 | `GET`, `PUT`, `POST` | `/api/v1/server/notifications` | Confirmed administrators list services, set policy or manage shared destinations |
 | `POST` | `/api/v1/notifications/test` | Sends a fixed test to the profile's enabled, connected channels |
 
 - A new notification is also an event, `notification`, on the profile's
   event stream ([api.md](api.md#events)), so the bell updates at once.
-- Scope: a profile's own notifications need only a session, or any `/api/v1`
-  token of that profile whatever its scopes; settings, push and test the web
-  client's own session.
+- Scope: every route here needs the web client's own session, and those under
+  `/api/v1/server` an administrator's with administration confirmed
+  ([api.md](api.md#scopes)). Not built yet: reading a profile's own
+  notifications with any `/api/v1` [token](accounts.md#apps-and-tools) of that
+  profile, whatever its scopes.
 
 The server checks committed changes every 30 seconds. A move finishing
 or stopping queues `move_finished` with the run id. The completed move
@@ -585,7 +595,7 @@ server even if a client omits the corresponding controls.
 | Push subscriptions | 10 per profile, one a device |
 | Download nudges | One every 3 hours a device ([Downloads by web push](#downloads-by-web-push)) |
 | Test sends, including draft and shared tests | 5 per profile per 10 minutes, 30 per server per 10 minutes. A test of all channels counts once against both limits |
-| Notifier targets | 5 per profile |
+| Notifier targets | One for ntfy and one for Discord per profile, and one of each shared |
 | Email to one address | 50 a day, and 50 tests a day |
 
 ## Security
