@@ -90,13 +90,13 @@ export const topics: readonly Topic[] = [
       [
         "Surround sound conversion",
         "implemented",
-        "Stream movies and episodes with a soundtrack your device can’t play, such as DTS. Bosh converts it to stereo or, for Safari and devices such as Apple TV, up to 5.1 channels.",
+        "Stream movies and episodes with a soundtrack your device can’t play, such as DTS. Bosh converts it to stereo or, for Safari and some apps and TV devices, up to 5.1 channels.",
         "/docs/reference/playback-and-transcoding/#what-can-stay-the-same",
       ],
       [
         "HDR tone mapping",
         "implemented",
-        "Adjust the brightness and colors of most HDR video for a standard screen, on supported graphics hardware or the processor.",
+        "Adjust the brightness and colors of most HDR video for standard screens and the web player, on supported graphics hardware or the processor.",
         "/docs/reference/playback-and-transcoding/#why-did-the-picture-change",
       ],
       [
