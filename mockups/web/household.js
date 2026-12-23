@@ -483,10 +483,17 @@
     const y = today.m < a.month ? today.y : today.y + 1;
     return `${age + 1} on ${months[a.month - 1]} 1, ${y}, and the limit ends at 21.`;
   }
-  // A rating in the server's country's system for an age, to say it plainly.
+  // The highest rating of a country's system for an age or younger. Of several
+  // for the same age, the one whose name carries it ("MA15+" over "M"), else
+  // the first listed, as the server picks.
+  function ratingAt(age, country = serverCountry) {
+    const under = systems[country].ratings.filter((r) => r[1] <= age);
+    const at = under.filter((r) => r[1] === under.at(-1)[1]);
+    return (at.find((r) => namesAge(r[0], r[1])) ?? at[0])[0];
+  }
+  // It in words, to say an age plainly: "PG in the UK".
   function ratingFor(age, country = serverCountry) {
-    const r = [...systems[country].ratings].reverse().find((x) => x[1] <= age);
-    return r ? `${r[0]} in ${systems[country].short}` : "";
+    return `${ratingAt(age, country)} in ${systems[country].short}`;
   }
   // The age limit in one line, saying the age once. A rating says the rating
   // it was set by, and the age only where the rating's name doesn't carry it
@@ -504,7 +511,7 @@
     }
     const eq = ratingFor(age),
       said = age ? `Works rated for age ${age} and under` : "Works rated for all ages only";
-    const line = `${said}${eq && !namesAge(eq.split(" in ")[0], age) ? ` (${eq})` : ""}.`;
+    const line = `${said}${!namesAge(eq.split(" in ")[0], age) ? ` (${eq})` : ""}.`;
     return l.age.how === "birthday" ? `${line} Goes up with ${possessive(name)} birthday: ${birthdayNext(l)}` : line;
   }
   // The most a profile may have: its account's main profile's limits, or none.
@@ -1433,7 +1440,7 @@
               ? {
                   how: "rating",
                   country: serverCountry,
-                  rating: [...systems[serverCountry].ratings].reverse().find((r) => r[1] <= base)?.[0] || "U",
+                  rating: ratingAt(base),
                 }
               : { how: "birthday", month: 3, year: today.y - base };
       return redraw("age", `[name=lim-how][value=${t.value}]`);
@@ -1442,8 +1449,7 @@
       const T = ceilingOf(current),
         held = Math.min(ageOf(l) ?? 12, T && ageOf(T) !== null ? ageOf(T) : 21);
       l.age.country = t.value;
-      l.age.rating = ([...systems[t.value].ratings].reverse().find((r) => r[1] <= held) ||
-        systems[t.value].ratings[0])[0];
+      l.age.rating = ratingAt(held, t.value);
       return redraw("age", "#lim-country");
     }
     if (t.id === "lim-rating") {
