@@ -76,7 +76,7 @@ export function demoRecordings(
   let scheduled: Recording[] = [];
   const rules = new Map([[rule.id, rule]]);
   const skipped = new Map<string, Recording>();
-  /** Skips taken back: each keeps its place, whatever its rule would choose now. */
+  /** Skips taken back: each comes before what its rule would choose now. */
   const restored = new Set<string>();
   // The sample rule has no chosen airing. Its next slot always comes from the current guide.
   const picks = new Map([[rule.id, { channel: channel.id, start: 0 }]]);
@@ -96,8 +96,10 @@ export function demoRecordings(
   /** Whether two recordings would need a connection each at once: those of one channel share theirs. */
   const overlap = (a: Recording, b: Recording) => a.channel !== b.channel && a.start < b.stop && a.stop > b.start;
   /**
-   * Works out each series' next three airings afresh, its skips among them, as the server does. What's started stays
-   * until it ends, the airing a rule was made from comes first, and a rule never asks for two channels at once.
+   * Works out each series' next three airings afresh, as the server does. What's recording stays until it ends. Then
+   * come skips taken back, what's started and what's ahead, each only where it needs no second channel at once with
+   * those before it. A skip counts as one of the three, and nothing new comes in its time: skipping one frees the
+   * connection then.
    */
   function refresh() {
     const now = Date.now();
@@ -110,10 +112,9 @@ export function demoRecordings(
       const allowed = (item: Recording) => !r.channel || item.channel === r.channel;
       const own = scheduled.filter((item) => item.rule === r.id);
       const others = scheduled.filter((item) => item.rule !== r.id);
-      const taken = [
-        ...own.filter((item) => item.state === "recording" || (restored.has(item.id) && allowed(item))),
-        ...[...skipped.values()].filter((item) => item.rule === r.id),
-      ];
+      const skips = [...skipped.values()].filter((item) => item.rule === r.id);
+      const taken = own.filter((item) => item.state === "recording");
+      const back = own.filter((item) => restored.has(item.id) && allowed(item));
       const started = own.filter((item) => item.start <= now && allowed(item));
       const ahead = lineup
         .filter((c) => (!r.channel || c.id === r.channel) && c.blocks.some((block) => block.title === r.title))
@@ -121,16 +122,17 @@ export function demoRecordings(
           programs(c.id, from, from + 2 * day)
             .filter((p) => p.start >= from && p.title === r.title && (r.kind !== "new" || p.new))
             .filter((p) => !others.some(airs(c.id, p.start)))
-            .map((p) => own.find(airs(c.id, p.start)) ?? make(r, c, p)),
+            .map((p) => own.find(airs(c.id, p.start)) ?? make(r, c, p))
+            .filter((item) => !skips.some((skip) => overlap(item, skip))),
         );
       const picked = (item: Recording) => Number(airs(pick.channel, pick.start)(item));
       const first = (a: Recording, b: Recording) => a.program_start - b.program_start || picked(b) - picked(a);
-      for (const item of [...started.sort(first), ...ahead.sort(first)]) {
-        if (taken.length >= 3) break;
-        if (!taken.some((other) => overlap(item, other) || airs(item.channel, item.program_start)(other)))
-          taken.push(item);
+      for (const item of [...back.sort(first), ...started.sort(first), ...ahead.sort(first)]) {
+        if (taken.length + skips.length >= 3) break;
+        const same = airs(item.channel, item.program_start);
+        if (!skips.some(same) && !taken.some((other) => same(other) || overlap(item, other))) taken.push(item);
       }
-      scheduled = [...others, ...taken.filter((item) => !skipped.has(item.id))];
+      scheduled = [...others, ...taken];
     }
   }
 
@@ -255,9 +257,12 @@ export function demoRecordings(
       if (duplicate(added)) return ruleExists();
       rules.set(added.id, added);
       picks.set(added.id, { channel: station.id, start: program.start });
-      // One left recording by a rule that's gone is this one's now.
-      if (existing) existing.rule ??= added.id;
-      else if (added.kind !== "new" || program.new) scheduled.push(make(added, station, program));
+      if (added.kind !== "new" || program.new) {
+        if (!existing) scheduled.push(make(added, station, program));
+        // One left recording by a rule that's gone is this one's now, as this one asks.
+        else if (!existing.rule)
+          Object.assign(existing, { rule: added.id, library: added.library, stop: padded(added, existing).stop });
+      }
       current = settle();
       return json(ruleView(added), { status: 201 });
     }
@@ -322,10 +327,12 @@ export function demoRecordings(
       // The same airing recorded again since it was skipped: that recording stands.
       const again = scheduled.find(airs(item.channel, item.program_start));
       if (!again) {
+        // It starts over: while it was stopped, another can have started recording.
+        item.state = "scheduled";
         restored.add(id);
         scheduled.push(item);
       }
-      return json({ recording: detail((again ?? item).id, settle())! } satisfies Schema["RestoredRecording"]);
+      return json({ recording: detail((again ?? item).id, settle()) ?? null } satisfies Schema["RestoredRecording"]);
     }
   };
 }
