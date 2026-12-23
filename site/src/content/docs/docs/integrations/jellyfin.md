@@ -43,9 +43,11 @@ the owner gave you. Automatic discovery only works on the local network.
 
 ## Choose a profile
 
-Each Bosh profile appears as a separate user in the app, with its own
-viewing limits, lists and playback progress. On a shared TV, sign in
-only the profiles everyone using the TV should have access to.
+Each sign-in connects the app to one Bosh profile, with its own
+viewing limits, lists and playback progress. If the app supports
+multiple users, sign in separately for each profile you want to add.
+On a shared TV, add only profiles everyone using the TV should have
+access to.
 
 Your usual sign-in name and password open your main profile if Bosh
 allows password sign-in and your account has no second step. Use

@@ -40,15 +40,16 @@ Choose a guide that covers your local stations.
 Only match a channel by hand if its listings are still missing, wrong
 or too short.
 
-1. Open the XMLTV file in a text editor. If you added it by address,
+1. If your provider gave you the station’s guide ID, use it in step 3.
+   Otherwise, open the XMLTV file in a text editor. If you added it by address,
    download a copy from that address first. Unpack it if it ends in
    `.gz`. Search for the station’s name in a `<display-name>` entry.
    Copy the ID from the `<channel>` tag just above it. If the tag says
    `<channel id="bbc1.uk">`, copy `bbc1.uk`.
 2. In **Settings → Live TV → Channels**, choose **All** and search by
    name or number. To see only channels without a guide, choose **No guide**.
-3. Choose **Edit** for the channel. Under **Guide**, select the XMLTV
-   guide. Paste the ID into **Guide channel** and choose **Save**.
+3. Choose **Edit** for the channel. Under **Guide**, select the guide
+   the ID came from. Enter the ID in **Guide channel** and choose **Save**.
 4. Check the station and program times in **Live TV → Guide**.
 
 If a whole channel is missing, check which groups you brought in and

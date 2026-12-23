@@ -70,9 +70,11 @@ You can watch without listings, but you need them to schedule a program.
 - **No schedule or too few days?** Check **Settings → Live TV → Guides**
   for an existing guide and choose **Fetch now** to update it. If you
   need another source, [add an XMLTV file or address](/docs/managing-your-server/live-tv/#fill-in-the-program-guide).
-- **Wrong station or one empty row?** An M3U channel’s `tvg-id` or an
-  Xtream channel’s guide ID helps Bosh find its listings. If the IDs
-  differ, [match the channel to XMLTV by hand](/docs/managing-your-server/live-tv/#match-a-channel-to-xmltv).
+- **Wrong station or one empty row?** Bosh uses the M3U channel’s
+  `tvg-id` or the Xtream guide ID to find listings. If your provider
+  supplies the guide automatically, ask for the station’s ID in that
+  guide. With the ID or an XMLTV file, [match the channel by hand](/docs/managing-your-server/live-tv/#match-a-channel-to-xmltv).
+  If you can’t get either, [add another guide](/docs/managing-your-server/live-tv/#fill-in-the-program-guide).
   Check the station and times again before recording.
 
 ## Test a recording
@@ -101,6 +103,12 @@ If you need both programs in full, look for another airing. Otherwise,
 choose **Skip this one** for a competing series episode. Look for
 **Scheduled** beside the recording you want.
 
-If the limit looks wrong, open **Settings → Live TV → Providers** and
-choose **Edit** for your provider. Check **Connections at once** for
-M3U or **Use the account’s limit** for Xtream. Stay within your provider’s limit.
+If the limit looks wrong, confirm it with your provider. Open
+**Settings → Live TV → Providers** and choose **Edit** for that provider.
+
+- **M3U** — Set **Connections at once** to the confirmed limit.
+- **Xtream** — If the provider doesn’t report a limit, Bosh assumes
+  one connection. To enter the confirmed limit yourself, clear
+  **Use the account’s limit** and set **Connections at once**.
+
+Choose **Save**, then check **Recordings → Coming up** again.

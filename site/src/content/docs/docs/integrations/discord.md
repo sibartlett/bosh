@@ -37,8 +37,12 @@ administrator about access.
 
 **Everyone** lets each profile set up its own webhook. It doesn’t
 subscribe anyone to server alerts or change who can read a channel
-in Discord. Bosh never sends [sign-in and security alerts](/docs/using-bosh/manage-notifications/#check-security-alerts)
-there.
+in Discord.
+
+Bosh never sends your [personal sign-in and security alerts](/docs/using-bosh/manage-notifications/#check-security-alerts)
+to Discord. Administrators can receive a separate warning about
+repeated sign-in failures. It includes no names, addresses or device
+details.
 
 ## Create a webhook
 
