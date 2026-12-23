@@ -30,6 +30,10 @@ fn from_git() -> Option<String> {
     // Only this repository's: git looks in the folders above too, and a
     // source archive can be unpacked inside another.
     if !Path::new("../../.git").exists() {
+        // Said, or a build cache shared between folders gives this answer
+        // to a build of the repository too. A file that isn't there counts
+        // as changed, so each such build asks again.
+        println!("cargo:rerun-if-changed=../../.git");
         return None;
     }
     let Some(commit) = git(&["rev-parse", "HEAD"]) else {

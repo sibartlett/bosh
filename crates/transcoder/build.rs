@@ -7,7 +7,7 @@
 //! (Pley's icon isn't brought; Bosh's comes with the design pass.)
 
 use std::env;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn main() {
@@ -61,11 +61,20 @@ END
 }
 
 /// `BOSH_COMMIT` when set (builds without the repository, such as Docker's),
-/// else git's short hash, else "unknown". Rebuilt when HEAD moves.
+/// else this repository's short hash, else "unknown". Rebuilt when HEAD moves.
 fn commit() -> String {
     println!("cargo:rerun-if-env-changed=BOSH_COMMIT");
     if let Some(given) = env::var("BOSH_COMMIT").ok().map(|c| c.trim().to_owned()).filter(|c| !c.is_empty()) {
         return given.chars().take(9).collect();
+    }
+    // Only this repository's: git looks in the folders above too, and a
+    // source archive can be unpacked inside another.
+    if !Path::new("../../.git").exists() {
+        // Said, or a build cache shared between folders gives this answer
+        // to a build of the repository too. A file that isn't there counts
+        // as changed, so each such build asks again.
+        println!("cargo:rerun-if-changed=../../.git");
+        return "unknown".into();
     }
     let git = |args: &[&str]| {
         Command::new("git")
@@ -83,5 +92,10 @@ fn commit() -> String {
     {
         println!("cargo:rerun-if-changed={watched}");
     }
-    git(&["rev-parse", "--short=9", "HEAD"]).unwrap_or_else(|| "unknown".into())
+    git(&["rev-parse", "--short=9", "HEAD"]).unwrap_or_else(|| {
+        // Git can't read it, or isn't installed: asked again at every build,
+        // as a file that isn't there counts as changed.
+        println!("cargo:rerun-if-changed=../../.git/unread");
+        "unknown".into()
+    })
 }
