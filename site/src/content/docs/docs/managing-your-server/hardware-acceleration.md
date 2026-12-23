@@ -59,7 +59,15 @@ start a new login session before starting Bosh again.
 
 ## Check a conversion
 
-Return to **Settings → Playback** and check **Hardware found** again.
-With **Video conversion** on, play a movie and choose a lower resolution
-in the player’s **Settings → Quality**. [Find the conversion in Activity](/docs/managing-your-server/monitor-your-server/#was-the-server-busy-when-playback-stalled). If your hardware can’t
-encode the format you need, Bosh can still use the processor.
+1. Return to **Settings → Playback** and check **Hardware found** again.
+2. With **Video conversion** on, play a movie and choose a lower
+   resolution in the player’s **Settings → Quality**.
+3. While the movie plays, open [Activity → Now playing](/docs/managing-your-server/monitor-your-server/#whos-watching-right-now)
+   in another tab. Find your device and look for **Video Transcoding**
+   or **Video and Audio Transcoding**.
+
+This confirms that Bosh is converting the video. If the hardware can’t
+encode the format you need, Bosh can still use the processor. The
+[Dashboard](/docs/managing-your-server/monitor-your-server/#was-the-server-busy-when-playback-stalled)
+shows hardware use across the server. It can’t tell you which encoder
+handled this movie.

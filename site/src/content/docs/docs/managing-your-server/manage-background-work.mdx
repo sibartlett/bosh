@@ -11,16 +11,20 @@ waiting for its artwork.
 
 ## Where’s the movie I added?
 
-1. In **Settings → Libraries**, check that the folder is **Online**.
-   Once the file has finished copying, wait at least a minute and
-   choose **Scan now**. Check the file count when the scan finishes.
-2. Return to **Activity → Tasks** and check **Scans** for progress
+1. If you haven’t started a scan, open **Settings → Libraries** and
+   check that the folder is **Online**. Wait at least a minute after
+   copying finishes, then choose **Scan now**.
+2. In **Activity → Tasks**, check **Scans** for progress
    or the last result. **Reading files** covers the next step, when
    Bosh checks the video and audio tracks.
    If the file is missing, [check the scan results](/docs/troubleshooting/missing-media/#check-a-single-file).
-3. During **Identifying**, Bosh looks up the title. If Bosh can’t decide which
-   movie you added, open **Settings → Libraries → Needs a match**
-   and [choose the right movie](/docs/managing-your-server/libraries/#correct-a-match).
+3. During **Identifying**, Bosh looks up the movie on TMDB. If the
+   movie still appears under its file name, check **Settings → Connections**.
+   - If TMDB says **No key**, [connect TMDB](/docs/integrations/tmdb/).
+     Until then, movies play under their file names.
+   - If TMDB says **Working** but Bosh can’t identify the movie,
+     open **Settings → Libraries → Needs a match** and
+     [choose the right movie](/docs/managing-your-server/libraries/#correct-a-match).
 4. Look under **Artwork** while Bosh fetches pictures. Open the movie and check the title,
    year and poster. If only the poster is missing, [check the artwork source](/docs/integrations/tmdb/#missing-posters).
 
@@ -39,8 +43,11 @@ To investigate a failure in **Activity → Tasks**, follow these steps.
 
 1. Under **Past runs**, choose the **Kind** of work and select **Failed**.
 2. Read the reason. If you see **Which**, open it to find the affected files.
-3. Fix the cause, then choose **Try again** if available. Switch back
-   to **Everything** to check the result.
+3. Fix the cause, then use the retry button if one appears.
+   - **Try again** retries one failed job or one video’s seek previews.
+   - **Try them again** under **Which** retries all eligible files
+     from that run together.
+4. Switch back to **Everything** to check the result.
 
 ## Choose server quiet hours
 

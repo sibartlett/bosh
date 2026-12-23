@@ -18,13 +18,16 @@ If they stop, choose **Try now**.
 2. Check whether the device is at home or away. Read the playback
    method beside the quality. For example, **Direct Play** means the
    device can play the file as it is.
-3. Select **How it plays**. Compare **Chosen** with **Playing** to see
-   whether the quality changed. **Why** explains the playback method.
-   [Compare the original and outgoing tracks](/docs/reference/playback-and-transcoding/) to see what changed.
+3. Select **How it plays**. Read **Why** and
+   [compare the original and outgoing tracks](/docs/reference/playback-and-transcoding/).
+4. **Chosen** shows the viewer’s setting. **Playing** shows the current
+   quality. With **Automatic**, Bosh can play at **Original** from the
+   start. Ask the viewer to check **Last step** in the web player’s
+   **Settings → How it plays** to see whether Bosh adjusted the quality.
 
 <figure>
 
-![Riley has paused Llama Drama at 0:34 on the Kitchen iPad. How it plays is highlighted below Direct Play.](../../../../assets/docs/now-playing.webp)
+![Riley paused 34 seconds into Llama Drama on the Kitchen iPad. How it plays is highlighted below Direct Play.](../../../../assets/docs/now-playing.webp)
 
 <figcaption>In the [demo’s simulated session](/demo/activity), open **How it plays** to check Riley’s stream without interrupting it.</figcaption>
 </figure>
@@ -57,17 +60,20 @@ for work that’s already finished. If the same files keep failing,
 1. Open **Activity → Downloads** and find the title, profile and
    destination device. **Queued** means the job is in line.
    **Converting** shows how much of the file the server has prepared.
-2. When it says **Ready**, ask the person to open Bosh on that device
-   and stay connected. **Downloading** shows the transfer to the device.
-3. On the receiving device, open **Downloads → This device**.
-   Wait for the title to appear under **On this device** before
+2. When it says **Ready**, ask the person to open Bosh in the browser
+   or app listed for that device. On an iPhone or iPad, open Bosh
+   [from the Home Screen](/docs/using-bosh/watch-offline/#before-you-start).
+   Stay connected while **Downloading** shows the transfer progress.
+3. On the receiving device, choose the profile shown in Activity.
+   Open **Downloads → This device** and look
+   for the title under **On this device** before
    [going offline](/docs/using-bosh/watch-offline/#find-your-downloads).
 
 <figure>
 
 ![Sprite Fright is marked Ready for Alex’s iPhone to collect.](../../../../assets/docs/ready-download.webp)
 
-<figcaption>In the [simulated download queue](/demo/activity/downloads), Alex still needs to open Bosh on the iPhone to collect *Sprite Fright*.</figcaption>
+<figcaption>In the [simulated download queue](/demo/activity/downloads), *Sprite Fright* is ready. Alex still needs to open Bosh from the iPhone’s Home Screen to collect it.</figcaption>
 </figure>
 
 Bosh clears uncollected files after seven days, or sooner if the space
@@ -80,12 +86,13 @@ Open **Dashboard** and choose **24 hours** to compare hours, or **7 days**
 or **30 days** to compare days. Choose **Show as a table** below a chart
 to compare exact values.
 
-- **The processor** compares Bosh with the whole computer. If the
-  computer was busy but Bosh used very little, check what else was
-  running. Compare **Memory** the same way.
-- **The transcoder’s video conversions** shows how many ran at once.
-  Check whether they reached the configured limit and, when shown,
-  how much work used [hardware acceleration](/docs/managing-your-server/hardware-acceleration/).
+- **The processor** shows average use for each hour or day. If the
+  whole computer was busy but Bosh used very little, check what else
+  was running. Compare **Memory** the same way.
+- **The transcoder’s video conversions** shows the most conversions
+  running at once in each hour or day. Check whether they reached the
+  configured limit. The [hardware acceleration](/docs/managing-your-server/hardware-acceleration/)
+  percentage, when shown, covers all conversions over the selected period.
 - **The network** shows how much data Bosh sent at home and away.
   For a problem happening now, check **Sending now** for the busiest
   clients over the last ten seconds. Downloads also use bandwidth.

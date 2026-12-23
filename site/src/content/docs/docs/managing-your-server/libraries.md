@@ -17,8 +17,10 @@ see the new files before you add them.
   Give it a name, choose the kind and [select a folder](/docs/managing-your-server/media-folders/).
   After adding it, [check who has access](/docs/managing-your-household/viewing-limits/).
 
-If you’ve added files to a folder Bosh already watches, choose **Scan now**
-to find them right away. To follow identification and artwork after the scan, [check Activity → Tasks](/docs/managing-your-server/manage-background-work/).
+If you’ve added files to a folder Bosh already watches, wait at least
+a minute after copying finishes, then choose **Scan now**. Follow the
+scan, title lookup and artwork in [Activity → Tasks](/docs/managing-your-server/manage-background-work/#wheres-the-movie-i-added).
+
 If a file is missing, [check the scan results](/docs/troubleshooting/missing-media/#check-a-single-file).
 If the whole folder is **Offline**, reconnect the drive and choose **Check again**.
 If you deleted files and their titles still show, [forget the files](/docs/troubleshooting/missing-media/#when-a-title-says-it-cant-play).
