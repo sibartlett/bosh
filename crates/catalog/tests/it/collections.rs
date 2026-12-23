@@ -7,8 +7,8 @@
 use std::sync::Arc;
 
 use catalog::{
-    Access, Catalog, CatalogError, CollectionChange, CollectionKind, CollectionOrder, ListKind, MoveTo, NewCollection,
-    RowPlace, RowWork, Rule, RuleScope, SmartRule, merge_in_order,
+    Access, Catalog, CatalogError, Collection, CollectionChange, CollectionKind, CollectionOrder, ListKind, MoveTo,
+    NewCollection, RowPlace, RowWork, Rule, RuleScope, SmartRule, merge_in_order,
 };
 use context::{Context, ManualClock, SeededRandom};
 use serde_json::json;
@@ -642,6 +642,140 @@ async fn an_empty_viewer_collection_is_listed_unless_limits_empty_it() {
         assert!(f.catalog.listed_when_empty(&all, PROFILE, &made).await.unwrap(), "emptied by what it watched");
         assert!(!f.catalog.listed_when_empty(&nothing, PROFILE, &made).await.unwrap(), "emptied by its limits");
     }
+}
+
+/// A library's collections are worked out together for a list: each is
+/// shown, holding what it does, exactly as it would be asked alone.
+#[tokio::test]
+async fn collections_listed_together_are_shown_as_each_would_be_alone() {
+    let (f, [inception, heat, _, paddington]) = movies().await;
+    // A show whose third episode has no copy left, and whose second is in
+    // the first's file, so is never listed itself.
+    let [show, season, first, second, third] = [701, 702, 703, 704, 705].map(Uuid::from_u128);
+    let mut tx = f.db.write().await.unwrap();
+    for (id, kind, parent, copies) in [
+        (show, "show", None, 0),
+        (season, "season", Some(show), 0),
+        (first, "episode", Some(season), 1),
+        (second, "episode", Some(season), 1),
+        (third, "episode", Some(season), 0),
+    ] {
+        sqlx::query(
+            r#"INSERT INTO works (id, kind, parent_id, root_id, language, title, sort_title, "index", origin, seq)
+               VALUES (?1, ?2, ?3, ?4, 'en', 'A title', 'a title', 1, 'provider', 0)"#,
+        )
+        .bind(id)
+        .bind(kind)
+        .bind(parent)
+        .bind(show)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        )
+        .bind(MOVIES)
+        .bind(id)
+        .bind(parent)
+        .bind(show)
+        .bind(kind)
+        .bind(copies)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    for (copy, work, part_of) in [(801, first, None), (802, second, Some(Uuid::from_u128(801))), (803, third, None)] {
+        sqlx::query(
+            "INSERT INTO copies (id, work_id, part_of, origin, added, seq) VALUES (?1, ?2, ?3, 'scanned', 0, 0)",
+        )
+        .bind(Uuid::from_u128(copy))
+        .bind(work)
+        .bind(part_of)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    for (work, kind, value) in
+        [(heat, "label", "Scary"), (first, "genre", "Crime"), (second, "genre", "Western"), (third, "genre", "Family")]
+    {
+        sqlx::query("INSERT INTO work_tags (work_id, kind, value) VALUES (?1, ?2, ?3)")
+            .bind(work)
+            .bind(kind)
+            .bind(value)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    // The profile has seen everything but Up.
+    for work in [inception, heat, paddington, first, second, third] {
+        sqlx::query(
+            "INSERT INTO work_states (profile_id, work_id, watched, times_watched, seq) VALUES (?1, ?2, 1, 1, 0)",
+        )
+        .bind(PROFILE)
+        .bind(work)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+
+    let unwatched = json!({ "field": "watch_state", "op": "is", "values": ["unwatched"] });
+    let listed = json!({ "field": "in_my_list", "op": "is", "values": [true] });
+    let genre = |op: &str, genre: &str| json!({ "field": "genre", "op": op, "values": [genre] });
+    let matches = [
+        json!({ "all": [unwatched] }),
+        json!({ "all": [listed] }),
+        json!({ "all": [unwatched, genre("is", "Crime")] }),
+        // Read after one that already leaves nothing.
+        json!({ "all": [listed, genre("is", "Crime"), genre("is_not", "Family")] }),
+        json!({ "all": [unwatched, genre("is", "Family")] }),
+        json!({ "all": [genre("is_not", "Family"), listed] }),
+        json!({ "all": [unwatched, genre("is", "Western")] }),
+        json!({ "all": [listed, { "any": [genre("is", "Western"), genre("is", "Family")] }] }),
+        json!({ "any": [listed, genre("is", "Western")] }),
+        // Not about the viewer: hidden when it's empty.
+        json!({ "all": [genre("is", "Crime")] }),
+    ];
+    let mut made = vec![f.catalog.add_collection(manual("By hand")).await.unwrap()];
+    for library in [MOVIES, OTHER] {
+        for kind in ["movie", "show", "episode"] {
+            for matching in &matches {
+                let sort = ["title", "random"][made.len() % 2];
+                let rule = json!({ "version": 1, "kind": kind, "match": matching, "limit": 2, "sort": { "by": sort } });
+                let rule = Some(SmartRule::parse(&rule).unwrap());
+                // Not kept, so no library refuses a kind it doesn't hold.
+                let id = Uuid::from_u128(9000 + made.len() as u128);
+                made.push(Collection { id, library, rule, kind: CollectionKind::Smart, ..made[0].clone() });
+            }
+        }
+    }
+    let hiding = |label: &str| vec![Rule { hidden: vec![label.into()], ..Rule::default() }];
+    let accesses = [
+        Access::everything(),
+        Access::new(None, hiding("Scary")),
+        Access::new(Some(vec![OTHER]), Vec::new()),
+        Access::new(None, vec![Rule { only: true, shown: vec!["Kids".into()], ..Rule::default() }]),
+    ];
+    let mut emptied = Vec::new();
+    for access in &accesses {
+        let mut expected = Vec::new();
+        for collection in &made {
+            if f.catalog.collection_shown_to(access, PROFILE, collection).await.unwrap() {
+                let held = f.catalog.collection_works(access, PROFILE, collection, None, 0, 100).await.unwrap();
+                expected.push((collection.id, held.1, held.0));
+            }
+        }
+        let shown = f.catalog.collections_shown(access, PROFILE, made.clone(), false).await.unwrap();
+        let shown: Vec<(Uuid, i64, Vec<Uuid>)> =
+            shown.into_iter().map(|(collection, look)| (collection.id, look.count, look.first)).collect();
+        assert_eq!(shown, expected, "as {access:?}");
+        emptied.push(shown.iter().filter(|(_, count, _)| *count == 0).count());
+        let admin = f.catalog.collections_shown(access, PROFILE, made.clone(), true).await.unwrap();
+        assert_eq!(admin.len(), made.len(), "administrators see every one");
+    }
+    assert!(emptied[0] > emptied[1] && emptied[1] > emptied[2] && emptied[2] > 0, "{emptied:?}");
+    assert_eq!(emptied[3], 0, "its limits hide everything, so nothing's listed");
 }
 
 #[tokio::test]

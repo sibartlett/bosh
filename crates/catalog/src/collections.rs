@@ -10,10 +10,11 @@
 //! one an administrator deletes stays deleted until New collection makes
 //! it again.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use futures_util::{StreamExt as _, TryStreamExt as _};
 use serde_json::json;
+use tokio::sync::OnceCell;
 use uuid::Uuid;
 
 use crate::rules::{RuleFound, RulePlace, RuleScope, SmartRule};
@@ -612,7 +613,7 @@ impl Catalog {
         if collections.len() > ROWS_AT_MOST {
             return Err(invalid("collections", "catalog.collections.tooManyRows"));
         }
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = HashSet::new();
         if !collections.iter().all(|c| seen.insert(*c)) {
             return Err(invalid("collections", "catalog.collections.rowTwice"));
         }
@@ -1421,6 +1422,49 @@ impl Catalog {
         Ok(found.into_iter().map(|(id, (works, total))| (id, (total, ids_of(works)))).collect())
     }
 
+    /// [`Self::collection_counts`] of those of `collections` shown to
+    /// `profile`, not an administrator's, as [`Self::collection_shown`]
+    /// says of each: worked out together, so a library with many that what
+    /// it watched leaves empty costs little more to list.
+    pub(crate) async fn shown_counts(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        collections: &[Collection],
+        first: u32,
+    ) -> Result<HashMap<Uuid, (i64, Vec<Uuid>)>, CatalogError> {
+        // Each library's works of a kind that `access` sees, read when a
+        // collection there first needs them.
+        let seen: HashMap<(Uuid, &str), OnceCell<HashSet<Uuid>>> = collections
+            .iter()
+            .filter_map(|c| c.rule.as_ref().map(|rule| ((c.library, rule.kind.as_str()), OnceCell::new())))
+            .collect();
+        let each: Vec<_> = collections
+            .iter()
+            .map(|collection| {
+                let seen = &seen;
+                async move {
+                    let viewer = collection.rule.as_ref().filter(|rule| rule.for_the_viewer());
+                    let seen = viewer.and_then(|rule| seen.get(&(collection.library, rule.kind.as_str())));
+                    let (works, total, shown) = if let (Some(rule), Some(seen)) = (viewer, seen) {
+                        let order = sort_order(&collection.sort);
+                        let (found, shown) = self
+                            .evaluate_to_list(access, profile, rule, collection.library, order, first, seen)
+                            .await?;
+                        (found.items.into_iter().map(|w| w.id).collect(), found.total, shown)
+                    } else {
+                        let (works, total) = self.collection_works(access, profile, collection, None, 0, first).await?;
+                        (works, total, total > 0)
+                    };
+                    Ok::<_, CatalogError>(shown.then_some((collection.id, (total, works))))
+                }
+            })
+            .collect();
+        let found: Vec<Option<_>> =
+            futures_util::stream::iter(each).buffer_unordered(READ_AT_ONCE).try_collect().await?;
+        Ok(found.into_iter().flatten().collect())
+    }
+
     /// Each of `collections`' first `first` works for a row, in its order,
     /// as `access` sees them for `profile`: by collection.
     pub async fn row_works(
@@ -1467,7 +1511,7 @@ pub fn merge_in_order(lists: &[Vec<RowWork>], descending: bool) -> Vec<Uuid> {
         by_key.then_with(|| a.sort_title.cmp(&b.sort_title)).then_with(|| a.id.cmp(&b.id)).is_lt()
     };
     let mut at = vec![0; lists.len()];
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     let mut merged = Vec::new();
     loop {
         // The list whose next work comes first: one without a place at

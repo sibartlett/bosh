@@ -26,6 +26,7 @@ use std::collections::{HashMap, HashSet};
 
 use i18n::Text;
 use serde_json::{Map, Value, json};
+use tokio::sync::OnceCell;
 use uuid::Uuid;
 
 use crate::ids_json;
@@ -864,6 +865,23 @@ impl Catalog {
         limit: u32,
     ) -> Result<RuleFound, CatalogError> {
         let matched = self.matching(access, profile, rule, scope).await?;
+        self.list_matched(access, profile, rule, scope, matched, offset, limit).await
+    }
+
+    /// A page of the works that meet a rule's conditions (`matched`, as
+    /// [`Self::matching`] finds them) and `access` sees, in the rule's
+    /// order, as its limit lets.
+    #[allow(clippy::too_many_arguments, reason = "the evaluation's own, and what it matched")]
+    async fn list_matched(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        rule: &SmartRule,
+        scope: RuleScope,
+        matched: Option<HashSet<Uuid>>,
+        offset: u32,
+        limit: u32,
+    ) -> Result<RuleFound, CatalogError> {
         let mut query = WorksQuery {
             kinds: vec![rule.kind.clone()],
             libraries: scope.libraries(),
@@ -915,15 +933,33 @@ impl Catalog {
         offset: u32,
         limit: u32,
     ) -> Result<RuleFound, CatalogError> {
+        let matched = self.matching(access, profile, rule, scope).await?;
+        self.list_matched_in(access, profile, rule, scope, order, matched, offset, limit).await
+    }
+
+    /// [`Self::list_matched`], listed in `order`, as
+    /// [`Catalog::evaluate_rule_in`] lists.
+    #[allow(clippy::too_many_arguments, reason = "the evaluation's own, the order and what it matched")]
+    async fn list_matched_in(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        rule: &SmartRule,
+        scope: RuleScope,
+        order: Option<(&str, bool)>,
+        matched: Option<HashSet<Uuid>>,
+        offset: u32,
+        limit: u32,
+    ) -> Result<RuleFound, CatalogError> {
         let Some((sort, descending)) = order else {
-            return self.evaluate_rule(access, profile, rule, scope, offset, limit).await;
+            return self.list_matched(access, profile, rule, scope, matched, offset, limit).await;
         };
         let mut sorted = rule.clone();
         (sorted.sort, sorted.descending) = (sort.to_owned(), descending);
         let Some(cap) = rule.limit else {
-            return self.evaluate_rule(access, profile, &sorted, scope, offset, limit).await;
+            return self.list_matched(access, profile, &sorted, scope, matched, offset, limit).await;
         };
-        let chosen = self.evaluate_rule(access, profile, rule, scope, 0, cap).await?;
+        let chosen = self.list_matched(access, profile, rule, scope, matched, 0, cap).await?;
         let query = WorksQuery {
             kinds: vec![rule.kind.clone()],
             libraries: scope.libraries(),
@@ -937,6 +973,72 @@ impl Catalog {
         };
         let page = self.query_works(access, &query).await?;
         Ok(RuleFound { items: page.items, total: chosen.total })
+    }
+
+    /// The first `limit` works of a rule about the person looking, for a
+    /// collection in `library` ([`Catalog::evaluate_rule_in`]), and whether
+    /// it's listed: when it holds some, or when it would were its
+    /// conditions about that person all met. For a list of collections:
+    /// what its other conditions keep is read once for both, and the
+    /// library's works once for them all (`seen`).
+    #[allow(clippy::too_many_arguments, reason = "the evaluation's own, and what's shared")]
+    pub(crate) async fn evaluate_to_list(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        rule: &SmartRule,
+        library: Uuid,
+        order: Option<(&str, bool)>,
+        limit: u32,
+        seen: &OnceCell<HashSet<Uuid>>,
+    ) -> Result<(RuleFound, bool), CatalogError> {
+        let scope = RuleScope::Library(library);
+        let mut cx = Evaluation::new(self, access, profile, &rule.kind, scope);
+        cx.kept = Some(Vec::new());
+        let matched = cx.matched(rule).await?;
+        let found = self.list_matched_in(access, profile, rule, scope, order, matched, 0, limit).await?;
+        if found.total > 0 {
+            return Ok((found, true));
+        }
+        let anyone = cx.matched(&rule.without_the_viewer()).await?;
+        let seen = seen.get_or_try_init(|| self.library_works_seen(access, library, &rule.kind)).await?;
+        Ok((found, anyone.map_or(!seen.is_empty(), |works| !works.is_disjoint(seen))))
+    }
+
+    /// Every work of `kind` in `library` that `access` sees, as
+    /// [`Catalog::query_works`] lists them.
+    async fn library_works_seen(
+        &self,
+        access: &Access,
+        library: Uuid,
+        kind: &str,
+    ) -> Result<HashSet<Uuid>, CatalogError> {
+        if !access.sees_library(library) {
+            return Ok(HashSet::new());
+        }
+        let rules = access.rules_json();
+        Ok(sqlx::query_scalar!(
+            r#"SELECT w.id AS "id!: Uuid" FROM library_works v JOIN works w ON w.id = v.work_id
+               WHERE v.library_id = ?1 AND v.kind = ?2
+                 -- An episode with a copy of its own: a double file's second is its first's.
+                 AND (w.kind <> 'episode' OR (v.copies > 0 AND EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id
+                                                                       AND c.part_of IS NULL)))
+                 AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))"#,
+            library,
+            kind,
+            rules
+        )
+        .fetch_all(self.db.read())
+        .await?
+        .into_iter()
+        .collect())
     }
 
     /// [`Catalog::evaluate_rule_in`] a page at a time, by keyset
@@ -1027,11 +1129,7 @@ impl Catalog {
         rule: &SmartRule,
         scope: RuleScope,
     ) -> Result<Option<HashSet<Uuid>>, CatalogError> {
-        if rule.matching.clauses.is_empty() {
-            return Ok(None);
-        }
-        let mut cx = Evaluation { catalog: self, kind: &rule.kind, access, profile, scope, universe: None };
-        cx.group(&rule.matching).await.map(Some)
+        Evaluation::new(self, access, profile, &rule.kind, scope).matched(rule).await
     }
 }
 
@@ -1069,9 +1167,24 @@ struct Evaluation<'a> {
     /// Every work of the kind in the scope, read once a condition says
     /// "not".
     universe: Option<HashSet<Uuid>>,
+    /// What each condition not about the person looking kept, when the
+    /// rule is evaluated again without those that are.
+    kept: Option<Vec<(Condition, HashSet<Uuid>)>>,
 }
 
-impl Evaluation<'_> {
+impl<'a> Evaluation<'a> {
+    fn new(catalog: &'a Catalog, access: &'a Access, profile: Uuid, kind: &'a str, scope: RuleScope) -> Self {
+        Self { catalog, kind, access, profile, scope, universe: None, kept: None }
+    }
+
+    /// The works that meet `rule`'s conditions; `None` for every work.
+    async fn matched(&mut self, rule: &SmartRule) -> Result<Option<HashSet<Uuid>>, CatalogError> {
+        if rule.matching.clauses.is_empty() {
+            return Ok(None);
+        }
+        self.group(&rule.matching).await.map(Some)
+    }
+
     fn group<'b>(
         &'b mut self,
         group: &'b Group,
@@ -1119,8 +1232,21 @@ impl Evaluation<'_> {
         Ok(self.universe.get_or_insert_with(HashSet::new))
     }
 
-    /// The works a condition keeps.
+    /// The works a condition keeps, read once when they're to be kept.
     async fn condition(&mut self, condition: &Condition) -> Result<HashSet<Uuid>, CatalogError> {
+        if let Some((_, works)) = self.kept.iter().flatten().find(|(c, _)| c == condition) {
+            return Ok(works.clone());
+        }
+        let works = self.read(condition).await?;
+        if let Some(kept) = &mut self.kept
+            && spec(&condition.field).is_some_and(|s| !s.viewer)
+        {
+            kept.push((condition.clone(), works.clone()));
+        }
+        Ok(works)
+    }
+
+    async fn read(&mut self, condition: &Condition) -> Result<HashSet<Uuid>, CatalogError> {
         let negated = matches!(condition.op.as_str(), "is_not" | "not_contains" | "not_in_last" | "not_set");
         let positive = self.positive(condition).await?;
         if !negated {
