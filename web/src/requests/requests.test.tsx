@@ -2,6 +2,7 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { at, me, serve, start, type Route } from "../testing";
+import { forgetAnnounced } from "../ui/backOut";
 import { goingOfWants, stateWords, whatAsked } from "./data";
 import { missingSeasons } from "./WorkRequest";
 
@@ -402,14 +403,14 @@ test("each row's See all opens its whole list as a grid, and one requested there
   expect(within(grid).queryByRole("button", { name: "Request Old Ask" })).toBeNull();
   // Its date in another year says the year.
   expect(within(grid).getByText("2026 · Out January 8, 2027")).toBeTruthy();
-  document.getElementById("announce")?.replaceChildren();
+  forgetAnnounced();
   await userEvent.click(within(grid).getByRole("button", { name: "Request Low Tide" }));
   const requested = await within(grid).findByRole("link", { name: "Low Tide, 2026, Requested" });
   // Request gave way to its state: the poster has focus, so a remote stays on the card.
   expect(document.activeElement).toBe(requested);
-  // Its label says it's requested: it isn't announced as well.
-  await new Promise((done) => setTimeout(done, 100));
-  expect(document.getElementById("announce")?.textContent ?? "").toBe("");
+  // Its label says it's requested: it isn't announced as well. The region
+  // would be there again as soon as anything was, its words a moment after.
+  expect(document.getElementById("announce")).toBeNull();
   expect(sent.filter((s) => s.route === "GET /api/v1/requests/rows/cinemas").length).toBe(1);
   // The way back is to Requests.
   const back = screen.getByRole("heading", { level: 1 }).closest(".library")!.querySelector("a.back");

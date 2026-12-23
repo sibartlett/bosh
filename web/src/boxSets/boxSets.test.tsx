@@ -2,6 +2,7 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { at, events, me, serve, settled, start, type Handler } from "../testing";
+import { forgetAnnounced } from "../ui/backOut";
 
 vi.mock("hls.js", () => ({ default: class {} }));
 
@@ -455,7 +456,7 @@ test("a box set's film that isn't here, once requested, keeps the focus on its s
   });
   start("/box-sets/b1");
   const request = await screen.findByRole("button", { name: "Request The Hunger Games: Catching Fire" });
-  document.getElementById("announce")?.remove();
+  forgetAnnounced();
   await userEvent.click(request);
   // Request gives way to its state, which takes the focus rather than the page.
   await waitFor(() => expect(document.activeElement?.classList.contains("rq-line")).toBe(true));
