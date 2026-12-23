@@ -3,10 +3,13 @@
 //! every operation asked by no one, by a member, and by an administrator
 //! who hasn't confirmed administration, about the member's account and
 //! about their own. A route added is checked from the document, with
-//! nothing to add here unless it needs something that's there.
+//! nothing to add here unless it needs something that's there. The server
+//! has every part a route asks for, with stand-ins on this computer for
+//! what's elsewhere (TMDB, Radarr, a picture's server).
 
 #![allow(clippy::unwrap_used)]
 
+use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
@@ -14,12 +17,14 @@ use std::time::{Duration, UNIX_EPOCH};
 use accounts::{Accounts, Device};
 use api::{Api, SessionAuth};
 use axum::body::Body;
+use axum::extract::ConnectInfo;
 use axum::http::{Request, StatusCode, header};
 use catalog::{Catalog, NewLibrary, NewLocation, Probed};
 use context::{Context, ManualClock, SeededRandom};
 use http_body_util::BodyExt;
-use integrations::Connections;
+use integrations::{Connections, OutsideClient, Role};
 use serde_json::{Map, Value, json};
+use servarr::fake::{FakeMovie, FakeServarr};
 use sha2::{Digest, Sha256};
 use tower::ServiceExt;
 use transcoder_api::{MediaInfo, MediaStream, StreamKind};
@@ -43,8 +48,12 @@ struct Server {
     router: axum::Router,
     admin: Who,
     member: Who,
-    /// What plays.
+    away: away::Away,
+    /// What plays, and its library.
     film: Uuid,
+    library: Uuid,
+    _tmdb: metadata_tmdb::fake::FakeTmdb,
+    _radarr: FakeServarr,
 }
 
 /// What a route answered: its status, and its error's code and message.
@@ -82,8 +91,14 @@ const SIGN_IN_FIRST: &str = "Sign in first.";
 /// What a route only administrators may ask says to anyone else.
 const ADMINS_ONLY: &str = "Only administrators can do that.";
 
-/// A film every profile may play.
-async fn film(db: &db::Db, context: &Context, catalog: &Catalog, connections: &Connections, media: &Path) -> Uuid {
+/// A film every profile may play, and its library.
+async fn film(
+    db: &db::Db,
+    context: &Context,
+    catalog: &Catalog,
+    connections: &Connections,
+    media: &Path,
+) -> (Uuid, Uuid) {
     let film = media.join("Heat (1995).mp4");
     std::fs::write(&film, vec![7u8; 4096]).unwrap();
     let file = std::fs::File::options().write(true).open(&film).unwrap();
@@ -96,7 +111,8 @@ async fn film(db: &db::Db, context: &Context, catalog: &Catalog, connections: &C
         country: "US".into(),
         locations: vec![NewLocation { connection, root: media.to_str().unwrap().to_owned() }],
     };
-    let location = catalog.add_library(library).await.unwrap().locations[0].id;
+    let added = catalog.add_library(library).await.unwrap();
+    let location = added.locations[0].id;
     let scanner = scan::Scanner::new(context.clone(), catalog.clone(), connections.clone());
     scanner.scan(location, || false).await.unwrap();
     let video = MediaStream { kind: StreamKind::Video, codec: "h264".into(), ..MediaStream::default() };
@@ -111,7 +127,86 @@ async fn film(db: &db::Db, context: &Context, catalog: &Catalog, connections: &C
         let probed = Probed { probe, version: 1, media: playback::probe::summary(&info) };
         assert!(catalog.probed(&file, &probed).await.unwrap());
     }
-    sqlx::query_scalar("SELECT id FROM works").fetch_one(db.read()).await.unwrap()
+    let film = sqlx::query_scalar("SELECT id FROM works").fetch_one(db.read()).await.unwrap();
+    (film, added.library.id)
+}
+
+/// Radarr, on this computer, which `library`'s requests go to, and a film
+/// there to ask it for ([`WANTED`]).
+async fn radarr(
+    db: &db::Db,
+    context: &Context,
+    catalog: &Catalog,
+    connections: &Connections,
+    library: Uuid,
+) -> FakeServarr {
+    let ronin = FakeMovie { tmdb: 8195, imdb: "tt0122690", title: "Ronin", year: 1998 };
+    let fake = FakeServarr::radarr(KEY, context.now_ms(), vec![ronin]).await;
+    let settings = json!({ "address": fake.address().as_str(), "api_key": KEY });
+    let roles = [Role::Fulfiller];
+    let connection = connections.store().create(&radarr::Radarr, "Radarr", &roles, settings).await.unwrap();
+    connections.open(connection.id).await.unwrap();
+    let target = catalog::ImportTarget { connection: connection.id, root_folder: None };
+    assert!(catalog.set_import_target(library, Some(&target)).await.unwrap());
+    let mut tx = db.write().await.unwrap();
+    for insert in [
+        "INSERT INTO works (id, kind, root_id, language, title, sort_title, year, origin, seq)
+         VALUES (?1, 'movie', ?1, 'en', 'Ronin', 'ronin', 1998, 'provider', 0)",
+        "INSERT INTO work_ids (provider, kind, value, work_id) VALUES ('tmdb', 'movie', '8195', ?1)",
+        "INSERT INTO library_works (library_id, work_id, root_id, kind, copies) VALUES (?2, ?1, ?1, 'movie', 0)",
+    ] {
+        sqlx::query(insert).bind(WANTED_ID).bind(library).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    fake
+}
+
+/// Pictures not fetched yet, of `film` and of a box set ([`PICTURE`],
+/// [`BOXSET`], [`COVER`]), and what fetches them: from this computer,
+/// standing in for `pictures.test`.
+async fn pictures(
+    db: &db::Db,
+    context: &Context,
+    catalog: &Catalog,
+    blobs: &metadata::Blobs,
+    film: Uuid,
+) -> Arc<metadata::Fetcher> {
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(20, 30).write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let png = png.into_inner();
+    let served = axum::Router::new().fallback(move || std::future::ready(([(header::CONTENT_TYPE, "image/png")], png)));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, served).await.unwrap() });
+    let mut tx = db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO box_sets (id, provider, provider_id, name, sort_name, created, seq)
+         VALUES (?1, 'tmdb', '1', 'A box set', 'box set', 0, 0)",
+    )
+    .bind(BOXSET_ID)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    for (id, owner, owner_id) in [(PICTURE_ID, "work_id", film), (COVER_ID, "box_set_id", BOXSET_ID)] {
+        let insert =
+            format!("INSERT INTO artwork (id, {owner}, kind, source, url) VALUES (?1, ?2, 'poster', 'provider', ?3)");
+        sqlx::query(sqlx::AssertSqlSafe(insert))
+            .bind(id)
+            .bind(owner_id)
+            .bind(PICTURE_URL)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let http = OutsideClient::pinned(
+        context.clone(),
+        integrations::Reach::Public,
+        integrations::Budget::new(context.clone(), integrations::Limits::default()),
+        integrations::Redactor::default(),
+        &[("pictures.test", address)],
+    );
+    metadata::Fetcher::new(catalog.clone(), blobs.clone(), http.unwrap())
 }
 
 async fn server() -> Server {
@@ -119,7 +214,7 @@ async fn server() -> Server {
     let db = crate::database(dir.path()).await;
     let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
     let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(11)));
-    let accounts = Accounts::new(context.clone(), db.clone());
+    let accounts = Accounts::new(context.clone(), db.clone()).with_secret_key(&[7; 32]);
     let code = accounts.setup_code().await.unwrap().unwrap();
     let device = Device { user_agent: "test".into(), address: None, path_home: None, address_outside: false };
     let owner = accounts.setup(&code, "Sam", PASSWORD, None, &device).await.unwrap();
@@ -132,6 +227,10 @@ async fn server() -> Server {
     tx.commit().await.unwrap();
     let mut registry = integrations::Registry::new();
     registry.register(Arc::new(sources_local::Local)).unwrap();
+    registry.register(Arc::new(radarr::Radarr)).unwrap();
+    let tmdb = metadata_tmdb::fake::FakeTmdb::start(KEY, Vec::new()).await;
+    let provider = metadata_tmdb::Tmdb::at(tmdb.api());
+    registry.register(Arc::new(provider.clone())).unwrap();
     let connections = Connections::new(
         context.clone(),
         db.clone(),
@@ -139,11 +238,39 @@ async fn server() -> Server {
         integrations::SecretKey::derive(&[1; 32]),
         dir.path().join("cache/connections"),
     );
-    let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
     let auth = Arc::new(SessionAuth::new(accounts.clone()));
     let catalog = Catalog::new(context.clone(), db.clone());
     let media = tempfile::tempdir().unwrap();
-    let film = film(&db, &context, &catalog, &connections, media.path()).await;
+    let (film, library) = film(&db, &context, &catalog, &connections, media.path()).await;
+    let radarr = radarr(&db, &context, &catalog, &connections, library).await;
+    let blobs = metadata::Blobs::new(dir.path().join("blobs"));
+    let fetcher = pictures(&db, &context, &catalog, &blobs, film).await;
+    let previews = playback::Previews::new(
+        context.clone(),
+        db.clone(),
+        catalog.clone(),
+        connections.clone(),
+        playback::Transcoders::new(),
+        dir.path().join("generated"),
+    );
+    let (settings, roles) = (json!({ "api_key": KEY }), [Role::MetadataProvider]);
+    let connected = connections.store().create(&provider, "TMDB", &roles, settings).await.unwrap();
+    connections.open(connected.id).await.unwrap();
+    let jobs = jobs::Jobs::builder(context.clone(), db.clone()).handler(previews.clone()).build();
+    previews.set_jobs(jobs.clone());
+    let hooks = automation::Hooks::new(context.clone(), db.clone());
+    let automation = automation::Automation::new(
+        context.clone(),
+        db.clone(),
+        catalog.clone(),
+        connections.clone(),
+        None,
+        hooks.clone(),
+        automation::Timings::default(),
+    );
+    let signer = away::Signer::from_seed(&[9; 32]).unwrap();
+    let address = away::Address { way: away::Way::Proxy, name: Some(HOST.into()) };
+    let away = away::Away::with_configured(db.clone(), context.clone(), signer, Some(address)).await.unwrap().0;
     let playback = playback::Playback::new(
         context.clone(),
         db.clone(),
@@ -166,7 +293,12 @@ async fn server() -> Server {
     let casting = crate::cast::casting(&context, &db, &catalog, &playback);
     let (_, push) = crate::push::fake(&db, context.clone());
     let api = Api::new(context.clone(), db.clone(), accounts, catalog, connections, jobs, auth)
-        .with_blobs(metadata::Blobs::new(dir.path().join("blobs")))
+        .with_blobs(blobs)
+        .with_fetcher(fetcher)
+        .with_previews(previews)
+        .with_hooks(hooks)
+        .with_automation(automation)
+        .with_away(Some(away.clone()))
         .with_playback(playback)
         .with_downloads(downloads)
         .with_live(live)
@@ -176,7 +308,22 @@ async fn server() -> Server {
         .with_push(push);
     let admin = Who { account: owner.me.account, profile: owner.me.profile };
     let member = Who { account: robin.account, profile: robin.profile };
-    Server { _dir: dir, _media: media, db, clock, context, router: api.router(), admin, member, film }
+    let router = api.router();
+    Server {
+        _dir: dir,
+        _media: media,
+        db,
+        clock,
+        context,
+        router,
+        admin,
+        member,
+        away,
+        film,
+        library,
+        _tmdb: tmdb,
+        _radarr: radarr,
+    }
 }
 
 impl Server {
@@ -222,24 +369,87 @@ impl Server {
         serde_json::from_slice::<Value>(&body).unwrap()["session"].as_str().unwrap().parse().unwrap()
     }
 
+    /// A request of `whose`'s for the film: a new one for each request, as
+    /// some remove it.
+    async fn requested(&self, whose: Who) -> Uuid {
+        let id = self.context.new_id();
+        let mut tx = self.db.write().await.unwrap();
+        // Through no connection there is, so nothing's to undo elsewhere.
+        sqlx::query(
+            "INSERT OR REPLACE INTO requests (id, profile_id, work_id, library_id, connection_id, episodes, made, seq)
+             VALUES (?1, ?2, ?3, ?4, ?1, 'all', 0, 0)",
+        )
+        .bind(id)
+        .bind(whose.profile)
+        .bind(self.film)
+        .bind(self.library)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        id
+    }
+
+    /// A check from away waiting for a phone, or with one `checking`: its
+    /// id. A new one for each request, as it runs once.
+    async fn away_check(&self, checking: bool) -> String {
+        // As often as an address may open one.
+        self.clock.advance(Duration::from_secs(10));
+        let check = self.away.start_away(away::Lookup::Skipped, true).await.unwrap().open.unwrap().id;
+        if checking {
+            self.away.phone_start(&check, PHONE.parse().unwrap(), away::PhoneAt::Away).await.unwrap();
+        }
+        check
+    }
+
+    /// `text`, a route's address or body, with what's there in place of
+    /// what stands for it, `whose` where it's someone's.
+    async fn filled(&self, text: &str, whose: Who) -> String {
+        let mut text = text.to_owned();
+        for (stands, id) in [
+            (ACCOUNT, whose.account),
+            (PROFILE, whose.profile),
+            (FILM, self.film),
+            (PICTURE, PICTURE_ID),
+            (BOXSET, BOXSET_ID),
+            (COVER, COVER_ID),
+            (WANTED, WANTED_ID),
+        ] {
+            text = text.replace(stands, &id.to_string());
+        }
+        if text.contains(SESSION) {
+            text = text.replace(SESSION, &self.session(whose).await.0.to_string());
+        }
+        if text.contains(PLAYING) {
+            text = text.replace(PLAYING, &self.playing(whose).await.to_string());
+        }
+        if text.contains(REQUEST) {
+            text = text.replace(REQUEST, &self.requested(whose).await.to_string());
+        }
+        for (stands, checking) in [(WAITING, false), (CHECKING, true)] {
+            if text.contains(stands) {
+                text = text.replace(stands, &self.away_check(checking).await);
+            }
+        }
+        text
+    }
+
     /// What `route` answers `who`, or no one, asked about `whose` account.
     async fn ask(&self, route: &Route, who: Option<Who>, whose: Who) -> Answer {
-        let mut uri = route.uri.replace(ACCOUNT, &whose.account.to_string());
-        uri = uri.replace(PROFILE, &whose.profile.to_string());
-        if uri.contains(SESSION) {
-            uri = uri.replace(SESSION, &self.session(whose).await.0.to_string());
-        }
-        if uri.contains(PLAYING) {
-            uri = uri.replace(PLAYING, &self.playing(whose).await.to_string());
-        }
-        let mut request = Request::builder().method(route.method.as_str()).uri(uri).header("x-requested-with", "web");
+        let uri = self.filled(&route.uri, whose).await;
+        let mut request = Request::builder()
+            .method(route.method.as_str())
+            .uri(uri)
+            .header(header::HOST, HOST)
+            .header("x-requested-with", "web")
+            .extension(ConnectInfo(SocketAddr::new(PHONE.parse().unwrap(), 50000)));
         if let Some(who) = who {
             request = request.header(header::COOKIE, format!("bosh_session={}", self.session(who).await.1));
         }
         let body = match &route.body {
             Some((kind, body)) => {
                 request = request.header(header::CONTENT_TYPE, *kind);
-                Body::from(body.clone())
+                Body::from(self.filled(body, whose).await)
             }
             None => Body::empty(),
         };
@@ -263,6 +473,31 @@ const SESSION: &str = "SESSION";
 /// A playback session.
 const PLAYING: &str = "PLAYING";
 
+/// The film that plays, and one of its pictures.
+const FILM: &str = "FILM";
+const PICTURE: &str = "PICTURE";
+const PICTURE_ID: Uuid = Uuid::from_u128(0x1001);
+/// A box set, and its poster.
+const BOXSET: &str = "BOXSET";
+const BOXSET_ID: Uuid = Uuid::from_u128(0x1002);
+const COVER: &str = "COVER";
+const COVER_ID: Uuid = Uuid::from_u128(0x1003);
+/// A film to request.
+const WANTED: &str = "WANTED";
+const WANTED_ID: Uuid = Uuid::from_u128(0x1004);
+/// A request for a film.
+const REQUEST: &str = "REQUEST";
+/// A check from away, waiting for a phone, and one with its phone.
+const WAITING: &str = "WAITING";
+const CHECKING: &str = "CHECKING";
+
+/// Bosh's address, which requests are sent to, from an address elsewhere.
+const HOST: &str = "bosh.example.com";
+const PHONE: &str = "203.0.113.9";
+const PICTURE_URL: &str = "http://pictures.test/poster.png";
+/// The API key the stand-ins take.
+const KEY: &str = "0123456789abcdef0123456789abcdef";
+
 /// The value of `path`'s parameter `name` where a made-up one would be
 /// answered before who asks is looked at.
 fn there(path: &str, name: &str) -> Option<&'static str> {
@@ -272,6 +507,24 @@ fn there(path: &str, name: &str) -> Option<&'static str> {
         "id" if path.starts_with("/api/v1/playback/{id}") => PLAYING,
         "session" if path.starts_with("/api/v1/playback/{session}") => PLAYING,
         "session" => SESSION,
+        "id" if path == "/api/v1/works/{id}/previews" => FILM,
+        "id" if path == "/api/v1/works/{id}/artwork/options/{option}" => FILM,
+        "option" if path.starts_with("/api/v1/works/{id}") => PICTURE,
+        "id" if path == "/api/v1/box-sets/{id}/posters/{option}" => BOXSET,
+        "option" if path.starts_with("/api/v1/box-sets/{id}") => COVER,
+        "id" if path.starts_with("/api/v1/requests/{id}") => REQUEST,
+        "id" if path.starts_with("/api/v1/away-check/{id}") => CHECKING,
+        _ => return None,
+    })
+}
+
+/// The body sent to the route `name` where a made-up one would be refused
+/// before what it asks for is looked at.
+fn sent(name: &str) -> Option<Value> {
+    Some(match name {
+        "POST /api/v1/away-check/start" => json!({ "check": WAITING }),
+        "POST /api/v1/requests" => json!({ "work": WANTED }),
+        "POST /api/v1/artwork/pictures/link" => json!({ "url": PICTURE_URL }),
         _ => return None,
     })
 }
@@ -282,7 +535,7 @@ struct Route {
     access: String,
     method: String,
     uri: String,
-    body: Option<(&'static str, Vec<u8>)>,
+    body: Option<(&'static str, String)>,
 }
 
 /// A value `schema` takes: what it requires, and no more.
@@ -357,13 +610,17 @@ fn routes(document: &Value) -> Vec<Route> {
             if !query.is_empty() {
                 uri = format!("{uri}?{}", query.join("&"));
             }
+            let name = format!("{} {path}", method.to_uppercase());
             let content = operation["requestBody"]["content"].as_object();
             let body = content.map(|content| match content.get("application/json") {
-                Some(json) => ("application/json", example(document, &json["schema"], 0).to_string().into_bytes()),
-                None => ("application/octet-stream", b"x".to_vec()),
+                Some(json) => {
+                    let body = sent(&name).unwrap_or_else(|| example(document, &json["schema"], 0));
+                    ("application/json", body.to_string())
+                }
+                None => ("application/octet-stream", "x".to_owned()),
             });
             routes.push(Route {
-                name: format!("{} {path}", method.to_uppercase()),
+                name,
                 access: operation["x-access"].as_str().unwrap().to_owned(),
                 method: method.to_uppercase(),
                 uri,
@@ -374,34 +631,40 @@ fn routes(document: &Value) -> Vec<Route> {
     routes
 }
 
-/// Routes whose handlers answer `unavailable` here, as this server hasn't
-/// the part they need: what they check after that isn't seen.
-const UNREACHED: [&str; 9] = [
-    // The server's address.
+/// Routes that do what they're asked only with a part of the server, or
+/// something there, made for them here: an administrator's succeed, so what
+/// each checks on the way is known to be seen.
+const REACHED: [&str; 12] = [
+    // Bosh's address, and a check from away.
     "GET /.well-known/away-check",
-    // Its secret key.
-    "POST /api/v1/account/two-step/app",
-    // Its address.
     "POST /api/v1/away-check/start",
     "GET /api/v1/away-check/{id}/download",
     "POST /api/v1/away-check/{id}/report",
     "POST /api/v1/network/address/offer",
-    // Automation.
+    // The server's secret key.
+    "POST /api/v1/account/two-step/app",
+    // Radarr.
     "POST /api/v1/requests",
     "DELETE /api/v1/requests/{id}",
     // Background work.
     "GET /api/v1/works/{id}/previews",
+    // What fetches pictures.
+    "GET /api/v1/works/{id}/artwork/options/{option}",
+    "GET /api/v1/box-sets/{id}/posters/{option}",
+    "POST /api/v1/artwork/pictures/link",
 ];
 
 /// Why what `route` answered isn't what it declares.
 fn drift(route: &Route, nobody: &Answer, member: &[Answer; 2], admin: &[Answer; 2]) -> Vec<String> {
     let mut wrong = Vec::new();
+    let reached = !REACHED.contains(&route.name.as_str()) || admin[0].succeeded();
     let mut check = |right: bool, why: &str, answer: &Answer| {
         if !right {
             wrong.push(format!("{} ({}): {why}: {answer:?}", route.name, route.access));
         }
     };
     let signed_in = || member.iter().chain(admin);
+    check(reached, "isn't reached by an administrator here", &admin[0]);
     if route.uri.contains(PLAYING) {
         for [own, _] in [member, admin] {
             check(own.code != "not_found", "doesn't find what they play", own);
@@ -430,7 +693,7 @@ fn drift(route: &Route, nobody: &Answer, member: &[Answer; 2], admin: &[Answer; 
             check(!member.iter().all(Answer::admins_only), "opens to no member (manager_session)", &member[0]);
             // What's about any account is administration, of someone else's.
             check(!route.uri.contains(ACCOUNT), "is about an account (own_or_admin_session)", &admin[1]);
-            if route.uri.contains(PROFILE) {
+            if route.uri.contains(PROFILE) || route.uri.contains(REQUEST) {
                 check(!member[1].succeeded(), "opens another's to a member", &member[1]);
             }
             if route.uri.contains(PLAYING) {
@@ -485,17 +748,19 @@ async fn every_handler_enforces_the_access_its_route_declares() {
     let routes = routes(&document);
     assert!(routes.len() > 400, "{} routes", routes.len());
     let mut wrong = Vec::new();
-    let mut unreached = Vec::new();
+    let mut unavailable = Vec::new();
     // One at a time: some end every session of an account.
     for route in &routes {
         let nobody = s.ask(route, None, s.member).await;
         let member = [s.ask(route, Some(s.member), s.member).await, s.ask(route, Some(s.member), s.admin).await];
         let admin = [s.ask(route, Some(s.admin), s.admin).await, s.ask(route, Some(s.admin), s.member).await];
         if admin.iter().all(|a| a.code == "unavailable") {
-            unreached.push(route.name.as_str());
+            unavailable.push(route.name.as_str());
         }
         wrong.extend(drift(route, &nobody, &member, &admin));
     }
     assert!(wrong.is_empty(), "{} answers differ from the document:\n{}", wrong.len(), wrong.join("\n"));
-    assert_eq!(unreached, UNREACHED, "routes that answer before doing anything here");
+    assert!(unavailable.is_empty(), "this server hasn't the part these need: {unavailable:?}");
+    let gone: Vec<_> = REACHED.into_iter().filter(|name| !routes.iter().any(|r| r.name == *name)).collect();
+    assert!(gone.is_empty(), "no longer in the document: {gone:?}");
 }

@@ -396,9 +396,9 @@ Each route says who may call it, in the OpenAPI document (`x-access`):
   those they name (the owner, or an account's main profile).
 - A test (`crates/api/tests/it/access.rs`) asks every route as no one, as a
   member and as an administrator who hasn't confirmed administration, and
-  fails where the handler and the document differ. The routes that
-  answer `unavailable` there, for want of a part of the server, are listed
-  in it.
+  fails where the handler and the document differ. Its server has every
+  part a route asks for, with stand-ins for what's outside it, so a route
+  that answers `unavailable` there fails too.
 - What each scope opens, and which never go to an app (an account's own
   password, two-step, devices and app tokens; the server's secrets), is in
   [accounts.md](accounts.md).
