@@ -841,9 +841,10 @@ Decided by the owner (#567).
   `DeviceId` is kept with the device for that alone. Managers rename it
   like any other. An account
   holds at most as many apps' devices as it does devices that keep
-  downloads; past that, the longest unseen not renamed makes way (an app
+  downloads; past that, the longest unseen not renamed and not connected
+  makes way (an app
   reinstalled, or jellyfin-web in a cleared browser, is a new device
-  each time), and with every one renamed a new one isn't recorded, so
+  each time), and with every one renamed or connected a new one isn't recorded, so
   downloads there go only to profiles allowed any device. A browser never
   takes an app's device over or checks in as it.
 

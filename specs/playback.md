@@ -1460,14 +1460,18 @@ reads it. Decided by the owner (#482, 2026-12-19).
   connecting isn't recorded (it plays and is listed as a player all the
   same, by its browser and system, with no "Used …" line), and one asking
   to keep downloads is refused. Past the most apps', the longest unseen
-  not named makes way.
+  not named and not connected makes way; with every one named or
+  connected, a new one isn't recorded.
 - **Forgetting**: a device unseen for a year with nothing waiting for it
   on the server is forgotten, with what it held (its profiles told), and
   one unseen for 30 days with no downloads at all sooner, unless the
   person named it or chose for it to remove downloads once watched; an
-  app's only after a year. A browser with a tab open isn't, however long
-  it's idle. Clearing up does this daily, and a browser recorded makes
-  room first.
+  app's only after a year. A browser with a tab open isn't, nor an app
+  connected, however long it's idle; one connecting just as its record
+  goes is recorded again. Clearing up does this daily, and a browser
+  recorded makes room first.
+- **Removing** an app's device ends its sign-ins in the same change as its
+  record: both go or, where the database can't take it, neither.
 - **Backups** keep the records, names and all; the downloads they held,
   their files and push subscriptions are made again
   ([ops.md](ops.md#backups)).

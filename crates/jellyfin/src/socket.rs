@@ -258,6 +258,8 @@ struct Opened {
     jellyfin: Jellyfin,
     token: Uuid,
     number: u64,
+    /// Its device's record stays while it's open.
+    _device: Option<playback::downloads::OpenDevice>,
 }
 
 impl Drop for Opened {
@@ -279,7 +281,8 @@ impl Socket {
     async fn run(mut self, mut ws: WebSocket) {
         let (outbox, mut inbox) = mpsc::channel(OUTBOX);
         let number = self.jellyfin.socket_opened(&self.token, &self.client, outbox);
-        let opened = Opened { jellyfin: self.jellyfin.clone(), token: self.token.id, number };
+        let device = self.jellyfin.app_device_open(&self.token);
+        let opened = Opened { jellyfin: self.jellyfin.clone(), token: self.token.id, number, _device: device };
         let mut people = self.jellyfin.inner.catalog.people_changes();
         let mut libraries = self.jellyfin.inner.library_changes.subscribe();
         let mut stopping = self.jellyfin.inner.stopping.subscribe();

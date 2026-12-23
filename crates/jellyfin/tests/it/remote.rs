@@ -372,6 +372,35 @@ async fn moonfin(s: &Server) -> (String, Socket, String) {
     (token, socket, as_target(&id))
 }
 
+/// An app connected keeps its device's record, however long unseen, as
+/// others' come past the most an account keeps.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_connected_apps_device_never_makes_way_for_another() {
+    let s = server().await;
+    let device = |id: &str| format!(r#"MediaBrowser Client="Swiftfin", Device="iPad", DeviceId="{id}", Version="1.3""#);
+    let kept = async || {
+        let ids = sqlx::query_scalar::<_, String>("SELECT app_device_id FROM account_devices WHERE app IS NOT NULL");
+        ids.fetch_all(s.db.read()).await.unwrap()
+    };
+    let heard = async |id: &str| {
+        s.clock.advance(Duration::from_secs(1));
+        let (token, _) = s.sign_in(&device(id), "sam").await;
+        let asked = s.app(&device(id), &token, Method::GET, "/System/Info", None).await;
+        assert_eq!(asked.status(), StatusCode::OK);
+        token
+    };
+    let first = heard("ipad-0").await;
+    let mut socket = app_socket(&s, &first).await;
+    next_of(&mut socket, "ForceKeepAlive").await;
+    for n in 1..=playback::downloads::DEVICES_AT_MOST {
+        heard(&format!("ipad-{n}")).await;
+    }
+    let kept = kept().await;
+    assert_eq!(kept.len(), usize::try_from(playback::downloads::DEVICES_AT_MOST).unwrap());
+    assert!(kept.iter().any(|id| id == "ipad-0"), "connected");
+    assert!(!kept.iter().any(|id| id == "ipad-1"), "the longest unseen of the rest");
+}
+
 #[tokio::test]
 async fn an_apps_socket_keeps_alive_as_jellyfins_does() {
     let s = server().await;
