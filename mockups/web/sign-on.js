@@ -56,7 +56,7 @@
     linkOutcome: "ok", // ok | taken: the provider's account is another's here
     // Confirming for administration through the provider: same | other (someone else came back) | down
     confirmOutcome: "same",
-    form: "", // the provider's form after Check and save: "" | mismatch | unreachable
+    form: "", // the provider's form after Check and save: "" | name | mismatch | unreachable
     flash: "",
   };
   if (sampleProfiles.joined)
@@ -265,6 +265,7 @@
   function providerForm() {
     const fresh = SO.provider === "none",
       err = SO.form,
+      issuerErr = err === "mismatch" || err === "unreachable",
       d = SO.draft || {};
     const linked = linkedCount("sso"),
       nopw = noPasswordAccounts();
@@ -277,17 +278,18 @@
             <p class="hint copy-said" id="copy-said" role="status"></p></div>
         </fieldset>
         <fieldset class="so-step"><legend>From ${fresh ? "your provider" : esc(SO.name)}</legend>
-          <div class="field"><label for="so-issuer">Issuer address</label><input id="so-issuer" class="mono" value="${val("issuer", SO.issuer)}" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="${err === "mismatch" || err === "unreachable" ? "so-issuer-error " : ""}so-issuer-hint"${err ? ' aria-invalid="true"' : ""}>
+          <div class="field"><label for="so-issuer">Issuer address</label><input id="so-issuer" class="mono" value="${val("issuer", SO.issuer)}" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="${issuerErr ? "so-issuer-error " : ""}so-issuer-hint"${issuerErr ? ' aria-invalid="true"' : ""}>
             ${err === "mismatch" ? `<p class="field-error" id="so-issuer-error">${svg("alert")}That address answers as https://auth.example.com/application/o/bosh/. Use the issuer exactly as the provider gives it.</p>` : ""}
             ${err === "unreachable" ? `<p class="field-error" id="so-issuer-error">${svg("alert")}Bosh couldn't reach that address: the connection timed out. Check it opens from the server's computer (in Docker, from inside the container).</p>` : ""}
             <p class="hint" id="so-issuer-hint">${fresh ? "HTTPS, or HTTP on your own network." : `HTTPS, or HTTP on your own network. Another issuer is another provider: changing it unlinks the ${count(linked, "account")} linked now${nopw.length ? `, and ${names(nopw)} ${nopw.length === 1 ? "has" : "have"} no password to sign in with` : ""}.`}</p></div>
           <div class="field"><label for="so-client">Client id</label><input id="so-client" class="mono" value="${val("client", SO.client)}" autocomplete="off" spellcheck="false" autocapitalize="none"></div>
-          <div class="field"><label for="so-secret">${fresh ? "Client secret" : "New client secret"}${fresh ? "" : ' <span class="optional">(optional)</span>'}</label><div class="control"><input id="so-secret" type="password" class="mono has-toggle" autocomplete="off" spellcheck="false" autocapitalize="none"${fresh ? "" : ' aria-describedby="so-secret-hint"'}><button type="button" class="reveal" aria-pressed="false" aria-controls="so-secret">Show</button></div>${fresh ? "" : '<p class="hint" id="so-secret-hint">Empty keeps the saved one, which Bosh never shows.</p>'}</div>
+          <div class="field"><label for="so-secret">${fresh ? "Client secret" : "New client secret"}${fresh ? "" : ' <span class="optional">(optional)</span>'}</label><div class="control"><input id="so-secret" type="password" class="mono has-toggle" value="${val("secret", "")}" autocomplete="off" spellcheck="false" autocapitalize="none"${fresh ? "" : ' aria-describedby="so-secret-hint"'}><button type="button" class="reveal" aria-pressed="false" aria-controls="so-secret">Show</button></div>${fresh ? "" : '<p class="hint" id="so-secret-hint">Empty keeps the saved one, which Bosh never shows.</p>'}</div>
         </fieldset>
         <fieldset class="so-step"><legend>On the sign-in page</legend>
-          <div class="field"><label for="so-name">Provider's name</label><input id="so-name" value="${val("name", SO.name)}" placeholder="Your provider" autocomplete="off" aria-describedby="so-name-hint"><p class="hint" id="so-name-hint">On its button: <span class="so-preview">${svg("enter")}<span>Sign in with <span id="so-name-preview">${esc((d.name ?? (fresh ? "" : SO.name)) || "your provider")}</span></span></span></p></div>
+          <div class="field"><label for="so-name">Provider's name</label><input id="so-name" value="${val("name", SO.name)}" placeholder="Your provider" autocomplete="off" aria-describedby="so-name-hint${err === "name" ? " so-name-error" : ""}"${err === "name" ? ' aria-invalid="true"' : ""}><p class="hint" id="so-name-hint">On its button: <span class="so-preview">${svg("enter")}<span>Sign in with <span id="so-name-preview">${esc((d.name ?? (fresh ? "" : SO.name)) || "your provider")}</span></span></span></p>
+            ${err === "name" ? `<p class="field-error" id="so-name-error">${svg("alert")}A name needs 1 to 64 characters, none of them unprintable.</p>` : ""}</div>
         </fieldset>
-        <div class="form-actions"><button class="btn primary">Check and save</button><a class="btn quiet" href="#settings/users/sign-in" data-so-cancel>Cancel</a></div>
+        <div class="form-actions"><button class="btn primary">Check and save</button><a class="btn quiet" href="#settings/users/sign-in">Cancel</a></div>
       </form>`;
   }
 
@@ -532,6 +534,12 @@
       if (r) r.value = `${e.target.value.trim().replace(/\/$/, "")}/api/v1/auth/sso/callback`;
     }
   });
+  // Leaving the form, by Cancel or any other way, drops what was typed and its error: popstate also
+  // comes on the way back from search, and before the page is drawn again.
+  addEventListener("popstate", () => {
+    SO.form = "";
+    SO.draft = null;
+  });
   document.addEventListener("submit", (e) => {
     if (e.target.id !== "so-form") return;
     e.preventDefault();
@@ -540,9 +548,16 @@
       btn = f.querySelector(".btn.primary");
     if (btn.getAttribute("aria-disabled") === "true") return;
     const v = (id) => f.querySelector(id).value.trim();
-    SO.draft = { address: v("#so-address"), issuer: v("#so-issuer"), client: v("#so-client"), name: v("#so-name") };
-    const fresh = SO.provider === "none",
-      issuer = SO.draft.issuer;
+    SO.draft = {
+      address: v("#so-address"),
+      issuer: v("#so-issuer"),
+      client: v("#so-client"),
+      secret: v("#so-secret"),
+      name: v("#so-name"),
+    };
+    const draft = SO.draft,
+      fresh = SO.provider === "none",
+      issuer = draft.issuer;
     const changed = !fresh && issuer.replace(/\/$/, "") !== SO.issuer.replace(/\/$/, "");
     const check = () => {
       btn.setAttribute("aria-disabled", "true");
@@ -551,13 +566,21 @@
       setTimeout(() => save(), 900);
     };
     const save = () => {
+      // Left while it checked.
+      if (!f.isConnected) return;
+      const { name } = draft;
+      // As the server does: the name is checked before the issuer is asked.
+      if (!name || [...name].length > 64 || /\p{Cc}/u.test(name)) {
+        SO.form = "name";
+        return rerender("#so-name");
+      }
       SO.form = /old/.test(issuer) ? "mismatch" : /unreachable/.test(issuer) ? "unreachable" : "";
       if (SO.form) return rerender("#so-issuer");
       if (changed) Object.values(SO.links).forEach((l) => (l.sso = ""));
-      SO.name = SO.draft.name || SO.name;
-      SO.address = SO.draft.address || SO.address;
+      SO.name = name;
+      SO.address = draft.address || SO.address;
       SO.issuer = issuer || SO.issuer;
-      SO.client = SO.draft.client || SO.client;
+      SO.client = draft.client || SO.client;
       SO.draft = null;
       SO.provider = "working";
       SO.checked = "2026-11-24T20:00";
@@ -590,11 +613,6 @@
     if (t.closest("[data-so-anyone-cancel]")) {
       SO.autoPick = "";
       return rerender(`[name=so-auto][value=${SO.auto}]`);
-    }
-    if (t.closest("[data-so-cancel]")) {
-      SO.form = "";
-      SO.draft = null;
-      return;
     }
     if (t.closest("[data-so-try]")) {
       const b = t.closest("[data-so-try]");
