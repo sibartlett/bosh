@@ -45,8 +45,13 @@ changes.
 
 A smart collection updates itself. For example, _New to you_ shows
 movies added in the last 30 days that the person browsing hasn’t started.
-Use a development build of Bosh for this example. The demo can’t run
-or preview smart rules.
+Use an administrator profile on a development build of Bosh for this
+example. The demo can’t run or preview smart rules.
+
+If you use single sign-on and want to preview another profile’s results,
+open **Settings → Users** before you start. Confirm it’s you if asked.
+Signing in again through your provider takes you away from the editor
+and can discard an unsaved rule.
 
 1. Open **Movies → Collections → New collection**. Enter _New to you_
    and make sure **Whatever a rule finds** is selected.
@@ -59,9 +64,10 @@ or preview smart rules.
 5. Under **In order of**, choose **Newest added first**. Check the count
    and posters under **What it finds**. On a phone, scroll past the form
    to see the preview.
-6. To check another profile, choose its name under **See it as**.
-   Confirm your password if asked. The count and posters now show
-   what that person would see. Your choice applies only to the preview.
+6. To check another profile, open **See it as**. If asked, confirm
+   it’s you using one of the options shown, such as **Use a passkey**.
+   Choose the profile to see its count and posters. Your choice applies
+   only to the preview.
 7. Choose **Make the collection**. To adjust it later, open _New to you_,
    choose **More → Edit the rule**, make your changes and choose **Save**.
 
@@ -72,7 +78,9 @@ allow it. If her limits hide every movie from the last 30 days,
 she won’t see the collection. If she’s watched all the recent movies
 she’s allowed to see, she can still open the empty collection.
 
-## Check why a movie is missing
+<span id="check-why-a-movie-is-missing"></span>
+
+## Check Date added when a movie is missing
 
 For both filtering and sorting, **Date added** uses the date recorded
 in this collection’s library. If a movie came to **Movies** last year
@@ -102,9 +110,11 @@ another profile, switch back to your own name to compare.
 3. On **Home**, scroll to the bottom and choose **Arrange Home’s rows**.
    For the library’s home, open **Movies → Recommended** and choose
    **Arrange this library’s rows** at the bottom.
-4. Use the arrows to move a row. Choose **Take off** to remove the row
-   and keep the collection, or **Add a row** to put it back. Look for
-   **Saved**.
+4. You need at least two collection rows on the same page to change
+   their order. In the demo, use **Add a row** to add _Open Movies_
+   alongside _Weekend picks_.
+5. Use the arrows to move a row and look for **Saved**. Choose **Take off**
+   to remove the row and keep the collection, or **Add a row** to put it back.
 
 Each page has its own row order, shared by everyone. Locked rows such as
 **Continue Watching** stay in place. Each collection row shows up to 30

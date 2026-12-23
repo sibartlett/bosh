@@ -46,5 +46,6 @@ its titles. Your profile’s viewing limits still apply.
 
 [Browse the Open Movies collection in the demo](/demo/libraries/movies/collections).
 
+For a list that updates just for you, [make a personal smart playlist](/docs/using-bosh/collections/#make-a-personal-smart-playlist).
 If you run the server, [create and manage collections](/docs/using-bosh/collections/)
 to put a row on Home or show each person movies they haven’t started.
