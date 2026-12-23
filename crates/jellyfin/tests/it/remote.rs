@@ -436,7 +436,7 @@ impl Server {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
         };
-        tokio::time::timeout(Duration::from_secs(5), kept).await.expect("recorded");
+        assert!(tokio::time::timeout(Duration::from_secs(5), kept).await.is_ok(), "not recorded");
     }
 }
 

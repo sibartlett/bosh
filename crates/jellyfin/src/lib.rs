@@ -638,18 +638,17 @@ impl Jellyfin {
         }
         // Of its own, so a request dropped as it waits for the database is
         // recorded all the same.
-        let id = token.id;
         let (jellyfin, downloads, token) = (self.clone(), downloads.clone(), token.clone());
         let recording = tokio::spawn(async move {
-            if let Err(err) = jellyfin.record_app_device(&downloads, &token, device).await {
-                // Tried again at its next request, not an hour on.
-                jellyfin.app_devices_seen().remove(&token.id);
-                tracing::warn!("an app's device can't be kept: {err}");
+            // An error or a panic has it tried again at its next request, not
+            // an hour on.
+            let mut unrecorded = Unrecorded { jellyfin: &jellyfin, token: Some(token.id) };
+            match jellyfin.record_app_device(&downloads, &token, device).await {
+                Ok(()) => unrecorded.token = None,
+                Err(err) => tracing::warn!("an app's device can't be kept: {err}"),
             }
         });
-        if recording.await.is_err() {
-            self.app_devices_seen().remove(&id);
-        }
+        let _ = recording.await;
     }
 
     /// Records `token`'s app's `device`, if there's room. Removing a device
@@ -696,6 +695,21 @@ impl Jellyfin {
             tracing::error!("the Jellyfin-compatible API can't read a profile's limits: {err}");
             JfError::Internal
         })
+    }
+}
+
+/// An app's device being recorded: `token`'s mark as heard from is let go
+/// when this is dropped, unless it's taken out first.
+struct Unrecorded<'a> {
+    jellyfin: &'a Jellyfin,
+    token: Option<uuid::Uuid>,
+}
+
+impl Drop for Unrecorded<'_> {
+    fn drop(&mut self) {
+        if let Some(token) = self.token {
+            self.jellyfin.app_devices_seen().remove(&token);
+        }
     }
 }
 
