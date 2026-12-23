@@ -282,7 +282,8 @@ impl Accounts {
 
     /// The accounts that can't sign in as the provider of `kind` they're
     /// linked through isn't used now, by name: they have no password, no
-    /// passkey and no other link.
+    /// passkey and no link through a provider that's on. One linked to the
+    /// provider in use too waits for that one, on or off.
     pub async fn stranded(&self, viewer: &SessionViewer, kind: &str) -> Result<Vec<String>, AccountsError> {
         self.administration(viewer).await?;
         Ok(sqlx::query_scalar!(
@@ -290,8 +291,8 @@ impl Accounts {
              WHERE a.password_hash IS NULL AND a.disabled = 0
                AND EXISTS (SELECT 1 FROM sign_in_links l JOIN sign_in_providers p ON p.id = l.provider_id
                            WHERE l.account_id = a.id AND p.kind = ?1 AND p.in_use = 0)
-               AND NOT EXISTS (SELECT 1 FROM sign_in_links l JOIN sign_in_providers_on p ON p.id = l.provider_id
-                               WHERE l.account_id = a.id)
+               AND NOT EXISTS (SELECT 1 FROM sign_in_links l JOIN sign_in_providers p ON p.id = l.provider_id
+                               WHERE l.account_id = a.id AND p.in_use = 1 AND (p.enabled = 1 OR p.kind = ?1))
                AND NOT EXISTS (SELECT 1 FROM working_passkeys k WHERE k.account_id = a.id)
              ORDER BY a.name",
             kind

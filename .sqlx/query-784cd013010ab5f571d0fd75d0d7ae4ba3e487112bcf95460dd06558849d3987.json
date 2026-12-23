@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT a.name FROM accounts a\n             WHERE a.password_hash IS NULL AND a.disabled = 0\n               AND EXISTS (SELECT 1 FROM sign_in_links l JOIN sign_in_providers p ON p.id = l.provider_id\n                           WHERE l.account_id = a.id AND p.kind = ?1 AND p.in_use = 0)\n               AND NOT EXISTS (SELECT 1 FROM sign_in_links l JOIN sign_in_providers p ON p.id = l.provider_id\n                               WHERE l.account_id = a.id AND p.in_use = 1 AND (p.enabled = 1 OR p.kind = ?1))\n               AND NOT EXISTS (SELECT 1 FROM working_passkeys k WHERE k.account_id = a.id)\n             ORDER BY a.name",
+  "describe": {
+    "columns": [
+      {
+        "name": "name",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "784cd013010ab5f571d0fd75d0d7ae4ba3e487112bcf95460dd06558849d3987"
+}

@@ -270,9 +270,8 @@ function SigningIn({
   const links = useQuery({ ...accountLinksQuery(account.id), enabled: manage && Boolean(provider.data) });
   const providerName = provider.data?.name ?? "";
   const link = links.data?.find((l) => l.provider === provider.data?.id);
-  // What signs in an account with no password; none once it's known that the provider in use doesn't.
-  const unlinked = provider.data === null || (links.isSuccess && !link);
-  const through = account.password === false && !unlinked ? providerName || t("signin:sso.yourProvider") : undefined;
+  // What signs in an account with no password, when it's known that the provider does.
+  const through = account.password === false && link && provider.data?.enabled ? providerName : undefined;
   return (
     <Section id="account-signing-in" title={t("signing.title")}>
       <dl className="grid gap-x-6 gap-y-3 text-base sm:grid-cols-[12rem_1fr]">

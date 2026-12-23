@@ -12,6 +12,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { api, call, type Me } from "../api";
 import { count } from "../format";
 import { asError, Section, useFlash, useSaving } from "../settings/common";
+import { strandedQuery } from "../sso/data";
 import { ProviderSections } from "../sso/SettingsSignIn";
 import { signInOptionsQuery, signInSettingsQuery } from "../twoStep/data";
 import { PasskeysSettings } from "../passkeys/Settings";
@@ -45,6 +46,8 @@ function TailscaleSection({ owner }: { owner: boolean }) {
       // Turned off, password sign-in may be on again for someone who signed in only with it.
       void client.invalidateQueries({ queryKey: signInSettingsQuery.queryKey });
       void client.invalidateQueries({ queryKey: signInOptionsQuery.queryKey });
+      // Who it leaves unable to sign in, or lets in again.
+      void client.invalidateQueries({ queryKey: strandedQuery.queryKey });
       return answer.enabled ? t("tailscale.onSaid") : t("tailscale.offSaid");
     },
   });

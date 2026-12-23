@@ -967,7 +967,8 @@ environment](ops.md#settings-from-the-environment) is. All four or none.
   old one's links are kept, unused: they sign nobody in, give no
   administration and aren't shown on accounts. Settings names the
   accounts that can't sign in for it (no password, no passkey that works
-  and no link in use), with a provider set up or none. The links are used
+  and no link through a provider that's on), with a provider set up or
+  none. The links are used
   again when that provider is, from the variables, from Settings, or by
   taking the variables out.
 - **Password sign-in** turns back on when an account is left with only its

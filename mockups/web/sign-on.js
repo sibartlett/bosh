@@ -307,8 +307,9 @@
       ${SO.ts === "on" ? `<div><dt>Tailscale</dt><dd>${l.ts ? `Linked to <span class="mono">${esc(l.ts)}</span>${unlink("ts", l.ts)}` : "Not linked"}</dd></div>` : ""}`;
   }
   const hasPassword = (a) => linksOf(a.id).password;
-  // The provider signs them in with no password; not through another issuer than the one linked.
-  const through = (a) => !hasPassword(a) && live() && SO.env !== "issuer";
+  // The provider signs them in with no password; not while it's off, nor through another issuer than theirs.
+  const through = (a) =>
+    !hasPassword(a) && live() && SO.provider !== "off" && SO.env !== "issuer" && Boolean(linksOf(a.id).sso);
 
   /* ---------- Account → Sign-in ---------- */
 
@@ -794,7 +795,7 @@
   group.querySelector("#mock-so-env").onchange = (e) => {
     SO.env = e.target.value;
     // Nothing to fall back on, to show who can't sign in.
-    if (SO.env === "issuer") linksOf("priya").ts = "";
+    linksOf("priya").ts = SO.env === "issuer" ? "" : "priya@example.com";
     redraw();
   };
   group.querySelector("#mock-so-ts").onchange = (e) => {
