@@ -397,21 +397,15 @@ The message's shape is in [api.md](api.md#web-push-messages).
 
 ## The notifier role
 
-```rust
-/// Sends notifications somewhere outside: an email, a push, a chat message.
-#[async_trait]
-pub trait Notifier: Send + Sync {
-    /// What it can carry: pictures, links, priority, grouping.
-    fn capabilities(&self) -> NotifierCapabilities;
+Email, ntfy and Discord each go through a connection with the `Notifier`
+role ([integrations.md](integrations.md#roles)). Web push has no connection:
+the server sends it to each browser's push service itself.
 
-    /// Sends one notification to one target (an address, a topic, a webhook).
-    async fn send(&self, target: &NotifierTarget, message: &Message) -> Result<Sent>;
-}
-```
-
-- A connection with the role ([integrations.md](integrations.md#roles)),
-  so settings, secrets, the "Test" button, health and budgets come from the
-  shared layer. `smtp`, `ntfy` and `discord` in phase 1d.
+- The integrations are `smtp`, `ntfy` and `discord`, all built. Settings,
+  secrets, health and budgets come from the shared layer.
+- The role has no trait of its own. `smtp` sends an email made from a fixed
+  template to one address; `ntfy` and `discord` share a sender that takes a
+  target (a topic with its optional token, or a webhook) and the text.
 - **First setup** starts in Settings → Connections. Add ntfy or Add
   Discord opens setup in Notifications. Save the ntfy HTTPS origin and
   audience, or just Discord's audience. Discord has no server-wide
@@ -515,8 +509,9 @@ History returns `items`, `next`, `unread` and `cutoff`. Send `next` as
 `after` with a `limit` of 1 to 200. Story ids and the cutoff are integers.
 Send `{"read": false, "ids": [42]}` to change individual stories or
 `{"read": true, "through": 42}` with the cutoff to mark all read.
-`push_failed` marks a push that ran out of tries. `delivery_failures` lists other channels that exhausted their retries. The event stream
-says to refresh without carrying the story itself.
+`push_failed` is true once a push is given up, and `delivery_failures`
+lists each other channel that was given up ([Errors](#errors)). The event
+stream says to refresh without carrying the story itself.
 
 PUT settings takes the full table GET returned: read it again just
 before a change, so another device's changes stay. Each key in `kinds`
@@ -570,12 +565,15 @@ server even if a client omits the corresponding controls.
 
 ## Errors
 
-- A channel that fails (email refused, push subscription gone, Discord
-  answering `404`) is retried three times over an hour, then dropped for
-  that notification; the person sees "Couldn't send by email" in the web
-  client, and a target that keeps failing is marked so in their settings
-  until a delivery or a test of it works. A failed daily summary is marked
-  on the summary in Bosh.
+- A channel that fails (email refused, a push service's error, Discord
+  answering `404`) is tried three times in all, 20 minutes apart, then
+  dropped for that notification; the person sees "Couldn't send by email"
+  in the web client, and a target that keeps failing is marked so in their
+  settings until a delivery or a test of it works. A failed daily summary
+  is marked on the summary in Bosh.
+- A push to a subscription that's gone (the push service answers `404` or
+  `410`) isn't tried again. The subscription is dropped at once, with
+  whatever else waited for it, and the notification is marked as failed.
 - A send that a limit keeps back (the mail limits, or a service that said
   to slow down) waits without spending a try or holding up other channels,
   and is grouped with others waiting. One that went nowhere doesn't count

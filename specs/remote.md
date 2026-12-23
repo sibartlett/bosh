@@ -104,11 +104,15 @@ from away, everyone uses that one HTTPS address, at home as well as away.
 | **The away relay** | Turns it on | Everyone else: no router, domain or VPN | The relay sees who connects and how much; the project's relay limits speed ([below](#the-away-relay)) |
 
 - One address at a time, Bosh's address, which is what the links in
-  emails, web push and notifier messages (ntfy, Discord) use, and what
+  [invitation](accounts.md#email-invitations) and
+  [verification](accounts.md#account-email) emails use, and what
   invitations, Quick Connect's page and the hint for adding the server to
   a Jellyfin app show first, with the address [on this
   network](#one-address) beneath it. The others stay as they are: a
   household on Tailscale can also have the relay for friends.
+- A web push opens Bosh at the address where its browser turned push on.
+  Notifications by email, ntfy and Discord have no links yet
+  ([notifications.md](notifications.md#what-a-notification-holds)).
 - The server never opens ports on the router itself (UPnP, NAT-PMP), as
   [pairing.md](pairing.md#players-and-sources) says, except iroh's UDP
   port for pairings when the owner turns on
