@@ -144,7 +144,8 @@ and look for **Notifications are working**.
   notifications on up to 10 devices.
 - **No email?** Check your spam folder and the verified address in
   **Account → Email**. If **Email** is missing from **Notifications**
-  on the main profile, ask your administrator to [check the mail server and who can receive email alerts](/docs/integrations/smtp/#if-mail-doesnt-arrive).
+  on the main profile, ask your administrator to [check who can receive
+  email alerts](/docs/integrations/smtp/#turn-on-email-notifications).
 - **No ntfy or Discord message?** Before you choose **Replace** to
   correct a topic, token or webhook, check who can read the topic or
   channel. Bosh sends any alerts still waiting for the old destination

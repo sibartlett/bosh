@@ -81,9 +81,15 @@ remove all the `BOSH_SMTP_` variables first.
 ## Check delivery
 
 Invitations and verification links work even when email notifications
-are off. If your own address is already verified, [send yourself a
-test notification](#turn-on-email-notifications). Otherwise, check
-delivery with a verification link.
+are off. You can check delivery without changing who gets alerts.
+
+If your address is verified and email notifications are available to
+you, [send yourself a test email](#send-a-test-email). If you only
+use email for invitations, ask the next person you [invite by email](#send-an-invitation)
+to confirm they received it.
+
+If you haven’t verified your address yet, check delivery with a
+verification link.
 
 1. Ask the owner to [set Bosh’s HTTPS address](/docs/managing-your-server/away-from-home/#set-boshs-address).
    Bosh uses it for verification links, even at home.
@@ -104,14 +110,27 @@ separately after joining.
 
 ## Turn on email notifications
 
-1. As an administrator, open **Settings → Connections → Manage mail
-   server → Notification settings**. Under **Available to**, choose
-   **Administrators only** or **Everyone**. The default is **Off**.
-2. On your main profile, open **Account → Notifications**. Under
-   **Email**, choose **Test** and check your inbox. This test sends
-   a message to your verified address.
-3. [Choose which alerts to receive](/docs/using-bosh/manage-notifications/#email)
-   under **Your library**. Each person makes their own choices.
+As an administrator, open **Settings → Connections → Manage mail
+server → Notification settings**. Check **Available to**.
+
+- If email is already on, leave the setting as it is to [test delivery](#send-a-test-email).
+  Changing **Everyone** to **Administrators only** cancels members’
+  queued email alerts.
+- If it’s **Off** (the default), decide who should receive security
+  alerts. Bosh sends them automatically to verified addresses in the
+  group you choose. To offer email alerts, select **Administrators
+  only** or **Everyone**.
+
+### Send a test email
+
+1. On your main profile, open **Account → Notifications**. Under
+   **Email**, check the address. If you see **Manage account email**
+   without **Test**, follow that link to [verify your address](/docs/managing-your-household/accounts-and-profiles/#verify-your-email-address),
+   then return to **Notifications**.
+2. Choose **Test** under **Email** and check your inbox.
+
+To get library alerts too, [choose which alerts to receive](/docs/using-bosh/manage-notifications/#email)
+under **Your library**. Each person makes their own choices.
 
 ## If mail doesn’t arrive
 

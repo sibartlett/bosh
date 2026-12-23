@@ -88,6 +88,16 @@ For example, `/bosh-viewers` and `/family/bosh-viewers` are different groups.
 
 ## Test the connection
 
+**Have you used this issuer with Bosh before?** Bosh can restore
+account links and group rules as soon as you save or restart. This
+can happen even the first time you use Settings if you used Docker
+Compose before.
+
+If you’re reusing the issuer, pause sign-in before you choose **Check
+and save** or run `docker compose up -d`. Stay signed in to Bosh as
+owner. In Keycloak, open **Clients → bosh**, turn off **Enabled** and
+confirm **Disable**. This pauses sign-in for everyone using that client.
+
 1. **Settings.** In the Bosh form, enter the issuer under **Issuer address**,
    `bosh` under **Client id** and the secret under **Client secret**.
    When switching, fill in **New client secret** even if it says
@@ -96,29 +106,34 @@ For example, `/bosh-viewers` and `/family/bosh-viewers` are different groups.
    without the old provider.
 
    **Docker Compose.** Put those values in the [provider variables](/docs/managing-your-server/single-sign-on/#set-the-provider-with-docker-compose)
-   instead and run `docker compose up -d`. Reusing an issuer can
-   restore earlier links and group rules.
+   instead and run `docker compose up -d`.
 2. In a second browser signed out of Keycloak, open the Bosh HTTPS
    address you used to make the redirect. Leave off the callback path
-   and sign in as owner. In **Settings → Users → Sign-in**, check
-   that **New accounts** is **Nobody** and
-   **Administrators’ group** is empty. Turn on **Sign in with Keycloak**
-   if it’s off.
-3. Choose **Try a sign-in** and sign in to Keycloak. Check your name
+   and sign in as owner with your Bosh password.
+3. In **Settings → Users → Sign-in**, set **New accounts** to **Nobody**.
+   If **Administrators’ group** has a name, clear it and press Enter.
+   Wait for any changes to save. If you paused the client, turn it
+   back on in Keycloak. In Bosh, turn on **Sign in with Keycloak** if
+   it’s off.
+4. Choose **Try a sign-in** and sign in to Keycloak. Check your name
    back in Bosh. If you added the mapper, look for `/bosh-viewers`
    under **Groups**. The test leaves accounts unchanged. A first
    sign-in can still be refused until you link your account.
 
 ## Link existing accounts
 
-In the second browser, open **Account → Sign-in** on your main
-profile. [Link your existing
-account](/docs/managing-your-server/single-sign-on/#link-an-existing-account)
-using **Link Keycloak…**. Confirm it’s you if asked. Check **Linked
-as**, then try **Sign in with Keycloak** in a fresh browser session.
-Look for your usual profiles and lists.
+1. In the second browser, open **Account → Sign-in** on your main
+   profile. If **Linked as** shows your Keycloak name, skip to step 3.
+   If it shows someone else’s name, stop and check which Bosh account
+   and Keycloak account you’re using.
+2. If there’s no link yet, choose **Link Keycloak…**. Confirm it’s you
+   if asked and sign in with your own Keycloak account. Back in Bosh,
+   check that **Linked as** shows your Keycloak name.
+3. In a fresh browser session, open Bosh and choose **Sign in with
+   Keycloak**. Look for your usual profiles and lists.
 
-Have each existing member do this before you allow new accounts.
+Have each existing member [link their account](/docs/managing-your-server/single-sign-on/#link-an-existing-account)
+before you allow new accounts.
 Use separate browser profiles on shared devices so Keycloak can’t
 reuse someone else’s session. Matching email addresses won’t link
 accounts.
@@ -131,9 +146,8 @@ and check the path in the sign-in test first.
 
 If you’ve used a group before, **People in a group** immediately
 reuses its name. To keep the old group from joining by mistake,
-pause Keycloak sign-in first. Stay signed in to Bosh as owner.
-In Keycloak, open **Clients → bosh**, turn off **Enabled** and
-confirm **Disable**. This pauses sign-in for everyone using that client.
+[pause Keycloak sign-in](#test-the-connection) while you set
+the rule. Stay signed in to Bosh as owner.
 
 1. In **Settings → Users → Sign-in**, [set the new account rule](/docs/managing-your-server/single-sign-on/#decide-who-can-join)
    to **People in a group**. Enter `/bosh-viewers` exactly as it

@@ -26,16 +26,20 @@ with a key. If TMDB says **Working**, [try a lookup](#check-a-movie).
 You can skip this step and play movies under their file names.
 Shows can still match through TVmaze.
 
-- **During [first setup](/docs/getting-started/first-library/#name-your-server)**,
+- **During first setup**,
   paste it into **TMDB API key (optional)** on **Your server** and
   choose **Continue**. If the field is missing, Bosh already has a key.
+  On **How do you want to start?**, [finish setting up your first
+  library](/docs/getting-started/first-library/#name-your-server)
+  before checking the connection.
 - **After setup**, open **Settings → Connections**. Under **TMDB**,
   paste it into **TMDB API key**, **Your own key** or **Replace your
   key**, then choose **Save**. If the environment sets the key,
   [change it in Compose](#use-docker-compose) instead.
 
-Bosh checks with TMDB before saving. Look for **Working** and the last
-four characters of your key in **Settings → Connections**.
+Bosh checks with TMDB before saving. In **Settings → Connections**,
+look for **Working** and, if you supplied a key, its last four
+characters. Then [check a movie](#check-a-movie).
 
 ## Use Docker Compose
 
