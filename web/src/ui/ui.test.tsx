@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { useEffect, useRef, useState } from "react";
 import { padPress, stopTv, turnOnTv } from "../shell/tv";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import {
   Badge,
   Button,
@@ -427,9 +427,12 @@ test("a press outside that ends without a click lets the next click through", as
   );
   await userEvent.click(screen.getByRole("button", { name: "Open" }));
   const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
   fireEvent.pointerDown(elsewhere);
   fireEvent.pointerUp(document.body, { pointerType: "mouse" });
-  await new Promise((done) => setTimeout(done, 10));
+  // Well before the second after which any press is over.
+  vi.advanceTimersByTime(10);
   fireEvent.click(elsewhere);
   expect(pressed).toHaveBeenCalledTimes(1);
 });

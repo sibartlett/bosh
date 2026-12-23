@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   answerFile,
   answerPage,
@@ -219,8 +219,15 @@ describe("opening a page", () => {
     const answer = await answerPage(opening("/"), { ...place, fetch: async () => html("bad", { status: 502 }) });
     expect(answer.status).toBe(502);
     expect((await answerPage(opening("/"), { ...place, fetch: down })).type).toBe("error");
-    const slow = () => new Promise<Response>((resolve) => setTimeout(() => resolve(html("slow")), 30));
-    expect(await (await answerPage(opening("/"), { ...place, fetch: slow }, 10)).text()).toBe("slow");
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    let resolve = (_: Response) => {};
+    const slow = () => new Promise<Response>((done) => (resolve = done));
+    const waiting = answerPage(opening("/"), { ...place, fetch: slow }, 10);
+    // Long past how long it's waited for.
+    await vi.advanceTimersByTimeAsync(60_000);
+    resolve(html("slow"));
+    expect(await (await waiting).text()).toBe("slow");
   });
 });
 

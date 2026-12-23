@@ -261,12 +261,18 @@ test("required, at the next sign-in: on sign-in's card, and the app's secret isn
 
 test("a code that comes to be needed mid-change takes focus once its field shows", async () => {
   let on = false;
+  let asked = 0;
+  let answer = () => {};
+  const waits = new Promise<void>((done) => (answer = done));
   accountServer(
     {},
     {
-      // Read again a while after the refusal, as a real server's answer comes.
+      // Read again after the refusal, and answered once that's drawn, as a real server's answer comes.
       "GET /api/v1/me": async () => {
-        if (on) await new Promise((done) => setTimeout(done, 200));
+        if (on) {
+          asked += 1;
+          await waits;
+        }
         return { status: 200, body: meWith({ second_step: on }) };
       },
       // Two-step came on in another tab.
@@ -285,6 +291,10 @@ test("a code that comes to be needed mid-change takes focus once its field shows
   await user.type(screen.getByLabelText("New password"), "another long password");
   expect(screen.queryByLabelText("Code from your app")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Change password" }));
+  await waitFor(() => expect(asked).toBeGreaterThan(0));
+  await act(() => new Promise((drawn) => requestAnimationFrame(drawn)));
+  expect(screen.queryByLabelText("Code from your app")).toBeNull();
+  answer();
   const code = await screen.findByLabelText("Code from your app");
   await waitFor(() => expect(document.activeElement).toBe(code));
 });

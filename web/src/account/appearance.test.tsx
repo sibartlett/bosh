@@ -1,7 +1,7 @@
 // A profile's theme, fonts and text size (accounts.md#appearance,
 // DESIGN.md#appearance): chosen in Account → Profile → Appearance, drawn
 // before the page is, and switched with the profile.
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -161,6 +161,7 @@ afterEach(async () => {
   cleanup();
   // Leaving the page sends a choice still settling: its save ends here, not once the test's page is gone.
   await waitFor(() => expect([SIMON, KIDS].map(savingFor)).toEqual([0, 0]));
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   forgetLook();
   delete root.dataset.theme;
@@ -309,6 +310,7 @@ test("themes arrowed through, then another choice before they settle: one change
 });
 
 test("a theme still settling as the tab goes is sent as the page goes (#243)", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const sent = household("simon", { simon: bosh, kids: bosh });
   const user = userEvent.setup();
   start("/account/profile");
@@ -324,7 +326,7 @@ test("a theme still settling as the tab goes is sent as the page goes (#243)", a
     ]),
   );
   // Not sent again when it would have settled.
-  await new Promise((done) => setTimeout(done, 800));
+  await act(() => vi.advanceTimersByTimeAsync(5000));
   expect(sent.filter((s) => s.route === `PATCH /api/v1/profiles/${SIMON}`)).toHaveLength(1);
 });
 
@@ -341,6 +343,7 @@ test("back from the back/forward cache, Appearance asks the server again (#243)"
 });
 
 test("a theme still settling as the profile is switched is never sent, to either profile (#243)", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const sent = household("simon", { simon: bosh, kids: { theme: "plum", fonts: "clear", size: "larger" } });
   const user = userEvent.setup();
   start("/account/profile");
@@ -352,7 +355,7 @@ test("a theme still settling as the profile is switched is never sent, to either
   await user.click(screen.getByRole("button", { name: "User menu for Simon" }));
   await user.click(await screen.findByRole("button", { name: "Switch to Kids" }));
   await waitFor(() => expect(drawn()).toEqual({ palette: "plum", fonts: "clear", size: "larger" }));
-  await new Promise((done) => setTimeout(done, 800));
+  await act(() => vi.advanceTimersByTimeAsync(5000));
   expect(sent.filter((s) => s.route.startsWith("PATCH /api/v1/profiles/"))).toEqual([]);
   expect(drawn()).toEqual({ palette: "plum", fonts: "clear", size: "larger" });
 });
@@ -670,6 +673,7 @@ test("each change says its place among the page's choices, later for a later cho
 });
 
 test("a theme still settling as the tab is hidden is sent then, as a discarded tab would lose it (#346)", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const sent = household("simon", { simon: bosh, kids: bosh });
   const user = userEvent.setup();
   start("/account/profile");
@@ -687,7 +691,7 @@ test("a theme still settling as the tab is hidden is sent then, as a discarded t
     ]),
   );
   // Not sent again when it would have settled.
-  await new Promise((done) => setTimeout(done, 800));
+  await act(() => vi.advanceTimersByTimeAsync(5000));
   expect(sent.filter((s) => s.route === `PATCH /api/v1/profiles/${SIMON}`)).toHaveLength(1);
 });
 
