@@ -13,8 +13,8 @@ they come; `automation-api` with the `radarr` and `sonarr` integrations
 `ntfy` and `discord` integrations (`crates/smtp`, `crates/notifications`),
 whose role has no crate; "Test" for a connection not yet saved
 (`Connections::test`); and for administrators, adding, listing, changing
-and removing connections in the API. The other role crates and the read proxy come with the first
-integrations that use them.
+and removing connections in the API. The other roles' traits and the read
+proxy come with the first integrations that use them.
 Meets GEN-5 in the [overview](overview.md#general-gen).
 
 Everything the server reads from or drives outside itself is an
@@ -125,8 +125,10 @@ pub struct ConnectionContext {
 
 - A connection takes only the roles the owner turned on for it, of the ones
   its integration offers. A role turned off returns `None`.
-- Integrations are compiled in, each a crate behind a Cargo feature, and
-  register in one registry at start.
+- Integrations are compiled in and register in one registry at start. Each
+  is a [crate of its own](#crates), but for `ntfy` and `discord`. Those for
+  Live TV, Radarr and Sonarr are behind Cargo features; the others built so
+  far are in every build.
 
 ## One connection, several roles
 
@@ -415,7 +417,7 @@ pub enum Locator {
 | `sources-api`, `live-api`, `automation-api` (`DownloadClient`, `Indexer`, `Fulfiller`), `metadata-api` (`MetadataProvider`, `SubtitleProvider`) | Each role's traits and types, with no logic, so integrations depend only on them. `Notifier` has none |
 | `servarr` | What Radarr's and Sonarr's v3 APIs share (settings, opening, health, root folders, quality profiles, the queue, history, commands), for their two integrations, and a fake of both for tests |
 | `sources`, `live`, `automation`, `metadata` | The rules above the roles: change cursors, the read cache, feed choice and connections, release choice, matching |
-| one crate per integration | Its implementation, behind a Cargo feature. `ntfy` and `discord` are in `notifications` instead, beside its rules |
+| one crate per integration | Its implementation. `ntfy` and `discord` are in `notifications` instead, beside its rules |
 
 Crates are named from the integration's id, with `-` for `.` and `_`
 (`debrid-real-debrid`).
@@ -423,18 +425,19 @@ Crates are named from the integration's id, with `-` for `.` and `_`
 An integration crate depends on `integrations` and the role crates it
 implements, never on the parts with the rules. So a new integration can't
 reach into the catalog, and the rules can change without touching it.
+`ntfy` and `discord`, inside `notifications`, are the exception.
 
 ## Testing
 
 - Each role has a conformance suite in its `-api` crate
   (`sources_api::conformance`, `live_api::conformance`…), run against every
   integration with that role, using recorded answers or a local fake of the
-  service. `MetadataProvider` and `Notifier` have none: their integrations
-  have tests of their own.
+  service. `GuideSource`, `MetadataProvider` and `Notifier` have none: their
+  integrations have tests of their own.
 - `integrations` tests the shared layer: secrets never appear in API
   answers, logs or errors; budgets hold under load; redirects to forbidden
   addresses fail.
-- An integration is done when it passes its roles' suites.
+- An integration is done when it passes the suites its roles have.
 
 ### Radarr and Sonarr
 

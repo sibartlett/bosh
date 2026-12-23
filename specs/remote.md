@@ -103,16 +103,17 @@ from away, everyone uses that one HTTPS address, at home as well as away.
 | **Cloudflare Tunnel** (never the recommended way; no guide) | `cloudflared` beside the server, with a domain on Cloudflare, and `cloudflared`'s address named as a proxy | Owners already on Cloudflare who accept the two costs | Cloudflare's terms for the network Tunnel's traffic crosses forbid serving video, or a large share of other big files, through it outside its paid media products, so it may slow or close an account that streams; and Cloudflare ends TLS, so it sees everything in plain text: passwords, sessions, what's watched and the video itself |
 | **The away relay** | Turns it on | Everyone else: no router, domain or VPN | The relay sees who connects and how much; the project's relay limits speed ([below](#the-away-relay)) |
 
-- One address at a time, Bosh's address, which is what the links in
-  [invitation](accounts.md#email-invitations) and
-  [verification](accounts.md#account-email) emails use, and what
-  invitations, Quick Connect's page and the hint for adding the server to
-  a Jellyfin app show first, with the address [on this
-  network](#one-address) beneath it. The others stay as they are: a
-  household on Tailscale can also have the relay for friends.
-- A web push opens Bosh at the address where its browser turned push on.
-  Notifications by email, ntfy and Discord have no links yet
-  ([notifications.md](notifications.md#what-a-notification-holds)).
+- One address at a time, Bosh's address, which is what invitations,
+  Quick Connect's page and the hint for adding the server to a Jellyfin
+  app show first, with the address [on this network](#one-address) beneath
+  it. The others stay as they are: a household on Tailscale can also have
+  the relay for friends.
+- Links in [verification emails](accounts.md#account-email) use Bosh's
+  address, and none is sent before it's set. Those in [invitation
+  emails](accounts.md#email-invitations) use it too, or before it's set the
+  address on this network. A web push opens Bosh at the address where its
+  browser turned push on. Notifications by email, ntfy and Discord have
+  [no links yet](notifications.md#what-a-notification-holds).
 - The server never opens ports on the router itself (UPnP, NAT-PMP), as
   [pairing.md](pairing.md#players-and-sources) says, except iroh's UDP
   port for pairings when the owner turns on

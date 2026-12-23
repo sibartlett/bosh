@@ -574,6 +574,8 @@ server even if a client omits the corresponding controls.
 - A push to a subscription that's gone (the push service answers `404` or
   `410`) isn't tried again. The subscription is dropped at once, with
   whatever else waited for it, and the notification is marked as failed.
+  A [download's push](#downloads-by-web-push) that fails is never marked in
+  the web client.
 - A send that a limit keeps back (the mail limits, or a service that said
   to slow down) waits without spending a try or holding up other channels,
   and is grouped with others waiting. One that went nowhere doesn't count
