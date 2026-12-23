@@ -259,13 +259,6 @@ export function paddingWords(rule: Pick<Rule, "padding_before" | "padding_after"
   return t("live:rec.paddingBoth", { before, after });
 }
 
-/** The next priority up, for a conflict's fix; none past the highest. */
-export function raised(priority: Priority): Priority | null {
-  const order: Priority[] = ["lowest", "low", "normal", "high", "highest"];
-  const i = order.indexOf(priority);
-  return i >= 0 && i < order.length - 1 ? order[i + 1]! : null;
-}
-
 /** A recording's line: "S5 E4 · Missiles", or its year. */
 export function recordingLine(r: Pick<Recording, "season" | "episode" | "subtitle" | "year">): string | null {
   return programLine(r) ?? (r.year ? String(r.year) : null);

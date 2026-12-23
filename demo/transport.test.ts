@@ -1502,8 +1502,7 @@ test("a profile's subtitle default changes after a play but never overrides an e
 });
 
 /** Runs `run` with a clock it moves on by `later(ms)` from its start, and with storage. */
-async function timed(run: (later: (ms: number) => void) => Promise<void>) {
-  const start = Date.now();
+async function timed(run: (later: (ms: number) => void) => Promise<void>, start = Date.now()) {
   try {
     setSystemTime(new Date(start));
     await withStorage(new Map(), () => run((ms) => setSystemTime(new Date(start + ms))));
@@ -1944,10 +1943,11 @@ test("ratings follow matches and repeat watches count once per play, including a
   });
 });
 
+// Five past, with every channel's next airing still ahead.
+const atFive = Date.parse("2026-12-22T12:05:00Z");
+
 test("a recurring series can lose the sample connection, take priority, or skip just one airing", async () => {
-  await timed(async (later) => {
-    const initial = Date.now();
-    later(Date.parse("2026-12-22T12:05:00Z") - initial);
+  await timed(async () => {
     const { get, change, send, switchTo } = libraryVisit();
     const schedule = async () => (await get("/live/schedule")).items;
     const first = (await schedule())[0];
@@ -1986,13 +1986,11 @@ test("a recurring series can lose the sample connection, take priority, or skip 
     await switchTo("demo-riley");
     expect((await schedule()).length).toBe(0);
     expect((await send("/live/rules/demo-recording-rule", "PATCH", { priority: "low" })).status).toBe(403);
-  });
+  }, atFive);
 });
 
 test("changing a series' channels replans its airings and clears skips on excluded channels", async () => {
   await timed(async (later) => {
-    const initial = Date.now();
-    later(Date.parse("2026-12-22T12:05:00Z") - initial);
     const { get, change, send } = libraryVisit();
     const body = {
       kind: "series",
@@ -2014,8 +2012,8 @@ test("changing a series' channels replans its airings and clears skips on exclud
     expect((await mine()).map((r) => r.channel)).toEqual(Array(3).fill(body.channel));
     expect((await send(airing + "/restore", "POST")).status).toBe(404);
 
-    later(Date.parse("2026-12-22T12:40:00Z") - initial);
+    later(35 * 60_000);
     await change("/live/rules/demo-recording-rule", "PATCH", { priority: "highest" });
     expect((await mine())[0].state).toBe("recording");
-  });
+  }, atFive);
 });
