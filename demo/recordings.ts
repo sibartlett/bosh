@@ -68,7 +68,8 @@ export function demoRecordings(
   const scheduled: Recording[] = [];
   const rules = new Map([[rule.id, rule]]);
   const skipped = new Map<string, Recording>();
-  const picks = new Map([[rule.id, { channel: channel.id, start: startedAt }]]);
+  // The sample rule has no chosen airing. Its next slot always comes from the current guide.
+  const picks = new Map([[rule.id, { channel: channel.id, start: 0 }]]);
   const byStart = (a: Recording, b: Recording) => a.start - b.start;
   const recurring = (r: Rule) => r.kind === "series" || r.kind === "new";
   const duplicate = (rule: Rule) =>

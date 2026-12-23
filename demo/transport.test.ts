@@ -119,6 +119,13 @@ test("the sample series' airing is always one still to come", async () => {
   }
 });
 
+test("the sample rule follows the guide even if the clock goes back since the first visit", async () => {
+  const clock = createDemoClock(new Date(Date.now() + 86400000));
+  const { get } = libraryVisit(clock);
+  const first = (await get("/live/schedule")).items[0];
+  expect(first.start).toBeLessThanOrEqual(Date.now() + 90 * 60000);
+});
+
 test("a skipped airing recorded again is listed once, and undoing the skip keeps that recording", async () => {
   const fetch = transport(createDemoClock());
   const send = (path: string, method: string, body?: object) =>
