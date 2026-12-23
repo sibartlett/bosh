@@ -11,13 +11,17 @@
 //!   poster scaled down to 32 pixels wide and back up (a blur without a
 //!   blur filter), darkened.
 //!
+//! A playlist's is square, 1440 by 1440, as the web client draws it: its
+//! first four works' posters in a 2×2 (each cropped to a square cell of 719,
+//! the same seam), or the first alone, cropped to the square.
+//!
 //! Made on the processor pool, at most two at once, beside resizes, with
 //! the crates resizing uses (`image` to decode, place and encode;
-//! `fast_image_resize` to scale). Four works are read from their posters'
-//! 480-pixel card copies (each cell is 479 wide); the wider places from the
-//! posters as stored. A cover is stored in the blob store like any
-//! picture, under a key ([`catalog::cover_key`]: the layout's version and
-//! the posters' hashes in order), so it's remade only when one of them or
+//! `fast_image_resize` to scale). A collection's four works are read from
+//! their posters' 480-pixel card copies (each cell is 479 wide); the wider
+//! places from the posters as stored. A cover is stored in the blob store
+//! like any picture, under a key ([`catalog::CoverShape::key`]: the shape,
+//! the layout's version and the posters' hashes in order), so it's remade only when one of them or
 //! the layout changes.
 
 use std::io;
@@ -29,7 +33,7 @@ use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, Rgb, RgbImage};
 use tokio::sync::Semaphore;
 
-use catalog::{Catalog, Cover, Picture};
+use catalog::{Catalog, ComposedCover, Cover, CoverShape, Picture};
 
 use crate::blobs::Blobs;
 use crate::picture::Format;
@@ -38,6 +42,8 @@ use crate::resize::{Ask, reader};
 /// A cover's size.
 pub const WIDTH: u32 = 960;
 pub const HEIGHT: u32 = 1440;
+/// A square cover's width and height.
+pub const SQUARE: u32 = 1440;
 /// The most posters a cover is made from.
 pub const AT_MOST: usize = catalog::COVER_WORKS;
 
@@ -47,6 +53,8 @@ const SEAM: Rgb<u8> = Rgb([0x0c, 0x1f, 0x19]);
 const CELL: (u32, u32) = (479, 719);
 /// Where the second column and row start.
 const SECOND: (u32, u32) = (WIDTH - CELL.0, HEIGHT - CELL.1);
+/// A cell of a square cover's 2×2.
+const SQUARE_CELL: u32 = 719;
 /// A lone poster's width (76 % of the cover's), and its height at 2:3.
 const LONE: (u32, u32) = (730, 1095);
 /// How wide a lone poster's field is made before it's scaled back up.
@@ -61,18 +69,19 @@ const QUALITY: u8 = 85;
 /// Covers made at once.
 static MAKING: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(2));
 
-/// Makes the cover of the posters `hashes` (one to four, in order) and
-/// keeps it in `blobs`: its hash. `None` when a poster isn't in the blob
-/// store or can't be read.
-pub async fn compose(blobs: &Blobs, hashes: &[String]) -> io::Result<Option<String>> {
+/// Makes the cover of `shape` from the posters `hashes` (one to four, in
+/// order) and keeps it in `blobs`: its hash. `None` when a poster isn't in
+/// the blob store or can't be read.
+async fn compose(blobs: &Blobs, shape: CoverShape, hashes: &[String]) -> io::Result<Option<String>> {
     if hashes.is_empty() || hashes.len() > AT_MOST {
         return Ok(None);
     }
     let _turn = MAKING.acquire().await.map_err(io::Error::other)?;
-    // Four fill cells as wide as a card's copy; the rest are wider.
+    // A collection's four fill cells as wide as a card's copy; the rest are
+    // wider.
     let mut posters = Vec::with_capacity(hashes.len());
     for hash in hashes {
-        let bytes = if hashes.len() == AT_MOST {
+        let bytes = if shape == CoverShape::Poster && hashes.len() == AT_MOST {
             let ask = Ask { max_width: Some(CARD_WIDTH), ..Ask::default() };
             blobs.made(hash, &ask).await?.map(|made| made.bytes)
         } else {
@@ -81,7 +90,7 @@ pub async fn compose(blobs: &Blobs, hashes: &[String]) -> io::Result<Option<Stri
         let Some(bytes) = bytes else { return Ok(None) };
         posters.push(bytes);
     }
-    let made = blobs.resizer().run(move || draw(&posters)).await?;
+    let made = blobs.resizer().run(move || draw(shape, &posters)).await?;
     match made {
         Some(bytes) => Ok(Some(blobs.put(bytes).await?)),
         None => Ok(None),
@@ -89,10 +98,43 @@ pub async fn compose(blobs: &Blobs, hashes: &[String]) -> io::Result<Option<Stri
 }
 
 /// The cover of `posters`, as a JPEG; `None` if one can't be read.
-pub fn draw(posters: &[Vec<u8>]) -> Option<Vec<u8>> {
+fn draw(shape: CoverShape, posters: &[Vec<u8>]) -> Option<Vec<u8>> {
     let pictures: Vec<RgbImage> = posters.iter().map(|bytes| decode(bytes)).collect::<Option<_>>()?;
+    let cover = match shape {
+        CoverShape::Poster => poster(&pictures),
+        CoverShape::Square => square(&pictures),
+    }?;
+    let mut out = Vec::new();
+    JpegEncoder::new_with_quality(&mut out, QUALITY).encode_image(&cover).ok()?;
+    Some(out)
+}
+
+/// A playlist's: four in a 2×2, or the one alone.
+fn square(pictures: &[RgbImage]) -> Option<RgbImage> {
+    match pictures {
+        [one] => fit(one, SQUARE, SQUARE, 0.5, fir::FilterType::Lanczos3),
+        [_, _, _, _] => {
+            let mut cover = RgbImage::from_pixel(SQUARE, SQUARE, SEAM);
+            quarters(&mut cover, pictures, (SQUARE_CELL, SQUARE_CELL))?;
+            Some(cover)
+        }
+        _ => None,
+    }
+}
+
+/// Lays four `pictures` in `cover`'s corners, each cropped to a `cell`.
+fn quarters(cover: &mut RgbImage, pictures: &[RgbImage], cell: (u32, u32)) -> Option<()> {
+    let (x, y) = (cover.width() - cell.0, cover.height() - cell.1);
+    for (picture, (x, y)) in pictures.iter().zip([(0, 0), (x, 0), (0, y), (x, y)]) {
+        place(cover, &fit(picture, cell.0, cell.1, 0.5, fir::FilterType::Lanczos3)?, x, y);
+    }
+    Some(())
+}
+
+/// A collection's or a box set's: a 2×2, three, two, or one on its own field.
+fn poster(pictures: &[RgbImage]) -> Option<RgbImage> {
     let mut cover = RgbImage::from_pixel(WIDTH, HEIGHT, SEAM);
-    match pictures.as_slice() {
+    match pictures {
         [one] => {
             let small = fit(one, FIELD_WIDTH, FIELD_WIDTH * 3 / 2, 0.5, fir::FilterType::Box)?;
             let mut field = fit(&small, WIDTH, HEIGHT, 0.5, fir::FilterType::Bilinear)?;
@@ -116,16 +158,10 @@ pub fn draw(posters: &[Vec<u8>]) -> Option<Vec<u8>> {
             place(&mut cover, &fit(second, CELL.0, CELL.1, 0.5, fir::FilterType::Lanczos3)?, SECOND.0, 0);
             place(&mut cover, &fit(third, WIDTH, CELL.1, 0.4, fir::FilterType::Lanczos3)?, 0, SECOND.1);
         }
-        [a, b, c, d] => {
-            for (picture, (x, y)) in [a, b, c, d].into_iter().zip([(0, 0), (SECOND.0, 0), (0, SECOND.1), SECOND]) {
-                place(&mut cover, &fit(picture, CELL.0, CELL.1, 0.5, fir::FilterType::Lanczos3)?, x, y);
-            }
-        }
+        [_, _, _, _] => quarters(&mut cover, pictures, CELL)?,
         _ => return None,
     }
-    let mut out = Vec::new();
-    JpegEncoder::new_with_quality(&mut out, QUALITY).encode_image(&cover).ok()?;
-    Some(out)
+    Some(cover)
 }
 
 /// A poster decoded, turned as its EXIF says, within the bounds resizing
@@ -167,13 +203,19 @@ fn place(cover: &mut RgbImage, picture: &RgbImage, x: u32, y: u32) {
 pub fn shape(cover: &Cover, kind: &str) -> Picture {
     match cover {
         Cover::Own(picture) | Cover::Work(_, picture) => picture.clone(),
-        Cover::Composed(composed) => Picture {
-            kind: kind.to_owned(),
-            hash: composed.key.clone(),
-            width: Some(i64::from(WIDTH)),
-            height: Some(i64::from(HEIGHT)),
-            tone: None,
-        },
+        Cover::Composed(composed) => {
+            let (width, height) = match composed.shape {
+                CoverShape::Poster => (WIDTH, HEIGHT),
+                CoverShape::Square => (SQUARE, SQUARE),
+            };
+            Picture {
+                kind: kind.to_owned(),
+                hash: composed.key.clone(),
+                width: Some(i64::from(width)),
+                height: Some(i64::from(height)),
+                tone: None,
+            }
+        }
     }
 }
 
@@ -192,21 +234,20 @@ pub fn key(cover: &Cover) -> &str {
 pub async fn hash(catalog: &Catalog, blobs: &Blobs, cover: &Cover) -> io::Result<Option<String>> {
     match cover {
         Cover::Own(picture) | Cover::Work(_, picture) => Ok(Some(picture.hash.clone())),
-        Cover::Composed(composed) => picture(catalog, blobs, &composed.key, &composed.posters).await,
+        Cover::Composed(composed) => picture(catalog, blobs, composed).await,
     }
 }
 
-/// The picture of the composed cover `key`, made from `posters` if it
-/// isn't yet, or is gone from the blob store: its hash, and none when a
+/// The picture of the composed `cover`, made from its posters if it isn't
+/// yet, or is gone from the blob store: its hash, and none when a
 /// poster can't be read. Each cover made is kept as its key, so the next
 /// request is served it.
-async fn picture(catalog: &Catalog, blobs: &Blobs, key: &str, posters: &[String]) -> io::Result<Option<String>> {
-    let kept = catalog.composed_cover(key).await.map_err(io::Error::other)?;
+async fn picture(catalog: &Catalog, blobs: &Blobs, cover: &ComposedCover) -> io::Result<Option<String>> {
+    let kept = catalog.composed_cover(&cover.key).await.map_err(io::Error::other)?;
     if let Some((_, Some(hash))) = &kept {
         // Served, so seen: kept from being forgotten while it's shown. Only
         // for the cleaning, so a failure to note it serves it all the same.
-        let cover = catalog::ComposedCover { key: key.to_owned(), posters: posters.to_vec(), works: Vec::new() };
-        if let Err(err) = catalog.remember_covers(&[&cover]).await {
+        if let Err(err) = catalog.remember_covers(&[cover]).await {
             tracing::warn!("a cover served can't be noted as seen: {err}");
         }
         // Looked for after it's noted, so one forgotten meanwhile is made
@@ -215,14 +256,8 @@ async fn picture(catalog: &Catalog, blobs: &Blobs, key: &str, posters: &[String]
             return Ok(Some(hash.clone()));
         }
     }
-    let Some(hash) = compose(blobs, posters).await? else { return Ok(None) };
-    catalog.cover_made(key, posters, Some(&hash)).await.map_err(io::Error::other)?;
-    // A new cover is when old ones pile up: those no listing has named for
-    // a month go, pictures and all.
-    match catalog.forget_unseen_covers().await {
-        Ok(gone) => blobs.remove_all(&gone, "an old cover's picture").await,
-        Err(err) => tracing::warn!("old covers can't be forgotten: {err}"),
-    }
+    let Some(hash) = compose(blobs, cover.shape, &cover.posters).await? else { return Ok(None) };
+    catalog.cover_made(cover, Some(&hash)).await.map_err(io::Error::other)?;
     Ok(Some(hash))
 }
 
@@ -247,17 +282,19 @@ mod tests {
         for n in 1..=4 {
             let posters: Vec<Vec<u8>> =
                 (0..n).map(|i| jpeg(300 + i * 10, 450, u8::try_from(i * 40).unwrap_or(0))).collect();
-            let made = draw(&posters).expect("a cover");
+            let made = draw(CoverShape::Poster, &posters).expect("a cover");
             assert_eq!(size(&made), (WIDTH, HEIGHT), "{n} posters");
         }
-        assert!(draw(&[]).is_none());
-        assert!(draw(&[b"not a picture".to_vec()]).is_none());
+        assert!(draw(CoverShape::Poster, &[]).is_none());
+        assert!(draw(CoverShape::Poster, &[b"not a picture".to_vec()]).is_none());
     }
 
     #[test]
     fn four_posters_meet_at_a_seam_of_night() {
         let posters: Vec<Vec<u8>> = (0..4).map(|_| jpeg(480, 720, 250)).collect();
-        let made = image::load_from_memory(&draw(&posters).expect("a cover")).expect("decoded").into_rgb8();
+        let made = image::load_from_memory(&draw(CoverShape::Poster, &posters).expect("a cover"))
+            .expect("decoded")
+            .into_rgb8();
         let seam = made.get_pixel(CELL.0 + 1, 100);
         assert!(seam.0[0] < 40 && seam.0[1] < 60, "{seam:?}");
         let cell = made.get_pixel(100, 100);
@@ -266,10 +303,33 @@ mod tests {
 
     #[test]
     fn a_lone_poster_stands_on_its_own_field_darkened() {
-        let made =
-            image::load_from_memory(&draw(&[jpeg(400, 600, 200)]).expect("a cover")).expect("decoded").into_rgb8();
+        let made = image::load_from_memory(&draw(CoverShape::Poster, &[jpeg(400, 600, 200)]).expect("a cover"))
+            .expect("decoded")
+            .into_rgb8();
         let field = made.get_pixel(10, 10);
         let front = made.get_pixel(WIDTH / 2, HEIGHT / 2);
         assert!(field.0[0] < front.0[0], "{field:?} {front:?}");
+    }
+    #[test]
+    fn a_square_cover_is_four_posters_or_one() {
+        let shades = [10, 90, 170, 250];
+        let posters: Vec<Vec<u8>> = shades.iter().map(|shade| jpeg(500, 750, *shade)).collect();
+        let read = |posters: &[Vec<u8>]| {
+            let made = draw(CoverShape::Square, posters).expect("a cover");
+            assert_eq!(size(&made), (SQUARE, SQUARE));
+            image::load_from_memory(&made).expect("decoded").into_rgb8()
+        };
+        let four = read(&posters);
+        let near = |picture: &RgbImage, x, y, shade: u8| picture.get_pixel(x, y).0[0].abs_diff(shade) < 6;
+        for ((x, y), shade) in [(300, 300), (1100, 300), (300, 1100), (1100, 1100)].into_iter().zip(shades) {
+            assert!(near(&four, x, y, shade), "{x}, {y}");
+        }
+        let seam = four.get_pixel(SQUARE_CELL, 1100);
+        assert!(seam.0[1] < 90, "{seam:?}");
+        let one = read(&posters[..1]);
+        assert!(near(&one, 5, 5, 10) && near(&one, 1435, 1435, 10));
+        // Never two or three: with fewer than four, the first stands alone.
+        assert!(draw(CoverShape::Square, &posters[..3]).is_none());
+        assert!(draw(CoverShape::Square, &[]).is_none());
     }
 }

@@ -241,6 +241,33 @@ async fn administrators_make_collections_and_everyone_sees_them() {
     assert_eq!(missing.status(), StatusCode::NOT_FOUND);
 }
 
+/// A library's home lists its collections in the order they're put there,
+/// each with its own works in its own order, a work in several shown in each.
+#[tokio::test]
+async fn a_librarys_home_shows_each_collection_whole_and_in_order() {
+    let s = server().await;
+    let library = s.library().await;
+    let (heat, alien) = (s.work("Heat").await, s.work("Alien").await);
+    let mut made = Vec::new();
+    for (title, works) in
+        [("One", vec![alien, heat]), ("Two", vec![heat]), ("Three", vec![]), ("Four", vec![heat, alien])]
+    {
+        let new = json!({ "title": title, "works": works });
+        let response =
+            s.send("owner", Method::POST, &format!("/api/v1/libraries/{library}/collections"), Some(new)).await;
+        made.push(json(response).await["id"].as_str().unwrap().to_owned());
+    }
+    made.reverse();
+    let rows = json!({ "collections": made });
+    s.ok("owner", Method::PUT, &format!("/api/v1/libraries/{library}/rows"), Some(rows)).await;
+    let home = s.ok("sam", Method::GET, &format!("/api/v1/libraries/{library}/home"), None).await;
+    let rows: Vec<(&str, Vec<String>)> =
+        home["rows"].as_array().unwrap().iter().map(|r| (r["title"].as_str().unwrap(), Server::titles(r))).collect();
+    let names = |titles: &[&str]| titles.iter().map(|t| (*t).to_owned()).collect::<Vec<_>>();
+    let expected = [("Four", names(&["Heat", "Alien"])), ("Two", names(&["Heat"])), ("One", names(&["Alien", "Heat"]))];
+    assert_eq!(rows, expected, "{home}");
+}
+
 #[tokio::test]
 async fn a_refused_rule_says_where_it_is_wrong() {
     let s = server().await;
@@ -464,6 +491,12 @@ async fn a_collections_cover_is_composed_or_chosen() {
     assert_eq!(added.status(), StatusCode::OK);
     let added = json(added).await;
     assert_eq!((added["width"].as_u64(), added["height"].as_u64()), (Some(600), Some(900)));
+    // Not chosen yet, it's noted, so nothing clears it away meanwhile.
+    let noted: Vec<String> = sqlx::query_scalar("SELECT hash FROM pictures_waiting WHERE added IS NOT NULL")
+        .fetch_all(s.db.read())
+        .await
+        .unwrap();
+    assert_eq!(noted, [added["hash"].as_str().unwrap()]);
     let request = Request::builder()
         .method(Method::POST)
         .uri("/api/v1/artwork/pictures")

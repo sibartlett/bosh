@@ -566,16 +566,34 @@ the administrator turns it off.
   next asked for. Each such blob is reported
   once until it's stored again; a report that fails (the database busy)
   is tried again a minute later, not at each request.
-- **Removed only when nothing names it**: a picture that goes (an old
-  poster of a title that isn't here, a composed cover forgotten) leaves the blob store
-  only if nothing else names the same bytes. One stored again in the
-  last 10 minutes stays though nothing names it yet: what stored it is
-  about to, and removing it would leave that picture gone. The file's
-  modified time records when it was stored (stored again, once 5
-  minutes have passed, so it isn't written to each time), so a restart
-  keeps this: by that time, one modified in the last 15 minutes stays,
-  as does one modified less than a day ahead of now (the clock set back
-  since).
+- **Removed only when nothing names it**: nothing drops a picture as it
+  stops using it (a poster replaced, a photo of someone no longer in a
+  library, a composed cover forgotten, a picture added to choose from and
+  never chosen). The server looks at the whole blob store once a day and
+  notes what nothing names (`pictures_waiting`). A picture goes once every
+  look for 7 days has found the same, and the catalog, asked again just
+  before it goes (many go a few hundred at a time), agrees. A look cut short, or one that couldn't read something,
+  removes nothing. Only a damaged picture goes at once (above).
+  - **One stored or chosen just now stays**, for 10 minutes: what stored it
+    is about to name it, and removing it would leave that picture gone. The
+    file's modified time records when it was stored (stored again, once 5
+    minutes have passed, so it isn't written to each time), so a restart
+    keeps this: by that time, one modified in the last 15 minutes stays,
+    as does one modified less than a day ahead of now (the clock set back
+    since).
+  - **What counts as naming one**: a work's pictures and the posters
+    offered for it, a person's photo, a channel's logo, a poster of a
+    title that isn't here, a composed cover and the posters it was made
+    from, a collection's or box set's posters, backdrops and icon (chosen,
+    TMDB's and Plex's, and an earlier choice kept beside them), a
+    playlist's poster, the pictures a scan found beside files, and what a
+    move brought. Where one of these holds more than a hash, any hash found
+    in its text counts, whether or not it can be read. One place in the
+    code answers this, and a test fails for a column that names pictures and
+    isn't in it.
+  - **A picture an administrator added** and hasn't chosen is kept for 7
+    days from when it was last added or picked, though it holds the same
+    bytes as a picture that has waited since before.
 - Each work has pictures by kind: `poster`, `backdrop`, `logo`, `thumb`
   (an episode's still), `banner`, `disc`, `square` (album and podcast
   covers), each with its source and language.
@@ -930,33 +948,35 @@ places, show orders, Next up or Continue Watching is checked against it.
 
 What a collection or a playlist shows as its picture, the same in the web
 client and through the Jellyfin-compatible API (the look is DESIGN.md's,
-"A collection's cover"). Built for collections and box sets; a
-playlist's square 2×2 is still drawn by the web client from its first
-works' posters (not yet composed by the server).
+"A collection's cover"). Built for collections, box sets and playlists.
+Jellyfin apps get a playlist's square 2×2 composed by the server; the web
+client still draws the same one itself, from the posters its listing gives.
 
 - **Chosen first**: a collection's chosen poster (uploaded, fetched from a
   link, picked from its works', or brought from Plex) is its picture.
   Otherwise the server **composes** one from the posters of its cover works
   ([Its works](#a-collections-cover), below) as the profile sees them; one the profile sees no work of has
   **no picture** ([below](#a-collections-cover)). A playlist has no chosen
-  poster: its four first works' posters make a square 2×2, or its first
-  alone, and an empty one has none.
+  poster: the posters of its first four works (each once; an
+  episode's is its show's, so four episodes of one show give the same
+  poster four times, as in the web client) make a square 2×2. With fewer than four, the first fills the
+  square alone, cropped to its middle. An empty one has none.
 - **Composed once, shared**: the composed picture is one JPEG (2:3 at
   960×1440 for a collection, 1440 square for a playlist), stored in the
   blob store by its SHA-256 like any picture, and recorded under a key:
-  the layout's version and the hashes of the posters it was made from, in
-  order. Asked again with the same key, it's served, not made again, so
+  the layout's version, for its shape, and the hashes of the posters it was
+  made from, in order. Asked again with the same key, it's served, not made again, so
   profiles left the same first works (a collection made for whoever is
   looking, say) share one picture, and it's remade only when one of those
   posters or the layout changes. Each key records when a listing last
-  named it or a request was served it, to the day; when a cover is made,
-  keys neither has touched for 30 days are forgotten, and their pictures leave the blob store
-  unless something else names the same blob. (The blob store has no
-  wider cleaning of unreferenced pictures yet.)
+  named it or a request was served it, to the day; once a day, before the
+  look at the blob store, keys neither has touched for 30 days are
+  forgotten, and their pictures leave the store as any picture nothing
+  names ([Artwork](#artwork)).
 - **Derived, so not backed up**: a composed cover is made from what the
   server has, like a resized copy, so it isn't kept. Its key records live
-  in their own table (`composed_covers`: key, the posters' hashes, the
-  blob once made, and when it was last named), never among a
+  in their own table (`composed_covers`: key, shape, the posters' hashes,
+  the blob once made, and when it was last named), never among a
   work's or a collection's chosen pictures. Backups add only the pictures
   the catalog lists as uploads (`uploaded_pictures`, an allow list), so a
   blob that only that table names is never added, and the backup empties
@@ -973,7 +993,7 @@ works' posters (not yet composed by the server).
 - **Safe to clear**: emptying `composed_covers` and removing the blobs
   nothing else names loses nothing: every cover is made again when next
   asked for. A blob that's also another picture (the same bytes) stays,
-  as forgetting a cover removes only what nothing else names. A "clear
+  as only what nothing names is removed. A "clear
   the cache" action (none in the interface yet), a layout version bump
   and a restore all rely on this.
 - **Served as any picture**: at the collection's poster address, by hash
@@ -990,7 +1010,8 @@ works' posters (not yet composed by the server).
   so its posters' 480-pixel card copies serve as they are (four small
   decodes); the wider places, the third work across the foot (960), two
   works' full-height strips (cut from 960-wide), a lone work (730) and a
-  playlist's quarters (720), come from the poster as stored. A few decodes,
+  playlist's quarters (719, with the same 2-pixel line of `night` between
+  them), come from the poster as stored. A few decodes,
   scaled copies and one encode: tens of milliseconds on one core. A lone work's blurred field is its
   poster scaled down to 32 pixels wide and back up, not a blur filter.
 - **Its works**: each collection's cover works (four) are picked once,
@@ -1008,7 +1029,8 @@ works' posters (not yet composed by the server).
 - **Never a work the viewer can't see**: composed for a profile, a cover
   holds only works that profile sees; without one (a Jellyfin app loading
   a picture without a token, [jellyfin.md](jellyfin.md#collections-playlists-and-editing)),
-  only works every profile on the server sees.
+  only works that every profile shown the collection sees. A playlist is
+  its profile's alone, so its cover is that profile's.
 - **Its backdrop**: the one an administrator chose (uploaded, fetched
   from a link, picked from a work's, or brought from Plex), else its first
   work's (the first of its first eight with one, in the collection's own
@@ -1327,10 +1349,13 @@ Added is higher on Home get theirs. Administrators move or remove it as
 any row. Collections with one name
 on Home are one row, so Movies' and TV Shows' are one "Top Unwatched".
 
-Music and audiobook libraries have Recently Added only. Built-in names
-are in each profile's language until an administrator renames them. Built
-for movie and show libraries: each library's are made with it, and one
-deleted stays deleted until New collection makes it again.
+Music and audiobook libraries have Recently Added only (planned). Built-in
+names are in each profile's language until an administrator renames them.
+Built for movie and show libraries: each library's are made with it, and
+one deleted stays deleted until New collection makes it again. No other
+kind of library has a built-in collection yet, as collections hold only
+movies, shows and episodes; Home gives each of these libraries a Recently
+Added row of its own meanwhile ([Pinned rows](#pinned-rows)).
 
 ### Pinned rows
 

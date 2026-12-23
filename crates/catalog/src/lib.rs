@@ -22,6 +22,7 @@ mod edits;
 mod filtered;
 mod follows;
 mod home_rows;
+mod kept_pictures;
 mod labels;
 mod libraries;
 mod library_order;
@@ -84,12 +85,13 @@ pub use collections::{
     NewCollection, ROWS_AT_MOST, RowPlace, SUMMARY_AT_MOST, TITLE_AT_MOST, built_in_rule, built_in_title,
 };
 pub use covers::{
-    ArtChoice, ArtSet, COVER_LAYOUT, COVER_WORKS, CollectionArt, CollectionLook, ComposedCover, Cover,
-    FIRST_WITH_PICTURES, cover_key,
+    ArtChoice, ArtSet, COVER_LAYOUT, COVER_WORKS, CollectionArt, CollectionLook, ComposedCover, Cover, CoverShape,
+    FIRST_WITH_PICTURES, SQUARE_LAYOUT, first_works,
 };
 pub use edits::{ArtworkChoice, ArtworkOption, EDITABLE, Edit, FieldValue, Replaced};
 pub use filtered::{GenreCount, WatchStatus, WorksFilter};
 pub use home_rows::{BecauseYouWatched, ComingEpisode};
+pub use kept_pictures::PICTURES_WAIT_MS;
 pub use labels::{LABEL_AT_MOST, LABELS_AT_MOST, WorkChecked, clean_labels};
 pub use libraries::{Defaults, DefaultsChanged, Follows, LibraryChange};
 pub use library_order::{LibraryOrder, LibraryPlace, LibraryWindow};

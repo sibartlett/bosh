@@ -239,19 +239,21 @@ impl Stored {
     /// the last [`STORED_KEPT`]: checked and removed at once, so one stored
     /// meanwhile (which says so before it looks for the file) is either
     /// left or written again. Before a restart, its modified time says so.
-    fn remove_unless_lately(&self, hash: &str, path: &Path) -> io::Result<()> {
+    /// Whether it was there and is gone.
+    fn remove_unless_lately(&self, hash: &str, path: &Path) -> io::Result<bool> {
         // Looked at before the lock: a store from now on says so first.
         if self.modified_lately(path) {
-            return Ok(());
+            return Ok(false);
         }
         let now = self.context.clock().elapsed();
         let kept = self.lock();
         if kept.at.get(hash).is_some_and(|at| now.saturating_sub(*at) < STORED_KEPT) {
-            return Ok(());
+            return Ok(false);
         }
         match std::fs::remove_file(path) {
-            Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
-            _ => Ok(()),
+            Ok(()) => Ok(true),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(err) => Err(err),
         }
     }
 
@@ -407,12 +409,13 @@ impl Blobs {
     /// refers to, as a composed cover no longer named (its copies at other
     /// sizes leave the picture cache in their turn). One stored in the last
     /// [`STORED_KEPT`] stays: found named by nothing between being stored
-    /// again and being named, it's about to be named (and one that never
-    /// is stays, as the store has no wider cleaning yet). A damaged one
-    /// goes as it's served ([`Blobs::serve`]), checked first.
-    pub async fn remove(&self, hash: &str) -> io::Result<()> {
+    /// again and being named, it's about to be named (one that never is
+    /// goes in the daily clear-up, [`crate::clear_up`]). A damaged one
+    /// goes as it's served ([`Blobs::serve`]), checked first. Answers
+    /// whether it was there and is gone.
+    pub async fn remove(&self, hash: &str) -> io::Result<bool> {
         let Some(path) = path_of(&self.root, hash) else {
-            return Ok(());
+            return Ok(false);
         };
         let (stored, hash) = (self.stored.clone(), hash.to_owned());
         tokio::task::spawn_blocking(move || stored.remove_unless_lately(&hash, &path))
@@ -420,15 +423,40 @@ impl Blobs {
             .map_err(io::Error::other)?
     }
 
-    /// Removes each of `gone` ([`Blobs::remove`]), what they are (`what`)
-    /// in a warning for one that can't be: only tidying, left for the next
-    /// time.
-    pub async fn remove_all(&self, gone: &[String], what: &str) {
-        for hash in gone {
-            if let Err(err) = self.remove(hash).await {
-                tracing::warn!("{what} can't be removed: {err}");
+    /// Keeps the blob `hash` from removal for a while, as storing it again
+    /// would: said before a picture already there is read to be named by
+    /// something new, so it's either found gone or stays.
+    pub fn hold(&self, hash: &str) {
+        self.stored.stored(hash);
+    }
+
+    /// The blobs in the store whose hashes start with `first` (two
+    /// characters: its folder's name), by hash. Only what the store itself
+    /// would have put there: anything else in the folder is left out.
+    pub(crate) async fn listed(&self, first: u8) -> io::Result<Vec<String>> {
+        let folder = format!("{first:02x}");
+        let path = self.root.join(&folder);
+        tokio::task::spawn_blocking(move || {
+            let entries = match std::fs::read_dir(path) {
+                Ok(entries) => entries,
+                Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+                Err(err) => return Err(err),
+            };
+            let mut hashes = Vec::new();
+            for entry in entries {
+                let entry = entry?;
+                if let Ok(name) = entry.file_name().into_string()
+                    && is_hash(&name)
+                    && name.starts_with(&folder)
+                    && entry.file_type()?.is_file()
+                {
+                    hashes.push(name);
+                }
             }
-        }
+            Ok(hashes)
+        })
+        .await
+        .map_err(io::Error::other)?
     }
 
     /// Whether the blob with `hash` is in the store (not read: whole or not).

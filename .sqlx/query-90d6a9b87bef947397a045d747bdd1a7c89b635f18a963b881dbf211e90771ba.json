@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM titles_not_here\n               WHERE fetched < ?1 AND NOT (kind = ?2 AND tmdb = ?3)\n                 AND NOT EXISTS (SELECT 1 FROM titles_held h WHERE h.kind = titles_not_here.kind\n                                 AND h.tmdb = titles_not_here.tmdb)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "90d6a9b87bef947397a045d747bdd1a7c89b635f18a963b881dbf211e90771ba"
+}

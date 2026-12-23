@@ -21,14 +21,16 @@
 //! own, read-only, each listing the films the profile may see in release
 //! order, never those the server doesn't have.
 
+use std::collections::HashMap;
+
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use catalog::{
-    Access, BOX_SET_LISTED_FROM, BoxSetPart, BoxSetView, CatalogError, Collection, CollectionLook, ComposedCover,
-    Cover, NewCollection, Playlist,
+    Access, ArtChoice, BOX_SET_LISTED_FROM, BoxSetPart, BoxSetView, CatalogError, Collection, CollectionLook,
+    ComposedCover, Cover, NewCollection, Playlist,
 };
 use serde::Serialize;
 use uuid::Uuid;
@@ -102,8 +104,7 @@ async fn any_box_set(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<bool> {
             if caller.token.role.is_admin() {
                 return Ok(true);
             }
-            let (_, count) = catalog.collection_works(access, profile, &collection, None, 0, 1).await?;
-            if catalog.collection_shown(access, profile, &collection, count, false).await? {
+            if catalog.collection_shown_to(access, profile, &collection).await? {
                 return Ok(true);
             }
         }
@@ -134,18 +135,50 @@ async fn box_set(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<Opt
     Ok(Some((collection, look)))
 }
 
-/// What every profile on the server sees: what's shown to a request that
-/// doesn't say whose it is (a picture loaded without a token).
-pub(crate) async fn everyone(jellyfin: &Jellyfin) -> JfResult<Access> {
-    let mut access = Access::everything();
-    for profile in jellyfin.inner.accounts.every_profile().await? {
-        let seen = jellyfin.inner.seer.effective(profile, false).await.map_err(|err| {
-            tracing::error!("the Jellyfin-compatible API can't read a profile's limits: {err}");
-            JfError::Internal
-        })?;
-        access = access.and(&seen.access);
+/// A collection or a box set a picture is asked of without a token.
+enum Shared<'a> {
+    Collection(&'a Collection),
+    BoxSet(Uuid),
+}
+
+impl Shared<'_> {
+    /// Whether what a profile sees of it depends on more than its access:
+    /// a rule about the person looking.
+    fn by_person(&self) -> bool {
+        matches!(self, Self::Collection(c) if c.rule.as_ref().is_some_and(catalog::SmartRule::for_the_viewer))
     }
-    Ok(access)
+
+    /// Whether `profile`, with `access`, is shown it, and so given its id.
+    async fn shown(&self, jellyfin: &Jellyfin, profile: Uuid, access: &Access) -> JfResult<bool> {
+        let catalog = &jellyfin.inner.catalog;
+        match self {
+            Self::Collection(collection) => Ok(catalog.collection_shown_to(access, profile, collection).await?),
+            Self::BoxSet(id) => Ok(catalog.box_set(access, *id, false).await?.is_some()),
+        }
+    }
+}
+
+/// What every profile that's shown `shared` sees: what a picture of it may
+/// hold for a request that doesn't say whose it is. Its id is given only to
+/// those profiles' apps, so one it isn't shown to doesn't count, and nothing
+/// is seen when it's shown to none.
+async fn all_shown(jellyfin: &Jellyfin, shared: Shared<'_>) -> JfResult<Access> {
+    let mut all: Option<Access> = None;
+    let mut not_shown: Vec<Access> = Vec::new();
+    for profile in jellyfin.inner.accounts.every_profile().await? {
+        let access = jellyfin.effective(profile, false).await?.access;
+        // One that sees all of what's left takes nothing away, whether it's
+        // shown it or not.
+        if all.as_ref().is_some_and(|all| all.within(&access)) || (!shared.by_person() && not_shown.contains(&access)) {
+            continue;
+        }
+        if access.is_everything() || shared.shown(jellyfin, profile, &access).await? {
+            all = Some(all.map_or_else(|| access.clone(), |all| all.and(&access)));
+        } else {
+            not_shown.push(access);
+        }
+    }
+    Ok(all.unwrap_or_else(Access::nothing))
 }
 
 /// A cover's tag, as a listing gives it for `owner`: a composed one's keyed
@@ -163,13 +196,6 @@ async fn remember<'a>(jellyfin: &Jellyfin, covers: impl Iterator<Item = &'a Cove
     let composed: Vec<&ComposedCover> =
         covers.filter_map(|c| if let Cover::Composed(composed) = c { Some(composed) } else { None }).collect();
     Ok(jellyfin.inner.catalog.remember_covers(&composed).await?)
-}
-
-async fn poster(jellyfin: &Jellyfin, work: Option<Uuid>) -> JfResult<Option<catalog::Picture>> {
-    match work {
-        Some(work) => Ok(jellyfin.inner.catalog.chosen_picture(work, "poster").await?),
-        None => Ok(None),
-    }
 }
 
 /// A collection as a `BoxSet`: its cover as the caller sees it (none when
@@ -238,12 +264,12 @@ async fn tmdb_box_set_items(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<Ve
 /// it was asked for by the tag it has now.
 ///
 /// - **With a token**: as the caller's profile sees it.
-/// - **Without one, with a `tag`** this server gave for this collection's
-///   or box set's composed cover: that cover.
+/// - **Without one, with a `tag`** this server gave for this one's composed
+///   cover: that cover.
 /// - **Without either**: the chosen poster (a box set's TMDB's after it),
-///   else the cover composed of works every profile sees, else none; the
-///   same for backdrops. A playlist's is its first entry's poster that
-///   every profile sees (only its own profile's apps hold its id).
+///   else the cover composed of works that every profile it's shown to sees
+///   ([`all_shown`]), else none; the same for backdrops. A playlist is
+///   shown to its own profile alone: its cover is as that profile sees it.
 pub(crate) async fn list_picture(
     jellyfin: &Jellyfin,
     caller: Option<&Caller>,
@@ -258,25 +284,55 @@ pub(crate) async fn list_picture(
         Some(_) => None,
         None => catalog.box_set_entry(id).await?,
     };
-    let box_set = entry.is_some();
-    if collection.is_some() || box_set {
-        // A hidden box set is an administrator's alone: nothing without a
-        // token.
-        if caller.is_none() && entry.as_ref().is_some_and(|e| e.hidden) {
-            return Err(JfError::NotFound);
+    let owner = match (&collection, &entry) {
+        (None, None) => catalog.playlist_owner(id).await?,
+        _ => None,
+    };
+    if collection.is_none() && entry.is_none() && owner.is_none() {
+        return Ok(None);
+    }
+    // A hidden box set is an administrator's alone: nothing without a token.
+    if caller.is_none() && entry.as_ref().is_some_and(|e| e.hidden) {
+        return Err(JfError::NotFound);
+    }
+    // A composed cover named by a tag given for this one.
+    if caller.is_none()
+        && kind == "poster"
+        && let Some(key) = asked_tag.and_then(|t| jellyfin.inner.keys.cover_of_tag(id, t))
+        && let Some((cover, _)) = catalog.composed_cover(key).await?
+    {
+        return Ok(Some((Cover::Composed(cover), true)));
+    }
+    // A collection's own picture is the same whoever asks: what each profile
+    // sees isn't looked at.
+    if caller.is_none()
+        && let Some(collection) = &collection
+        && let Some(art) = catalog.collection_art(&[collection.id]).await?.remove(&collection.id)
+        && let Some(ArtChoice::Own { picture, .. }) = match kind {
+            "poster" => Some(art.poster),
+            "backdrop" => Some(art.backdrop),
+            _ => None,
         }
-        // A composed cover named by a tag given for this one.
-        if caller.is_none()
-            && kind == "poster"
-            && let Some(key) = asked_tag.and_then(|t| jellyfin.inner.keys.cover_of_tag(id, t))
-            && let Some((posters, _)) = catalog.composed_cover(key).await?
-        {
-            let cover = Cover::Composed(ComposedCover { key: key.to_owned(), posters, works: Vec::new() });
-            return Ok(Some((cover, true)));
-        }
+    {
+        let tagged = asked_tag.is_some_and(|t| t == crate::items::tag(&picture.hash));
+        return Ok(Some((Cover::Own(picture), tagged)));
+    }
+    // Nor for a box set's own, or TMDB's, unless a film's is chosen over it.
+    let (set_picture, film_chosen) = match (caller, &entry) {
+        (None, Some(_)) => catalog.box_set_own_picture(id, kind).await?,
+        _ => (None, false),
+    };
+    if !film_chosen && let Some(picture) = &set_picture {
+        let tagged = asked_tag.is_some_and(|t| t == crate::items::tag(&picture.hash));
+        return Ok(Some((Cover::Own(picture.clone()), tagged)));
+    }
+    if collection.is_some() || entry.is_some() {
         let (access, profile) = match caller {
             Some(caller) => (caller.limits.access.clone(), caller.token.profile),
-            None => (everyone(jellyfin).await?, Uuid::nil()),
+            None => {
+                let shared = collection.as_ref().map_or(Shared::BoxSet(id), Shared::Collection);
+                (all_shown(jellyfin, shared).await?, Uuid::nil())
+            }
         };
         let cover = if let Some(collection) = collection {
             if !access.sees_library(collection.library) && caller.is_some() {
@@ -300,8 +356,8 @@ pub(crate) async fn list_picture(
         } else {
             let hidden_too = caller.is_some_and(|c| c.token.role.is_admin());
             let view = catalog.box_set(&access, id, hidden_too).await?;
-            // Without a token, a box set nobody sees all of still shows its
-            // own pictures; one a token's profile doesn't see shows none.
+            // Without a token, a box set shown to nobody still shows TMDB's
+            // over a film's; one a token's profile doesn't see shows none.
             match (view, caller) {
                 (Some(view), _) => match kind {
                     "poster" => view.cover,
@@ -309,41 +365,27 @@ pub(crate) async fn list_picture(
                     _ => None,
                 },
                 (None, Some(_)) => return Err(JfError::NotFound),
-                (None, None) => {
-                    let own = catalog.box_set_pictures(id, kind).await?;
-                    own.own
-                        .or(own.tmdb.and_then(|t| {
-                            let hash = t.hash?;
-                            (!matches!(own.chosen.as_str(), "automatic" | "none")).then_some(catalog::Picture {
-                                kind: kind.to_owned(),
-                                hash,
-                                width: t.width,
-                                height: t.height,
-                                tone: None,
-                            })
-                        }))
-                        .map(Cover::Own)
-                }
+                (None, None) => set_picture.map(Cover::Own),
             }
         };
         let cover = cover.ok_or(JfError::NotFound)?;
         let tagged = asked_tag.is_some_and(|t| t == cover_tag(jellyfin, id, &cover));
         return Ok(Some((cover, tagged)));
     }
-    let Some(owner) = catalog.playlist_owner(id).await? else { return Ok(None) };
+    let Some(owner) = owner else { return Ok(None) };
     if kind != "poster" || caller.is_some_and(|c| c.token.profile != owner) {
         return Err(JfError::NotFound);
     }
     let access = match caller {
         Some(caller) => caller.limits.access.clone(),
-        None => everyone(jellyfin).await?,
+        None => jellyfin.effective(owner, false).await?.access,
     };
     let Some(playlist) = catalog.playlist(owner, id).await? else { return Err(JfError::NotFound) };
     let entries = catalog.playlist_entries(&access, &playlist).await?;
-    let work = entries.first().map(|e| e.work).ok_or(JfError::NotFound)?;
-    let picture = catalog.chosen_picture(work, "poster").await?.ok_or(JfError::NotFound)?;
-    let tagged = asked_tag.is_some_and(|t| t == crate::items::tag(&picture.hash));
-    Ok(Some((Cover::Work(work, picture), tagged)))
+    let cover = catalog.playlist_covers(&access, &[(id, entries)]).await?.remove(&id);
+    let cover = cover.map(Cover::Composed).ok_or(JfError::NotFound)?;
+    let tagged = asked_tag.is_some_and(|t| t == cover_tag(jellyfin, id, &cover));
+    Ok(Some((cover, tagged)))
 }
 
 /// Whether `id` is a box set (TMDB's): changed only in the web client.
@@ -351,23 +393,35 @@ async fn is_tmdb_box_set(jellyfin: &Jellyfin, id: Uuid) -> JfResult<bool> {
     Ok(id == jellyfin.inner.keys.box_sets_view() || jellyfin.inner.catalog.box_set_entry(id).await?.is_some())
 }
 
-async fn playlist_item(jellyfin: &Jellyfin, caller: &Caller, playlist: &Playlist) -> JfResult<Item> {
-    let entries = jellyfin.inner.catalog.playlist_entries(&caller.limits.access, playlist).await?;
-    let poster = poster(jellyfin, entries.first().map(|e| e.work)).await?;
-    Ok(Folder {
-        id: playlist.id,
-        name: playlist.title.clone(),
-        kind: "Playlist",
-        collection_type: None,
-        media_type: "Video",
-        overview: None,
-        parent: Some(jellyfin.inner.keys.playlists_view()),
-        children: Some(i64::try_from(entries.len()).unwrap_or(i64::MAX)),
-        poster: poster.as_ref(),
-        poster_tag: None,
-        created: Some(playlist.created),
+/// `playlists` of the caller's, each with its cover as the caller sees it.
+async fn as_items(jellyfin: &Jellyfin, caller: &Caller, playlists: &[Playlist]) -> JfResult<Vec<Item>> {
+    let (catalog, access) = (&jellyfin.inner.catalog, &caller.limits.access);
+    let mut entries = Vec::with_capacity(playlists.len());
+    for playlist in playlists {
+        entries.push((playlist.id, catalog.playlist_entries(access, playlist).await?));
     }
-    .item(jellyfin))
+    let covers = catalog.playlist_covers(access, &entries).await?;
+    let covers: HashMap<Uuid, Cover> = covers.into_iter().map(|(id, cover)| (id, Cover::Composed(cover))).collect();
+    remember(jellyfin, covers.values()).await?;
+    let item = |(playlist, (_, entries)): (&Playlist, &(Uuid, Vec<_>))| {
+        let cover = covers.get(&playlist.id);
+        let shape = cover.map(|c| metadata::cover::shape(c, "poster"));
+        Folder {
+            id: playlist.id,
+            name: playlist.title.clone(),
+            kind: "Playlist",
+            collection_type: None,
+            media_type: "Video",
+            overview: None,
+            parent: Some(jellyfin.inner.keys.playlists_view()),
+            children: Some(i64::try_from(entries.len()).unwrap_or(i64::MAX)),
+            poster: shape.as_ref(),
+            poster_tag: cover.map(|c| cover_tag(jellyfin, playlist.id, c)),
+            created: Some(playlist.created),
+        }
+        .item(jellyfin)
+    };
+    Ok(playlists.iter().zip(&entries).map(item).collect())
 }
 
 fn view(jellyfin: &Jellyfin, id: Uuid, name_key: &'static str, language: &str, playlists: bool) -> Item {
@@ -438,7 +492,7 @@ pub(crate) async fn item(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfRe
         return Ok(Some(box_set_item(jellyfin, &collection, &look)));
     }
     if let Some(playlist) = jellyfin.inner.catalog.playlist(caller.token.profile, id).await? {
-        return Ok(Some(playlist_item(jellyfin, caller, &playlist).await?));
+        return Ok(as_items(jellyfin, caller, std::slice::from_ref(&playlist)).await?.pop());
     }
     Ok(None)
 }
@@ -518,11 +572,8 @@ async fn box_set_items(jellyfin: &Jellyfin, caller: &Caller, library: Option<Uui
 }
 
 async fn playlist_items_of(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<Vec<Item>> {
-    let mut items = Vec::new();
-    for playlist in jellyfin.inner.catalog.playlists(caller.token.profile).await? {
-        items.push(playlist_item(jellyfin, caller, &playlist).await?);
-    }
-    Ok(items)
+    let playlists = jellyfin.inner.catalog.playlists(caller.token.profile).await?;
+    as_items(jellyfin, caller, &playlists).await
 }
 
 fn paged(items: Vec<Item>, q: &Q) -> Json<QueryResult<Item>> {

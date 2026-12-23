@@ -365,7 +365,9 @@ keeps, with environment variables alone: no flag, nor a line in
   backed up: resized copies, generated pictures, and collections' and
   playlists' composed covers, whose key table the backup empties in its
   copy ([catalog.md](catalog.md#a-collections-cover)); each is made again
-  when next asked for.
+  when next asked for. The notes of which pictures nothing uses are
+  emptied too, so after a restore each picture's wait
+  ([Clean-up](#clean-up)) starts again.
 - **Not in a backup either**: the web client's sessions and apps' tokens
   (taken out of the copy, and overwritten in it), so a restored server
   signs everyone in again. App passwords stay, as accounts' passwords
@@ -874,11 +876,13 @@ Pley's, after scans that removed something, once a day and on demand
 (Settings → Server → Storage, which shows the space each folder uses), is
 planned.
 
-- Pictures and generated files nothing uses any more are removed by the planned
+- Pictures nothing uses any more are removed by a daily look at the whole
+  blob store (`metadata.pictures_clear_up`), once nothing has used them for
+  7 days ([catalog.md](catalog.md#artwork)). One found damaged goes at
+  once.
+- Generated files nothing uses any more are removed by the planned
   pass, never younger than an hour, nor any handed out in the last hour.
-  Built so far: seek previews no file uses, composed covers no longer asked
-  for, old posters of titles that aren't here, and pictures found damaged.
-  Others stay ([catalog.md](catalog.md#artwork)).
+  Built so far: seek previews no file uses.
 - A converted download's file is kept once every download that uses it
   is on its device or ended, for another device to take the same, for 30
   days at most or until its copy goes; a file nobody has collected goes 7

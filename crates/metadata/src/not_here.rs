@@ -185,21 +185,19 @@ pub async fn poster(
             return Ok(None);
         }
     };
-    let (kept, gone) = catalog.keep_title_poster(kind, tmdb, &url, &hash).await?;
-    blobs.remove_all(&gone, "an old poster").await;
+    let kept = catalog.keep_title_poster(kind, tmdb, &url, &hash).await?;
     // A new poster is when old ones pile up: those of references gone
-    // stale go, pictures and all; not this one's.
-    forget_stale(catalog, blobs, kind, tmdb).await;
+    // stale go; not this one's.
+    forget_stale(catalog, kind, tmdb).await;
     Ok(kept.then_some(hash))
 }
 
-/// Forgets the references and credits gone stale, and the posters nothing
-/// else keeps ([`Catalog::forget_stale_titles`]). Only tidying, so a
+/// Forgets the references and credits gone stale
+/// ([`Catalog::forget_stale_titles`]). Only tidying, so a
 /// failure is logged and left for the next time. Not the title of `kind`
 /// and `tmdb`, being shown.
-pub async fn forget_stale(catalog: &Catalog, blobs: &Blobs, kind: &str, tmdb: &str) {
-    match catalog.forget_stale_titles(kind, tmdb).await {
-        Ok(gone) => blobs.remove_all(&gone, "an old poster").await,
-        Err(err) => tracing::warn!("titles that aren't here can't be forgotten: {err}"),
+pub async fn forget_stale(catalog: &Catalog, kind: &str, tmdb: &str) {
+    if let Err(err) = catalog.forget_stale_titles(kind, tmdb).await {
+        tracing::warn!("titles that aren't here can't be forgotten: {err}");
     }
 }
