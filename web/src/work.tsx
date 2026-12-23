@@ -1335,7 +1335,6 @@ export function MoreMenu(props: {
       onDone({ tone: "problem", title: error.message });
     },
   });
-  const tmdb = work.ids.find((id) => id.provider === "tmdb")?.value;
   const scan = useMutation({
     mutationFn: () => call(api.POST("/api/v1/works/{id}/scan", { params: { path: { id: work.id } } })),
     onSuccess: () => onDone({ tone: "good", title: t("more.scanning") }),
@@ -1438,7 +1437,7 @@ export function MoreMenu(props: {
           <>
             <p className="menu-head">{t("more.forAdmins")}</p>
             <WorkManageItems
-              tmdb={tmdb}
+              ids={work.ids}
               onOpen={openDialog}
               scanning={scan.isPending}
               onScan={() => {
@@ -1487,20 +1486,25 @@ export function MoreMenu(props: {
 /** What an administrator's Manage item opens: Fix (or Choose) the match, Edit details, Choose artwork. */
 export type WorkDialog = "fix" | "edit" | "art";
 
+function matchOf(ids: WorkDetail["ids"] = []) {
+  const tmdb = ids.find((id) => id.provider === "tmdb")?.value;
+  return { tmdb, local: !tmdb && ids.some((id) => id.provider === "local") };
+}
+
 /**
  * The administrators' items, in More or a card's Manage: Fix (or Choose)
  * the match, Edit details, Choose artwork, and Scan its folder. Without
  * `details`, no Edit details or Choose artwork; without `match`, no match.
  */
 export function WorkManageItems({
-  tmdb,
+  ids,
   match = true,
   details = true,
   scanning,
   onOpen,
   onScan,
 }: {
-  tmdb: string | undefined;
+  ids: WorkDetail["ids"] | undefined;
   match?: boolean;
   details?: boolean;
   scanning?: boolean;
@@ -1508,6 +1512,7 @@ export function WorkManageItems({
   onScan: () => void;
 }) {
   const { t } = useTranslation("work");
+  const { tmdb, local } = matchOf(ids);
   return (
     <>
       {match && (
@@ -1515,7 +1520,9 @@ export function WorkManageItems({
           <Icon name="match" />
           <span>
             {tmdb ? t("more.fixMatch") : t("more.chooseMatch")}
-            <small>{tmdb ? t("more.matchedTo", { id: tmdb }) : t("more.notMatched")}</small>
+            <small>
+              {tmdb ? t("more.matchedTo", { id: tmdb }) : local ? t("more.localMatch") : t("more.notMatched")}
+            </small>
           </span>
         </button>
       )}
@@ -1561,7 +1568,7 @@ export function WorkManageDialog({
   onDone: (flash: Flash) => void;
 }) {
   const { t } = useTranslation("work");
-  const tmdb = work.ids.find((id) => id.provider === "tmdb")?.value;
+  const { tmdb, local } = matchOf(work.ids);
   const matchWord = tmdb ? t("more.fixMatch") : t("more.chooseMatch");
   return (
     <>
@@ -1584,13 +1591,15 @@ export function WorkManageDialog({
                 ),
               }}
             />
+          ) : local ? (
+            t("fix.local")
           ) : (
             t("fix.none")
           )
         }
         actions={<Button onClick={onClose}>{t("fix.cancel")}</Button>}
       >
-        {which === "fix" && <FixBody work={work} current={tmdb} onClose={onClose} onDone={onDone} />}
+        {which === "fix" && <FixBody work={work} local={local} onClose={onClose} onDone={onDone} />}
       </Dialog>
       {which === "edit" && <EditDialog work={work} onClose={onClose} />}
       {which === "art" && <ArtworkDialog work={work} onClose={onClose} />}
@@ -1627,12 +1636,12 @@ function candidateName(candidate: Candidate): string {
  */
 function FixBody({
   work,
-  current,
+  local,
   onClose,
   onDone,
 }: {
   work: WorkDetail;
-  current?: string;
+  local: boolean;
   onClose: () => void;
   onDone: (flash: Flash) => void;
 }) {
@@ -1716,7 +1725,7 @@ function FixBody({
         ) : (
           <ol className="cand-list" aria-label={t("fix.candidates")}>
             {list.map((c, i) => {
-              const isCurrent = c.provider === "tmdb" && c.id === current;
+              const isCurrent = work.ids.some(({ provider, value }) => provider === c.provider && value === c.id);
               const why = reasons(c);
               return (
                 <li key={`${c.provider}-${c.id}`} className={isCurrent ? "cand is-current" : "cand"}>
@@ -1799,32 +1808,34 @@ function FixBody({
             </Button>
           </div>
         </form>
-        <form className="other-way" onSubmit={lookUp} noValidate>
-          <h4>{t("fix.enterId")}</h4>
-          <div className="row">
-            <Field label={t("fix.provider")}>
-              {(control) => (
-                <select {...control} name="provider" defaultValue="tmdb">
-                  <option value="tmdb">{t("providers.tmdb")}</option>
-                  <option value="imdb">{t("providers.imdb")}</option>
-                  {show && <option value="tvdb">{t("providers.tvdb")}</option>}
-                </select>
-              )}
-            </Field>
-            <Field
-              label={t("fix.id")}
-              name="id"
-              autoComplete="off"
-              spellCheck={false}
-              className="grow"
-              hint={t("fix.idHint")}
-              error={asked === "id" ? idError : undefined}
-            />
-            <Button type="submit" busy={match.isPending && asked === "id" ? t("fix.lookingUp") : false}>
-              {t("fix.lookUp")}
-            </Button>
-          </div>
-        </form>
+        {!local && (
+          <form className="other-way" onSubmit={lookUp} noValidate>
+            <h4>{t("fix.enterId")}</h4>
+            <div className="row">
+              <Field label={t("fix.provider")}>
+                {(control) => (
+                  <select {...control} name="provider" defaultValue="tmdb">
+                    <option value="tmdb">{t("providers.tmdb")}</option>
+                    <option value="imdb">{t("providers.imdb")}</option>
+                    {show && <option value="tvdb">{t("providers.tvdb")}</option>}
+                  </select>
+                )}
+              </Field>
+              <Field
+                label={t("fix.id")}
+                name="id"
+                autoComplete="off"
+                spellCheck={false}
+                className="grow"
+                hint={t("fix.idHint")}
+                error={asked === "id" ? idError : undefined}
+              />
+              <Button type="submit" busy={match.isPending && asked === "id" ? t("fix.lookingUp") : false}>
+                {t("fix.lookUp")}
+              </Button>
+            </div>
+          </form>
+        )}
       </div>
     </>
   );

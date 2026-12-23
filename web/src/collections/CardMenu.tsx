@@ -469,7 +469,6 @@ export function WorkCardMenu({ work, more, onDone }: CardMenuProps & { work: Wor
   const pending = writer.pending();
   const rating = (pending === undefined ? detail.data?.rating : pending) ?? 0;
   const listed = (detail.data?.in_my_list ?? work.in_my_list) === true;
-  const tmdb = detail.data?.ids.find((id) => id.provider === "tmdb")?.value;
   const close = () => {
     onDone();
     // Once the dialog has gone: while it's open, the page under it can't take focus.
@@ -588,7 +587,7 @@ export function WorkCardMenu({ work, more, onDone }: CardMenuProps & { work: Wor
   // A placeholder's card has only Choose the match (while it waits) and Scan; its page's More has them all.
   const manage = admin ? (
     <WorkManageItems
-      tmdb={tmdb}
+      ids={detail.data?.ids}
       match={!unidentified || waiting}
       details={!unidentified}
       onOpen={(which) => once(() => setView(which))}

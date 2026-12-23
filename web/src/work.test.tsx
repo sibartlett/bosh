@@ -1901,3 +1901,33 @@ test("a merged title over the limit can lose labels but cannot gain one", async 
   await user.click(screen.getByRole("checkbox", { name: "0" }));
   expect(screen.getByRole("button", { name: "Save" }).getAttribute("aria-disabled")).toBe("false");
 });
+
+test("Choose the match marks a local candidate only when both provider and ID match", async () => {
+  signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, ids: [{ provider: "local", value: "5" }] } }),
+    "GET /api/v1/metadata/candidates": () => ({
+      status: 200,
+      body: {
+        items: ["local", "tmdb"].map((provider) => ({
+          provider,
+          id: "5",
+          title: "Tenet",
+          kind: "movie",
+          score: 100,
+          same_title: true,
+        })),
+      },
+    }),
+  });
+  const user = userEvent.setup();
+  start("/works/w1");
+  await user.click(await screen.findByRole("button", { name: "More" }));
+  await user.click(screen.getByRole("button", { name: /Choose the match/ }));
+  const list = await screen.findByRole("list", { name: "Candidates, best first" });
+  const [local, other] = within(list)
+    .getAllByRole("listitem")
+    .filter((li) => li.classList.contains("cand"));
+  expect(within(local!).getByText("Current match")).toBeTruthy();
+  expect(within(local!).queryByRole("button")).toBeNull();
+  expect(within(other!).queryByText("Current match")).toBeNull();
+});
