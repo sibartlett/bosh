@@ -106,10 +106,15 @@ In **Recordings → Coming up**, open the program marked **Will be missed**.
 
 **The channel has no feed with a connection free.** If no other recording
 is listed, try playing the channel in **Live TV → Channels**. In
-**Settings → Live TV → Providers**, check **Refreshed** and choose
-**Test**. For Xtream, check **Subscription** too. If it’s expired,
-contact your provider. Once the channel plays again, look for
-**Scheduled** in **Coming up**.
+**Settings → Live TV → Providers**, check **Refreshed** and choose **Test**.
+
+For Xtream, contact your provider if the test says your subscription
+has expired. After renewal, the test can show an active subscription
+while **Subscription** still says **Expired**. **Test** doesn’t update
+the saved lineup. Wait for the next provider refresh, then check that
+**Refreshed** shows a new time.
+
+Try the channel again. Once it plays, look for **Scheduled** in **Coming up**.
 
 **Overlapping recordings.** With one connection, you can only record
 one channel at a time. Even back-to-back programs on different channels
