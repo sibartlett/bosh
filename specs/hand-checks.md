@@ -923,8 +923,8 @@ Against the Synology unless the results say otherwise.
   stops and focus the first matching title. Loading earlier rows keeps
   focus on the same title. Playback stays open
   after Back, and the next arrow moves from a player control in sight.
-  In Settings, the arrows move into and out of each of the four, and Back
-  closes only what's open. Gaps already listed in issue #491 aren't new
+  In Settings, the arrows reach what each of the four holds, stay inside
+  an open dialog or dropdown, and Back closes only what's open. Gaps already listed in issue #491 aren't new
   failures. Note the browser and the controller.
 - Covers: [DESIGN.md: focus and keyboard](../DESIGN.md#focus-and-keyboard),
   [web.md: browsers and devices](web.md#browsers-and-devices).
