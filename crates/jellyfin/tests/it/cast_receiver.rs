@@ -27,9 +27,21 @@ fn listed(headers: &HeaderMap, name: header::HeaderName) -> Vec<String> {
 
 impl Server {
     async fn answer(&self, method: Method, uri: &str, headers: &[(&str, &str)], body: Body) -> Response {
-        let mut request = Request::builder().method(method).uri(uri).header(header::ORIGIN, ORIGIN);
-        for (name, value) in headers {
-            request = request.header(*name, *value);
+        self.answer_from(Some(ORIGIN), method, uri, headers, body).await
+    }
+
+    /// As [`Server::answer`], asked from `origin`, or naming none.
+    pub(crate) async fn answer_from(
+        &self,
+        origin: Option<&str>,
+        method: Method,
+        uri: &str,
+        headers: &[(&str, &str)],
+        body: Body,
+    ) -> Response {
+        let mut request = Request::builder().method(method).uri(uri);
+        for (name, value) in origin.iter().map(|origin| ("origin", *origin)).chain(headers.iter().copied()) {
+            request = request.header(name, value);
         }
         self.router.clone().oneshot(request.body(body).unwrap()).await.unwrap()
     }
@@ -69,12 +81,12 @@ impl Server {
     }
 }
 
-fn any_origin_reads(uri: &str, headers: &HeaderMap) {
+pub(crate) fn any_origin_reads(uri: &str, headers: &HeaderMap) {
     assert_eq!(headers.get(header::ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(), "*", "{uri}");
     assert!(!headers.contains_key(header::ACCESS_CONTROL_ALLOW_CREDENTIALS), "{uri}");
 }
 
-fn closed_to_others(uri: &str, headers: &HeaderMap) {
+pub(crate) fn closed_to_others(uri: &str, headers: &HeaderMap) {
     let opened = headers.keys().find(|name| name.as_str().starts_with("access-control-"));
     assert!(opened.is_none(), "{uri}: {opened:?}");
 }

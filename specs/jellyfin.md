@@ -122,6 +122,11 @@ lets it read only what allows that
   app's token, so it needs none of them. Open, any site could have its
   visitors' browsers guess passwords from their homes' addresses, which
   counts against the account's sign-in limits.
+- **An app that carries its own web pages** names its origin as `null` or
+  `file://`, or not at all. No request is refused for that, the socket's
+  included, but `null` gets no more than any other origin, since any site
+  can send it. So the app signs in only where what runs it doesn't enforce
+  these rules.
 
 ## Signing in
 
@@ -454,7 +459,9 @@ same limits as the server's own API: an episode is seen where its show is.
   specials, missing episodes and ones hidden by limits are left out.
 - **Continue Watching** (`/UserItems/Resume`, `/Users/{id}/Items/Resume`)
   has episodes as well as movies, with `ParentId` a library, show or
-  season.
+  season. All are `Video`, so `MediaTypes=Audio` or `Book` has none:
+  jellyfin-web's Home asks for the three apart, as Continue Watching,
+  Continue Listening and Continue Reading.
 - **`/Items/Latest`**: with `GroupItems` (the default), a show with more
   than one new episode is listed as the show, its `ChildCount` the new
   episodes; one with one, as the episode.
@@ -520,6 +527,22 @@ sorted by name, with no folders on disk. Libraries a profile hides from
 its Home are listed too, here and in `/UserViews`, so `isHidden=true`
 finds none.
 
+- **With no `ParentId`** and no `Recursive`, `/Items` lists every library
+  the profile sees, whatever `StartIndex` and `Limit` ask. Jellyfin's API
+  document says they page it, but Jellyfin itself doesn't. `Ids`,
+  `IncludeItemTypes`, `MediaTypes`, `PersonIds`, `GenreIds` or `StudioIds`
+  make it a search of every library.
+- **`MediaTypes`** keeps what is of those types: movies, episodes, playlists
+  and channels are `Video`, and shows, seasons, collections and box sets
+  `Unknown`. With `Recursive` and no `IncludeItemTypes`, `Video` lists movies
+  and episodes, as jellyfin-web asks to play a genre or a library. Names
+  Jellyfin doesn't have are ignored. What a collection, a box set or a
+  playlist holds isn't narrowed. `/Items/Filters` takes it too; `/Items/Latest`,
+  `/Items/Filters2`, `/Genres`, `/Studios` and `/UserViews` don't, as in Jellyfin.
+- **`ExcludeItemTypes`** leaves movies, shows, seasons, episodes, channels and
+  programs out of `/Items` and Continue Watching where `IncludeItemTypes`
+  isn't given.
+- **`StartIndex`** is answered as asked, past the end too.
 - **Filters**: `Genres`, `GenreIds`, `Studios`, `StudioIds`, `Tags`,
   `Years`, `OfficialRatings` (an episode's, else its show's),
   `AudioLanguages` and `SubtitleLanguages` (a track in a copy in a library
@@ -542,7 +565,9 @@ finds none.
   main profiles, and profiles not members: as the web client shows them).
 - **Genre and studio ids** are keyed hashes of their names, so the same
   name has the same id everywhere and a `GenreIds` filter or a genre as
-  `ParentId` finds it again.
+  `ParentId` finds it again. The case of a letter makes no difference, in
+  any alphabet: "École" and "école" are one, by name (`Genres`, `Studios`)
+  as by id.
 - **Sorts**: `SortName`, `ProductionYear`, `PremiereDate`, `DateCreated`,
   `CommunityRating` (the audience rating), `CriticRating`, `Runtime`,
   `PlayCount`, `DatePlayed`, `IsPlayed`, `IsUnplayed`, `OfficialRating`
@@ -1637,7 +1662,11 @@ join the other's.
   that carries its own copy is answered as any other; what jellyfin-web
   asks beyond what other apps do is mostly administration.
 - Jellyfin's Samsung (Tizen) and LG (webOS) apps. The [Tizen app](https://github.com/jellyfin/jellyfin-tizen#build-jellyfin-web)
-  bundles jellyfin-web, and hasn't been tried. The [webOS app](https://github.com/jellyfin/jellyfin-webos#usage)
+  bundles jellyfin-web, and hasn't been tried on a TV. The source of
+  [Tizen's web runtime](https://github.com/crosswalk-project/crosswalk-tizen)
+  turns off the rules on [other origins](#other-origins) for an app's own
+  files, and requests replayed with the origins it may name are answered,
+  so signing in should work. The [webOS app](https://github.com/jellyfin/jellyfin-webos#usage)
   loads it from the server, which doesn't serve it. Until native apps
   arrive in phase 6b, people can open Bosh in the TV's browser or
   [cast to the TV](casting.md).
@@ -1762,7 +1791,10 @@ which its SDKs are generated from):
   to other origins;
 - Jellyfin Web's calls that other apps don't make (`jellyfin_web.rs`):
   genres, studios and artists, a genre opened by its id, where a title is
-  and what it's in, the settings it saves, and what's answered empty;
+  and what it's in, Home's three rows of what's begun, what it asks to play
+  of a genre or a folder, the settings it saves, and what's answered empty;
+  and signing in, the socket and a file for a copy opened from a file, by
+  each origin it may name;
 - Moonfin's and Swiftfin's sessions and remote control (`remote.rs`),
   discovery over real UDP sockets (`discovery.rs`), and apps behind a
   named proxy (`trusted_proxies.rs`).

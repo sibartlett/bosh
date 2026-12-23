@@ -490,7 +490,7 @@ impl Server {
     }
 
     /// Plays `episode` as Swiftfin does, and stops at `at_ms`.
-    async fn play(&self, token: &str, user: &str, episode: Uuid, at_ms: i64) {
+    pub(crate) async fn play(&self, token: &str, user: &str, episode: Uuid, at_ms: i64) {
         let uri = format!("/Items/{}/PlaybackInfo?UserId={user}", hex(episode));
         let info = self.send(Method::POST, &uri, Some(json!({})), Some(token)).await;
         assert_eq!(info.status(), StatusCode::OK);

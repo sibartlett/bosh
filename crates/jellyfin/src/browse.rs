@@ -155,18 +155,18 @@ pub(crate) fn shuffle<T>(works: &mut [T], seed: u64, id: impl Fn(&T) -> Uuid) {
     });
 }
 
-/// A page of `works` from `start`, the total and the start as given back:
-/// what `except` names is taken out after the start alone, so the places
-/// before it stay as the pages before had them. An app that pages a shuffle
-/// by `StartIndex` and leaves out what it has shown (`ExcludeItemIds`)
-/// neither repeats nor skips a title.
+/// A page of `works` from `start`, and the total: what `except` names is
+/// taken out after the start alone, so the places before it stay as the
+/// pages before had them. An app that pages a shuffle by `StartIndex` and
+/// leaves out what it has shown (`ExcludeItemIds`) neither repeats nor skips
+/// a title.
 pub(crate) fn page_of<T>(
     works: Vec<T>,
     except: &HashSet<Uuid>,
     start: usize,
     limit: usize,
     id: impl Fn(&T) -> Uuid,
-) -> (Vec<T>, usize, usize) {
+) -> (Vec<T>, usize) {
     let start = start.min(works.len());
     let mut page = Vec::with_capacity(limit.min(works.len() - start));
     let mut total = start;
@@ -176,7 +176,7 @@ pub(crate) fn page_of<T>(
             page.push(work);
         }
     }
-    (page, total, start)
+    (page, total)
 }
 
 /// The token's shuffle seed for a request: a new shuffle on a first page.
@@ -241,11 +241,27 @@ async fn sees_labels(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<bool> {
     Ok(me.is_some_and(|me| me.main || me.role != accounts::Role::Member))
 }
 
-/// The names among those of `kind` the caller sees whose ids are `ids`.
-async fn names_of(jellyfin: &Jellyfin, caller: &Caller, kind: &str, ids: &[Uuid]) -> JfResult<Vec<String>> {
-    let wanted: HashSet<String> = ids.iter().map(|id| hex(*id)).collect();
-    let names = jellyfin.inner.catalog.tag_names(&caller.limits.access, kind).await?;
-    Ok(names.into_iter().filter(|name| wanted.contains(&jellyfin.name_id(kind, name))).collect())
+/// For each of `groups` of ids, the names among those of `kind` the caller
+/// sees that have one of them, in each case they're written in.
+async fn names_of(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    kind: &str,
+    groups: &[HashSet<String>],
+) -> JfResult<Vec<Vec<String>>> {
+    let mut found = vec![Vec::new(); groups.len()];
+    if groups.is_empty() {
+        return Ok(found);
+    }
+    for name in jellyfin.inner.catalog.tag_names(&caller.limits.access, kind).await? {
+        let id = jellyfin.name_id(kind, &name);
+        for (group, names) in groups.iter().zip(&mut found) {
+            if group.contains(&id) {
+                names.push(name.clone());
+            }
+        }
+    }
+    Ok(found)
 }
 
 /// What a parent that isn't a library or a work stands for: a genre, a
@@ -261,7 +277,7 @@ pub(crate) enum Parent {
 /// ("École", "école").
 async fn tag_of(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<Option<(&'static str, Vec<String>)>> {
     for kind in ["genre", "studio"] {
-        let names = names_of(jellyfin, caller, kind, &[id]).await?;
+        let names = names_of(jellyfin, caller, kind, &[HashSet::from([hex(id)])]).await?.concat();
         if !names.is_empty() {
             return Ok(Some((kind, names)));
         }
@@ -314,18 +330,28 @@ async fn works_query(
     }
     let ids = |name: &str| -> Vec<Uuid> { q.list(name).iter().filter_map(|id| parse(id)).collect() };
     // Each filter of a kind is a group the works must match one of: by
-    // name, by id, and the parent, all of them.
-    let mut genres = vec![q.names("Genres")];
-    let mut studios = vec![q.names("Studios")];
-    for (kind, name, groups) in [("genre", "GenreIds", &mut genres), ("studio", "StudioIds", &mut studios)] {
-        if q.list(name).is_empty() {
-            continue;
+    // name, by id, and the parent, all of them. A name finds what its id
+    // does: the catalog's own comparison knows only ASCII's cases, and so
+    // would find one of "École" and "école".
+    let mut genres = Vec::new();
+    let mut studios = Vec::new();
+    for (kind, by_name, by_id, groups) in
+        [("genre", "Genres", "GenreIds", &mut genres), ("studio", "Studios", "StudioIds", &mut studios)]
+    {
+        let mut asked: Vec<HashSet<String>> = Vec::new();
+        let names = q.names(by_name);
+        if !names.is_empty() {
+            asked.push(names.iter().map(|name| jellyfin.name_id(kind, name)).collect());
         }
-        let named = names_of(jellyfin, caller, kind, &ids(name)).await?;
-        if named.is_empty() {
-            return Ok(None);
+        if !q.list(by_id).is_empty() {
+            asked.push(ids(by_id).into_iter().map(hex).collect());
         }
-        groups.push(named);
+        for named in names_of(jellyfin, caller, kind, &asked).await? {
+            if named.is_empty() {
+                return Ok(None);
+            }
+            groups.push(named);
+        }
     }
     let mut people = vec![ids("PersonIds")];
     if !q.list("PersonIds").is_empty() && people[0].is_empty() {
@@ -352,9 +378,6 @@ async fn works_query(
         Some(Parent::Person(person)) => people.push(vec![*person]),
         None => {}
     }
-    for groups in [&mut genres, &mut studios] {
-        groups.retain(|g| !g.is_empty());
-    }
     people.retain(|g| !g.is_empty());
     let labels = q.names("Tags");
     if !labels.is_empty() && !sees_labels(jellyfin, caller).await? {
@@ -366,7 +389,7 @@ async fn works_query(
     }
     let lower = |name: &str| q.list(name).iter().map(|l| l.to_lowercase()).collect::<Vec<_>>();
     let (sort, descending) = sort_of(q);
-    let offset = u32::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0);
+    let offset = u32::try_from(items::start_index(q)).unwrap_or(u32::MAX);
     let limit = u32::try_from(page_limit(q)).unwrap_or(u32::MAX);
     Ok(Some(WorksQuery {
         kinds: kinds.into_iter().map(str::to_owned).collect(),
@@ -433,9 +456,9 @@ pub(crate) async fn query(
     libraries: Option<Vec<Uuid>>,
     parent: Option<&Parent>,
 ) -> JfResult<Json<QueryResult<Item>>> {
-    let start = usize::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0);
+    let start = items::start_index(q);
     let Some(mut query) = works_query(jellyfin, caller, q, kinds, libraries, parent).await? else {
-        return Ok(Json(QueryResult::new(Vec::new(), 0, 0)));
+        return Ok(Json(QueryResult::new(Vec::new(), 0, start)));
     };
     let traits = items::Traits::of(q);
     let random = query.sort == WorksSort::Random;
@@ -453,22 +476,21 @@ pub(crate) async fn query(
     if !traits.any() && !random {
         let total = usize::try_from(page.total).unwrap_or(0);
         let items = items::build(jellyfin, caller, page.items.into_iter().map(listed).collect(), fields).await?;
-        return Ok(Json(QueryResult::new(items, total, start.min(total))));
+        return Ok(Json(QueryResult::new(items, total, start)));
     }
     let mut works: Vec<Listed> = page.items.into_iter().map(listed).collect();
     traits.keep(jellyfin, caller, &mut works).await?;
     if random {
         shuffle(&mut works, seed_for(jellyfin, caller, q), |w| w.id);
     }
-    let (page, total, start) = page_of(works, &except, start, page_limit(q), |w| w.id);
+    let (page, total) = page_of(works, &except, start, page_limit(q), |w| w.id);
     let items = items::build(jellyfin, caller, page, fields).await?;
     Ok(Json(QueryResult::new(items, total, start)))
 }
 
 /// The kinds a library's or the libraries' filters are of: those asked
 /// for, else what a library holds at its top.
-fn filter_kinds(q: &Q, library: Option<&Library>) -> Vec<String> {
-    let asked = items::kinds(q);
+fn filter_kinds(asked: Option<Vec<&'static str>>, library: Option<&Library>) -> Vec<String> {
     let kinds: Vec<&str> = match (asked, library) {
         (Some(kinds), _) => kinds,
         (None, Some(library)) if library.kind == "shows" => vec!["show"],
@@ -478,11 +500,15 @@ fn filter_kinds(q: &Q, library: Option<&Library>) -> Vec<String> {
     kinds.into_iter().filter(|k| matches!(*k, "movie" | "show" | "episode")).map(str::to_owned).collect()
 }
 
-/// What `q` asks the filters, genres or studios of: the kinds of
-/// `IncludeItemTypes`, in `ParentId` (a library, or every one seen for
-/// `None`). `None` when that's nothing here: another parent, or other
-/// kinds.
-async fn asked_of(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResult<Option<(Vec<String>, Option<Uuid>)>> {
+/// What `q` asks the filters, genres or studios of: `kinds`, those it
+/// asks for, in `ParentId` (a library, or every one seen for `None`).
+/// `None` when that's nothing here: another parent, or other kinds.
+async fn asked_of(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    q: &Q,
+    kinds: Option<Vec<&'static str>>,
+) -> JfResult<Option<(Vec<String>, Option<Uuid>)>> {
     if let Some(user) = q.get("UserId") {
         check_user(caller, user)?;
     }
@@ -497,14 +523,19 @@ async fn asked_of(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResult<Optio
         }
         None => None,
     };
-    let kinds = filter_kinds(q, library);
+    let kinds = filter_kinds(kinds, library);
     Ok((!kinds.is_empty()).then(|| (kinds, library.map(|l| l.id))))
 }
 
 /// The filters there are among what `ParentId` (a library, or every one
-/// seen) holds of `IncludeItemTypes`; none for another parent.
-async fn query_filters(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResult<catalog::QueryFilters> {
-    let Some((kinds, library)) = asked_of(jellyfin, caller, q).await? else {
+/// seen) holds of `kinds`; none for another parent.
+async fn query_filters(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    q: &Q,
+    kinds: Option<Vec<&'static str>>,
+) -> JfResult<catalog::QueryFilters> {
+    let Some((kinds, library)) = asked_of(jellyfin, caller, q, kinds).await? else {
         return Ok(catalog::QueryFilters::default());
     };
     let scope = library.map(|l| vec![l]);
@@ -539,7 +570,7 @@ fn language(code: String) -> NameValue {
 /// `/Items/Filters2`: the genres, labels (as `Tags`, for a profile that
 /// sees them) and audio and subtitle languages there are to filter by.
 async fn filters(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Json<QueryFiltersDto>> {
-    let filters = query_filters(&jellyfin, &caller, &q).await?;
+    let filters = query_filters(&jellyfin, &caller, &q, items::kinds(&q)).await?;
     Ok(Json(QueryFiltersDto {
         genres: filters.genres.iter().map(|g| items::NameId::new(&jellyfin, "genre", g)).collect(),
         tags: filters.labels,
@@ -560,7 +591,7 @@ struct QueryFiltersLegacy {
 /// `/Items/Filters`: the genres, labels, age ratings and years there are
 /// to filter by.
 async fn filters_legacy(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Json<QueryFiltersLegacy>> {
-    let filters = query_filters(&jellyfin, &caller, &q).await?;
+    let filters = query_filters(&jellyfin, &caller, &q, items::kinds_of_media(&q)).await?;
     Ok(Json(QueryFiltersLegacy {
         genres: filters.genres,
         tags: filters.labels,
@@ -608,13 +639,12 @@ async fn persons(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfRe
     if let Some(user) = q.get("UserId") {
         check_user(&caller, user)?;
     }
-    let start = usize::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0);
+    let start = items::start_index(&q);
     let Some(term) = q.get("SearchTerm").map(str::trim).filter(|t| !t.is_empty()) else {
-        return Ok(Json(QueryResult::<Item>::new(Vec::new(), 0, 0)).into_response());
+        return Ok(Json(QueryResult::<Item>::new(Vec::new(), 0, start)).into_response());
     };
     let found = jellyfin.inner.catalog.find_people(&caller.limits.access, term, PEOPLE_AT_MOST).await?;
     let total = found.len();
-    let start = start.min(total);
     let items: Vec<Item> = found
         .into_iter()
         .skip(start)
@@ -659,9 +689,9 @@ async fn artists(caller: Caller, q: Q) -> JfResult<Json<QueryResult<Item>>> {
 /// `SearchTerm`, `NameStartsWith`, `NameStartsWithOrGreater` and
 /// `NameLessThan`. None are favorites or rated: only titles are.
 async fn names_listed(jellyfin: &Jellyfin, caller: &Caller, q: &Q, kind: &str) -> JfResult<Json<QueryResult<Item>>> {
-    let asked = asked_of(jellyfin, caller, q).await?;
+    let asked = asked_of(jellyfin, caller, q, items::kinds(q)).await?;
     let Some((kinds, library)) = asked.filter(|_| !items::Traits::of(q).by_my_list_or_rating()) else {
-        return Ok(Json(QueryResult::all(Vec::new())));
+        return Ok(Json(items::paged(Vec::new(), q)));
     };
     let names = jellyfin.inner.catalog.tag_names_of(&caller.limits.access, kind, Some(&kinds), library).await?;
     let bound = |name: &str| q.get(name).map(|v| catalog::alike(v.trim()));
@@ -709,12 +739,13 @@ pub(crate) async fn live_search(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> 
     if !q.list("Ids").is_empty() {
         return Ok(None);
     }
-    let start = u32::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0);
+    let start = items::start_index(q);
     let limit = u32::try_from(page_limit(q)).unwrap_or(u32::MAX);
     let term = q.get("SearchTerm").map(|t| catalog::alike(t.trim())).filter(|t| !t.is_empty());
-    let Some(term) = term else {
-        return Ok(Some(Json(QueryResult::<Item>::new(Vec::new(), 0, 0)).into_response()));
+    let Some(term) = term.filter(|_| items::wants_media(q, "Video")) else {
+        return Ok(Some(Json(QueryResult::<Item>::new(Vec::new(), 0, start)).into_response()));
     };
+    let start = u32::try_from(start).unwrap_or(u32::MAX);
     Ok(Some(crate::live_tv::search(jellyfin, caller, programs, term, start, limit).await?.into_response()))
 }
 
@@ -762,8 +793,7 @@ mod tests {
         let mut works = ids.clone();
         shuffle(&mut works, 3, |w| *w);
         let page = |start: usize, except: &[Uuid]| {
-            let (page, total, _) = page_of(works.clone(), &except.iter().copied().collect(), start, 10, |w| *w);
-            (page, total)
+            page_of(works.clone(), &except.iter().copied().collect(), start, 10, |w| *w)
         };
         // Paged by `StartIndex`, with what's shown excluded too.
         let (first, total) = page(0, &[]);

@@ -993,7 +993,7 @@ async fn recordings(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> J
     if let Some(user) = q.get("UserId") {
         check_user(&caller, user)?;
     }
-    let start = q.number("StartIndex").and_then(|n| usize::try_from(n).ok()).unwrap_or(0);
+    let start = crate::items::start_index(&q);
     let limit = q.number("Limit").and_then(|n| usize::try_from(n).ok()).filter(|n| *n > 0).unwrap_or(PAGE_AT_MOST);
     let limit = limit.min(PAGE_AT_MOST);
     let Some(recorder) = recorder(&jellyfin, &caller) else {
