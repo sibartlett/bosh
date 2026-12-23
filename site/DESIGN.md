@@ -118,7 +118,22 @@ Keep the demo exercise to titles chosen by hand and their rows.
 columns. Use the product name in each task title and keep the shared guide
 icons. Show the choice between Serve and Funnel for Tailscale, the home
 and public certificate options for Caddy, and the redirect and group
-settings for Authentik. Link from the task where the owner makes the choice.
+settings for Authentik. Keep Radarr and Sonarr here at their original
+server guide address. Link from the task where the owner makes the choice.
+
+**Watch away from home.** Help readers choose by who can connect and
+whether they can forward a port. Keep domain setup and the checks at
+home and away together. Link to each proxy from its original heading.
+
+**Set up HTTPS with Traefik.** Give Docker Compose and the host file
+their own headings. Show which address to trust for each setup.
+
+**Set up HTTPS with nginx.** Get a certificate before loading the HTTPS
+site. Check renewals and a playing stream separately.
+
+**Set up HDHomeRun.** Follow one channel from the tuner scan to playback
+and a test recording. Show how to watch without listings and link to
+XMLTV setup for a longer schedule.
 
 **Troubleshooting and Reference.** Pair the two lists below
 Integrations. Stack troubleshooting first on phones. Start with what a viewer

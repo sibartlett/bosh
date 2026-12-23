@@ -2,7 +2,7 @@
 title: Sign in with Authentik
 description: Let people use their Authentik account and keep their Bosh profiles and lists.
 sidebar:
-  order: 3
+  order: 5
 ---
 
 ## Before you start

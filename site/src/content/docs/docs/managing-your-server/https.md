@@ -65,8 +65,10 @@ before you decide whether to make the address public.
 
 In **Settings → Network → Reverse proxies**, trust only the address
 your proxy connects from. [Verify that address](/docs/managing-your-server/away-from-home/#trust-the-proxy)
-before adding it. Then finish setup for [Caddy](/docs/integrations/caddy/#finish-in-bosh)
-or [Tailscale](/docs/integrations/tailscale/#set-boshs-address-and-check-playback).
+before adding it. Then finish setup for [Caddy](/docs/integrations/caddy/#finish-in-bosh),
+[nginx](/docs/integrations/nginx/#finish-in-bosh),
+[Traefik](/docs/integrations/traefik/#finish-in-bosh) or
+[Tailscale](/docs/integrations/tailscale/#set-boshs-address-and-check-playback).
 
 ## Try a download
 
