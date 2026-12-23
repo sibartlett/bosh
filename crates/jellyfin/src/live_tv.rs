@@ -1016,11 +1016,11 @@ async fn channels(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfR
     }
     let offset = asked.offset();
     let (Some(tuning), Some(seeing)) = (jellyfin.tuning(), seeing(&caller)) else {
-        return Ok(Json(QueryResult::new(Vec::new(), 0, 0)));
+        return Ok(Json(QueryResult::new(Vec::new(), 0, usize::try_from(offset).unwrap_or(0))));
     };
     // Radio has no channels here, nor do recordings' views.
     if q.get("Type").is_some_and(|t| t.eq_ignore_ascii_case("radio")) {
-        return Ok(Json(QueryResult::new(Vec::new(), 0, 0)));
+        return Ok(Json(QueryResult::new(Vec::new(), 0, usize::try_from(offset).unwrap_or(0))));
     }
     let query = AppChannelQuery {
         chosen_only: chosen_only(tuning).await?,
@@ -1065,7 +1065,7 @@ pub(crate) async fn search(
     limit: u32,
 ) -> JfResult<Json<QueryResult<LiveItem>>> {
     let (Some(tuning), Some(seeing)) = (jellyfin.tuning(), seeing(caller)) else {
-        return Ok(Json(QueryResult::new(Vec::new(), 0, 0)));
+        return Ok(Json(QueryResult::new(Vec::new(), 0, usize::try_from(offset).unwrap_or(0))));
     };
     if programs {
         let query = ProgramQuery {

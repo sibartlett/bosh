@@ -436,6 +436,11 @@ async fn lists_keep_the_media_asked_for() {
         (format!("/Items?ParentId={cinema}&StartIndex=40"), 2),
         (format!("/Items?ParentId={cinema}&StartIndex=40&SortBy=Random"), 2),
         (format!("/Items?ParentId={cinema}&StartIndex=40&Genres=Western"), 0),
+        (format!("/Items?ParentId={animation}&StartIndex=40&MediaTypes=Audio"), 0),
+        ("/Items?IncludeItemTypes=TvChannel&SearchTerm=news&StartIndex=40".into(), 0),
+        ("/Items?IncludeItemTypes=TvChannel&SearchTerm=news&MediaTypes=Audio&StartIndex=40".into(), 0),
+        ("/LiveTv/Channels?StartIndex=40".into(), 0),
+        ("/Genres?IncludeItemTypes=MusicAlbum&StartIndex=40".into(), 0),
         (format!("/Items?ParentId={bluey}&StartIndex=40"), 1),
         (format!("/Shows/{bluey}/Episodes?StartIndex=40"), 1),
         ("/Items?IncludeItemTypes=Playlist&StartIndex=40".into(), 1),
@@ -444,6 +449,8 @@ async fn lists_keep_the_media_asked_for() {
     ] {
         assert_eq!(counts(&s.get(&token, &uri).await), (0, total, 40), "{uri}");
     }
+    let far = format!("/Items?ParentId={cinema}&StartIndex=5000000000");
+    assert_eq!(counts(&s.get(&token, &far).await), (0, 2, 5_000_000_000));
     // The filters of an older route, which takes it too.
     let years = async |asked: &str| s.get(&token, &format!("/Items/Filters?{asked}")).await["Years"].clone();
     assert_eq!(years(&format!("ParentId={cinema}&MediaTypes=Video")).await, json!([2001, 2005]));

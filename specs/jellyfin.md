@@ -539,8 +539,9 @@ finds none.
   Jellyfin doesn't have are ignored. What a collection, a box set or a
   playlist holds isn't narrowed. `/Items/Filters` takes it too; `/Items/Latest`,
   `/Items/Filters2`, `/Genres`, `/Studios` and `/UserViews` don't, as in Jellyfin.
-- **`ExcludeItemTypes`** leaves kinds out of `/Items` and Continue Watching
-  where `IncludeItemTypes` isn't given.
+- **`ExcludeItemTypes`** leaves movies, shows, seasons, episodes, channels and
+  programs out of `/Items` and Continue Watching where `IncludeItemTypes`
+  isn't given.
 - **`StartIndex`** is answered as asked, past the end too.
 - **Filters**: `Genres`, `GenreIds`, `Studios`, `StudioIds`, `Tags`,
   `Years`, `OfficialRatings` (an episode's, else its show's),

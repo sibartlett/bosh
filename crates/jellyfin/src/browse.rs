@@ -155,10 +155,11 @@ pub(crate) fn shuffle<T>(works: &mut [T], seed: u64, id: impl Fn(&T) -> Uuid) {
     });
 }
 
-/// A page of `works` from `start`, and the total: what `except` names is taken out after the start alone, so the places
-/// before it stay as the pages before had them. An app that pages a shuffle
-/// by `StartIndex` and leaves out what it has shown (`ExcludeItemIds`)
-/// neither repeats nor skips a title.
+/// A page of `works` from `start`, and the total: what `except` names is
+/// taken out after the start alone, so the places before it stay as the
+/// pages before had them. An app that pages a shuffle by `StartIndex` and
+/// leaves out what it has shown (`ExcludeItemIds`) neither repeats nor skips
+/// a title.
 pub(crate) fn page_of<T>(
     works: Vec<T>,
     except: &HashSet<Uuid>,
@@ -388,7 +389,7 @@ async fn works_query(
     }
     let lower = |name: &str| q.list(name).iter().map(|l| l.to_lowercase()).collect::<Vec<_>>();
     let (sort, descending) = sort_of(q);
-    let offset = u32::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0);
+    let offset = u32::try_from(items::start_index(q)).unwrap_or(u32::MAX);
     let limit = u32::try_from(page_limit(q)).unwrap_or(u32::MAX);
     Ok(Some(WorksQuery {
         kinds: kinds.into_iter().map(str::to_owned).collect(),
@@ -690,7 +691,7 @@ async fn artists(caller: Caller, q: Q) -> JfResult<Json<QueryResult<Item>>> {
 async fn names_listed(jellyfin: &Jellyfin, caller: &Caller, q: &Q, kind: &str) -> JfResult<Json<QueryResult<Item>>> {
     let asked = asked_of(jellyfin, caller, q, items::kinds(q)).await?;
     let Some((kinds, library)) = asked.filter(|_| !items::Traits::of(q).by_my_list_or_rating()) else {
-        return Ok(Json(QueryResult::all(Vec::new())));
+        return Ok(Json(items::paged(Vec::new(), q)));
     };
     let names = jellyfin.inner.catalog.tag_names_of(&caller.limits.access, kind, Some(&kinds), library).await?;
     let bound = |name: &str| q.get(name).map(|v| catalog::alike(v.trim()));
@@ -738,12 +739,13 @@ pub(crate) async fn live_search(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> 
     if !q.list("Ids").is_empty() {
         return Ok(None);
     }
-    let start = u32::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0);
+    let start = items::start_index(q);
     let limit = u32::try_from(page_limit(q)).unwrap_or(u32::MAX);
     let term = q.get("SearchTerm").map(|t| catalog::alike(t.trim())).filter(|t| !t.is_empty());
     let Some(term) = term.filter(|_| items::wants_media(q, "Video")) else {
-        return Ok(Some(Json(QueryResult::<Item>::new(Vec::new(), 0, 0)).into_response()));
+        return Ok(Some(Json(QueryResult::<Item>::new(Vec::new(), 0, start)).into_response()));
     };
+    let start = u32::try_from(start).unwrap_or(u32::MAX);
     Ok(Some(crate::live_tv::search(jellyfin, caller, programs, term, start, limit).await?.into_response()))
 }
 

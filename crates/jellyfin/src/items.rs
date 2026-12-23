@@ -1097,7 +1097,7 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
         } else if let Some(found) = browse::parent_of(&jellyfin, &caller, parent).await? {
             let asked = listed(&["movie", "show"]);
             if !browse::answers(&q, &asked) {
-                return Ok(Json(QueryResult::<Item>::all(Vec::new())).into_response());
+                return Ok(Json(paged(Vec::<Item>::new(), &q)).into_response());
             }
             return Ok(browse::query(&jellyfin, &caller, &q, asked, None, Some(&found)).await?.into_response());
         }
