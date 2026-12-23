@@ -60,14 +60,16 @@ and open it from the Home Screen.
 1. Open **Account → Notifications** and turn on **Push notifications
    on this browser**. Allow notifications when asked.
 2. Under **Your library**, check **Push** for each alert you want.
-3. The test goes to all your connected destinations. Choose **Send a test**.
-   When you see **Test queued**, check the bell and your device’s
-   notifications.
+3. The test goes to every browser with push turned on for this profile
+   and to your other connected destinations. Choose **Send a test**.
+   When you see **Test queued**, check the bell and your device’s notifications.
 
 Repeat the first step in each browser where you want alerts. Signing
-out turns off push in that browser. To turn off just the reminders to
-[collect downloads](/docs/using-bosh/watch-offline/#send-a-movie-to-a-tablet),
-turn off **Notify me when downloads are ready** in **Downloads**.
+out turns off push in that browser.
+
+To stop push reminders to [collect downloads](/docs/using-bosh/watch-offline/#send-a-movie-to-a-tablet)
+on every device that uses this profile, turn off **Notify me when
+downloads are ready** in **Downloads**. Other alerts stay on.
 
 ## Get alerts by email, ntfy or Discord
 
@@ -119,10 +121,13 @@ attempts, [check your sessions and apps](/docs/managing-your-household/accounts-
 
 ## If an alert is missing
 
-You can test the bell without turning on push. In **Account → Notifications**,
-look for **Test in Bosh** under **Delivery**. If the button says **Send a test**,
-the test also goes to your connected destinations. Choose the button,
-then open the bell and look for **Notifications are working**.
+You can test the bell with push off in this browser. Bosh still sends
+the test to other browsers with push turned on for this profile and
+to your other connected destinations.
+
+In **Account → Notifications**, look under **Delivery** and choose
+**Test in Bosh** or **Send a test**, whichever you see. Open the bell
+and look for **Notifications are working**.
 
 - **No episode alert yet?** Bosh waits 10 minutes after the last
   episode arrives so a whole season can appear in one alert. If a show
