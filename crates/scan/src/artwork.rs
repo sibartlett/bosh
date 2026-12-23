@@ -370,8 +370,10 @@ impl metadata::blobs::Repair for BlobRepair {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use image::{ExtendedColorType, ImageEncoder as _};
     use sources_api::{EntryKind, SourcePath};
+
+    use super::*;
 
     fn entry(path: &str) -> Entry {
         let path = SourcePath::new(path).unwrap();
@@ -390,6 +392,130 @@ mod tests {
             .into_iter()
             .map(|(kind, tried)| (kind, tried.first().unwrap().path.as_str().to_owned()))
             .collect()
+    }
+
+    /// EXIF turning a picture a quarter clockwise.
+    const EXIF: &[u8] = b"MM\0\x2A\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
+    /// The size of the pictures made here.
+    const SIZE: (u32, u32) = (16, 12);
+
+    fn pixels(channels: u32) -> Vec<u8> {
+        (0..SIZE.0 * SIZE.1 * channels).map(|n| (n * 37 % 251) as u8).collect()
+    }
+
+    /// A PNG with EXIF and a color profile.
+    fn png(profile: Vec<u8>) -> Vec<u8> {
+        let mut png = Vec::new();
+        let mut encoder = image::codecs::png::PngEncoder::new(&mut png);
+        encoder.set_icc_profile(profile).unwrap();
+        encoder.set_exif_metadata(EXIF.to_vec()).unwrap();
+        encoder.write_image(&pixels(4), SIZE.0, SIZE.1, ExtendedColorType::Rgba8).unwrap();
+        png
+    }
+
+    /// A JPEG with EXIF, and extended XMP in `parts`.
+    fn jpeg(parts: usize) -> Vec<u8> {
+        let mut jpeg = Vec::new();
+        let encoder = image::codecs::jpeg::JpegEncoder::new(&mut jpeg);
+        encoder.write_image(&pixels(3), SIZE.0, SIZE.1, ExtendedColorType::Rgb8).unwrap();
+        let segment = |data: &[u8]| {
+            let length = u16::try_from(data.len() + 2).unwrap().to_be_bytes();
+            [&[0xFF, 0xE1], &length[..], data].concat()
+        };
+        // How long it all is, where this part starts (more than there is, so
+        // it's never whole), and the part.
+        let part = [&b"http://ns.adobe.com/xmp/extension/\0"[..], &[b'a'; 32], &[0xFF; 8], b"x"].concat();
+        let exif = [b"Exif\0\0", EXIF].concat();
+        jpeg.splice(2..2, [segment(&part).repeat(parts), segment(&exif)].concat());
+        jpeg
+    }
+
+    fn webp() -> Vec<u8> {
+        let mut webp = Vec::new();
+        let encoder = image::codecs::webp::WebPEncoder::new_lossless(&mut webp);
+        encoder.write_image(&pixels(4), SIZE.0, SIZE.1, ExtendedColorType::Rgba8).unwrap();
+        webp
+    }
+
+    /// A WebP with a header of its own, and EXIF after the picture that says
+    /// it's `length` long.
+    fn extended_webp(length: usize) -> Vec<u8> {
+        let mut extended = b"RIFF\0\0\0\0WEBPVP8X\x0A\0\0\0\x18\0\0\0\x0F\0\0\x0B\0\0".to_vec();
+        extended.extend_from_slice(&webp()[12..]);
+        extended.extend_from_slice(b"EXIF");
+        extended.extend_from_slice(&u32::try_from(length).unwrap().to_le_bytes());
+        extended.extend_from_slice(EXIF);
+        let length = u32::try_from(extended.len() - 8).unwrap();
+        extended[4..8].copy_from_slice(&length.to_le_bytes());
+        extended
+    }
+
+    fn gif() -> Vec<u8> {
+        let mut gif = Vec::new();
+        let mut encoder = image::codecs::gif::GifEncoder::new(&mut gif);
+        encoder.encode(&pixels(4), SIZE.0, SIZE.1, ExtendedColorType::Rgba8).unwrap();
+        drop(encoder);
+        gif
+    }
+
+    /// What reading a header may hold: a few times the picture's own bytes.
+    fn header_limit(picture: &crate::fuzz::Bytes) -> usize {
+        picture.0.len() * 8 + (1 << 20)
+    }
+
+    #[test]
+    fn a_pictures_header_is_read_within_bounds() {
+        let whole = [png(vec![7; 3000]), jpeg(1), webp(), extended_webp(EXIF.len()), gif()];
+        let seen = whole.each_ref().map(|picture| metadata::resize::seen(picture).map(|(_, w, h)| (w, h)));
+        assert_eq!(seen, [Some((12, 16)), Some((12, 16)), Some((16, 12)), Some((12, 16)), Some((16, 12))]);
+        crate::fuzz::check(
+            "pictures' headers",
+            4000,
+            move |rng| {
+                let picture = rng.pick(&whole);
+                crate::fuzz::Bytes(rng.mutate(picture))
+            },
+            header_limit,
+            |picture| metadata::resize::read_header(&picture.0),
+        );
+    }
+
+    /// Reads the header of `picture`, one made to hold its decoder, within
+    /// the bounds every other is.
+    fn read_within_bounds(name: &str, picture: Vec<u8>) {
+        assert!(metadata::resize::seen(&picture).is_some());
+        // Once: any more cases `BOSH_FUZZ_CASES` asks for are empty.
+        let picture = std::cell::Cell::new(picture);
+        let once = move |_: &mut crate::fuzz::Rng| crate::fuzz::Bytes(picture.take());
+        crate::fuzz::check(name, 1, once, header_limit, |picture| metadata::resize::read_header(&picture.0));
+    }
+
+    #[test]
+    fn a_webp_that_says_it_has_4_gb_of_exif_is_read_within_bounds() {
+        read_within_bounds("a WebP's EXIF", extended_webp(0xFFFF_FFF0));
+    }
+
+    #[test]
+    fn a_png_whose_profile_unpacks_to_32_mb_is_read_within_bounds() {
+        read_within_bounds("a PNG's profile", png(vec![0; 32 << 20]));
+    }
+
+    #[test]
+    fn a_png_with_200_000_texts_is_read_within_bounds() {
+        let mut png = png(vec![7; 3000]);
+        // A keyword, and no text; after the header, which is 33 bytes.
+        let text = b"iTXtk\0\0\0\0\0";
+        let sum = !text.iter().fold(!0_u32, |sum, byte| {
+            (0..8).fold(sum ^ u32::from(*byte), |sum, _| (sum >> 1) ^ (0xEDB8_8320 * (sum & 1)))
+        });
+        let chunk = [&6_u32.to_be_bytes(), &text[..], &sum.to_be_bytes()].concat();
+        png.splice(33..33, chunk.repeat(200_000));
+        read_within_bounds("a PNG's texts", png);
+    }
+
+    #[test]
+    fn a_jpeg_with_60_000_parts_of_xmp_is_read_within_bounds() {
+        read_within_bounds("a JPEG's XMP", jpeg(60_000));
     }
 
     #[test]

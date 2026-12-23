@@ -1011,7 +1011,9 @@ client still draws the same one itself, from the posters its listing gives.
   decodes); the wider places, the third work across the foot (960), two
   works' full-height strips (cut from 960-wide), a lone work (730) and a
   playlist's quarters (719, with the same 2-pixel line of `night` between
-  them), come from the poster as stored. A few decodes,
+  them), come from the poster as stored. One poster is decoded
+  at a time, and one whose pixels would take more than 192 MiB isn't: that cover
+  isn't made. A few decodes,
   scaled copies and one encode: tens of milliseconds on one core. A lone work's blurred field is its
   poster scaled down to 32 pixels wide and back up, not a blur filter.
 - **Its works**: each collection's cover works (four) are picked once,

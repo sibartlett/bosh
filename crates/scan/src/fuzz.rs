@@ -2,9 +2,9 @@
 // From Pley's apps/server/src/fuzz.rs (https://github.com/pley-media-server/pley, commit
 // 58a033afd), Copyright (c) 2026 the Pley authors.
 //! Arbitrary input for the code that reads what comes from outside (file
-//! and folder names, NFO files, subtitle files' names, language codes):
-//! tests that it never panics, never hangs and never holds memory without
-//! bound, whatever it is given.
+//! and folder names, NFO files, subtitle files' names, language codes,
+//! pictures' headers): tests that it never panics, never hangs and never
+//! holds memory without bound, whatever it is given.
 //!
 //! The inputs come from a seeded generator, so every run on every computer
 //! tries the same ones and a failure names the case that makes it again:

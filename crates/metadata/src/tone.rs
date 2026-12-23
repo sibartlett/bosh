@@ -90,7 +90,7 @@ pub(crate) async fn read(blobs: &Blobs, hash: &str) -> Option<Tone> {
         let _permit = TONES.acquire().await.ok()?;
         match blobs.read(hash).await {
             Ok(Some(bytes)) => {
-                let tone = blobs.resizer().run(move || std::panic::catch_unwind(|| of(&bytes)).unwrap_or(Tone::Dark));
+                let tone = blobs.resizer().run(move || crate::resize::caught(|| of(&bytes)).unwrap_or(Tone::Dark));
                 return tone.await.ok();
             }
             read => read,

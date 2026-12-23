@@ -192,7 +192,7 @@ as `cargo fmt` (`bun run format` at the root; CI runs
   transcoder's (Matroska, MP4 and fragmented MP4, Dolby Vision and HDR10+
   metadata, MPEG-TS edits) and the scan's (movie file and folder names,
   which files a walk keeps, NFO files, subtitle files' names, language
-  codes). Each test runs its parser on inputs from a fixed seed (random
+  codes, pictures' headers). Each test runs its parser on inputs from a fixed seed (random
   bytes and text, and valid inputs changed) and fails at the first that
   panics, takes more than 10 seconds or holds more memory than it may (a
   counting allocator in their test builds), naming the case and its input.

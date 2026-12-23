@@ -670,7 +670,12 @@ a time and full-size pictures are slow on an Apple TV.
   behind the pool's work, so a copy already made doesn't wait for other
   pictures' resizes. A picture
   over 24 million pixels (or 16,384 on a side) is served as it's stored,
-  never decoded; one that can't be decoded is served as stored too. So is
+  never decoded; one that can't be decoded, or whose decoder fails on it,
+  is served as stored too, and isn't tried again at that size until the
+  server next starts. Reading a header takes at most a few times the
+  picture's own size in memory (a PNG's color profile and text are left
+  out, as they aren't used); a JPEG whose header is made to take
+  long to read is served as it's stored. So is
   one whose resize would hold more than 192 MiB at once, the decoded
   picture and every copy made of it counted (a 16-bit picture near the
   cap): a picture is made smaller as it's stored and turned as its EXIF
