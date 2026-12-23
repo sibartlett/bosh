@@ -362,13 +362,14 @@ impl Catalog {
     }
 
     /// Removes a recorded copy and its files' rows (the files themselves
-    /// are the caller's to delete). Returns whether there was one. In the
-    /// caller's transaction, so what deletes its recording goes with it.
+    /// are the caller's to delete). Returns the work it was a copy of, if
+    /// there was one. In the caller's transaction, so what deletes its
+    /// recording goes with it.
     pub async fn remove_recorded_copy(
         &self,
         tx: &mut Transaction<'static, Sqlite>,
         copy: Uuid,
-    ) -> Result<bool, CatalogError> {
+    ) -> Result<Option<Uuid>, CatalogError> {
         let now = self.context.now_ms();
         let Some(work) = sqlx::query_scalar!(
             r#"SELECT work_id AS "w!: Uuid" FROM copies WHERE id = ?1 AND origin = 'recorded'"#,
@@ -377,7 +378,7 @@ impl Catalog {
         .fetch_optional(&mut **tx)
         .await?
         else {
-            return Ok(false);
+            return Ok(None);
         };
         let files: Vec<Uuid> =
             sqlx::query_scalar!(r#"SELECT file_id AS "f!: Uuid" FROM copy_parts WHERE copy_id = ?1"#, copy)
@@ -393,7 +394,7 @@ impl Catalog {
             .await?;
         }
         availability(tx, work, now).await?;
-        Ok(true)
+        Ok(Some(work))
     }
 }
 

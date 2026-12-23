@@ -2420,6 +2420,28 @@ async fn a_scan_that_finds_its_folder_gone_or_back_says_so_once() {
 }
 
 #[tokio::test]
+async fn a_scan_whose_connection_stays_closed_says_so_once() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.scan().await;
+    // As after a start at which it couldn't be opened.
+    let closed = integrations::Connections::new(
+        s.context.clone(),
+        s.db.clone(),
+        integrations::Registry::new(),
+        integrations::SecretKey::derive(&[1; 32]),
+        s._dir.path().join("cache"),
+    );
+    let scanner = Scanner::with_follow_ups(s.context.clone(), s.catalog.clone(), closed, Vec::new(), None);
+    let mut changes = scanner.changes();
+    for told in [vec![s.library], vec![]] {
+        let err = scanner.scan(s.location, || false).await.unwrap_err();
+        assert!(matches!(err, scan::ScanError::NotOpen), "{err}");
+        assert_eq!(ended(&mut changes).titles, told);
+    }
+}
+
+#[tokio::test]
 async fn a_listener_far_behind_misses_no_scans_end() {
     let s = setup().await;
     let mut changes = s.scanner.changes();

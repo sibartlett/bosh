@@ -770,6 +770,32 @@ async fn a_rule_keeps_its_latest_or_what_its_profile_has_not_watched() {
     assert_eq!(s.state_of(planned[2]).await, RecordingState::Recorded);
 }
 
+/// The match of a recorded copy, chosen by hand, can move it to another work
+/// than the one it was recorded as.
+#[tokio::test]
+async fn a_deleted_recording_is_told_to_the_library_its_copy_was_in() {
+    let s = setup().await;
+    s.provider("a", &[("One", "one.uk")], 1).await;
+    s.guide(&[P("one.uk", 10, 10, "Quiz", ""), P("one.uk", 30, 10, "Harbor", "")]).await;
+    let one = s.channel("One").await;
+    for start in [10, 30] {
+        s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, one, start, s.shows)).await.unwrap();
+    }
+    let planned: Vec<Uuid> = s.schedule(&sam()).await.iter().map(|r| r.id).collect();
+    s.record_through(planned[0]).await;
+    // Harbor isn't in a library yet.
+    let harbor = s.recordings.recording(&sam(), planned[1]).await.unwrap().work.unwrap();
+    assert!(!s.catalog.has_copy_in(harbor, s.shows).await.unwrap());
+    s.execute(
+        "UPDATE live_recordings SET work_id = (SELECT work_id FROM live_recordings WHERE title = 'Harbor') WHERE title = 'Quiz'",
+    )
+    .await;
+    assert_eq!(s.recordings.recording(&sam(), planned[0]).await.unwrap().work, Some(harbor));
+    let mut changes = s.recordings.changes();
+    s.recordings.remove_recording(&sam(), planned[0]).await.unwrap();
+    assert_eq!(libraries_told(&mut changes), (vec![], vec![vec![s.shows]]));
+}
+
 /// A rule told to keep fewer is changed, though what goes can't yet: it
 /// goes at a later round.
 #[tokio::test]

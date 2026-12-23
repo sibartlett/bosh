@@ -545,7 +545,10 @@ impl Scanner {
         // isn't in this one any more.
         running.change.titles = self.catalog.libraries_sharing(target.library).await;
         let result = self.read_location(&target, kind, started, job, stop, scanned).await;
-        if result.is_ok() && scanned.changed_nothing() {
+        // Not open, nothing was read. Another failure may have come partway
+        // through writing something.
+        let known = matches!(result, Ok(()) | Err(ScanError::NotOpen));
+        if known && scanned.changed_nothing() {
             running.change.titles.clear();
         } else {
             // And those that share what it added.
