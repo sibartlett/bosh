@@ -336,12 +336,19 @@ Jellyfin's apps cast by themselves, without the server's devices:
 - **AirPlay** from Swiftfin, Infuse and other Apple apps is the app's own:
   it hands the device the stream the server gave the app. Nothing more is
   needed from the server.
-- **Google Cast** from Jellyfin's apps opens Jellyfin's own receiver app on
-  the device, which talks to this server through the Jellyfin-compatible
-  API with the app's token. It works as far as that API answers what the
-  receiver asks; it is among the apps reported by people who use them
-  ([apps tested](jellyfin.md#apps-tested)), since no Chromecast is checked
-  before a release.
+- **Google Cast** from Jellyfin's apps opens a receiver on the device: a web
+  page on another origin, which the Jellyfin-compatible API answers
+  ([other origins](jellyfin.md#other-origins)).
+  - Apps built on jellyfin-web open Jellyfin's own receiver, whose id the
+    server gives them, and Streamyfin opens one of its own. These call the
+    API with the app's token: `PlaybackInfo`, the stream, its subtitles and
+    pictures, and the reports that keep progress.
+  - Swiftfin (an experimental setting) and Moonfin open Google's default
+    receiver, which is given only addresses: it fetches the HLS stream and
+    the subtitle files.
+
+  A receiver's calls are replayed in CI, but no Chromecast is checked before
+  a release. [CLI-28](hand-checks.md#clients) checks one by hand.
 - Those casts show as Jellyfin sessions, with Jellyfin's controls.
 
 ## Network

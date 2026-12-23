@@ -1123,10 +1123,13 @@ nofollow` (no search engine lists the server or anything it sends,
 and its service worker a `Content-Security-Policy` that loads only the
 server's own scripts, styles and workers. Answers over the server's own
 HTTPS ([ops.md](ops.md#ports)) carry `Strict-Transport-Security` too, as
-ops.md says. CORS is answered only where a route says so: in version 1, only
+ops.md says. CORS is answered only where a route says so, never with
+`Access-Control-Allow-Credentials`. Under `/api/v1`, in version 1, that's only
 the keyed media addresses ([playback.md](playback.md#streams)), since the
 web client is served by the server itself and casting receivers fetch
-media from other origins.
+media from other origins. Beside it, the check from away's signed answer
+([remote.md](remote.md#from-away)) and the Jellyfin-compatible API, except
+signing in and passwords ([jellyfin.md](jellyfin.md#other-origins)), answer any origin.
 
 The web client names its browser on each request with `X-Bosh-Device`
 (its own device id, the one it plays with): a queue's entry added from it

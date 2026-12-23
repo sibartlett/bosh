@@ -2,6 +2,7 @@
 //! each module is an area (specs/practices.md#testing).
 
 mod apps;
+mod cast_receiver;
 mod discovery;
 mod home_assistant;
 mod live_recordings;

@@ -97,6 +97,32 @@ control](#sessions-and-remote-control) · [Discovery](#discovery) ·
   `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and
   `X-Robots-Tag: noindex, nofollow`.
 
+### Other origins
+
+A Google Cast receiver is a web page on another origin, and its browser
+lets it read only what allows that
+([casting.md](casting.md#casting-from-jellyfins-apps)).
+
+- **Every answer of this API**, its streams, subtitles, pictures and errors
+  included, carries `Access-Control-Allow-Origin: *` and exposes
+  `Content-Length`, `Content-Range` and `Accept-Ranges`. None carries
+  `Access-Control-Allow-Credentials`: a request is let in by its token or
+  its keyed address, never by a cookie.
+- **A browser asking first** (a preflight `OPTIONS`) is answered 204
+  without a token, on this API's paths alone. It may send `GET`, `HEAD`,
+  `POST` and `DELETE`, with `Content-Type`, `Range`, `Accept`, the language
+  headers and an app's own: `Authorization`, `X-MediaBrowser-Token` and any
+  `X-Emby-…`. On a path the
+  web client has too (`/Playlists`), it's this API's when it asks to send
+  one of an app's headers.
+- **Signing in and passwords are closed to other origins**:
+  `/Users/AuthenticateByName`, `/Users/AuthenticateWithQuickConnect`,
+  `/QuickConnect/…`, `/Users/Password` and `/Users/{id}/Password` answer
+  without these headers and refuse a preflight. A receiver is handed its
+  app's token, so it needs none of them. Open, any site could have its
+  visitors' browsers guess passwords from their homes' addresses, which
+  counts against the account's sign-in limits.
+
 ## Signing in
 
 Four ways, each giving the app a token of its own:
@@ -223,6 +249,10 @@ Jellyfin user to the apps:
   It is the same wherever the API gives a user: the sign-in answer,
   `/Users/Me`, `/Users`, `/Users/{id}` and the sessions' `UserName`.
   Apps greet the user by it, as they greet Jellyfin's by its username.
+- **Google Cast**: a user's `Configuration.CastReceiverId` and
+  `/System/Info`'s `CastReceiverApplications` name Jellyfin's stable
+  receiver (`F007D354`), as Jellyfin does by default. Apps built on
+  jellyfin-web start Google Cast only with it.
 - `/Users/Me` is the token's profile, and `/Users` lists only it, to any
   token, an administrator's included; `/Users/{id}` answers only for it.
   A user id in a path (`/Users/{id}/Items`) must be the token's.
@@ -1134,7 +1164,11 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
   Jellyfin keeps them for its session, in memory and with the sign-in
   itself, so a restart, or an app forgotten from memory (past 4096, the
   longest unseen without a socket open), is a target again as its socket
-  opens, before it says them again.
+  opens, before it says them again. A cast receiver says its own with the
+  token its app gave it. Named as another app on another device than signed
+  in, it's answered 204 and nothing it said is kept, so the app stays as it
+  was, or, not heard from since a restart, is known by the name it signed
+  in with.
 - **The web client controls Jellyfin apps**: an app that said
   `SupportsMediaControl`, while its socket is open, is a target
   ([api.md](api.md#remote-control)) of kind `jellyfin_app`, a player of
@@ -1547,6 +1581,10 @@ join the other's.
 - No secret, no server path, no player address and no other profile's data
   in any answer.
 - Discovery answers only the local network.
+- Pages on other origins read what any request could, with a token, a keyed
+  address or a title's id: without a token, the server's name, id and
+  version, and a title's pictures by its id. They can't sign in or change a
+  password ([other origins](#other-origins)).
 - Every input is bounded: query sizes, list lengths, body sizes, pictures
   uploaded (at most 20 MiB, re-encoded, as the server's own API takes them).
 
@@ -1629,6 +1667,11 @@ which its SDKs are generated from):
   administrator each see;
 - Home Assistant's calls, as `jellyfin-apiclient-python` makes them
   (`home_assistant.rs`, [Home Assistant](#home-assistant));
+- a Google Cast receiver's calls from another origin, as Jellyfin's own
+  receiver makes them (`cast_receiver.rs`), each asked first as a browser
+  asks: the bitrate test, `PlaybackInfo`, the HLS playlists and a segment,
+  subtitles, a file by ranges, a picture, the reports, and what's closed
+  to other origins;
 - Moonfin's and Swiftfin's sessions and remote control (`remote.rs`),
   discovery over real UDP sockets (`discovery.rs`), and apps behind a
   named proxy (`trusted_proxies.rs`).

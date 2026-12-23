@@ -1,0 +1,297 @@
+//! The Jellyfin-compatible API as a Google Cast receiver uses it: a web
+//! page on another origin, whose browser asks first (a preflight) for what
+//! carries a header of the app's, and hands the page only what the answer
+//! lets another origin read. The calls are those of Jellyfin's own receiver
+//! (`jellyfin-chromecast`), and the default receiver's of an address alone.
+
+#![allow(clippy::unwrap_used)]
+
+use axum::body::Body;
+use axum::http::{HeaderMap, Method, Request, StatusCode, header};
+use axum::response::Response;
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+use crate::shapes;
+use crate::swiftfin::{PASSWORD, Server, TICKS_PER_MS, bytes, hex, json, server, work};
+
+const ORIGIN: &str = "https://receiver.example";
+const RECEIVER: &str =
+    r#"MediaBrowser Client="Chromecast", Device="Living Room TV", DeviceId="TGl2aW5nIFJvb20gVFY", Version="3.0.0""#;
+
+/// The names in a header that lists some, in lowercase.
+fn listed(headers: &HeaderMap, name: header::HeaderName) -> Vec<String> {
+    let value = headers.get(name).map(|v| v.to_str().unwrap()).unwrap_or_default();
+    value.split(',').map(|name| name.trim().to_ascii_lowercase()).collect()
+}
+
+impl Server {
+    async fn answer(&self, method: Method, uri: &str, headers: &[(&str, &str)], body: Body) -> Response {
+        let mut request = Request::builder().method(method).uri(uri).header(header::ORIGIN, ORIGIN);
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        self.router.clone().oneshot(request.body(body).unwrap()).await.unwrap()
+    }
+
+    /// What a browser is answered when it asks whether a page may send
+    /// `method` with the headers named.
+    async fn preflight(&self, method: &Method, uri: &str, headers: &str) -> Response {
+        let asked = [("access-control-request-method", method.as_str()), ("access-control-request-headers", headers)];
+        self.answer(Method::OPTIONS, uri, &asked, Body::empty()).await
+    }
+
+    /// A page's request as its browser makes it: asked first, without the
+    /// token, where a header needs it, then sent; both answers must let any
+    /// origin read them, and never with its cookies.
+    async fn page(&self, method: Method, uri: &str, headers: &[(&str, &str)], body: Option<Value>) -> Response {
+        let mut headers = headers.to_vec();
+        if body.is_some() {
+            headers.push(("content-type", "application/json"));
+        }
+        if !headers.is_empty() {
+            let names: Vec<&str> = headers.iter().map(|(name, _)| *name).collect();
+            let asked = self.preflight(&method, uri, &names.join(",")).await;
+            assert_eq!(asked.status(), StatusCode::NO_CONTENT, "asking for {method} {uri}");
+            any_origin_reads(uri, asked.headers());
+            let allowed = listed(asked.headers(), header::ACCESS_CONTROL_ALLOW_HEADERS);
+            assert!(names.iter().all(|name| allowed.iter().any(|a| a == name)), "{names:?} of {allowed:?}");
+            let methods = listed(asked.headers(), header::ACCESS_CONTROL_ALLOW_METHODS);
+            assert!(methods.contains(&method.as_str().to_ascii_lowercase()), "{method} of {methods:?}");
+            assert!(bytes(asked).await.is_empty());
+        }
+        let body = body.map_or_else(Body::empty, |body| Body::from(body.to_string()));
+        let answer = self.answer(method, uri, &headers, body).await;
+        any_origin_reads(uri, answer.headers());
+        let exposed = listed(answer.headers(), header::ACCESS_CONTROL_EXPOSE_HEADERS);
+        assert_eq!(exposed, ["content-length", "content-range", "accept-ranges"], "{uri}");
+        answer
+    }
+}
+
+fn any_origin_reads(uri: &str, headers: &HeaderMap) {
+    assert_eq!(headers.get(header::ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(), "*", "{uri}");
+    assert!(!headers.contains_key(header::ACCESS_CONTROL_ALLOW_CREDENTIALS), "{uri}");
+}
+
+fn closed_to_others(uri: &str, headers: &HeaderMap) {
+    let opened = headers.keys().find(|name| name.as_str().starts_with("access-control-"));
+    assert!(opened.is_none(), "{uri}: {opened:?}");
+}
+
+async fn text(response: Response) -> String {
+    String::from_utf8(bytes(response).await).unwrap()
+}
+
+/// The receiver's device profile, cut to what these files need: HLS of
+/// MPEG-TS with WebVTT beside it, as a device that takes no MP4 file.
+fn profile() -> Value {
+    json!({
+        "MaxStreamingBitrate": 120_000_000,
+        "DirectPlayProfiles": [{ "Type": "Video", "Container": "webm", "VideoCodec": "vp8,vp9", "AudioCodec": "vorbis,opus" }],
+        "TranscodingProfiles": [{
+            "Type": "Video", "Protocol": "hls", "Container": "ts", "Context": "Streaming",
+            "VideoCodec": "h264", "AudioCodec": "aac", "MaxAudioChannels": "2",
+            "MinSegments": 1, "BreakOnNonKeyFrames": false
+        }],
+        "SubtitleProfiles": [{ "Format": "vtt", "Method": "External" }]
+    })
+}
+
+#[tokio::test]
+async fn a_receiver_plays_an_episode_from_another_origin() {
+    let s = server().await;
+    let (token, _) = s.sign_in().await;
+    let first = work(&s.db, "episode", "Good News About Hell").await;
+    let authorization = format!(r#"{RECEIVER}, Token="{token}""#);
+    let signed_in = [("authorization", authorization.as_str())];
+
+    // The sender's app is told which receiver to open.
+    let me = json(s.page(Method::GET, "/Users/Me", &signed_in, None).await).await;
+    shapes::check("UserConfiguration", &me["Configuration"]);
+    assert_eq!(me["Configuration"]["CastReceiverId"], "F007D354");
+    let info = json(s.page(Method::GET, "/System/Info", &signed_in, None).await).await;
+    let receivers = info["CastReceiverApplications"].as_array().unwrap();
+    receivers.iter().for_each(|receiver| shapes::check("CastReceiverApplication", receiver));
+    assert_eq!(receivers, &[json!({ "Id": "F007D354", "Name": "Stable" })]);
+
+    // The receiver says what it can do with the app's token: what the app
+    // itself said, and its name, stay.
+    let said = "SELECT capabilities FROM jellyfin_tokens";
+    let before: Option<String> = sqlx::query_scalar(said).fetch_one(s.db.read()).await.unwrap();
+    assert!(before.as_ref().unwrap().contains("DisplayContent"), "the app's own");
+    let capabilities = json!({ "PlayableMediaTypes": ["Audio", "Video"], "SupportsMediaControl": true });
+    let taken = s.page(Method::POST, "/Sessions/Capabilities/Full", &signed_in, Some(capabilities)).await;
+    assert_eq!(taken.status(), StatusCode::NO_CONTENT);
+    let after: Option<String> = sqlx::query_scalar(said).fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(after, before);
+    // Asked by the token alone, which names no one.
+    let sessions = s.page(Method::GET, "/Sessions?DeviceId=atv-1", &[("x-emby-token", &token)], None).await;
+    assert_eq!(json(sessions).await[0]["DeviceName"], "Apple TV", "not the receiver's");
+
+    // It measures its bitrate, opens the episode and asks how to
+    // play it, with the English subtitles.
+    let test = s.page(Method::GET, "/Playback/BitrateTest?size=500000", &signed_in, None).await;
+    assert_eq!(test.headers()["content-length"], "500000");
+    let item = json(s.page(Method::GET, &format!("/Items/{}", hex(first)), &signed_in, None).await).await;
+    let ask = json!({
+        "DeviceProfile": profile(), "MaxStreamingBitrate": 120_000_000, "StartTimeTicks": 0,
+        "MediaSourceId": item["MediaSources"][0]["Id"], "AudioStreamIndex": 1, "SubtitleStreamIndex": 2,
+    });
+    let uri = format!("/Items/{}/PlaybackInfo", hex(first));
+    let info = s.page(Method::POST, &uri, &signed_in, Some(ask)).await;
+    assert_eq!(info.status(), StatusCode::OK);
+    let info = json(info).await;
+    shapes::check("PlaybackInfoResponse", &info);
+    let (source, play) = (&info["MediaSources"][0], &info["PlaySessionId"]);
+
+    // Its stream, by its addresses alone: the player asks the playlists
+    // and the segment without a token, and a part of one with a range.
+    let master = source["TranscodingUrl"].as_str().unwrap();
+    let at = &master[..=master.rfind('/').unwrap()];
+    let list = text(s.page(Method::GET, master, &[], None).await).await;
+    let index = list.lines().find(|line| !line.starts_with('#')).unwrap();
+    let list = text(s.page(Method::GET, &format!("{at}{index}"), &[], None).await).await;
+    let segment = format!("{at}{}", list.lines().find(|line| !line.starts_with('#')).unwrap());
+    for headers in [&[][..], &[("range", "bytes=0-3")]] {
+        let sent = s.page(Method::GET, &segment, headers, None).await;
+        assert_eq!(sent.status(), StatusCode::OK, "{segment}");
+        assert_eq!(text(sent).await, "segment 0.ts");
+    }
+    let streams = source["MediaStreams"].as_array().unwrap();
+    let subtitles = streams.iter().find(|stream| stream["Index"] == 2).unwrap()["DeliveryUrl"].as_str().unwrap();
+    assert!(text(s.page(Method::GET, subtitles, &[], None).await).await.starts_with("WEBVTT"));
+
+    // It reports as it plays, keeps the stream alive while paused, stops,
+    // and ends its stream.
+    let report = |ms: i64| {
+        json!({
+            "ItemId": hex(first), "MediaSourceId": source["Id"], "PlaySessionId": play,
+            "PositionTicks": ms * TICKS_PER_MS, "IsPaused": false, "PlayMethod": "Transcode", "CanSeek": true
+        })
+    };
+    let play = play.as_str().unwrap();
+    let (ping, end) = (
+        format!("/Sessions/Playing/Ping?playSessionId={play}"),
+        format!("/Videos/ActiveEncodings?deviceId=TGl2aW5nIFJvb20gVFY&playSessionId={play}"),
+    );
+    for (method, uri, body) in [
+        (Method::POST, "/Sessions/Playing", Some(report(0))),
+        (Method::POST, "/Sessions/Playing/Progress", Some(report(300_000))),
+        (Method::POST, &ping, None),
+        (Method::POST, "/Sessions/Playing/Stopped", Some(report(600_000))),
+        (Method::DELETE, &end, None),
+    ] {
+        let taken = s.page(method, uri, &signed_in, body).await;
+        assert_eq!(taken.status(), StatusCode::NO_CONTENT, "{uri}");
+    }
+    let item = json(s.page(Method::GET, &format!("/Items/{}", hex(first)), &signed_in, None).await).await;
+    assert_eq!(item["UserData"]["PlaybackPositionTicks"], 600_000 * TICKS_PER_MS);
+}
+
+/// A receiver heard from before its app is, as after a restart: what it
+/// plays goes by the name the app signed in with.
+#[tokio::test]
+async fn a_receiver_heard_first_leaves_the_apps_name() {
+    let s = server().await;
+    let app = r#"MediaBrowser Client="Streamyfin", Device="Pixel", DeviceId="phone-1", Version="1.0""#;
+    let body = json!({ "Username": "sam", "Pw": PASSWORD }).to_string();
+    let named = [("authorization", app), ("content-type", "application/json")];
+    let signed_in = s.answer(Method::POST, "/Users/AuthenticateByName", &named, Body::from(body)).await;
+    let token = json(signed_in).await["AccessToken"].as_str().unwrap().to_owned();
+    let receiver = format!(r#"{RECEIVER}, Token="{token}""#);
+    let said = json!({ "PlayableMediaTypes": ["Video"], "SupportsMediaControl": true });
+    s.page(Method::POST, "/Sessions/Capabilities/Full", &[("authorization", &receiver)], Some(said)).await;
+    let kept: Option<String> =
+        sqlx::query_scalar("SELECT capabilities FROM jellyfin_tokens").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(kept, None, "what the receiver can do isn't the app's");
+    let sessions = json(s.page(Method::GET, "/Sessions", &[("x-emby-token", &token)], None).await).await;
+    let own = &sessions.as_array().unwrap()[0];
+    assert_eq!((&own["DeviceName"], &own["Client"]), (&json!("Pixel"), &json!("Streamyfin")), "{sessions}");
+}
+
+#[tokio::test]
+async fn files_pictures_and_refusals_are_read_from_another_origin() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let first = work(&s.db, "episode", "Good News About Hell").await;
+    let emby = [("x-emby-token", token.as_str())];
+
+    // A file played as it is, by parts: the page reads how long it is.
+    let info = s.page(Method::POST, &format!("/Items/{}/PlaybackInfo", hex(first)), &emby, Some(json!({}))).await;
+    let info = json(info).await;
+    let (source, play) = (info["MediaSources"][0]["Id"].as_str().unwrap(), info["PlaySessionId"].as_str().unwrap());
+    let file = format!("/Videos/{}/stream?Static=true&MediaSourceId={source}&PlaySessionId={play}", hex(first));
+    let part = s.page(Method::GET, &file, &[("range", "bytes=0-99")], None).await;
+    assert_eq!(part.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(part.headers()["content-range"], "bytes 0-99/10000");
+    assert_eq!(bytes(part).await, s.bytes[..100]);
+    let past = s.page(Method::GET, &file, &[("range", "bytes=20000-")], None).await;
+    assert_eq!(past.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+    assert_eq!(s.page(Method::HEAD, &file, &[], None).await.status(), StatusCode::OK);
+
+    let item = json(s.page(Method::GET, &format!("/Users/{user}/Items/{}", hex(first)), &emby, None).await).await;
+    let tag = item["ImageTags"]["Primary"].as_str().unwrap();
+    let picture = s.page(Method::GET, &format!("/Items/{}/Images/Primary/0?tag={tag}", hex(first)), &[], None).await;
+    assert_eq!(picture.status(), StatusCode::OK);
+
+    // What's refused says so to the page, rather than failing unread.
+    let anonymous = s.page(Method::GET, "/Users/Me", &[], None).await;
+    assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
+    let unknown = s.page(Method::GET, "/Items/nothing/here/at/all", &emby, None).await;
+    assert_eq!(unknown.status(), StatusCode::NOT_FOUND);
+    // A path the web client has pages at too: asked first by its header.
+    let playlist = s.page(Method::GET, "/Playlists/nothing/Items", &emby, None).await;
+    assert_eq!(playlist.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_page_may_send_only_an_apps_headers() {
+    let s = server().await;
+    let asked = "X-Emby-Device-Id,x-forwarded-for,range,cookie,accept,x-requested-with";
+    let asked = s.preflight(&Method::GET, "/Users/Me", asked).await;
+    assert_eq!(asked.status(), StatusCode::NO_CONTENT);
+    assert_eq!(listed(asked.headers(), header::ACCESS_CONTROL_ALLOW_HEADERS), ["x-emby-device-id", "range", "accept"]);
+    // Not a browser asking first: a request like any other.
+    let plain = s.answer(Method::OPTIONS, "/Users/Me", &[], Body::empty()).await;
+    assert_eq!(plain.status(), StatusCode::METHOD_NOT_ALLOWED);
+}
+
+/// The server's own API and pages, and signing in to this one, answer no
+/// other origin, whatever a page asks with.
+#[tokio::test]
+async fn the_servers_own_api_and_signing_in_stay_closed_to_other_origins() {
+    let s = server().await;
+    let (token, _) = s.sign_in().await;
+    let app = format!(r#"{RECEIVER}, Token="{token}""#);
+    for (method, uri) in [
+        (Method::GET, "/api/v1/server"),
+        (Method::GET, "/api/v1/auth/session"),
+        (Method::POST, "/api/v1/play"),
+        (Method::GET, "/API/v1/server"),
+        (Method::GET, "/"),
+        (Method::GET, "/health/ready"),
+        (Method::POST, "/Users/AuthenticateByName"),
+        (Method::POST, "/users/authenticatebyname/"),
+        (Method::POST, "/Users/Password"),
+        (Method::POST, "/Users/00000000000000000000000000000000/Password"),
+        (Method::POST, "/Users/AuthenticateWithQuickConnect"),
+        (Method::POST, "/QuickConnect/Initiate"),
+        (Method::GET, "/QuickConnect/Connect?Secret=x"),
+        (Method::GET, "/QuickConnect/Enabled"),
+    ] {
+        let asked = s.preflight(&method, uri, "authorization,content-type,x-emby-token").await;
+        closed_to_others(uri, asked.headers());
+        for headers in [&[][..], &[("authorization", app.as_str()), ("cookie", "bosh_session=x")]] {
+            let answer = s.answer(method.clone(), uri, headers, Body::empty()).await;
+            closed_to_others(uri, answer.headers());
+        }
+    }
+    // The web client's pages under names both have, too.
+    for uri in ["/playlists", "/libraries/abc", "/search"] {
+        let asked = s.preflight(&Method::GET, uri, "content-type,x-requested-with").await;
+        closed_to_others(uri, asked.headers());
+        let bearer = [("authorization", "Bearer x")];
+        closed_to_others(uri, s.answer(Method::GET, uri, &bearer, Body::empty()).await.headers());
+    }
+}

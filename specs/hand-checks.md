@@ -874,6 +874,29 @@ Against the Synology unless the results say otherwise.
 - Covers: [DESIGN.md: focus and keyboard](../DESIGN.md#focus-and-keyboard),
   [web.md: browsers and devices](web.md#browsers-and-devices).
 
+**CLI-28 · Casting to a Chromecast from Jellyfin apps**
+- Set up: a Chromecast on the server's network; Streamyfin, Swiftfin (its
+  experimental Google Cast setting on), Moonfin and Jellyfin's own app
+  (which opens Jellyfin's receiver) on a phone, each signed in to Bosh as a
+  Jellyfin server; an MP4 of H.264 and AAC, and an MKV in
+  HEVC with English SubRip inside and a `.fr.srt` beside it. Try the
+  server at its `http://` address, and at its `https://` one if it has one.
+- Do, from each app: cast the MP4, pause, seek and stop it part way. Cast
+  the MKV, choose each subtitle track, seek, and stop. Then open each
+  title in the web client.
+- Pass: each title starts within a few seconds with its picture and
+  sound, seeks land where asked, and both subtitle tracks show in time.
+  Activity shows the play while it runs and nothing after it stops.
+  From Streamyfin and Jellyfin's app, the web client resumes where the cast
+  stopped, and the phone's app keeps its own name in the device menu; note
+  whether it does from Swiftfin and Moonfin, whose receiver reports
+  nothing itself. For a cast that fails, note the app, whether the
+  address was `http` or `https`, and the server's log. Note the
+  apps' versions and the Chromecast's model.
+- Covers: [casting.md: casting from Jellyfin's
+  apps](casting.md#casting-from-jellyfins-apps),
+  [jellyfin.md: other origins](jellyfin.md#other-origins).
+
 ## Outside services
 
 **SVC-1 · A lapsed Schedules Direct account**
@@ -1183,7 +1206,7 @@ diagnose problems before the reference run.
 - **Live TV**: CLI-8, CLI-9, CLI-10 and SVC-1; casting a channel,
   CLI-14 and CLI-15.
 - **Jellyfin apps**: CLI-10 (subtitles), CLI-12 (discovery), CLI-16
-  (seek previews), and the
+  (seek previews), CLI-28 (Google Cast), and the
   Quick Connect and Moonfin remote control checks held in issues #237 and
   #236 until they're written here. Infuse, Jellyfin Media Player and
   Jellyfin for Android TV on Fire TV wait for their first run through
