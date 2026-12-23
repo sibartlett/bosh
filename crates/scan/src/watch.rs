@@ -165,7 +165,7 @@ impl Watcher {
         });
         for target in targets.iter().filter(|t| t.reachable) {
             if let Some(look) = looks.get(&target.location)
-                && (!look.task.is_finished() || !look_due(look.at, now))
+                && (!look.task.is_finished() || !due(look.at, now, OFFLINE_AGAIN))
             {
                 continue;
             }
@@ -338,9 +338,7 @@ impl Watcher {
             .into_iter()
             .filter(|t| {
                 let every = if self.is_watched(t.location) { WALK_WATCHED } else { WALK_UNWATCHED };
-                // One from the future (a clock put back) is due: it would
-                // otherwise wait as long as the clock was wrong.
-                t.walked_at.is_none_or(|at| at > now || now.saturating_sub(at) >= ms(every))
+                t.walked_at.is_none_or(|at| due(at, now, every))
             })
             .map(|t| t.location)
             .collect())
@@ -369,10 +367,11 @@ async fn settle(nudges: &mut BoxStream<'static, Nudge>, quiet: Duration) -> bool
     }
 }
 
-/// Whether a location looked at `at` is due another look for its drives.
-/// One from the future (a clock put back) is.
-fn look_due(at: i64, now: i64) -> bool {
-    at > now || now.saturating_sub(at) >= ms(OFFLINE_AGAIN)
+/// Whether what's done `every` so often, last at `at`, is due. One from
+/// the future (a clock put back) is: it would otherwise wait as long as
+/// the clock was wrong.
+fn due(at: i64, now: i64, every: Duration) -> bool {
+    at > now || now.saturating_sub(at) >= ms(every)
 }
 
 /// How long after a watch ended it's tried again, after `failures` in a
@@ -497,9 +496,9 @@ mod tests {
     #[test]
     fn a_location_is_looked_at_for_its_drives_every_10_minutes() {
         let minutes = |n: i64| n * 60 * 1000;
-        assert!(!look_due(minutes(100), minutes(109)));
-        assert!(look_due(minutes(100), minutes(110)));
-        assert!(look_due(minutes(100), minutes(99)), "a clock put back");
+        assert!(!due(minutes(100), minutes(109), OFFLINE_AGAIN));
+        assert!(due(minutes(100), minutes(110), OFFLINE_AGAIN));
+        assert!(due(minutes(100), minutes(99), OFFLINE_AGAIN), "a clock put back");
     }
 
     #[test]

@@ -451,15 +451,15 @@ impl Accounts {
 
     /// Ends every Jellyfin token of `account` signed in from the app's
     /// device `device_id` (as the app names it): its device removed from
-    /// the account's (jellyfin.md#downloads). How many ended. The caller
-    /// removes the device in the same transaction, then tells of it
+    /// the account's (jellyfin.md#downloads). The caller removes the device
+    /// in the same transaction, then tells of it
     /// ([`Accounts::sign_ins_may_have_ended`]).
     pub async fn end_jellyfin_device(
         &self,
         tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
         account: Uuid,
         device_id: &str,
-    ) -> Result<u64, AccountsError> {
+    ) -> Result<(), AccountsError> {
         let devices = sqlx::query_scalar!(
             "DELETE FROM jellyfin_tokens WHERE account_id = ?1 AND device_id = ?2 COLLATE NOCASE
              RETURNING sign_in_device",
@@ -468,9 +468,8 @@ impl Accounts {
         )
         .fetch_all(&mut **tx)
         .await?;
-        let ended = devices.len() as u64;
         crate::alerts::forget_devices(tx, account, devices).await?;
-        Ok(ended)
+        Ok(())
     }
 
     /// Ends the Jellyfin token with id `id`, if there is one.

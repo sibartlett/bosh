@@ -935,15 +935,12 @@ async fn remove_and_sign_out(
     let write = |err: db::DbError| Box::new(failed(&DownloadError::Db(err)));
     let mut tx = state.db.write().await.map_err(write)?;
     let removed = downloads.remove_device(&mut tx, account, id).await.map_err(|err| Box::new(failed(&err)))?;
-    let ended = match &removed.app_device_id {
-        Some(device_id) => {
-            let ended = state.accounts.end_jellyfin_device(&mut tx, account, device_id).await;
-            ended.map_err(|err| Box::new(crate::auth::error(err)))?
-        }
-        None => 0,
-    };
+    if let Some(device_id) = &removed.app_device_id {
+        let ended = state.accounts.end_jellyfin_device(&mut tx, account, device_id).await;
+        ended.map_err(|err| Box::new(crate::auth::error(err)))?;
+    }
     tx.commit().await.map_err(|err| write(err.into()))?;
-    if ended > 0 {
+    if removed.app_device_id.is_some() {
         state.accounts.sign_ins_may_have_ended();
     }
     Ok(removed)

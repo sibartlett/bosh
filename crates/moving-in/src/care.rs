@@ -1657,11 +1657,16 @@ impl MovingIn {
                 .and_then(|v| serde_json::from_str(&v).ok());
             let by_this_move = earlier.as_ref().is_some_and(|e| e["run"].as_str() == Some(&this_run));
             let text = json!({ "run": this_run, "value": value }).to_string();
+            // A rating Plex gives with its country (`gb/15`) is read by that
+            // country's table.
+            let country = match field {
+                "content_rating" => item.content_rating.as_deref().and_then(plex_rating_country),
+                _ => None,
+            };
             if current.source == "owner" {
                 if current.value == value {
                     // Its country too, should it have been missed.
-                    if field == "content_rating"
-                        && let Some(country) = item.content_rating.as_deref().and_then(plex_rating_country)
+                    if let Some(country) = country
                         && self.write(run, catalog.set_rating_country(work, country)).await??
                     {
                         told.writing(work);
@@ -1687,12 +1692,6 @@ impl MovingIn {
                 run.progress.care.edits.kept_here += 1;
                 continue;
             }
-            // A rating Plex gives with its country (`gb/15`) is read by that
-            // country's table.
-            let country = match field {
-                "content_rating" => item.content_rating.as_deref().and_then(plex_rating_country),
-                _ => None,
-            };
             // As one: a field here with no record would read as edited here.
             let edited = async {
                 let mut tx = self.inner.store.db().write().await?;

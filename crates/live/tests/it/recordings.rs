@@ -1298,6 +1298,38 @@ async fn a_rule_is_made_though_the_schedule_fails_after_it() {
     assert_eq!(rules, expected);
 }
 
+/// So is a change saved to one, a rule removed, and a recording skipped.
+#[tokio::test]
+async fn whats_saved_is_done_though_the_schedule_fails_after_it() {
+    let s = setup().await;
+    s.provider("a", &[("News", "news.uk"), ("Two", "two.uk")], 2).await;
+    s.guide(&[
+        P("news.uk", 100, 30, "Big Match", "<sub-title>Final</sub-title>"),
+        P("two.uk", 300, 30, "Small Match", "<sub-title>Final</sub-title>"),
+        P("two.uk", 500, 30, "Late Match", "<sub-title>Final</sub-title>"),
+    ])
+    .await;
+    let (news, two) = (s.channel("News").await, s.channel("Two").await);
+    let big = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, news, 100, s.shows)).await.unwrap();
+    let small = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, two, 300, s.shows)).await.unwrap();
+    let skipped = s.schedule(&sam()).await.into_iter().find(|r| r.rule == Some(big.id)).unwrap().id;
+    // One more to schedule, which can't be: every plan fails.
+    s.execute(
+        "CREATE TRIGGER refuse_recording BEFORE INSERT ON live_recordings BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    )
+    .await;
+    s.recordings.add_new_rule(&sam(), Setup::rule(RuleKind::Program, two, 500, s.shows)).await.unwrap();
+    assert!(s.recordings.schedule().await.is_err());
+
+    let change = RuleChange { priority: Some(Priority::High), ..RuleChange::default() };
+    assert_eq!(s.recordings.change_rule(&sam(), small.id, change).await.unwrap().priority, Priority::High);
+    s.recordings.remove_rule(&sam(), small.id).await.unwrap();
+    s.recordings.remove_recording(&sam(), skipped).await.unwrap();
+    // Asked again, it would be deleted for good.
+    s.execute("DROP TRIGGER refuse_recording").await;
+    assert!(s.recordings.restore_recording(&sam(), skipped).await.unwrap().is_some(), "a skip can be undone");
+}
+
 #[tokio::test]
 async fn a_spent_one_program_rule_takes_up_a_repeat() {
     let s = setup().await;

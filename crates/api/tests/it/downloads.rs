@@ -298,6 +298,12 @@ pub(crate) async fn server() -> Server {
 }
 
 impl Server {
+    async fn execute(&self, sql: &'static str) {
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::raw_sql(sql).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+
     pub(crate) async fn send(
         &self,
         who: &str,
@@ -1492,12 +1498,7 @@ async fn an_apps_device_is_never_removed_with_its_app_left_signed_in() {
     let s = server().await;
     let tv = Uuid::from_u128(0x7e);
     s.downloads.app_device(SAM.account, tv, "Infuse", "Apple TV", "infuse-tv").await.unwrap();
-    let write = async |sql: &'static str| {
-        let mut tx = s.db.write().await.unwrap();
-        sqlx::raw_sql(sql).execute(&mut *tx).await.unwrap();
-        tx.commit().await.unwrap();
-    };
-    write(
+    s.execute(
         "INSERT INTO jellyfin_tokens (id, token_hash, account_id, profile_id, app, device_id, created, last_used)
              SELECT X'01', X'02', account_id, id, 'Infuse', 'infuse-tv', 0, 0 FROM profiles WHERE name = 'sam';
          CREATE TRIGGER refuse_sign_out BEFORE DELETE ON jellyfin_tokens BEGIN SELECT RAISE(ABORT, 'refused'); END;",
@@ -1512,7 +1513,7 @@ async fn an_apps_device_is_never_removed_with_its_app_left_signed_in() {
     assert!(s.downloads.device(SAM.account, tv).await.unwrap().is_some(), "still there to remove");
     assert_eq!(signed_in().await, 1);
 
-    write("DROP TRIGGER refuse_sign_out").await;
+    s.execute("DROP TRIGGER refuse_sign_out").await;
     assert_eq!(remove().await.status(), StatusCode::NO_CONTENT);
     assert!(s.downloads.device(SAM.account, tv).await.unwrap().is_none());
     assert_eq!(signed_in().await, 0);
@@ -1525,15 +1526,12 @@ async fn a_device_is_removed_though_its_downloads_files_cant_go_yet() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
     assert_eq!(s.ask("sam", SAMS_PHONE).await.status(), StatusCode::CREATED);
-    let mut tx = s.db.write().await.unwrap();
-    for sql in [
+    s.execute(
         "CREATE TRIGGER refuse_keeping BEFORE UPDATE OF kept ON download_files
-         BEGIN SELECT RAISE(ABORT, 'refused'); END",
-        "CREATE TRIGGER refuse_going BEFORE DELETE ON download_files BEGIN SELECT RAISE(ABORT, 'refused'); END",
-    ] {
-        sqlx::query(sql).execute(&mut *tx).await.unwrap();
-    }
-    tx.commit().await.unwrap();
+         BEGIN SELECT RAISE(ABORT, 'refused'); END;
+         CREATE TRIGGER refuse_going BEFORE DELETE ON download_files BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+    )
+    .await;
     let uri = format!("/api/v1/devices/{SAMS_PHONE}");
     assert_eq!(s.send("sam", Method::DELETE, &uri, None, None).await.status(), StatusCode::NO_CONTENT);
     assert!(s.downloads.device(SAM.account, SAMS_PHONE).await.unwrap().is_none());

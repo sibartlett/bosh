@@ -723,13 +723,18 @@ impl Recordings {
     /// answered.
     pub async fn add_rule_replacing(&self, asker: &Asker, new: NewRule, replacing: &[Uuid]) -> Result<Rule, LiveError> {
         let id = self.add(asker, new, replacing, true).await?;
-        // The rule is made either way: a schedule that can't be worked out
-        // now is worked out at the next tick.
-        if let Err(err) = self.schedule().await {
-            tracing::warn!("the schedule can't be worked out after a rule was made: {err}");
-            self.reschedule_soon();
-        }
+        self.schedule_or_soon("a rule was made").await;
         self.rule(asker, id).await
+    }
+
+    /// Works the schedule out after a change that's saved whether it can be
+    /// or not (`after` says which): where it can't now, it is at the next
+    /// tick, and this answers `false`.
+    async fn schedule_or_soon(&self, after: &str) -> bool {
+        let Err(err) = self.schedule().await else { return true };
+        tracing::warn!("the schedule can't be worked out after {after}: {err}");
+        self.reschedule_soon();
+        false
     }
 
     /// Saves a rule, and drops those it replaces: the one it made or took
@@ -989,7 +994,7 @@ impl Recordings {
             .await?;
         }
         tx.commit().await?;
-        self.schedule().await?;
+        self.schedule_or_soon("a rule was changed").await;
         if keep != rule.keep || keep_latest != rule.keep_latest {
             inner.keep(id).await?;
         }
@@ -1037,7 +1042,8 @@ impl Recordings {
                 tracing::warn!("a removed rule's want can't be dropped: {err}");
             }
         }
-        self.schedule().await
+        self.schedule_or_soon("a rule was removed").await;
+        Ok(())
     }
 
     /// The schedule `asker` sees, from `from` to `to` (ms since 1970):
@@ -1155,7 +1161,7 @@ impl Recordings {
                     let _ = inner.catalog.drop_want(want).await;
                 }
                 inner.changed(id, view.profile, RecordingState::Canceled);
-                self.schedule().await?;
+                self.schedule_or_soon("a recording was skipped").await;
             }
             RecordingState::Recording => {
                 // Written at once, so an import finishing meanwhile can't
@@ -1239,11 +1245,7 @@ impl Recordings {
             return Err(not_skipped());
         }
         inner.changed(id, view.profile, RecordingState::Deleted);
-        // The skip is gone either way: a schedule that can't be worked out
-        // now is worked out at the next tick, not refused.
-        if let Err(err) = self.schedule().await {
-            tracing::warn!("the schedule can't be worked out after a recording was put back: {err}");
-            self.reschedule_soon();
+        if !self.schedule_or_soon("a recording was put back").await {
             return Ok(None);
         }
         let again = sqlx::query_scalar!(

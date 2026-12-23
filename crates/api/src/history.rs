@@ -399,7 +399,8 @@ pub(crate) async fn kept_out(
 
 /// Says what the browser `headers` come from is, as History names it:
 /// `named`, the name the person gave it, else its browser and system
-/// ("Firefox on Windows", in the server's language), for `who`'s plays. A failure only leaves the play's device unnamed.
+/// ("Firefox on Windows", in the server's language), for `who`'s plays. A
+/// failure only leaves the play's device unnamed.
 pub(crate) async fn describe_browser(state: &AppState, headers: &HeaderMap, who: playback::Who, named: Option<String>) {
     let Some(playback) = state.playback.get() else { return };
     let name = named_or_worded(state, headers, named).await;

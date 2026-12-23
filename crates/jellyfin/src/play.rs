@@ -1237,13 +1237,15 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
         (None, Some(item)) => {
             // Its media source's version only while a play of that goes on:
             // an app may name the first it listed, whichever it was given.
-            let source = match (item.copy, body.str("MediaSourceId")) {
-                (None, Some(source)) => copy_named(jellyfin, token, item.id, source).await?,
-                _ => None,
-            };
+            // One playing was given out, so it's known without a read.
             let plays = jellyfin.plays();
-            let of_source =
-                source.and_then(|copy| plays.latest(token.id, item.id, Some(copy), false)).filter(|p| !p.stopped);
+            let of_source = body
+                .str("MediaSourceId")
+                .filter(|_| item.copy.is_none())
+                .and_then(|source| plays.source(source))
+                .filter(|given| given.token == token.id && given.work == item.id)
+                .and_then(|given| plays.latest(token.id, item.id, Some(given.copy), false))
+                .filter(|play| !play.stopped);
             // Asked by a version's id, a play of that version: a place in one
             // isn't counted against another's length.
             of_source.or_else(|| plays.latest(token.id, item.id, item.copy, false))

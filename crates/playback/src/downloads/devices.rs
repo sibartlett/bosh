@@ -96,16 +96,6 @@ pub struct OpenDevice {
     device: (Uuid, Uuid),
 }
 
-/// Held while devices unseen or past the most are forgotten, from before
-/// it's read which are connected until the write commits: a browser
-/// connecting reads its record before, when it was already open to be
-/// kept, or after, when it's seen to be gone.
-pub(super) struct Forgetting<'a> {
-    /// The devices connected, by their account and id: their records stay.
-    pub(super) stay: HashSet<(Uuid, Uuid)>,
-    _alone: tokio::sync::RwLockWriteGuard<'a, ()>,
-}
-
 impl Drop for OpenDevice {
     fn drop(&mut self) {
         let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
@@ -116,6 +106,16 @@ impl Drop for OpenDevice {
             }
         }
     }
+}
+
+/// Held while devices unseen or past the most are forgotten, from before
+/// it's read which are connected until the write commits: a browser
+/// connecting reads its record before, when it was already open to be
+/// kept, or after, when it's seen to be gone.
+pub(super) struct Forgetting<'a> {
+    /// The devices connected, by their account and id: their records stay.
+    pub(super) stay: HashSet<(Uuid, Uuid)>,
+    _alone: tokio::sync::RwLockWriteGuard<'a, ()>,
 }
 
 /// How many of one profile's downloads are on a device or coming to it:
@@ -237,12 +237,9 @@ impl Downloads {
             )
             .fetch_all(&mut *tx)
             .await?;
-            let Some(going) = spare.into_iter().find(|id| !forgetting.stay.contains(&(account, *id))) else {
+            if !make_way(&mut tx, account, spare, 1, &forgetting).await? {
                 return Err(DownloadError::TooManyDevices);
-            };
-            sqlx::query!("DELETE FROM account_devices WHERE account_id = ?1 AND id = ?2", account, going)
-                .execute(&mut *tx)
-                .await?;
+            }
         }
         sqlx::query!(
             "INSERT INTO account_devices (account_id, id, name, keeps, seen, app, app_device_id, version)
@@ -359,11 +356,12 @@ impl Downloads {
     }
 
     /// A browser of `account` connected (its remote socket's `hello`):
-    /// recorded, as `said` names it ("Chrome on Mac"), if it isn't
-    /// yet, but neither its own name nor when it was last used changes for
-    /// one that is. It's open already ([`Downloads::device_open`]), so its
-    /// record isn't forgotten meanwhile. Its record, or `None` where it isn't recorded: the
-    /// account has no room for it ([`DEVICES_AT_MOST`]), or the id is an app's.
+    /// recorded, as `said` names it ("Chrome on Mac"), if it isn't yet, but
+    /// neither its own name nor when it was last used changes for one that
+    /// is. It's open already ([`Downloads::device_open`]), so its record
+    /// isn't forgotten meanwhile. Its record, or `None` where it isn't
+    /// recorded: the account has no room for it ([`DEVICES_AT_MOST`]), or
+    /// the id is an app's.
     pub async fn browser_connected(
         &self,
         account: Uuid,
@@ -641,8 +639,7 @@ async fn next_version(tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>) -> Resu
 /// keep downloads, so in no profile's chosen devices) that hold no
 /// downloads, weren't named and don't remove downloads once watched make
 /// way: a private window, a browser on an address that can't keep
-/// downloads. Those connected never do. As
-/// many as it takes, or none.
+/// downloads. Those connected never do. As many as it takes, or none.
 async fn room_for_browser(
     tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
     account: Uuid,
@@ -671,6 +668,18 @@ async fn room_for_browser(
     )
     .fetch_all(&mut **tx)
     .await?;
+    make_way(tx, account, spare, over, forgetting).await
+}
+
+/// Forgets the first `over` devices of `spare` that aren't connected. None
+/// go, and it answers `false`, where there are fewer.
+async fn make_way(
+    tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
+    account: Uuid,
+    spare: Vec<Uuid>,
+    over: usize,
+    forgetting: &Forgetting<'_>,
+) -> Result<bool, DbError> {
     let going: Vec<Uuid> =
         spare.into_iter().filter(|id| !forgetting.stay.contains(&(account, *id))).take(over).collect();
     if going.len() < over {
@@ -687,10 +696,9 @@ async fn room_for_browser(
 /// Forgets the devices unseen for [`FORGET_DEVICE_MS`] with nothing
 /// waiting for them on the server, and those unseen for
 /// [`FORGET_EMPTY_DEVICE_MS`] with no download at all, of `account` or of
-/// every account, those connected aside,
-/// with what they held: their downloads on them, failed, or to be removed.
-/// How many devices went, and the downloads that went with them (profile,
-/// download).
+/// every account, those connected aside, with what they held: their
+/// downloads on them, failed, or to be removed. How many devices went, and
+/// the downloads that went with them (profile, download).
 pub(super) async fn forget_devices(
     tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
     account: Option<Uuid>,

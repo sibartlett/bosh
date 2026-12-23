@@ -262,15 +262,16 @@ impl Catalog {
     }
 
     /// A few files of each drive away from `location`, by drive: any of
-    /// them found where it was says the drive may be back.
+    /// them found where it was says the drive may be back. The cross join
+    /// has the few picked once a drive, not for each of its files.
     pub async fn files_of_drives_away(&self, location: Uuid) -> Result<Vec<DriveFile>, CatalogError> {
         Ok(sqlx::query_as!(
             DriveFile,
             r#"SELECT d.id AS "drive!: Uuid", f.path, f.size, f.missing_since AS "missing_since!"
-               FROM location_drives d JOIN files f ON f.drive_id = d.id
-               WHERE d.location_id = ?1 AND d.present = 0 AND f.missing_since IS NOT NULL
-                 AND f.id IN (SELECT g.id FROM files g WHERE g.drive_id = d.id AND g.missing_since IS NOT NULL
-                              ORDER BY g.path LIMIT 5)
+               FROM location_drives d CROSS JOIN files f ON f.id IN (
+                   SELECT g.id FROM files g WHERE g.drive_id = d.id AND g.missing_since IS NOT NULL
+                   ORDER BY g.path LIMIT 5)
+               WHERE d.location_id = ?1 AND d.present = 0
                ORDER BY d.id, f.path"#,
             location
         )

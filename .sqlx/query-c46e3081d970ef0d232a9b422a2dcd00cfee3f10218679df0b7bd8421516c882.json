@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT d.id AS \"drive!: Uuid\", f.path, f.size, f.missing_since AS \"missing_since!\"\n               FROM location_drives d JOIN files f ON f.drive_id = d.id\n               WHERE d.location_id = ?1 AND d.present = 0 AND f.missing_since IS NOT NULL\n                 AND f.id IN (SELECT g.id FROM files g WHERE g.drive_id = d.id AND g.missing_since IS NOT NULL\n                              ORDER BY g.path LIMIT 5)\n               ORDER BY d.id, f.path",
+  "query": "SELECT d.id AS \"drive!: Uuid\", f.path, f.size, f.missing_since AS \"missing_since!\"\n               FROM location_drives d CROSS JOIN files f ON f.id IN (\n                   SELECT g.id FROM files g WHERE g.drive_id = d.id AND g.missing_since IS NOT NULL\n                   ORDER BY g.path LIMIT 5)\n               WHERE d.location_id = ?1 AND d.present = 0\n               ORDER BY d.id, f.path",
   "describe": {
     "columns": [
       {
@@ -58,5 +58,5 @@
       true
     ]
   },
-  "hash": "1352e64984b70fefc501b3a866d85f5d6014e0c81835749cdd2b837b78c61986"
+  "hash": "c46e3081d970ef0d232a9b422a2dcd00cfee3f10218679df0b7bd8421516c882"
 }
