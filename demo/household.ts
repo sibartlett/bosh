@@ -1,5 +1,6 @@
 import type { components } from "../web/src/schema";
-import { allMovieIds, demoUrl, movies, reasonHidden, showId, shows } from "./catalog";
+import { showIds } from "./series";
+import { allMovieIds, demoUrl, movies, reasonHidden, shows } from "./catalog";
 import { day, hour, noItems, relativeTime, type DemoClock } from "./clock";
 import { createDownloads } from "./downloads";
 import { invalid, json } from "./respond";
@@ -349,7 +350,7 @@ export function createHousehold(
           return {
             profile: found.id,
             name: found.name,
-            works: [...allMovieIds, showId].filter((id) => !reasonHidden(lib, limits, id)).length,
+            works: [...allMovieIds, ...showIds].filter((id) => !reasonHidden(lib, limits, id)).length,
             of: movies.works + shows.works,
             lines: limitLines(limits),
           } satisfies Schema["Sees"];

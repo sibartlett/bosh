@@ -227,10 +227,15 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   settings. See the [page design](../DESIGN.md#notifications-page).
   The [browser demo](../demo/README.md) gives each profile sample history
   with read and unread actions. It omits delivery settings and sends nothing
-  outside the browser. Profiles can follow Caminandes and the owner can edit
-  labels. The owner can also manage manual collections, arrange rows and
+  outside the browser. Profiles follow Caminandes and Short Takes independently.
+  Each has its own My List entry, Coming soon episode and alert. Short Takes
+  plays across seasons. Movies has a sample box set, audience and critic
+  scores and repeat watches. Alex can schedule a series and resolve
+  overlapping recordings by skipping an airing or changing priority.
+  Recorded plays sample videos. The owner can edit labels. The owner can also manage manual collections, arrange rows and
   libraries, edit details, choose artwork and match against the local sample
-  catalog. Maya’s library and label limits apply alongside her age limit,
+  catalog. Choose the match identifies the current candidate by provider and ID.
+  Maya’s library and label limits apply alongside her age limit,
   including to shared collections and playback. Llama Drama offers chapters,
   Skip intro, English scene descriptions, stereo and mono audio, and a
   pre-encoded 480p alternative to 720p. Switching keeps the play position,

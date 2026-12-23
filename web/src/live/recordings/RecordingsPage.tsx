@@ -40,7 +40,6 @@ import {
   priorityWords,
   putBack,
   stopFinished,
-  raised,
   reasonWords,
   recordedQuery,
   recordingLine,
@@ -53,6 +52,7 @@ import {
   type Rule,
   type Whose,
 } from "./data";
+import { raised } from "./priorities";
 import { RecordMark } from "./Mark";
 import { RuleDialog, type RuleOpening } from "./RuleDialog";
 

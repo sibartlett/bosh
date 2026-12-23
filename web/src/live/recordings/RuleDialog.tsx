@@ -26,6 +26,7 @@ import {
   type Rule,
   type RuleKind,
 } from "./data";
+import { priorities as order } from "./priorities";
 // Its look is the guide's dialog: the player opens it without the guide loaded.
 import "../guide/guide.css";
 
@@ -200,7 +201,6 @@ export function RuleDialog(props: {
   const pad = (n: number) => (n === 0 ? t("rule.onTime") : t("rule.minutes", { count: n }));
   const padChoices = (value: number) => (PADS.includes(value) ? PADS : [...PADS, value].sort((a, b) => a - b));
   const priorities = PRIORITIES.includes(priority) ? PRIORITIES : [...PRIORITIES, priority];
-  const order: Priority[] = ["lowest", "low", "normal", "high", "highest"];
   priorities.sort((a, b) => order.indexOf(a) - order.indexOf(b));
 
   const segment = (

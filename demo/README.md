@@ -1,7 +1,7 @@
 # Bosh browser demo
 
 The demo mounts the production web client with a local implementation of the
-Bosh API. This sample household has 15 movies, a three-episode show and 28 Live
+Bosh API. This sample household has 15 movies, two shows and 28 Live
 TV channels in four groups. The library includes every released film in Blender Studio's Open
 Movies catalog and the first Caminandes short. Playback progress and My List are
 stored in the browser, and Reset demo restores the sample household.
@@ -17,6 +17,23 @@ Reset demo restores the sample notifications, follows and labels.
 Create a playlist with chosen titles, add or reorder entries, and play it in
 order or shuffled. Playlists are kept for each profile in this browser. The
 player's Up next queue also supports manual changes during playback.
+
+## Browse the samples
+
+Open *Short Takes* in TV Shows. Both seasons share the show’s
+[illustrated poster](public/short-takes.webp). The four episodes reuse movie
+files and keep their own progress. Play *Big Buck Bunny* at the end of
+season one. *Coffee Run* starts season two. Follow either show or add it
+to My List and check Coming soon on Home.
+
+In Movies, open Box sets and play the Open Worlds Collection in release
+order. Its [illustrated poster](public/open-worlds.webp) ships with the demo.
+After trying a film’s poster, pick **Your choice** in the box set editor
+to restore the illustration.
+Compare Audience rating, Critic rating and Times watched in the
+library. Scores are illustrative. Alex has watched *Big Buck Bunny* four
+times and *Wing It!* twice. More → Choose the match marks the current
+local title, including after Alex changes the match.
 
 ## Try the player
 
@@ -53,7 +70,8 @@ To build the demo for static hosting, run `bun run build` in this directory. The
 if needed, checks the code against the generated API schema and writes `dist/`.
 Serve that directory at `/demo/`. Configure the host to serve
 `/demo/index.html` for demo client routes, retaining normal file serving for
-`assets/`, `avatars/`, `channel-logos/`, `media/`, `live-worker.js` and `theme.js`.
+`assets/`, `avatars/`, `channel-logos/`, `media/`, `live-worker.js`, `theme.js` and
+the posters `open-worlds.webp` and `short-takes.webp`.
 
 ## Cloudflare preview
 
@@ -80,7 +98,7 @@ stream sourced from Blender's PeerTube channel.
 and illustrative demo age ratings. The demo uses those credits on title pages
 and for person search and filmographies. Each movie has five hand-picked
 recommendations. The demo filters these by profile before applying the requested
-limit. Caminandes is the only series, so it has no related shows.
+limit.
 
 The guide and the service worker use the same UTC schedule
 ([schedule.ts](schedule.ts)). Every channel plays the same eight shorts, so
@@ -94,9 +112,12 @@ Browser Live TV playback needs HTTPS or localhost and an enabled service worker.
 Its playhead can differ from the program clock by a few seconds due to HLS
 buffering.
 
-As Alex, schedule or cancel a single airing from the guide and see it in
-Recordings → Coming up. The demo keeps the schedule for the visit and plays a
-sample completed recording. Newly scheduled airings stay on the sample schedule.
+As Alex, choose Record series in the guide. Coming up keeps the next
+three airings per series, including skips. Every third cycle of the guide
+counts as new. Schedule overlapping programs on different channels to
+try a conflict over the single connection. Skip one airing or change a
+rule’s priority. The schedule lasts for the visit. Recorded has three
+playable samples. Scheduling a program doesn’t create a video.
 
 The demo opens as Alex, the server owner. The profile picker can switch to
 Riley or Maya, each with its own browser-local watch progress, My List,

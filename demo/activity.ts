@@ -91,7 +91,13 @@ export function activity() {
   }
   function report(id: string, body: Schema["ReportBody"], finished: boolean) {
     const found = plays.get(id);
-    if (!found || found.closed) return;
+    if (!found) return;
+    // The last word of a play another took the place of, which can still say it reached the end.
+    if (found.closed) {
+      const completed = finished && !found.play.finished;
+      found.play.finished ||= finished;
+      return completed;
+    }
     // A player says nothing until it's the one heard.
     if (found.from) takeOver(found);
     const { play, session } = found;
@@ -101,6 +107,7 @@ export function activity() {
       Math.min(body.position_ms - (play.position_ms ?? 0), Date.now() - Date.parse(play.started) - play.played_ms),
     );
     play.position_ms = session.position_ms = body.position_ms;
+    const completed = finished && !play.finished;
     play.finished ||= finished;
     // A player still open can go on after it said it stopped (Strict Mode, or Back to a page the browser kept).
     if (body.state === "stopped") play.ended = new Date().toISOString();
@@ -108,6 +115,7 @@ export function activity() {
       delete play.ended;
       session.state = body.state;
     }
+    return completed;
   }
   const shown = () => [...plays.values()].filter(({ from }) => !from);
   return {

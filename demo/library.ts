@@ -28,6 +28,8 @@ export interface LibraryState {
   edits: Record<string, Edit>;
   order: string[];
   collections: Collection[];
+  /** An omitted poster uses the illustration, null uses Automatic and a film ID uses its poster. */
+  box: { hidden: boolean; poster?: string | null; backdrop: boolean };
   rows: Record<string, string[]>;
   child: Selection;
 }
@@ -60,6 +62,7 @@ export function loadLibrary(movies: string[], labels: LibraryState["labels"]) {
         updated: 0,
       },
     ],
+    box: { hidden: false, backdrop: true },
     rows: { home: [], movies: [], shows: [] },
     child: { libraries: null, hidden: [], shown: [], show: "as_well", unrated: false, wanting: false },
   });

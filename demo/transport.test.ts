@@ -3,10 +3,11 @@ import { expect, setSystemTime, test } from "bun:test";
 import type { components } from "../web/src/schema";
 import { createTransport } from "./transport";
 import media from "./media.json";
+import { artworkMedia } from "./series";
 import { liveLineup } from "./schedule";
 import { ownerId, profileAge } from "./household";
 import { load, save } from "./state";
-import { createDemoClock, demoStorageKey, type DemoClock } from "./clock";
+import { createDemoClock, demoStorageKey, hour, type DemoClock } from "./clock";
 
 const assets = Object.fromEntries(
   media.map(({ id }) => [
@@ -118,6 +119,13 @@ test("the sample series' airing is always one still to come", async () => {
   }
 });
 
+test("the sample rule follows the guide even if the clock goes back since the first visit", async () => {
+  const clock = createDemoClock(new Date(Date.now() + 86400000));
+  const { get } = libraryVisit(clock);
+  const first = (await get("/live/schedule")).items[0];
+  expect(first.start).toBeLessThanOrEqual(Date.now() + 90 * 60000);
+});
+
 test("a skipped airing recorded again is listed once, and undoing the skip keeps that recording", async () => {
   const fetch = transport(createDemoClock());
   const send = (path: string, method: string, body?: object) =>
@@ -197,7 +205,7 @@ test("Maya's birthday limits browsing and playback without exposing the birthday
     expect(profileAge(maya, clock.birthday, { month: 11, year: 2027 })).toBe(8);
     expect(profileAge(maya, clock.birthday, { month: 12, year: 2027 })).toBe(9);
     expect(profileAge(maya, clock.birthday, { month: 12, year: 2039 })).toBeNull();
-    expect(await get(`/profiles/${maya}/sees`)).toMatchObject({ name: "Maya", works: 8, of: 16 });
+    expect(await get(`/profiles/${maya}/sees`)).toMatchObject({ name: "Maya", works: 9, of: 17 });
     expect((await get(`/profiles/${maya}/sees/check?q=sprite`)).items[0]).toMatchObject({
       id: "sprite-fright",
       sees: false,
@@ -419,7 +427,7 @@ test("every title has an age rating and credits that link back to its work", asy
     id: "hjalti-hjalmarsson",
     name: "Hjalti Hjálmarsson",
     role: "director",
-    works: 6,
+    works: 8,
   });
   const tears = await get("/works/tears-of-steel");
   expect(tears.credits[0]).toMatchObject({ name: "Derek de Lint", role: "cast", character: "Old Thom" });
@@ -818,7 +826,7 @@ test("Home's Because you watched follows the latest film watched, and a local li
     ((await get("/home")).rows as components["schemas"]["HomeRow"][]).find(
       ({ kind }) => kind === "because_you_watched",
     );
-  expect(await because()).toBeUndefined();
+  expect((await because())?.from).toBe("wing-it");
   await put("/works/sintel/watched", { watched: true });
   const row = await because();
   expect(row?.title).toBe("Because you watched Sintel");
@@ -1494,8 +1502,7 @@ test("a profile's subtitle default changes after a play but never overrides an e
 });
 
 /** Runs `run` with a clock it moves on by `later(ms)` from its start, and with storage. */
-async function timed(run: (later: (ms: number) => void) => Promise<void>) {
-  const start = Date.now();
+async function timed(run: (later: (ms: number) => void) => Promise<void>, start = Date.now()) {
   try {
     setSystemTime(new Date(start));
     await withStorage(new Map(), () => run((ms) => setSystemTime(new Date(start + ms))));
@@ -1797,4 +1804,498 @@ test("Requests goes once a member who may no longer ask has watched what came", 
     await change(`/works/${requestable}/watched`, "PUT", { watched: true });
     expect(await get("/requests/options")).toMatchObject({ may: false, requests: false });
   });
+});
+
+test("Short Takes shares its illustrated poster across seasons and lets Alex restore it", async () => {
+  const { get, change } = libraryVisit();
+  const poster = { address: "/demo/short-takes.webp", width: 600, height: 900 };
+  const show = "/shows/short-takes";
+  const artwork = "/works/short-takes/artwork";
+  const detail = await get(show);
+  expect(detail.poster).toMatchObject(poster);
+  expect(detail.seasons).toMatchObject([{ poster }, { poster }]);
+  const [choices] = (await get(artwork)).kinds;
+  expect(choices.options[0]).toMatchObject({ ...poster, language: "en" });
+  const frame = choices.options.find((option) => option.source === "generated");
+  await change(artwork, "PATCH", { choose: { poster: frame.id } });
+  expect((await get(show + "/seasons/2")).poster.address).toBe(frame.address);
+  await change(artwork, "PATCH", { choose: { poster: null } });
+  expect((await get(show + "/seasons/2")).poster).toMatchObject(poster);
+});
+
+test("the anthology plays across seasons without changing the movie or the other show", async () => {
+  const { get, change, send } = libraryVisit();
+  expect(ids((await get("/libraries/shows/works")).items)).toEqual(["caminandes", "short-takes"]);
+  const show = "/shows/short-takes";
+  expect((await get(show)).seasons).toMatchObject([
+    { number: 1, aired: 2 },
+    { number: 2, aired: 2 },
+  ]);
+  const end = (await get(show + "/seasons/1")).episodes.at(-1);
+  const next = (await get(show + "/seasons/2")).episodes[0];
+  const play = await change("/play", "POST", { work: end.id });
+  expect(play.url).toEndWith("/big-buck-bunny-720p.mp4");
+  const source = (await get("/playback/" + play.session + "/queue")).source;
+  expect(source.id).toBe("short-takes");
+  expect(artworkMedia(source.id)).toBe("glass-half");
+  expect(artworkMedia(next.id)).toBe("coffee-run");
+  await change("/playback/" + play.session + "/report", "POST", { state: "stopped", position_ms: 20000 });
+  expect(ids((await get("/libraries/shows/works?watch=started")).items)).toContain("short-takes");
+  expect(ids((await get("/libraries/shows/works?watch=not_started")).items)).not.toContain("short-takes");
+  expect(source.next.map((e) => e.work)).toEqual([next.id, "short-takes-wing-it"]);
+  await change(show + "/seasons/1/watched", "PUT", { watched: true });
+  expect((await get(show)).next).toMatchObject({ id: next.id, season: 2, number: 1 });
+  expect((await get("/shows/caminandes")).next.id).toBe("gran-dillama");
+  expect((await get("/works/coffee-run")).resume.position_ms).toBe(47000);
+  await change("/works/glass-half/labels", "PUT", { labels: ["Hidden"] });
+  await change("/works/short-takes-coffee-run/labels", "PUT", { labels: ["Hidden"] });
+  await change(mayaLimits, "PUT", { ...(await get(mayaLimits)).limits, hidden: ["Hidden"] });
+  await change("/auth/switch", "POST", { profile: "demo-jamie" });
+  expect((await send("/play", "POST", { work: next.id })).status).toBe(404);
+  expect((await get(show + "/seasons/2")).episodes[0].number).toBe(2);
+  expect((await send("/play", "POST", { work: "short-takes-glass-half" })).status).toBe(404);
+});
+
+test("following each show independently updates My List, Coming soon and episode alerts", async () => {
+  await timed(async (later) => {
+    const { get, change, switchTo } = libraryVisit();
+    const coming = async () =>
+      ((await get("/home")).rows.find((row) => row.kind === "coming_soon")?.episodes ?? []).map((e) => e.show.id);
+    await change("/works/short-takes/my-list", "PUT", { listed: true });
+    expect(await coming()).toEqual(["caminandes", "short-takes"]);
+    await change("/works/caminandes/follow", "PUT", { following: false });
+    expect(await coming()).toEqual(["short-takes"]);
+    later(13000);
+    expect((await get("/notifications")).items[0]).toMatchObject({
+      body: "Short Takes · S2 E2",
+      link: "/works/short-takes",
+    });
+    await change("/works/short-takes/follow", "PUT", { following: false });
+    expect(await coming()).toEqual([]);
+    expect(ids((await get("/my-list")).items)).toContain("short-takes");
+    await switchTo("demo-riley");
+    expect(await coming()).toEqual([]);
+    expect(ids((await get("/my-list")).items)).not.toContain("short-takes");
+  });
+});
+
+test("a sample box set links the library, search, movie pages and queue with each profile's limits", async () => {
+  const { get, send, change, switchTo } = libraryVisit();
+  const path = "/box-sets/open-worlds";
+  const list = "/libraries/movies/box-sets";
+  const { items } = await get(list);
+  const poster = { address: "/demo/open-worlds.webp", width: 600, height: 900 };
+  expect(items).toMatchObject([{ id: "open-worlds", have: 4, poster }]);
+  expect((await get("/search?q=open+worlds")).box_sets).toEqual(items);
+  expect((await get("/works/sintel/box-set")).parts[1]).toMatchObject({ work: { id: "sintel" }, current: true });
+  const play = await change("/play", "POST", { work: "sintel", from: { kind: "box_set", id: "open-worlds", at: 1 } });
+  expect((await get("/playback/" + play.session + "/queue")).source.next.map((e) => e.work)).toEqual([
+    "spring",
+    "wing-it",
+  ]);
+  await change(path, "PATCH", { poster: { kind: "work", work: "sintel" } });
+  expect((await get(path)).poster.address).toContain("sintel");
+  const choices = (await get(path + "/artwork")).poster;
+  expect(choices).toMatchObject({ chosen: "work", own: poster });
+  await switchTo("demo-jamie");
+  const limited = await get(path);
+  expect(limited.have).toBe(3);
+  expect(limited.poster).toMatchObject(poster);
+  expect(limited.of).toBeUndefined();
+  expect(JSON.stringify(limited)).not.toContain("sintel");
+  expect((await send(path, "PATCH", { hidden: true })).status).toBe(403);
+  await switchTo("demo-profile");
+  const auto = await change(path, "PATCH", { poster: { kind: "automatic" } });
+  expect(auto.poster).toEqual(choices.automatic);
+  expect(auto.poster.address).toContain("big-buck-bunny");
+  expect((await send(path, "PATCH", { poster: { kind: "picture", picture: "other" } })).status).toBe(422);
+  const reset = await change(path, "PATCH", { poster: { kind: "picture", picture: choices.own.hash } });
+  expect(reset.poster).toMatchObject(poster);
+  await change(path, "PATCH", { hidden: true });
+  expect((await get("/search?q=open")).box_sets).toEqual([]);
+  await switchTo("demo-riley");
+  expect((await send(path)).status).toBe(404);
+  expect((await get(list)).total).toBe(0);
+});
+
+test("ratings follow matches and repeat watches count once per play, including after undo", async () => {
+  const { get, change } = libraryVisit();
+  const sorted = async (sort: string) => ids((await get("/libraries/movies/works?descending=true&sort=" + sort)).items);
+  expect((await sorted("audience_rating"))[0]).toBe("big-buck-bunny");
+  expect((await sorted("critic_rating"))[0]).toBe("sintel");
+  expect((await sorted("times_watched")).slice(0, 2)).toEqual(["big-buck-bunny", "wing-it"]);
+  const path = "/works/big-buck-bunny/watched";
+  const unmark = await change(path, "PUT", { watched: false });
+  expect((await sorted("times_watched"))[0]).toBe("wing-it");
+  await change(path, "PUT", { restore: unmark.undo });
+  for (let i = 0; i < 3; i++) {
+    const { session } = await change("/play", "POST", { work: "wing-it" });
+    for (const state of ["playing", "stopped"])
+      await change("/playback/" + session + "/report", "POST", { position_ms: 100000, state });
+    expect((await sorted("times_watched"))[0]).toBe(i === 2 ? "wing-it" : "big-buck-bunny");
+  }
+  const work = await get("/works/spring");
+  expect(work.ids).toEqual([{ provider: "local", value: "spring" }]);
+  await change("/works/spring/match", "POST", { provider: "local", id: "charge" });
+  expect(await get("/works/spring")).toMatchObject({
+    ids: [{ provider: "local", value: "charge" }],
+    audience_rating: (await get("/works/charge")).audience_rating,
+  });
+});
+
+// Five past, with every channel's next airing still ahead.
+const atFive = Date.parse("2026-12-22T12:05:00Z");
+
+test("a recurring series can lose the sample connection, take priority, or skip just one airing", async () => {
+  await timed(async () => {
+    const { get, change, send, switchTo } = libraryVisit();
+    const schedule = async () => (await get("/live/schedule")).items;
+    const first = (await schedule())[0];
+    const rows = (await get(`/live/guide?from=${first.start}&to=${first.stop}`)).rows;
+    const row = rows.find(
+      (row) => row.channel.id !== first.channel && row.programs.some((p) => p.start >= first.start),
+    );
+    const program = row.programs.find((p) => p.start >= first.start);
+    const rule = await change("/live/rules", "POST", {
+      kind: "series",
+      channel: row.channel.id,
+      start: program.start,
+      library: "shows",
+      only_this_channel: true,
+    });
+    const mine = async () => (await schedule()).filter((item) => item.rule === rule.id);
+    expect(await mine()).toHaveLength(3);
+    const clash = (await mine())[0];
+    expect(clash).toMatchObject({ state: "conflict", conflicts: [{ recording: first.id }] });
+    const path = "/live/recordings/" + clash.id;
+    expect((await get(path)).priority_preview).toMatchObject({ records: true, priority: "high" });
+    await change("/live/rules/" + rule.id, "PATCH", { priority: "high" });
+    expect((await mine())[0].state).toBe("scheduled");
+    expect((await get("/live/recordings/" + first.id)).state).toBe("conflict");
+    await change(path, "DELETE");
+    expect(await mine()).toHaveLength(2);
+    expect((await get("/live/recordings/" + first.id)).state).toBe("scheduled");
+    await change(path + "/restore", "POST");
+    expect(await mine()).toHaveLength(3);
+    await change("/live/rules/" + rule.id, "DELETE");
+    expect(await mine()).toEqual([]);
+    const recorded = await get("/live/recordings");
+    expect(recorded.total).toBe(3);
+    for (const { work, copy } of recorded.items)
+      expect((await change("/play", "POST", { work, copy })).copy).toBe(copy);
+    await switchTo("demo-riley");
+    expect((await schedule()).length).toBe(0);
+    expect((await send("/live/rules/demo-recording-rule", "PATCH", { priority: "low" })).status).toBe(403);
+  }, atFive);
+});
+
+test("changing a series' channels replans its airings and clears skips on excluded channels", async () => {
+  await timed(async (later) => {
+    const { get, change, send } = libraryVisit();
+    const body = {
+      kind: "series",
+      channel: "blender-classics",
+      start: Date.parse("2026-12-22T12:30:00Z"),
+      library: "shows",
+      only_this_channel: true,
+    };
+    const rule = await change("/live/rules", "POST", body);
+    const path = "/live/rules/" + rule.id;
+    const mine = async () => (await get("/live/schedule")).items.filter((item) => item.rule === rule.id);
+    expect((await send("/live/rules", "POST", body)).status).toBe(422);
+    expect((await mine())[0].state).toBe("scheduled");
+    await change(path, "PATCH", { only_this_channel: false });
+    const other = (await mine()).find((item) => item.channel !== body.channel);
+    const airing = "/live/recordings/" + other.id;
+    await change(airing, "DELETE");
+    await change(path, "PATCH", { only_this_channel: true });
+    expect((await mine()).map((r) => r.channel)).toEqual(Array(3).fill(body.channel));
+    expect((await send(airing + "/restore", "POST")).status).toBe(404);
+
+    later(35 * 60_000);
+    await change("/live/rules/demo-recording-rule", "PATCH", { priority: "highest" });
+    expect((await mine())[0].state).toBe("recording");
+  }, atFive);
+});
+
+/** Caminandes Marathon's next airing on one channel. */
+const nextMarathon = { channel: "blender-classics", start: Date.parse("2026-12-22T12:30:00Z") };
+function recorderVisit() {
+  const visit = libraryVisit();
+  const { get, change } = visit;
+  const record = (kind: string, at: { channel: string; start: number }, only_this_channel = false) =>
+    change("/live/rules", "POST", { kind, channel: at.channel, start: at.start, library: "shows", only_this_channel });
+  const scheduled = async (rule: string) =>
+    (await get("/live/schedule")).items.filter((item: { rule: string }) => item.rule === rule);
+  return { ...visit, record, scheduled };
+}
+
+test("a series on any channel never needs two connections of its own", async () => {
+  await timed(async () => {
+    const { change, get, record, scheduled } = recorderVisit();
+    await change("/live/rules/demo-recording-rule", "DELETE");
+    const { rows } = await get(`/live/guide?from=${Date.now()}&to=${Date.now() + 4 * hour}`);
+    const tried = new Set<string>();
+    for (const { channel, programs } of rows)
+      for (const program of programs) {
+        if (program.start < Date.now() || tried.has(program.title)) continue;
+        tried.add(program.title);
+        const rule = await record("series", { channel: channel.id, start: program.start });
+        const mine = await scheduled(rule.id);
+        expect(mine).toHaveLength(3);
+        expect(mine.map((item: { state: string }) => item.state)).toEqual(Array(3).fill("scheduled"));
+        // The airing it was made from, whichever other channels show it then too.
+        expect(mine[0]).toMatchObject({ channel: channel.id, program_start: program.start });
+        // Longer recordings can run into each other: then it moves on to a later airing.
+        await change("/live/rules/" + rule.id, "PATCH", { padding_after: 1800 });
+        expect((await scheduled(rule.id)).map((item: { state: string }) => item.state)).not.toContain("conflict");
+        await change("/live/rules/" + rule.id, "DELETE");
+      }
+    expect(tried.size).toBeGreaterThan(5);
+  }, atFive);
+});
+
+test("a series takes back its airing when the rule that had it goes", async () => {
+  await timed(async () => {
+    const { change, record, scheduled } = recorderVisit();
+    const once = await record("program", nextMarathon);
+    const series = await record("series", nextMarathon, true);
+    const starts = async () =>
+      (await scheduled(series.id)).map((item: { program_start: number }) => item.program_start);
+    const without = await starts();
+    expect(without).not.toContain(nextMarathon.start);
+    await change("/live/rules/" + once.id, "DELETE");
+    expect(await starts()).toEqual([nextMarathon.start, ...without.slice(0, 2)]);
+  }, atFive);
+});
+
+test("a recording under way outlives its rule until it's stopped", async () => {
+  await timed(async () => {
+    const { get, send, change, record } = recorderVisit();
+    const { rows } = await get(`/live/guide?from=${Date.now()}&to=${Date.now() + 1}`);
+    const { channel, programs } = rows[1];
+    const rule = await record("program", { channel: channel.id, start: programs[0].start });
+    const running = async () =>
+      (await get("/live/schedule")).items.filter((item: { state: string }) => item.state === "recording");
+    const [item] = await running();
+    expect(item).toMatchObject({ rule: rule.id, channel: channel.id });
+    await change("/live/rules/" + rule.id, "DELETE");
+    expect(await running()).toMatchObject([{ id: item.id, rule: null }]);
+    // Recorded again, it's the new rule's.
+    const at = { channel: channel.id, start: programs[0].start, library: "movies", padding_after: 1800 };
+    if (!programs[0].new) {
+      // But a rule for new episodes doesn't take a repeat.
+      const news = await change("/live/rules", "POST", { ...at, kind: "new" });
+      expect(await running()).toMatchObject([{ id: item.id, rule: null }]);
+      await change("/live/rules/" + news.id, "DELETE");
+    }
+    const again = await change("/live/rules", "POST", { ...at, kind: "program" });
+    expect(await running()).toMatchObject([
+      { id: item.id, rule: again.id, library: "movies", stop: programs[0].stop + 1_800_000 },
+    ]);
+    await change("/live/rules/" + again.id, "DELETE");
+    await change("/live/recordings/" + item.id, "DELETE");
+    expect(await running()).toEqual([]);
+    expect((await send("/live/recordings/" + item.id + "/restore", "POST")).status).toBe(404);
+  }, atFive);
+});
+
+test("a skip taken back is on the schedule, whatever its rule would choose now", async () => {
+  await timed(async () => {
+    const { change, record, scheduled } = recorderVisit();
+    await change("/live/rules/demo-recording-rule", "DELETE");
+    const rule = await record("series", nextMarathon, true);
+    const { id } = (await scheduled(rule.id))[2];
+    await change("/live/recordings/" + id, "DELETE");
+    await change("/live/rules/" + rule.id, "PATCH", { only_this_channel: false });
+    expect((await change(`/live/recordings/${id}/restore`, "POST")).recording).toMatchObject({
+      id,
+      state: "scheduled",
+    });
+    const mine = await scheduled(rule.id);
+    expect(mine).toHaveLength(3);
+    expect(ids(mine)).toContain(id);
+    // Back on one channel, another's airing goes even so.
+    const other = mine.find((item: { channel: string }) => item.channel !== nextMarathon.channel);
+    await change("/live/recordings/" + other.id, "DELETE");
+    await change(`/live/recordings/${other.id}/restore`, "POST");
+    await change("/live/rules/" + rule.id, "PATCH", { only_this_channel: true });
+    expect(ids(await scheduled(rule.id))).not.toContain(other.id);
+  }, atFive);
+});
+
+test("an earlier start that overlaps the series' own recording moves it to a later airing", async () => {
+  await timed(async () => {
+    const { change, scheduled } = recorderVisit();
+    const path = "/live/rules/demo-recording-rule";
+    await change(path, "PATCH", { only_this_channel: false });
+    await change(path, "PATCH", { padding_before: 3600 });
+    const states = (await scheduled("demo-recording-rule")).map((item: { state: string }) => item.state);
+    expect(states).toEqual(["recording", "scheduled", "scheduled"]);
+  }, atFive);
+});
+
+test("skips, taken back or not, don't make a series conflict with itself or lose its next airing", async () => {
+  await timed(async () => {
+    const id = "demo-recording-rule";
+    for (const undone of [true, false]) {
+      const { change, scheduled } = recorderVisit();
+      await change("/live/rules/" + id, "PATCH", { only_this_channel: false });
+      const [next, later] = await scheduled(id);
+      for (const item of undone ? [next, later] : [later]) {
+        await change("/live/recordings/" + item.id, "DELETE");
+        // Nothing of the series takes its time.
+        for (const other of await scheduled(id))
+          expect(other.start >= item.stop || other.stop <= item.start).toBe(true);
+        if (undone) await change(`/live/recordings/${item.id}/restore`, "POST");
+      }
+      await change("/live/rules/" + id, "PATCH", { padding_before: 3600 });
+      const mine = await scheduled(id);
+      expect(mine[0]).toMatchObject({ id: next.id, state: "recording" });
+      expect(mine.map((item: { state: string }) => item.state)).not.toContain("conflict");
+      expect(mine).toHaveLength(undone ? 3 : 2);
+    }
+  }, atFive);
+});
+
+test("a stopped recording isn't put back over another of its series that has started since", async () => {
+  await timed(async (later) => {
+    const { change, scheduled } = recorderVisit();
+    const id = "demo-recording-rule";
+    await change("/live/rules/" + id, "PATCH", { only_this_channel: false });
+    const [first, second] = await scheduled(id);
+    later(first.start - atFive + 60_000);
+    expect((await scheduled(id))[0]).toMatchObject({ id: first.id, state: "recording" });
+    await change("/live/recordings/" + first.id, "DELETE");
+    // Its next one starts early, while the stopped one is still on.
+    await change("/live/rules/" + id, "PATCH", { padding_before: (second.start - first.start) / 1000 });
+    const running = (await scheduled(id)).find((item: { state: string }) => item.state === "recording");
+    expect(running).toMatchObject({ id: second.id });
+    expect(await change(`/live/recordings/${first.id}/restore`, "POST")).toEqual({ recording: null });
+    expect((await scheduled(id)).map((item: { state: string }) => item.state)).not.toContain("conflict");
+  }, atFive);
+});
+
+test("whatever is recorded, changed, skipped or put back, a series keeps to one connection and three airings", async () => {
+  let seed = 7;
+  // The Park–Miller generator: the same choices each run.
+  const pick = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  for (let visit = 0; visit < 25; visit++)
+    await timed(async (later) => {
+      const { get, send } = recorderVisit();
+      await send("/live/rules/demo-recording-rule", "PATCH", { only_this_channel: false });
+      const skips: string[] = [];
+      let passed = 0;
+      for (let step = 0; step < 30; step++) {
+        const { items } = await get("/live/schedule");
+        const { items: rules } = await get("/live/rules");
+        const [item, rule] = [items[pick(items.length || 1)], rules[pick(rules.length || 1)]];
+        const padding = { padding_before: pick(5) * 900, padding_after: pick(5) * 900 };
+        const only_this_channel = pick(2) === 1;
+        const action = pick(12);
+        if (action === 0) {
+          const { rows } = await get(`/live/guide?from=${Date.now()}&to=${Date.now() + 6 * hour}`);
+          const { channel, programs } = rows[pick(rows.length)];
+          const { start } = programs[pick(programs.length)];
+          const kind = ["program", "series", "new"][pick(3)];
+          await send("/live/rules", "POST", {
+            ...{ kind, channel: channel.id, start, library: "shows", only_this_channel },
+            ...padding,
+          });
+        } else if (action < 4 && rule) {
+          const priority = ["low", "normal", "high"][pick(3)];
+          await send("/live/rules/" + rule.id, "PATCH", {
+            priority,
+            ...padding,
+            ...(pick(4) ? {} : { only_this_channel }),
+          });
+        } else if (action < 7 && item) {
+          skips.push(item.id);
+          await send("/live/recordings/" + item.id, "DELETE");
+        } else if (action < 10 && skips.length)
+          await send(`/live/recordings/${skips.splice(pick(skips.length), 1)[0]}/restore`, "POST");
+        else if (action === 10 && rule && pick(3) === 0) await send("/live/rules/" + rule.id, "DELETE");
+        else if (action === 11) later((passed += pick(120) * 60_000));
+
+        const { items: after } = await get("/live/schedule");
+        const airings = after.map((r: { channel: string; program_start: number }) => `${r.channel} ${r.program_start}`);
+        expect(new Set(airings).size).toBe(airings.length);
+        for (const { id } of (await get("/live/rules")).items) {
+          const mine = after.filter((r: { rule: string }) => r.rule === id);
+          expect(mine.length).toBeLessThanOrEqual(3);
+          const blockers = mine.flatMap((r: { conflicts: { recording: string }[] }) => r.conflicts);
+          for (const { recording } of blockers) expect(ids(mine)).not.toContain(recording);
+        }
+      }
+    }, atFive);
+});
+
+test("every episode and new episodes only are separate rules, each once", async () => {
+  await timed(async () => {
+    const { send, record } = recorderVisit();
+    await record("series", nextMarathon, true);
+    await record("new", nextMarathon, true);
+    const again = { kind: "new", ...nextMarathon, library: "shows", only_this_channel: true };
+    expect((await send("/live/rules", "POST", again)).status).toBe(422);
+  }, atFive);
+});
+
+test("a movie past Maya's age limit doesn't play as an episode either", async () => {
+  const { get, send, change, switchTo } = libraryVisit();
+  const rate = (work: string, content_rating: string) =>
+    change(`/works/${work}/fields`, "PATCH", { set: { content_rating } });
+  await rate("big-buck-bunny", "18+");
+  await switchTo("demo-jamie");
+  for (const work of ["big-buck-bunny", "short-takes-big-buck-bunny"]) {
+    expect((await send("/works/" + work)).status).toBe(404);
+    expect((await send("/play", "POST", { work })).status).toBe(404);
+  }
+  expect((await get("/shows/short-takes")).episodes).toBe(3);
+  // A label that lets the show past the limit lets its episodes past too.
+  await switchTo("demo-profile");
+  await change("/works/short-takes/labels", "PUT", { labels: ["Kids"] });
+  await change(mayaLimits, "PUT", { ...(await get(mayaLimits)).limits, shown: ["Kids"] });
+  await switchTo("demo-jamie");
+  expect((await get("/shows/short-takes")).episodes).toBe(4);
+  // With every episode's movie past it and no label, the show has nothing to play.
+  await switchTo("demo-profile");
+  await change("/works/short-takes/labels", "PUT", { labels: [] });
+  for (const work of ["glass-half", "coffee-run", "wing-it"]) await rate(work, "18+");
+  await switchTo("demo-jamie");
+  expect((await send("/shows/short-takes")).status).toBe(404);
+  expect(ids((await get("/libraries/shows/works")).items)).toEqual(["caminandes"]);
+});
+
+test("a play's last word counts after the next one has started", async () => {
+  const { get, change } = libraryVisit();
+  const { session, duration_ms } = await change("/play", "POST", { work: "sintel", device: "tab" });
+  await change("/play", "POST", { work: "spring", device: "tab" });
+  const stop = { state: "stopped", position_ms: duration_ms };
+  await change(`/playback/${session}/report`, "POST", stop);
+  await change(`/playback/${session}/report`, "POST", stop);
+  expect(await get("/works/sintel")).toMatchObject({ watched: true, resume: null });
+  const { items } = await get("/libraries/movies/works?descending=true&sort=times_watched");
+  expect(ids(items).slice(0, 3)).toEqual(["big-buck-bunny", "wing-it", "sintel"]);
+});
+
+test("a box set keeps a title's own file when another is matched to it", async () => {
+  const { get, change } = libraryVisit();
+  await change("/works/coffee-run/match", "POST", { provider: "local", id: "sintel" });
+  const parts = async () =>
+    (await get("/box-sets/open-worlds")).parts.map(({ work }: { work: { id: string } }) => work.id);
+  expect(await parts()).toEqual(["big-buck-bunny", "sintel", "spring", "wing-it"]);
+  await change("/works/sintel/match", "POST", { provider: "local", id: "charge" });
+  expect(await parts()).toEqual(["big-buck-bunny", "coffee-run", "spring", "wing-it"]);
+});
+
+test("Home features a show by its latest season", async () => {
+  const { get, change, switchTo } = libraryVisit();
+  await change(mayaLimits, "PUT", { ...(await get(mayaLimits)).limits, libraries: ["shows"] });
+  await switchTo("demo-jamie");
+  const featured = (await get("/home")).featured.map((f: { work: { id: string }; season: number }) => [
+    f.work.id,
+    f.season,
+  ]);
+  expect(featured).toContainEqual(["short-takes", 2]);
+  expect(featured).toContainEqual(["caminandes", 1]);
 });

@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 import { lineup, schedule } from "./schedule";
+import { artworkMedia } from "./series";
 import films from "./media.json";
 import { mediaIndex, stillFile } from "./media-format";
 import type { Assets } from "./catalog";
@@ -27,7 +28,7 @@ worker.addEventListener("fetch", (event) => {
   }
   if (url.origin !== live.origin) return;
   const artwork = /^\/api\/v1\/works\/([^/]+)\/artwork\/(?:thumb|backdrop)$/.exec(url.pathname);
-  const id = artwork?.[1] === "caminandes" ? "llama-drama" : artwork?.[1];
+  const id = artwork?.[1] && artworkMedia(artwork[1]);
   if (id && filmIds.has(id)) event.respondWith(fetch(new URL(`media/${stillFile(id)}`, worker.registration.scope)));
 });
 

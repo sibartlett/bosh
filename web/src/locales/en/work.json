@@ -191,6 +191,7 @@
     "previewsLater": "Not made yet: in the backlog"
   },
   "providers": {
+    "local": "Sample library",
     "tmdb": "TMDB",
     "imdb": "IMDb",
     "tvdb": "TVDB",
@@ -221,6 +222,7 @@
     "markWatched": "Mark as watched",
     "forAdmins": "For administrators",
     "matchedTo": "Matched to TMDB {{id}}",
+    "localMatch": "Matched to a sample title",
     "notMatched": "Not matched to a provider yet",
     "editHint": "Title, summary, genres and more",
     "artHint": "Poster, backdrop and logo",
@@ -279,6 +281,7 @@
     "discard": "Your changes to {{title}}'s artwork aren't saved."
   },
   "fix": {
+    "local": "Search the sample library for another match. Your own edits stay.",
     "now": "Now matched to <work/>, TMDB <id/>. Another match replaces its details and artwork; your own edits stay.",
     "titleYear": "{{title}} ({{year}})",
     "none": "Bosh couldn't tell which film this is. The one you choose gives it its details and artwork.",

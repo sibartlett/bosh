@@ -313,6 +313,7 @@ test("the editor chooses a poster and a backdrop and hides the box set, saying e
   const picture = (address: string) => ({ address, hash: address, width: 600, height: 900 });
   const side = (kind: "poster" | "backdrop") => ({
     chosen: "tmdb",
+    own: kind === "poster" ? picture("/sample-cover.webp") : null,
     tmdb: picture(`/api/v1/box-sets/b1/posters/${kind}`),
     automatic: picture(`/api/v1/box-sets/b1/artwork/${kind}?v=auto`),
     works:
@@ -346,6 +347,7 @@ test("the editor chooses a poster and a backdrop and hides the box set, saying e
   const poster = screen.getByRole("region", { name: "Poster" });
   const fromTmdb = await within(poster).findByRole("radio", { name: "From TMDB, Its own poster" });
   expect((fromTmdb as HTMLInputElement).checked).toBe(true);
+  expect(within(poster).getByRole("radio", { name: "Your choice, 600 × 900" })).toBeTruthy();
   await userEvent.click(within(poster).getByRole("radio", { name: "The Hunger Games, Its film’s poster" }));
   await waitFor(() =>
     expect(sent.find((s) => s.route === "PATCH /api/v1/box-sets/b1")?.body).toEqual({

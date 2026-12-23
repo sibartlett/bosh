@@ -79,15 +79,18 @@ function crew(name: string, ...roles: CrewRole[]): Credit[] {
   return roles.map((role) => ({ person: personId(name), name, role }));
 }
 
-export const showMetadata: TitleMetadata = {
-  contentRating: "7+",
-  credits: [
-    ...crew("Pablo Vazquez", "creator"),
-    ...crew("Francesco Siddi", "producer"),
-    ...crew("Beorn Leonard", "writer"),
-    ...crew("Jan Morgenstern", "composer"),
-    ...crew("Torin Borrowdale", "composer"),
-  ],
+export const showMetadata: Record<string, TitleMetadata> = {
+  caminandes: {
+    contentRating: "7+",
+    credits: [
+      ...crew("Pablo Vazquez", "creator"),
+      ...crew("Francesco Siddi", "producer"),
+      ...crew("Beorn Leonard", "writer"),
+      ...crew("Jan Morgenstern", "composer"),
+      ...crew("Torin Borrowdale", "composer"),
+    ],
+  },
+  "short-takes": { contentRating: "7+", credits: [] },
 };
 
 // Principal credits come from the films' credit rolls and the linked project credits.
@@ -330,4 +333,25 @@ export const relatedMovies: Record<string, string[]> = {
   hero: ["sintel", "spring", "charge", "singularity", "agent-327"],
   "agent-327": ["charge", "tears-of-steel", "wing-it", "glass-half", "sprite-fright"],
   singularity: ["spring", "cosmos-laundromat", "wing-it", "sintel", "elephants-dream"],
+};
+
+// Illustrative audience and critic scores out of ten, not ratings from an outside service.
+export const scores: Record<string, [number, number]> = {
+  "big-buck-bunny": [9.2, 8.1],
+  "wing-it": [8.6, 7.7],
+  "glass-half": [7.1, 8.3],
+  "coffee-run": [7.8, 7.4],
+  spring: [9, 9.4],
+  sintel: [8.9, 9.6],
+  "agent-327": [8.3, 8],
+  "sprite-fright": [8.5, 8.7],
+  "cosmos-laundromat": [7.7, 9],
+  "tears-of-steel": [7.2, 7.3],
+  "elephants-dream": [6.9, 8.5],
+  "the-daily-dweebs": [7.6, 7],
+  hero: [7.5, 7.9],
+  singularity: [8, 8.9],
+  charge: [8.1, 8.2],
+  caminandes: [9.1, 8.8],
+  "short-takes": [8.2, 9.1],
 };

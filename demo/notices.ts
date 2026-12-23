@@ -1,5 +1,6 @@
 import type { components } from "../web/src/schema";
-import { episodeIds, showId, type catalog } from "./catalog";
+import type { catalog } from "./catalog";
+import { episodesOf, showId, episodes } from "./series";
 import { day, hour, relativeTime } from "./clock";
 import films from "./media.json";
 import { badRequest, json, noContent } from "./respond";
@@ -56,7 +57,7 @@ export function history(
     add(
       {
         id,
-        body: named(title, episode ? data.episodes.at(-1)?.episode : undefined),
+        body: named(title, episode ? data.inShow(showId).at(-1)?.episode : undefined),
         created_at: timeFrom((id - sampleWorks.length) * day - hour),
         read: state.read?.[id] ?? id <= 2,
       },
@@ -64,14 +65,15 @@ export function history(
       work,
     );
   }
-  const { episodeArrivesAt: time } = state;
-  if (time && time <= Date.now() && data.detail(showId)?.following)
-    arrivals.push({ kind: "new_episodes", work: episodeIds.at(-1)!, time });
+  for (const [id, time] of Object.entries(state.arrivals ?? {})) {
+    if (time && time <= Date.now() && data.detail(id)?.following)
+      arrivals.push({ kind: "new_episodes", work: episodesOf(id).at(-1)!.id, time });
+  }
   for (const { work, time, kind } of arrivals.sort((a, b) => a.time - b.time)) {
     const film = data.detail(work);
     if (!film) continue;
     // By its time, and by its title where several arrive at once.
-    const id = time * 100 + films.findIndex((film) => film.id === work);
+    const id = time * 100 + [...films, ...episodes].findIndex((film) => film.id === work);
     const { show } = film;
     const episode = kind === "new_episodes" && show;
     add(
