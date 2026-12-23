@@ -5,6 +5,11 @@ sidebar:
   order: 6
 ---
 
+For [Authentik](/docs/integrations/authentik/), follow the steps for
+its application, redirect address and groups. For another OpenID
+Connect provider, start below. To sign in using the identity of a
+personal device instead, [check the Tailscale requirements](#sign-in-with-tailscale).
+
 ## Connect an OpenID Connect provider
 
 You’ll need the owner account and access to your identity provider’s
@@ -46,7 +51,7 @@ then run `docker compose up -d`.
 BOSH_OIDC_ISSUER=https://auth.example.com
 BOSH_OIDC_CLIENT_ID=bosh
 BOSH_OIDC_CLIENT_SECRET='your client secret'
-BOSH_OIDC_NAME=Authentik
+BOSH_OIDC_NAME=Household
 ```
 
 `BOSH_OIDC_NAME` is the provider’s name on the sign-in button. If Bosh
@@ -69,7 +74,7 @@ its own, use `BOSH_OIDC_CLIENT_SECRET_FILE` with
 ## Link an existing account
 
 1. Sign in to Bosh as usual. Open **Account → Sign-in** and choose
-   **Link** beside your provider’s name.
+   **Link** followed by your provider’s name.
 2. Continue to the provider and sign in with your own account there.
 3. In another browser, open Bosh and choose the new sign-in button.
    Check that you see your usual profiles and lists.
@@ -102,6 +107,11 @@ way to sign in first.
    [add a passkey](/docs/managing-your-household/passkeys/) or
    [link their Tailscale account](#sign-in-with-tailscale).
 2. Turn off **Sign in with a password**, then choose **Turn it off**.
+3. Stay signed in. On another device on home Wi-Fi, open Bosh in a
+   private window and try **Sign in with the owner’s password**.
+   The server’s own browser at `localhost` won’t offer it. If you
+   can’t sign in, turn password sign-in back on and
+   [check the proxy](/docs/managing-your-server/away-from-home/#trust-the-proxy).
 
 People can still sign in through your provider, with a passkey or through
 Tailscale. New members join through your provider. For Jellyfin apps, use
@@ -115,26 +125,7 @@ Turning the provider off, or removing it, turns password sign-in back on.
 
 ## Sign in with Tailscale
 
-This option needs a direct connection to Bosh over Tailscale. A reverse
-proxy, including Tailscale Serve, hides the device identity Bosh checks.
-If you want to keep using Serve for HTTPS and downloads, use your
-usual Bosh sign-in and skip these steps.
-
-1. Make sure Bosh can reach the local Tailscale service. If you used
-   the Linux installation example, replace `127.0.0.1` in `--listen` with
-   the server’s Tailscale IP address and restart Bosh. Bosh will then
-   accept connections only at that address. Any proxy still pointing
-   to `127.0.0.1` will stop working. For Docker, check your firewall
-   before switching to host networking and follow the
-   [network and socket instructions](https://github.com/sibartlett/bosh/blob/main/deploy/docker/README.md#signing-in-with-tailscale).
-2. As the owner, open **Settings → Users → Sign-in**. Check the tailnet
-   name and turn on **Sign in with Tailscale**.
-3. On a personal device, open Bosh at the direct tailnet address.
-   Sign in as usual, then open **Account → Sign-in**. Check the
-   Tailscale login shown before linking it.
-4. In a second browser on that device, choose **Sign in with Tailscale**
-   and check that you see your profiles.
-
-Any browser on a device signed in to Tailscale as that user can now
-sign in as you. Avoid shared devices. Keep your password or OpenID
-Connect sign-in for confirming administrative changes.
+[Sign in directly over Tailscale](/docs/integrations/tailscale/#sign-in-with-tailscale)
+on a personal device. Any browser on it can sign in as its Tailscale user.
+If you reach Bosh through Serve, Funnel or another reverse proxy, Bosh
+can’t check the device identity. Keep using your usual Bosh sign-in.
