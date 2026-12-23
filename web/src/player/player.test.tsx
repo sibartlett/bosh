@@ -377,6 +377,28 @@ function decodeError(element: HTMLVideoElement, message = "") {
   element.dispatchEvent(new Event("error"));
 }
 
+/**
+ * The next stream's video, once it's given its file: not `failed`'s, which
+ * stays on the page for a moment after the next stream is asked for, its
+ * listeners already done with it.
+ */
+async function nextVideo(failed: HTMLVideoElement | null): Promise<HTMLVideoElement> {
+  const next = await vi.waitFor(() => {
+    const now = video();
+    expect(now).not.toBe(failed);
+    expect(now.src).not.toBe("");
+    return now;
+  });
+  await act(async () => {});
+  return next;
+}
+
+/** Safari can't play `element`'s source, and says nothing of why. */
+function refuseSilently(element: HTMLVideoElement) {
+  Object.defineProperty(element, "error", { configurable: true, value: { code: 4, message: "" } });
+  element.dispatchEvent(new Event("error"));
+}
+
 /** A browser whose `<video>` claims `types`. */
 function claims(types: string[]) {
   vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockImplementation((type: string) =>
@@ -396,11 +418,7 @@ test("audio, then video, a decoder refused played as it is are left out of the p
   await vi.waitFor(() => expect(plays(sent)).toHaveLength(1));
   const profile = (body: unknown) => (body as { profile: { audio_decode: string[] } }).profile;
   expect(profile(plays(sent)[0]).audio_decode).toContain("ac3");
-  const first = await vi.waitFor(() => {
-    const now = video();
-    expect(now.src).not.toBe("");
-    return now;
-  });
+  const first = await nextVideo(null);
   // The copy's AC-3 track plays as it is: the decoder failing on it leaves it out.
   // The work's copies are known, so the track that plays is too.
   await vi.waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/works/w1")).toBe(true));
@@ -413,12 +431,7 @@ test("audio, then video, a decoder refused played as it is are left out of the p
   const decoders = (body: unknown) =>
     (body as { profile: { video: { codec: string }[] } }).profile.video.map((v) => v.codec);
   expect(decoders(plays(sent)[1])).toEqual(["h264", "hevc"]);
-  const second = await vi.waitFor(() => {
-    const now = video();
-    expect(now).not.toBe(first);
-    expect(now.src).not.toBe("");
-    return now;
-  });
+  const second = await nextVideo(first);
   decodeError(second, "PIPELINE_ERROR_DECODE: video decoder reinitialization failed");
   await vi.waitFor(() => expect(plays(sent)).toHaveLength(3));
   expect(decoders(plays(sent)[2])).toEqual(["h264"]);
@@ -493,26 +506,16 @@ test("Safari's silent refusal counts against the codec when the source answers, 
   });
   start("/play/w1", { state: { title: "Heat", resume: true } });
   const profile = (body: unknown) => (body as { profile: { audio_decode: string[] } }).profile;
-  const safari = async (count: number) => {
-    const now = await vi.waitFor(() => {
-      const v = video();
-      expect(plays(sent)).toHaveLength(count);
-      expect(v.src).not.toBe("");
-      return v;
-    });
-    await vi.waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/works/w1")).toBe(true));
-    await act(async () => {});
-    Object.defineProperty(now, "error", { configurable: true, value: { code: 4, message: "" } });
-    now.dispatchEvent(new Event("error"));
-  };
+  await vi.waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/works/w1")).toBe(true));
   // The file that didn't load: nothing is left out.
   answers = false;
-  await safari(1);
+  const first = await nextVideo(null);
+  refuseSilently(first);
   await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
   expect(profile(plays(sent)[1]).audio_decode).toContain("ac3");
   // The file loads, so its decoder refused it: the copy's AC-3 goes.
   answers = true;
-  await safari(2);
+  refuseSilently(await nextVideo(first));
   await vi.waitFor(() => expect(plays(sent)).toHaveLength(3));
   expect(profile(plays(sent)[2]).audio_decode).not.toContain("ac3");
   expect(sent.filter((s) => s.route === "HEAD /api/v1/streams/k3y/file.mp4")).toHaveLength(2);
@@ -559,24 +562,14 @@ test("Safari's silent refusal of a stream counts against the codec when the segm
   });
   start("/play/w1", { state: { title: "Heat", resume: true } });
   const profile = (body: unknown) => (body as { profile: { audio_decode: string[] } }).profile;
-  const safari = async (count: number) => {
-    const now = await vi.waitFor(() => {
-      const v = video();
-      expect(plays(sent)).toHaveLength(count);
-      expect(v.src).not.toBe("");
-      return v;
-    });
-    await act(async () => {});
-    Object.defineProperty(now, "error", { configurable: true, value: { code: 4, message: "" } });
-    now.dispatchEvent(new Event("error"));
-  };
   // The segment didn't load: nothing is left out.
-  await safari(1);
+  const first = await nextVideo(null);
+  refuseSilently(first);
   await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
   expect(profile(plays(sent)[1]).audio_decode).toContain("ac3");
   // It loads, so its decoder refused it: the stream's AC-3 goes.
   segment = 200;
-  await safari(2);
+  refuseSilently(await nextVideo(first));
   await vi.waitFor(() => expect(plays(sent)).toHaveLength(3));
   expect(profile(plays(sent)[2]).audio_decode).not.toContain("ac3");
   expect(sent.filter((s) => s.route === "HEAD /api/v1/streams/k3y/v0/s20.m4s")).toHaveLength(2);
@@ -615,9 +608,7 @@ test("a stream sought before it played isn't asked about: what failed may be wha
   await streaming();
   await user.keyboard("l");
   expect(said()).toBe("2:15");
-  const now = video();
-  Object.defineProperty(now, "error", { configurable: true, value: { code: 4, message: "" } });
-  now.dispatchEvent(new Event("error"));
+  refuseSilently(video());
   await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
   expect(sent.some((s) => s.route.includes("/streams/"))).toBe(false);
   // It plays again from where it was sought to.
@@ -660,23 +651,13 @@ test("a stream's silent refusal isn't asked about once it has played, nor with n
     "HEAD /api/v1/streams/k3y/v0/s20.m4s": () => ({ status: 200 }),
   });
   start("/play/w1", { state: { title: "Heat", resume: true } });
-  const refuses = async (count: number, played: boolean) => {
-    const now = await vi.waitFor(() => {
-      const v = video();
-      expect(plays(sent)).toHaveLength(count);
-      expect(v.src).not.toBe("");
-      return v;
-    });
-    await act(async () => {});
-    if (played) now.dispatchEvent(new Event("playing"));
-    Object.defineProperty(now, "error", { configurable: true, value: { code: 4, message: "" } });
-    now.dispatchEvent(new Event("error"));
-  };
   // Copied, but it played: the segment that failed may be one read ahead.
-  await refuses(1, true);
+  const first = await nextVideo(null);
+  first.dispatchEvent(new Event("playing"));
+  refuseSilently(first);
   await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
   // Nothing copied: nothing it could count against.
-  await refuses(2, false);
+  refuseSilently(await nextVideo(first));
   await vi.waitFor(() => expect(plays(sent)).toHaveLength(3));
   expect(sent.some((s) => s.route.includes("/streams/"))).toBe(false);
   const profile = (body: unknown) => (body as { profile: { audio_decode: string[] } }).profile;
@@ -753,14 +734,7 @@ test("a player closed while Safari's refusal is asked about gives the question u
     return new Promise(() => {});
   });
   start("/play/w1", { state: { title: "Heat", resume: true } });
-  const now = await vi.waitFor(() => {
-    const v = video();
-    expect(v.src).not.toBe("");
-    return v;
-  });
-  await act(async () => {});
-  Object.defineProperty(now, "error", { configurable: true, value: { code: 4, message: "" } });
-  now.dispatchEvent(new Event("error"));
+  refuseSilently(await nextVideo(null));
   await vi.waitFor(() => expect(heads).toHaveLength(1));
   expect(heads[0]!.signal.aborted).toBe(false);
   cleanup();
