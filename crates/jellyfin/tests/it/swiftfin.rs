@@ -1764,7 +1764,7 @@ async fn file_of(db: &db::Db, episode: Uuid) -> Uuid {
 }
 
 /// Keeps a marker on `file`, as moving in from Plex does.
-async fn mark(db: &db::Db, file: Uuid, kind: &str, start: i64, end: i64) {
+pub(crate) async fn mark(db: &db::Db, file: Uuid, kind: &str, start: i64, end: i64) {
     let mut tx = db.write().await.unwrap();
     sqlx::query(r#"INSERT INTO markers (file_id, kind, start, "end", source) VALUES (?1, ?2, ?3, ?4, 'plex')"#)
         .bind(file)
@@ -2428,6 +2428,40 @@ async fn a_persons_photo_is_found_by_name_by_those_who_see_them() {
 fn size_of(bytes: &[u8]) -> (u32, u32) {
     let (_, width, height) = metadata::picture::read(bytes).unwrap();
     (width, height)
+}
+
+/// Pictures by a version's media source's id (jellyfin.md#pictures): its
+/// work's, for the sign-in it was given to, or alone while that sign-in
+/// works and its profile sees the work.
+#[tokio::test]
+async fn pictures_open_by_a_media_sources_id() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let (other, _) = s.sign_in().await;
+    let first = work(&s.db, "episode", "Good News About Hell").await;
+    let opened = s.get(&token, &format!("/Items/{}", hex(first))).await;
+    let source = opened["MediaSources"][0]["Id"].as_str().unwrap();
+    let still = bytes(s.send(Method::GET, &format!("/Items/{}/Images/Primary", hex(first)), None, None).await).await;
+    let uri = format!("/Items/{source}/Images/Primary");
+    for with in [Some(token.as_str()), None] {
+        let answer = s.send(Method::GET, &uri, None, with).await;
+        assert_eq!(answer.status(), StatusCode::OK, "{with:?}");
+        assert_eq!(bytes(answer).await, still, "{with:?}");
+    }
+    assert_eq!(s.send(Method::GET, &uri, None, Some(&other)).await.status(), StatusCode::NOT_FOUND);
+
+    // Hidden from the profile since.
+    let severance = work(&s.db, "show", "Severance").await;
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'scary')", severance).await;
+    limit(&s, &user, hiding("scary")).await;
+    for with in [Some(token.as_str()), None] {
+        assert_eq!(s.send(Method::GET, &uri, None, with).await.status(), StatusCode::NOT_FOUND, "{with:?}");
+    }
+    limit(&s, &user, limits::Limits::default()).await;
+    assert_eq!(s.send(Method::GET, &uri, None, None).await.status(), StatusCode::OK);
+    // Signed out.
+    assert_eq!(s.send(Method::POST, "/Sessions/Logout", None, Some(&token)).await.status(), StatusCode::NO_CONTENT);
+    assert_eq!(s.send(Method::GET, &uri, None, None).await.status(), StatusCode::NOT_FOUND);
 }
 
 /// Pictures at the size asked for, as Swiftfin asks (`imageSource`: the

@@ -386,6 +386,54 @@ impl TmdbSeason {
     }
 }
 
+/// Whether `name` is one TMDB makes up for an episode it has no name for
+/// in a language: its number after or before a word ("Episode 3", "3화"),
+/// as an ordinal ("3. epizód"), or as Chinese and Japanese count ("第 3
+/// 集"). More words, or punctuation ("Pilot (1)"), make it a title.
+fn is_made_up(name: &str, number: u32) -> bool {
+    let digits = number.to_string();
+    let name = name.trim();
+    let name = name.strip_prefix('第').map_or(name, str::trim_start);
+    let word = match (name.strip_prefix(&digits), name.strip_suffix(&digits)) {
+        (Some(rest), _) => rest.strip_prefix('.').unwrap_or(rest),
+        (None, Some(rest)) => rest,
+        (None, None) => return false,
+    };
+    let word = word.trim();
+    !word.chars().any(|c| c.is_whitespace() || c.is_ascii_digit() || c.is_ascii_punctuation())
+        && word.chars().count() <= 12
+}
+
+/// An episode's title, if TMDB has one for it.
+fn real_title(episode: &Episode) -> Option<&String> {
+    episode.title.as_ref().filter(|title| !is_made_up(title, episode.number))
+}
+
+/// Whether TMDB lacks a summary or a title for an episode of `season`: it
+/// answers without the one, and makes the other up, where nobody has
+/// translated the episode yet.
+pub(crate) fn untranslated(season: &Season) -> bool {
+    season.episodes.iter().any(|e| e.summary.is_none() || real_title(e).is_none())
+}
+
+/// Fills the summaries `season` lacks, its own among them, and the titles
+/// TMDB made up for its episodes, from the same season in English. A
+/// made-up title stays where the English one is made up too.
+pub(crate) fn fill(season: &mut Season, english: Season) {
+    season.summary = season.summary.take().or(english.summary);
+    for episode in &mut season.episodes {
+        let Some(english) = english.episodes.iter().find(|e| e.number == episode.number) else { continue };
+        if episode.summary.is_none() {
+            episode.summary.clone_from(&english.summary);
+        }
+        if real_title(episode).is_none()
+            && let Some(title) = real_title(english)
+        {
+            episode.title = Some(title.clone());
+        }
+    }
+}
+
 impl TmdbEpisode {
     fn into_episode(self, number: u32) -> Episode {
         let mut credits: Vec<Credit> = Vec::new();
@@ -475,6 +523,28 @@ mod tests {
         let roles: Vec<&str> = show.credits.iter().map(|c| c.role).collect();
         assert_eq!(roles, ["cast", "creator", "composer"]);
         assert_eq!(show.seasons, [SeasonSummary { number: 0, episodes: 9 }, SeasonSummary { number: 1, episodes: 7 }]);
+    }
+
+    #[test]
+    fn names_tmdb_makes_up_are_told_from_titles() {
+        let made_up =
+            ["Episode 3", "Épisode 3", "Folge 3", "Bölüm 3", "第 3 集", "第3話", "3화", "3. epizód", "3. Bölüm", "3"];
+        for name in made_up {
+            assert!(is_made_up(name, 3), "{name}");
+        }
+        let titles = [
+            "Pilot (3)",
+            "Episode 13",
+            "Collision",
+            "3 Days Later Than Planned",
+            "Chapter Three",
+            "Episode 3.5",
+            "Épisode 3 : Le Pont",
+            "Die 3 Zwerge",
+        ];
+        for name in titles {
+            assert!(!is_made_up(name, 3), "{name}");
+        }
     }
 
     #[test]

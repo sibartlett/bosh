@@ -394,6 +394,7 @@ fn listed(found: Queried) -> Listed {
         season: None,
         episode: None,
         count: None,
+        version: None,
     }
 }
 
@@ -556,7 +557,7 @@ async fn similar(
     if let Some(user) = q.get("UserId") {
         check_user(&caller, user)?;
     }
-    let id = parse(&id).ok_or(JfError::NotFound)?;
+    let id = jellyfin.item_named(caller.token.id, &id).ok_or(JfError::NotFound)?.id;
     let limit = q.number("Limit").and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0).unwrap_or(LIKE);
     let like = jellyfin.inner.catalog.works_like(&caller.limits.access, id, limit, catalog::BoxSetFilms::First).await?;
     let works: Vec<Listed> =

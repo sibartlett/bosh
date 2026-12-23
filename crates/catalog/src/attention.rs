@@ -122,8 +122,9 @@ pub struct LocationFacts {
     pub offline_since: Option<i64>,
     /// Its files a scan found gone and that are still known.
     pub missing: i64,
-    /// Whether its last scan found so many missing that it holds them:
-    /// they're kept, as missing, until they're back or forgotten.
+    /// Whether it holds files its last scan found missing, because so many
+    /// were or because the drive they're on is away: they're kept, as
+    /// missing, until they're back or forgotten.
     pub holding: bool,
 }
 
@@ -381,7 +382,9 @@ impl Catalog {
     /// Each of `library`'s locations' facts, by id.
     pub async fn location_facts(&self, library: Uuid) -> Result<Vec<LocationFacts>, CatalogError> {
         Ok(sqlx::query!(
-            r#"SELECT l.id AS "id!: Uuid", l.scanned_at, l.offline_since, l.holding AS "holding!: bool",
+            r#"SELECT l.id AS "id!: Uuid", l.scanned_at, l.offline_since,
+                      l.holding = 1 OR COUNT(CASE WHEN f.missing_since IS NOT NULL THEN f.drive_id END) > 0
+                        AS "holding!: bool",
                       COUNT(f.id) - COUNT(f.missing_since) AS "files!: i64", COUNT(f.missing_since) AS "missing!: i64"
                FROM locations l LEFT JOIN files f ON f.location_id = l.id
                WHERE l.library_id = ?1 GROUP BY l.id ORDER BY l.position"#,
@@ -475,6 +478,14 @@ impl Catalog {
         let forgotten = remove_files(&mut tx, &self.context, &files, name_of, now).await?;
         // Nothing missing is held now: a disc kept beside its stack's
         // other parts is hidden with its copy, as a missing file is.
+        let held = sqlx::query_scalar!(
+            r#"SELECT id AS "id!: Uuid" FROM files
+               WHERE location_id = ?1 AND missing_since IS NOT NULL AND drive_id IS NOT NULL"#,
+            location
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        crate::scanned::let_go(&mut tx, &held, now).await?;
         crate::scanned::hold(&mut tx, location, false, now).await?;
         let seq = next_seq(&mut tx).await?;
         sqlx::query!("UPDATE libraries SET seq = ?2 WHERE id = ?1", library, seq).execute(&mut *tx).await?;

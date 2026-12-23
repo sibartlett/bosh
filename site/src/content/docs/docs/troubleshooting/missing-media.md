@@ -44,9 +44,11 @@ When a title shows **Can't play right now**, the message says why:
   or share is offline. Reconnect it and choose **Try again**. The title
   plays again when the folder is back.
 - **Its files are missing** means the folder is online, but the files
-  aren't in it. Bosh shows titles like this only when many files went
-  missing at once, in case a drive or share is only partly connected.
-  Put the files back, or forget them if they're gone for good.
+  aren't in it. Bosh shows titles like this when many files went missing
+  at once, or when the files were on a drive or share mounted inside the
+  folder. Reconnect the drive or put the files back, then choose
+  **Scan now** in **Settings → Libraries**. If the files are gone for
+  good, forget them.
 
 If the files are gone for good, sign in as an administrator and open the
 title. Choose **Forget files…** under the message, or **More → Forget files…**
@@ -54,8 +56,9 @@ if some copies still play. On a show’s page, this applies to every episode
 that can’t play. Check the file count before confirming. Bosh keeps playable
 copies and leaves the files on disk untouched.
 
-When many files went missing from one folder, **Settings → Libraries**
-shows how many on that folder's row. Choose **Forget files…** there
+When many files went missing from one folder, or a drive inside it is
+disconnected, **Settings → Libraries** shows how many files are missing on
+that folder's row. Choose **Forget files…** there
 to forget only the missing files. The folder's other files stay.
 
 If a request is stuck at **Adding to**, [check where Radarr or Sonarr

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE files SET drive_id = NULL, missing_since = CASE WHEN missing_since IS NOT NULL THEN ?2 END\n             WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "80c93511d18ad101795bc34947223f376a138dc47d7537e76e968b49501ce244"
+}

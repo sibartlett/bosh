@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM location_drives WHERE location_id = ?1 AND present = 0\n               AND NOT EXISTS (SELECT 1 FROM files f WHERE f.drive_id = location_drives.id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "a5f242c2799cc310106b006407b85c7e8903066c9ae3b40947a43058a8296ce1"
+}

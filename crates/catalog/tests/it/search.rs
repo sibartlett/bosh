@@ -406,3 +406,75 @@ async fn a_profiles_slips_follow_ages_the_servers_country_changes() {
     assert!(f.search.build().await.unwrap(), "the ages changed: built again");
     assert_eq!(found(&f).await, 0);
 }
+
+#[tokio::test]
+async fn letters_also_written_with_plain_ones_are_found_either_way() {
+    let mut f = fixture().await;
+    f.movie("Un cœur en hiver", None, 1992).await;
+    f.movie("Læra", Some("ŒUVRE"), 2001).await;
+    f.movie("Die Straße", None, 2003).await;
+    f.movie("Łódź Kaliska", None, 2004).await;
+    f.movie("Kød", None, 2005).await;
+    f.movie("Đorđe", None, 2006).await;
+    f.movie("Kadın", None, 2007).await;
+    // And a title with the plain letters, by the others.
+    f.movie("Coeur fidèle", None, 1923).await;
+    let either = [
+        ("coeur en", "Un cœur en hiver"),
+        ("cœur en", "Un cœur en hiver"),
+        ("CŒUR FIDELE", "Coeur fidèle"),
+        ("laera", "Læra"),
+        ("oeuvre", "Læra"),
+        ("strasse", "Die Straße"),
+        ("STRAẞE", "Die Straße"),
+        ("lodz", "Łódź Kaliska"),
+        ("łódź", "Łódź Kaliska"),
+        ("kod", "Kød"),
+        ("dorde", "Đorđe"),
+        ("đorđe", "Đorđe"),
+        ("kadin", "Kadın"),
+        ("kadın", "Kadın"),
+    ];
+    for (query, title) in either {
+        assert_eq!(f.titles(query).await, [title], "{query}, as typed");
+    }
+    f.search.build().await.unwrap();
+    assert_eq!(f.titles("strase").await, ["Die Straße"], "and through a slip");
+}
+
+/// The letters `search_names.words` spells with plain ones, in the
+/// migration, are those a query's are.
+#[tokio::test]
+async fn the_index_and_a_query_spell_every_letter_the_same_way() {
+    let f = fixture().await;
+    let mut tx = f.db.write().await.unwrap();
+    let letters: Vec<char> =
+        ('\u{c0}'..='\u{24f}').chain('\u{1e00}'..='\u{1eff}').filter(|c| c.is_alphabetic()).collect();
+    for (n, c) in letters.iter().enumerate() {
+        sqlx::query("INSERT INTO search_names (kind, id, name) VALUES ('test', ?1, ?2)")
+            .bind(Uuid::from_u128(n as u128))
+            .bind(format!("x{c}x"))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let mut apart = Vec::new();
+    for (n, c) in letters.iter().enumerate() {
+        let word = catalog::fold(&format!("x{c}x")).join(" ");
+        let found: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM search_words f JOIN search_names sn ON sn.rowid = f.rowid
+                            WHERE search_words MATCH ?1 AND sn.id = ?2)",
+        )
+        .bind(format!("\"{word}\""))
+        .bind(Uuid::from_u128(n as u128))
+        .fetch_one(f.db.read())
+        .await
+        .unwrap();
+        if !found {
+            apart.push(*c);
+        }
+    }
+    // FTS5 keeps the accents of this one, which no language writes.
+    assert_eq!(apart, ['Ǡ', 'ǡ']);
+}

@@ -18,27 +18,32 @@ use uuid::Uuid;
 const NOW: u64 = 1_795_000_000;
 const OLD: u64 = 1_700_000_000;
 
-struct Setup {
-    _dir: tempfile::TempDir,
-    media: tempfile::TempDir,
-    db: db::Db,
-    clock: Arc<ManualClock>,
-    catalog: Catalog,
-    scanner: Arc<Scanner>,
-    context: Context,
+pub(crate) struct Setup {
+    pub(crate) _dir: tempfile::TempDir,
+    pub(crate) media: tempfile::TempDir,
+    pub(crate) db: db::Db,
+    pub(crate) clock: Arc<ManualClock>,
+    pub(crate) catalog: Catalog,
+    pub(crate) scanner: Arc<Scanner>,
+    pub(crate) context: Context,
     connections: integrations::Connections,
-    library: Uuid,
-    location: Uuid,
+    pub(crate) library: Uuid,
+    pub(crate) location: Uuid,
 }
 
 async fn setup() -> Setup {
+    setup_on(Arc::new(sources_local::Local)).await
+}
+
+/// With `local` as this computer's integration.
+pub(crate) async fn setup_on(local: Arc<dyn integrations::Integration>) -> Setup {
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
     db.migrate().await.unwrap();
     let clock = Arc::new(ManualClock::at_unix_secs(NOW));
     let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(7)));
     let mut registry = integrations::Registry::new();
-    registry.register(Arc::new(sources_local::Local)).unwrap();
+    registry.register(local).unwrap();
     let connections = integrations::Connections::new(
         context.clone(),
         db.clone(),
@@ -80,7 +85,7 @@ async fn setup() -> Setup {
 impl Setup {
     /// Writes a file of `size` bytes (each its offset's low byte), made at
     /// `OLD`.
-    fn file(&self, path: &str, size: usize) {
+    pub(crate) fn file(&self, path: &str, size: usize) {
         self.file_at(path, size, OLD);
     }
 
@@ -133,12 +138,12 @@ impl Setup {
         sqlx::query_scalar("SELECT class FROM jobs WHERE kind = ?1").bind(kind).fetch_one(self.db.read()).await.unwrap()
     }
 
-    async fn scan(&self) -> Scanned {
+    pub(crate) async fn scan(&self) -> Scanned {
         self.scanner.scan(self.location, || false).await.unwrap()
     }
 
     /// The library's works, as "Title (Year): copies/reachable".
-    async fn works(&self) -> Vec<String> {
+    pub(crate) async fn works(&self) -> Vec<String> {
         let page =
             self.catalog.library_works(&catalog::Access::everything(), self.library, None, 100, false).await.unwrap();
         page.items

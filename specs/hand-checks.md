@@ -447,6 +447,21 @@ A Synology shared folder, mounted over SMB and over NFS, on the Linux VM
   before and after where the share dropped.
 - Covers: [scanning.md: seek previews](scanning.md#seek-previews).
 
+**SHR-7 · A drive mounted inside a library's folder**
+- Set up: on the Linux VM, a movie library in `/mnt/media` with a second
+  virtual disk mounted at `/mnt/media/More` and a share at
+  `/mnt/media/Share`, each with a few movies, one watched partway; scanned.
+  The same library in Docker, its volume mounted with `rslave` so that
+  mounts made on the host reach the container.
+- Do: unmount both, press Scan now, and move the server's clock on two
+  days (or leave it that long) before scanning again. Mount them again
+  with one movie deleted from the disk, and press Scan now.
+- Pass: while they're away, their movies show as missing and none is
+  hidden or removed; Settings → Libraries counts them. Once back, they
+  play from where they were left, and only the deleted movie is hidden.
+- Covers: [scanning.md: finding changes](scanning.md#finding-changes)
+  (drives inside a location), `crates/scan/src/drives.rs`.
+
 ## Clients
 
 Against the Synology unless the results say otherwise.
@@ -1229,6 +1244,7 @@ diagnose problems before the reference run.
 - **The Synology package**: SYN-6.
 - **1b2, Shows**: CLI-11.
 - **1b3, Activity**: SYN-7 and CLI-13.
+- **Drives mounted inside a library's folder**: SHR-7.
 - **Seek previews cut short**: SHR-6, and CLI-3 again for its `.ts`
   recording.
 - **Live TV**: CLI-8, CLI-9, CLI-10 and SVC-1; casting a channel,
