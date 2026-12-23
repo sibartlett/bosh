@@ -23,8 +23,8 @@ use integrations::{
 };
 use live_api::http::{InUse, fetch_logo, tune_address, unavailable};
 use live_api::{
-    ConnectionStatus, Feed, FeedId, LiveCapabilities, LiveError, LiveProvider, Origin, PLAYLIST_AT_MOST, Quality,
-    Tuned, is_divider, origin, quality_in, web_address,
+    ConnectionStatus, Feed, FeedId, LiveCapabilities, LiveError, LiveProvider, Origin, PLAYLIST_AT_MOST, Place,
+    Quality, Tuned, is_divider, origin, quality_in, web_address,
 };
 use reqwest::header::{HeaderValue, USER_AGENT};
 use schemars::Schema;
@@ -247,7 +247,12 @@ impl LiveProvider for Provider {
         Box::pin(std::future::ready(Ok(status)))
     }
 
-    fn tune<'a>(&'a self, feed: &'a FeedId, _quality: Option<Quality>) -> BoxFuture<'a, Result<Tuned, LiveError>> {
+    fn tune<'a>(
+        &'a self,
+        feed: &'a FeedId,
+        _quality: Option<Quality>,
+        place: &'a Place,
+    ) -> BoxFuture<'a, Result<Tuned, LiveError>> {
         Box::pin(async move {
             let stream = match self.stream_of(feed).await {
                 Some(stream) => stream,
@@ -261,7 +266,7 @@ impl LiveProvider for Provider {
             if let Some(agent) = stream.user_agent.and_then(|a| HeaderValue::from_str(&a).ok()) {
                 call.headers.insert(USER_AGENT, agent);
             }
-            tune_address(&self.http, call, &self.in_use).await
+            tune_address(&self.http, call, &self.in_use, place).await
         })
     }
 

@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use futures_util::StreamExt;
-use live_api::{LiveError, LiveProvider};
+use live_api::{LiveError, LiveProvider, Place};
 use tokio::sync::{Notify, watch};
 use uuid::Uuid;
 
@@ -19,7 +19,8 @@ use super::buffer::{Buffer, Writer};
 use super::feeds::{ChannelRow, FeedRow};
 
 /// Bytes after which a connection counts as having worked: its failures
-/// start again from 0.
+/// start again from 0. One served as HLS did with any segment new to the
+/// tuner ([`Place`]).
 const WORKED_BYTES: u64 = 4 << 20;
 
 /// A tuner's channel, and the feeds it may pull.
@@ -212,14 +213,24 @@ enum Outcome {
     Switch,
 }
 
+/// What came of the feed pulled now since it was chosen.
+#[derive(Default)]
+struct Progress {
+    /// Connections that failed in a row.
+    failures: u32,
+    /// It sent something.
+    played: bool,
+    /// How far it was read, where it's served as HLS: the next connection
+    /// goes on from there.
+    place: Place,
+}
+
 /// Pulls the tuner's feed while it lives, connecting again when it breaks
 /// and moving on to the next feed when one fails.
 pub(crate) async fn pull(inner: Arc<Inner>, tuner: Arc<Tuner>, mut writer: Writer) {
     let mut stop = tuner.stop.subscribe();
     let timings = inner.timings;
-    let mut failures = 0u32;
-    // Whether the feed pulled now sent anything since it was chosen.
-    let mut played = false;
+    let mut progress = Progress::default();
     loop {
         if *stop.borrow() {
             break;
@@ -237,9 +248,9 @@ pub(crate) async fn pull(inner: Arc<Inner>, tuner: Arc<Tuner>, mut writer: Write
             (state.feed, state.provider.clone())
         };
         let feed = tuner.feeds[index].clone();
-        let before = tuner.state().bytes_in;
+        let (before, came) = (tuner.state().bytes_in, progress.place.came());
         let outcome =
-            attempt(&inner, &tuner, index, provider.as_ref(), &feed, &mut writer, &mut stop, &mut played).await;
+            attempt(&inner, &tuner, index, provider.as_ref(), &feed, &mut writer, &mut stop, &mut progress).await;
         // Moved meanwhile (`to_own_smaller`), whatever ended the connection
         // it read: to the new feed, as a new stream.
         let outcome = match outcome {
@@ -247,8 +258,8 @@ pub(crate) async fn pull(inner: Arc<Inner>, tuner: Arc<Tuner>, mut writer: Write
             outcome => outcome,
         };
         let got = tuner.state().bytes_in - before;
-        if got >= WORKED_BYTES {
-            failures = 0;
+        if got >= WORKED_BYTES || progress.place.came() > came {
+            progress.failures = 0;
         }
         let why = match outcome {
             Outcome::Stopped => break,
@@ -258,8 +269,7 @@ pub(crate) async fn pull(inner: Arc<Inner>, tuner: Arc<Tuner>, mut writer: Write
                 // failed over to again.
                 inner.tuner_changed(&tuner);
                 writer.new_stream();
-                failures = 0;
-                played = false;
+                progress = Progress::default();
                 continue;
             }
             Outcome::Failed => {
@@ -273,28 +283,28 @@ pub(crate) async fn pull(inner: Arc<Inner>, tuner: Arc<Tuner>, mut writer: Write
             }
             Outcome::NotFound => {
                 tracing::info!(channel = %tuner.channel.id, "a live feed isn't there");
-                if !played {
+                if !progress.played {
                     inner.unplayable(&feed).await;
                 }
                 Some("the feed isn't there".to_owned())
             }
             Outcome::Broke(why) => {
-                failures += 1;
-                tracing::info!(channel = %tuner.channel.id, attempt = failures, "a live feed's connection broke: {why}");
+                progress.failures += 1;
+                tracing::info!(channel = %tuner.channel.id, attempt = progress.failures, "a live feed's connection broke: {why}");
                 {
                     let mut state = tuner.state();
                     state.connected = false;
                     state.error = Some(why.clone());
                 }
-                if failures < timings.attempts {
-                    let wait = timings.backoff * (1 << failures.min(4));
+                if progress.failures < timings.attempts {
+                    let wait = timings.backoff * (1 << progress.failures.min(4));
                     tokio::select! {
                         () = tokio::time::sleep(wait) => {}
                         _ = stop.changed() => break,
                     }
                     continue;
                 }
-                if !played {
+                if !progress.played {
                     inner.unplayable(&feed).await;
                 }
                 Some(why)
@@ -313,8 +323,7 @@ pub(crate) async fn pull(inner: Arc<Inner>, tuner: Arc<Tuner>, mut writer: Write
             Some(()) => {
                 tracing::info!(channel = %tuner.channel.id, "a live channel moves to another feed");
                 writer.new_stream();
-                failures = 0;
-                played = false;
+                progress = Progress::default();
             }
             None => {
                 tracing::info!(channel = %tuner.channel.id, "every feed of a live channel failed");
@@ -350,11 +359,11 @@ async fn attempt(
     feed: &FeedRow,
     writer: &mut Writer,
     stop: &mut watch::Receiver<bool>,
-    played: &mut bool,
+    progress: &mut Progress,
 ) -> Outcome {
     tuner.state().last_byte = inner.now();
     let tuned = tokio::select! {
-        tuned = tokio::time::timeout(inner.timings.tune_wait, provider.tune(&feed.feed, feed.quality)) => tuned,
+        tuned = tokio::time::timeout(inner.timings.tune_wait, provider.tune(&feed.feed, feed.quality, &progress.place)) => tuned,
         _ = stop.changed() => return Outcome::Stopped,
     };
     let tuned = match tuned {
@@ -394,7 +403,7 @@ async fn attempt(
                     tracing::error!(channel = %tuner.channel.id, "the pause buffer can't be written: {err}");
                     return Outcome::Failed;
                 }
-                let first = !*played;
+                let first = !progress.played;
                 {
                     let mut state = tuner.state();
                     state.bytes_in += bytes.len() as u64;
@@ -404,7 +413,7 @@ async fn attempt(
                     state.error = None;
                 }
                 if first {
-                    *played = true;
+                    progress.played = true;
                     inner.played(feed).await;
                     inner.tuner_changed(tuner);
                 }

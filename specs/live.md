@@ -692,6 +692,22 @@ Wave 2 settled these:
   feed's, so viewers keep their place. Players see `failing_over` in their
   state meanwhile. When no feed is left the channel is offline and its
   sessions end (`offline`).
+- **An HLS feed connected again** goes on from the segment after the last
+  one that came, so nothing is played twice (`live_api::Place`, kept by
+  the tuner and given to each `tune`). When the playlist has moved past
+  that segment, numbers its segments afresh or doesn't number them (no
+  `#EXT-X-MEDIA-SEQUENCE`), it joins two segments behind the last, as a
+  first connection does. A connection that brings a new segment counts as
+  having worked, however few bytes it is; those listed when a playlist is
+  joined again may have come before, and count only by the 4 MiB. A
+  connection whose playlist still stands where it did brings nothing and
+  counts as failed, so the channel moves on after 5. A segment
+  that doesn't come, or comes empty, breaks the connection and is asked for
+  again on the next, whose playlist may give it another address. It's then
+  passed over, with any others that don't come, once one after them does. A
+  provider that lists its newest segment before it can be read is asked for
+  it as the playlist is read, for two segments' length (at least 4 s), once
+  anything has come of the feed.
 - **Feeds that don't play.** A feed tuned that gave nothing is offline
   (`live_feeds.unplayable_since`) until it plays, and its channel is when
   every feed is. Every 10 minutes, up to 8 of them whose provider has no

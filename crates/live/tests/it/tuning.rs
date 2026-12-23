@@ -1,9 +1,9 @@
 //! Tuning against M3U playlists and streams served locally, its clock
 //! moved on by hand: a tuner shared, connections counted and taken over,
-//! the reserve, failing over, a stall, an HLS feed with its sound apart,
-//! the pause buffer, a tuner lingering or stopping at once, two changes of
-//! channel at once on a device, and a raw stream read twice, as a TV's
-//! player opens it, and ended with its session.
+//! the reserve, failing over, a stall, an HLS feed that stands still, lacks
+//! a segment or has its sound apart, the pause buffer, a tuner lingering or
+//! stopping at once, two changes of channel at once on a device, and a raw
+//! stream read twice, as a TV's player opens it, and ended with its session.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -29,7 +29,8 @@ use live::tuning::{
 use live::{ConnectionHolder, ConnectionUse, Filter, Live, ProviderChange, Seeing};
 use live_api::ts::{self, fake};
 use live_api::{
-    ConnectionStatus, FeedId, LiveCapabilities, LiveProvider, LiveResult, Quality, Tuned, provider_handle, provider_of,
+    ConnectionStatus, FeedId, LiveCapabilities, LiveProvider, LiveResult, Place, Quality, Tuned, provider_handle,
+    provider_of,
 };
 use playback::{Client, PlayState};
 use uuid::Uuid;
@@ -78,6 +79,7 @@ async fn list(State(feeds): State<Shared>, Path(name): Path<String>) -> String {
 }
 
 async fn file(State(feeds): State<Shared>, Path(name): Path<String>) -> Response {
+    *feeds.asked.lock().unwrap().entry(name.clone()).or_default() += 1;
     match feeds.files.lock().unwrap().get(&name).cloned() {
         Some(body) => {
             let kind = if name.ends_with(".m3u8") { "application/vnd.apple.mpegurl" } else { "video/mp2t" };
@@ -214,8 +216,13 @@ impl LiveProvider for SaysProvider {
         })
     }
 
-    fn tune<'a>(&'a self, feed: &'a FeedId, quality: Option<Quality>) -> BoxFuture<'a, LiveResult<Tuned>> {
-        self.inner.tune(feed, quality)
+    fn tune<'a>(
+        &'a self,
+        feed: &'a FeedId,
+        quality: Option<Quality>,
+        place: &'a Place,
+    ) -> BoxFuture<'a, LiveResult<Tuned>> {
+        self.inner.tune(feed, quality, place)
     }
 }
 
@@ -290,6 +297,27 @@ impl Setup {
         self.live.adopt().await.unwrap();
         self.live.refresh(id).await.unwrap();
         id
+    }
+
+    /// An HLS playlist `name` of the segments numbered `shown`, each at
+    /// `<name><number>.ts` with `body` in it, but for the one `lacked`.
+    fn hls(&self, name: &str, shown: std::ops::Range<u64>, body: &[u8], lacked: Option<u64>) {
+        let mut text = format!("#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:{}\n", shown.start);
+        let mut files = self.feeds.files.lock().unwrap();
+        for n in shown {
+            let _ = write!(text, "#EXTINF:1,\n{name}{n}.ts\n");
+            if Some(n) != lacked {
+                files.insert(format!("{name}{n}.ts"), body.to_vec());
+            }
+        }
+        files.insert(format!("{name}.m3u8"), text.into_bytes());
+    }
+
+    /// A provider `name` whose one channel, News, is the HLS playlist
+    /// `playlist` of [`Feeds::files`].
+    async fn hls_provider(&self, name: &str, playlist: &str) -> Uuid {
+        let text = format!("#EXTM3U\n#EXTINF:-1 tvg-id=\"news.uk\",News\n{}/h/{playlist}\n", self.base);
+        self.serve_list(name, &text).await
     }
 
     async fn limit(&self, provider: Uuid, limit: i64, reserve: i64) {
@@ -618,6 +646,66 @@ async fn a_stalled_connection_is_made_again() {
     until("one connection", || s.open("News") == 1).await;
     let chunk = tokio::time::timeout(Duration::from_secs(3), stream.next()).await.unwrap();
     assert!(chunk.unwrap().is_ok());
+}
+
+#[tokio::test]
+async fn an_hls_feed_that_stands_still_isnt_replayed_and_gives_way_to_the_next() {
+    let s = setup().await;
+    // Its last segments are more than a connection that worked sends.
+    let gop = fake::gop(1, 3);
+    let segment = gop.repeat((3 << 19) / gop.len() + 1);
+    s.hls("still", 1..4, &segment, None);
+    // Asked for once a connection.
+    let variants = b"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=8000000\nstill.m3u8\n";
+    s.feeds.files.lock().unwrap().insert("news.m3u8".to_owned(), variants.to_vec());
+    let a = s.hls_provider("a", "news.m3u8").await;
+    let b = s.provider("b", &[("News Two", "news.uk")]).await;
+    s.limit(a, 1, 0).await;
+    s.limit(b, 1, 0).await;
+    let news = s.channel("News").await;
+    let watching = s.watch(&viewer(1, false, "Sam"), news, 1).await.unwrap();
+    let _stream = s.tuning.stream(&watching.key, None).unwrap();
+    let (connections, playlist) = (|| s.asked("news.m3u8"), || s.asked("still.m3u8"));
+    for connection in 1..=2 {
+        // It has read all there is once it reads the playlist again.
+        let from = playlist();
+        until("the playlist read again", || playlist() > from).await;
+        // Nothing for the stall's time.
+        until("the connection made again, or the next feed", || {
+            let moved = connections() > connection || s.open("NewsTwo") == 1;
+            if !moved {
+                s.clock.advance(Duration::from_secs(16));
+                s.tuning.sweep();
+            }
+            moved
+        })
+        .await;
+    }
+    until("the next feed", || s.open("NewsTwo") == 1).await;
+    assert_eq!([1, 2, 3].map(|n| s.asked(&format!("still{n}.ts"))), [1, 1, 1], "nothing twice");
+}
+
+#[tokio::test]
+async fn an_hls_segment_the_provider_lacks_is_passed_over() {
+    let s = setup().await;
+    let segment = fake::gop(1, 3);
+    // The last there is so far.
+    s.hls("gap", 0..3, &segment, Some(2));
+    let p = s.hls_provider("a", "gap.m3u8").await;
+    s.limit(p, 1, 0).await;
+    let news = s.channel("News").await;
+    let watching = s.watch(&viewer(1, false, "Sam"), news, 1).await.unwrap();
+    let _stream = s.tuning.stream(&watching.key, None).unwrap();
+    // Asked for as long as nothing comes after it, on the connection made
+    // again: a third would be past the attempts there are.
+    until("it asked for again", || s.asked("gap2.ts") >= 3).await;
+    s.hls("gap", 0..4, &segment, Some(2));
+    until("the one after it", || s.asked("gap3.ts") > 0).await;
+    let lacked = s.asked("gap2.ts");
+    s.hls("gap", 0..5, &segment, Some(2));
+    until("the next one", || s.asked("gap4.ts") > 0).await;
+    assert_eq!(s.asked("gap2.ts"), lacked, "passed over");
+    assert_eq!([0, 1, 3, 4].map(|n| s.asked(&format!("gap{n}.ts"))), [1; 4], "the others once");
 }
 
 #[tokio::test]
@@ -962,8 +1050,7 @@ async fn an_hls_feed_with_its_sound_apart_is_joined() {
         files.insert(format!("a{n}.aac"), audio.clone());
     }
     s.feeds.files.lock().unwrap().extend(files);
-    let list = format!("#EXTM3U\n#EXTINF:-1 tvg-id=\"news.uk\",News\n{}/h/master.m3u8\n", s.base);
-    let p = s.serve_list("hls", &list).await;
+    let p = s.hls_provider("hls", "master.m3u8").await;
     s.limit(p, 1, 0).await;
     let news = s.channel("News").await;
     let sam = viewer(1, false, "Sam");

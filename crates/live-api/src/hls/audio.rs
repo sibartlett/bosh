@@ -121,6 +121,8 @@ pub(super) struct Rendition {
     /// Seconds of audio read less those of the picture.
     ahead: f64,
     join: Join,
+    /// The picture's first segment was looked at.
+    looked: bool,
     /// It can't be put in (and why was said): no longer read.
     given_up: bool,
     /// Playlists and segments that failed in a row.
@@ -140,6 +142,7 @@ impl Rendition {
             last: None,
             ahead: 0.0,
             join: Join::default(),
+            looked: false,
             given_up: false,
             failures: 0,
             paused_until: None,
@@ -157,13 +160,18 @@ impl Rendition {
         self.wanted() && self.paused_until.is_none_or(|until| now >= until)
     }
 
-    /// Reads the picture's segment's tables before its sound is waited for:
-    /// a picture with sound of its own doesn't wait.
-    pub(super) fn look(&mut self, video: &[u8]) {
+    /// Whether `video` is the picture's first segment. Its tables are read
+    /// then, before its sound is waited for: a picture with sound of its own
+    /// doesn't wait.
+    pub(super) fn is_first(&mut self, video: &[u8]) -> bool {
+        if std::mem::replace(&mut self.looked, true) {
+            return false;
+        }
         if let Some(start) = ts_sync(video) {
             // A PMT it can't use is said when the segment is joined.
             let _ = self.join.read_tables(video[start..].as_chunks::<TS_PACKET>().0);
         }
+        true
     }
 
     /// Reads its playlist again, by `by`. Only one it can never read
@@ -188,25 +196,32 @@ impl Rendition {
     }
 
     /// The audio segments that cover `seconds` more of the picture, whose
-    /// segment `sequence` is read alongside, as many as come by `by`. Each
-    /// may take about its own length; one that fails is read again next
-    /// time.
-    pub(super) async fn take(&mut self, fetch: &Fetch, sequence: u64, seconds: f64, by: Duration) -> Vec<Sound> {
+    /// segment `sequence` is read alongside, with `behind` more after it in
+    /// the picture's playlist: as many as come by `by`. Each may take about
+    /// its own length; one that fails is read again next time.
+    pub(super) async fn take(
+        &mut self,
+        fetch: &Fetch,
+        sequence: u64,
+        behind: u64,
+        seconds: f64,
+        by: Duration,
+    ) -> Vec<Sound> {
         if !self.active(fetch.now()) {
             return Vec::new();
         }
         self.ahead -= seconds;
         let mut out = Vec::new();
         let mut bytes = 0;
-        for segment in self.due(sequence) {
-            let Ok(at) = self.url.join(&segment.uri) else {
+        for segment in self.due(sequence, behind) {
+            let Ok(url) = self.url.join(&segment.uri) else {
                 self.read(&segment);
                 continue;
             };
             let Some(wait) = within(Duration::from_secs_f64(segment.duration.clamp(2.0, 10.0)), by, fetch.now()) else {
                 break;
             };
-            let read = fetch.segment(&at, wait, SEGMENT_BYTES).await;
+            let read = fetch.segment(&url, wait, SEGMENT_BYTES).await;
             match read {
                 Ok(data) => {
                     let follows = self.last.is_some_and(|last| last + 1 == segment.sequence);
@@ -230,16 +245,18 @@ impl Rendition {
 
     /// The segments to read for the audio to catch up with the picture:
     /// from the next one, [`ROUND_SEGMENTS`] at most. At first it starts at
-    /// the picture's segment `sequence` when the two number their segments
-    /// alike, as packagers do; else as far behind its live edge as the
-    /// picture.
-    fn due(&mut self, sequence: u64) -> Vec<Segment> {
+    /// the picture's segment when the two number their segments alike, as
+    /// packagers do (at the live edge, its own may be listed a moment
+    /// later); else as far behind its live edge as the picture.
+    fn due(&mut self, sequence: u64, behind: u64) -> Vec<Segment> {
         let Some(playlist) = &self.playlist else { return Vec::new() };
         let next = *self.next.get_or_insert_with(|| {
-            if playlist.segments.iter().any(|s| s.sequence == sequence) {
+            let last = playlist.last_sequence();
+            let soon = behind == 0 && last.checked_add(1) == Some(sequence);
+            if soon || playlist.segments.iter().any(|s| s.sequence == sequence) {
                 sequence
             } else {
-                playlist.last_sequence().saturating_sub(2)
+                last.saturating_sub(behind)
             }
         });
         let mut ahead = self.ahead;
@@ -255,6 +272,20 @@ impl Rendition {
             .take(ROUND_SEGMENTS)
             .cloned()
             .collect()
+    }
+
+    /// How far it was read, for [`go_back`](Self::go_back).
+    pub(super) fn read_so_far(&self) -> ReadSoFar {
+        ReadSoFar { next: self.next, last: self.last, ahead: self.ahead }
+    }
+
+    /// What was read since `read` wasn't put in, as its segment of the
+    /// picture didn't come: it's read again for the next. Not once it's let
+    /// be, which picks it up elsewhere.
+    pub(super) fn go_back(&mut self, read: ReadSoFar) {
+        if self.paused_until.is_none() || self.next.is_some() {
+            (self.next, self.last, self.ahead) = (read.next, read.last, read.ahead);
+        }
     }
 
     fn read(&mut self, segment: &Segment) {
@@ -295,6 +326,14 @@ impl Rendition {
         tracing::warn!("a live channel's separate audio can't be played: {why}");
         self.given_up = true;
     }
+}
+
+/// How far a rendition was read.
+#[derive(Clone, Copy)]
+pub(super) struct ReadSoFar {
+    next: Option<u64>,
+    last: Option<u64>,
+    ahead: f64,
 }
 
 /// An audio segment read, and whether it follows the last one read: one
@@ -764,25 +803,48 @@ mod tests {
     #[test]
     fn audio_is_read_as_far_as_the_picture_goes() {
         let mut r = Rendition::new("http://provider.invalid/a.m3u8".parse().unwrap());
-        assert!(r.due(10).is_empty());
+        assert!(r.due(10, 2).is_empty());
         let text =
             "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:8\n".to_owned() + &"#EXTINF:2,\na.aac\n".repeat(8);
         r.playlist = Some(segments(&text));
         // It starts where the picture does, when the numbers match.
         r.ahead = -2.0;
-        let due = r.due(10);
+        let due = r.due(10, 2);
         assert_eq!(due.iter().map(|s| s.sequence).collect::<Vec<_>>(), [10]);
         r.read(&due[0]);
         // Caught up: nothing until the picture goes on. Behind: no more than
         // a round's worth.
-        assert!(r.due(11).is_empty());
+        assert!(r.due(11, 2).is_empty());
         r.ahead = -60.0;
-        assert_eq!(r.due(11).iter().map(|s| s.sequence).collect::<Vec<_>>(), [11, 12, 13, 14]);
+        assert_eq!(r.due(11, 2).iter().map(|s| s.sequence).collect::<Vec<_>>(), [11, 12, 13, 14]);
         // Numbered otherwise: as far behind the live edge as the picture.
+        let start = |sequence, behind| {
+            let mut r = Rendition::new("http://provider.invalid/a.m3u8".parse().unwrap());
+            r.playlist = Some(segments(&text));
+            r.ahead = -2.0;
+            r.due(sequence, behind).first().map(|s| s.sequence)
+        };
+        assert_eq!(start(500, 2), Some(13));
+        assert_eq!(start(500, 0), Some(15), "a connection made again goes on at the edge");
+        // Numbered alike, and not listed yet: it waits for it.
+        assert_eq!(start(16, 0), None);
+        assert_eq!(start(16, 2), Some(13), "further behind, its numbers are others");
+    }
+
+    #[test]
+    fn audio_read_for_a_picture_that_didnt_come_is_read_again() {
         let mut r = Rendition::new("http://provider.invalid/a.m3u8".parse().unwrap());
-        r.playlist = Some(segments(&text));
-        r.ahead = -2.0;
-        assert_eq!(r.due(500)[0].sequence, 13);
+        (r.next, r.last, r.ahead) = (Some(8), Some(7), 0.5);
+        let read = r.read_so_far();
+        (r.next, r.last, r.ahead) = (Some(9), Some(8), 0.4);
+        r.go_back(read);
+        assert_eq!((r.next, r.last, r.ahead), (Some(8), Some(7), 0.5));
+        // Let be meanwhile: it's picked up at its live edge all the same.
+        for _ in 0..FAILURES {
+            r.failed(Duration::from_secs(100), "timed out");
+        }
+        r.go_back(read);
+        assert_eq!((r.next, r.last, r.ahead), (None, None, 0.0));
     }
 
     #[test]
@@ -799,7 +861,7 @@ mod tests {
         // Picked up at its live edge, not where it stopped: from a playlist
         // read after the pause, and not timed from before it.
         assert_eq!((r.next, r.last, r.ahead), (None, None, 0.0));
-        assert!(r.playlist.is_none() && r.due(5).is_empty());
+        assert!(r.playlist.is_none() && r.due(5, 2).is_empty());
         assert!(r.active(now + PAUSE));
     }
 
@@ -1052,7 +1114,8 @@ mod tests {
     fn a_picture_with_sound_of_its_own_doesnt_wait_for_the_rendition() {
         let mut r = Rendition::new("http://provider.invalid/a.m3u8".parse().unwrap());
         assert!(r.active(Duration::ZERO));
-        r.look(&[pat(0x1000), pmt(0x1000, &[(0x1b, 0x100), (0x0f, 0x101)])].concat());
+        let video = [pat(0x1000), pmt(0x1000, &[(0x1b, 0x100), (0x0f, 0x101)])].concat();
+        assert!(r.is_first(&video) && !r.is_first(&video));
         assert!(!r.active(Duration::ZERO) && !r.wanted());
     }
 

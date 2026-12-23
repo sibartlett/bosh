@@ -29,7 +29,7 @@ use integrations::{
 use live_api::http::{InUse, fetch_logo, tune_address, unavailable};
 use live_api::{
     ConnectionStatus, DateTime, FEEDS_AT_MOST, Feed, FeedId, GuideChannel, GuideChannelId, GuideError, GuideSource,
-    LIST_AT_MOST, LONG_TEXT_AT_MOST, LiveCapabilities, LiveError, LiveProvider, NAME_AT_MOST, Program, Quality,
+    LIST_AT_MOST, LONG_TEXT_AT_MOST, LiveCapabilities, LiveError, LiveProvider, NAME_AT_MOST, Place, Program, Quality,
     TITLE_AT_MOST, Tuned, bounded, guide_error, is_divider, quality_in, web_address,
 };
 use schemars::Schema;
@@ -352,7 +352,12 @@ impl LiveProvider for Provider {
         })
     }
 
-    fn tune<'a>(&'a self, feed: &'a FeedId, _quality: Option<Quality>) -> BoxFuture<'a, Result<Tuned, LiveError>> {
+    fn tune<'a>(
+        &'a self,
+        feed: &'a FeedId,
+        _quality: Option<Quality>,
+        place: &'a Place,
+    ) -> BoxFuture<'a, Result<Tuned, LiveError>> {
         Box::pin(async move {
             let known = self.streams.read().await.get(feed).cloned();
             let url = match known {
@@ -362,7 +367,7 @@ impl LiveProvider for Provider {
                     self.streams.read().await.get(feed).cloned().ok_or(LiveError::NotFound)?
                 }
             };
-            tune_address(&self.http, Call::get(url), &self.in_use).await
+            tune_address(&self.http, Call::get(url), &self.in_use, place).await
         })
     }
 

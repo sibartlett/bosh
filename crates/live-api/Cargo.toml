@@ -26,5 +26,7 @@ workspace = true
 conformance = []
 
 [dev-dependencies]
+axum.workspace = true
+context.workspace = true
 serde_json.workspace = true
-tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread"] }
