@@ -39,8 +39,9 @@ a program will be missed, open it to see why and look for another airing.
 [Try recording in the demo guide](/demo/live). As Alex, choose a future
 program and choose **Record series**. Schedule another program on a
 different channel at the same time. In **Recordings → Coming up**, open
-the conflict and skip one airing to free the connection. The demo
-simulates the schedule for this visit and won’t record a new video.
+the conflict to see which one will be missed. Choose **Skip this one**
+beside the series below it to free the connection. The demo simulates
+the schedule for this visit and won’t record a new video.
 
 ## Watch a recording
 

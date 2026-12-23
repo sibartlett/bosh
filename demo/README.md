@@ -70,7 +70,8 @@ To build the demo for static hosting, run `bun run build` in this directory. The
 if needed, checks the code against the generated API schema and writes `dist/`.
 Serve that directory at `/demo/`. Configure the host to serve
 `/demo/index.html` for demo client routes, retaining normal file serving for
-`assets/`, `avatars/`, `channel-logos/`, `media/`, `live-worker.js` and `theme.js`.
+`assets/`, `avatars/`, `channel-logos/`, `media/`, `live-worker.js`, `theme.js` and
+the posters `open-worlds.webp` and `short-takes.webp`.
 
 ## Cloudflare preview
 
