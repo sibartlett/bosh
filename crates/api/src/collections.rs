@@ -1381,19 +1381,6 @@ pub(crate) async fn set_library_rows(
     }
 }
 
-/// Each collection's first works for a row, as `access` sees them: by
-/// collection.
-pub(crate) async fn row_works(
-    state: &AppState,
-    profile: Uuid,
-    access: &Access,
-    collections: &[Collection],
-    at_most: u32,
-) -> Result<HashMap<Uuid, Vec<Uuid>>, CatalogError> {
-    let counts = state.catalog.collection_counts(access, profile, collections, at_most).await?;
-    Ok(counts.into_iter().map(|(id, (_, works))| (id, works)).collect())
-}
-
 // ---- Its artwork ------------------------------------------------------------
 
 /// A collection's poster or backdrop, as the signed-in profile sees it: the

@@ -410,7 +410,7 @@ async fn pinned_rows(
     let others: Vec<catalog::Collection> = pinned.iter().filter(|c| !untouched(c)).cloned().collect();
     let ((mut recent, read), mut works) = tokio::try_join!(
         recently_added(state, language, access, with_recent),
-        crate::collections::row_works(state, profile, access, &others, ROW_AT_MOST),
+        state.catalog.row_works(access, profile, &others, ROW_AT_MOST),
     )?;
     let mut rows = Vec::new();
     let mut titles: HashSet<String> = HashSet::new();
@@ -426,20 +426,17 @@ async fn pinned_rows(
         }
         let group: Vec<&catalog::Collection> =
             others.iter().filter(|c| crate::collections::title_of(c, language) == title).collect();
-        let lists: Vec<(Uuid, Vec<Uuid>)> =
-            group.iter().map(|c| (c.library, works.remove(&c.id).unwrap_or_default())).collect();
+        let lists: Vec<Vec<catalog::RowWork>> = group.iter().map(|c| works.remove(&c.id).unwrap_or_default()).collect();
         // Merged into the order they share, when they share one
         // (catalog.md#pinned-rows); else one collection after the other.
         let order = group.first().and_then(|c| c.shared_order());
         let mut ids: Vec<Uuid> = match order.filter(|o| group.iter().all(|c| c.shared_order().as_ref() == Some(o))) {
-            Some((sort, descending)) if group.len() > 1 => {
-                state.catalog.merge_in_order(access, profile, &lists, (&sort, descending)).await?
-            }
+            Some((_, descending)) if group.len() > 1 => catalog::merge_in_order(&lists, descending),
             _ => {
                 let mut ids = Vec::new();
-                for work in lists.into_iter().flat_map(|(_, works)| works) {
-                    if !ids.contains(&work) {
-                        ids.push(work);
+                for work in lists.into_iter().flatten() {
+                    if !ids.contains(&work.id) {
+                        ids.push(work.id);
                     }
                 }
                 ids
@@ -580,7 +577,7 @@ async fn library_pinned_rows(
     library: &catalog::Library,
 ) -> Result<Vec<HomeRow>, CatalogError> {
     let pinned = state.catalog.row_collections(catalog::RowPlace::Library(library.id)).await?;
-    let mut works = crate::collections::row_works(state, profile, access, &pinned, ROW_AT_MOST).await?;
+    let mut works = state.catalog.row_works(access, profile, &pinned, ROW_AT_MOST).await?;
     let rows = pinned.iter().map(|collection| {
         let row = HomeRow {
             kind: RowKind::Collection,
@@ -589,7 +586,8 @@ async fn library_pinned_rows(
             collection: Some(collection.id),
             ..HomeRow::default()
         };
-        (row, works.remove(&collection.id).unwrap_or_default())
+        let works = works.remove(&collection.id).unwrap_or_default();
+        (row, works.into_iter().map(|work| work.id).collect())
     });
     with_cards(state, profile, access, rows.collect(), HashMap::new()).await
 }
