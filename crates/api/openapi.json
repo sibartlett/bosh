@@ -29703,7 +29703,7 @@
           },
           "two_step_offer": {
             "type": "boolean",
-            "description": "Ask this administrator, who has no second step, to turn two-step\nsign-in on, with Not now: while the server has an away address\n(remote.md#being-on-the-internet). The server has none yet, so this\nstays false until it does."
+            "description": "Ask this administrator, who has no second step, to turn two-step\nsign-in on, with Not now: while the server's address puts the\nsign-in on the internet (remote.md#being-on-the-internet). Never an\naccount without a password, which can't set it up."
           },
           "two_step_setup_needed": {
             "type": "boolean",

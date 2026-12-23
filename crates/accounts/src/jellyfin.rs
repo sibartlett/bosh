@@ -215,6 +215,7 @@ impl Accounts {
             second_step: second_step || self.has_second_step(account.id).await?,
             two_step: second_step,
             passkeys: false,
+            password: account.password_hash.is_some(),
             recovery_codes_due: false,
         };
         Ok(JellyfinSignedIn { token, id, me })

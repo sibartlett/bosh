@@ -191,6 +191,9 @@ pub struct Me {
     pub two_step: bool,
     /// It has a passkey that works, to confirm with.
     pub passkeys: bool,
+    /// It has a password: without one it can't set up two-step sign-in
+    /// (accounts.md#two-step-sign-in).
+    pub password: bool,
     /// Requiring two-step turned the account's on with its passkeys: its
     /// recovery codes wait to be shown.
     pub recovery_codes_due: bool,
@@ -962,6 +965,7 @@ impl Accounts {
             second_step: false,
             two_step: false,
             passkeys: false,
+            password: true,
             recovery_codes_due: false,
         };
         Ok(SignedIn { token, me })
@@ -1521,6 +1525,7 @@ impl Accounts {
                           AS "two_step_setup_needed!: bool",
                       EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id) AS "two_step!: bool",
                       EXISTS (SELECT 1 FROM working_passkeys w WHERE w.account_id = a.id) AS "passkeys!: bool",
+                      a.password_hash IS NOT NULL AS "password!: bool",
                       EXISTS (SELECT 1 FROM two_step t WHERE t.account_id = a.id AND t.recovery_codes_due = 1)
                           AS "recovery_codes_due!: bool"
                FROM profiles p JOIN accounts a ON a.id = p.account_id
@@ -1546,6 +1551,7 @@ impl Accounts {
             second_step: row.two_step || row.passkeys,
             two_step: row.two_step,
             passkeys: row.passkeys,
+            password: row.password,
             recovery_codes_due: row.recovery_codes_due,
         }))
     }
