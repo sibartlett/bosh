@@ -34,7 +34,7 @@ use crate::keyframes::KeyframeStore;
 use crate::live::{LiveFile, LiveManager};
 use crate::metrics::{Metrics, render_prometheus};
 use crate::prefetch::Prefetcher;
-use crate::probe::{Prober, Rejected};
+use crate::probe::{Prober, Rejected, Waits};
 use crate::trickplay::Trickplay;
 use crate::util::dir_size;
 
@@ -328,18 +328,14 @@ async fn metrics(State(state): Shared) -> impl IntoResponse {
 }
 
 async fn probe(State(state): Shared, Json(req): Json<ProbeRequest>) -> ApiResult<Json<MediaInfo>> {
-    let path = std::path::Path::new(&req.path);
-    if !crate::source::exists(path) {
-        return Err(ApiError::NotFound(format!("file not found: {}", req.path)));
-    }
+    let found = state.prober.media(&req.path).await?;
+    let path = &found.path;
     // Library scans ask; jobs probe without asking. A playback starting
     // goes first, unless this probe is one's own (`urgent`).
-    let probed = if req.urgent {
-        state.prober.probe_now(path).await
-    } else {
+    if !req.urgent {
         state.jobs.background.wait_for_starts().await;
-        state.prober.probe(path).await
-    };
+    }
+    let probed = state.prober.probe_with(path, Waits::of(req.urgent)).await;
     let info = probed.map_err(|e| {
         // Only a file ffprobe could not read is a definitive failure; timeouts
         // (sleeping NAS) and start-up problems are worth retrying later. Not
@@ -367,8 +363,9 @@ async fn cover(State(state): Shared, Json(req): Json<CoverRequest>) -> ApiResult
 }
 
 async fn subtitles(State(state): Shared, Json(req): Json<SubtitleRequest>) -> ApiResult<Response> {
+    let waits = Waits::default();
     if let (true, Some(index)) = (req.partial, req.stream_index) {
-        let (text, complete) = state.extractor.subtitle_so_far(&req.path, index, Duration::from_secs(2)).await?;
+        let (text, complete) = state.extractor.subtitle_so_far(&req.path, index, Duration::from_secs(2), waits).await?;
         let text = past(text, req.after)?;
         let complete = if complete { "1" } else { "0" };
         return Ok((
@@ -381,7 +378,7 @@ async fn subtitles(State(state): Shared, Json(req): Json<SubtitleRequest>) -> Ap
         )
             .into_response());
     }
-    let text = state.extractor.subtitle(&req.path, req.stream_index).await?;
+    let text = state.extractor.subtitle(&req.path, req.stream_index, waits).await?;
     Ok(([(header::CONTENT_TYPE, "text/vtt; charset=utf-8")], text).into_response())
 }
 
@@ -403,8 +400,9 @@ fn past(mut text: String, after: u64) -> ApiResult<String> {
 }
 
 async fn subtitles_matroska(State(state): Shared, Json(req): Json<SubtitleRequest>) -> ApiResult<Response> {
+    let waits = Waits::default();
     if req.partial {
-        let start = PictureStart::new(req.from_ms, req.media);
+        let start = PictureStart { waits, ..PictureStart::new(req.from_ms, req.media) };
         // A player that reads the track once waits as long for the whole of
         // it as the server waits for Kodi's `.sup`.
         let wait = Duration::from_secs(if req.rest { 8 } else { 2 });
@@ -420,19 +418,16 @@ async fn subtitles_matroska(State(state): Shared, Json(req): Json<SubtitleReques
         )
             .into_response());
     }
-    let bytes = state.extractor.subtitle_matroska(&req.path, req.stream_index).await?;
+    let bytes = state.extractor.subtitle_matroska(&req.path, req.stream_index, waits).await?;
     Ok(([(header::CONTENT_TYPE, "video/x-matroska")], bytes).into_response())
 }
 
 async fn keyframes(State(state): Shared, Json(req): Json<KeyframesRequest>) -> ApiResult<StatusCode> {
-    let path = std::path::Path::new(&req.path);
-    if !path.is_file() {
-        return Err(ApiError::NotFound(format!("file not found: {}", req.path)));
-    }
-    if state.keyframes.get(path).is_some() {
+    let file = state.prober.file(&req.path).await?;
+    if state.keyframes.get(&file).is_some() {
         return Ok(StatusCode::OK);
     }
-    state.keyframes.request(path);
+    state.keyframes.request(&file);
     Ok(StatusCode::ACCEPTED)
 }
 
@@ -734,8 +729,18 @@ mod tests {
     /// A transcoder with `ff`, on a free local port.
     async fn serve_with(dir: &std::path::Path, token: Option<&str>, ff: Ffmpeg) -> SocketAddr {
         let ff = Arc::new(ff);
+        let prober = Prober::new(ff.clone(), Arc::default(), 1);
+        serve_prober(dir, token, ff, Arc::new(prober)).await
+    }
+
+    /// A transcoder with `ff` and `prober`, on a free local port.
+    async fn serve_prober(
+        dir: &std::path::Path,
+        token: Option<&str>,
+        ff: Arc<Ffmpeg>,
+        prober: Arc<Prober>,
+    ) -> SocketAddr {
         let metrics = Arc::new(Metrics::default());
-        let prober = Arc::new(Prober::new(ff.clone(), metrics.clone(), 1));
         let background = crate::background::Background::new();
         let keyframes = KeyframeStore::new(ff.clone(), metrics.clone(), background.clone(), dir.join("keyframes"));
         let extractor = Arc::new(Extractor::new(ff.clone(), prober.clone(), metrics.clone(), dir.join("subtitles"), 1));
@@ -1077,6 +1082,70 @@ mod tests {
             std::fs::remove_file(&drops).unwrap();
             std::fs::rename(&away, &movie).unwrap();
         }
+    }
+
+    /// A file on a share that hangs is asked about off the async workers (the
+    /// test has only one), whatever is asked of it, and by a few threads at
+    /// most: requests for files elsewhere are answered meanwhile.
+    #[tokio::test]
+    async fn a_share_that_hangs_holds_up_no_other_request() {
+        let dir = crate::testing::tempdir();
+        let caps = Capabilities { ffmpeg_available: true, chromaprint: true, ..Default::default() };
+        let [ffmpeg, ffprobe] = ["no-ffmpeg", "no-ffprobe"].map(|name| dir.path().join(name));
+        let ff = Arc::new(Ffmpeg { ffmpeg, ffprobe, caps, segment_times_relative: true });
+        let (prober, share) = Prober::new(ff.clone(), Arc::default(), 1).with_hung_share();
+        let addr = serve_prober(dir.path(), None, ff, Arc::new(prober)).await;
+        let film = dir.path().join("hung").join("film.mkv");
+        let requests = [
+            ("/v1/probe", serde_json::json!({"path": film})),
+            ("/v1/probe", serde_json::json!({"path": film, "urgent": true})),
+            ("/v1/thumbnail", serde_json::json!({"path": film})),
+            ("/v1/cover", serde_json::json!({"path": film})),
+            ("/v1/subtitles", serde_json::json!({"path": film})),
+            ("/v1/subtitles", serde_json::json!({"path": film, "stream_index": 2})),
+            ("/v1/subtitles", serde_json::json!({"path": film, "stream_index": 2, "partial": true})),
+            ("/v1/subtitles/mks", serde_json::json!({"path": film, "stream_index": 2})),
+            ("/v1/subtitles/mks", serde_json::json!({"path": film, "stream_index": 2, "partial": true})),
+            ("/v1/keyframes", serde_json::json!({"path": film})),
+            ("/v1/prefetch", serde_json::json!({"path": film})),
+            (
+                "/v1/fingerprint",
+                serde_json::json!({"path": film, "stream_index": 1, "start_ms": 0, "duration_ms": 1_000}),
+            ),
+            ("/v1/frames", serde_json::json!({"path": film, "stream_index": 0, "start_ms": 0, "duration_ms": 1_000})),
+            ("/v1/trickplay", serde_json::json!({"path": film})),
+            ("/v1/jobs", serde_json::json!({"input": film, "audio": {}})),
+            ("/v1/conversions", serde_json::json!({"input": film, "audio": {}})),
+        ];
+        let ask = |(endpoint, body): &(&'static str, serde_json::Value)| {
+            let (endpoint, body) = (*endpoint, body.to_string());
+            tokio::spawn(async move { request(addr, "POST", endpoint, None, Some(body)).await })
+        };
+
+        for asked in &requests {
+            share.answers(false);
+            let answer = ask(asked);
+            crate::testing::eventually(|| share.held() == 1).await;
+            assert_eq!(request(addr, "GET", "/health", None, None).await.status, 200, "{asked:?}");
+            assert_eq!(share.held(), 1, "{asked:?}");
+            share.answers(true);
+            let answer = answer.await.unwrap();
+            assert_eq!((answer.status, answer.code()), (404, "not_found".into()), "{asked:?}: {}", answer.body);
+        }
+
+        share.answers(false);
+        let answers: Vec<_> = requests.iter().map(ask).collect();
+        crate::testing::eventually(|| share.held() == 4).await;
+        let clip = dir.path().join("clip.ts");
+        std::fs::write(&clip, vec![0x47u8; 188]).unwrap();
+        let elsewhere = serde_json::json!({"path": clip}).to_string();
+        let answer = request(addr, "POST", "/v1/keyframes", None, Some(elsewhere)).await;
+        assert_eq!((answer.status, share.held()), (202, 4), "{}", answer.body);
+        share.answers(true);
+        for answer in answers {
+            answer.await.unwrap();
+        }
+        assert_eq!(share.most(), 4);
     }
 
     #[tokio::test]

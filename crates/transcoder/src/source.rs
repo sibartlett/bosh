@@ -27,11 +27,6 @@ pub fn is_remote(path: &Path) -> bool {
     address(path).is_some()
 }
 
-/// Whether `path` is a file, or an address (which only reading tells of).
-pub fn exists(path: &Path) -> bool {
-    is_remote(path) || path.is_file()
-}
-
 /// `path` as the address it is, without its scheme.
 fn address(path: &Path) -> Option<&str> {
     let text = path.to_str()?;

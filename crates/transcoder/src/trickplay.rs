@@ -54,8 +54,8 @@ use crate::ffmpeg::Ffmpeg;
 use crate::plan::{
     PLACEBO_CURVE, PLACEBO_FALLBACK_PEAK, PLACEBO_STATIC_PEAK, ZSCALE_TONEMAP, placebo_still_options, untagged_hdr_fix,
 };
-use crate::probe::{Drive, Prober, Unread, Waits, probe_error};
-use crate::util::{MEDIA_INPUT_OPTIONS, background_priority, file_key_of, input_arg, touch};
+use crate::probe::{Found, Prober, Unread, Waits, probe_error};
+use crate::util::{MEDIA_INPUT_OPTIONS, background_priority, input_arg, touch};
 
 const COLUMNS: u32 = 10;
 const ROWS: u32 = 10;
@@ -73,10 +73,6 @@ const TIMEOUT: Duration = Duration::from_secs(60 * 60);
 /// How long the file is waited for at first: a share whose disks spin up
 /// answers within it.
 pub const FILE_LOOK: Duration = Duration::from_secs(60);
-/// Files looked at at once at most: a share that doesn't answer holds a
-/// blocking thread for each, and no more than these, however often its
-/// files are asked for again.
-const LOOKS_AT_ONCE: usize = 4;
 /// Sets whose fetched sheets are tracked at once (sets fetched only in part
 /// are forgotten beyond that, and left to cache pruning), and files whose read
 /// errors are counted (beyond that it is the storage that fails, not those
@@ -118,8 +114,6 @@ pub struct Trickplay {
     /// for what it wants first. Further requests wait their turn.
     limiter: Semaphore,
     runs: usize,
-    /// First looks at files ([`LOOKS_AT_ONCE`]).
-    looks: Arc<Semaphore>,
     /// One generation per set, the lock forgotten however it ends.
     locks: Locks,
     /// Sheets fetched so far, per set.
@@ -399,7 +393,6 @@ impl Trickplay {
             dir,
             limiter: Semaphore::new(runs),
             runs,
-            looks: Arc::new(Semaphore::new(LOOKS_AT_ONCE)),
             locks: Mutex::default(),
             served: Mutex::default(),
             read_errors: Mutex::default(),
@@ -504,19 +497,11 @@ impl Trickplay {
 
     pub async fn generate(&self, req: &TrickplayRequest) -> ApiResult<TrickplayInfo> {
         let path = Path::new(&req.path);
-        // One look at the file, off the async workers: a share whose disks
-        // sleep takes seconds to answer, and one that doesn't answer in a
-        // minute, its turn included, is taken for one that isn't there (it
-        // may be later).
-        let file = path.to_owned();
-        let looked = bounded(self.looks.clone(), FILE_LOOK, move || {
-            let meta = std::fs::metadata(&file).ok().filter(|meta| meta.is_file())?;
-            Some((file_key_of(&file, &meta), meta.len(), Drive::told(&file, &meta)))
-        })
-        .await;
-        let (key, size, drive) = match looked.map_err(|e| ApiError::Internal(e.into()))? {
-            Some(found) => found,
-            None => return Err(ApiError::NotFound(format!("file not found: {}", req.path))),
+        // One on a share that doesn't answer is taken for one that isn't
+        // there (it may be later).
+        let Found { key, len: size, drive, .. } = match self.prober.look_up(path).await {
+            Ok(found) if found.is_file => found,
+            _ => return Err(ApiError::NotFound(format!("file not found: {}", req.path))),
         };
         self.readable(&key)?;
         let media = match self.prober.probe(path).await {
@@ -1253,7 +1238,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (trickplay, _, req) = without_ffmpeg(dir.path());
         // Every look is taken by files that don't answer.
-        let _taken = trickplay.looks.clone().acquire_many_owned(LOOKS_AT_ONCE as u32).await.unwrap();
+        let _taken = trickplay.prober.hold_look_ups(Path::new(&req.path));
         let asked = tokio::time::Instant::now();
         assert!(matches!(trickplay.generate(&req).await, Err(ApiError::NotFound(_))));
         assert!(asked.elapsed() >= FILE_LOOK);

@@ -19,7 +19,7 @@ use transcoder_api::{Cue, CuesSource, Fingerprint, FingerprintRequest, FrameStat
 use crate::background::Background;
 use crate::error::{ApiError, ApiResult};
 use crate::ffmpeg::Ffmpeg;
-use crate::probe::{Drive, Prober, Waits};
+use crate::probe::{Prober, Waits};
 use crate::util::{MEDIA_INPUT_OPTIONS, background_priority, input_arg, secs};
 
 /// Chromaprint's default algorithm works on 11025 Hz audio in frames that
@@ -44,10 +44,8 @@ impl Fingerprinter {
         if !self.ff.caps.chromaprint {
             return Err(ApiError::BadRequest("this FFmpeg build has no chromaprint muxer".into()));
         }
-        let path = Path::new(&req.path);
-        if !path.is_file() {
-            return Err(ApiError::NotFound(format!("file not found: {}", req.path)));
-        }
+        let file = self.prober.file(&req.path).await?;
+        let path = file.path.as_path();
         let start_ms = req.start_ms.max(0);
         let duration_ms = req.duration_ms.clamp(1_000, MAX_DURATION_MS);
         let map = match req.stream_index {
@@ -77,10 +75,8 @@ impl Fingerprinter {
     /// stream. Only key frames are decoded (a few seconds apart), shrunk
     /// before measuring: cheap next to reading the file.
     pub async fn frames(&self, req: &FramesRequest) -> ApiResult<Frames> {
-        let path = Path::new(&req.path);
-        if !path.is_file() {
-            return Err(ApiError::NotFound(format!("file not found: {}", req.path)));
-        }
+        let file = self.prober.file(&req.path).await?;
+        let path = file.path.as_path();
         let start_ms = req.start_ms.max(0);
         let duration_ms = req.duration_ms.clamp(1_000, MAX_DURATION_MS);
         // An embedded picture track is read with the key frames, in the same
@@ -123,14 +119,13 @@ impl Fingerprinter {
                 read_picture.then(|| picture_cues(&parse_framecrc(&String::from_utf8_lossy(&out), start_ms)))
             }
             (Some(source), None) => {
-                let drive = Drive::ask(path);
                 match self.text_cues(path, source, start_ms, duration_ms).await {
                     Ok(cues) => Some(cues),
                     Err(err) => {
                         // Not unknown for good: all of it is asked for again.
                         // A bad sector alone, maybe far past the part asked
                         // for, doesn't lose the key frames.
-                        if let Some(unread) = self.prober.unread(path, &drive.await, Waits::Background).await {
+                        if let Some(unread) = self.prober.unread(path, &file.drive, Waits::Background).await {
                             return Err(ApiError::Internal(unread.into()));
                         }
                         tracing::debug!("no subtitle cues for {}: {err:?}", req.path);

@@ -76,23 +76,24 @@ impl Prefetcher {
     }
 
     pub async fn prefetch(&self, req: &PrefetchRequest) -> ApiResult<Prefetched> {
-        let path = PathBuf::from(&req.path);
-        if !path.is_file() {
-            return Err(ApiError::NotFound(format!("file not found: {}", req.path)));
-        }
         let started = Instant::now();
         let skipped = |why: &str| Prefetched {
             skipped: Some(why.into()),
             elapsed_ms: started.elapsed().as_millis() as u64,
             ..Default::default()
         };
+        let deadline = started + TIMEOUT;
+        let Ok(file) = tokio::time::timeout_at(deadline.into(), self.jobs.prober.file(&req.path)).await else {
+            return Ok(skipped("the file's drive took the time"));
+        };
+        let file = file?;
+        let path = file.path.clone();
         if self.starting() {
             return Ok(skipped("a playback is starting"));
         }
         let Some(_flight) = Flight::take(&self.reading, &path) else {
             return Ok(skipped("the file is being read already"));
         };
-        let deadline = started + TIMEOUT;
         let Ok(permit) = tokio::time::timeout_at(deadline.into(), self.limiter.acquire()).await else {
             return Ok(skipped("other files took the time"));
         };
@@ -120,7 +121,7 @@ impl Prefetcher {
         // The index is in the cache now: keep the keyframes it lists, for
         // remuxing (they are read again only if the file changes).
         if indexed && !done.stopped {
-            let _ = self.keyframes.get_or_read(&path).await;
+            let _ = self.keyframes.get_or_read(&file).await;
         }
         done.elapsed_ms = started.elapsed().as_millis() as u64;
         let ranges: Vec<String> = done.ranges.iter().map(|r| format!("{} {}-{}", r.part, r.start, r.end)).collect();
@@ -457,7 +458,7 @@ mod tests {
         assert!(!done.stopped && done.skipped.is_none());
         // The keyframes are kept for remuxing.
         let times: Vec<i64> = (0..12).map(|k| k * 2_000).collect();
-        assert_eq!(keyframes.get(&movie).as_deref(), Some(&times));
+        assert_eq!(keyframes.get(&crate::probe::Found::now(&movie)).as_deref(), Some(&times));
 
         // A resume at 15 s: from the cluster of the keyframe at 12 s (the
         // segment's start) to the cluster at 20 s.

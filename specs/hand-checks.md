@@ -477,6 +477,12 @@ A Synology shared folder, mounted over SMB and over NFS, on the Linux VM
   the one on the VM's own disk even while the share is down.
   Once it's back, every other file is probed, and each `.ts` file shows its
   whole length.
+- Again with NFS mounted `hard`, which hangs rather than fails: while the
+  service is stopped, play a film on the VM's own disk with an embedded text
+  track, then open one on the share. The first starts, and its subtitles
+  show, as when nothing is scanned; the damaged file on the VM's own disk is
+  still found out. Once the service is back, the share's files are probed
+  without a restart.
 - Covers: [scanning.md: reading a file](scanning.md#reading-a-file).
 
 ## Clients
