@@ -219,6 +219,13 @@ impl Setup {
         }
     }
 
+    /// Limits the owner's profile to `streams` streams at once.
+    async fn streams_at_most(&self, streams: u32) {
+        let limits = limits::ProfileLimits::new(self.casting.inner.context.clone(), self.db.clone());
+        let limited = limits::Limits { streams, ..limits::Limits::default() };
+        limits.set(SAM.profile, limited).await.unwrap();
+    }
+
     async fn resume_point(&self) -> Option<i64> {
         self.catalog.progress(SAM.profile, self.work, "").await.unwrap().map(|p| p.position)
     }
@@ -436,14 +443,36 @@ async fn the_same_title_cast_again_is_the_same_play_where_the_first_cast_must_en
     cast_again_is_the_same_play(1).await;
 }
 
+#[tokio::test]
+async fn the_same_title_cast_again_is_the_same_play_for_a_profile_limited_to_one_stream() {
+    let s = setup().await;
+    s.streams_at_most(1).await;
+    casts_again_are_the_same_play(s, "Chromecast", 0).await;
+}
+
+/// The first try ends the cast playing to make room; the device refuses
+/// it, and the basic one carries the same play on.
+#[tokio::test]
+async fn a_second_try_after_the_first_made_room_is_the_same_play_too() {
+    let s = setup().await;
+    s.streams_at_most(1).await;
+    casts_again_are_the_same_play(s, "Chromecast Ultra", 1).await;
+}
+
 /// The same title cast again to the device it plays on, on a server
 /// converting `videos` videos at once: one play in History, carried on.
 async fn cast_again_is_the_same_play(videos: u32) {
     let s = setup().await;
     let settings = playback::Settings { video_conversions: Some(videos), ..playback::Settings::default() };
     s.playback.set_settings(settings).await.unwrap();
-    let (address, mut sent, say, _) = fake_device().await;
-    let tv = cast_device(address, "Chromecast");
+    casts_again_are_the_same_play(s, "Chromecast", 0).await;
+}
+
+/// The same, to a device of `model` that refuses the next `refuses` streams
+/// sent to it.
+async fn casts_again_are_the_same_play(s: Setup, model: &str, refuses: usize) {
+    let (address, mut sent, say, knobs) = fake_device().await;
+    let tv = cast_device(address, model);
     s.sees(vec![tv.clone()]);
     let plays = async || -> Vec<(Uuid, i64, Option<i64>)> {
         s.playback.tick().await;
@@ -468,8 +497,11 @@ async fn cast_again_is_the_same_play(videos: u32) {
     assert_eq!(first.len(), 1, "{first:?}");
 
     // Sent again from where it is: the same play, carried on.
+    knobs.refuse.store(refuses, Ordering::SeqCst);
     let again = s.casting.cast(SAM, Cast { start_ms: Some(60_000), ..s.cast(&tv) }).await.unwrap();
-    next(&mut sent, "LOAD").await;
+    for _ in 0..=refuses {
+        next(&mut sent, "LOAD").await;
+    }
     assert_eq!(s.casting.sessions(SAM.account)[0].session, again.session);
     s.clock.advance(Duration::from_secs(5));
     at(65_000).await;

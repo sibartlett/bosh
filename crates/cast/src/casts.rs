@@ -430,7 +430,18 @@ impl Casting {
         let basic = Model::basic(device.protocol);
         let refused = identity.as_ref().is_some_and(|i| self.state().refused.contains(i));
         let first = if refused { basic } else { model };
-        let attempt = Attempt { casting: self, caster, cast, device, title, base, ours, started, launched };
+        let attempt = Attempt {
+            casting: self,
+            caster,
+            cast,
+            device,
+            title,
+            base,
+            ours,
+            started,
+            launched,
+            carries: Mutex::default(),
+        };
         match attempt.play(first).await {
             Err(Tried::Refused) if first != basic => {
                 tracing::info!("a device refused its stream: it is sent the basic one");
@@ -626,7 +637,7 @@ fn failure(err: Failed, paired: bool) -> Failure {
     }
 }
 
-/// One try at a cast, with one model's profile.
+/// A cast's tries, each with one model's profile.
 struct Attempt<'a> {
     casting: &'a Casting,
     caster: Caster,
@@ -637,6 +648,9 @@ struct Attempt<'a> {
     ours: &'a CancellationToken,
     started: &'a StartedSession,
     launched: &'a Mutex<Option<String>>,
+    /// The session whose play this cast carries on, once one is known: the
+    /// first try may end it to make room, and a second still carries it on.
+    carries: Mutex<Option<Uuid>>,
 }
 
 impl Attempt<'_> {
@@ -722,6 +736,15 @@ impl Attempt<'_> {
             .map(|(session, _)| *session)
     }
 
+    /// The session whose play the next try carries on: what the caster's
+    /// profile casts to the device now, else what an earlier try of this
+    /// cast found there.
+    fn carries(&self) -> Option<Uuid> {
+        let mut carries = self.carries.lock().unwrap_or_else(PoisonError::into_inner);
+        *carries = self.on_device().or(*carries);
+        *carries
+    }
+
     async fn ask_at(
         &self,
         model: Model,
@@ -742,7 +765,7 @@ impl Attempt<'_> {
             // The same title sent again to the device it plays on is the
             // same play in History, as a session replacing it on one
             // device would be; a try that never plays gives it back.
-            carries: self.on_device(),
+            carries: self.carries(),
             quality: None,
             choose_quality: false,
             address: Some(self.device.address.ip()),
