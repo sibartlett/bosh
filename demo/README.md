@@ -119,7 +119,8 @@ try a conflict over the single connection. Skip one airing or change a
 rule’s priority. Recorded has three playable samples. When a recording
 ends it joins them, and plays the first short in its program. One that
 lost the connection is listed as missed. Recording a program doesn’t
-create a video, and the schedule and new recordings last for the visit.
+create a video, and the schedule and new recordings last until the page
+reloads. A rule set to keep recordings until watched keeps them all.
 
 The demo opens as Alex, the server owner. The profile picker can switch to
 Riley or Maya, each with its own browser-local watch progress, My List,

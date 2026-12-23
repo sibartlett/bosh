@@ -12,6 +12,7 @@ const moves = [["downloads"], ["activity", "downloads"], ["notifications"], ["wo
 
 /** The arrival every page has been asked again for. Kept here, as the full-screen players take the menu away. */
 let shown: number | undefined;
+let shownRecorded: number | undefined;
 
 const credits = [...films, ...artwork];
 
@@ -20,17 +21,18 @@ export function DemoTools({
   moving,
 }: {
   restart: () => void;
-  moving: () => { any: boolean; arrived: number; recorded: boolean };
+  moving: () => { any: boolean; arrived: number; recorded: number };
 }) {
   const client = useQueryClient();
   useEffect(() => {
     // The demo has no server event stream. Refresh only the views that can change on a timer.
     let wasMoving = true;
     shown ??= moving().arrived;
+    shownRecorded ??= moving().recorded;
     const timer = setInterval(() => {
       if (document.hidden) return;
       const { any, arrived, recorded } = moving();
-      if (recorded) void client.invalidateQueries({ queryKey: recordingsKey });
+      if (recorded !== shownRecorded) void client.invalidateQueries({ queryKey: recordingsKey });
       // A title that arrives can show anywhere: every page loaded asks again, once.
       if (arrived > shown!) void client.invalidateQueries();
       // Once more after the last change, to show how it ended.
@@ -40,6 +42,7 @@ export function DemoTools({
       }
       wasMoving = any;
       shown = arrived;
+      shownRecorded = recorded;
     }, 2000);
     return () => clearInterval(timer);
   }, [client, moving]);

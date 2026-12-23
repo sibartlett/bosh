@@ -885,8 +885,8 @@ export function createTransport(
     return method === "GET" ? missing() : unavailable();
   };
   /**
-   * Whether time alone will change what's shown, when what's here was requested (0 until it comes), and whether a
-   * recording has ended that no page has been told of.
+   * Whether time alone will change what's shown, when what's here was requested (0 until it comes), and how many
+   * recordings have ended.
    */
   function moving() {
     const coming = onItsWay(lib);

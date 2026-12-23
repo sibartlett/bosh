@@ -277,6 +277,10 @@ test("a Play on the same device keeps Up next and says so once", async () => {
   const fifth = await play({ work: entry.work, entry: entry.id });
   expect(fifth.queue_kept).toBeUndefined();
   expect(await next(fifth)).toEqual(["spring"]);
+  // Left while another quality of it gets ready: only the one heard says it stopped.
+  await play({ work: entry.work, replaces: fifth.session, keep_previous: true });
+  await report(fifth.session, "stopped");
+  expect((await play({ work: "sintel" })).queue_kept).toBe(1);
 });
 
 test("a device's Up next is let go 15 minutes after its session ended", async () => {
@@ -1807,7 +1811,7 @@ test("the page is told once a requested title arrives, whenever it asks", async 
     const body = JSON.stringify({ work: requestable });
     expect(demo.moving().arrived).toBe(0);
     await demo(url("/requests"), { method: "POST", body });
-    expect(demo.moving()).toEqual({ any: true, arrived: 0, recorded: false });
+    expect(demo.moving()).toEqual({ any: true, arrived: 0, recorded: 0 });
     later(60_000);
     expect(demo.moving().arrived).toBeGreaterThan(0);
   });
@@ -2085,13 +2089,15 @@ test("a recording that ends joins the recordings and plays, and one without the 
     const { id } = await record("program", { channel: channel.id, start });
     const [clash] = await scheduled(id);
     expect(clash).toMatchObject({ state: "conflict" });
-    expect(moving().recorded).toBe(false);
+    expect(moving().recorded).toBe(0);
 
     // Nobody asked for anything as it recorded.
     later(first.stop + 3_600_000 - atFive);
-    expect(moving().recorded).toBe(true);
+    // Told of it whether or not another request comes first.
+    const { recorded: count } = moving();
+    expect(count).toBeGreaterThan(0);
     const after = await get("/live/recordings");
-    expect(moving().recorded).toBe(false);
+    expect(moving().recorded).toBeGreaterThanOrEqual(count);
     expect(ids((await get("/live/schedule")).items)).not.toContain(first.id);
     const recorded = after.items.find((r) => r.id === first.id);
     expect(recorded).toMatchObject({
@@ -2162,6 +2168,13 @@ test("a recording that waits for the connection gets the rest, whether or not a 
       state: "recorded",
       incomplete: true,
     });
+  }, atFive);
+});
+
+test("nothing records before the page opened, though its tab started the demo long ago", async () => {
+  await timed(async () => {
+    const { get } = libraryVisit({ ...createDemoClock(), startedAt: atFive - 7 * 24 * hour });
+    expect((await get("/live/recordings")).total).toBe(3);
   }, atFive);
 });
 

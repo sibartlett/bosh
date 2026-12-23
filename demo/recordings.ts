@@ -170,12 +170,16 @@ export function demoRecordings(
     });
     return result.sort(byStart);
   }
+  const endedBy = (at: number) => scheduled.filter((item) => item.stop <= at).length;
+  /** How many have left the schedule, having ended. */
+  let left = 0;
   /**
    * The schedule at one moment. What has ended joins the recordings: recorded, or missed where another had the
    * connection. No video is made, so a recording plays the first of its program's shorts. Then it's refilled, and what
    * can start does: late, where it waited for the connection or was asked for after it began.
    */
   function step(at: number) {
+    left += endedBy(at);
     for (const item of plan()) {
       if (item.stop > at) continue;
       if (item.state === "conflict") recorded.push({ ...item, state: "missed" });
@@ -200,7 +204,8 @@ export function demoRecordings(
       item.incomplete = at - item.start > lateAfter;
     }
   }
-  let settled = startedAt;
+  // The schedule and what's done to it last for the page, so nothing before it recorded.
+  let settled = Date.now();
   /** The schedule as it stands now, after each start and stop since anything last asked, in turn. */
   function settle() {
     const now = Date.now();
@@ -223,8 +228,8 @@ export function demoRecordings(
     return { ...found, priority_preview: { priority, records: !missed.has(id), displaced, anonymous: 0 } };
   }
   const missing = () => notFound("There’s nothing here.");
-  /** Whether one has ended since anything last asked. */
-  const ended = () => scheduled.some((item) => item.stop <= Date.now());
+  /** How many have ended, whether or not anything has asked since. */
+  const ended = () => left + endedBy(Date.now());
   const handle = async (request: Request, url: URL, profile: string): Promise<Response | undefined> => {
     const match = /^\/api\/v1\/live\/(schedule|recordings|rules)(?:\/([^/]+)(\/restore)?)?$/.exec(url.pathname);
     if (!match) return;
@@ -375,6 +380,6 @@ export function demoRecordings(
       } satisfies Schema["RestoredRecording"]);
     }
   };
-  step(startedAt);
+  step(settled);
   return Object.assign(handle, { ended });
 }
