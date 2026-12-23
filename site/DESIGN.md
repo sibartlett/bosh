@@ -131,9 +131,9 @@ their own headings. Show which address to trust for each setup.
 **Set up HTTPS with nginx.** Get a certificate before loading the HTTPS
 site. Check renewals and a playing stream separately.
 
-**HDHomeRun and Schedules Direct.** Start with a working channel.
-Make the paid guide optional and check eligibility before sign-in.
-Follow one station from the tuner to the guide and a test recording.
+**Set up HDHomeRun.** Follow one channel from the tuner scan to playback
+and a test recording. Show how to watch without listings and link to
+XMLTV setup for a longer schedule.
 
 **Troubleshooting and Reference.** Pair the two lists below
 Integrations. Stack troubleshooting first on phones. Start with what a viewer

@@ -99,7 +99,7 @@ try {
     ["Traefik", "integrations/traefik"],
     ["nginx", "integrations/nginx"],
     ["HDHomeRun", "integrations/hdhomerun"],
-    ["Schedules Direct", "integrations/hdhomerun"],
+    ["XMLTV", "managing-your-server/live-tv"],
     ["Radarr", "managing-your-server/connect-radarr-and-sonarr"],
     ["Authentik", "integrations/authentik"],
     ["remote access", "managing-your-server/https"],

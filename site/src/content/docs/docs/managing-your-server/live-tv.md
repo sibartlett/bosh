@@ -11,7 +11,7 @@ Sign in as an administrator and open **Settings → Live TV → Providers**.
 Choose **Add a provider** and select the kind you have.
 
 - **HDHomeRun** — [Scan for channels and connect your tuner](/docs/integrations/hdhomerun/).
-  You can watch without a guide subscription.
+  You can watch even if the tuner has no program listings.
 - **Xtream** — Enter the server address, user name and password from
   your TV provider.
 - **M3U playlist** — Enter the playlist address or choose **A file on
@@ -25,13 +25,9 @@ You can change the selection later under **Providers**.
 
 ## Fill in the program guide
 
-Open **Live TV → Guide**. If the listings are correct and go far enough
-ahead for your recordings, skip this step.
-
-If you have an HDHomeRun, [check whether you can use Schedules Direct to match stations](/docs/integrations/hdhomerun/#add-a-schedules-direct-lineup).
-
-For any provider, use these steps to add an XMLTV guide or replace
-a short schedule.
+Open **Live TV → Guide**. If the listings are missing, show the wrong
+station or stop too soon for your recordings, you can add an XMLTV guide.
+Otherwise, skip this step.
 
 1. In **Settings → Live TV → Guides**, choose **Add a guide → XMLTV**.
 2. Choose **By address** and paste the guide URL, or choose **A file on

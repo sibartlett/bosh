@@ -167,7 +167,7 @@ export const topics: readonly Topic[] = [
       [
         "Program guide",
         "implemented",
-        "Browse current and upcoming shows using provider schedules, XMLTV, or Schedules Direct.",
+        "Browse current and upcoming shows using your provider’s schedule or an XMLTV guide.",
       ],
       ["Channel groups and favorites", "implemented", "Browse groups and keep a personal list of favorite channels."],
       [
