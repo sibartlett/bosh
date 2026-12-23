@@ -2621,18 +2621,19 @@ confirmed web-client session:
   Dismissing a program returns focus to the guide cell that opened it.
   If that cell's row was scrolled out of those drawn, it's drawn again; if
   the row is gone, as when the last favorite's star is taken away, focus
-  goes to the last row left.
+  goes to the last row left in its section.
 - **Where a page starts** is marked on the page (`data-page-start`; the
   rules are in `web/src/navigation/start.ts`), not listed by page name.
 - **Past a page's last control**, Down scrolls a step while anything
   written or drawn is still out of sight, then does nothing. Up comes back
   to that control before moving on. From the sidebar or a list of areas
-  nothing scrolls. Down from an open disclosure goes to the controls it
+  nothing scrolls; from the top bar a page with nothing to focus does. Down from an open disclosure goes to the controls it
   opened, or scrolls to the end of what it opened, before passing it.
 - **Fields on a TV**: the arrows leave a date or a time until OK starts
   editing it. Then all four are for its parts, until OK again or until
   focus leaves. A text box of several lines keeps Up and Down between its
-  lines and gives them up on its first and last.
+  lines and gives them up on its first and last. An arrow that selects
+  text, with Shift, never leaves the field.
 - **The dialog or menu opened last** has the arrows and Back, wherever it
   is in the page. Back closes an open folder picker before it leaves
   the page.
