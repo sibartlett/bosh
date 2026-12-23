@@ -6,10 +6,12 @@
 //! its file by its first line, which renaming doesn't change, so a place
 //! stays good until its file is deleted.
 
+use std::collections::VecDeque;
 use std::fmt;
-use std::io::{self, Read};
+use std::io::{self, Read, Seek};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
+use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
@@ -21,6 +23,14 @@ pub const KEEP: usize = 3;
 
 /// The most bytes of a file's first line that name it.
 const FIRST_LINE_AT_MOST: usize = 4096;
+
+/// How often a log's files are listed again, at most, for a rotation
+/// meanwhile.
+const LISTED_AGAIN_AT_MOST: usize = 3;
+
+/// Counts kept in a [`Counted`], at most: both logs' earlier files, under
+/// the last ten or so filters asked for.
+const COUNTED_AT_MOST: usize = 64;
 
 /// A place in a log: a line's start in one of its files.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,6 +92,13 @@ impl Filters {
             && self.in_time(&line.time)
     }
 
+    /// What a file's counts under these are kept as: whatever the level and
+    /// the window.
+    fn counted_as(&self, log: Log, file: u64, len: u64) -> CountedKey {
+        let words = self.words.as_deref().map(str::to_lowercase);
+        CountedKey { log, file, len, area: self.area.clone(), words, request: self.request.clone() }
+    }
+
     pub fn matches(&self, line: &Line) -> bool {
         self.level.is_none_or(|level| line.level <= level) && self.matches_but_level(line)
     }
@@ -105,6 +122,92 @@ pub struct Counts {
     pub all: u64,
 }
 
+/// The counts of the logs' earlier files, kept as they're made: once
+/// rotated a file doesn't change, so it's read to be counted once for each
+/// area, words and request asked for. Only the file being written and the
+/// one the window starts in are read each time.
+#[derive(Debug, Default)]
+pub struct Counted {
+    /// The last used last.
+    files: Mutex<VecDeque<(CountedKey, FileCounts)>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct CountedKey {
+    log: Log,
+    file: u64,
+    len: u64,
+    area: Option<String>,
+    words: Option<String>,
+    request: Option<String>,
+}
+
+/// A whole file's lines asked for, whatever their level and time.
+#[derive(Clone, Debug, Default)]
+struct FileCounts {
+    /// By level, the ones that matter most first.
+    levels: [u64; LEVELS.len()],
+    /// The times of its first and last lines, by the clock.
+    times: Option<(String, String)>,
+}
+
+const LEVELS: [Level; 5] = [Level::Error, Level::Warn, Level::Info, Level::Debug, Level::Trace];
+
+impl FileCounts {
+    fn note(&mut self, level: Level) {
+        for (n, of) in self.levels.iter_mut().zip(LEVELS) {
+            *n += u64::from(of == level);
+        }
+    }
+
+    fn note_time(&mut self, time: &str) {
+        match &mut self.times {
+            None => self.times = Some((time.to_owned(), time.to_owned())),
+            Some((first, _)) if time < first.as_str() => time.clone_into(first),
+            Some((_, last)) if time > last.as_str() => time.clone_into(last),
+            Some(_) => {}
+        }
+    }
+
+    /// Whether every line of the file is in the window of `filters`.
+    fn all_in(&self, filters: &Filters) -> bool {
+        self.times.as_ref().is_none_or(|(first, last)| filters.in_time(first) && filters.in_time(last))
+    }
+
+    /// Those of `level` and the levels that matter more.
+    fn to(&self, level: Option<Level>) -> u64 {
+        self.levels.iter().zip(LEVELS).filter(|(_, of)| level.is_none_or(|level| *of <= level)).map(|(n, _)| n).sum()
+    }
+}
+
+impl Counts {
+    fn add(&mut self, file: &FileCounts) {
+        let [errors, warnings, ..] = file.levels;
+        self.errors += errors;
+        self.warnings += warnings;
+        self.all += file.to(None);
+    }
+}
+
+impl Counted {
+    fn get(&self, key: &CountedKey) -> Option<FileCounts> {
+        let mut files = self.files.lock().unwrap_or_else(PoisonError::into_inner);
+        let at = files.iter().position(|(k, _)| k == key)?;
+        let found = files.remove(at)?;
+        files.push_back(found.clone());
+        Some(found.1)
+    }
+
+    fn keep(&self, key: CountedKey, counts: FileCounts) {
+        let mut files = self.files.lock().unwrap_or_else(PoisonError::into_inner);
+        files.retain(|(k, _)| *k != key);
+        if files.len() >= COUNTED_AT_MOST {
+            files.pop_front();
+        }
+        files.push_back((key, counts));
+    }
+}
+
 /// A page of lines, oldest first.
 #[derive(Serialize, Clone, Debug)]
 pub struct Page {
@@ -120,10 +223,36 @@ pub struct Page {
     pub counts: Option<Counts>,
 }
 
-/// One of a log's files.
+/// One of a log's files, open: a rotation while it's read renames it, and
+/// what's read stays this file's.
 struct File {
-    path: PathBuf,
+    file: std::fs::File,
     id: u64,
+}
+
+impl File {
+    fn open(path: &Path) -> io::Result<Self> {
+        let file = std::fs::File::open(path)?;
+        let id = file_id(&file)?;
+        Ok(Self { file, id })
+    }
+
+    fn len(&self) -> io::Result<u64> {
+        self.file.metadata().map(|m| m.len())
+    }
+
+    /// Its bytes from `offset` on.
+    fn read_from(&self, offset: u64) -> io::Result<Vec<u8>> {
+        let len = self.len()?;
+        if offset > len {
+            return Ok(Vec::new());
+        }
+        let mut file = &self.file;
+        file.seek(io::SeekFrom::Start(offset))?;
+        let mut bytes = Vec::with_capacity(usize::try_from(len - offset).unwrap_or(0));
+        file.read_to_end(&mut bytes)?;
+        Ok(bytes)
+    }
 }
 
 fn sibling(base: &Path, n: usize) -> PathBuf {
@@ -143,9 +272,9 @@ fn hash(bytes: &[u8]) -> u64 {
 }
 
 /// The file's id: its first line's.
-fn file_id(path: &Path) -> io::Result<u64> {
+fn file_id(file: &std::fs::File) -> io::Result<u64> {
     let mut first = Vec::with_capacity(256);
-    std::fs::File::open(path)?.take(FIRST_LINE_AT_MOST as u64).read_to_end(&mut first)?;
+    file.take(FIRST_LINE_AT_MOST as u64).read_to_end(&mut first)?;
     match first.iter().position(|&b| b == b'\n') {
         Some(end) => Ok(hash(&first[..end])),
         None if first.is_empty() => Ok(0),
@@ -157,9 +286,23 @@ fn file_id(path: &Path) -> io::Result<u64> {
 
 /// The log's files, oldest first.
 fn files(base: &Path) -> Vec<File> {
-    let mut paths: Vec<PathBuf> = (1..=KEEP).rev().map(|n| sibling(base, n)).collect();
-    paths.push(base.to_owned());
-    paths.into_iter().filter_map(|path| file_id(&path).ok().map(|id| File { path, id })).collect()
+    let opened = || -> Vec<File> {
+        let mut paths: Vec<PathBuf> = (1..=KEEP).rev().map(|n| sibling(base, n)).collect();
+        paths.push(base.to_owned());
+        paths.iter().filter_map(|path| File::open(path).ok()).collect()
+    };
+    // Rotated while they were opened, one may be missing: opened again until
+    // twice alike.
+    let mut files = opened();
+    for _ in 0..LISTED_AGAIN_AT_MOST {
+        let again = opened();
+        let alike = files.iter().map(|f| f.id).eq(again.iter().map(|f| f.id));
+        files = again;
+        if alike {
+            break;
+        }
+    }
+    files
 }
 
 /// Whether the log has a file at all.
@@ -209,7 +352,8 @@ fn oldest_time(files: &[File]) -> Option<String> {
     };
     for file in files {
         let mut first = Vec::new();
-        let read = std::fs::File::open(&file.path).and_then(|f| f.take(64 * 1024).read_to_end(&mut first));
+        let mut from = &file.file;
+        let read = from.rewind().and_then(|()| from.take(64 * 1024).read_to_end(&mut first));
         if read.is_err() {
             continue;
         }
@@ -220,36 +364,24 @@ fn oldest_time(files: &[File]) -> Option<String> {
     None
 }
 
-/// A file's bytes from `offset` on.
-fn read_from(path: &Path, offset: u64) -> io::Result<Vec<u8>> {
-    use std::io::Seek;
-    let mut file = std::fs::File::open(path)?;
-    if offset > file.metadata()?.len() {
-        return Ok(Vec::new());
-    }
-    file.seek(io::SeekFrom::Start(offset))?;
-    let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)?;
-    Ok(bytes)
-}
-
 fn end_of(files: &[File]) -> Pos {
     files.last().map_or(Pos { file: 0, offset: 0 }, |newest| {
-        let len = std::fs::metadata(&newest.path).map_or(0, |m| m.len());
+        let len = newest.len().unwrap_or(0);
         Pos { file: newest.id, offset: len }
     })
 }
 
 /// Up to `limit` lines asked for, before `before` (from the newest when
-/// none), oldest first; `count` counts the errors and warnings of all that
-/// is asked for, which reads back to the window's start.
+/// none), oldest first. With `counted`, the errors and warnings of all that
+/// is asked for are counted, back to the window's start, the earlier files'
+/// kept there.
 pub fn page(
     base: &Path,
     log: Log,
     filters: &Filters,
     before: Option<Pos>,
     limit: usize,
-    count: bool,
+    counted: Option<&Counted>,
 ) -> io::Result<Page> {
     let files = files(base);
     let mut end = end_of(&files);
@@ -266,8 +398,29 @@ pub fn page(
         .flat_map(|(n, offset)| (0..=n).rev().map(move |i| (i, if i == n { offset } else { u64::MAX })))
     {
         let file = &files[index];
-        let bytes = std::fs::read(&file.path)?;
-        if index + 1 == files.len() {
+        let newest = index + 1 == files.len();
+        // An earlier file read whole is counted once, and kept.
+        let whole = counted.filter(|_| !newest && offset == u64::MAX).map(|counted| (counted, file.len()));
+        let whole = match whole {
+            Some((counted, len)) => Some((counted, filters.counted_as(log, file.id, len?))),
+            None => None,
+        };
+        let known = whole.as_ref().and_then(|(counted, key)| counted.get(key)).filter(|known| known.all_in(filters));
+        if let Some(known) = &known {
+            counts.add(known);
+            let shown = known.to(filters.level) > 0;
+            if shown && lines.len() >= limit && earlier.is_none() {
+                earlier = lines.last().map(|shown| shown.at);
+            }
+            if !shown || earlier.is_some() {
+                continue;
+            }
+        }
+        // Read for its lines alone once its counts are known.
+        let count = counted.is_some() && known.is_none();
+        let mut its = FileCounts::default();
+        let bytes = file.read_from(0)?;
+        if newest {
             // Following goes on from what was read: its last whole line's end.
             let whole = bytes.iter().rposition(|&b| b == b'\n').map_or(0, |n| n + 1);
             end = Pos { file: file.id, offset: whole as u64 };
@@ -275,23 +428,22 @@ pub fn page(
         let until = usize::try_from(offset).unwrap_or(usize::MAX);
         for (at, raw) in lines_back(&bytes, until) {
             let Some(time) = time_of(raw) else { continue };
+            if count {
+                its.note_time(time);
+            }
             if filters.until.as_deref().is_some_and(|until| time > until) {
                 continue;
             }
             if filters.since.as_deref().is_some_and(|since| time < since) {
+                counts.add(&its);
                 break 'files;
             }
             if !count && earlier.is_some() {
-                break 'files;
+                break;
             }
             let Some(line) = parse(raw) else { continue };
             if count && filters.matches_but_level(&line) {
-                counts.all += 1;
-                match line.level {
-                    Level::Error => counts.errors += 1,
-                    Level::Warn => counts.warnings += 1,
-                    _ => {}
-                }
+                its.note(line.level);
             }
             if !filters.matches(&line) {
                 continue;
@@ -300,14 +452,21 @@ pub fn page(
                 lines.push(Shown { at: Pos { file: file.id, offset: at as u64 }, log, line });
             } else if earlier.is_none() {
                 earlier = lines.last().map(|shown| shown.at);
-                if !count {
-                    break 'files;
-                }
             }
+        }
+        counts.add(&its);
+        if counted.is_none() && earlier.is_some() {
+            break;
+        }
+        if let Some((counted, key)) = whole
+            && count
+            && its.all_in(filters)
+        {
+            counted.keep(key, its);
         }
     }
     lines.reverse();
-    Ok(Page { lines, earlier, end, reaches, counts: count.then_some(counts) })
+    Ok(Page { lines, earlier, end, reaches, counts: counted.is_some().then_some(counts) })
 }
 
 /// The lines asked for from `from` to `to` (both included; to the end
@@ -324,7 +483,7 @@ pub fn range(
     let Some(first) = files.iter().position(|f| f.id == from.file) else { return Ok(Vec::new()) };
     let mut out = Vec::new();
     for (index, file) in files.iter().enumerate().skip(first) {
-        let bytes = std::fs::read(&file.path)?;
+        let bytes = file.read_from(0)?;
         let start = if index == first { usize::try_from(from.offset).unwrap_or(usize::MAX) } else { 0 };
         for (at, raw) in lines_of(&bytes, start) {
             let pos = Pos { file: file.id, offset: at as u64 };
@@ -349,7 +508,7 @@ pub fn range(
 pub fn request(base: &Path, log: Log, id: &str) -> io::Result<Vec<Shown>> {
     let mut out = Vec::new();
     for file in files(base) {
-        let bytes = std::fs::read(&file.path)?;
+        let bytes = file.read_from(0)?;
         for (at, raw) in lines_of(&bytes, 0) {
             if !std::str::from_utf8(raw).is_ok_and(|text| text.contains(id)) {
                 continue;
@@ -406,7 +565,7 @@ impl Tail {
         for (index, file) in files.iter().enumerate().skip(first) {
             // Only what's new: from where it's read to.
             let start = if index == first { self.pos.offset } else { 0 };
-            let bytes = read_from(&file.path, start)?;
+            let bytes = file.read_from(start)?;
             self.pos = Pos { file: file.id, offset: start };
             for (at, raw) in lines_of(&bytes, 0) {
                 let at = start + at as u64;
@@ -515,13 +674,13 @@ mod tests {
     fn pages_go_back_from_the_newest_across_files() {
         let (_dir, base) = log();
         let filters = Filters::default();
-        let first = page(&base, Log::Server, &filters, None, 25, true).unwrap();
+        let first = page(&base, Log::Server, &filters, None, 25, Some(&Counted::default())).unwrap();
         assert_eq!(numbers(&first.lines), (75..100).collect::<Vec<_>>(), "oldest first, ending at the newest");
         assert_eq!(first.reaches.as_deref(), Some("2026-12-02T10:00:00.000Z"));
         assert_eq!(first.counts.unwrap().all, 100);
-        let second = page(&base, Log::Server, &filters, first.earlier, 25, false).unwrap();
+        let second = page(&base, Log::Server, &filters, first.earlier, 25, None).unwrap();
         assert_eq!(numbers(&second.lines), (50..75).collect::<Vec<_>>(), "across a file's start");
-        let third = page(&base, Log::Server, &filters, second.earlier, 60, false).unwrap();
+        let third = page(&base, Log::Server, &filters, second.earlier, 60, None).unwrap();
         assert_eq!(numbers(&third.lines), (0..50).collect::<Vec<_>>());
         assert_eq!(third.earlier, None);
     }
@@ -535,21 +694,21 @@ mod tests {
             since: Some("2026-12-02T10:00:40.000Z".into()),
             ..Filters::default()
         };
-        let page = page(&base, Log::Server, &filters, None, 100, true).unwrap();
+        let page = page(&base, Log::Server, &filters, None, 100, Some(&Counted::default())).unwrap();
         let expected: Vec<u32> = (40..100).filter(|n| n % 2 == 1 && level_of(*n) <= Level::Warn).collect();
         assert_eq!(numbers(&page.lines), expected);
         let counts = page.counts.unwrap();
         assert_eq!(counts.all, 30, "the odd lines from 40, whatever their level");
         assert_eq!(counts.errors + counts.warnings, expected.len() as u64);
         let words = Filters { words: Some("LINE 7".into()), ..Filters::default() };
-        let found = super::page(&base, Log::Server, &words, None, 100, false).unwrap();
+        let found = super::page(&base, Log::Server, &words, None, 100, None).unwrap();
         assert_eq!(numbers(&found.lines), vec![7, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79]);
     }
 
     #[test]
     fn a_place_survives_rotation_and_following_sees_new_lines() {
         let (_dir, base) = log();
-        let first = page(&base, Log::Server, &Filters::default(), None, 10, false).unwrap();
+        let first = page(&base, Log::Server, &Filters::default(), None, 10, None).unwrap();
         let mut tail = Tail::new(&base, Log::Server, first.end);
         assert!(tail.read(100).unwrap().is_empty());
         // Half a line isn't one yet.
@@ -566,19 +725,118 @@ mod tests {
         std::fs::write(&base, line(102, Level::Info, "scan")).unwrap();
         assert_eq!(numbers(&tail.read(100).unwrap()), vec![101, 102]);
         // The earlier page's place is still found.
-        let again = page(&base, Log::Server, &Filters::default(), first.earlier, 5, false).unwrap();
+        let again = page(&base, Log::Server, &Filters::default(), first.earlier, 5, None).unwrap();
         assert_eq!(numbers(&again.lines), (85..90).collect::<Vec<_>>());
     }
 
     #[test]
     fn ranges_and_requests() {
         let (_dir, base) = log();
-        let all = page(&base, Log::Server, &Filters::default(), None, 100, false).unwrap();
+        let all = page(&base, Log::Server, &Filters::default(), None, 100, None).unwrap();
         let (from, to) = (all.lines[25].at, all.lines[64].at);
         let range = range(&base, Log::Server, &Filters::default(), from, Some(to), 1000).unwrap();
         assert_eq!(numbers(&range), (25..=64).collect::<Vec<_>>());
         assert_eq!(numbers(&request(&base, Log::Server, "r-50").unwrap()), vec![50]);
         let pos: Pos = from.to_string().parse().unwrap();
         assert_eq!(pos, from);
+    }
+
+    /// The errors, warnings and every line, counted anew.
+    fn counted_anew(base: &Path, filters: &Filters) -> Counts {
+        page(base, Log::Server, filters, None, 10, Some(&Counted::default())).unwrap().counts.unwrap()
+    }
+
+    fn rotate(base: &Path) {
+        for n in (1..KEEP).rev() {
+            let _ = std::fs::rename(sibling(base, n), sibling(base, n + 1));
+        }
+        std::fs::rename(base, sibling(base, 1)).unwrap();
+    }
+
+    #[test]
+    fn an_earlier_file_is_counted_once_and_counts_the_same() {
+        let (_dir, base) = log();
+        let counted = Counted::default();
+        let since = |n: u32| Some(format!("2026-12-02T10:{:02}:{:02}.000Z", n / 60, n % 60));
+        let asked = [
+            Filters::default(),
+            Filters { level: Some(Level::Error), ..Filters::default() },
+            Filters { level: Some(Level::Warn), area: Some("live".into()), ..Filters::default() },
+            Filters { words: Some("Line 4".into()), ..Filters::default() },
+            Filters { request: Some("r-50".into()), ..Filters::default() },
+            // From the start of a file, inside one, and before all of them.
+            Filters { since: since(30), ..Filters::default() },
+            Filters { since: since(45), ..Filters::default() },
+            Filters { since: since(0), until: since(50), ..Filters::default() },
+            Filters { until: since(59), ..Filters::default() },
+        ];
+        // The second and third time from what's kept: counts and lines alike.
+        for _ in 0..3 {
+            for filters in &asked {
+                for limit in [1, 10, 30, 1000] {
+                    let anew = page(&base, Log::Server, filters, None, limit, Some(&Counted::default())).unwrap();
+                    let kept = page(&base, Log::Server, filters, None, limit, Some(&counted)).unwrap();
+                    assert_eq!(kept.counts, anew.counts, "{filters:?}");
+                    assert_eq!(numbers(&kept.lines), numbers(&anew.lines), "{filters:?}, {limit}");
+                    assert_eq!((kept.earlier, kept.end), (anew.earlier, anew.end), "{filters:?}, {limit}");
+                }
+            }
+        }
+        // Counted already, an earlier file isn't read again: its lines spoiled
+        // under the same first line and length, the counts stay.
+        let before = counted_anew(&base, &Filters::default());
+        let path = sibling(&base, 2);
+        let mut bytes = std::fs::read(&path).unwrap();
+        let first = bytes.iter().position(|&b| b == b'\n').unwrap() + 1;
+        bytes[first..].fill(b'x');
+        std::fs::write(&path, bytes).unwrap();
+        assert_ne!(counted_anew(&base, &Filters::default()), before);
+        let kept = page(&base, Log::Server, &Filters::default(), None, 10, Some(&counted)).unwrap();
+        assert_eq!(kept.counts, Some(before));
+    }
+
+    #[test]
+    fn counts_stay_right_as_the_log_is_rotated() {
+        let (_dir, base) = log();
+        let counted = Counted::default();
+        let everything = Filters::default();
+        let count = || page(&base, Log::Server, &everything, None, 10, Some(&counted)).unwrap().counts.unwrap();
+        assert_eq!(count().all, 100);
+        // Rotated twice, the second time with the oldest file going.
+        for (range, all) in [(100..130, 130), (130..145, 115)] {
+            rotate(&base);
+            let text: String = range.map(|n| line(n, level_of(n), "scan")).collect();
+            std::fs::write(&base, text).unwrap();
+            assert_eq!(count(), counted_anew(&base, &everything));
+            assert_eq!(count().all, all);
+            // The file being written isn't kept: it goes on.
+            let mut file = std::fs::OpenOptions::new().append(true).open(&base).unwrap();
+            file.write_all(line(145, Level::Error, "scan").as_bytes()).unwrap();
+            assert_eq!(count(), counted_anew(&base, &everything));
+            let text = std::fs::read_to_string(&base).unwrap();
+            std::fs::write(&base, &text[..text.len() - line(145, Level::Error, "scan").len()]).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_file_being_read_stays_itself_through_a_rotation() {
+        let (_dir, base) = log();
+        let listed = files(&base);
+        let before: Vec<Vec<u8>> = listed.iter().map(|f| f.read_from(0).unwrap()).collect();
+        rotate(&base);
+        std::fs::write(&base, line(100, Level::Info, "scan")).unwrap();
+        let after: Vec<Vec<u8>> = listed.iter().map(|f| f.read_from(0).unwrap()).collect();
+        assert_eq!(after, before);
+    }
+
+    #[test]
+    fn only_so_many_counts_are_kept() {
+        let (_dir, base) = log();
+        let counted = Counted::default();
+        for n in 0..COUNTED_AT_MOST {
+            let words = Filters { words: Some(format!("line {n}")), ..Filters::default() };
+            page(&base, Log::Server, &words, None, 10, Some(&counted)).unwrap();
+        }
+        assert_eq!(counted.files.lock().unwrap().len(), COUNTED_AT_MOST);
     }
 }

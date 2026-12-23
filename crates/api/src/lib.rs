@@ -679,7 +679,7 @@ impl Api {
     /// `unavailable`.
     pub fn with_logs(self, data_dir: std::path::PathBuf, levels: logs::Levels) -> Self {
         // Set once, as the API is made.
-        let _ = self.state.logs.set(server_logs::LogsState { data_dir, levels });
+        let _ = self.state.logs.set(server_logs::LogsState { data_dir, levels, counted: Default::default() });
         self
     }
 
