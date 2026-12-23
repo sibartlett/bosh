@@ -70,8 +70,8 @@ A change visible in the web client or the mockup needs screenshots, whether or n
 [needs approval](#what-needs-approval): desktop, phone (390 px wide) and TV, before and after, covering its states, with
 a red box and caption marking the change. A new page or a layout change on the public website needs them too, desktop and phone, from the site built
 in your worktree; a change to its copy alone doesn't. Publish the comparisons in the pull request
-as part of opening it. For a change no picture can show, such as where the arrows go or what a screen reader says, omit
-the Screenshots section and the `visible` label, and say so in the pull request.
+as part of opening it. For a nonvisual change, omit the Screenshots section and the `visible` label. Where the arrows
+go and what a screen reader says are nonvisual too, but can still need approval.
 
 1. Use synthetic accounts and sample data. Inspect every image before uploading. Mask credentials, codes,
    private addresses, identifying details and sensitive links at capture time. Recapture anything unsafe.
@@ -88,7 +88,8 @@ the Screenshots section and the `visible` label, and say so in the pull request.
 4. Check the published comparisons. If publication fails, check for partial uploads, fix the cause and
    rerun with the complete set. After a visible revision, recapture and republish, for fresh approval
    where it's needed. The orchestrator or owner records approval in place of "Waiting for the owner." Where none is
-   needed, the batch agent writes "No approval needed:" and why there instead.
+   needed, the batch agent writes "No approval needed:" and why there, after each time it publishes: the script puts
+   the first line back.
 
 - **From a real server**, built from the branch in your own worktree (and from `origin/main` for "before"), with real
   setup, sample media and real failures. Never the demo, a mock mode, or the owner's own checkout: the demo's states
@@ -105,25 +106,28 @@ the Screenshots section and the `visible` label, and say so in the pull request.
 
 ## What needs approval
 
-Approval is for choices, not for everything visible. In the web client and the mockup:
+Approval is for choices, not for everything visible.
 
-- **Waits for the owner:**
+- **Waits for the owner,** in the web client and the mockup:
   - a new page, control or state, or a changed layout
   - new wording, or a change in what existing wording means
   - removing something people use
-  - a change to a design guide, or anything that departs from one. Design pull requests always wait
+  - anything that departs from a design guide
   - behavior that no design guide, spec or owner decision settles
-  - anything the owner asked to see first
+- **Waits for the owner, anywhere:** a design pull request, a change to either design guide, a new page or a layout
+  change on the public website, and anything the owner asked to see first.
 - **Merges once reviewed and passing:**
-  - making the client match what a design guide, the mockup or an owner decision already says, or the mockup match
-    the client
+  - making the client match what a design guide, the approved mockup or an owner decision already says
+  - correcting the mockup where the client is what the owner approved
   - fixing a plain fault with the components already there: something cut off, overlapping, hidden, unreachable or
     misspelled
+  - a change to the public website's copy alone
 
-On the public website, a new page or a layout change waits. A change to its copy alone doesn't.
+An approved design settles the choice: a control it shows can merge, though it's new to the client. A whole new page
+still waits. When in doubt, it waits.
 
-The pull request says which case it is and why. An item that needs approval gets a pull request of its own, so the rest
-can merge. When in doubt, it waits.
+The pull request says under What changed which case it is and why. An item that needs approval is a batch of its own in
+#426, so it holds up nothing else. A batch agent that finds one in another batch leaves it out and reports it.
 
 ## Orchestrating
 
@@ -140,9 +144,11 @@ can merge. When in doubt, it waits.
 
 - **Server-only and docs changes** merge once every check passes on the head, the reviews are done, and no question
   waits on the owner.
-- **Visible changes** that [need approval](#what-needs-approval) wait for the owner to approve their
-  [screenshots](#screenshots). The rest merge as server-only changes do. Before merging one without approval, the
-  orchestrator checks that call. After merging, it tells the owner what changed, so they can object.
+- **Changes that [need approval](#what-needs-approval)** wait for the owner, who approves their
+  [screenshots](#screenshots), or what What changed says where no picture can show them. Approval is recorded in the
+  pull request.
+- **Other changes to what people see** merge as server-only changes do. Before merging one, the orchestrator checks
+  that it needs no approval. After, it tells the owner what changed, so they can object.
 - **How:** squash, with the title only:
   `gh pr merge N --squash --subject "<title> (#N)" --body "" --match-head-commit <sha> --delete-branch`.
   Other merge tools fill the body with every commit message. When other pull requests are stacked on this one,
