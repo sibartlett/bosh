@@ -83,13 +83,19 @@ pub async fn use_server_zone(context: &Context, db: &Db) -> Result<(), ZoneNotUs
 
 /// Open the data folder's database and bring its schema up to date, backing
 /// it up first when that changes it. `keys` are the server's, for the
-/// backup to hold when the passphrase sealed them.
-pub async fn open(data: &Path, context: &Context, keys: KeyPair) -> Result<Db, OpenError> {
+/// backup to hold when the passphrase sealed them, and `backup_folder` where
+/// the environment says it goes.
+pub async fn open(
+    data: &Path,
+    context: &Context,
+    keys: KeyPair,
+    backup_folder: Option<PathBuf>,
+) -> Result<Db, OpenError> {
     let db = Db::open(&data.join(FILE_NAME)).await?;
     // Why the server's zone isn't used: said at start once the database
     // opens, or here when it doesn't (a stop meanwhile says neither).
     let mut unsaid = None;
-    if let Err(err) = upgrade(data, context, keys, &db, &mut unsaid).await {
+    if let Err(err) = upgrade(data, context, keys, backup_folder, &db, &mut unsaid).await {
         if let Some(why) = unsaid {
             why.log();
         }
@@ -105,6 +111,7 @@ async fn upgrade(
     data: &Path,
     context: &Context,
     keys: KeyPair,
+    backup_folder: Option<PathBuf>,
     db: &Db,
     unsaid: &mut Option<ZoneNotUsed>,
 ) -> Result<(), OpenError> {
@@ -123,7 +130,7 @@ async fn upgrade(
             })
         });
         *unsaid = use_server_zone(context, db).await.err();
-        let backups = Backups::new(context.clone(), db.clone(), data, Some(keys), lenient);
+        let backups = Backups::new(context.clone(), db.clone(), data, backup_folder, Some(keys), lenient);
         let to: PathBuf = backups.back_up(Kind::BeforeUpgrade).await.map_err(OpenError::Backup)?;
         tracing::info!(backup = %to.display(), "Backed up the database before upgrading it");
     }
@@ -141,7 +148,7 @@ mod tests {
     async fn a_new_database_is_made_without_a_backup() {
         let dir = tempfile::tempdir().unwrap();
         let context = Context::new(Arc::new(ManualClock::at_unix_secs(0)), Arc::new(SeededRandom::new(1)));
-        let db = open(dir.path(), &context, KeyPair::new([1; 32], [2; 32])).await.unwrap();
+        let db = open(dir.path(), &context, KeyPair::new([1; 32], [2; 32]), None).await.unwrap();
         db.close().await;
         assert!(dir.path().join(FILE_NAME).exists());
         assert!(!dir.path().join("backups").exists());

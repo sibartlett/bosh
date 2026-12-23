@@ -32,6 +32,10 @@ to look up titles. If it says **No key**, follow **Get a key at themoviedb.org**
 Paste your **TMDB API key** into Bosh and choose **Save**. Check that the
 status changes to **Working**.
 
+If you run Bosh with Docker Compose, you can
+[keep the key with your other settings](/docs/reference/configuration/#set-your-tmdb-key-with-docker-compose)
+instead.
+
 ## Correct a match
 
 For a movie Bosh couldn’t identify, go to **Settings → Libraries →

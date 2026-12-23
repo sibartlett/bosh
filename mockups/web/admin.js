@@ -1322,7 +1322,7 @@
     const keyText =
       k === "built-in"
         ? "Bosh's own, built into this copy"
-        : k === "yours"
+        : k === "yours" || k === "environment"
           ? `Yours, ending in <span class="mono">${esc(t.last)}</span>`
           : "None";
     return `${areaHead("connections")}
@@ -1337,7 +1337,9 @@
         ${
           k === "built-in"
             ? '<p class="area-sub">This copy comes with a key, so there\'s nothing to set.</p>'
-            : `
+            : k === "environment"
+              ? `<p class="rp-locked">${svg("lock")}<span>Set by <span class="mono">BOSH_TMDB_API_KEY</span> in the server’s environment.</span></p>`
+              : `
         <form id="tmdb-form" novalidate>
           <div class="field"><label for="tmdb-key">${k === "yours" ? "Replace your key" : "TMDB API key"}</label><div class="control"><input id="tmdb-key" type="password" class="mono has-toggle" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="tmdb-key-hint"><button type="button" class="reveal" aria-pressed="false" aria-controls="tmdb-key">Show</button></div><p class="hint" id="tmdb-key-hint">The API key from your TMDB account's API settings, 32 letters and numbers. Bosh checks it with TMDB before saving.</p></div>
           <div class="row-actions"><button class="btn secondary">Save</button><a class="btn quiet" href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">Get a key at themoviedb.org<span class="adm-sr"> (opens in a new tab)</span></a>${k === "yours" ? '<button type="button" class="btn quiet danger" data-tmdb-remove>Remove your key…</button>' : ""}</div>
@@ -2947,7 +2949,7 @@
     <a href="#settings/server">Server: name, language, history and quiet hours</a>
     <a href="?zone=unknown#settings/server">Server, its saved time zone no longer known</a>
     <a href="#settings/connections">Connections</a>
-    <label>TMDB key <select id="mock-tmdb-key"><option value="built-in">Built into this copy</option><option value="yours">The owner's own</option><option value="none">None</option></select></label>
+    <label>TMDB key <select id="mock-tmdb-key"><option value="built-in">Built into this copy</option><option value="yours">The owner's own</option><option value="environment">Set by the server's environment</option><option value="none">None</option></select></label>
     <a href="#settings/network">Network: reverse proxies, casting and places for addresses</a>
     <a href="#title/film-1538251548">Tenet: copies picker and Manage</a>
     <label><input type="checkbox" id="mock-bg-first"> First build: seek previews only</label>
@@ -2970,7 +2972,11 @@
     S.confirmTries = 0;
   };
   group.querySelector("#mock-tmdb-key").onchange = (e) => {
-    Object.assign(S.tmdb, { key: e.target.value, last: e.target.value === "yours" ? "7c1e" : "", saved: false });
+    Object.assign(S.tmdb, {
+      key: e.target.value,
+      last: ["yours", "environment"].includes(e.target.value) ? "7c1e" : "",
+      saved: false,
+    });
     // Requests' rows and titles that aren't here need a key too (requests.js), so every page is drawn again.
     route();
   };

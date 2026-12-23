@@ -367,7 +367,8 @@ impl Connections {
     /// it had, and the answer says why: what was open with those stays
     /// open, and one that wasn't is opened again in the background, so the
     /// answer waits on one open, never two. An open that starts after it,
-    /// by another change or the health check, isn't overtaken by it.
+    /// by another change or the health check, isn't overtaken by it. One the
+    /// environment sets only opens again, with no change to make.
     pub async fn change(
         &self,
         id: Uuid,
@@ -378,6 +379,12 @@ impl Connections {
         let Some((before, config, secrets)) = self.inner.store.load(id).await? else {
             return Err(OpenFailed::NotFound);
         };
+        if before.configured && name.is_none() && settings == serde_json::json!({}) {
+            // Nothing's saved, so there's nothing to put back: what's open
+            // stays open if this doesn't.
+            let summary = self.open_as(id, self.begin(), None, OnFailure::Retry).await?;
+            return Ok((before, summary));
+        }
         // What's open with the settings before, if anything.
         let was_open = self.get(id);
         let Some(integration) = self.inner.registry.get(&before.integration).cloned() else {

@@ -810,7 +810,9 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   stopped part-way) with `keys` once it's known whether the restore puts
   the backup's keys in place, or none of them for settings
   ([ops.md](ops.md#backups)). The list (`GET /server/backups`) says the
-  same as `running`, `restoring` and `restoring_keys`, and `watching`, how many people are
+  same as `running`, `restoring` and `restoring_keys`, what sets the folder
+  outside Settings as `folder_set_by`, with why it can't be used as
+  `folder_problem`, and `watching`, how many people are
   watching now, for the restore's warning: a count, never who.
 - A profile sees only events about what it may see: its own data, its
   libraries, its sessions; administrators also server events.

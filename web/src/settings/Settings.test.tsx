@@ -362,6 +362,20 @@ test("TMDB says whose key it uses, never more than its last four characters", as
   expect(screen.getByText(/not endorsed or certified by TMDB/)).toBeTruthy();
 });
 
+test("a TMDB key the environment sets says so, and isn't replaced or removed", async () => {
+  signedIn({
+    "GET /api/v1/integrations": () => ({ status: 200, body: { items: [{ id: "tmdb", roles: [], built_in: [] }] } }),
+    "GET /api/v1/connections": () => ({ status: 200, body: { items: [{ ...tmdb(true), set_by: "environment" }] } }),
+  });
+  start("/settings/connections");
+  const line = await screen.findByText(/^Set by/);
+  expect(line.textContent).toBe("Set by BOSH_TMDB_API_KEY in the server’s environment.");
+  expect(screen.getByText("cdef")).toBeTruthy();
+  expect(screen.getByText("Working")).toBeTruthy();
+  expect(screen.queryByLabelText("Replace your key")).toBeNull();
+  expect(screen.queryByText("Remove your key…")).toBeNull();
+});
+
 test("one DNS warning for the server clears after a successful lookup", async () => {
   signedIn({
     "GET /api/v1/connections": () => ({ status: 200, body: { dns_down: true, items: [] } }),

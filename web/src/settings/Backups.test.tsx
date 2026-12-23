@@ -266,6 +266,29 @@ test("the time and the folder save; a folder that isn't a full path isn't sent",
   );
 });
 
+test("a folder the environment sets is shown with what sets it and why it can't be used, not changed", async () => {
+  signedIn({
+    "GET /api/v1/server/backups": () => ({
+      status: 200,
+      body: page({
+        folder: "/backups",
+        folder_is_default: false,
+        folder_set_by: "environment",
+        folder_problem: { error: "English", reason: "no_folder", reason_values: { folder: "/backups" } },
+      }),
+    }),
+  });
+  start("/settings/backups");
+  const where = (await screen.findByRole("heading", { name: "Where" })).closest("section")!;
+  expect(within(where).getByText("/backups")).toBeTruthy();
+  const line = within(where).getByText(/^Set by/);
+  expect(line.textContent).toBe("Set by BOSH_BACKUP_DIR in the server’s environment.");
+  expect(within(where).getByText("Bosh can’t back up to this folder.")).toBeTruthy();
+  expect(within(where).getByText(/The backups folder \/backups isn't there\./)).toBeTruthy();
+  expect(within(where).queryByRole("textbox")).toBeNull();
+  expect(within(where).queryByRole("button")).toBeNull();
+});
+
 test("restoring checks the backup, asks for its passphrase, says what's replaced, then waits for the restart and signs in again", async () => {
   let restored = false;
   let reachable = true;

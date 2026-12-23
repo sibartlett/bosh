@@ -6,6 +6,7 @@
 
 use std::ffi::OsString;
 use std::io::{self, Read};
+use std::path::PathBuf;
 
 use accounts::sso::ConfiguredProvider;
 use away::{Address, Way};
@@ -19,6 +20,9 @@ const FILE_AT_MOST: usize = 4096;
 /// What `bosh --help` says of them.
 pub const HELP: &str = "\
 Settings from the environment, which Settings then only shows:
+  BOSH_BACKUP_DIR
+          The folder backups go to, a full path. `bosh backup` and
+          `bosh restore` read it too
   BOSH_ADDRESS, BOSH_ADDRESS_WAY
           Bosh's address, as bosh.example.com, and how it's reached: proxy,
           funnel, tailscale or home_https
@@ -30,7 +34,10 @@ Settings from the environment, which Settings then only shows:
   BOSH_SMTP_HOST, BOSH_SMTP_PORT, BOSH_SMTP_ENCRYPTION, BOSH_SMTP_FROM,
   BOSH_SMTP_USERNAME, BOSH_SMTP_PASSWORD
           The mail server. BOSH_SMTP_USERNAME_FILE and BOSH_SMTP_PASSWORD_FILE
-          name a file to read each from instead";
+          name a file to read each from instead
+  BOSH_TMDB_API_KEY
+          Your TMDB API key, or read access token. BOSH_TMDB_API_KEY_FILE
+          names a file to read it from instead";
 
 #[derive(Debug, thiserror::Error)]
 pub enum EnvironmentError {
@@ -120,7 +127,9 @@ fn read(path: &str, name: &str) -> Result<String, EnvironmentError> {
 pub struct Settings {
     /// Bosh's address.
     pub address: Option<Address>,
-    /// Connections: the mail server.
+    /// The folder backups go to.
+    pub backup_folder: Option<PathBuf>,
+    /// Connections: the mail server, and TMDB.
     pub connections: Vec<Configured>,
     /// The single sign-on provider.
     pub sign_on: Option<ConfiguredProvider>,
@@ -131,9 +140,29 @@ pub fn settings(var: &dyn Fn(&str) -> Option<OsString>) -> Result<Settings, Envi
     let vars = Vars(var);
     Ok(Settings {
         address: address(&vars)?,
-        connections: mail_server(&vars)?.into_iter().collect(),
+        backup_folder: backup_folder(var)?,
+        connections: mail_server(&vars)?.into_iter().chain(tmdb(&vars)?).collect(),
         sign_on: sign_on(&vars)?,
     })
+}
+
+/// The folder backups go to, for the commands that make one as well as the
+/// server. Whether it's there is told as each backup is made: it may be a
+/// share that's back by then.
+pub fn backup_folder(var: &dyn Fn(&str) -> Option<OsString>) -> Result<Option<PathBuf>, EnvironmentError> {
+    Vars(var).checked("BOSH_BACKUP_DIR", "not a full path, such as /backups", |folder| {
+        Some(PathBuf::from(folder)).filter(|folder| folder.is_absolute())
+    })
+}
+
+/// The owner's key. `BOSH_TMDB_KEY` is the project's, read as Bosh is built.
+fn tmdb(vars: &Vars) -> Result<Option<Configured>, EnvironmentError> {
+    let should_be = "not a TMDB API key or read access token";
+    let Some(key) = vars.secret("BOSH_TMDB_API_KEY", should_be, |key| metadata_tmdb::valid_key(key.trim()))? else {
+        return Ok(None);
+    };
+    let settings = json!({ metadata_tmdb::API_KEY: key.trim() });
+    Ok(Some(Configured::new(&metadata_tmdb::Tmdb::default(), metadata_tmdb::CONFIGURED, settings)?))
 }
 
 /// All of it or none: a provider that isn't given its secret turns every
@@ -311,6 +340,38 @@ mod tests {
             let err = address(name, way).unwrap_err();
             assert!(err.starts_with(said), "{err}");
         }
+    }
+
+    #[test]
+    fn the_backups_folder_is_a_full_path() {
+        let folder = |value: &str| {
+            backup_folder(&|name| (name == "BOSH_BACKUP_DIR").then(|| value.into())).map_err(|err| err.to_string())
+        };
+        let full = std::env::temp_dir().join("my backups");
+        assert_eq!(folder(&format!(" {} ", full.display())), Ok(Some(full)), "whether it's there or not");
+        assert_eq!(folder(" "), Ok(None));
+        let err = folder("./backups").unwrap_err();
+        assert_eq!(err, "BOSH_BACKUP_DIR can't be used: it's not a full path, such as /backups");
+    }
+
+    #[test]
+    fn tmdbs_key_is_a_connection() {
+        let set = |name: &'static str, value: &str| {
+            connections(&|asked| (asked == name).then(|| value.into())).map_err(|err| err.to_string())
+        };
+        for key in ["0123456789abcdef0123456789abcdef\n", " eyJhbGciOiJI.eyJhdWQiOiI.x-Y_z "] {
+            let configured = set("BOSH_TMDB_API_KEY", key).unwrap();
+            assert_eq!(configured.len(), 1);
+            let info = configured[0].info();
+            assert_eq!((info.integration.as_str(), info.id), ("tmdb", metadata_tmdb::CONFIGURED));
+            assert_eq!(info.secrets_set, ["api_key"]);
+            assert!(!format!("{configured:?}").contains(key.trim()));
+        }
+        for wrong in ["not a key", "one\ntwo", "key!", "ey.J\u{e9}"] {
+            let err = set("BOSH_TMDB_API_KEY", wrong).unwrap_err();
+            assert_eq!(err, "BOSH_TMDB_API_KEY can't be used: it's not a TMDB API key or read access token");
+        }
+        assert!(set("BOSH_TMDB_KEY", "0123456789abcdef").unwrap().is_empty(), "the project's, at build time");
     }
 
     #[test]

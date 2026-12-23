@@ -163,13 +163,18 @@ pub(crate) async fn server(State(state): State<AppState>, headers: HeaderMap) ->
 }
 
 /// The folders Bosh keeps things in: the data folder, transcoding and
-/// backups in it, and the libraries' folders on this computer.
+/// backups in it (or in the folder chosen for them), and the libraries'
+/// folders on this computer.
 pub(crate) async fn folders(state: &AppState, machine: &Machine) -> Vec<(Kept, Option<String>, PathBuf)> {
     let data = machine.data_folder().to_path_buf();
+    let backups = match state.backups.get() {
+        Some(backups) => backups.folder().await.ok(),
+        None => None,
+    };
     let mut folders = vec![
         (Kept::Data, None, data.clone()),
         (Kept::Transcoding, None, data.join("transcode")),
-        (Kept::Backups, None, data.join(::backups::FOLDER)),
+        (Kept::Backups, None, backups.unwrap_or_else(|| data.join(::backups::FOLDER))),
     ];
     let local: Vec<uuid::Uuid> = match state.connections.store().list().await {
         Ok(list) => list.into_iter().filter(|c| c.integration == "local").map(|c| c.id).collect(),

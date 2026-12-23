@@ -280,7 +280,7 @@ fn run_once(
         // library; a stop meanwhile ends it there (each migration is a
         // transaction, and the backup a partial file until it's whole).
         let db = tokio::select! {
-            db = database::open(folder.path(), context, keys.pair()) => db?,
+            db = database::open(folder.path(), context, keys.pair(), configured.backup_folder.clone()) => db?,
             () = &mut stop => {
                 tracing::info!("Bosh stopped before it started");
                 return Ok(Ended::Stopped);
@@ -447,9 +447,19 @@ fn run_once(
             context.clone(),
             db.clone(),
             folder.path(),
+            configured.backup_folder.clone(),
             Some(keys.pair()),
             database::uploads(catalog.clone()),
         );
+        // On its own: a share that's gone may take long to say so.
+        tokio::spawn({
+            let backups = backups.clone();
+            async move {
+                if let Some(err) = backups.folder_problem().await {
+                    tracing::warn!("backups can't be made where BOSH_BACKUP_DIR says: {err}");
+                }
+            }
+        });
         // Live TV (live.md): providers' lineups and guides refreshed as
         // Live jobs, tuners found on the network, logos kept in `blobs/`.
         let live =

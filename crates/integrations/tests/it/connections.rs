@@ -914,6 +914,8 @@ async fn one_the_environment_sets_stands_in_for_the_saved_ones_until_it_doesnt()
     refused(store.delete(id).await.unwrap_err());
     let changed = c.change(id, None, json!({ "region": "asia" })).await.unwrap_err();
     assert!(matches!(changed, OpenFailed::Store(StoreError::Configured(_))), "{changed}");
+    let (tested, _) = c.change(id, None, json!({})).await.unwrap();
+    assert_eq!(tested.id, id, "opened again, with nothing to change");
     let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM connections").fetch_one(s.db.read()).await.unwrap();
     assert_eq!(rows, 1, "never saved");
     c.close_all().await;

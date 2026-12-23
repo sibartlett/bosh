@@ -25197,6 +25197,16 @@
               }
             }
           },
+          "409": {
+            "description": "The server's environment sets the folder",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "A field can't be used; `details.fields` says which",
             "content": {
@@ -32487,7 +32497,7 @@
               "string",
               "null"
             ],
-            "description": "A full path to a folder on the server's computer that's there; null\nfor `backups/` in the data folder."
+            "description": "A full path to a folder on the server's computer that's there; null\nfor `backups/` in the data folder. Refused while the server's\nenvironment sets it."
           },
           "keep_daily": {
             "type": [
@@ -32551,6 +32561,28 @@
           "folder_is_default": {
             "type": "boolean",
             "description": "Whether it's `backups/` in the data folder."
+          },
+          "folder_problem": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FolderProblem",
+                "description": "Why backups can't go to a folder set outside Settings, which checks\nthe one it saves; left out when they can, and while a backup or a\nrestore runs."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "folder_set_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SetBy",
+                "description": "What sets the folder outside Settings, which can't change it then."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "keep_daily": {
             "type": "integer",
@@ -37437,6 +37469,35 @@
               "null"
             ],
             "description": "The folder listed; none for the top."
+          }
+        }
+      },
+      "FolderProblem": {
+        "type": "object",
+        "description": "Why backups can't go to their folder.",
+        "required": [
+          "error",
+          "reason",
+          "reason_values"
+        ],
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "Why, in English, for a reason the client doesn't know."
+          },
+          "reason": {
+            "type": "string",
+            "description": "A code the client words, as a failure's: `no_folder` or\n`folder_unusable`. More may come."
+          },
+          "reason_values": {
+            "type": "object",
+            "description": "What goes in the reason's words, by name: the `folder`, and `said`,\nwhat the system said.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           }
         }
       },

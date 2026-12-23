@@ -95,6 +95,7 @@ async fn server(fake: &FakePlex) -> Server {
         context.clone(),
         db.clone(),
         dir.path(),
+        None,
         Some(backups::KeyPair::new([1; 32], [2; 32])),
         Arc::new(|| Box::pin(async { Ok(Vec::new()) })),
     );

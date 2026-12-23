@@ -31,6 +31,7 @@ use utoipa::ToSchema;
 use crate::auth::{PeerAddress, device, has_bearer};
 use crate::error::{ApiError, ErrorCode};
 use crate::libraries::{admin, admin_watching, invalid};
+use crate::set_by::SetBy;
 use crate::settings::present;
 use crate::{AppState, Audience, Event, EventType};
 
@@ -122,6 +123,19 @@ pub(crate) struct PassphraseInfo {
     current: bool,
 }
 
+/// Why backups can't go to their folder.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct FolderProblem {
+    /// Why, in English, for a reason the client doesn't know.
+    error: String,
+    /// A code the client words, as a failure's: `no_folder` or
+    /// `folder_unusable`. More may come.
+    reason: String,
+    /// What goes in the reason's words, by name: the `folder`, and `said`,
+    /// what the system said.
+    reason_values: BTreeMap<String, String>,
+}
+
 /// Settings → Backups.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct BackupsPage {
@@ -129,6 +143,14 @@ pub(crate) struct BackupsPage {
     folder: String,
     /// Whether it's `backups/` in the data folder.
     folder_is_default: bool,
+    /// What sets the folder outside Settings, which can't change it then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    folder_set_by: Option<SetBy>,
+    /// Why backups can't go to a folder set outside Settings, which checks
+    /// the one it saves; left out when they can, and while a backup or a
+    /// restore runs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    folder_problem: Option<FolderProblem>,
     /// When the daily backup runs, `HH:MM`, in the server's time zone.
     daily_at: String,
     /// The server's time zone, an IANA name, which `daily_at` is in (Settings
@@ -214,7 +236,8 @@ pub(crate) struct BackupsChange {
     /// `HH:MM`, 24-hour, in `time_zone`.
     daily_at: Option<String>,
     /// A full path to a folder on the server's computer that's there; null
-    /// for `backups/` in the data folder.
+    /// for `backups/` in the data folder. Refused while the server's
+    /// environment sets it.
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<String>)]
     folder: Option<Option<String>>,
@@ -292,6 +315,9 @@ async fn admin_session(state: &AppState, headers: &HeaderMap) -> Result<(), Box<
 fn failed(err: &BackupError) -> Response {
     match err {
         BackupError::Busy => ApiError::new(ErrorCode::Conflict, "serverBackups.busy").into_response(),
+        BackupError::FolderConfigured => {
+            ApiError::new(ErrorCode::Conflict, "serverBackups.setByEnvironment").into_response()
+        }
         BackupError::Invalid(why) => {
             let (field, why) = invalid_words(*why);
             invalid(field, why)
@@ -359,7 +385,8 @@ async fn page(state: &AppState, backups: &Backups) -> Result<BackupsPage, Backup
     let settings = backups.settings().await?;
     let zone = state.context.zone();
     let folder = backups.folder().await?;
-    let listed = backups.list().await?;
+    let (listed, problem) = tokio::join!(backups.list(), backups.folder_problem());
+    let listed = listed?;
     let runs = backups.runs(50).await?;
     let restoring = backups.restoring();
     let failures = runs
@@ -418,6 +445,11 @@ async fn page(state: &AppState, backups: &Backups) -> Result<BackupsPage, Backup
         .collect();
     Ok(BackupsPage {
         folder_is_default: settings.folder.is_none(),
+        folder_set_by: backups.folder_configured().then_some(SetBy::Environment),
+        folder_problem: problem.map(|err| {
+            let why = err.reason();
+            FolderProblem { error: err.to_string(), reason: why.code, reason_values: why.values }
+        }),
         folder: folder.to_string_lossy().into_owned(),
         daily_at: hh_mm(settings.daily_at),
         time_zone: zone.name().to_owned(),
@@ -512,6 +544,7 @@ pub(crate) async fn back_up_now(State(state): State<AppState>, headers: HeaderMa
         (status = 400, description = "The body isn't backups' settings", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 409, description = "The server's environment sets the folder", body = ApiError),
         (status = 422, description = "A field can't be used; `details.fields` says which", body = ApiError),
     ),
     extensions(("x-access" = json!("admin_session"))),

@@ -238,8 +238,10 @@ A deployment (a Docker Compose file, say) can set some of what Settings
 keeps, with environment variables alone: no flag, nor a line in
 `bosh.toml`. So far that's
 [the mail server](integrations.md#the-mail-server-from-the-environment),
-[Bosh's address](remote.md#from-the-environment) and
-[the single sign-on provider](accounts.md#from-the-environment).
+[Bosh's address](remote.md#from-the-environment),
+[the single sign-on provider](accounts.md#from-the-environment),
+[the backups folder](#the-backups-folder-from-the-environment) and
+[the owner's TMDB key](scanning.md#project-keys).
 
 - **The environment always wins**, not only at the first start. Settings
   shows what it sets read-only, naming the variables, and the API refuses
@@ -254,8 +256,8 @@ keeps, with environment variables alone: no flag, nor a line in
   it: a value that can't be used, a file that can't be read, or only part
   of what's needed. A service that can't be reached doesn't: Settings
   shows it as offline, as it would its own. A blank variable
-  counts as not set. Only the server reads these; `bosh health` and the
-  other commands don't.
+  counts as not set. Only the server reads these, but for the backups
+  folder, which `bosh backup` and `bosh restore` read too.
 - **The managed transcoder** is started without the server's own `BOSH_…`
   variables, these among them. It gets only those it reads:
   `BOSH_TRANSCODER_…` but its listen address and work folder,
@@ -290,7 +292,8 @@ keeps, with environment variables alone: no flag, nor a line in
   library folder chosen for recordings, or, if built-in downloads are taken on, an import target
   ([sources.md](sources.md#writing-files)). The server never writes next to
   media anywhere else.
-- `backups/` can live elsewhere (Settings → Backups). A setting to move
+- `backups/` can live elsewhere (Settings → Backups, or
+  [`BOSH_BACKUP_DIR`](#the-backups-folder-from-the-environment)). A setting to move
   `transcode/` (to a fast disk or a RAM disk) is planned.
 
 ## Keys
@@ -475,6 +478,25 @@ keeps, with environment variables alone: no flag, nor a line in
 - Times the API gives stay UTC ([api.md](api.md#types)); the
   server's settings name the zone (`time_zone`, `time_zone_set`,
   `host_time_zone`), and Settings → Backups says it beside the daily time.
+
+### The backups folder from the environment
+
+`BOSH_BACKUP_DIR` sets the folder in place of the one saved, as
+[every setting from the environment](#settings-from-the-environment) is,
+to match a volume the deployment mounts. It's a full path; the time and
+how many are kept stay in Settings.
+
+- Every backup goes there: the daily ones, Back up now, those before an
+  upgrade, a restore or a move, and `bosh backup` and `bosh restore` run
+  with the same variable (`docker exec` has the container's).
+- Like a folder chosen in Settings, Bosh never makes it: a volume that
+  isn't mounted fails the backup rather than filling another disk. It
+  doesn't stop the start, unless an upgrade needs a backup first.
+- Settings checks a folder before saving it. This one is checked at the
+  start, which logs why it can't be used, and as Settings → Backups is
+  read (`folder_problem`: `reason`, `reason_values` and `error`, as a
+  failure's), but not while a backup or a restore runs. `folder_set_by`
+  is `environment`.
 
 ## Restoring
 

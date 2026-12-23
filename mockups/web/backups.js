@@ -12,6 +12,7 @@
     time: "3:00 AM",
     folder: "/volume1/docker/bosh/data/backups",
     running: null, // Back up now's stage
+    env: "", // the folder set by the server's environment: "" | set | gone (it isn't there)
     failed: true, // whether the sample has a failed night
     upload: "good", // what an uploaded file turns out to be (the mock's switch)
     backups: [
@@ -115,7 +116,15 @@
       </section>
       <section class="pb-section" aria-labelledby="bk-where-h">
         <div class="pb-head"><h2 id="bk-where-h">Where</h2><span class="saved-note" id="saved-bk-where" hidden>${svg("check")}Saved</span></div>
-        <form class="row" id="bk-where-form" novalidate><div class="field grow"><label for="bk-folder">Folder on the server</label><input id="bk-folder" class="mono" value="${esc(B.folder)}" spellcheck="false" aria-describedby="bk-folder-hint"><p class="hint" id="bk-folder-hint">Each backup is one file, about 420 MB; 12 kept take 4.7 GB, and the disk has 812 GB free. A NAS share mounted on the server keeps them off its own disk.</p></div><button class="btn secondary">Save</button></form>
+        ${
+          B.env
+            ? `${B.env === "gone" ? `<div class="notice problem">${svg("alert")}<div><p><strong>Bosh can’t back up to this folder.</strong> The backups folder /backups isn't there. Mount it, or choose another.</p></div></div>` : ""}
+        <dl class="facts"><div><dt>Folder on the server</dt><dd class="mono">/backups</dd></div></dl>
+        <p class="rp-locked">${svg("lock")}<span>Set by <span class="mono">BOSH_BACKUP_DIR</span> in the server’s environment.</span></p>
+        <p class="hint">Each backup is one file, about 420 MB. A NAS share mounted on the server keeps them off its own disk.</p>`
+            : `
+        <form class="row" id="bk-where-form" novalidate><div class="field grow"><label for="bk-folder">Folder on the server</label><input id="bk-folder" class="mono" value="${esc(B.folder)}" spellcheck="false" aria-describedby="bk-folder-hint"><p class="hint" id="bk-folder-hint">Each backup is one file, about 420 MB; 12 kept take 4.7 GB, and the disk has 812 GB free. A NAS share mounted on the server keeps them off its own disk.</p></div><button class="btn secondary">Save</button></form>`
+        }
       </section>
       <section class="pb-section" aria-labelledby="bk-keys-h">
         <div class="pb-head"><h2 id="bk-keys-h">The server's keys</h2>${B.passphrase ? `<span class="pill keys">${svg("key")}In backups</span>` : '<span class="pill">Left out</span>'}</div>
@@ -390,6 +399,7 @@
     `
     <a href="#settings/backups">Backups</a>
     <label><input type="checkbox" id="mock-no-pass"> No passphrase set</label>
+    <label>Folder set by the environment <select id="mock-bk-env"><option value="">No</option><option value="set">Yes</option><option value="gone">Yes, and it isn't there</option></select></label>
     <label>An uploaded file is <select id="mock-upload"><option value="good">A good backup</option><option value="newer">From a newer version</option><option value="damaged">Damaged</option></select></label>
     <p class="mock-note">Restore asks for the passphrase; type anything with “wrong” in it to see the error.</p>
     <a href="signin.html#restore">Restoring on a new server's first start</a>
@@ -398,6 +408,10 @@
   );
   group.querySelector("#mock-no-pass").onchange = (e) => {
     B.passphrase = e.target.checked ? "" : "2026-11-02T14:20";
+    if (location.hash.startsWith("#settings/backups")) route();
+  };
+  group.querySelector("#mock-bk-env").onchange = (e) => {
+    B.env = e.target.value;
     if (location.hash.startsWith("#settings/backups")) route();
   };
   group.querySelector("#mock-upload").onchange = (e) => {

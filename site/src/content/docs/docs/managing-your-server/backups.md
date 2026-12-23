@@ -36,6 +36,9 @@ If the backup fails, check that the destination is mounted, has space
 and is writable by Bosh. Changing the destination leaves earlier backups
 in the old folder.
 
+If **Where** says `BOSH_BACKUP_DIR` sets the folder, change it
+[with the rest of your deployment](/docs/reference/configuration/#set-the-backups-folder-with-docker-compose).
+
 If a backup is marked **Damaged**, read the reason below it and try
 another copy. If backups run at the wrong time, check **Settings → Server**.
 When Bosh no longer recognizes a saved time zone, it shows the old name

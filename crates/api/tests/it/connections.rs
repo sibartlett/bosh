@@ -423,6 +423,39 @@ async fn smtp_hides_both_credentials_and_never_forwards_them_to_a_replacement_ho
 }
 
 #[tokio::test]
+async fn a_tmdb_key_the_environment_sets_is_shown_used_and_tested() {
+    use integrations::Configured;
+    let set = |key: &str| {
+        let settings = json!({ "api_key": key });
+        Configured::new(&metadata_tmdb::Tmdb::default(), metadata_tmdb::CONFIGURED, settings).unwrap()
+    };
+    let uri = format!("/api/v1/connections/{}", metadata_tmdb::CONFIGURED);
+
+    let s = server_with(Some(OWNER), vec![set(KEY)]).await;
+    s.connections.open(metadata_tmdb::CONFIGURED).await.unwrap();
+    assert!(metadata::provider(&s.connections).await.unwrap().is_some());
+
+    let list = json(s.send(Method::GET, "/api/v1/connections", None).await).await;
+    assert!(!list.to_string().contains(KEY));
+    assert_eq!(list["items"].as_array().unwrap().len(), 1, "{list}");
+    let shown = &list["items"][0];
+    assert_eq!((&shown["set_by"], &shown["secrets_set"]), (&json!("environment"), &json!(["api_key"])));
+    assert_eq!(shown["secret_endings"]["api_key"], KEY[KEY.len() - 4..]);
+
+    // Tested, with nothing to change.
+    let asked = s.fake.requests();
+    let tested = s.send(Method::PATCH, &uri, Some(json!({}))).await;
+    assert_eq!(tested.status(), StatusCode::OK);
+    assert_eq!(json(tested).await["connection"]["health"]["state"], "online");
+    assert!(s.fake.requests() > asked, "TMDB was asked again");
+
+    let s = server_with(Some(OWNER), vec![set("ffffffffffffffffffffffffffffffff")]).await;
+    let refused = s.send(Method::PATCH, &uri, Some(json!({}))).await;
+    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(json(refused).await["details"]["reason"], "tmdb.key_refused");
+}
+
+#[tokio::test]
 async fn a_mail_server_the_environment_sets_is_shown_and_tested_but_not_changed() {
     use integrations::{Configured, Integration};
     let settings = |host: &str| json!({"host":host,"port":1,"encryption":"TLS","from":"library@example.com","username":"private-username","password":"private-password"});
@@ -449,6 +482,7 @@ async fn a_mail_server_the_environment_sets_is_shown_and_tested_but_not_changed(
     for (method, uri, body) in [
         (Method::POST, "/api/v1/connections", Some(new)),
         (Method::PATCH, &uri, Some(change)),
+        (Method::PATCH, &uri, Some(json!({ "name": "Mine" }))),
         (Method::DELETE, &uri, None),
     ] {
         let refused = s.send(method.clone(), uri, body).await;

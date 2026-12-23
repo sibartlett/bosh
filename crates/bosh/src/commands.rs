@@ -22,7 +22,7 @@ use db::Db;
 
 use crate::config::{Config, Flags};
 use crate::data::{DataError, DataFolder};
-use crate::{RunError, database};
+use crate::{RunError, database, environment};
 
 fn runtime() -> Result<tokio::runtime::Runtime, RunError> {
     tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(RunError::Runtime)
@@ -31,6 +31,7 @@ fn runtime() -> Result<tokio::runtime::Runtime, RunError> {
 /// `bosh backup`.
 pub fn backup(flags: &Flags, to: Option<&Path>) -> Result<(), RunError> {
     let config = Config::resolve(flags)?;
+    let folder = environment::backup_folder(&|name| std::env::var_os(name))?;
     let data = config.data_dir.clone();
     if !data.join(database::FILE_NAME).exists() {
         return Err(RunError::Command(format!("there's no database in {} to back up", data.display())));
@@ -62,7 +63,7 @@ pub fn backup(flags: &Flags, to: Option<&Path>) -> Result<(), RunError> {
             eprintln!("bosh: {why}, and backups rotate by its days");
         }
         let catalog = catalog::Catalog::new(context.clone(), db.clone());
-        let backups = Backups::new(context.clone(), db.clone(), &data, keys, database::uploads(catalog));
+        let backups = Backups::new(context.clone(), db.clone(), &data, folder, keys, database::uploads(catalog));
         let made = match &to {
             Some(to) => backups.back_up_to(Kind::Manual, to).await,
             None => backups.back_up(Kind::Manual).await,
@@ -88,6 +89,7 @@ pub fn restore(
     back_up_first: bool,
 ) -> Result<(), RunError> {
     let config = Config::resolve(flags)?;
+    let backup_folder = environment::backup_folder(&|name| std::env::var_os(name))?;
     let folder = lock_stopped(&config, "or restore from Settings → Backups")?;
     let data = folder.path().to_owned();
     let file: PathBuf = file.to_owned();
@@ -107,7 +109,8 @@ pub fn restore(
                 eprintln!("bosh: {why}, and backups rotate by its days");
             }
             let catalog = catalog::Catalog::new(context.clone(), db.clone());
-            let backups = Backups::new(context.clone(), db.clone(), &data, existing, database::uploads(catalog));
+            let backups =
+                Backups::new(context.clone(), db.clone(), &data, backup_folder, existing, database::uploads(catalog));
             let prepared = backups.prepare_restore(&file, &checked, keys, true).await;
             db.close().await;
             if let Some(before) = prepared? {

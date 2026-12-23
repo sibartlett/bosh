@@ -290,6 +290,29 @@ fn boshs_address_from_the_environment_is_used_until_its_taken_out() {
     }
 }
 
+#[test]
+fn backups_go_where_the_environment_says() {
+    let dir = tempfile::tempdir().unwrap();
+    let (data, mounted) = (dir.path().join("data"), dir.path().join("mounted"));
+    let mut command = server(&data);
+    command.env("BOSH_BACKUP_DIR", &mounted);
+    let mut child = spawn(&data, command);
+    started(&data, &mut child);
+    log_line(&data, "backups can't be made where BOSH_BACKUP_DIR says: the backups folder");
+    child.kill().unwrap();
+    child.wait().unwrap();
+
+    let back_up = |folder: &Path| bosh(&data, &["backup"]).env("BOSH_BACKUP_DIR", folder).output().unwrap();
+    let missing = back_up(&mounted);
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(stderr(&missing).contains("isn't there: mount it"), "{}", stderr(&missing));
+    std::fs::create_dir(&mounted).unwrap();
+    let made = back_up(&mounted);
+    assert!(made.status.success(), "{}", stderr(&made));
+    assert_eq!(std::fs::read_dir(&mounted).unwrap().count(), 1);
+    assert!(!data.join("backups").exists());
+}
+
 #[cfg(unix)]
 #[test]
 fn the_environments_secrets_are_never_written_nor_handed_to_the_transcoder() {
