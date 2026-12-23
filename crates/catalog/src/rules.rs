@@ -1131,7 +1131,7 @@ impl Evaluation<'_> {
     }
 
     /// The works meeting the condition as if it weren't negated: `is` for
-    /// `is_not`, and so on.
+    /// `is_not`, and so on; for `added`'s `not_in_last`, those with no date too.
     async fn positive(&mut self, condition: &Condition) -> Result<HashSet<Uuid>, CatalogError> {
         let Some(spec) = spec(&condition.field) else { return Ok(HashSet::new()) };
         let strings: Vec<String> = condition.values.iter().filter_map(Value::as_str).map(str::to_owned).collect();
