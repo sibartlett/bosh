@@ -1,0 +1,166 @@
+---
+title: Send alerts with ntfy
+description: Keep show updates private and share server alerts with administrators.
+sidebar:
+  order: 7
+---
+
+If your administrator already offers ntfy, start with
+[personal alerts](#get-personal-alerts). To set it up for the household,
+you’ll need an administrator account on a [development build of Bosh](/docs/getting-started/install-bosh/)
+and access to the ntfy server.
+
+A topic is a named stream of messages. Anyone who can read it can
+see the alerts, including titles. Bosh controls who can send through
+ntfy. The ntfy server controls who can read each topic.
+
+## Host a private ntfy server
+
+This example uses ntfy 2.39.0 in Docker with Caddy already running on
+the Linux host. You’ll need a separate name such as `alerts.example.com`
+that points to Caddy. Both Bosh and your devices must be able to
+reach that name and trust its HTTPS certificate.
+
+1. For a new [ntfy installation](https://docs.ntfy.sh/install/), run
+   the following on the host. Replace the example name. The volume
+   keeps the account database across container updates. Keep it private.
+
+   ```sh wrap
+   docker run -d --name ntfy --restart unless-stopped \
+     -p 127.0.0.1:8088:80 \
+     -v ntfy-data:/var/lib/ntfy \
+     -e NTFY_BASE_URL=https://alerts.example.com \
+     -e NTFY_BEHIND_PROXY=true \
+     -e NTFY_AUTH_FILE=/var/lib/ntfy/user.db \
+     -e NTFY_AUTH_DEFAULT_ACCESS=deny-all \
+     -e NTFY_ENABLE_LOGIN=true \
+     binwiederhier/ntfy:v2.39.0 serve
+   ```
+
+   On an existing server, review [access control](https://docs.ntfy.sh/config/#access-control)
+   first. Changing the default to `deny-all` can interrupt other
+   subscriptions. Check existing rules for anonymous or wildcard access.
+
+2. Add a separate site to the host’s [Caddyfile](/docs/integrations/caddy/)
+   and [reload Caddy](/docs/integrations/caddy/#load-the-caddyfile). Keep port `8088` private.
+
+   ```text wrap
+   alerts.example.com {
+       reverse_proxy 127.0.0.1:8088
+   }
+   ```
+
+3. Open `https://alerts.example.com/v1/health` and check that
+   `healthy` is `true`. In a private window, open
+   `https://alerts.example.com/maya-shows/json?poll=1`. Expect a
+   forbidden response. If you can read the topic without signing in,
+   fix the permissions before sending any alerts.
+
+## Give each topic its own permissions
+
+Use separate accounts for reading and posting. A token carries its
+account’s permissions. Never put an ntfy administrator token in Bosh.
+
+1. Create a reader for Maya and a publisher for her profile. Set a
+   different strong password at each prompt.
+
+   ```sh wrap
+   docker exec -it ntfy ntfy user add maya
+   docker exec -it ntfy ntfy user add bosh-maya
+   docker exec ntfy ntfy access maya maya-shows ro
+   docker exec ntfy ntfy access bosh-maya maya-shows wo
+   docker exec ntfy ntfy token add bosh-maya
+   ```
+
+   Give Maya her reader login and the printed token privately. She’ll
+   use the login to subscribe and the token to let Bosh post. Repeat
+   with different names for each profile.
+
+2. If you want shared alerts, give each administrator their own reader
+   login. Here Alex is the first. Create the publisher just once.
+
+   ```sh wrap
+   docker exec -it ntfy ntfy user add alex
+   docker exec ntfy ntfy access alex server-alerts ro
+   docker exec -it ntfy ntfy user add bosh-server
+   docker exec ntfy ntfy access bosh-server server-alerts wo
+   docker exec ntfy ntfy token add bosh-server
+   ```
+
+   Keep this second token for the shared destination. Grant read
+   access only to current administrators. If someone stops managing
+   Bosh, revoke their topic access in ntfy too.
+
+## Add ntfy to Bosh
+
+1. As an administrator, open **Settings → Notifications → Add ntfy**.
+   If you see an existing address, [check what changing it removes](#change-the-ntfy-server)
+   before editing it.
+2. Under **Available to**, choose **Administrators only** or **Everyone**.
+   Choose **Everyone** for Maya to set up her own alerts as a viewer.
+3. Enter `https://alerts.example.com` under **ntfy server address (HTTPS)**
+   and choose **Add**. Use your own server address without a topic,
+   path or login. Bosh uses this one server for all profiles.
+
+## Get personal alerts
+
+Ask your administrator for your reader login, topic name and the
+publisher token for that topic.
+
+1. Sign in to the ntfy web app on your household’s server with your
+   reader login. Subscribe to your topic, such as `maya-shows`.
+2. In Bosh, switch to the profile you watch with. Open **Account →
+   Notifications → Delivery → Set up ntfy**. Check the server address
+   before sharing a token.
+3. Under **Topic**, enter the name alone. Use 1 to 64 characters.
+   Stick to English letters, digits, hyphens and underscores. Paste
+   the publisher token into **Access token**. The private server above
+   requires it even though the field says optional.
+4. Choose **Test** and look for **Notifications are working** in ntfy.
+   Choose **Save** and check for **Connected**. Under **Your library**, check **ntfy**
+   beside the alerts you want. [Follow a show](/docs/using-bosh/manage-notifications/#follow-a-show)
+   to hear about new episodes.
+
+## Share server alerts
+
+1. Have each administrator sign in to ntfy and subscribe to
+   `server-alerts`. Check that a viewer’s login can’t read it.
+2. In **Settings → Notifications → ntfy**, find **Server alerts for
+   administrators** and choose **Set up ntfy**.
+3. Enter `server-alerts` and the token for `bosh-server`. Choose
+   **Test and save**. Check for the message with the other administrators.
+
+Personal choices don’t change this destination. Account security
+alerts never go to ntfy.
+
+## Change the ntfy server
+
+To pause delivery, set **Available to** to **Off**. Bosh keeps saved
+topics and tokens but drops queued messages. Turning delivery back on
+sends only future alerts. To change one topic, [check pending deliveries
+before replacing it](/docs/using-bosh/manage-notifications/#if-an-alert-is-missing).
+
+Changing the server removes **every personal and shared topic and
+token from Bosh** and cancels pending sends to the old server. Switching
+back won’t restore them.
+
+1. Tell everyone first. Prepare private topics, logins and new tokens
+   on the new server.
+2. In **Settings → Notifications → ntfy**, enter the new HTTPS address.
+   Choose **Save address**, check the warning and confirm.
+3. Subscribe on the new server and repeat both setups and tests.
+   Have each viewer reconnect their own profile. Revoke unused tokens
+   on the old server.
+
+## If a message is missing
+
+- **No setup button or Paused.** Ask the administrator to check
+  **Available to** and confirm which profile you’re using.
+- **Test fails.** Check the health address from the Bosh server. Bosh
+  won’t follow redirects. Check the exact topic and the token’s write
+  permission. If you’ve run several tests, wait ten minutes.
+- **Test sent but nothing in ntfy.** Check the subscription’s server,
+  topic and reader permissions. Look in the ntfy web app first to
+  separate delivery from phone notification settings.
+- **Tests work but a show is missing.** Check the profile’s bell,
+  quiet hours and [delivery settings](/docs/using-bosh/manage-notifications/#if-an-alert-is-missing).

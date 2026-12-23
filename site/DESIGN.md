@@ -131,6 +131,18 @@ their own headings. Show which address to trust for each setup.
 **Set up HTTPS with nginx.** Get a certificate before loading the HTTPS
 site. Check renewals and a playing stream separately.
 
+**Set up HTTPS with Nginx Proxy Manager.** Show the proxy host and
+certificate tabs with the private Docker destination and the public
+name. Check the forwarded address before trusting the proxy.
+
+**Sign in with Authelia.** Pair the client settings with the redirect
+address. Test group membership and link existing accounts before
+allowing new ones. Keep a way back in for the owner.
+
+**Send alerts with ntfy.** Give each topic a reader and a publisher.
+Separate personal alerts from shared server alerts and explain what
+changing the server removes before anyone saves a new address.
+
 **Set up HDHomeRun.** Follow one channel from the tuner scan to playback
 and a test recording. Show how to watch without listings and link to
 XMLTV setup for a longer schedule.

@@ -122,6 +122,7 @@ Account security alerts never go there.
 Turning a service off pauses delivery and keeps saved destinations.
 Changing the ntfy server removes all saved topics and access tokens.
 Everyone who used ntfy will need to set it up again.
+[Set up private topics and test both destinations](/docs/integrations/ntfy/).
 
 ## Data folder
 

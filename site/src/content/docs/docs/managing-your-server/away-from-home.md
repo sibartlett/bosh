@@ -122,8 +122,9 @@ address back into the home. Bosh may see everyone as the router, sharing
 one sign-in limit, or count them as away.
 
 If you came from a proxy guide, return to it now. Otherwise, choose
-[Caddy](#caddy), [nginx](#nginx) or [Traefik](#traefik) below to open
-the ports, get a certificate and [set Bosh’s address](#set-boshs-address).
+[Caddy](#caddy), [nginx](#nginx), [Nginx Proxy Manager](#nginx-proxy-manager)
+or [Traefik](#traefik) below to open the ports, get a certificate
+and [set Bosh’s address](#set-boshs-address).
 
 ### Caddy
 
@@ -135,6 +136,12 @@ DNS provider if you already have HTTPS at home.
 
 [Set up nginx](/docs/integrations/nginx/) if you already manage nginx
 sites. The guide uses port `443` for Bosh and `80` for Certbot renewals.
+
+### Nginx Proxy Manager
+
+[Use Nginx Proxy Manager](/docs/integrations/nginx-proxy-manager/)
+for a web interface in Docker. It uses ports `80` and `443`.
+Keep its administration port private.
 
 ### Traefik
 

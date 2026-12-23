@@ -86,6 +86,8 @@ under **Delivery**. Your choices don’t change shared server alerts.
 
 ### ntfy and Discord
 
+For a private ntfy server, [check which login and token to use](/docs/integrations/ntfy/#get-personal-alerts).
+
 Anyone who can read the topic or channel can see your alerts. Choose
 a destination where you’re comfortable sharing the titles you follow.
 
