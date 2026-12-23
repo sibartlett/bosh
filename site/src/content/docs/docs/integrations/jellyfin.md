@@ -7,11 +7,18 @@ sidebar:
 
 ## Find your server
 
+Choose an app with its own sign-in screen, such as Swiftfin on iPhone
+or Apple TV. See [where to start in Swiftfin, Moonfin or Infuse](#where-to-start-in-your-app).
+
+On Android phones and iPhones, the official Jellyfin mobile apps load
+the server’s web interface. If you see Bosh’s sign-in page or the app
+times out, open Bosh directly in your browser or try one of the apps below.
+
 Bosh doesn’t support the Jellyfin apps for Samsung Tizen or LG webOS.
 Both use Jellyfin’s web interface, which needs server features Bosh
 doesn’t provide. On those TVs, [open Bosh in the TV browser or cast from another device](/docs/using-bosh/watch-on-tv/).
 
-You’ll need a Jellyfin app and an account on a [development build
+You’ll need an account on a [development build
 of Bosh](/docs/getting-started/install-bosh/). Sign in to Bosh in a
 browser on your phone or computer. Keep that tab open to approve the app.
 

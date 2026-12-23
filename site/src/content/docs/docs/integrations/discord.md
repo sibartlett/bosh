@@ -11,6 +11,11 @@ A webhook is a private address that lets Bosh post to a Discord text
 channel. Anyone who can read the channel can see the messages, including
 titles you follow. Anyone with the address can post there.
 
+Even in a private channel, the Discord server owner and anyone with
+[Administrator permission](https://support.discord.com/hc/en-us/articles/214836687-Discord-Roles-and-Permissions)
+can read the alerts. If any of them shouldn’t see the messages,
+choose a different Discord server.
+
 - **Personal alerts** belong to the profile you watch with. Choose a
   channel such as `#my-shows` and check who can see it in Discord.
 - **Shared server alerts** go to one destination for Bosh administrators.

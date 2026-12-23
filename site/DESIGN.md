@@ -121,9 +121,10 @@ and public certificate options for Caddy, and the redirect and group
 settings for Authentik. Keep Radarr and Sonarr here at their original
 server guide address. Link from the task where the owner makes the choice.
 
-**Watch with Jellyfin apps.** Start with finding the server and choosing
-a profile. Check progress in both directions with one movie. Separate
-the requests Bosh tests from behavior on a particular device.
+**Watch with Jellyfin apps.** Help readers choose an app before finding
+the server and signing in to a profile. Check progress in both directions
+with one movie. Separate the requests Bosh tests from behavior on a
+particular device.
 
 **Watch away from home.** Help readers choose by who can connect and
 whether they can forward a port. Keep domain setup and the checks at

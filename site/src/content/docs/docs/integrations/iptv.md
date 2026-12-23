@@ -49,12 +49,13 @@ Xtream can tell Bosh the connection limit and supply program listings.
    watch. Review the selection, then choose **Bring in** with the
    channel count. If the list loads after you leave this screen,
    return to **Providers → Choose what to bring in**.
-3. Allow a minute or two for the list to load. On a
-   [profile with Live TV access](/docs/managing-your-server/live-tv/#let-someone-watch),
-   open **Live TV → Channels**. Play a familiar station. Check the
-   picture and sound.
+3. Allow a minute or two for the list to load. Stay on your administrator
+   profile and open **Live TV → Channels**. Play a familiar station
+   and check the picture and sound.
 
-If a channel is missing, check **Settings → Live TV → Groups**.
+**Your channels** shows only part of a large lineup. Use **Find a channel**
+to search by name or number. If the station still doesn’t appear,
+check **Settings → Live TV → Groups**.
 Bosh keeps the groups you left out. New groups in a large lineup
 start hidden too. To change a large lineup, select **Choose groups**
 under **Providers**. If only one viewer is missing a group,
@@ -67,12 +68,13 @@ current program and the start time of the next one. Xtream has its
 own guide, and an M3U playlist can include a link to XMLTV listings.
 You can watch without listings, but you need them to schedule a program.
 
-- **No schedule or too few days?** In **Settings → Live TV → Guides**,
-  check **Days kept ahead**. Bosh keeps 7 days by default and up to
-  14 days. Increase the setting if needed, then choose **Fetch now**
-  for your guide. The web guide’s date picker still covers today and
+- **No schedule or too few days?** Open **Settings → Live TV → Guides**.
+  If you see **No guide yet**, [add an XMLTV file or address](/docs/managing-your-server/live-tv/#fill-in-the-program-guide).
+  If a guide is listed, check **Days kept ahead**. Bosh keeps 7 days
+  by default and up to 14 days. Increase the setting if needed, then
+  choose **Fetch now** for your guide. The web guide’s date picker still covers today and
   the next 6 days. If your provider has no listings for those dates,
-  [add an XMLTV file or address](/docs/managing-your-server/live-tv/#fill-in-the-program-guide).
+  try an XMLTV guide that covers them.
 - **Wrong station or one empty row?** Bosh uses the M3U channel’s
   `tvg-id` or the Xtream guide ID to find listings. If your provider
   supplies the guide automatically, ask for the station’s ID in that
@@ -82,17 +84,23 @@ You can watch without listings, but you need them to schedule a program.
 
 ## Test a recording
 
-Your test profile needs access to a shows library for episodes or
-a movies library for movies. If you don’t see **Record**, check
-[the library and who can use it](/docs/managing-your-server/libraries/#add-a-folder-or-a-library).
+You can record on your administrator profile without changing permissions.
+[Check the recordings folder](/docs/managing-your-server/live-tv/#prepare-for-recordings)
+and make sure you have a shows library for episodes or a movies library
+for movies.
 
-1. [Check the recordings folder](/docs/managing-your-server/live-tv/#prepare-for-recordings)
-   and give your test profile [permission to record](/docs/managing-your-server/live-tv/#let-someone-watch).
-2. In **Live TV → Guide**, open a short upcoming program on that station.
+To test as a member, first [allow that profile to watch and record](/docs/managing-your-server/live-tv/#let-someone-watch)
+and check [access to the library](/docs/managing-your-server/libraries/#add-a-folder-or-a-library).
+Then switch to the member profile.
+
+1. In **Live TV → Guide**, open a short upcoming program on that station.
    [Record one airing](/docs/using-bosh/live-tv/#record-a-program-or-series)
    and look for **Scheduled** in **Recordings → Coming up**.
-3. After the program ends, open **Recordings → Recorded**. Play it
+2. After the program ends, open **Recordings → Recorded**. Play it
    and check the program, picture and sound.
+
+If **Record** is missing, check the library on your administrator
+profile. For a member, also check **Record programs**.
 
 ### Resolve a recording conflict
 
@@ -101,7 +109,8 @@ With one connection, you can only record one channel at a time.
 Even back-to-back programs on different channels can overlap if a
 recording starts early or ends late.
 
-If the limit looks wrong, confirm it with your provider. Open
+If the limit looks wrong, confirm it with your provider. If you’re
+testing as a member, switch back to your administrator profile. Open
 **Settings → Live TV → Providers** and choose **Edit** for that provider.
 
 - **M3U** — Set **Connections at once** to the confirmed limit.
@@ -115,5 +124,6 @@ again. Look for **Scheduled** beside the recording you want.
 
 If the programs still conflict, choose **Change the rule** to check
 **Start early** and **End late**. If you need both programs in full,
-look for another airing. Otherwise, choose **Skip this one** for a
-competing series episode and check the schedule again.
+look for another airing. Before choosing **Skip this one** for a competing
+series episode, check whose recording it is. Members can only skip their
+own recordings. Check the schedule again after skipping an episode.
