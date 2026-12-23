@@ -69,7 +69,8 @@ const posters = new Map(
     .filter(({ kind }) => !kind || kind === "poster")
     .map((picture) => [picture.id, artworkPicture(picture, 600, 900)]),
 );
-posters.set("short-takes", bundledPoster("short-takes.webp"));
+const shortTakesPoster = bundledPoster("short-takes.webp");
+posters.set("short-takes", shortTakesPoster);
 const backdrops = new Map(
   artwork.filter(({ kind }) => kind === "backdrop").map((picture) => [picture.id, artworkPicture(picture, 1280, 720)]),
 );
@@ -326,6 +327,7 @@ export function catalog(
           ...picture,
           id: picture.hash,
           source: picture === frame ? "generated" : "local",
+          language: picture.hash === shortTakesPoster.hash ? "en" : undefined,
           chosen: choices?.[kind] ? choices[kind] === picture.hash : !options.length,
           tone: kind === "logo" ? work.logo_tone : undefined,
         });

@@ -1816,6 +1816,7 @@ test("Short Takes shares its illustrated poster across seasons and lets Alex res
   expect(detail.poster).toMatchObject(poster);
   expect(detail.seasons).toMatchObject([{ poster }, { poster }]);
   const [choices] = (await get(artwork)).kinds;
+  expect(choices.options[0]).toMatchObject({ ...poster, language: "en" });
   const frame = choices.options.find((option) => option.source === "generated");
   await change(artwork, "PATCH", { choose: { poster: frame.id } });
   expect((await get(show + "/seasons/2")).poster.address).toBe(frame.address);
