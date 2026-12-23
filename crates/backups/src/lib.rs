@@ -602,12 +602,13 @@ impl Backups {
     }
 
     /// Why backups can't go to the folder the environment sets: it isn't
-    /// there, or takes no files. One saved was checked as it was. `None`
+    /// there, or takes no files. One saved was checked as it was, and the
+    /// data folder's own is made as it's needed. `None`
     /// while a backup or a restore runs, which say for themselves and are
     /// asked after again and again.
     pub async fn folder_problem(&self) -> Option<BackupError> {
         let folder = self.inner.configured_folder.as_deref()?;
-        if self.stage().is_some() || self.restoring().is_some() {
+        if folder == self.inner.data.join(FOLDER) || self.stage().is_some() || self.restoring().is_some() {
             return None;
         }
         check_folder(folder, self.inner.context.new_id()).await.err()
@@ -1080,9 +1081,13 @@ async fn check_folder(folder: &Path, probe: Uuid) -> Result<(), BackupError> {
         return Err(BackupError::NoFolder(folder.to_owned()));
     }
     let probe = folder.join(format!(".bosh-write-check-{probe}"));
-    let written = tokio::fs::write(&probe, b"").await;
-    let _ = tokio::fs::remove_file(&probe).await;
-    written.map_err(|err| BackupError::Folder(folder.to_owned(), err))
+    // Both in one, so a request dropped between them leaves no file.
+    let written = tokio::task::spawn_blocking(move || {
+        let written = std::fs::write(&probe, b"");
+        let _ = std::fs::remove_file(&probe);
+        written
+    });
+    written.await.map_err(io::Error::other).flatten().map_err(|err| BackupError::Folder(folder.to_owned(), err))
 }
 
 /// Whether the daily backup at `daily_at` (minutes after midnight in the

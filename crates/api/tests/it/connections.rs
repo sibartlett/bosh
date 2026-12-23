@@ -452,7 +452,11 @@ async fn a_tmdb_key_the_environment_sets_is_shown_used_and_tested() {
     let s = server_with(Some(OWNER), vec![set("ffffffffffffffffffffffffffffffff")]).await;
     let refused = s.send(Method::PATCH, &uri, Some(json!({}))).await;
     assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(json(refused).await["details"]["reason"], "tmdb.key_refused");
+    let refused = json(refused).await;
+    assert_eq!(refused["details"]["reason"], "tmdb.key_refused");
+    assert_eq!(refused["message"], "The connection didn't open. Check its settings.", "no change was sent");
+    let list = json(s.send(Method::GET, "/api/v1/connections", None).await).await;
+    assert_eq!((&list["items"][0]["name"], &list["items"][0]["health"]["state"]), (&json!("TMDB"), &json!("offline")));
 }
 
 #[tokio::test]

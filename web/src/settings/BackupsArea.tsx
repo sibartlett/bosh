@@ -514,9 +514,7 @@ function Where({ data }: { data: BackupsPage }) {
     <Section id="backups-where" title={t("where.title")}>
       {problem && (
         <Notice tone="problem" title={t("where.cantBackUp")}>
-          <span className="[overflow-wrap:anywhere]">
-            {failedBecause(problem)}
-          </span>
+          <span className="[overflow-wrap:anywhere]">{failedBecause(problem)}</span>
         </Notice>
       )}
       <dl className="flex flex-col gap-1">

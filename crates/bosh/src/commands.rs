@@ -31,7 +31,7 @@ fn runtime() -> Result<tokio::runtime::Runtime, RunError> {
 /// `bosh backup`.
 pub fn backup(flags: &Flags, to: Option<&Path>) -> Result<(), RunError> {
     let config = Config::resolve(flags)?;
-    let folder = environment::backup_folder(&|name| std::env::var_os(name))?;
+    let folder = if to.is_none() { environment::backup_folder(&|name| std::env::var_os(name))? } else { None };
     let data = config.data_dir.clone();
     if !data.join(database::FILE_NAME).exists() {
         return Err(RunError::Command(format!("there's no database in {} to back up", data.display())));
@@ -89,7 +89,7 @@ pub fn restore(
     back_up_first: bool,
 ) -> Result<(), RunError> {
     let config = Config::resolve(flags)?;
-    let backup_folder = environment::backup_folder(&|name| std::env::var_os(name))?;
+    let backup_folder = if back_up_first { environment::backup_folder(&|name| std::env::var_os(name))? } else { None };
     let folder = lock_stopped(&config, "or restore from Settings → Backups")?;
     let data = folder.path().to_owned();
     let file: PathBuf = file.to_owned();

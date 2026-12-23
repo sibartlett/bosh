@@ -653,6 +653,12 @@ async fn the_environments_folder_is_used_over_the_one_saved_which_stays() {
     assert!(matches!(configured.folder_problem().await, Some(BackupError::NoFolder(_))));
     assert!(matches!(configured.back_up(Kind::Daily).await, Err(BackupError::NoFolder(_))));
     assert!(!gone.exists(), "a share that isn't mounted isn't made");
+
+    let own = Some(s.dir.path().join("backups"));
+    let context = s.backups.context().clone();
+    let own = Backups::new(context, s.db.clone(), s.dir.path(), own, None, Backups::no_uploads());
+    assert!(own.folder_problem().await.is_none(), "the data folder's own is made as it's needed");
+    own.back_up(Kind::Daily).await.unwrap();
 }
 
 #[tokio::test]

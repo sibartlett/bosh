@@ -876,6 +876,22 @@ async fn a_failure_that_comes_and_goes_ends_with_the_right_word() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_connection_not_used_now_leaves_no_alert_open() {
+    let s = server().await;
+    let failing = "INSERT INTO notification_failures(kind,subject,since,told) VALUES
+        ('connection_unhealthy',x'00000000000000000000000000000001',1,1),
+        ('connection_unhealthy',x'00000000000000000000000000000002',1,1),
+        ('location_offline',x'00000000000000000000000000000001',1,1)";
+    as_administrator(&s, &[failing]).await;
+    let (kept, other) = (Uuid::from_u128(2), Uuid::from_u128(1));
+    notifications::alerts::only_connections(&s.db, &[kept]).await.unwrap();
+    let told = async |kind, id| notifications::alerts::told(&s.db, kind, id).await.unwrap();
+    assert_eq!(told("connection_unhealthy", kept).await, Some(1));
+    assert_eq!(told("connection_unhealthy", other).await, None);
+    assert_eq!(told("location_offline", other).await, Some(1), "a location's, not a connection's");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_location_taken_away_while_offline_isnt_said_to_have_recovered() {
     let s = server().await;
     let gone = "INSERT INTO notification_failures(kind,subject,since,told) VALUES('location_offline',x'00000000000000000000000000000099',1,1)";

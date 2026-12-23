@@ -332,6 +332,15 @@ fn run_once(
             db.close().await;
             return Err(RunError::MailServer(err));
         }
+        match connections.store().list().await {
+            Ok(listed) => {
+                let ids: Vec<_> = listed.iter().map(|info| info.id).collect();
+                if let Err(err) = notifications::alerts::only_connections(&db, &ids).await {
+                    tracing::warn!("alerts about connections not used now can't be closed: {err}");
+                }
+            }
+            Err(err) => tracing::warn!("the connections can't be read, to close alerts about others: {err}"),
+        }
         // The parts register their jobs' handlers and schedules here as
         // they're built.
         let (health_check, health_schedule) = connections.health_check();

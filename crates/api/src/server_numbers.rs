@@ -5,6 +5,7 @@
 //! administrator reads the same.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use axum::Json;
 use axum::extract::rejection::QueryRejection;
@@ -149,8 +150,10 @@ pub(crate) async fn server(State(state): State<AppState>, headers: HeaderMap) ->
         software: video.saturating_sub(hardware),
     };
     let folders = folders(&state, machine).await;
-    // Reading each disk asks the system: off the async threads.
-    let disks = tokio::task::spawn_blocking(move || playback::machine::disks(&folders)).await.unwrap_or_default();
+    // Reading each disk asks the system: off the async threads, and no
+    // longer than a share that hangs may hold up the rest of the page.
+    let look = tokio::task::spawn_blocking(move || playback::machine::disks(&folders));
+    let disks = tokio::time::timeout(DISKS_WITHIN, look).await.unwrap_or(Ok(Vec::new())).unwrap_or_default();
     Json(ServerNumbers {
         // The latest of the last few that read them: one read that failed
         // leaves the panel as it was, but an old reading isn't now.
@@ -161,6 +164,10 @@ pub(crate) async fn server(State(state): State<AppState>, headers: HeaderMap) ->
     })
     .into_response()
 }
+
+/// How long a pass waits for the disks: a share that stopped answering can
+/// hold a look at them for hours, and everything else goes on.
+pub(crate) const DISKS_WITHIN: Duration = Duration::from_secs(5);
 
 /// The folders Bosh keeps things in: the data folder, transcoding and
 /// backups in it (or in the folder chosen for them), and the libraries'

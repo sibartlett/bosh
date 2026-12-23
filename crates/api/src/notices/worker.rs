@@ -11,7 +11,6 @@ use notifications::{
 use playback::machine::{Disk, Kept};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
-use std::time::Duration;
 use uuid::Uuid;
 
 pub(super) type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -194,9 +193,6 @@ impl Api {
 
 /// A server still starting has no transcoder yet: not a failure for this long.
 const TRANSCODER_STARTS_WITHIN: i64 = 2 * 60 * 1000;
-/// How long a pass waits for the disks: a share that stopped answering can
-/// hold a look at them for hours, and everything else goes on.
-const DISKS_WITHIN: Duration = Duration::from_secs(5);
 /// What a look that took longer than this found is too old to tell.
 const DISKS_FRESH: i64 = 2 * 60 * 1000;
 /// What a transcoder that lost its hardware encoder is an incident of,
@@ -217,7 +213,7 @@ async fn low_disk(looks: &mut Looks, folders: Vec<(Kept, Option<String>, PathBuf
         });
     }
     let looked = looks.iter_mut().map(async |(path, (began, look))| {
-        let disks = tokio::time::timeout(DISKS_WITHIN, look).await.ok()?;
+        let disks = tokio::time::timeout(crate::server_numbers::DISKS_WITHIN, look).await.ok()?;
         Some((path.clone(), *began, disks.unwrap_or_default()))
     });
     let (mut low, mut read, mut done) = (false, false, Vec::new());

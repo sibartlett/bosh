@@ -368,7 +368,8 @@ impl Connections {
     /// open, and one that wasn't is opened again in the background, so the
     /// answer waits on one open, never two. An open that starts after it,
     /// by another change or the health check, isn't overtaken by it. One the
-    /// environment sets only opens again, with no change to make.
+    /// environment sets only opens again, with no change to make, and is
+    /// offline if it doesn't.
     pub async fn change(
         &self,
         id: Uuid,
@@ -380,9 +381,8 @@ impl Connections {
             return Err(OpenFailed::NotFound);
         };
         if before.configured && name.is_none() && settings == serde_json::json!({}) {
-            // Nothing's saved, so there's nothing to put back: what's open
-            // stays open if this doesn't.
-            let summary = self.open_as(id, self.begin(), None, OnFailure::Retry).await?;
+            // Nothing's saved, so there's nothing to put back.
+            let summary = self.open(id).await?;
             return Ok((before, summary));
         }
         // What's open with the settings before, if anything.
