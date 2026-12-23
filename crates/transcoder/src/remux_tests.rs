@@ -1008,8 +1008,9 @@ fn a_remux_begun_part_way_has_its_segments_pictures() {
             options: TranscodeOptions { throttle: false, ..Default::default() },
             ..Default::default()
         };
-        let keyframes: Vec<i64> =
-            video_packets(&input).iter().filter_map(|l| crate::keyframes::parse_packet_line(l)).collect();
+        let (ffmpeg, background) = (ff(), crate::background::Background::new());
+        let scan = crate::keyframes::scan(&ffmpeg, &background, &input);
+        let keyframes = tokio::runtime::Runtime::new().unwrap().block_on(scan).unwrap();
         let plan = Plan::build(&req, &media, &ff(), Some(&keyframes)).unwrap();
         assert!(plan.video.as_ref().unwrap().copy && plan.segment_count() >= 5, "{name}: {:?}", plan.boundaries);
         let ctx =

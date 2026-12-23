@@ -29,7 +29,7 @@ use crate::plan::{
     MAX_DURATION_MS, PLACEBO_CURVE, PLACEBO_FALLBACK_PEAK, PLACEBO_STATIC_PEAK, TextSource, ZSCALE_TONEMAP,
     placebo_still_options, untagged_hdr_fix,
 };
-use crate::probe::Prober;
+use crate::probe::{Prober, Unread, Waits, probe_error};
 use crate::util::{MEDIA_INPUT_OPTIONS, file_key, input_arg, input_options, secs, touch, write_atomically};
 use crate::webvtt::{self, Event};
 
@@ -97,6 +97,10 @@ const PASSES: usize = 2;
 const UNREADABLE_KEPT: usize = 1_000;
 /// How long a track whose pass failed answers with that failure.
 const FAILED_PASS_KEPT: Duration = Duration::from_secs(30 * 60);
+/// The same where the file couldn't be read, which may pass: long enough that
+/// a player asking every few seconds hears of it, rather than start another
+/// pass over a file with a bad sector each time.
+const UNREAD_PASS_KEPT: Duration = Duration::from_secs(60);
 /// How many failed passes are remembered.
 const FAILED_PASSES_KEPT: usize = 1_000;
 /// How long a first answer for a picture track waits for FFmpeg to have
@@ -530,7 +534,7 @@ impl Extractor {
         if let Some(index) = stream {
             let media = match start.media {
                 Some(media) => media,
-                None => self.prober.probe(path).await.map_err(|e| ApiError::Failed(format!("probe failed: {e:#}")))?,
+                None => self.prober.probe(path).await.map_err(probe_error)?,
             };
             let picture = media
                 .streams
@@ -671,11 +675,14 @@ impl Extractor {
             // Stopped just past the most that is kept.
             .args(["-fs", &(MAX_EXTRACTED + 1).to_string()])
             .arg(input_arg(&part));
-        let _permit = self.passes.acquire().await.map_err(|e| ApiError::Internal(e.into()))?;
         // A window a failed read through the Cues left is served meanwhile.
         let window = self.subs_dir.join(window_name(track));
         let written = || mark_written(&[part.as_path(), window.as_path()]);
-        let result = kept_fresh(run_capture(cmd, (self.pass_time)(path)), self.keep_fresh, written).await;
+        let pass = async {
+            let _permit = self.passes.acquire().await.map_err(|e| ApiError::Internal(e.into()))?;
+            kept_fresh(run_capture(cmd, (self.pass_time)(path)), self.keep_fresh, written).await
+        };
+        let result = self.prober.unless_unread(path, Waits::Player, pass).await;
         let result = match result {
             Ok(_) => match tokio::fs::metadata(&part).await {
                 Ok(made) if made.len() > MAX_EXTRACTED => {
@@ -792,8 +799,11 @@ impl Extractor {
             .arg("-i")
             .arg(input_arg(path))
             .args(["-map", "0:s:0", "-c:s", "webvtt", "-f", "webvtt", "pipe:1"]);
-        let _permit = self.limiter.acquire().await.map_err(|e| ApiError::Internal(e.into()))?;
-        let (out, _) = run_capture(cmd, Duration::from_secs(60)).await?;
+        let run = async {
+            let _permit = self.limiter.acquire().await.map_err(|e| ApiError::Internal(e.into()))?;
+            run_capture(cmd, Duration::from_secs(60)).await
+        };
+        let (out, _) = self.prober.unless_unread(path, Waits::Player, run).await?;
         let text = String::from_utf8_lossy(&out).into_owned();
         if !text.starts_with("WEBVTT") {
             return Err(ApiError::Failed("subtitle conversion produced no output".into()));
@@ -854,17 +864,17 @@ impl Extractor {
     }
 
     /// Why the latest pass over a whole file for `track` failed, when it did
-    /// within [`FAILED_PASS_KEPT`].
+    /// lately ([`failure_kept`]).
     fn failed_pass(&self, track: &str) -> Option<Arc<ApiError>> {
         let failed = self.failed_passes.lock();
         let (_, at, err) = failed.iter().rev().find(|(t, ..)| t == track)?;
-        (at.elapsed() < FAILED_PASS_KEPT).then(|| err.clone())
+        (at.elapsed() < failure_kept(err)).then(|| err.clone())
     }
 
     fn remember_failed_pass(&self, track: &str, err: Arc<ApiError>) {
-        tracing::debug!("subtitle track {track}: its pass failed, said for {} min", FAILED_PASS_KEPT.as_secs() / 60);
+        tracing::debug!("subtitle track {track}: its pass failed, said for {} s", failure_kept(&err).as_secs());
         let mut failed = self.failed_passes.lock();
-        failed.retain(|(t, at, _)| t != track && at.elapsed() < FAILED_PASS_KEPT);
+        failed.retain(|(t, at, err)| t != track && at.elapsed() < failure_kept(err));
         if failed.len() >= FAILED_PASSES_KEPT {
             failed.pop_front();
         }
@@ -941,7 +951,6 @@ impl Extractor {
             return Ok(text);
         }
         let text_streams: Vec<i64> = media.streams.iter().filter(|s| s.is_text_subtitle()).map(|s| s.index).collect();
-        let _permit = self.passes.acquire().await.map_err(|e| ApiError::Internal(e.into()))?;
         match self.extract_vtt(path, key, &text_streams).await {
             Err(err) if retry_alone(&err, text_streams.len()) => {
                 tracing::debug!("subtitles of {} extracted alone: {err:?}", path.display());
@@ -955,7 +964,7 @@ impl Extractor {
     /// The media facts of a file (cached per file version), checking that
     /// stream `index` is a text track.
     async fn text_track(&self, path: &Path, index: i64) -> ApiResult<Arc<MediaInfo>> {
-        let media = self.prober.probe(path).await.map_err(|e| ApiError::Failed(format!("probe failed: {e:#}")))?;
+        let media = self.prober.probe(path).await.map_err(probe_error)?;
         if !media.streams.iter().any(|s| s.index == index && s.is_text_subtitle()) {
             return Err(ApiError::BadRequest(format!("stream {index} is not a text subtitle track")));
         }
@@ -974,8 +983,11 @@ impl Extractor {
             outputs.push((part, self.subs_dir.join(format!("{key}_{index}.vtt"))));
         }
         let parts: Vec<&Path> = outputs.iter().map(|(part, _)| part.as_path()).collect();
-        let result =
-            kept_fresh(run_capture(cmd, (self.pass_time)(path)), self.keep_fresh, || mark_written(&parts)).await;
+        let pass = async {
+            let _permit = self.passes.acquire().await.map_err(|e| ApiError::Internal(e.into()))?;
+            kept_fresh(run_capture(cmd, (self.pass_time)(path)), self.keep_fresh, || mark_written(&parts)).await
+        };
+        let result = self.prober.unless_unread(path, Waits::Player, pass).await;
         for (part, done) in &outputs {
             // Only complete files, flushed to disk, get their final name.
             if result.is_ok() && flush(part).await.is_ok() {
@@ -994,9 +1006,10 @@ impl Extractor {
     pub async fn extract_ass(&self, input: &Path, source: &TextSource, out: &Path) -> ApiResult<()> {
         let mut cmd = self.ff.command();
         cmd.args(["-loglevel", "error", "-y"]);
-        match source {
+        let read = match source {
             TextSource::Embedded(index) => {
                 cmd.args(input_options(input)).arg("-i").arg(input_arg(input)).args(["-map", &format!("0:{index}")]);
+                input
             }
             TextSource::File(path) => {
                 if let Ok(head) = read_head(path, CHARSET_SAMPLE).await
@@ -1005,10 +1018,12 @@ impl Extractor {
                     cmd.args(["-sub_charenc", charset]);
                 }
                 cmd.args(MEDIA_INPUT_OPTIONS).arg("-i").arg(input_arg(path)).args(["-map", "0:s:0"]);
+                path
             }
-        }
+        };
         cmd.args(["-c:s", "ass", "-f", "ass"]).arg(out);
-        run_capture(cmd, Duration::from_secs(20 * 60)).await.map(|_| ())
+        let run = run_capture(cmd, Duration::from_secs(20 * 60));
+        self.prober.unless_unread(read, Waits::Player, run).await.map(|_| ())
     }
 
     /// The folder of the fonts attached to `input` (a Matroska file), for
@@ -1635,7 +1650,7 @@ fn read_through_cues(path: &Path, media: &MediaInfo, index: i64, target: &Path) 
 /// couldn't be converted, not when it ran out of time (reading the file
 /// again takes as long).
 fn retry_alone(err: &ApiError, tracks: usize) -> bool {
-    tracks > 1 && !matches!(err, ApiError::Timeout(_))
+    tracks > 1 && matches!(err, ApiError::Failed(_))
 }
 
 /// How often work over whole files (a pass, seek previews) marks what it
@@ -1766,9 +1781,17 @@ fn as_webvtt(
     Ok(out)
 }
 
+/// How long a track whose pass failed with `err` answers with it.
+fn failure_kept(err: &ApiError) -> Duration {
+    match err {
+        ApiError::Internal(why) if why.is::<Unread>() => UNREAD_PASS_KEPT,
+        _ => FAILED_PASS_KEPT,
+    }
+}
+
 /// `value` from one time base to another (`(num, den)`), rounded half away
 /// from zero, as FFmpeg's `av_rescale_q`; `None` when it doesn't fit.
-fn rescale(value: i64, from: (i64, i64), to: (i64, i64)) -> Option<i64> {
+pub(crate) fn rescale(value: i64, from: (i64, i64), to: (i64, i64)) -> Option<i64> {
     let (b, c) = (from.0 as i128 * to.1 as i128, from.1 as i128 * to.0 as i128);
     let n = (value as i128 * b).abs();
     let q = (n + c / 2) / c;
@@ -1946,6 +1969,9 @@ pub(crate) async fn run_capture(mut cmd: tokio::process::Command, timeout: Durat
         return Err(ApiError::Failed(format!("ffmpeg wrote more than {} MB", MAX_CAPTURE >> 20)));
     };
     if !status.success() {
+        if let Some(unread) = Unread::in_log(&stderr) {
+            return Err(ApiError::Internal(unread.into()));
+        }
         let message = stderr.lines().last().unwrap_or("ffmpeg failed").to_owned();
         return Err(ApiError::Failed(message));
     }
@@ -2049,7 +2075,7 @@ impl Drop for Lock<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::program;
+    use crate::testing::{eventually, program};
 
     #[test]
     fn attached_fonts_are_kept_once_per_file() {
@@ -2304,17 +2330,6 @@ mod tests {
 
     fn extractions(extractor: &Extractor) -> u64 {
         extractor.metrics.subtitle_extractions.load(Ordering::Relaxed)
-    }
-
-    /// Waits for `check` to hold (work running on its own), 10 seconds at most.
-    async fn eventually(check: impl Fn() -> bool) {
-        for _ in 0..1_000 {
-            if check() {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        panic!("condition not reached");
     }
 
     #[tokio::test]
@@ -2610,6 +2625,53 @@ Hi
         assert!(extractor.subtitle(&name, Some(2)).await.is_err());
         assert_eq!(ffmpeg_runs(dir.path()).len(), 4);
         assert!(extractor.failed_pass(&track).is_some());
+    }
+
+    /// FFmpeg fails the same way on a damaged file and on one whose share
+    /// has dropped since it was probed: the second is read again soon.
+    #[tokio::test]
+    async fn a_file_that_cannot_be_read_now_is_read_again_soon() {
+        let dir = crate::testing::tempdir();
+        let extractor = Arc::new(extractor_with(dir.path(), crate::testing::failing(dir.path())));
+        let [movie, away, drops] = ["movie.mkv", "away.mkv", "drops"].map(|name| dir.path().join(name));
+        std::fs::rename(unplaced_movie().write(dir.path()), &movie).unwrap();
+        extractor.prober.remember(&movie, matroska::tests::movie_media());
+        let name = movie.to_string_lossy().into_owned();
+        let srt = dir.path().join("movie.srt");
+        std::fs::write(&srt, "1\n00:00:01,000 --> 00:00:02,000\nHello\n").unwrap();
+
+        std::fs::write(&drops, b"").unwrap();
+        let (track, ass) = (TextSource::Embedded(4), dir.path().join("burned.ass"));
+        for asked in ["text", "pictures", "burned in"] {
+            let failed = match asked {
+                "text" => extractor.subtitle(&name, Some(2)).await.map(|_| ()),
+                "pictures" => extractor.subtitle_matroska(&name, None).await.map(|_| ()),
+                _ => extractor.extract_ass(&movie, &track, &ass).await,
+            };
+            assert!(matches!(&failed, Err(ApiError::Internal(_))), "{asked}: {failed:?}");
+            std::fs::rename(&away, &movie).unwrap();
+        }
+        // Not at once: a player asks every few seconds.
+        assert!(matches!(extractor.subtitle(&name, Some(2)).await, Err(ApiError::Internal(_))));
+        let Some(a_minute_ago) = Instant::now().checked_sub(UNREAD_PASS_KEPT) else { return };
+        extractor.failed_passes.lock().iter_mut().for_each(|(_, at, _)| *at = a_minute_ago);
+        // It is back, and damaged after all.
+        std::fs::remove_file(&drops).unwrap();
+        for failed in [
+            extractor.subtitle(&name, Some(2)).await.map(|_| ()),
+            extractor.extract_ass(&movie, &track, &ass).await,
+            extractor.subtitle(&srt.to_string_lossy(), None).await.map(|_| ()),
+        ] {
+            assert!(matches!(failed, Err(ApiError::Failed(_))), "{failed:?}");
+        }
+        assert_eq!(extractor.failed_passes.lock().len(), 1);
+
+        // Its log tells of a read error even where it can be read a moment
+        // later.
+        let said = "[in#0/matroska,webm @ 0x5580] Error during demuxing: Input/output error";
+        let cut = program(dir.path(), &format!("echo '{said}' >&2; exit 1"), &format!("echo {said}>&2& exit /b 1"));
+        let failed = run_capture(crate::util::command(cut), Duration::from_secs(30)).await.unwrap_err();
+        assert_eq!(failure_kept(&failed), UNREAD_PASS_KEPT, "{failed:?}");
     }
 
     /// A Matroska file of a PGS track, as FFmpeg is writing it: its

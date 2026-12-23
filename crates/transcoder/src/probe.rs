@@ -6,7 +6,7 @@
 //! and Dolby Vision detection. Results are cached in memory per file version.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::fs::File;
+use std::fs::{File, Metadata};
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::Arc;
@@ -20,11 +20,12 @@ use transcoder_api::{
     Chapter, DolbyVisionLayer, DynamicRange, MediaInfo, MediaStream, StreamKind, is_text_subtitle_codec,
 };
 
+use crate::error::{ApiError, ApiResult};
 use crate::ffmpeg::Ffmpeg;
 use crate::metrics::Metrics;
 use crate::plan::MAX_DURATION_MS;
-use crate::trickplay::{FILE_LOOK, bounded, read_midway, read_throughout};
-use crate::util::{file_key, input_arg, input_options};
+use crate::trickplay::{FILE_LOOK, bounded, read_error, read_midway, read_throughout};
+use crate::util::{file_key, file_key_of, input_arg, input_options};
 
 /// The version of what a probe reads ([`transcoder_api::Capabilities::probe_version`]):
 /// raised whenever probes read more of a file than before, so the server
@@ -61,15 +62,88 @@ pub struct Prober {
     /// Slots of their own for probes a playback waits for, so that they
     /// don't wait behind a library scan's.
     urgent: Semaphore,
-    /// Reads of files FFprobe couldn't read or may have read in part
-    /// ([`Self::unread`]): a share that doesn't answer holds a blocking
-    /// thread for each, and no more than these.
-    looks: Arc<Semaphore>,
+    looks: Looks,
     cache: Mutex<ProbeCache>,
 }
 
 /// Probes a playback waits for, read at the same time beside the others.
 const URGENT_PROBES: usize = 2;
+
+/// Who waits for a probe or a look at a file: a player, or work in the
+/// background.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Waits {
+    Player,
+    Background,
+}
+
+/// What tells drives apart: the device on Unix, and on Windows what the path
+/// starts with, a drive's letter or a share.
+#[cfg(unix)]
+type DriveId = u64;
+#[cfg(not(unix))]
+type DriveId = std::ffi::OsString;
+
+/// The drive or share a file is on, told while it still answers: asking one
+/// that doesn't would wait with it. Files whose drive can't be told count as
+/// on one.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Drive(Option<DriveId>);
+
+impl Drive {
+    /// The drive of the file at `path`, asked for now, off the async workers.
+    /// An address has none.
+    pub fn ask(path: &Path) -> impl Future<Output = Self> + use<> {
+        let file = (!crate::source::is_remote(path)).then(|| path.to_owned());
+        let asked = tokio::task::spawn_blocking(move || {
+            let file = file?;
+            std::fs::metadata(&file).ok().map(|meta| Self::told(&file, &meta))
+        });
+        async move {
+            let told = tokio::time::timeout(FILE_LOOK, asked).await;
+            told.ok().and_then(Result::ok).flatten().unwrap_or(Self(None))
+        }
+    }
+
+    /// The drive of the file at `path`, from what the system said of it.
+    #[cfg(unix)]
+    pub fn told(_: &Path, meta: &Metadata) -> Self {
+        Self(Some(std::os::unix::fs::MetadataExt::dev(meta)))
+    }
+
+    /// The drive of the file at `path`, from what the system said of it.
+    #[cfg(not(unix))]
+    pub fn told(path: &Path, _: &Metadata) -> Self {
+        let prefix = path.components().next().and_then(|first| match first {
+            std::path::Component::Prefix(prefix) => Some(prefix.as_os_str().to_ascii_lowercase()),
+            _ => None,
+        });
+        Self(prefix)
+    }
+}
+
+/// Reads of files FFprobe couldn't read or may have read in part
+/// ([`Prober::unread`]). One that doesn't answer holds a blocking thread, so
+/// each drive has a few at most: a share that hangs holds its own, not those
+/// of files on others. Those a player waits for are apart, so that they don't
+/// wait behind a library scan's.
+struct Looks {
+    background: usize,
+    drives: Mutex<HashMap<(Drive, Waits), Arc<Semaphore>>>,
+}
+
+impl Looks {
+    fn of(&self, drive: &Drive, waits: Waits) -> Arc<Semaphore> {
+        let mut drives = self.drives.lock();
+        // Those in use alone are kept: a share mounted again is another device.
+        drives.retain(|_, looks| Arc::strong_count(looks) > 1);
+        let most = match waits {
+            Waits::Player => URGENT_PROBES,
+            Waits::Background => self.background,
+        };
+        drives.entry((drive.clone(), waits)).or_insert_with(|| Arc::new(Semaphore::new(most))).clone()
+    }
+}
 
 #[derive(Default)]
 struct ProbeCache {
@@ -84,30 +158,40 @@ impl Prober {
             metrics,
             limiter: Semaphore::new(concurrency.max(1)),
             urgent: Semaphore::new(URGENT_PROBES),
-            looks: Arc::new(Semaphore::new(concurrency.max(1) + URGENT_PROBES)),
+            looks: Looks { background: concurrency.max(1), drives: Mutex::default() },
             cache: Mutex::default(),
         }
     }
 
     pub async fn probe(&self, path: &Path) -> anyhow::Result<Arc<MediaInfo>> {
-        self.probe_with(path, &self.limiter).await
+        self.probe_with(path, Waits::Background).await
     }
 
     /// [`Self::probe`] for a playback waiting for it: on slots of its own,
     /// not in line behind the others.
     pub async fn probe_now(&self, path: &Path) -> anyhow::Result<Arc<MediaInfo>> {
-        self.probe_with(path, &self.urgent).await
+        self.probe_with(path, Waits::Player).await
     }
 
-    async fn probe_with(&self, path: &Path, slots: &Semaphore) -> anyhow::Result<Arc<MediaInfo>> {
-        let key = file_key(path).with_context(|| format!("cannot access {}", path.display()))?;
+    async fn probe_with(&self, path: &Path, waits: Waits) -> anyhow::Result<Arc<MediaInfo>> {
+        let accessed = || format!("cannot access {}", path.display());
+        let (key, drive) = if crate::source::is_remote(path) {
+            (file_key(path).with_context(accessed)?, Drive(None))
+        } else {
+            let meta = std::fs::metadata(path).with_context(accessed)?;
+            (file_key_of(path, &meta), Drive::told(path, &meta))
+        };
         if let Some(hit) = self.cache.lock().map.get(&key) {
             return Ok(hit.clone());
         }
+        let slots = match waits {
+            Waits::Player => &self.urgent,
+            Waits::Background => &self.limiter,
+        };
         let _permit = slots.acquire().await?;
         let started = Instant::now();
         Metrics::inc(&self.metrics.probes);
-        let result = self.read(path).await;
+        let result = self.read(path, &self.looks.of(&drive, waits)).await;
         self.metrics
             .probe_ms_total
             .fetch_add(started.elapsed().as_millis() as u64, std::sync::atomic::Ordering::Relaxed);
@@ -155,13 +239,13 @@ impl Prober {
     /// or [`Unread`] where it can't be read now. FFprobe itself fails alike on
     /// both, and says nothing of a read error once it has the streams: an
     /// MPEG-TS file, whose length it reads off its end, then seems shorter.
-    async fn read(&self, path: &Path) -> anyhow::Result<MediaInfo> {
+    async fn read(&self, path: &Path, looks: &Arc<Semaphore>) -> anyhow::Result<MediaInfo> {
         let mut probed = self.run_ffprobe(path).await;
         for again in [true, false] {
             if !probed.as_ref().is_err_and(|err| err.is::<Rejected>()) {
                 break;
             }
-            if let Some(unread) = self.unread(path, read_throughout).await {
+            if let Some(unread) = look_at(path, looks, read_throughout).await {
                 return Err(unread.into());
             }
             // A share that reconnects fails the reads under way, and takes
@@ -170,40 +254,38 @@ impl Prober {
                 probed = self.run_ffprobe(path).await;
             }
         }
-        // Not where shares that don't answer hold every look, as the file may
-        // be on another, unless its length could be wrong.
-        if probed.as_ref().is_ok_and(|media| self.looks.available_permits() > 0 || !length_at_start(media))
-            && let Some(unread) = self.unread(path, read_midway).await
+        // Not where files that don't answer hold every look at this drive (which
+        // may be several, pooled), unless its length could be wrong.
+        if probed.as_ref().is_ok_and(|media| looks.available_permits() > 0 || !length_at_start(media))
+            && let Some(unread) = look_at(path, looks, read_midway).await
         {
             return Err(unread.into());
         }
         probed
     }
 
-    /// Why `path` can't be read now, if `look` ([`read_throughout`],
-    /// [`read_midway`]) fails on it, given its size. An address isn't tried.
-    pub async fn unread(
+    /// Why the file at `path`, on `drive`, can't be read now, where it can't.
+    pub async fn unread(&self, path: &Path, drive: &Drive, waits: Waits) -> Option<Unread> {
+        look_at(path, &self.looks.of(drive, waits), read_throughout).await
+    }
+
+    /// What comes of `run`, an FFmpeg run over `path`. It fails the same way
+    /// on a damaged file and on one that can't be read: the second isn't the
+    /// file's failure ([`Unread`]), and is asked for again later.
+    pub async fn unless_unread<T>(
         &self,
         path: &Path,
-        look: impl FnOnce(&mut File, u64) -> std::io::Result<()> + Send + 'static,
-    ) -> Option<Unread> {
-        if crate::source::is_remote(path) {
-            return None;
+        waits: Waits,
+        run: impl Future<Output = ApiResult<T>>,
+    ) -> ApiResult<T> {
+        let drive = Drive::ask(path);
+        let ran = run.await;
+        if matches!(ran, Err(ApiError::Failed(_)))
+            && let Some(unread) = self.unread(path, &drive.await, waits).await
+        {
+            return Err(ApiError::Internal(unread.into()));
         }
-        let file = path.to_owned();
-        let read = bounded(self.looks.clone(), FILE_LOOK, move || {
-            let read = File::open(&file).and_then(|mut file| {
-                let size = file.metadata()?.len();
-                look(&mut file, size)
-            });
-            Some(read)
-        });
-        let why = match read.await {
-            Ok(Some(read)) => read.err()?.to_string(),
-            Ok(None) => "no answer within a minute".to_owned(),
-            Err(why) => why.to_string(),
-        };
-        Some(Unread(format!("{} couldn't be read: {why}", path.display())))
+        ran
     }
 
     async fn run_ffprobe(&self, path: &Path) -> anyhow::Result<MediaInfo> {
@@ -374,6 +456,44 @@ impl Prober {
         let times: Vec<i64> =
             String::from_utf8_lossy(&output.stdout).lines().filter_map(|l| l.trim().parse().ok()).collect();
         steps_back(&times) > 1
+    }
+}
+
+/// Why `path` can't be read now, if `look` ([`read_throughout`],
+/// [`read_midway`]) fails on it, given its size, with one of `looks`. An
+/// address isn't tried.
+async fn look_at(
+    path: &Path,
+    looks: &Arc<Semaphore>,
+    look: impl FnOnce(&mut File, u64) -> std::io::Result<()> + Send + 'static,
+) -> Option<Unread> {
+    if crate::source::is_remote(path) {
+        return None;
+    }
+    let file = path.to_owned();
+    let read = bounded(looks.clone(), FILE_LOOK, move || {
+        let read = File::open(&file).and_then(|mut file| {
+            let size = file.metadata()?.len();
+            look(&mut file, size)
+        });
+        Some(read)
+    });
+    let why = match read.await {
+        Ok(Some(read)) => read.err()?.to_string(),
+        Ok(None) => "no answer within a minute".to_owned(),
+        Err(why) => why.to_string(),
+    };
+    Some(Unread(format!("{} couldn't be read: {why}", path.display())))
+}
+
+/// What a probe that failed answers. Only a file ffprobe couldn't read is
+/// the file's failure; one that can't be read now, a timeout (a share whose
+/// disks sleep) or ffprobe failing to start may pass.
+pub fn probe_error(err: anyhow::Error) -> ApiError {
+    if err.is::<Rejected>() {
+        ApiError::Failed(format!("probe failed: {err:#}"))
+    } else {
+        ApiError::Internal(err.context("probe failed"))
     }
 }
 
@@ -584,6 +704,14 @@ fn enhancement_layer(metadata: &serde_json::Value) -> Option<DolbyVisionLayer> {
 /// permission): not the file's failure, and worth trying again later.
 #[derive(Debug)]
 pub struct Unread(String);
+
+impl Unread {
+    /// The read error that cut short an FFmpeg run, where its `log` says one
+    /// did ([`read_error`]).
+    pub fn in_log(log: &str) -> Option<Self> {
+        read_error(log).map(|error| Self(format!("the file couldn't be read to its end: {error}")))
+    }
+}
 
 impl std::fmt::Display for Unread {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -1050,7 +1178,7 @@ mod tests {
         let waits = Duration::from_millis(200);
         assert!(tokio::time::timeout(waits, prober.probe(&movie)).await.is_err(), "in line");
         // Run at once (and fail: there's no ffprobe here).
-        let urgent = tokio::time::timeout(waits, prober.probe_now(&movie)).await;
+        let urgent = tokio::time::timeout(Duration::from_secs(30), prober.probe_now(&movie)).await;
         assert!(urgent.is_ok_and(|r| r.is_err()), "not in line");
     }
 
@@ -1142,22 +1270,62 @@ mod tests {
         assert_eq!(prober.probe(&film).await.unwrap().duration_ms, Some(1_000));
     }
 
-    /// Shares that don't answer hold every look: a file on another, which
-    /// FFprobe read, doesn't wait for them. A shorter length than the file's
-    /// is still never kept.
+    /// Takes every look at files on `drive`, as files that don't answer do.
+    fn hold(prober: &Prober, drive: &Drive, waits: Waits) -> tokio::sync::OwnedSemaphorePermit {
+        let looks = prober.looks.of(drive, waits);
+        let every = looks.available_permits() as u32;
+        looks.try_acquire_many_owned(every).unwrap()
+    }
+
+    /// A share that hangs holds every look at its own files: one on another
+    /// drive is told from a damaged one all the same, and a short length is
+    /// still found out. Nor does a player wait for the looks a library scan
+    /// holds on the file's own drive.
     #[tokio::test]
-    async fn a_probe_does_not_wait_for_shares_that_do_not_answer() {
+    async fn looks_at_a_share_that_hangs_hold_up_no_other_drive_nor_a_player() {
+        let dir = crate::testing::tempdir();
+        let (film, ffprobe) = film_and_ffprobe(dir.path());
+        let prober = with_ffprobe(ffprobe);
+        let (own, hung) = (Drive::ask(&film).await, Drive(None));
+        assert_ne!(own, hung);
+        assert_eq!(own, Drive::ask(dir.path()).await);
+        // Each would wait a minute for its look, and pass for a file that
+        // can't be read now.
+        let started = Instant::now();
+        let _hung = [Waits::Player, Waits::Background].map(|waits| hold(&prober, &hung, waits));
+        std::fs::write(dir.path().join("rejects"), b"").unwrap();
+        assert!(prober.probe(&film).await.unwrap_err().is::<Rejected>());
+        let _scanned = hold(&prober, &own, Waits::Background);
+        assert!(prober.probe_now(&film).await.unwrap_err().is::<Rejected>());
+        std::fs::remove_file(dir.path().join("rejects")).unwrap();
+        assert_eq!(prober.probe_now(&film).await.unwrap().duration_ms, Some(1_000));
+        assert!(started.elapsed() < FILE_LOOK, "{:?}", started.elapsed());
+    }
+
+    /// Files that don't answer hold every look at a pool of drives, which
+    /// counts as one: a file FFprobe read doesn't wait for them, unless its
+    /// length could be wrong.
+    #[tokio::test]
+    async fn a_file_that_says_how_long_it_is_does_not_wait_for_a_look() {
         let dir = crate::testing::tempdir();
         let (film, ffprobe) = film_and_ffprobe(dir.path());
         std::fs::write(dir.path().join("matroska"), b"").unwrap();
         let prober = with_ffprobe(ffprobe);
-        let looks = prober.looks.available_permits() as u32;
-        let _held = prober.looks.clone().try_acquire_many_owned(looks).unwrap();
+        let _held = hold(&prober, &Drive::ask(&film).await, Waits::Background);
         assert_eq!(prober.probe(&film).await.unwrap().duration_ms, Some(1_000));
         let media = |format: &str| MediaInfo { format_name: Some(format.into()), ..Default::default() };
         for (format, at_start) in [("matroska,webm", true), ("mov,mp4,m4a,3gp,3g2,mj2", true), ("mpegts", false)] {
             assert_eq!(length_at_start(&media(format)), at_start, "{format}");
         }
+    }
+
+    #[tokio::test]
+    async fn probe_failures_that_may_pass_are_not_the_files() {
+        let rejected = anyhow::Error::from(Rejected("ffprobe failed: Invalid data found".into()));
+        assert!(matches!(probe_error(rejected), ApiError::Failed(_)));
+        let elapsed = tokio::time::timeout(Duration::ZERO, std::future::pending::<()>()).await.unwrap_err();
+        let timed_out = anyhow::Error::from(elapsed).context("ffprobe timed out");
+        assert!(matches!(probe_error(timed_out), ApiError::Internal(_)), "a share whose disks sleep");
     }
 
     /// A file no one may read, with ffprobe's own words, and one that is

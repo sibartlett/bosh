@@ -22,13 +22,18 @@ pub fn file_key(path: &Path) -> std::io::Result<String> {
         hasher.update(path.to_string_lossy().as_bytes());
         return Ok(hex::encode(&hasher.finalize()[..16]));
     }
-    let meta = std::fs::metadata(path)?;
+    Ok(file_key_of(path, &std::fs::metadata(path)?))
+}
+
+/// [`file_key`] of a file on a disk or a share, from what the system said of
+/// it.
+pub fn file_key_of(path: &Path, meta: &std::fs::Metadata) -> String {
     let mtime = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_nanos()).unwrap_or(0);
     let mut hasher = Sha256::new();
     hasher.update(path.to_string_lossy().as_bytes());
     hasher.update(meta.len().to_le_bytes());
     hasher.update(mtime.to_le_bytes());
-    Ok(hex::encode(&hasher.finalize()[..16]))
+    hex::encode(&hasher.finalize()[..16])
 }
 
 /// Write `data` to `target` through a temporary file of its own in the same

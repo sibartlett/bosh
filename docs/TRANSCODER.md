@@ -275,14 +275,21 @@ takes more than a minute, the probe answers `internal`: the file may be fine,
 and is asked for again later. If it can be read, FFprobe is run once more, as
 a share that reconnects fails only the reads under way. A file it fails on
 again, and that can still be read, is damaged, and answers `ffmpeg_failed`.
+Making a job and extracting subtitles answer the same way where their own
+probe fails.
 
 FFprobe also exits as if all were well when a file can't be read past its
 start, and an MPEG-TS file, whose length is read off its end, then seems
 shorter. So a little is read of the middle of a file it has read. If that
 fails, and does in two places more (a bad sector alone doesn't count), the
-probe answers `internal` and isn't cached. A Matroska or MP4 file, which says
-how long it is, isn't tried while shares that don't answer hold every such
-read. An address ([Remote inputs](#remote-inputs)) isn't tried either way.
+probe answers `internal` and isn't cached.
+
+Each drive or share has a few such reads at once, so files on one that doesn't
+answer hold up none of another's reads. Those of a probe someone waits for
+(`urgent`, or a job's own) are apart from a library scan's. A Matroska or MP4
+file, which says how long it is, isn't tried in its middle while files that
+don't answer hold every read of its drive. An address
+([Remote inputs](#remote-inputs)) isn't tried either way.
 
 #### Remote inputs
 
@@ -437,6 +444,11 @@ duration and a start time), and returns `video/x-matroska`: the track (or the
 subtitle file, without `stream_index`) copied as it is into a Matroska file
 of its own. It is for players that show picture subtitles (PGS, VobSub with
 its palette, DVB) next to an HLS stream.
+
+A file FFmpeg fails on answers `ffmpeg_failed`, or `internal` if it can't be
+read now ([Media](#media)). A track that took a pass over the whole file
+answers with its failure for 30 minutes rather than start another, or for a
+minute if the file couldn't be read.
 
 - Times are the original's from the start of the file (its start time taken
   off, as the HLS streams do), so the track lines up with playback.
@@ -1987,7 +1999,11 @@ source's keyframes. The keyframe index comes from:
   walk, fall back to a packet scan.
 - **Other containers**: a packet scan in the background, one file at a time,
   after `POST /v1/keyframes` (the server sends it when an item page opens).
-  Until the index exists, jobs transcode.
+  Until the index exists, jobs transcode. A scan a read error cuts short (a
+  share that drops, a bad sector) keeps no index: FFmpeg reads the packets, as
+  its log tells of one (6.1 and later) and FFprobe says nothing. A file whose
+  scan failed, or found no times, isn't scanned again for 10 minutes, though
+  `POST /v1/keyframes` still answers `202`.
 
 Formats are recognized by content, not by file name.
 

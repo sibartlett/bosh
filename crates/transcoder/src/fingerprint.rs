@@ -19,8 +19,7 @@ use transcoder_api::{Cue, CuesSource, Fingerprint, FingerprintRequest, FrameStat
 use crate::background::Background;
 use crate::error::{ApiError, ApiResult};
 use crate::ffmpeg::Ffmpeg;
-use crate::probe::Prober;
-use crate::trickplay::read_throughout;
+use crate::probe::{Drive, Prober, Waits};
 use crate::util::{MEDIA_INPUT_OPTIONS, background_priority, input_arg, secs};
 
 /// Chromaprint's default algorithm works on 11025 Hz audio in frames that
@@ -69,21 +68,9 @@ impl Fingerprinter {
         background_priority(&mut cmd);
 
         let _permit = self.limiter.acquire().await.map_err(|e| ApiError::Internal(e.into()))?;
-        let ran = self.background.run(cmd, TIMEOUT).await;
-        let (raw, _) = self.unless_unread(path, ran).await?;
+        let ran = self.background.run(cmd, TIMEOUT);
+        let (raw, _) = self.prober.unless_unread(path, Waits::Background, ran).await?;
         Ok(Fingerprint { start_ms, item_seconds: ITEM_SECONDS, data: parse_raw(&raw) })
-    }
-
-    /// What came of an FFmpeg run over `path`. It fails the same way on a
-    /// damaged file and on one that can't be read: the second isn't the
-    /// file's failure, and is asked for again later.
-    async fn unless_unread<T>(&self, path: &Path, ran: ApiResult<T>) -> ApiResult<T> {
-        if matches!(ran, Err(ApiError::Failed(_)))
-            && let Some(unread) = self.prober.unread(path, read_throughout).await
-        {
-            return Err(ApiError::Internal(unread.into()));
-        }
-        ran
     }
 
     /// Darkness and contrast of the key frames of part of the first video
@@ -116,15 +103,15 @@ impl Fingerprinter {
         };
 
         let _permit = self.limiter.acquire().await.map_err(|e| ApiError::Internal(e.into()))?;
-        let ran = self.background.run_limited(command(picture.is_some()), TIMEOUT, MAX_CUES_BYTES).await;
-        let (out, log, read_picture) = match self.unless_unread(path, ran).await {
+        let ran = self.background.run_limited(command(picture.is_some()), TIMEOUT, MAX_CUES_BYTES);
+        let (out, log, read_picture) = match self.prober.unless_unread(path, Waits::Background, ran).await {
             Ok((out, log)) => (out, log, picture.is_some()),
             // The subtitles in the way: the key frames alone. A pass that ran
             // out of time, or a file that can't be read, isn't run again.
             Err(err @ ApiError::Failed(_)) if picture.is_some() => {
                 tracing::debug!("key frames of {} without their subtitles: {err:?}", req.path);
-                let ran = self.background.run(command(false), TIMEOUT).await;
-                let (out, log) = self.unless_unread(path, ran).await?;
+                let ran = self.background.run(command(false), TIMEOUT);
+                let (out, log) = self.prober.unless_unread(path, Waits::Background, ran).await?;
                 (out, log, false)
             }
             Err(err) => return Err(err),
@@ -136,13 +123,14 @@ impl Fingerprinter {
                 read_picture.then(|| picture_cues(&parse_framecrc(&String::from_utf8_lossy(&out), start_ms)))
             }
             (Some(source), None) => {
+                let drive = Drive::ask(path);
                 match self.text_cues(path, source, start_ms, duration_ms).await {
                     Ok(cues) => Some(cues),
                     Err(err) => {
                         // Not unknown for good: all of it is asked for again.
                         // A bad sector alone, maybe far past the part asked
                         // for, doesn't lose the key frames.
-                        if let Some(unread) = self.prober.unread(path, read_throughout).await {
+                        if let Some(unread) = self.prober.unread(path, &drive.await, Waits::Background).await {
                             return Err(ApiError::Internal(unread.into()));
                         }
                         tracing::debug!("no subtitle cues for {}: {err:?}", req.path);
@@ -229,20 +217,31 @@ fn parse_srt(srt: &str, offset_ms: i64) -> Vec<Cue> {
     cues
 }
 
+/// The time base a line of a `framecrc` listing gives its first stream.
+pub(crate) fn time_base(line: &str) -> Option<(i64, i64)> {
+    let (num, den) = line.trim().strip_prefix("#tb 0:")?.trim().split_once('/')?;
+    let base = (num.parse().ok()?, den.parse().ok()?);
+    (base.0 > 0 && base.1 > 0).then_some(base)
+}
+
+/// Whether a packet a `framecrc` listing gives is a keyframe, by the `fields`
+/// past its size: its flags (`F=0x1`) are left out where they are a
+/// keyframe's alone. `None` where they make no sense.
+pub(crate) fn is_key<'a>(mut fields: impl Iterator<Item = &'a str>) -> Option<bool> {
+    match fields.find_map(|field| field.strip_prefix("F=0x")) {
+        Some(flags) => Some(u32::from_str_radix(flags, 16).ok()? & 1 == 1),
+        None => Some(true),
+    }
+}
+
 /// `(ms, size)` of each packet of a `framecrc` listing of one stream, its
 /// `#tb` time base turned into ms and `offset_ms` added.
 fn parse_framecrc(listing: &str, offset_ms: i64) -> Vec<(i64, usize)> {
     let mut base = (1_i64, 1_000_i64);
     let mut packets = Vec::new();
     for line in listing.lines().map(str::trim) {
-        if let Some(tb) = line.strip_prefix("#tb 0:") {
-            if let Some((num, den)) = tb.trim().split_once('/')
-                && let (Ok(num), Ok(den)) = (num.parse::<i64>(), den.parse::<i64>())
-                && num > 0
-                && den > 0
-            {
-                base = (num, den);
-            }
+        if let Some(said) = time_base(line) {
+            base = said;
             continue;
         }
         let fields: Vec<&str> = line.split(',').map(str::trim).collect();

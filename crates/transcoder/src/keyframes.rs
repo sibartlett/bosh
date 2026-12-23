@@ -7,24 +7,25 @@
 //! Matroska and MP4/MOV files carry an index of their own (Cues; sample
 //! tables and fragment headers), read in milliseconds when a job is created.
 //! Other files, or ones whose index can't be trusted, need every packet
-//! header read: that runs in the background one file at a time, out of the
+//! read: that runs in the background one file at a time, out of the
 //! way of playbacks and transcodes (see [`crate::background`]), and jobs
 //! transcode until it is done.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, bail};
+use anyhow::bail;
 use parking_lot::Mutex;
-use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::mpsc;
 
 use crate::background::Background;
+use crate::extract::rescale;
 use crate::ffmpeg::Ffmpeg;
+use crate::fingerprint::{is_key, time_base};
 use crate::metrics::Metrics;
+use crate::probe::Unread;
 use crate::source::Source;
 use crate::util::{MEDIA_INPUT_OPTIONS, background_priority, file_key, input_arg, touch, write_atomically};
 
@@ -42,14 +43,20 @@ const READ_BUDGET: Duration = Duration::from_secs(2);
 /// isn't read by then, as when the address stops answering part way. The
 /// reading goes on, and the next job has the index.
 const REMOTE_READ_BUDGET: Duration = Duration::from_secs(10);
-/// The longest a scan of every packet header takes, paused time not counted
+/// The longest a scan of every packet takes, paused time not counted
 /// (a whole file read over a slow share; it never stopped before).
 const SCAN_TIMEOUT: Duration = Duration::from_secs(12 * 3600);
+/// A file whose scan failed or found nothing isn't scanned again this soon:
+/// jobs and item pages ask each time, and each scan reads all of the file, or up
+/// to its bad sector.
+const SCANS_APART: Duration = Duration::from_secs(10 * 60);
 
 pub struct KeyframeStore {
     dir: PathBuf,
     memory: Mutex<HashMap<String, Arc<Vec<i64>>>>,
     pending: Mutex<HashSet<String>>,
+    /// The latest scans that left no index, and when ([`SCANS_APART`]).
+    failed: Mutex<HashMap<String, Instant>>,
     /// Addresses whose own index is being read ([`Self::get_or_read`]).
     reading: Mutex<HashSet<String>>,
     queue: mpsc::UnboundedSender<(String, PathBuf)>,
@@ -63,6 +70,7 @@ impl KeyframeStore {
             dir,
             memory: Mutex::default(),
             pending: Mutex::default(),
+            failed: Mutex::default(),
             reading: Mutex::default(),
             queue: tx,
         });
@@ -82,7 +90,7 @@ impl KeyframeStore {
                     None => scan(&ff, &background, &path).await,
                 };
                 match result {
-                    Ok(times) => {
+                    Ok(times) if !times.is_empty() => {
                         tracing::debug!(
                             "keyframe index for {} ({} keyframes) built in {:.1}s",
                             path.display(),
@@ -91,7 +99,15 @@ impl KeyframeStore {
                         );
                         store.save(&key, times).await;
                     }
-                    Err(err) => tracing::warn!("keyframe scan failed for {}: {err:#}", path.display()),
+                    ended => {
+                        match ended {
+                            Err(err) => tracing::warn!("keyframe scan failed for {}: {err:#}", path.display()),
+                            Ok(_) => tracing::debug!("no keyframe of {} has a time", path.display()),
+                        }
+                        let mut failed = store.failed.lock();
+                        failed.retain(|_, at| at.elapsed() < SCANS_APART);
+                        failed.insert(key.clone(), Instant::now());
+                    }
                 }
                 store.pending.lock().remove(&key);
             }
@@ -165,14 +181,18 @@ impl KeyframeStore {
     }
 
     /// Queue an index build unless one exists or is already queued. Never
-    /// for an address ([`crate::source`]): reading every packet header would
-    /// fetch all of its media.
+    /// for an address ([`crate::source`]): reading every packet would fetch
+    /// all of its media. Nor for a file whose scan has just failed
+    /// ([`SCANS_APART`]).
     pub fn request(&self, path: &Path) {
         if crate::source::is_remote(path) {
             return;
         }
         let Ok(key) = file_key(path) else { return };
         if self.memory.lock().contains_key(&key) || self.dir.join(format!("{key}.txt")).exists() {
+            return;
+        }
+        if self.failed.lock().get(&key).is_some_and(|at| at.elapsed() < SCANS_APART) {
             return;
         }
         if self.pending.lock().insert(key.clone()) {
@@ -227,73 +247,69 @@ fn container_index(path: &Path, budget: Option<Duration>) -> Option<(Vec<i64>, &
     None
 }
 
-/// Read every video packet header and collect keyframe timestamps.
-async fn scan(ff: &Ffmpeg, background: &Background, path: &Path) -> anyhow::Result<Vec<i64>> {
-    let mut cmd = ff.probe_command();
-    cmd.args(["-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0"])
-        .args(MEDIA_INPUT_OPTIONS)
-        .arg(input_arg(path))
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+/// Keeps each packet's time as the file has it. To write packets, FFmpeg
+/// moves up times that go back (recordings joined into one file) and fills in
+/// missing ones (AVI), by their decode times: with ones in order, all before
+/// any real time, it has nothing to mend.
+const TIMES_AS_THEY_ARE: &str = "setts=pts=PTS:dts=N-1000000000000";
+
+/// Read every video packet and collect keyframe timestamps. By FFmpeg rather
+/// than FFprobe, which says nothing of a read error that ends the file early:
+/// FFmpeg's log does ([`Unread::in_log`]).
+pub(crate) async fn scan(ff: &Ffmpeg, background: &Background, path: &Path) -> anyhow::Result<Vec<i64>> {
+    let mut cmd = ff.command();
+    cmd.args(["-loglevel", "error", "-copyts"]).args(MEDIA_INPUT_OPTIONS).arg("-i").arg(input_arg(path)).args([
+        "-map",
+        "0:v:0",
+        "-c",
+        "copy",
+        "-bsf:v",
+        TIMES_AS_THEY_ARE,
+        "-f",
+        "framecrc",
+        "-",
+    ]);
     // Background work: playback comes first.
     background_priority(&mut cmd);
-    let mut child = cmd.spawn().context("spawning ffprobe")?;
-    let stdout = child.stdout.take().context("no stdout")?;
-    let read = async {
-        let mut lines = BufReader::with_capacity(1 << 16, stdout).lines();
-        let mut times = Vec::new();
-        while let Some(line) = lines.next_line().await? {
-            if let Some(t) = parse_packet_line(&line) {
-                times.push(t);
-            }
-        }
-        anyhow::Ok(times)
+    let (mut base, mut times) = ((1, 1_000), Vec::new());
+    let packet = |line: &str| match time_base(line) {
+        Some(said) => base = said,
+        None => times.extend(keyframe(line, base)),
     };
     // Paused while a playback starts, a transcode runs or a player's
     // subtitles are read.
-    let (status, times) = tokio::join!(background.supervise(&mut child, SCAN_TIMEOUT), read);
-    let (status, mut times) = (status.map_err(|e| anyhow::anyhow!("{e:?}"))?, times?);
-    if !status.success() && times.is_empty() {
-        bail!("ffprobe exited with {status}");
+    let ran = background.run_reading(cmd, SCAN_TIMEOUT, packet).await;
+    let (status, log) = ran.map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    if let Some(unread) = Unread::in_log(&log) {
+        return Err(unread.into());
+    }
+    if !status.success() {
+        bail!("ffmpeg exited with {status}: {}", log.lines().last().unwrap_or_default());
     }
     times.sort_unstable();
     times.dedup();
     Ok(times)
 }
 
-/// `"12.345000,K__"` → `Some(12345)` for keyframes.
-pub(crate) fn parse_packet_line(line: &str) -> Option<i64> {
-    let (pts, flags) = line.split_once(',')?;
-    if !flags.starts_with('K') {
+/// The time (ms) of the packet on a line of a `framecrc` listing, in `base`,
+/// when it is a keyframe's and has one: `"0, 0, 126000, 3600, 8772,
+/// 0x2bc810ed"`, with its flags after (`F=0x0`) when it is anything else or
+/// more.
+fn keyframe(line: &str, base: (i64, i64)) -> Option<i64> {
+    let mut fields = line.split(',').map(str::trim);
+    let pts: i64 = fields.nth(2)?.parse().ok()?;
+    if pts < 0 || !is_key(fields)? {
         return None;
     }
-    let secs: f64 = pts.trim().parse().ok()?;
-    (secs.is_finite() && secs >= 0.0).then(|| (secs * 1000.0).round() as i64)
+    rescale(pts, base, (1, 1_000))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn parses_packet_lines() {
-        assert_eq!(parse_packet_line("12.345000,K__"), Some(12_345));
-        assert_eq!(parse_packet_line("12.345000,___"), None);
-        assert_eq!(parse_packet_line("N/A,K__"), None);
-        assert_eq!(parse_packet_line("garbage"), None);
-        assert_eq!(parse_packet_line("-0.042000,K__"), None, "before the start");
-        assert_eq!(parse_packet_line(" 0.5 ,KD_"), Some(500));
-    }
-
     fn store(dir: &Path) -> Arc<KeyframeStore> {
-        let ff = Arc::new(Ffmpeg {
-            ffmpeg: dir.join("no-ffmpeg"),
-            ffprobe: dir.join("no-ffprobe"),
-            caps: Default::default(),
-            segment_times_relative: true,
-        });
-        KeyframeStore::new(ff, Arc::new(Metrics::default()), Background::new(), dir.join("keyframes"))
+        store_with(dir, dir.join("no-ffmpeg"))
     }
 
     #[tokio::test]
@@ -325,6 +341,139 @@ mod tests {
             .filter(|e| e.path().extension().is_some_and(|x| x == "tmp"))
             .collect();
         assert!(leftovers.is_empty());
+    }
+
+    #[test]
+    fn keyframes_are_told_from_what_ffmpeg_lists() {
+        let base = (1, 90_000);
+        assert_eq!(keyframe("0,  -10,     126000,     3600,     8772, 0x2bc810ed", base), Some(1_400));
+        // The rest of a line is its side data.
+        let side = "S=1, MPEGTS Stream ID,        1, 0x00e000e0";
+        assert_eq!(keyframe(&format!("0, -10, 126045, 3600, 8772, 0x2bc810ed, {side}"), base), Some(1_401));
+        assert_eq!(keyframe(&format!("0, -9, 129600, 3600, 4462, 0x2da53e22, F=0x0, {side}"), base), None);
+        // Damaged, and a keyframe or not.
+        assert_eq!(keyframe("0, -9, 90000, 3600, 4462, 0x2da53e22, F=0x3", base), Some(1_000));
+        assert_eq!(keyframe("0, -9, 90000, 3600, 4462, 0x2da53e22, F=0x2", base), None);
+        // Before the start, without a time, and what isn't a packet.
+        assert_eq!(keyframe("0, -10, -3600, 3600, 8772, 0x2bc810ed", base), None);
+        assert_eq!(keyframe(&format!("0, -10, {}, 1, 8766, 0xb8390ff3", i64::MIN), base), None);
+        assert_eq!(keyframe("#extradata 0:       37, 0xb61009f5", base), None);
+    }
+
+    /// A store whose FFmpeg is `ffmpeg`.
+    fn store_with(dir: &Path, ffmpeg: PathBuf) -> Arc<KeyframeStore> {
+        let ff =
+            Ffmpeg { ffmpeg, ffprobe: dir.join("no-ffprobe"), caps: Default::default(), segment_times_relative: true };
+        KeyframeStore::new(Arc::new(ff), Arc::new(Metrics::default()), Background::new(), dir.join("keyframes"))
+    }
+
+    /// Waits until no scan of `store`'s is queued or runs.
+    async fn scanned(store: &KeyframeStore) {
+        crate::testing::eventually(|| store.pending.lock().is_empty()).await;
+    }
+
+    /// FFmpeg exits as if all were well where a read error ends a file part
+    /// way: the keyframes before it aren't the file's index.
+    #[tokio::test]
+    async fn a_scan_a_read_error_cuts_short_leaves_no_index() {
+        let dir = crate::testing::tempdir();
+        let [movie, cut, runs] = ["movie.ts", "cut", "runs"].map(|name| dir.path().join(name));
+        std::fs::write(&movie, b"not really a recording").unwrap();
+        let listing =
+            ["#tb 0: 1/1000", "0, -2, 0, 40, 9, 0x1", "0, -1, 40, 40, 9, 0x1, F=0x0", "0, 0, 2000, 40, 9, 0x1"];
+        let said = "[in#0/mpegts @ 0x5580] Error during demuxing: Input/output error";
+        let (cut_at, runs_at) = (cut.display(), runs.display());
+        let ffmpeg = crate::testing::program(
+            dir.path(),
+            &format!(
+                "echo run >> '{runs_at}'\n{}\nif [ -e '{cut_at}' ]; then echo '{said}' >&2; fi",
+                listing.map(|line| format!("echo '{line}'")).join("\n")
+            ),
+            &format!(
+                "echo run>>\"{runs_at}\"\n{}\nif exist \"{cut_at}\" echo {said}>&2\nexit /b 0",
+                listing.map(|line| format!("echo {line}")).join("\n")
+            ),
+        );
+        let keyframes = store_with(dir.path(), ffmpeg);
+        let runs = || std::fs::read_to_string(&runs).unwrap().lines().count();
+
+        std::fs::write(&cut, b"").unwrap();
+        keyframes.request(&movie);
+        scanned(&keyframes).await;
+        assert_eq!((keyframes.get(&movie), runs()), (None, 1));
+        assert_eq!(std::fs::read_dir(dir.path().join("keyframes")).unwrap().count(), 0);
+        // Not read again at once, as each job and item page asks...
+        std::fs::remove_file(&cut).unwrap();
+        keyframes.request(&movie);
+        assert!(keyframes.pending.lock().is_empty());
+        // ...but a while later.
+        let Some(long_ago) = Instant::now().checked_sub(SCANS_APART) else { return };
+        keyframes.failed.lock().values_mut().for_each(|at| *at = long_ago);
+        keyframes.request(&movie);
+        scanned(&keyframes).await;
+        assert_eq!((keyframes.get(&movie).as_deref(), runs()), (Some(&vec![0, 2_000]), 2));
+    }
+
+    /// H.264 in AVI has no times, however often it is read through.
+    #[tokio::test]
+    async fn a_file_without_keyframe_times_is_not_scanned_at_every_request() {
+        let dir = crate::testing::tempdir();
+        let movie = dir.path().join("movie.avi");
+        std::fs::write(&movie, b"not really a film").unwrap();
+        let ffmpeg = crate::testing::program(dir.path(), "exit 0", "exit /b 0");
+        let keyframes = store_with(dir.path(), ffmpeg);
+        keyframes.request(&movie);
+        scanned(&keyframes).await;
+        assert!(keyframes.get(&movie).is_none());
+        keyframes.request(&movie);
+        assert!(keyframes.pending.lock().is_empty());
+    }
+
+    /// FFmpeg's own listing and log: every keyframe at the time FFprobe gives
+    /// it, whatever the file does with its times, and a read error told.
+    #[tokio::test]
+    async fn scans_find_the_times_ffprobe_does() {
+        if !crate::testing::has_encoder("libx264") {
+            return;
+        }
+        let dir = crate::testing::tempdir();
+        let at = |name: &str| dir.path().join(name);
+        let make = |name: &str, more: &[&str]| {
+            let made = std::process::Command::new("ffmpeg")
+                .args(["-v", "error", "-f", "lavfi", "-i", "testsrc2=duration=6:size=160x90:rate=25"])
+                .args(["-c:v", "libx264", "-preset", "ultrafast", "-g", "25", "-bf", "2"])
+                .args(more)
+                .arg(at(name))
+                .status()
+                .unwrap();
+            assert!(made.success(), "{name}");
+            std::fs::read(at(name)).unwrap()
+        };
+        // Its times go back as the second recording begins, by less than
+        // FFmpeg takes for a new start.
+        let (first, later) = (make("first.ts", &[]), make("later.ts", &["-output_ts_offset", "4"]));
+        std::fs::write(at("joined.ts"), [&later[..], &first].concat()).unwrap();
+        make("no-times.avi", &["-bf", "0"]);
+        make("disc.m2ts", &["-f", "mpegts", "-mpegts_m2ts_mode", "1"]);
+        make("before-the-start.mkv", &["-output_ts_offset", "-0.5", "-avoid_negative_ts", "disabled"]);
+        let ff = Ffmpeg {
+            ffmpeg: "ffmpeg".into(),
+            ffprobe: "ffprobe".into(),
+            caps: Default::default(),
+            segment_times_relative: true,
+        };
+        let background = Background::new();
+        for (name, count) in
+            [("first.ts", 6), ("joined.ts", 12), ("no-times.avi", 0), ("disc.m2ts", 6), ("before-the-start.mkv", 5)]
+        {
+            let theirs = crate::testing::ffprobe_keyframes(&at(name));
+            assert_eq!(scan(&ff, &background, &at(name)).await.unwrap(), theirs, "{name}");
+            assert_eq!(theirs.len(), count, "{name}: {theirs:?}");
+        }
+        let (start, len) = (first[..first.len() * 6 / 10].to_vec(), first.len());
+        let cut = crate::testing::serve_once(start, len).await;
+        let err = scan(&ff, &background, Path::new(&cut)).await.unwrap_err();
+        assert!(err.to_string().contains("couldn't be read to its end"), "{err:#}");
     }
 
     /// The smallest MP4 with a video track of three keyframes, 1 s apart.

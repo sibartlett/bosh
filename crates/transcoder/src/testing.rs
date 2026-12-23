@@ -127,6 +127,49 @@ fn ffmpeg_says_its_version_and_what_it_has() {
     assert_eq!(names(filters).collect::<Vec<_>>(), ["subtitles"]);
 }
 
+/// The keyframe times (ms) ffprobe finds in the video of `file`, packet by
+/// packet: none before its start.
+pub fn ffprobe_keyframes(file: &Path) -> Vec<i64> {
+    let out = Command::new("ffprobe")
+        .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0"])
+        .arg(file)
+        .output()
+        .unwrap();
+    let mut times: Vec<i64> = String::from_utf8_lossy(&out.stdout).lines().filter_map(keyframe_of).collect();
+    times.sort_unstable();
+    times.dedup();
+    times
+}
+
+/// A line of ffprobe's `packet=pts_time,flags`: `"12.345000,K__"` →
+/// `Some(12345)` for keyframes.
+fn keyframe_of(line: &str) -> Option<i64> {
+    let (pts, _) = line.split_once(',').filter(|(_, flags)| flags.starts_with('K'))?;
+    let secs: f64 = pts.trim().parse().ok()?;
+    (secs.is_finite() && secs >= 0.0).then(|| (secs * 1000.0).round() as i64)
+}
+
+#[test]
+fn keyframes_are_told_from_what_ffprobe_lists() {
+    assert_eq!(keyframe_of("12.345000,K__"), Some(12_345));
+    assert_eq!(keyframe_of("12.345000,___"), None);
+    assert_eq!(keyframe_of("N/A,K__"), None);
+    assert_eq!(keyframe_of("garbage"), None);
+    assert_eq!(keyframe_of("-0.042000,K__"), None, "before the start");
+    assert_eq!(keyframe_of(" 0.5 ,KD_"), Some(500));
+}
+
+/// Waits for `check` to hold (work running on its own), a minute at most.
+pub async fn eventually(check: impl Fn() -> bool) {
+    for _ in 0..6_000 {
+        if check() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("condition not reached");
+}
+
 /// How long a thread's folders may take to be let go of once it ends.
 const GRACE: Duration = Duration::from_secs(10);
 
@@ -177,6 +220,27 @@ pub fn failing(dir: &Path) -> PathBuf {
         &format!("if [ -e '{drops}' ]; then mv '{movie}' '{away}'; fi\necho '{log}' >&2\nexit 1"),
         &format!("if exist \"{drops}\" move \"{movie}\" \"{away}\">nul\necho {log}>&2\nexit /b 1"),
     )
+}
+
+/// Serves `served` as a file of `len` bytes, once: its address. With
+/// less than `len`, the connection is cut there.
+pub async fn serve_once(served: Vec<u8>, len: usize) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!("http://{}/movie.mkv", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        drop(listener);
+        let mut asked = Vec::new();
+        while !asked.ends_with(b"\r\n\r\n") {
+            asked.push(stream.read_u8().await.unwrap());
+        }
+        let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n");
+        stream.write_all(head.as_bytes()).await.unwrap();
+        let _ = stream.write_all(&served).await;
+        let _ = stream.shutdown().await;
+    });
+    address
 }
 
 /// A temporary folder, removed when this thread ends.
