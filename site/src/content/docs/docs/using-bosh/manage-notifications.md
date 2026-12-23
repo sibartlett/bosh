@@ -88,11 +88,12 @@ under **Delivery**. Your choices don’t change shared server alerts.
 
 Anyone who can read the topic or channel can see your alerts.
 
-- **ntfy** — Subscribe to a topic on the server Bosh shows. Choose
-  **Set up ntfy**, enter the topic and supply an access token if
-  needed. For a private server, [check which login and token to use](/docs/integrations/ntfy/#get-personal-alerts).
-  Choose **Test**, check the topic, then **Save**. Under **Your library**,
-  check **ntfy** for the alerts you want.
+- **ntfy** — Choose **Set up ntfy** and check the server address.
+  For a private server, [check which login and token to use](/docs/integrations/ntfy/#get-personal-alerts).
+  In ntfy, subscribe to your topic on that server. Back in Bosh,
+  enter the **Topic** and an **Access token** if needed. Choose **Test**,
+  check the topic for the message, then choose **Save**. Under
+  **Your library**, check **ntfy** for the alerts you want.
 - **Discord** — [Choose a channel, create a webhook and test it](/docs/integrations/discord/).
   If you already have the address, [set up personal alerts](/docs/integrations/discord/#get-personal-alerts).
 

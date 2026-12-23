@@ -5,8 +5,10 @@ sidebar:
   order: 6
 ---
 
-If your TV has a [Jellyfin app](/docs/integrations/jellyfin/), you can
-sign in on the TV and watch there without casting.
+On a TV with a [compatible Jellyfin app](/docs/integrations/jellyfin/),
+you can sign in and watch without casting. Bosh doesn’t support the
+Jellyfin apps for Samsung Tizen or LG webOS. On those TVs, open
+Bosh in the [TV browser](#use-your-phone-as-a-remote) or [cast a movie](#cast-a-movie).
 
 ## Cast a movie
 

@@ -7,6 +7,10 @@ sidebar:
 
 ## Find your server
 
+Bosh doesn’t support the Jellyfin apps for Samsung Tizen or LG webOS.
+Both use Jellyfin’s web interface, which needs server features Bosh
+doesn’t provide. On those TVs, [open Bosh in the TV browser or cast from another device](/docs/using-bosh/watch-on-tv/).
+
 You’ll need a Jellyfin app and an account on a [development build
 of Bosh](/docs/getting-started/install-bosh/). Sign in to Bosh in a
 browser on your phone or computer. Keep that tab open to approve the app.
@@ -27,8 +31,7 @@ the owner gave you. Automatic discovery only works on the local network.
 ### Where to start in your app
 
 - **Swiftfin** — On iPhone or Apple TV, connect to the server and
-  look for [Quick Connect](https://jellyfin.org/docs/general/server/quick-connect/)
-  on the sign-in screen.
+  look for [Quick Connect](#use-quick-connect) on the sign-in screen.
 - **Moonfin** — Look under **Discovered Servers** or choose
   [**Add Server → Server Address**](https://github.com/Moonfin-Client/Moonfin-Core/wiki/Getting-Started).
   For Quick Connect, enter the digits in Bosh.
@@ -81,15 +84,21 @@ a new one for each app you still use.
 
 ## Check playback progress
 
+Use the same Bosh profile in your browser and the app. Choosing a
+profile for the app with Quick Connect doesn’t switch your browser
+to that profile.
+
 1. In your browser, play a movie to about 10 minutes in and stop.
 2. In the app, open the same movie and edition. Resume near the
    10-minute mark and stop at about 20 minutes, well before the end.
 3. Reopen the movie in Bosh. It should resume at the later point.
 
-If the time is wrong, look for the app in **Account → Apps and
-devices** on your main profile. Check the profile beside the app.
-To change it, end the sign-in, then approve a fresh code or make
-an app password from the profile you want.
+If the time is wrong, check which profile you used in the browser.
+On your main profile, open **Account → Apps and devices** to see
+which profile the app uses. If the browser was on the wrong profile,
+switch profiles and try again. Only end the app’s sign-in if it’s on
+the wrong profile. Then approve a fresh code or make an app password
+for the profile you want.
 
 ## What works in each app
 
