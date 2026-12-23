@@ -104,7 +104,8 @@ jobs:
         run: |
           dir=$(find dist -mindepth 1 -maxdepth 1 -type d)
           "$dir"/bosh --data-dir "$RUNNER_TEMP/bosh-data" --listen 127.0.0.1:2674 &
-          trap "kill $!" EXIT
+          server=$!
+          trap 'kill "$server"' EXIT
           curl -fsS --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:2674/api/v1/server |
             grep -F "\"commit\":\"${GITHUB_SHA::9}\""
       # A backtrace finds the names by the file name the program has for
