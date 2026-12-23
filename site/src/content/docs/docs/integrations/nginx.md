@@ -18,16 +18,16 @@ Bosh can run on the same host or in Docker.
    [Certbot](https://certbot.eff.org/instructions?ws=nginx&os=snap).
    Stop after installation. You’ll use Certbot’s **webroot** method,
    which puts a temporary file on the site to prove you control it.
-3. Check that the `http` block in `/etc/nginx/nginx.conf` includes
-   `/etc/nginx/conf.d/*.conf`. Keep your other sites. If one already
-   uses this name, update it in place.
+3. If nginx already serves this domain, use its site file throughout.
+   For a new site, check that the `http` block in `/etc/nginx/nginx.conf`
+   includes `/etc/nginx/conf.d/*.conf` and create `/etc/nginx/conf.d/bosh.conf`.
 4. Forward TCP ports `80` and `443` to the same ports on the server.
    Allow both through the firewall. Leave `2674` private.
 
 ## Get a certificate
 
-1. Run `sudo mkdir -p /var/www/letsencrypt`. Save this site as
-   `/etc/nginx/conf.d/bosh.conf`. Port `80` serves only the
+1. Run `sudo mkdir -p /var/www/letsencrypt`. In your site file, add
+   or update the `server` block for this domain on port `80`. It serves only the
    [certificate check](https://letsencrypt.org/docs/challenge-types/#http-01-challenge)
    and redirects everything else to HTTPS.
 
@@ -62,7 +62,8 @@ Bosh can run on the same host or in Docker.
 
 ## Send streams to Bosh
 
-1. Append this to `bosh.conf`, outside the first `server` block.
+1. In the same site file, put the `map` outside all `server` blocks.
+   Add or update the block for this domain on port `443`.
    Use the two paths Certbot printed. Keep the port `80` block for
    renewals. This example uses nginx 1.25.1 or newer. On older
    versions, omit `http2 on;` and add `http2` after `ssl` on both

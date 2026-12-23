@@ -83,9 +83,12 @@ app that uses it.
 
 1. Compare the tuner’s channels with the **Schedules Direct station**
    column. Bosh tries the channel number first, then the station’s
-   call sign. Check that 7.1 matches the local station you watched.
-2. For each **To match** row, choose the station by its call sign and
-   number. If you’re unsure, choose **Leave without a guide**.
+   call sign. Check the station you watched earlier. If Bosh picked
+   the wrong station, check the area and service under **Lineups**
+   before saving.
+2. You can choose a station only for rows marked **To match**. Look
+   for its call sign and number. If you’re unsure, choose **Leave
+   without a guide**.
 3. Wait for Bosh to read the stations, then choose **Save and fetch
    the guide**. Allow a minute or two for listings to arrive.
 4. In **Live TV → Guide**, compare the current program on 7.1 with
@@ -99,10 +102,16 @@ app that uses it.
 - **One channel has no guide.** In **Channels**, filter by **No guide**.
   Return to **Guides → Schedules Direct → Match stations** to match it.
   If the station is missing, check the area and service under **Lineups**.
-- **The listings are for another station.** In **Channels**, edit
-  the channel. Choose Schedules Direct under **Guide** and enter the
-  station ID in **Guide channel** if you know it. This is the guide’s
-  identifier. It can differ from the tuner number 7.1. Save and check again.
+- **The listings are for another station.** In **Settings → Live TV →
+  Channels**, edit the channel. If you know the correct Schedules Direct
+  station ID, select that guide and enter the ID in **Guide channel**.
+  Otherwise, set **Guide** to **As the lineup has it** to undo a saved
+  match. Choose **Save** and check the listings again. If they’re still
+  wrong, check **Guides → Schedules Direct → Lineups** and return to
+  [Match stations](#match-stations).
+  If Bosh suggests the wrong station again, skip saving. You can
+  [use XMLTV](/docs/managing-your-server/live-tv/#fill-in-the-program-guide)
+  for just that channel.
 - **Several schedules stop early.** In **Guides**, check **Days kept
   ahead** and the last fetch. If the account has lapsed, renew with
   Schedules Direct first. Choose **Fetch now** and check the guide again.

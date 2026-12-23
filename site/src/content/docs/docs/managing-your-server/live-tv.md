@@ -25,18 +25,25 @@ You can change the selection later under **Providers**.
 
 ## Fill in the program guide
 
-Open **Live TV → Guide**. If the channels already show the right
-programs, you can skip this step. For Schedules Direct,
-[check eligibility and match stations](/docs/integrations/hdhomerun/#add-a-schedules-direct-lineup).
-For an XMLTV guide, follow these steps.
+Open **Live TV → Guide**. If the listings are correct and go far enough
+ahead for your recordings, skip this step.
+
+If you have an HDHomeRun, [check whether you can use Schedules Direct to match stations](/docs/integrations/hdhomerun/#add-a-schedules-direct-lineup).
+
+For any provider, use these steps to add an XMLTV guide or replace
+a short schedule.
 
 1. In **Settings → Live TV → Guides**, choose **Add a guide**.
 2. Choose **XMLTV** and enter the schedule address or the path to the
    file on your server. Choose **Add**.
-3. Once the schedule loads, open **Channels** and filter by **No guide**.
-   Edit a channel, select the **Guide** and enter the XMLTV channel
-   ID in **Guide channel**. Choose **Save**.
-   Check the program and start time in **Live TV → Guide**.
+3. Once the schedule loads, open **Channels**. Choose **All** and
+   search by name or number. To see only channels without a guide,
+   choose **No guide**.
+4. Choose **Edit** for the channel. Under **Guide**, select the XMLTV
+   guide. In **Guide channel**, enter the channel ID from the file.
+   If the file says `<channel id="bbc1.uk">`, enter `bbc1.uk`. Choose **Save**.
+5. In **Live TV → Guide**, check the program and start time. If you
+   replaced a short schedule, look for a program beyond its old end time.
 
 If a whole channel is missing, check which groups you brought in and
 whether the channel is hidden.

@@ -109,9 +109,21 @@ or DNS provider’s dynamic DNS to keep the record up to date.
    `bosh.example.com`, to your home’s internet address. Use **DNS only**
    on Cloudflare. Publish an **AAAA** record only if IPv6 also reaches
    the proxy.
-3. [Set up access from home](#at-home-with-your-domain). Follow the
-   guide for [Caddy](#caddy), [nginx](#nginx) or [Traefik](#traefik)
-   to open the ports, get a certificate and [set Bosh’s address](#set-boshs-address).
+
+### At home with your domain
+
+In your router’s local DNS settings, point the same name to the server’s
+private address. Devices on Wi-Fi then reach the server directly and
+the certificate still matches.
+
+If you can’t change home DNS, look for *NAT loopback*, *hairpin NAT* or
+*NAT reflection* on the router. It sends connections to your public
+address back into the home. Bosh may see everyone as the router, sharing
+one sign-in limit, or count them as away.
+
+If you came from a proxy guide, return to it now. Otherwise, choose
+[Caddy](#caddy), [nginx](#nginx) or [Traefik](#traefik) below to open
+the ports, get a certificate and [set Bosh’s address](#set-boshs-address).
 
 ### Caddy
 
@@ -128,17 +140,6 @@ sites. The guide uses port `443` for Bosh and `80` for Certbot renewals.
 
 [Set up Traefik](/docs/integrations/traefik/) with Docker Compose labels
 or a route in a file on the host. Both use port `443` alone.
-
-### At home with your domain
-
-In your router’s local DNS settings, point the same name to the server’s
-private address. Devices on Wi-Fi then reach the server directly and
-the certificate still matches.
-
-If you can’t change home DNS, look for *NAT loopback*, *hairpin NAT* or
-*NAT reflection* on the router. It sends connections to your public
-address back into the home. Bosh may see everyone as the router, sharing
-one sign-in limit, or count them as away.
 
 ## HTTPS at home only
 

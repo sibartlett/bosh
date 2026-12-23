@@ -118,8 +118,8 @@ can reach the sign-in page. For private access, [use Tailscale Serve](/docs/inte
    write it.
 2. Add these settings to the static configuration, usually
    `/etc/traefik/traefik.yml`. Reuse matching entries if you already
-   serve other sites. If you use a file provider directory, put the
-   route in that directory instead of setting `filename`.
+   serve other sites. If your file provider already uses a directory,
+   keep the `directory` setting and omit `filename`.
 
    ```yaml wrap
    entryPoints:
@@ -141,7 +141,9 @@ can reach the sign-in page. For private access, [use Tailscale Serve](/docs/inte
        filename: /etc/traefik/bosh.yml
    ```
 
-3. Save the route in `/etc/traefik/bosh.yml`.
+3. Save the route in the file named by `filename` (here,
+   `/etc/traefik/bosh.yml`). If you use `directory`, save it as
+   `bosh.yml` inside that directory.
 
    ```yaml wrap
    http:
