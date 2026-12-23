@@ -6,13 +6,13 @@ type Schema = components["schemas"];
 export const setId = "open-worlds";
 export const coverFile = `${setId}.webp`;
 const cover = bundledPoster(coverFile);
-// A local sample series, in release order. A part follows the match, not the file.
+// A local sample series, in release order. A part follows the match, its own file first where several match it.
 const parts = ["big-buck-bunny", "sintel", "spring", "wing-it"];
 
 export function boxSet(data: ReturnType<typeof catalog>, lib: LibraryState, owner: boolean, limited: boolean) {
   const { hidden, poster, backdrop } = lib.box;
   const works = parts.flatMap((part) => {
-    const id = data.movieIds.find((id) => data.filmById(id)?.source === part);
+    const id = [part, ...data.movieIds].find((id) => data.filmById(id)?.source === part);
     return id ? [data.card(id)] : [];
   });
   const first = works[0];

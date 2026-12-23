@@ -2096,3 +2096,56 @@ test("every episode and new episodes only are separate rules, each once", async 
     expect((await send("/live/rules", "POST", again)).status).toBe(422);
   }, atFive);
 });
+
+test("a movie past Maya's age limit doesn't play as an episode either", async () => {
+  const { get, send, change, switchTo } = libraryVisit();
+  const rate = (work: string, content_rating: string) =>
+    change(`/works/${work}/fields`, "PATCH", { set: { content_rating } });
+  await rate("big-buck-bunny", "18+");
+  await switchTo("demo-jamie");
+  for (const work of ["big-buck-bunny", "short-takes-big-buck-bunny"]) {
+    expect((await send("/works/" + work)).status).toBe(404);
+    expect((await send("/play", "POST", { work })).status).toBe(404);
+  }
+  expect((await get("/shows/short-takes")).episodes).toBe(3);
+  // With every episode's movie past it, the show has nothing to play.
+  await switchTo("demo-profile");
+  for (const work of ["glass-half", "coffee-run", "wing-it"]) await rate(work, "18+");
+  await switchTo("demo-jamie");
+  expect((await send("/shows/short-takes")).status).toBe(404);
+  expect(ids((await get("/libraries/shows/works")).items)).toEqual(["caminandes"]);
+});
+
+test("a play's last word counts after the next one has started", async () => {
+  const { get, change } = libraryVisit();
+  const { session, duration_ms } = await change("/play", "POST", { work: "sintel", device: "tab" });
+  await change("/play", "POST", { work: "spring", device: "tab" });
+  const stop = { state: "stopped", position_ms: duration_ms };
+  await change(`/playback/${session}/report`, "POST", stop);
+  await change(`/playback/${session}/report`, "POST", stop);
+  expect(await get("/works/sintel")).toMatchObject({ watched: true, resume: null });
+  const { items } = await get("/libraries/movies/works?descending=true&sort=times_watched");
+  expect(ids(items).slice(0, 3)).toEqual(["big-buck-bunny", "wing-it", "sintel"]);
+});
+
+test("a box set keeps a title's own file when another is matched to it", async () => {
+  const { get, change } = libraryVisit();
+  await change("/works/coffee-run/match", "POST", { provider: "local", id: "sintel" });
+  const parts = async () =>
+    (await get("/box-sets/open-worlds")).parts.map(({ work }: { work: { id: string } }) => work.id);
+  expect(await parts()).toEqual(["big-buck-bunny", "sintel", "spring", "wing-it"]);
+  await change("/works/sintel/match", "POST", { provider: "local", id: "charge" });
+  expect(await parts()).toEqual(["big-buck-bunny", "coffee-run", "spring", "wing-it"]);
+});
+
+test("Home features a show by its latest season", async () => {
+  const { get, change, switchTo } = libraryVisit();
+  await change(mayaLimits, "PUT", { ...(await get(mayaLimits)).limits, libraries: ["shows"] });
+  await switchTo("demo-jamie");
+  const featured = (await get("/home")).featured.map((f: { work: { id: string }; season: number }) => [
+    f.work.id,
+    f.season,
+  ]);
+  expect(featured).toContainEqual(["short-takes", 2]);
+  expect(featured).toContainEqual(["caminandes", 1]);
+});

@@ -130,13 +130,26 @@ export function reasonHidden(lib: LibraryState, limits: Limits | null, id: strin
   if (!limits) return;
   const { age, name, libraries, shown, show, unrated } = limits;
   const labelsOf = (work: string) => lib.labels[work] ?? [];
-  // A hidden movie must not reappear as an anthology episode.
+  // A movie its labels or age rating hide must not reappear as an anthology episode.
   const hiding = (work: string) =>
     limits.hidden?.filter((label) => hasLabel(labelsOf(work), label) || hasLabel(labelsOf(mediaOf(work)), label)) ?? [];
   const labelled = (names: string[]) =>
     names.length ? `It’s labeled ${names.join(", ")}, which ${name} never sees.` : undefined;
+  /** Why the age limit hides a title, or a movie an anthology plays. */
+  const aged = (work: string, isShow = false) => {
+    if (age === null) return;
+    const { match, fields } = lib.edits[work] ?? {};
+    const own = (showMetadata[match ?? work] ?? titleMetadata[match ?? work])?.contentRating;
+    const rating = fields?.content_rating !== undefined ? fields.content_rating : own;
+    const rated = ratedFor(rating, isShow);
+    if (rated === null) return unrated ? undefined : `It isn’t rated, and ${name} doesn’t see unrated works.`;
+    if (rated > age) return `Rated ${rating}, above ${name}’s age limit of ${age}.`;
+  };
+  const past = (work: string) => shown?.some((label) => hasLabel(labelsOf(work), label));
+  const ownReason = ({ id, media }: { id: string; media: string }) =>
+    labelled(hiding(id)) ?? (media !== id && !past(media) ? aged(media) : undefined);
   const episode = episodeById(id);
-  if (episode) return reasonHidden(lib, limits, episode.show) ?? labelled(hiding(id));
+  if (episode) return reasonHidden(lib, limits, episode.show) ?? ownReason(episode);
   const series = seriesById(id);
   const library = series ? shows : movies;
   if (libraries && !libraries.includes(library.id)) return `It’s in ${library.name}, which ${name} doesn’t see.`;
@@ -144,15 +157,10 @@ export function reasonHidden(lib: LibraryState, limits: Limits | null, id: strin
   if (label) return label;
   if (series && episodesOf(id).every((episode) => hiding(episode.id).length))
     return `A label hides each of its episodes from ${name}.`;
-  if (shown?.some((name) => hasLabel(labelsOf(id), name))) return;
+  if (series && episodesOf(id).every(ownReason)) return `Each of its episodes is hidden from ${name}.`;
+  if (past(id)) return;
   if (show === "instead" && shown?.length) return `${name} sees only works labeled ${shown.join(", ")}.`;
-  if (age === null) return;
-  const { match, fields } = lib.edits[id] ?? {};
-  const own = (showMetadata[match ?? id] ?? titleMetadata[match ?? id])?.contentRating;
-  const rating = fields?.content_rating !== undefined ? fields.content_rating : own;
-  const rated = ratedFor(rating, !!series);
-  if (rated === null) return unrated ? undefined : `It isn’t rated, and ${name} doesn’t see unrated works.`;
-  if (rated > age) return `Rated ${rating}, above ${name}’s age limit of ${age}.`;
+  return aged(id, !!series);
 }
 
 export function catalog(
@@ -555,7 +563,9 @@ export function catalog(
             .slice(0, featuredLimit)
             .map((id) => ({
               work: card(id),
-              ...(visibleShows.includes(id) ? { library: shows.id, season: 1 } : { library: movies.id }),
+              ...(visibleShows.includes(id)
+                ? { library: shows.id, season: seasonNumbers(id).at(-1) }
+                : { library: movies.id }),
             })),
       rows: [
         { kind: "continue_watching", title: "Continue Watching", items: continuing.map((film) => card(film.id)) },

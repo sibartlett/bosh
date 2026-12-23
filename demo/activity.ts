@@ -91,7 +91,13 @@ export function activity() {
   }
   function report(id: string, body: Schema["ReportBody"], finished: boolean) {
     const found = plays.get(id);
-    if (!found || found.closed) return;
+    if (!found) return;
+    // The last word of a play another took the place of, which can still say it reached the end.
+    if (found.closed) {
+      const completed = finished && !found.play.finished;
+      found.play.finished ||= finished;
+      return completed;
+    }
     // A player says nothing until it's the one heard.
     if (found.from) takeOver(found);
     const { play, session } = found;
