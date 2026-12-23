@@ -101,6 +101,14 @@ pub(crate) struct RunView {
     done: u64,
     failed: u64,
     skipped: u64,
+    /// In a list of runs: of `done` and `failed`, the items a later run of
+    /// the same job named again the same night, noon to noon in the
+    /// server's time zone, so what a night did can count each once. Left
+    /// out for none; counted from the items kept.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    done_again: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    failed_again: Option<u64>,
     /// A short line on what it did, in English, where the kind says one.
     summary: Option<String>,
     /// For `failed` and `gave_up`, why.
@@ -127,6 +135,8 @@ fn run_view(run: Run, subjects: &Subjects) -> RunView {
         done: run.done,
         failed: run.failed,
         skipped: run.skipped,
+        done_again: None,
+        failed_again: None,
         summary: run.summary,
         error: run.error,
         waiting_for: run.waiting_for,
@@ -296,8 +306,23 @@ pub(crate) async fn runs(
     let more = runs.len() > usize::try_from(limit).unwrap_or(usize::MAX);
     runs.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
     let next = runs.last().filter(|_| more).map(|r| paging::write_keys(r.id, &r.ended));
+    let again = match state.jobs.named_again(&runs).await {
+        Ok(again) => again,
+        Err(err) => return internal(err),
+    };
     let subjects = Subjects::read(&state).await;
-    Json(RunsView { items: runs.into_iter().map(|r| run_view(r, &subjects)).collect(), next }).into_response()
+    let items = runs
+        .into_iter()
+        .map(|run| {
+            let again = again.get(&run.id).copied().unwrap_or_default();
+            RunView {
+                done_again: Some(again.done).filter(|&n| n > 0),
+                failed_again: Some(again.failed).filter(|&n| n > 0),
+                ..run_view(run, &subjects)
+            }
+        })
+        .collect();
+    Json(RunsView { items, next }).into_response()
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -362,7 +387,8 @@ pub(crate) struct KindStatsView {
     days: Vec<StatsBucketView>,
     /// For work that waits for quiet hours (seek previews' backlog): the
     /// last 7 nights, noon to noon, the oldest first, counting only the
-    /// backlog's runs. Null for other kinds.
+    /// backlog's runs, and an item several of them named once. Null for
+    /// other kinds.
     nights: Option<Vec<StatsBucketView>>,
 }
 

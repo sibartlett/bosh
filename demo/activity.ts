@@ -80,7 +80,7 @@ export function activity() {
       },
       play: {
         ...common,
-        work: { ...title, show: work.show && { id: work.show.id, name: work.show.title } },
+        work: { ...title, show: work.show && { id: work.show.id, name: work.show.title }, place: work.show },
         library: work.library,
         played_ms: 0,
         finished: false,

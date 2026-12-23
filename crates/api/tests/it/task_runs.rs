@@ -236,6 +236,45 @@ async fn runs_come_a_page_at_a_time_filtered_by_kind_and_failures() {
 }
 
 #[tokio::test]
+async fn a_run_says_how_much_of_it_the_same_nights_later_runs_named_again() {
+    let s = server().await;
+    let (sam, _) = household(&s).await;
+    let mut tx = s.db.write().await.unwrap();
+    for (run, started) in [(1_u128, s.now() - 3 * 3_600_000), (2, s.now() - 3_600_000)] {
+        sqlx::query(
+            "INSERT INTO job_runs (id, job_id, kind, subject, class, started, ended, outcome, done, failed, skipped)
+             VALUES (?1, ?2, ?3, '', ?4, ?5, ?5, 'finished', 2, 0, 0)",
+        )
+        .bind(Uuid::from_u128(run))
+        .bind(Uuid::from_u128(9))
+        .bind(KIND)
+        .bind(Class::Idle.number())
+        .bind(started)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        // Item 2 in both.
+        for item in [run, 2 * run] {
+            sqlx::query("INSERT INTO job_run_items (run_id, item, n) VALUES (?1, ?2, ?2)")
+                .bind(Uuid::from_u128(run))
+                .bind(Uuid::from_u128(item))
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+        }
+    }
+    tx.commit().await.unwrap();
+    // The later one is on the page before.
+    let (_, page) = call(&s, "/api/v1/jobs/runs?limit=1", Some(&sam)).await;
+    assert!(page["items"][0].get("done_again").is_none(), "{page}");
+    let after = page["next"].as_str().unwrap();
+    let (_, page) = call(&s, &format!("/api/v1/jobs/runs?limit=1&after={after}"), Some(&sam)).await;
+    let first = &page["items"][0];
+    assert_eq!((&first["done"], &first["done_again"]), (&json!(2), &json!(1)), "{page}");
+    assert!(first.get("failed_again").is_none(), "{page}");
+}
+
+#[tokio::test]
 async fn kinds_stats_and_busy_minutes() {
     let s = server().await;
     let (sam, _) = household(&s).await;

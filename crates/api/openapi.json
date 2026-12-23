@@ -39385,7 +39385,7 @@
             "items": {
               "$ref": "#/components/schemas/StatsBucketView"
             },
-            "description": "For work that waits for quiet hours (seek previews' backlog): the\nlast 7 nights, noon to noon, the oldest first, counting only the\nbacklog's runs. Null for other kinds."
+            "description": "For work that waits for quiet hours (seek previews' backlog): the\nlast 7 nights, noon to noon, the oldest first, counting only the\nbacklog's runs, and an item several of them named once. Null for\nother kinds."
           },
           "per_item_ms": {
             "type": [
@@ -44579,6 +44579,26 @@
         },
         "additionalProperties": false
       },
+      "PlayedPlace": {
+        "type": "object",
+        "description": "An episode's season and number in its show's own order, which its show's\npage goes by: not always those it aired as.",
+        "properties": {
+          "number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "season": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
       "PlayedWork": {
         "type": "object",
         "description": "What was played.",
@@ -44608,6 +44628,17 @@
               {
                 "$ref": "#/components/schemas/PictureInfo",
                 "description": "A still or backdrop, once fetched."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "place": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlayedPlace",
+                "description": "Where an episode is on its show's page."
               },
               {
                 "type": "null"
@@ -49174,6 +49205,15 @@
             "description": "Items done, failed and left for later, as the kind counts them\n(sets of seek previews made, files probed, works matched); 0 for a\nkind that doesn't count.",
             "minimum": 0
           },
+          "done_again": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "In a list of runs: of `done` and `failed`, the items a later run of\nthe same job named again the same night, noon to noon in the\nserver's time zone, so what a night did can count each once. Left\nout for none; counted from the items kept.",
+            "minimum": 0
+          },
           "ended": {
             "type": "string"
           },
@@ -49186,6 +49226,14 @@
           },
           "failed": {
             "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "failed_again": {
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64",
             "minimum": 0
           },

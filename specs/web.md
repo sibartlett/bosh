@@ -2304,8 +2304,9 @@ as an unknown one does.
   - **Past runs**: a row per finished run from the job record (30 days),
     newest first by day, filtered by kind and by Everything or Failed (the
     address keeps both: `?kind=previews&show=failed`). A night of a
-    backlog's runs is one row, Which opening the videos it made ("And 129
-    more" past those kept); a run that failed shows its subject's path
+    backlog's runs is one row, each file counted once however many of them
+    named it (of the 500 made and 500 failed each run keeps), Which opening
+    the videos it made ("And 129 more" past those kept); a run that failed shows its subject's path
     and why, with Try again while its job waits to try again; a run some
     of whose files failed (reading) opens to them with why, and Try them
     again; seek previews that couldn't be made show as rows of their own,
@@ -2315,7 +2316,8 @@ as an unknown one does.
     again, 9:02 PM", or "Failed again at 9:02 PM, the same way." with Try
     again back. Checks that found nothing, and runs that only waited,
     fold into a line at the foot of each day shown ("And 118 checks that
-    found nothing new."), not with Failed. A run listed as waiting says
+    found nothing new."), a day with nothing else too, but not with
+    Failed. A run listed as waiting says
     what for, with a clock: "waiting for Plex to answer", "waiting for
     files to be scanned", or just "waiting". Times and days are on the server's clock, as quiet hours and
     nights are, here and on the cards and in Coming up. With one kind chosen, its last week's
@@ -2403,7 +2405,8 @@ confirmed web-client session:
   by hour or day.
 - `GET /api/v1/activity/history?profile=&library=&device=&after=&limit=`:
   plays, newest first, a listing ([api.md](api.md#listings)), with the
-  filters' choices.
+  filters' choices. An episode has its `place`, its season and number in
+  its show's own order, which its title's link opens.
 - `GET /api/v1/jobs`: running, waiting by class and kind with counts and
   reasons, retrying, and coming up; `GET /api/v1/jobs?kind=` lists a kind's
   jobs in order, and with `&class=` only those waiting in that class (a
@@ -2423,7 +2426,9 @@ confirmed web-client session:
   `subject`, `started`, `ended`, `outcome` (`finished`, `stopped`,
   `waiting`, `failed`, `gave_up`, `canceled`), `stopped_for`
   (`quiet_hours`, `playback`, `asked`), the items it counted (`done`,
-  `failed`, `skipped`), its `summary` and its `error`.
+  `failed`, `skipped`), its `summary` and its `error`; and, where a later
+  run of its job named some of them again the same night (noon to noon),
+  how many (`done_again`, `failed_again`).
 - `GET /api/v1/jobs/runs/{id}/items`: the files a run named, in its
   order, the first 500 done and 500 failed: each one's `item`, `title`,
   `library` and `path` (null for a file gone since), `error` (a reason
@@ -2437,7 +2442,8 @@ confirmed web-client session:
   skipped, `busy_ms`, `per_item_ms`, `checks` (those that found
   nothing), a bucket a day, and `nights` (the last 7, noon to noon) for
   work that waits for quiet hours, a run still going counted in its
-  night.
+  night, and a file that several of a night's runs named counted once, as
+  the last had it.
 - `GET /api/v1/jobs/busy`: the last 24 hours by half hour
   (`half_hours`, on the server's clock, `time_zone`): `busy_minutes`, the
   minutes background work ran, and `playing_minutes`, the minutes

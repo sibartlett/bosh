@@ -199,6 +199,8 @@ test("History lists plays by day, filters them in the address, shows earlier one
                 season: 5,
                 episode: 1,
                 show: { id: "s", name: "Slow Horses" },
+                // The show's own order isn't the one it aired in.
+                place: { season: 2, number: 6 },
               },
               library: { id: "ls", name: "Shows" },
               method: "direct",
@@ -218,6 +220,17 @@ test("History lists plays by day, filters them in the address, shows earlier one
               played_ms: 0,
               position_ms: null,
               duration_ms: null,
+            }),
+            // An episode with no place on its show's page any more.
+            play("6", yesterday - 2.5 * hour, {
+              work: {
+                id: "w6",
+                kind: "episode",
+                title: "Gone",
+                season: 1,
+                episode: 2,
+                show: { id: "s6", name: "Old Show" },
+              },
             }),
           ],
           next: "1700000000000.abc",
@@ -239,9 +252,12 @@ test("History lists plays by day, filters them in the address, shows earlier one
   expect(rows[2]?.textContent).not.toMatch(/Direct Play/);
   expect(rows[3]?.textContent).toMatch(/Film 5.*iOS.*Played on Plex.*Finished/);
   expect(rows[3]?.textContent).not.toMatch(/Under a minute/);
-  // A row's title is a link to its work; an episode's own address opens its row on its show's page.
+  // A row's title is a link to its work; an episode's opens its row on its show's page, by the show's own order.
   expect(within(rows[0]!).getByRole("link", { name: "Film 1" }).getAttribute("href")).toBe("/works/w1");
-  expect(within(rows[1]!).getByRole("link", { name: "Slow Horses" }).getAttribute("href")).toBe("/works/w2");
+  expect(within(rows[1]!).getByRole("link", { name: "Slow Horses" }).getAttribute("href")).toBe(
+    "/works/s/season-2/episode-6",
+  );
+  expect(within(rows[4]!).getByRole("link", { name: "Old Show" }).getAttribute("href")).toBe("/works/s6");
   expect(screen.getByText("Plays are kept for a year.")).toBeTruthy();
   expect(screen.getByRole("link", { name: "Change in Settings → Server" }).getAttribute("href")).toBe(
     "/settings/server#server-history",

@@ -379,6 +379,69 @@ async fn runs_are_pruned_after_30_days() {
     running.stop().await;
 }
 
+/// A run kept as if a backlog's job had made it: when it started, how it
+/// ended, and the items it named, `true` for one it couldn't do.
+async fn kept(s: &Setup, id: u128, job: u128, started: i64, outcome: &str, items: &[(u128, bool)]) {
+    let count = |failed: bool| i64::try_from(items.iter().filter(|i| i.1 == failed).count()).unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO job_runs (id, job_id, kind, subject, class, started, ended, outcome, done, failed, skipped)
+         VALUES (?1, ?2, 'test.work', 'backlog', ?3, ?4, ?5, ?6, ?7, ?8, 0)",
+    )
+    .bind(uuid::Uuid::from_u128(id))
+    .bind(uuid::Uuid::from_u128(job))
+    .bind(Class::Idle.number())
+    .bind(started)
+    .bind(started + 60_000)
+    .bind(outcome)
+    .bind(count(false))
+    .bind(count(true))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    for (n, (item, failed)) in (0_i64..).zip(items) {
+        sqlx::query("INSERT INTO job_run_items (run_id, item, n, error) VALUES (?1, ?2, ?3, ?4)")
+            .bind(uuid::Uuid::from_u128(id))
+            .bind(uuid::Uuid::from_u128(*item))
+            .bind(n)
+            .bind(failed.then_some("it can't be read"))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_nights_count_has_an_item_several_of_its_runs_named_once_as_the_last_had_it() {
+    let s = setup().await;
+    let jobs = s.jobs(Backlog::new(0));
+    // The clock starts at 11:06 AM, in the night that began at noon the day before.
+    let night = s.now() - 10 * HOUR;
+    let (done, failed) = (false, true);
+    // Film 1 is made twice, 2 can't be twice, 3 is made once it's tried again, 4 once made can't be.
+    kept(&s, 1, 100, night, "stopped", &[(1, done), (2, failed), (3, failed), (4, done), (5, done)]).await;
+    kept(&s, 2, 100, night + HOUR, "finished", &[(1, done), (2, failed), (3, done), (4, failed), (6, done)]).await;
+    // Not counted against it: another job's, the next night's, and a run that failed.
+    kept(&s, 3, 200, night + HOUR, "finished", &[(5, done)]).await;
+    kept(&s, 4, 100, night + 2 * HOUR, "failed", &[(6, done)]).await;
+    kept(&s, 5, 100, night - 24 * HOUR, "finished", &[(1, done), (5, done)]).await;
+
+    let runs = all_runs(&jobs).await;
+    let again = jobs.named_again(&runs).await.unwrap();
+    assert_eq!(again.len(), 1, "{again:?}");
+    assert_eq!(again[&uuid::Uuid::from_u128(1)], jobs::Again { done: 2, failed: 2 });
+    // Known of the first run without the later one being asked about: they can be on two pages.
+    let first: Vec<_> = runs.into_iter().filter(|r| r.id == uuid::Uuid::from_u128(1)).collect();
+    assert_eq!(jobs.named_again(&first).await.unwrap(), again);
+    assert!(jobs.named_again(&[]).await.unwrap().is_empty());
+
+    let nights = jobs.stats(1).await.unwrap().remove(0).nights.unwrap();
+    // Job 100's 1, 3, 5 and 6 made, 2 and 4 not; job 200's 5; and the failed run's 6.
+    assert_eq!((nights[6].runs, nights[6].done, nights[6].failed), (4, 6, 2));
+    assert_eq!((nights[5].runs, nights[5].done, nights[5].failed), (1, 2, 0));
+}
+
 #[tokio::test]
 async fn kinds_are_summed_up_with_their_last_run_and_next_time() {
     let s = setup().await;
