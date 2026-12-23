@@ -19,6 +19,8 @@ use transcoder_api::{Cue, CuesSource, Fingerprint, FingerprintRequest, FrameStat
 use crate::background::Background;
 use crate::error::{ApiError, ApiResult};
 use crate::ffmpeg::Ffmpeg;
+use crate::probe::Prober;
+use crate::trickplay::read_throughout;
 use crate::util::{MEDIA_INPUT_OPTIONS, background_priority, input_arg, secs};
 
 /// Chromaprint's default algorithm works on 11025 Hz audio in frames that
@@ -29,13 +31,14 @@ const TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
 pub struct Fingerprinter {
     ff: Arc<Ffmpeg>,
+    prober: Arc<Prober>,
     background: Arc<Background>,
     limiter: Semaphore,
 }
 
 impl Fingerprinter {
-    pub fn new(ff: Arc<Ffmpeg>, background: Arc<Background>, concurrency: usize) -> Self {
-        Self { ff, background, limiter: Semaphore::new(concurrency.max(1)) }
+    pub fn new(ff: Arc<Ffmpeg>, prober: Arc<Prober>, background: Arc<Background>, concurrency: usize) -> Self {
+        Self { ff, prober, background, limiter: Semaphore::new(concurrency.max(1)) }
     }
 
     pub async fn fingerprint(&self, req: &FingerprintRequest) -> ApiResult<Fingerprint> {
@@ -66,8 +69,21 @@ impl Fingerprinter {
         background_priority(&mut cmd);
 
         let _permit = self.limiter.acquire().await.map_err(|e| ApiError::Internal(e.into()))?;
-        let (raw, _) = self.background.run(cmd, TIMEOUT).await?;
+        let ran = self.background.run(cmd, TIMEOUT).await;
+        let (raw, _) = self.unless_unread(path, ran).await?;
         Ok(Fingerprint { start_ms, item_seconds: ITEM_SECONDS, data: parse_raw(&raw) })
+    }
+
+    /// What came of an FFmpeg run over `path`. It fails the same way on a
+    /// damaged file and on one that can't be read: the second isn't the
+    /// file's failure, and is asked for again later.
+    async fn unless_unread<T>(&self, path: &Path, ran: ApiResult<T>) -> ApiResult<T> {
+        if matches!(ran, Err(ApiError::Failed(_)))
+            && let Some(unread) = self.prober.unread(path, read_throughout).await
+        {
+            return Err(ApiError::Internal(unread.into()));
+        }
+        ran
     }
 
     /// Darkness and contrast of the key frames of part of the first video
@@ -100,14 +116,15 @@ impl Fingerprinter {
         };
 
         let _permit = self.limiter.acquire().await.map_err(|e| ApiError::Internal(e.into()))?;
-        let with_picture = self.background.run_limited(command(picture.is_some()), TIMEOUT, MAX_CUES_BYTES).await;
-        let (out, log, read_picture) = match with_picture {
+        let ran = self.background.run_limited(command(picture.is_some()), TIMEOUT, MAX_CUES_BYTES).await;
+        let (out, log, read_picture) = match self.unless_unread(path, ran).await {
             Ok((out, log)) => (out, log, picture.is_some()),
             // The subtitles in the way: the key frames alone. A pass that ran
-            // out of time isn't run again.
-            Err(err) if picture.is_some() && !matches!(err, ApiError::Timeout(_)) => {
+            // out of time, or a file that can't be read, isn't run again.
+            Err(err @ ApiError::Failed(_)) if picture.is_some() => {
                 tracing::debug!("key frames of {} without their subtitles: {err:?}", req.path);
-                let (out, log) = self.background.run(command(false), TIMEOUT).await?;
+                let ran = self.background.run(command(false), TIMEOUT).await;
+                let (out, log) = self.unless_unread(path, ran).await?;
                 (out, log, false)
             }
             Err(err) => return Err(err),
@@ -118,13 +135,21 @@ impl Fingerprinter {
             (Some(_), Some(_)) => {
                 read_picture.then(|| picture_cues(&parse_framecrc(&String::from_utf8_lossy(&out), start_ms)))
             }
-            (Some(source), None) => match self.text_cues(path, source, start_ms, duration_ms).await {
-                Ok(cues) => Some(cues),
-                Err(err) => {
-                    tracing::debug!("no subtitle cues for {}: {err:?}", req.path);
-                    None
+            (Some(source), None) => {
+                match self.text_cues(path, source, start_ms, duration_ms).await {
+                    Ok(cues) => Some(cues),
+                    Err(err) => {
+                        // Not unknown for good: all of it is asked for again.
+                        // A bad sector alone, maybe far past the part asked
+                        // for, doesn't lose the key frames.
+                        if let Some(unread) = self.prober.unread(path, read_throughout).await {
+                            return Err(ApiError::Internal(unread.into()));
+                        }
+                        tracing::debug!("no subtitle cues for {}: {err:?}", req.path);
+                        None
+                    }
                 }
-            },
+            }
             (None, _) => None,
         };
         Ok(Frames { frames, cues: cues.and_then(bounded) })
@@ -306,6 +331,103 @@ fn parse_raw(bytes: &[u8]) -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A stand-in for FFmpeg in `dir` that writes a few bytes. A file
+    /// `cut` there makes it say its input couldn't be read on, one `fails`
+    /// makes it fail, and one `drops` first makes the film go away. One
+    /// `cut_next` or `drops_next` does so from its next run on.
+    fn ffmpeg(dir: &Path) -> std::path::PathBuf {
+        let [cut, fails, drops, cut_next, drops_next, film, away] =
+            ["cut", "fails", "drops", "cut_next", "drops_next", "film.mkv", "away.mkv"]
+                .map(|name| dir.join(name).display().to_string());
+        let error = "[in#0/matroska,webm @ 0x5580] Error during demuxing: Input/output error";
+        crate::testing::program(
+            dir,
+            &format!(
+                "if [ -e '{drops}' ]; then mv '{film}' '{away}'; fi\n\
+                 echo abc\n\
+                 if [ -e '{cut}' ]; then echo '{error}' >&2; fi\n\
+                 if [ -e '{fails}' ]; then echo 'Nothing was written' >&2; exit 1; fi\n\
+                 if [ -e '{cut_next}' ]; then mv '{cut_next}' '{cut}'; fi\n\
+                 if [ -e '{drops_next}' ]; then mv '{drops_next}' '{drops}'; fi"
+            ),
+            &format!(
+                "if exist \"{drops}\" move \"{film}\" \"{away}\">nul\n\
+                 echo abc\n\
+                 if exist \"{cut}\" echo {error}>&2\n\
+                 if exist \"{fails}\" (echo Nothing was written>&2& exit /b 1)\n\
+                 if exist \"{cut_next}\" move \"{cut_next}\" \"{cut}\">nul\n\
+                 if exist \"{drops_next}\" move \"{drops_next}\" \"{drops}\">nul\n\
+                 exit /b 0"
+            ),
+        )
+    }
+
+    /// FFmpeg exits as if all were well where a read error cuts its input
+    /// short: what it made of it isn't the whole part's. Nor is a file that
+    /// can't be read a damaged one.
+    #[tokio::test]
+    async fn what_a_read_error_cuts_short_is_not_taken_for_whole() {
+        let dir = crate::testing::tempdir();
+        let caps = transcoder_api::Capabilities { chromaprint: true, ..Default::default() };
+        let ff = Arc::new(Ffmpeg {
+            ffmpeg: ffmpeg(dir.path()),
+            ffprobe: dir.path().join("no-ffprobe"),
+            caps,
+            segment_times_relative: true,
+        });
+        let prober = Arc::new(Prober::new(ff.clone(), Arc::default(), 1));
+        let fingerprinter = Fingerprinter::new(ff, prober, Background::new(), 1);
+        let film = dir.path().join("film.mkv");
+        std::fs::write(&film, b"not really a film").unwrap();
+        let path = film.to_string_lossy().into_owned();
+        let audio = FingerprintRequest { path: path.clone(), duration_ms: 60_000, ..Default::default() };
+        let subtitles = Some(CuesSource { stream: Some(2), text: false });
+        let video = FramesRequest { path, duration_ms: 60_000, subtitles, ..Default::default() };
+
+        for (there, whole, damaged) in [
+            (&[][..], true, false),
+            (&["cut"][..], false, false),
+            (&["cut", "fails"][..], false, false),
+            (&["fails"][..], false, true),
+            (&["fails", "drops"][..], false, false),
+        ] {
+            for frames in [false, true] {
+                for name in there {
+                    std::fs::write(dir.path().join(name), b"").unwrap();
+                }
+                let answer = if frames {
+                    fingerprinter.frames(&video).await.map(|_| ())
+                } else {
+                    fingerprinter.fingerprint(&audio).await.map(|_| ())
+                };
+                assert_eq!(answer.is_ok(), whole, "{there:?}, frames: {frames}, {answer:?}");
+                let failed = matches!(answer, Err(ApiError::Failed(_)));
+                assert_eq!(failed, damaged, "{there:?}, frames: {frames}, {answer:?}");
+                for name in there {
+                    std::fs::remove_file(dir.path().join(name)).unwrap();
+                }
+                if there.contains(&"drops") {
+                    std::fs::rename(dir.path().join("away.mkv"), &film).unwrap();
+                }
+            }
+        }
+
+        // The cues of a text track take a run of their own, after the key
+        // frames': unknown where a read error cuts it short, and all of it
+        // asked for again where the file can't be read at all.
+        let subtitles = Some(CuesSource { stream: Some(2), text: true });
+        let video = FramesRequest { subtitles, ..video };
+        assert_eq!(fingerprinter.frames(&video).await.unwrap().cues, Some(Vec::new()));
+        std::fs::write(dir.path().join("cut_next"), b"").unwrap();
+        assert_eq!(fingerprinter.frames(&video).await.unwrap().cues, None);
+        std::fs::remove_file(dir.path().join("cut")).unwrap();
+        for next in ["cut_next", "drops_next"] {
+            std::fs::write(dir.path().join(next), b"").unwrap();
+        }
+        let answer = fingerprinter.frames(&video).await;
+        assert!(matches!(answer, Err(ApiError::Internal(_))), "{answer:?}");
+    }
 
     #[test]
     fn parses_srt_cues() {

@@ -177,6 +177,37 @@ async fn a_file_ffprobe_rejects_is_recorded_and_left_and_one_that_times_out_wait
     assert_eq!(fake.asked().iter().filter(|p| p.contains("broken")).count(), 3);
 }
 
+/// A file that can't be read now (its share dropped) is tried again later,
+/// is never taken for a damaged one, and keeps what an older prober found.
+#[tokio::test]
+async fn a_file_that_cannot_be_read_now_waits_and_keeps_its_probe() {
+    let s = setup().await;
+    s.movie("Alien (1979).mkv").await;
+    let (old, _) = transcoder(Fake::new(TOKEN)).await;
+    assert_eq!(s.prober(old).probe(None, || false).await.unwrap().probed, 1);
+    s.movie("Heat (1995).mkv").await;
+
+    let (new, fake) = transcoder(Fake { probe_version: 2, ..Fake::new(TOKEN) }).await;
+    *fake.unread.lock().unwrap() = vec!["Alien".into(), "Heat".into()];
+    let prober = s.prober(new);
+    let run = prober.probe(None, || false).await.unwrap();
+    assert_eq!((run.probed, run.failed, run.skipped), (0, 0, 2));
+    type Row = (Option<i64>, Option<String>, Option<i64>, i64);
+    let rows = || async {
+        sqlx::query_as::<_, Row>("SELECT probe_version, probe_error, duration, probe_tries FROM files ORDER BY path")
+            .fetch_all(s.db.read())
+            .await
+            .unwrap()
+    };
+    assert_eq!(rows().await, [(Some(1), None, Some(3_600_000), 1), (None, None, None, 1)]);
+
+    // The share is back.
+    fake.unread.lock().unwrap().clear();
+    s.clock.advance(catalog::PROBE_AGAIN_FIRST);
+    assert_eq!(prober.probe(None, || false).await.unwrap().probed, 2);
+    assert_eq!(rows().await, [(Some(2), None, Some(3_600_000), 0), (Some(2), None, Some(3_600_000), 0)]);
+}
+
 #[tokio::test]
 async fn a_file_with_other_content_loses_what_was_probed_of_it() {
     let s = setup().await;

@@ -144,7 +144,7 @@ Errors are `{"code": "...", "message": "..."}`:
 | 404 | `job_not_found` | unknown job (expired, deleted, or the transcoder restarted) |
 | 404 | `not_found` | unknown file, or segment out of range |
 | 500 | `ffmpeg_failed` | FFmpeg or FFprobe could not process the file |
-| 500 | `internal` | anything else (FFprobe could not be started, say) |
+| 500 | `internal` | anything else (FFprobe could not be started, or the file can't be read now, say) |
 | 503 | `busy` | every transcode slot is in use, or the transcoder is shutting down |
 | 504 | `timeout` | the operation took too long (a segment not ready in 45 s, say) |
 
@@ -268,6 +268,22 @@ line behind a library scan's. The log says how long each job took to make,
 of it probing and reading keyframes, and how long after it its first
 segment was out.
 
+FFprobe fails alike on a damaged file and on one that can't be read now (its
+share dropped, a disk's read error, no permission). So when it fails, a little
+of the file is read, in 16 places from its start to its end. If that fails, or
+takes more than a minute, the probe answers `internal`: the file may be fine,
+and is asked for again later. If it can be read, FFprobe is run once more, as
+a share that reconnects fails only the reads under way. A file it fails on
+again, and that can still be read, is damaged, and answers `ffmpeg_failed`.
+
+FFprobe also exits as if all were well when a file can't be read past its
+start, and an MPEG-TS file, whose length is read off its end, then seems
+shorter. So a little is read of the middle of a file it has read. If that
+fails, and does in two places more (a bad sector alone doesn't count), the
+probe answers `internal` and isn't cached. A Matroska or MP4 file, which says
+how long it is, isn't tried while shares that don't answer hold every such
+read. An address ([Remote inputs](#remote-inputs)) isn't tried either way.
+
 #### Remote inputs
 
 Where a request names a media file by its path, `POST /v1/probe`,
@@ -352,19 +368,20 @@ each sheet holds `columns × rows` of them, left to right, top to bottom.
   first keyframe after. With no whole sheet, after the GPU failed it or its
   time ran out (a share that hangs rather than failing), or when going on
   adds nothing (no keyframe after where it went on from), the set starts
-  again.
+  again. Sheets software made, after the GPU failed the set say, are gone on
+  with in software, after a restart too.
 - Under a CPU limit below the processors FFmpeg counts (a container's
   `--cpus`), each set's FFmpeg takes that many threads, rounded up;
   otherwise FFmpeg chooses.
 - A file FFprobe or FFmpeg fails on answers `ffmpeg_failed`, unless it
-  can't be read: they fail alike on a damaged file and on one whose share
-  dropped, so a little of it is read then, in 16 places from its start to
-  its end. If that fails too, the answer is `internal`, as for a probe that
-  timed out (a share whose disks sleep) or couldn't start: the file may be
-  fine. A file that isn't there, or whose share doesn't answer within a
-  minute, answers `not_found`. Four files are looked at at once at most,
+  can't be read: a little of it is read then, as for `POST /v1/probe`
+  ([Media](#media)). If that fails too, the answer is `internal`, as for a
+  probe that timed out (a share whose disks sleep) or couldn't start: the
+  file may be fine. One FFmpeg couldn't open, and that can be read after, is
+  tried once more. A file that isn't there, or whose share doesn't answer within a
+  minute, answers `not_found`. Four files at most get this first look at once,
   their wait for a turn counted in the minute: a share that never answers
-  holds no more than four threads, however often it is asked.
+  holds no more than four threads for it, however often it is asked.
 - A set whose file can't be read to its end (its share drops, a bad sector,
   a cloud mount that errors) is cut short, though FFmpeg exits as if it were
   whole, once it has a picture: its log tells (FFmpeg 6.1 and later).
@@ -2171,6 +2188,11 @@ episodes' fingerprints to find shared intros and credits.
 - Two requests run at a time, at below-normal priority, paused while a
   playback starts, a transcode runs or a player's subtitles are read
   ([Background work and playback](#background-work-and-playback)).
+- A part that can't be read to its end (a share drops, a bad sector) answers
+  `internal`, to be asked for again later, though FFmpeg exits as if what it
+  has read were all of it: its log tells, as for [seek previews](#media). So
+  does a file FFmpeg fails on that can't be read. A damaged one answers
+  `ffmpeg_failed`.
 
 ### Key frames
 
@@ -2190,10 +2212,12 @@ after them.
   or a picture track's display times, from its packets copied in the same
   pass as the key frames (`framecrc`): the largest packet at a time over
   200 bytes holds a picture, a smaller one clears it; no text. Each cue's
-  text is cut at 200 characters. Subtitles that can't be read, or with more
-  than 4,000 cues there, leave `cues` out: a shortened list would lose the
-  last cues.
-- Shares the fingerprints' limit and priority.
+  text is cut at 200 characters. Subtitles FFmpeg fails on or
+  meets a read error in, or with more than 4,000 cues there, leave `cues` out:
+  a shortened list would lose the last cues.
+- Shares the fingerprints' limit and priority, and answers a file that can't
+  be read as they do. One whose text track alone meets a read error answers
+  `internal` only if the file can't be read now.
 
 ## Reading ahead
 

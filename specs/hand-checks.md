@@ -462,6 +462,19 @@ A Synology shared folder, mounted over SMB and over NFS, on the Linux VM
 - Covers: [scanning.md: finding changes](scanning.md#finding-changes)
   (drives inside a location), `crates/scan/src/drives.rs`.
 
+**SHR-8 · A share that drops while files are probed**
+- Set up: on the Linux VM, a share mounted over SMB, and over NFS with
+  `soft`; a library on it with a few hundred films, some of them `.ts`, not
+  scanned yet, and one file that is damaged (a text file named `.mkv`).
+- Do: press Scan now, and while Activity → Tasks shows files being probed,
+  stop the NAS's SMB or NFS service. Start it again after a minute, and
+  wait 10 minutes.
+- Pass: while it's down, Files with problems says when each file is tried
+  again, and gives none but the damaged one as a file FFprobe can't read.
+  Once it's back, every other file is probed, and each `.ts` file shows its
+  whole length.
+- Covers: [scanning.md: reading a file](scanning.md#reading-a-file).
+
 ## Clients
 
 Against the Synology unless the results say otherwise.
@@ -1245,6 +1258,7 @@ diagnose problems before the reference run.
 - **1b2, Shows**: CLI-11.
 - **1b3, Activity**: SYN-7 and CLI-13.
 - **Drives mounted inside a library's folder**: SHR-7.
+- **Files that can't be read now**: SHR-8.
 - **Seek previews cut short**: SHR-6, and CLI-3 again for its `.ts`
   recording.
 - **Live TV**: CLI-8, CLI-9, CLI-10 and SVC-1; casting a channel,

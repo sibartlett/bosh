@@ -21,8 +21,9 @@ use uuid::Uuid;
 /// How long the transcoder may take to take a connection.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long a probe may take: its own limits are shorter (a share whose
-/// disks sleep), so this only catches a transcoder that stopped answering.
-const PROBE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+/// disks sleep, a file FFprobe fails on tried again), so this only catches a
+/// transcoder that stopped answering.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// How long the transcoder's information may take.
 const INFO_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long making a job may take: it reads the file's start, and its
