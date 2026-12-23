@@ -10,7 +10,7 @@ use std::time::Duration;
 use futures_util::StreamExt;
 use integrations::BoxFuture;
 
-use crate::{FeedId, LiveError, LiveProvider, Quality, Tuned};
+use crate::{FeedId, LiveError, LiveProvider, Place, Quality, Tuned};
 
 /// How long the suite waits for the fake to see a stream end.
 const WAIT: Duration = Duration::from_secs(10);
@@ -138,7 +138,7 @@ async fn until_streaming(fixture: &dyn Fixture, count: usize, what: &str) {
 }
 
 async fn tune(provider: &dyn LiveProvider, feed: &FeedId) -> Tuned {
-    provider.tune(feed, None).await.unwrap_or_else(|err| panic!("tuning {feed}: {err}"))
+    provider.tune(feed, None, &Place::default()).await.unwrap_or_else(|err| panic!("tuning {feed}: {err}"))
 }
 
 async fn leases(fixture: &dyn Fixture, provider: &dyn LiveProvider, feeds: &[FeedId]) {
@@ -190,7 +190,7 @@ async fn limits(fixture: &dyn Fixture, provider: &dyn LiveProvider, feeds: &[Fee
     fixture.set_limit(1);
     let mut first = tune(provider, &feeds[1]).await;
     first_bytes(&mut first).await;
-    match provider.tune(&feeds[3], None).await {
+    match provider.tune(&feeds[3], None, &Place::default()).await {
         Err(LiveError::Limited) => {}
         Err(err) => panic!("a second feed past the limit: {err}, not Limited"),
         Ok(_) => panic!("a second feed past the limit tuned"),
@@ -202,7 +202,10 @@ async fn limits(fixture: &dyn Fixture, provider: &dyn LiveProvider, feeds: &[Fee
     drop(second);
     until_streaming(fixture, 0, "the second dropped").await;
     assert!(
-        matches!(provider.tune(&FeedId("no-such-feed".into()), None).await, Err(LiveError::NotFound)),
+        matches!(
+            provider.tune(&FeedId("no-such-feed".into()), None, &Place::default()).await,
+            Err(LiveError::NotFound)
+        ),
         "a feed not in the lineup"
     );
 }

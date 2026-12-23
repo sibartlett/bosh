@@ -178,9 +178,11 @@ impl Discovery {
 /// Where a tuner that answered from `from` is: the address it says, when
 /// it's on the computer that answered, else that computer's port 80.
 fn address_of(reply: &Reply, from: SocketAddr) -> Option<Url> {
-    let said = reply.base_url.as_deref().and_then(|b| Url::parse(b).ok()).filter(|url| {
-        url.scheme() == "http" && url.host_str().and_then(|h| h.parse::<std::net::IpAddr>().ok()) == Some(from.ip())
-    });
+    let said = reply
+        .base_url
+        .as_deref()
+        .and_then(crate::http_address)
+        .filter(|url| url.host_str().and_then(|h| h.parse::<std::net::IpAddr>().ok()) == Some(from.ip()));
     said.or_else(|| Url::parse(&format!("http://{}/", from.ip())).ok())
 }
 

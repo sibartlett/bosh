@@ -1516,7 +1516,7 @@ impl Tuning {
             }
             let held = Held(inner);
             let plays = async {
-                let tuned = provider.tune(&feed, None).await.ok()?;
+                let tuned = provider.tune(&feed, None, &live_api::Place::default()).await.ok()?;
                 let mut stream = tuned.stream?;
                 let _lease = tuned.lease;
                 futures_util::StreamExt::next(&mut stream).await?.ok().filter(|b| !b.is_empty())
@@ -2979,6 +2979,7 @@ mod tests {
             &'a self,
             _: &'a live_api::FeedId,
             _: Option<Quality>,
+            _: &'a live_api::Place,
         ) -> integrations::BoxFuture<'a, live_api::LiveResult<live_api::Tuned>> {
             unreachable!()
         }

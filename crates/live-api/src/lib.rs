@@ -30,6 +30,7 @@ use futures_util::stream::BoxStream;
 use integrations::{BoxFuture, Connection, Reason, Role, RoleHandle};
 use url::Url;
 
+pub use hls::Place;
 pub use integrations::Locator;
 pub use names::{is_divider, local_file, quality_in};
 pub use origin::{Origin, listed_address, origin, web_address};
@@ -322,7 +323,14 @@ pub trait LiveProvider: Send + Sync {
 
     /// Starts one feed. The connection is held until the lease is dropped.
     /// A provider with no connection free says [`LiveError::Limited`].
-    fn tune<'a>(&'a self, feed: &'a FeedId, quality: Option<Quality>) -> BoxFuture<'a, LiveResult<Tuned>>;
+    /// `place` is how far the connections before this one read the feed: a
+    /// new one for the first.
+    fn tune<'a>(
+        &'a self,
+        feed: &'a FeedId,
+        quality: Option<Quality>,
+        place: &'a Place,
+    ) -> BoxFuture<'a, LiveResult<Tuned>>;
 
     /// A logo the lineup gave ([`Feed::logo`]), fetched through the
     /// provider's own connection, so its reach, budget and credentials

@@ -11,7 +11,7 @@ use futures_util::StreamExt;
 use integrations::{Call, OutsideClient, OutsideError};
 use url::Url;
 
-use crate::{LiveError, LiveResult as Result, Locator, PICTURE_AT_MOST, Tuned, leased};
+use crate::{LiveError, LiveResult as Result, Locator, PICTURE_AT_MOST, Place, Tuned, leased};
 
 /// How long a stream may take to start.
 const TUNE_WAIT: Duration = Duration::from_secs(15);
@@ -48,8 +48,9 @@ impl Drop for Held {
 /// it: the bytes go through the server's read proxy, since the address
 /// holds credentials. An answer that says the provider has no connection
 /// free (`403`, `429`, `458`, `503`, `509`, as IPTV panels and tuners
-/// say it) is [`LiveError::Limited`].
-pub async fn tune_address(http: &OutsideClient, call: Call, in_use: &InUse) -> Result<Tuned> {
+/// say it) is [`LiveError::Limited`]. One served as HLS goes on from
+/// `place`.
+pub async fn tune_address(http: &OutsideClient, call: Call, in_use: &InUse, place: &Place) -> Result<Tuned> {
     let held = in_use.hold();
     let streamed = http.stream(call.interactive().timeout(TUNE_WAIT)).await.map_err(unavailable)?;
     match streamed.status.as_u16() {
@@ -64,13 +65,13 @@ pub async fn tune_address(http: &OutsideClient, call: Call, in_use: &InUse) -> R
     let mut body = streamed.body.map(|chunk| chunk.map_err(unavailable)).boxed();
     let body = if crate::hls::is_playlist(&content_type, &url) {
         let text = read_text(&mut body, Vec::new()).await?;
-        crate::hls::follow(http.clone(), url, text)
+        crate::hls::follow(http.clone(), url, text, place)
     } else {
         // A playlist served as something else is still a playlist.
         match body.next().await {
             Some(Ok(first)) if first.starts_with(b"#EXTM3U") => {
                 let text = read_text(&mut body, first.to_vec()).await?;
-                crate::hls::follow(http.clone(), url, text)
+                crate::hls::follow(http.clone(), url, text, place)
             }
             Some(first) => futures_util::stream::iter([first]).chain(body).boxed(),
             None => body,

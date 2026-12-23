@@ -22,7 +22,7 @@ use live_api::Origin;
 use live_api::http::{InUse, fetch_logo, tune_address, unavailable};
 use live_api::{
     ConnectionStatus, DateTime, FEEDS_AT_MOST, Feed, FeedId, GuideChannel, GuideChannelId, GuideError, GuideSource,
-    LiveCapabilities, LiveError, LiveProvider, NAME_AT_MOST, PLAYLIST_AT_MOST, Program, Quality, Subscription,
+    LiveCapabilities, LiveError, LiveProvider, NAME_AT_MOST, PLAYLIST_AT_MOST, Place, Program, Quality, Subscription,
     SubscriptionState, Tuned, bounded, is_divider, quality_in,
 };
 use live_xmltv::GuideFile;
@@ -318,14 +318,19 @@ impl LiveProvider for Provider {
         })
     }
 
-    fn tune<'a>(&'a self, feed: &'a FeedId, _quality: Option<Quality>) -> BoxFuture<'a, Result<Tuned, LiveError>> {
+    fn tune<'a>(
+        &'a self,
+        feed: &'a FeedId,
+        _quality: Option<Quality>,
+        place: &'a Place,
+    ) -> BoxFuture<'a, Result<Tuned, LiveError>> {
         Box::pin(async move {
             // A stream's id is its number; anything else is no feed of its.
             if feed.0.is_empty() || !feed.0.bytes().all(|b| b.is_ascii_digit()) || feed.0.len() > 18 {
                 return Err(LiveError::NotFound);
             }
             let url = self.account.stream(&feed.0).ok_or(LiveError::NotFound)?;
-            match tune_address(&self.http, Call::get(url), &self.in_use).await {
+            match tune_address(&self.http, Call::get(url), &self.in_use, place).await {
                 // The panel says 404 for a stream it doesn't have.
                 Err(LiveError::Unavailable(why)) if why.ends_with(" 404") => Err(LiveError::NotFound),
                 tuned => tuned,

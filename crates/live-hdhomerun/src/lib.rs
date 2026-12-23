@@ -29,7 +29,7 @@ use integrations::{
 use live_api::http::{InUse, fetch_logo, tune_address, unavailable};
 use live_api::{
     ConnectionStatus, DateTime, FEEDS_AT_MOST, Feed, FeedId, GuideChannel, GuideChannelId, GuideError, GuideSource,
-    LIST_AT_MOST, LONG_TEXT_AT_MOST, LiveCapabilities, LiveError, LiveProvider, NAME_AT_MOST, Program, Quality,
+    LIST_AT_MOST, LONG_TEXT_AT_MOST, LiveCapabilities, LiveError, LiveProvider, NAME_AT_MOST, Place, Program, Quality,
     TITLE_AT_MOST, Tuned, bounded, guide_error, is_divider, quality_in, web_address,
 };
 use schemars::Schema;
@@ -201,12 +201,20 @@ impl Connection for TunerConnection {
     }
 }
 
+/// An address as the tuner gives them: plain HTTP.
+pub(crate) fn http_address(text: &str) -> Option<Url> {
+    Url::parse(text).ok().filter(|url| url.scheme() == "http")
+}
+
 /// What `discover.json` says.
 #[derive(Debug, Clone)]
 struct Device {
     id: String,
     name: Option<String>,
     tuners: u32,
+    /// The address it names itself by (`BaseURL`), whose host its lineup's
+    /// streams are on: its IP address, whatever name it was reached by.
+    own_address: Option<Url>,
     /// The device's key for SiliconDust's guide: never stored or logged.
     auth: Option<String>,
 }
@@ -248,6 +256,7 @@ impl Provider {
             id,
             name: text("FriendlyName").or_else(|| text("ModelNumber")),
             tuners,
+            own_address: answer["BaseURL"].as_str().and_then(http_address),
             auth: answer["DeviceAuth"].as_str().filter(|a| !a.is_empty() && a.len() <= 512).map(str::to_owned),
         };
         *self.device.write().await = Some(device.clone());
@@ -262,11 +271,25 @@ impl Provider {
         }
     }
 
-    /// A stream's address, when it's on the tuner itself: a lineup that
-    /// points elsewhere isn't followed.
-    fn stream_address(&self, text: &str) -> Option<Url> {
-        let url = Url::parse(text).ok()?;
-        (url.scheme() == "http" && url.host() == self.base.host()).then_some(url)
+    /// A stream's address, when it's on the tuner itself: on the host typed,
+    /// or on that of `own`, the address the tuner names itself by, and then
+    /// read at the address typed all the same. A lineup that points
+    /// elsewhere isn't followed.
+    fn stream_address(&self, text: &str, own: Option<&Url>) -> Option<Url> {
+        let mut url = http_address(text)?;
+        let own = own.filter(|own| own.host() == url.host());
+        // Beside its pages, which may be reached at another port, or over
+        // HTTPS. A tuner's streams have a port of their own (5004).
+        if own.is_some_and(|own| own.port_or_known_default() == url.port_or_known_default()) {
+            let mut at = self.base.clone();
+            at.set_path(url.path());
+            at.set_query(url.query());
+            return Some(at);
+        }
+        if own.is_some() {
+            url.set_host(self.base.host_str()).ok()?;
+        }
+        (url.host() == self.base.host()).then_some(url)
     }
 
     /// The tuners in use, as `status.json` says.
@@ -305,7 +328,15 @@ impl LiveProvider for Provider {
 
     fn lineup(&self) -> BoxFuture<'_, Result<live_api::Lineup, LiveError>> {
         Box::pin(async move {
-            let answer = self.get(self.at("lineup.json")?).await?;
+            // What it is, asked again too, as its address may have changed:
+            // else as it last said.
+            let (found, answer) = tokio::join!(self.discover(), self.get(self.at("lineup.json")?));
+            let answer = answer?;
+            let device = match found {
+                Ok(device) => Some(device),
+                Err(_) => self.device.read().await.clone(),
+            };
+            let own = device.and_then(|device| device.own_address);
             let mut streams = HashMap::new();
             let mut feeds = Vec::new();
             for channel in answer.as_array().into_iter().flatten().take(FEEDS_AT_MOST) {
@@ -316,7 +347,9 @@ impl LiveProvider for Provider {
                 let Some(number) = channel["GuideNumber"].as_str().and_then(|n| bounded(n, NAME_AT_MOST)) else {
                     continue;
                 };
-                let Some(url) = channel["URL"].as_str().and_then(|u| self.stream_address(u)) else { continue };
+                let Some(url) = channel["URL"].as_str().and_then(|u| self.stream_address(u, own.as_ref())) else {
+                    continue;
+                };
                 let name = channel["GuideName"]
                     .as_str()
                     .and_then(|n| bounded(n, NAME_AT_MOST))
@@ -352,7 +385,12 @@ impl LiveProvider for Provider {
         })
     }
 
-    fn tune<'a>(&'a self, feed: &'a FeedId, _quality: Option<Quality>) -> BoxFuture<'a, Result<Tuned, LiveError>> {
+    fn tune<'a>(
+        &'a self,
+        feed: &'a FeedId,
+        _quality: Option<Quality>,
+        place: &'a Place,
+    ) -> BoxFuture<'a, Result<Tuned, LiveError>> {
         Box::pin(async move {
             let known = self.streams.read().await.get(feed).cloned();
             let url = match known {
@@ -362,7 +400,7 @@ impl LiveProvider for Provider {
                     self.streams.read().await.get(feed).cloned().ok_or(LiveError::NotFound)?
                 }
             };
-            tune_address(&self.http, Call::get(url), &self.in_use).await
+            tune_address(&self.http, Call::get(url), &self.in_use, place).await
         })
     }
 
