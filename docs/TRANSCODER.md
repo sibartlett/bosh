@@ -307,7 +307,7 @@ transcoder does at once, and files on the others go on:
 | A file's own index of key frames | 4, and 4 that someone waits for |
 | Key frame scans | 1 |
 | Reading ahead | 1 |
-| FFmpeg over a whole file for its subtitles | 2, and 2 that someone waits for |
+| FFmpeg over a whole file for its subtitles | 1, and 2 that someone waits for |
 | FFmpeg's quick runs (thumbnails, cover art, subtitle files) | half of `--probe-concurrency`, rounded up (4), and as many that someone waits for |
 
 - The first three each hold a thread until the drive answers, never one that
@@ -2220,19 +2220,24 @@ FFmpeg extracts the tracks instead when the file isn't Matroska, or its Cues
 and tracks can't be read safely as above: encrypted or bzip2/LZO-compressed
 tracks, laced blocks, a track's own timestamp scale, cues out of order or
 pointing at the wrong block, mkvmerge's `S_TEXT/WEBVTT`, and the other cases
-`src/matroska.rs` checks. A track the Cues couldn't give goes straight to
-FFmpeg next time, unless it is a picture track whose read failed past the
-blocks around the player (a busy disk can run it out of time). One whose read
-ran out of time is left to FFmpeg for 10 minutes, then its Cues are tried again:
-the disk may be less busy. Nor does a track go straight to FFmpeg whose read
-failed because the file couldn't be read (its share dropped, a bad
-sector): its Cues are tried again once a failed pass is forgotten.
+`src/matroska.rs` checks. What the next request for such a track does depends on
+why its Cues couldn't give it:
+
+- They can't: FFmpeg reads it straight away, until the transcoder restarts.
+- The read ran out of time, on a busy disk most often: the same for 10 minutes,
+  then the Cues are tried again.
+- The file couldn't be read (its share dropped, a bad sector), or a picture
+  track's read failed past the blocks around the player: the Cues are tried
+  again once a failed pass is forgotten.
+
+FFmpeg's passes:
 
 - Every text track comes out in one pass over the file, with a time limit of
   20 minutes or the time to read the file at 10 MB/s, whichever is longer. A
   `partial` request gets the cues found so far.
-- Two such passes run at once on each drive; quick FFmpeg runs (thumbnails, cover art,
-  subtitle files) never wait for them.
+- Two such passes that someone waits for run at once on each drive, and one
+  other. Quick FFmpeg runs (thumbnails, cover art, subtitle files) never wait
+  for them.
 - When a pass fails, one more reads the asked track alone, unless it ran out
   of time. A track whose pass failed answers with that error for 30 minutes.
 

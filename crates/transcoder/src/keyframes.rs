@@ -18,7 +18,6 @@ use std::time::{Duration, Instant};
 
 use anyhow::bail;
 use parking_lot::Mutex;
-use tokio::sync::mpsc;
 
 use crate::background::Background;
 use crate::extract::rescale;
@@ -61,45 +60,34 @@ pub struct KeyframeStore {
     reading: Mutex<HashSet<String>>,
     /// Files whose own index is read at once at most, on one drive.
     turns: Asks<Drive>,
-    queue: mpsc::UnboundedSender<Found>,
+    /// Files indexed in the background at once at most ([`Self::request`]).
+    builds: Arc<Slots>,
+    ff: Arc<Ffmpeg>,
+    metrics: Arc<Metrics>,
+    background: Arc<Background>,
 }
 
 impl KeyframeStore {
     pub fn new(ff: Arc<Ffmpeg>, metrics: Arc<Metrics>, background: Arc<Background>, dir: PathBuf) -> Arc<Self> {
         let _ = std::fs::create_dir_all(&dir);
-        let (tx, mut rx) = mpsc::unbounded_channel::<Found>();
-        let store = Arc::new(Self {
+        Arc::new(Self {
             dir,
             memory: Mutex::default(),
             pending: Mutex::default(),
             failed: Mutex::default(),
             reading: Mutex::default(),
             turns: Asks::new(ASKED_AT_ONCE, ASKED_AT_ONCE),
-            queue: tx,
-        });
-        let worker = Arc::downgrade(&store);
-        tokio::spawn(async move {
-            // One file at a time on each drive, so that one that doesn't
-            // answer leaves the others a turn.
-            let turns = Arc::new(Slots::for_each_drive(1));
-            while let Some(file) = rx.recv().await {
-                let (turns, worker) = (turns.clone(), worker.clone());
-                let (ff, background, metrics) = (ff.clone(), background.clone(), metrics.clone());
-                tokio::spawn(async move {
-                    let Ok(_turn) = turns.take(&file.drive).await else { return };
-                    background.wait().await;
-                    let Some(store) = worker.upgrade() else { return };
-                    Metrics::inc(&metrics.keyframe_scans);
-                    store.build(&ff, &background, file).await;
-                });
-            }
-        });
-        store
+            builds: Arc::new(Slots::for_each_drive(1)),
+            ff,
+            metrics,
+            background,
+        })
     }
 
     /// Builds and saves the index of `file` in the background: its own, or
     /// else by reading every packet.
-    async fn build(&self, ff: &Ffmpeg, background: &Background, file: Found) {
+    async fn build(&self, file: Found) {
+        Metrics::inc(&self.metrics.keyframe_scans);
         let Found { path, key, .. } = file;
         let started = Instant::now();
         let own = {
@@ -108,7 +96,7 @@ impl KeyframeStore {
         };
         let result = match own {
             Some((times, _)) => Ok(times),
-            None => scan(ff, background, &path).await,
+            None => scan(&self.ff, &self.background, &path).await,
         };
         match result {
             Ok(times) if !times.is_empty() => {
@@ -163,6 +151,12 @@ impl KeyframeStore {
         let remote = crate::source::is_remote(&path);
         // An address that stops answering ends its reading by itself.
         let turn = if remote { None } else { Some(self.turns.of(&found.drive, waits).acquire_owned().await.ok()?) };
+        // Read meanwhile, for one that asked before.
+        if turn.is_some()
+            && let Some(hit) = self.get(found)
+        {
+            return Some(hit);
+        }
         let budget = if remote { REMOTE_READ_BUDGET } else { READ_BUDGET };
         let deadline = Instant::now() + budget;
         // An address is read once at a time: another job waits for that
@@ -208,7 +202,7 @@ impl KeyframeStore {
     /// for an address ([`crate::source`]): reading every packet would fetch
     /// all of its media. Nor for a file whose scan has just failed
     /// ([`SCANS_APART`]).
-    pub fn request(&self, file: &Found) {
+    pub fn request(self: &Arc<Self>, file: &Found) {
         let Found { path, key, .. } = file;
         if crate::source::is_remote(path) {
             return;
@@ -220,7 +214,16 @@ impl KeyframeStore {
             return;
         }
         if self.pending.lock().insert(key.clone()) {
-            let _ = self.queue.send(file.clone());
+            let (store, file) = (Arc::downgrade(self), file.clone());
+            let (builds, background) = (self.builds.clone(), self.background.clone());
+            tokio::spawn(async move {
+                let Ok(_turn) = builds.take(&file.drive).await else { return };
+                background.wait().await;
+                // Gone with the transcoder's, not kept for what waits.
+                if let Some(store) = store.upgrade() {
+                    store.build(file).await;
+                }
+            });
         }
     }
 

@@ -15,6 +15,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, bail};
+use futures::stream::{FuturesUnordered, StreamExt as _};
 use parking_lot::Mutex;
 use serde::Deserialize;
 use tokio::sync::{AcquireError, OwnedSemaphorePermit, Semaphore};
@@ -372,9 +373,9 @@ pub struct Reads {
 }
 
 impl Reads {
-    /// `each` at once at most for one drive ([`Slots::for_each_drive`]).
-    pub fn new(each: usize) -> Self {
-        Self { player: Slots::for_each_drive(each), background: Slots::for_each_drive(each) }
+    /// So many at once at most for one drive ([`Slots::for_each_drive`]).
+    pub fn new(player: usize, background: usize) -> Self {
+        Self { player: Slots::for_each_drive(player), background: Slots::for_each_drive(background) }
     }
 
     pub async fn take(&self, drive: &Drive, waits: Waits) -> Result<Slot, AcquireError> {
@@ -603,11 +604,14 @@ impl Prober {
     ) -> ApiResult<T> {
         let silent = async {
             tokio::time::sleep(DRIVE_WAIT - LAST_LOOK).await;
-            let by = tokio::time::Instant::now() + LAST_LOOK;
-            for path in paths {
+            let looks = paths.into_iter().map(|path| async move {
                 let path = path.as_ref();
-                let unread = tokio::time::timeout_at(by, self.unanswered(path)).await;
-                if let Some(unread) = unread.unwrap_or_else(|_| Some(Unread::no_answer(path))) {
+                let unread = tokio::time::timeout(LAST_LOOK, self.unanswered(path)).await;
+                unread.unwrap_or_else(|_| Some(Unread::no_answer(path)))
+            });
+            let mut looks: FuturesUnordered<_> = looks.collect();
+            while let Some(answered) = looks.next().await {
+                if let Some(unread) = answered {
                     return unread;
                 }
             }
@@ -1700,7 +1704,7 @@ mod tests {
         let movie = dir.path().join("movie.mkv");
         std::fs::write(&movie, b"frames").unwrap();
         let (own, hung) = (Found::now(&movie).drive, Drive(None));
-        let (reads, mut taken) = (Reads::new(4), Vec::new());
+        let (reads, mut taken) = (Reads::new(4, 4), Vec::new());
         for waits in [Waits::Background, Waits::Player] {
             let take = |drive| reads.take(drive, waits).now_or_never().map(Result::unwrap);
             let held: Vec<_> = std::iter::from_fn(|| take(&hung)).collect();
@@ -1737,17 +1741,8 @@ mod tests {
         prober.unless_silent([&film], slow).await.unwrap();
         assert!(asked.elapsed() >= 2 * transcoder_api::ANSWER_WAIT);
 
-        let asked = tokio::time::Instant::now();
         let answer = prober.unless_silent([&film, &away], std::future::pending::<ApiResult<()>>());
-        tokio::pin!(answer);
-        let told = loop {
-            tokio::select! {
-                biased;
-                told = &mut answer => break told,
-                () = tokio::time::advance(Duration::from_millis(500)) => {}
-            }
-            assert!(asked.elapsed() < transcoder_api::ANSWER_WAIT);
-        };
+        let told = crate::testing::within(transcoder_api::ANSWER_WAIT, answer).await;
         assert!(matches!(told, Err(ApiError::Internal(why)) if why.is::<Unread>()));
         drop(share);
     }

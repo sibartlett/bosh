@@ -170,6 +170,21 @@ pub async fn eventually(check: impl Fn() -> bool) {
     panic!("condition not reached");
 }
 
+/// What comes of `work` within `limit`, on a paused clock moved on by hand:
+/// Tokio doesn't move one on by itself while a thread is stuck in a read.
+pub async fn within<T>(limit: Duration, work: impl Future<Output = T>) -> T {
+    let asked = tokio::time::Instant::now();
+    tokio::pin!(work);
+    loop {
+        tokio::select! {
+            biased;
+            done = &mut work => return done,
+            () = tokio::time::advance(Duration::from_millis(500)) => {}
+        }
+        assert!(asked.elapsed() < limit, "not done within {limit:?}");
+    }
+}
+
 /// How long a thread's folders may take to be let go of once it ends.
 const GRACE: Duration = Duration::from_secs(10);
 

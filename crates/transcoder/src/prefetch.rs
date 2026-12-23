@@ -581,11 +581,10 @@ mod tests {
         assert!(done.unwrap().unwrap().bytes > 0);
 
         tokio::time::pause();
-        while !(first.is_finished() && second.is_finished()) {
-            tokio::time::advance(Duration::from_millis(500)).await;
-        }
-        assert_eq!(first.await.unwrap().as_deref(), Some("the file's drive took the time"));
-        assert_eq!(second.await.unwrap().as_deref(), Some("other files took the time"));
+        let (first, second) =
+            crate::testing::within(Duration::from_secs(15), futures::future::join(first, second)).await;
+        assert_eq!(first.unwrap().as_deref(), Some("the file's drive took the time"));
+        assert_eq!(second.unwrap().as_deref(), Some("other files took the time"));
         assert_eq!((share.held(), share.most()), (1, 1), "its turn kept while its read is stuck");
     }
 }

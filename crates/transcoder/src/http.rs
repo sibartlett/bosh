@@ -1397,16 +1397,7 @@ mod tests {
             create_job(State(state.clone()), Json(job)).map(|made| made.map(|_| ())).boxed(),
             subtitles(State(state.clone()), Json(track)).map(|text| text.map(|_| ())).boxed(),
         ] {
-            let asked = tokio::time::Instant::now();
-            tokio::pin!(ask);
-            let told = loop {
-                tokio::select! {
-                    biased;
-                    told = &mut ask => break told,
-                    () = tokio::time::advance(Duration::from_millis(500)) => {}
-                }
-                assert!(asked.elapsed() < transcoder_api::ANSWER_WAIT);
-            };
+            let told = crate::testing::within(transcoder_api::ANSWER_WAIT, ask).await;
             assert!(matches!(told, Err(ApiError::Internal(_))), "{told:?}");
         }
         assert!(share.most() > 0);
