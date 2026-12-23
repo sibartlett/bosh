@@ -698,7 +698,8 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   what it shows ([web.md](web.md#shape)).
 - Administrators with administration confirmed get Activity's events
   ([web.md](web.md#activity)): `activity_session` as a session starts,
-  changes (a pause, a seek, a new decision) or ends, only for the sessions
+  changes (a pause, a seek, a new decision, its device renamed or
+  removed) or ends, only for the sessions
   they may see; `activity_downloads` with the `downloads` that changed in
   the download queue, only for the profiles they may see there (with
   `progress` where only how far they've come changed); and
