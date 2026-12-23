@@ -273,6 +273,46 @@ test("Down past the last control scrolls only to what's still unread, never from
   expect(scrolled).toBe(end - 240);
 });
 
+test("a list with keys of its own doesn't pass an opened line as Down scrolls through it", () => {
+  const moved = vi.fn();
+  render(
+    <main data-at="0 0 900 1400">
+      <div data-tv-arrows="" onKeyDown={moved}>
+        <button aria-expanded="true" aria-controls="line" data-at="0 600 200 40">
+          A line
+        </button>
+        <p id="line" data-at="0 640 900 300">
+          What it says
+        </p>
+      </div>
+    </main>,
+  );
+  named("A line").focus();
+  press("ArrowDown", "ArrowDown");
+  expect([scrolled, moved.mock.calls.length]).toEqual([240, 0]);
+  press("ArrowDown");
+  expect([scrolled, moved.mock.calls.length]).toEqual([240, 1]);
+});
+
+test("a page with nothing to focus is read from the bar above it", () => {
+  render(
+    <>
+      <header data-tv="bar">
+        <button data-at="0 0 100 40">Menu</button>
+      </header>
+      <main data-at="0 40 900 1400">
+        <h1 data-at="0 50 900 60">A long page</h1>
+        <p data-at="0 900 900 100">The end of a long page</p>
+      </main>
+    </>,
+  );
+  named("Menu").focus();
+  press("ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown");
+  expect(scrolled).toBeGreaterThanOrEqual(1000 - innerHeight);
+  press("ArrowUp", "ArrowUp", "ArrowUp");
+  expect(scrolled).toBeLessThan(120);
+});
+
 test("a page that can't scroll keeps no arrow for what's cut off below it", () => {
   pageHeight = innerHeight;
   render(

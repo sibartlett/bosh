@@ -42,8 +42,10 @@ export function scrollStep(el: Element, key: string) {
   if (across(key)) return false;
   const down = key === "ArrowDown";
   const by = (height: number) => ({ top: (down ? 1 : -1) * step(height) });
-  // The sidebar, a page's list and the bars have nothing to read past their last link.
-  const top = el.closest(overlays) ?? (el.closest("[data-tv]") ? null : el.closest("main"));
+  // The sidebar and a page's list have nothing to read past their last link.
+  // From the bar at the top there's the page, one with nothing to focus.
+  const bar = el.closest("[data-tv=bar]") && document.querySelector("main");
+  const top = el.closest(overlays) ?? bar ?? (el.closest("[data-tv]") ? null : el.closest("main"));
   const canScroll = (box: Element) =>
     box.scrollHeight > box.clientHeight + 1 &&
     scrolls(box) &&

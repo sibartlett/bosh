@@ -29,7 +29,7 @@ import { useNavigate } from "react-router";
 import { count, timeOfDay } from "../../format";
 import { useRemote } from "../../remote/socket";
 import { Icon, matches, PHONE } from "../../ui";
-import { directional, onTv } from "../../shell/tv";
+import { directional, onTv, putThere } from "../../shell/tv";
 import { shown } from "../../ui/focusable";
 import { useChannelCasts, watchGoesTo } from "../cast";
 import { ChannelLogo } from "../parts";
@@ -501,7 +501,8 @@ export function Guide(props: {
   const keyIn = (row: number, time: Active["at"]): string | null => {
     const data = rowData(row);
     if (!data) return null;
-    if (time === null) return `${row}:c`;
+    // A phone draws no stars: a window made that narrow is on the channel.
+    if (time === null || (time === "star" && phone)) return `${row}:c`;
     if (time === "star") return `${row}:s`;
     const unit = programAt(data.programs, time);
     return unit ? `${row}:${unit.start}` : `${row}:c`;
@@ -562,9 +563,7 @@ export function Guide(props: {
     const last = held.current;
     const move = waiting.current;
     const now = document.activeElement ?? document.body;
-    // A TV's page puts focus on its first control once what had it is gone: nobody chose that.
-    const left = move && (move.back ? move.from === document.body : !move.from.isConnected);
-    if (left && now !== document.body && !panel.current?.contains(now)) move.from = now;
+    if (move && putThere(now)) move.from = now;
     if (props.covered || !last || !l.rows || (now !== document.body && !(move?.back && now === move.from))) return;
     // On its way somewhere else, that's still there.
     if (move && !move.back && active && active.row < l.rows) return;
@@ -589,6 +588,8 @@ export function Guide(props: {
       moving.current = true;
       element.focus({ preventScroll: true });
       moving.current = false;
+      // It can't have it (no longer drawn): asking again each time it's drawn would never end.
+      if (document.activeElement !== element) held.current = null;
       if (onTv()) panel.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
       waiting.current = null;
     }

@@ -594,7 +594,8 @@ function moveByArrow(e: KeyboardEvent, here: Element | null, pad: boolean) {
     if (result === "native") return native();
     if (result !== "exit") {
       e.preventDefault();
-      if (result !== "handled") move(result, e.key);
+      if (result === "handled") e.stopImmediatePropagation();
+      else move(result, e.key);
       return;
     }
   }
@@ -898,6 +899,10 @@ export function focusPageStart() {
   resumeArrows();
 }
 
+let placed: Element | null = null;
+/** Whether the page put focus on `el` itself, as what had it was gone: nobody chose that. */
+export const putThere = (el: Element) => el === placed;
+
 /** During directional navigation, a page opens on its first action. */
 export function useTvFocus() {
   const { pathname } = useLocation();
@@ -908,7 +913,9 @@ export function useTvFocus() {
     const removed = new MutationObserver(() => {
       if (tracked?.isConnected) return;
       removed.disconnect();
-      if (document.activeElement === document.body && directional()) focusFirst();
+      if (document.activeElement !== document.body || !directional()) return;
+      focusFirst();
+      placed = document.activeElement;
     });
     let tracked: Element | null = null;
     // A control that disables itself while its change saves drops focus
@@ -936,6 +943,7 @@ export function useTvFocus() {
       }, 700);
     });
     function track() {
+      placed = null;
       removed.disconnect();
       disabled.disconnect();
       const here = document.activeElement;

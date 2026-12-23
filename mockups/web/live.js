@@ -1938,11 +1938,13 @@
         const program = cell.dataset.lvProgram && progById(cell.dataset.lvProgram);
         selection.textContent = program
           ? program.title + " · " + span(program.at, program.at + program.len)
-          : cell.getAttribute("aria-label");
+          : cell.matches(".lv-star")
+            ? ""
+            : cell.getAttribute("aria-label");
       };
       if (first) describe(first);
       g.addEventListener("focusin", (event) => {
-        if (event.target.matches(".lv-cell, .lv-chan-link")) describe(event.target);
+        if (event.target.matches(guideStops)) describe(event.target);
       });
     }
     if (focusId && first) {

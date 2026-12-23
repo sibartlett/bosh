@@ -218,6 +218,49 @@ test("on a TV, a channel's number leads to it though its row is still loading", 
   await waitFor(() => expect(focused()).toBe("Now 300"));
 });
 
+test("a control chosen while the guide waits to have focus back keeps it", async () => {
+  onTv();
+  const loads: (() => void)[] = [];
+  let slow = false;
+  signedIn(200, {
+    "GET /api/v1/live/guide": async (_, url) => {
+      if (slow) await new Promise<void>((done) => loads.push(done));
+      return { status: 200, body: rows(url, 200) };
+    },
+    "GET /api/v1/live/channels/place": () => ({ status: 200, body: { place: 149 } }),
+  });
+  const cell = await labeled("Now 2,");
+  act(() => cell.focus());
+  slow = true;
+  press("1", "5", "0", "Enter");
+  await waitFor(() => expect(loads.length).toBeGreaterThan(0));
+  await waitFor(() => expect(cell.isConnected).toBe(false));
+  const find = screen.getByRole("searchbox", { name: /find/i });
+  act(() => find.focus());
+  loads.splice(0).forEach((load) => load());
+  await labeled("Watch 150 Channel 150");
+  expect(document.activeElement).toBe(find);
+});
+
+test("a guide narrowed to a phone's, which draws no stars, is still entered with Tab", async () => {
+  signedIn(3);
+  const channel = await labeled("Watch 1 Channel 1");
+  act(() => channel.focus());
+  press("ArrowRight");
+  expect(focused()).toBe("Add Channel 1 to Favorites");
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes("680px"),
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  act(() => void window.dispatchEvent(new Event("resize")));
+  await waitFor(() =>
+    expect([...document.querySelectorAll(".lv-guide [tabindex='0']")].map((el) => el.className)).toEqual([
+      "lv-chan-link",
+    ]),
+  );
+});
+
 /** Favorites, then a group: what a star changes moves the group's rows. */
 function favorites(...first: number[]) {
   let list = first;

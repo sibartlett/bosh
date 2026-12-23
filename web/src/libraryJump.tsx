@@ -6,6 +6,7 @@ import { besideGrid, verticalJumpBar } from "./navigation/library";
 import type { components } from "./schema";
 import { forward } from "./navigation/direction";
 import { Button, Problem } from "./ui";
+import { topOfPage } from "./ui/focusable";
 
 type Stop = components["schemas"]["LibraryStop"];
 
@@ -54,7 +55,7 @@ export function JumpBar({
         left.current = true;
       }
       if (pinned !== null) return setCurrent(chosen);
-      const top = document.querySelector("[data-tv=bar]")?.getBoundingClientRect().bottom ?? 0;
+      const top = topOfPage();
       const cell = [...(grid?.querySelectorAll(".poster-grid li") ?? [])].find((li) => {
         const r = li.getBoundingClientRect();
         return r.top + r.height / 2 >= top;
