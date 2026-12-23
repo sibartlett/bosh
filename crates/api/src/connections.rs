@@ -125,6 +125,9 @@ async fn view(state: &AppState, language: Lang, info: ConnectionInfo) -> Connect
         name: match info.integration.as_str() {
             "local" => language.t("connections.thisComputer"),
             smtp::ID => language.t("connections.mailServer"),
+            // Added by the server under its id: with its key, or the
+            // environment's.
+            "tmdb" if info.name == "tmdb" => "TMDB".to_owned(),
             _ => info.name,
         },
         integration: info.integration,
@@ -393,6 +396,7 @@ pub(crate) async fn change(
         Err(err) => return internal(&err),
     }
     let settings = request.settings.unwrap_or_else(|| serde_json::json!({}));
+    let nothing_sent = request.name.is_none() && settings == serde_json::json!({});
     // In a task of its own, as adding is: a request dropped meanwhile never
     // leaves a change saved that didn't open.
     let changing = tokio::spawn({
@@ -420,7 +424,8 @@ pub(crate) async fn change(
         Ok(Err(err)) => {
             let reason = why_not_open(&err);
             tracing::info!(connection = %id, "a changed connection didn't open: {err}");
-            ApiError::new(ErrorCode::Invalid, "connections.changeDidntOpen").with_details(reason).into_response()
+            let words = if nothing_sent { "connections.didntOpen" } else { "connections.changeDidntOpen" };
+            ApiError::new(ErrorCode::Invalid, words).with_details(reason).into_response()
         }
         Err(err) => {
             tracing::error!("changing a connection failed: {err}");

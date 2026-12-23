@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT subject AS \"id!: Uuid\" FROM notification_failures WHERE kind='connection_unhealthy'",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "notification_failures",
+            "name": "subject"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "47a2a6eb32b7e21539abb40f8e50676667c50d3d91c786869b5601527a5a3455"
+}

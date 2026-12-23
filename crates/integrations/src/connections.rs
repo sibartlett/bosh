@@ -133,9 +133,9 @@ enum OnFailure {
     /// why.
     Close,
     /// Decides nothing: what's open stays open, and one that isn't shows
-    /// why it still isn't. The health check's retry, which a moment's
-    /// failure mustn't let close what another open opened, nor hold back
-    /// one still opening.
+    /// why it still isn't. The health check's retry, or a test of one the
+    /// environment sets, which a moment's failure mustn't let close what
+    /// another open opened, nor hold back one still opening.
     Retry,
     /// Decides nothing, and changes nothing: a change that's put back.
     Keep,
@@ -367,7 +367,9 @@ impl Connections {
     /// it had, and the answer says why: what was open with those stays
     /// open, and one that wasn't is opened again in the background, so the
     /// answer waits on one open, never two. An open that starts after it,
-    /// by another change or the health check, isn't overtaken by it.
+    /// by another change or the health check, isn't overtaken by it. One the
+    /// environment sets only opens again, with no change to make: one that
+    /// doesn't stays open if it was, and shows why if it wasn't.
     pub async fn change(
         &self,
         id: Uuid,
@@ -378,6 +380,12 @@ impl Connections {
         let Some((before, config, secrets)) = self.inner.store.load(id).await? else {
             return Err(OpenFailed::NotFound);
         };
+        if before.configured && name.is_none() && settings == serde_json::json!({}) {
+            // Nothing's saved, so there's nothing to put back: what's open,
+            // or opening, has these settings.
+            let summary = self.open_as(id, self.begin(), None, OnFailure::Retry).await?;
+            return Ok((before, summary));
+        }
         // What's open with the settings before, if anything.
         let was_open = self.get(id);
         let Some(integration) = self.inner.registry.get(&before.integration).cloned() else {

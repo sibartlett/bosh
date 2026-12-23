@@ -844,8 +844,8 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
    knows no better, so until a zone is set the browser's is suggested
    instead, and set once confirmed; Settings → Server shows the zone in
    effect. A build
-   without the project's TMDB key also asks for the owner's here, with
-   the choice to skip ([scanning.md](scanning.md#project-keys)).
+   without the project's TMDB key also asks for the owner's here, unless
+   the server's environment sets it, with the choice to skip ([scanning.md](scanning.md#project-keys)).
 4. **How to start**: **Bring over my Plex server**, which goes into the
    move ([moving-in.md](moving-in.md#the-steps)): signing in with Plex
    and choosing the server take Libraries' place, the server looks
@@ -2119,7 +2119,8 @@ See [notifier settings](notifications.md#the-notifier-role).
   follow it; a saved one Bosh doesn't know is said, with **Use the
   server's own** to clear it), how long History is kept and background work's quiet hours;
   Connections shows the TMDB key (built in, yours with its last four
-  characters, or missing) and offers to add the first Radarr or Sonarr
+  characters, or missing; read-only when the server's environment sets
+  it) and offers to add the first Radarr or Sonarr
   connection. Once one exists, it links to Automation to manage them.
   Changing the language or country says what's fetched again in the
   background. Network and Other apps have what their rows say is built.

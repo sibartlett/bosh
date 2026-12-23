@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use backups::restore::{self, Adopted, KeysChoice, RestoreError};
-use backups::{Backups, FileError, KeyPair, Kind, Passphrase, Upload};
+use backups::{BackupError, Backups, FileError, KeyPair, Kind, Passphrase, SettingsChange, Upload};
 use context::{Context, ManualClock, SeededRandom};
 use db::Db;
 use sqlx::{ConnectOptions, Row};
@@ -37,7 +37,7 @@ async fn server_with(keys: Option<KeyPair>, uploads: Vec<Upload>) -> Server {
         let uploads = uploads.clone();
         Box::pin(async move { Ok(uploads) }) as backups::BoxFuture<'static, Result<Vec<Upload>, backups::UploadsError>>
     });
-    let backups = Backups::new(context, db.clone(), dir.path(), keys, listed);
+    let backups = Backups::new(context, db.clone(), dir.path(), None, keys, listed);
     Server { dir, db, clock, backups }
 }
 
@@ -288,6 +288,7 @@ async fn without_a_passphrase_or_with_keys_replaced_the_keys_are_left_out() {
         Context::new(s.clock.clone(), Arc::new(SeededRandom::new(4))),
         s.db.clone(),
         s.dir.path(),
+        None,
         Some(KeyPair::new([8; 32], [9; 32])),
         Backups::no_uploads(),
     );
@@ -622,6 +623,45 @@ async fn a_chosen_folder_must_be_there_and_backups_rotate_in_it() {
     assert_eq!(reason.code, "no_folder");
     assert_eq!(reason.values.get("folder").map(String::as_str), Some(gone.to_string_lossy().as_ref()));
     assert!(run.error.unwrap().contains("isn't there"), "in English, for logs");
+}
+
+#[tokio::test]
+async fn the_environments_folder_is_used_over_the_one_saved_which_stays() {
+    let s = server().await;
+    let (saved, set) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let to = |folder: &Path| SettingsChange { folder: Some(Some(folder.to_owned())), ..Default::default() };
+    s.backups.change_settings(to(saved.path())).await.unwrap();
+
+    let folder = Some(set.path().to_owned());
+    let context = s.backups.context().clone();
+    let configured = Backups::new(context, s.db.clone(), s.dir.path(), folder, None, Backups::no_uploads());
+    assert!(configured.folder_problem().await.is_none());
+    let made = configured.back_up(Kind::Daily).await.unwrap();
+    assert_eq!(made.parent(), Some(set.path()));
+    for folder in [to(saved.path()), SettingsChange { folder: Some(None), ..Default::default() }] {
+        let refused = configured.change_settings(folder).await;
+        assert!(matches!(refused, Err(BackupError::FolderConfigured)), "{refused:?}");
+    }
+    // The rest still changes, and leaves the folder saved alone.
+    let keep_two = SettingsChange { keep_daily: Some(2), ..Default::default() };
+    let settings = configured.change_settings(keep_two).await.unwrap();
+    assert_eq!((settings.keep_daily, settings.folder.as_deref()), (2, Some(set.path())));
+    assert_eq!(s.backups.settings().await.unwrap().folder.as_deref(), Some(saved.path()));
+
+    let gone = set.path().to_owned();
+    set.close().unwrap();
+    assert!(matches!(configured.folder_problem().await, Some(BackupError::NoFolder(_))));
+    assert!(matches!(configured.back_up(Kind::Daily).await, Err(BackupError::NoFolder(_))));
+    assert!(!gone.exists(), "a share that isn't mounted isn't made");
+
+    let own = Some(s.dir.path().join("backups"));
+    let context = s.backups.context().clone();
+    let own = Backups::new(context, s.db.clone(), s.dir.path(), own, None, Backups::no_uploads());
+    assert!(own.folder_problem().await.is_none(), "the data folder's own is made as it's needed");
+    own.back_up(Kind::Daily).await.unwrap();
+    std::fs::remove_dir_all(s.dir.path().join("backups")).unwrap();
+    std::fs::write(s.dir.path().join("backups"), "").unwrap();
+    assert!(own.folder_problem().await.is_some(), "one that's there is checked as any other");
 }
 
 #[tokio::test]

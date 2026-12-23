@@ -205,6 +205,8 @@ pub enum BackupError {
     NoFolder(PathBuf),
     #[error("can't use the backups folder {0}: {1}")]
     Folder(PathBuf, #[source] io::Error),
+    #[error("the server's environment sets the backups folder")]
+    FolderConfigured,
     #[error("the server's keys can't be read, so a passphrase can't seal them")]
     NoKeys,
     #[error(transparent)]
@@ -258,7 +260,9 @@ impl BackupError {
                 reason("cant_write").with("path", path.display()).with("said", innermost(err))
             }
             // Not met making a backup: said as it is.
-            Self::Invalid(_) | Self::File(FileError::Newer { .. }) => reason("other").with("said", self),
+            Self::Invalid(_) | Self::FolderConfigured | Self::File(FileError::Newer { .. }) => {
+                reason("other").with("said", self)
+            }
         }
     }
 }
@@ -436,6 +440,8 @@ struct Inner {
     context: Context,
     db: Db,
     data: PathBuf,
+    /// The folder the server's environment sets, over the one saved.
+    configured_folder: Option<PathBuf>,
     keys: Option<KeyPair>,
     uploads: UploadsFn,
     /// Held while a backup is made, the passphrase changes or a restore is
@@ -463,13 +469,23 @@ type Seen = (u64, Option<SystemTime>, Result<Info, Problem>, bool);
 impl Backups {
     /// Backups of the database `db` in the data folder `data`, sealing
     /// `keys` (the server's, `None` if they can't be read) with the
-    /// passphrase, and holding the uploads `uploads` lists.
-    pub fn new(context: Context, db: Db, data: impl Into<PathBuf>, keys: Option<KeyPair>, uploads: UploadsFn) -> Self {
+    /// passphrase, and holding the uploads `uploads` lists. The folder the
+    /// server's environment sets, `configured_folder`, is used in place of
+    /// the one saved, and can't be changed.
+    pub fn new(
+        context: Context,
+        db: Db,
+        data: impl Into<PathBuf>,
+        configured_folder: Option<PathBuf>,
+        keys: Option<KeyPair>,
+        uploads: UploadsFn,
+    ) -> Self {
         Self {
             inner: Arc::new(Inner {
                 context,
                 db,
                 data: data.into(),
+                configured_folder,
                 keys,
                 uploads,
                 running: tokio::sync::Mutex::new(()),
@@ -481,6 +497,11 @@ impl Backups {
                 newest: Mutex::new(None),
             }),
         }
+    }
+
+    /// Whether the server's environment sets the folder.
+    pub fn folder_configured(&self) -> bool {
+        self.inner.configured_folder.is_some()
     }
 
     /// No uploads: for what has none to list.
@@ -542,7 +563,20 @@ impl Backups {
         self.inner.running.try_lock().map_err(|_| BackupError::Busy)
     }
 
+    /// The settings in use.
     pub async fn settings(&self) -> Result<Settings, BackupError> {
+        Ok(self.in_use(self.saved_settings().await?))
+    }
+
+    /// `saved`, with the folder the environment sets.
+    fn in_use(&self, mut saved: Settings) -> Settings {
+        if let Some(folder) = &self.inner.configured_folder {
+            saved.folder = Some(folder.clone());
+        }
+        saved
+    }
+
+    async fn saved_settings(&self) -> Result<Settings, BackupError> {
         let row = sqlx::query!(
             r#"SELECT daily_at AS "daily_at!: i64", folder, keep_daily AS "keep_daily!: i64",
                       keep_weekly AS "keep_weekly!: i64"
@@ -567,10 +601,31 @@ impl Backups {
         Ok(self.settings().await?.folder.unwrap_or_else(|| self.inner.data.join(FOLDER)))
     }
 
+    /// Why backups can't go to the folder the environment sets: it isn't
+    /// there, or takes no files. One saved was checked as it was, and the
+    /// data folder's own is made as it's needed. `None` while a backup or a
+    /// restore runs, which say for themselves and are asked after again and
+    /// again.
+    pub async fn folder_problem(&self) -> Option<BackupError> {
+        let folder = self.inner.configured_folder.as_deref()?;
+        if self.stage().is_some() || self.restoring().is_some() {
+            return None;
+        }
+        // A link to nowhere is there: nothing can be made in its place.
+        let found = tokio::fs::symlink_metadata(folder).await;
+        if folder == self.inner.data.join(FOLDER) && found.is_err_and(|err| err.kind() == io::ErrorKind::NotFound) {
+            return None;
+        }
+        check_folder(folder, self.inner.context.new_id()).await.err()
+    }
+
     /// Changes the settings, all of them or none. A folder must be a full
     /// path to a folder that's there and takes files; backups already made
-    /// stay where they are.
+    /// stay where they are. One the environment sets can't be changed.
     pub async fn change_settings(&self, change: SettingsChange) -> Result<Settings, BackupError> {
+        if change.folder.is_some() && self.folder_configured() {
+            return Err(BackupError::FolderConfigured);
+        }
         if change.daily_at.is_some_and(|m| m >= 24 * 60) {
             return Err(BackupError::Invalid(Invalid::DailyAt));
         }
@@ -583,7 +638,7 @@ impl Backups {
         if let Some(Some(folder)) = &change.folder {
             check_folder(folder, self.inner.context.new_id()).await?;
         }
-        let mut settings = self.settings().await?;
+        let mut settings = self.saved_settings().await?;
         if let Some(daily_at) = change.daily_at {
             settings.daily_at = daily_at;
         }
@@ -611,7 +666,7 @@ impl Backups {
         .await?;
         tx.commit().await?;
         let _ = self.inner.changes.send(Change::Settings);
-        Ok(settings)
+        Ok(self.in_use(settings))
     }
 
     /// The passphrase's state; `None` while there's none.
@@ -1031,9 +1086,13 @@ async fn check_folder(folder: &Path, probe: Uuid) -> Result<(), BackupError> {
         return Err(BackupError::NoFolder(folder.to_owned()));
     }
     let probe = folder.join(format!(".bosh-write-check-{probe}"));
-    let written = tokio::fs::write(&probe, b"").await;
-    let _ = tokio::fs::remove_file(&probe).await;
-    written.map_err(|err| BackupError::Folder(folder.to_owned(), err))
+    // Both in one, so a request dropped between them leaves no file.
+    let written = tokio::task::spawn_blocking(move || {
+        let written = std::fs::write(&probe, b"");
+        let _ = std::fs::remove_file(&probe);
+        written
+    });
+    written.await.map_err(io::Error::other).flatten().map_err(|err| BackupError::Folder(folder.to_owned(), err))
 }
 
 /// Whether the daily backup at `daily_at` (minutes after midnight in the

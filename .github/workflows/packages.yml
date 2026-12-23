@@ -345,6 +345,8 @@ jobs:
           BOSH_ADDRESS: ""
           BOSH_OIDC_ISSUER: ""
           BOSH_SMTP_HOST: ""
+          BOSH_TMDB_API_KEY: ""
+          BOSH_BACKUP_DIR: ""
         run: |
           mkdir -p config media
           sudo chown 1001:1001 config

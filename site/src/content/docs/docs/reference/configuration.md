@@ -83,6 +83,24 @@ To keep the password out of `.env`, replace `BOSH_SMTP_PASSWORD` with
 `BOSH_SMTP_PASSWORD_FILE` and use
 [a Docker secret](https://github.com/sibartlett/bosh/blob/main/deploy/docker/README.md#the-mail-server).
 
+## Set your TMDB key with Docker Compose
+
+If you use your own [TMDB API key](/docs/managing-your-server/libraries/#connect-to-tmdb),
+you can add it to [the `.env` file](#with-docker-compose) instead of
+entering it in Bosh. Then run `docker compose up -d`.
+
+```sh wrap
+BOSH_TMDB_API_KEY=your-key
+```
+
+**Settings → Connections** shows the last four characters, whether the key
+works and that the environment sets it. If you take the variable out, Bosh
+goes back to the key saved in Settings.
+
+`docker compose config` prints the key. To keep it in a file of its own,
+use `BOSH_TMDB_API_KEY_FILE` with
+[a Docker secret](https://github.com/sibartlett/bosh/blob/main/deploy/docker/README.md#your-tmdb-key).
+
 ## Notifications
 
 To offer email alerts, [connect a mail server](#mail-server) and open
@@ -120,6 +138,35 @@ use these locations.
 
 If a familiar server suddenly asks you to create an owner account,
 check that you started it with the original data folder.
+
+### Set the backups folder with Docker Compose
+
+To keep [backups](/docs/managing-your-server/backups/) on another drive or a
+NAS share, make a folder there that Bosh’s user can write to. Let no one
+else open it: a backup holds everyone’s accounts and history. Then create
+`compose.override.yaml` beside the supplied Compose file, with the path to
+your folder as the `source`.
+
+```yaml
+services:
+  bosh:
+    environment:
+      BOSH_BACKUP_DIR: /backups
+    volumes:
+      - type: bind
+        source: /mnt/nas/bosh-backups
+        target: /backups
+        bind:
+          create_host_path: false
+```
+
+Run `docker compose up -d`, then open **Settings → Backups**. **Where**
+shows the folder and says the environment sets it. If Bosh can’t use the
+folder, the reason is there too. Choose **Back up now** to try it.
+
+Earlier backups stay in the old folder. To see them in the list, move
+them to the new one. If you take these lines out, Bosh goes back to the
+folder saved in Settings.
 
 ## Which setting wins?
 

@@ -591,6 +591,7 @@
     "notRunning": "Backups aren't running on this server.",
     "ownSessionOnly": "Only the web client's own session can do that.",
     "busy": "A backup or restore is running. Try again once it's done.",
+    "setByEnvironment": "The server's environment sets the backups folder, so it's changed there.",
     "noFolder": "{{path}} isn't a folder on the server. Mount it, or choose another.",
     "cantWriteFolder": "Bosh can't write in {{path}}: {{why}}.",
     "unreadable": "Backups couldn't be read or written.",

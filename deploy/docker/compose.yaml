@@ -72,6 +72,12 @@ services:
       BOSH_OIDC_CLIENT_SECRET:
       BOSH_OIDC_CLIENT_SECRET_FILE:
       BOSH_OIDC_NAME:
+      # Your TMDB API key (README.md), which Settings then only shows.
+      BOSH_TMDB_API_KEY:
+      BOSH_TMDB_API_KEY_FILE:
+      # The folder backups go to in the container (README.md), for one
+      # mounted below. Settings then only shows it.
+      BOSH_BACKUP_DIR:
       # The mail server (README.md), which Settings then only shows.
       BOSH_SMTP_HOST:
       BOSH_SMTP_PORT:

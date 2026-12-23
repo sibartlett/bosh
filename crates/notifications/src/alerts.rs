@@ -80,6 +80,21 @@ async fn forget(db: &Db, kind: &str, subject: Uuid) -> Result<(), DbError> {
     Ok(())
 }
 
+/// Close the incidents of connections other than `ids`, those there are, at
+/// each start: one saved that the environment's now stands in for, or one
+/// the environment no longer sets, is never seen to recover.
+pub async fn only_connections(db: &Db, ids: &[Uuid]) -> Result<(), DbError> {
+    let open = sqlx::query_scalar!(
+        r#"SELECT subject AS "id!: Uuid" FROM notification_failures WHERE kind='connection_unhealthy'"#
+    )
+    .fetch_all(db.read())
+    .await?;
+    for id in open.into_iter().filter(|id| !ids.contains(id)) {
+        forget(db, "connection_unhealthy", id).await?;
+    }
+    Ok(())
+}
+
 pub async fn check(store: &Db, now: i64, board: &integrations::HealthBoard) -> Result<(), DbError> {
     let db = store.read();
     let backup = sqlx::query!(

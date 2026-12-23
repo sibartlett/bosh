@@ -215,6 +215,7 @@ async fn server_with(fake: &FakePlex, held: Option<(Arc<Hold>, moving_in::OnLook
         context.clone(),
         db.clone(),
         dir.path(),
+        None,
         Some(keys),
         Arc::new(|| Box::pin(async { Ok(Vec::new()) })),
     );

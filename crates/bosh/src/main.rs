@@ -280,7 +280,7 @@ fn run_once(
         // library; a stop meanwhile ends it there (each migration is a
         // transaction, and the backup a partial file until it's whole).
         let db = tokio::select! {
-            db = database::open(folder.path(), context, keys.pair()) => db?,
+            db = database::open(folder.path(), context, keys.pair(), configured.backup_folder.clone()) => db?,
             () = &mut stop => {
                 tracing::info!("Bosh stopped before it started");
                 return Ok(Ended::Stopped);
@@ -331,6 +331,15 @@ fn run_once(
         if let Err(err) = notifications::routes::mail_server(&db, mail_server).await {
             db.close().await;
             return Err(RunError::MailServer(err));
+        }
+        match connections.store().list().await {
+            Ok(listed) => {
+                let ids: Vec<_> = listed.iter().map(|info| info.id).collect();
+                if let Err(err) = notifications::alerts::only_connections(&db, &ids).await {
+                    tracing::warn!("alerts about connections not used now can't be closed: {err}");
+                }
+            }
+            Err(err) => tracing::warn!("the connections can't be read, to close alerts about others: {err}"),
         }
         // The parts register their jobs' handlers and schedules here as
         // they're built.
@@ -447,9 +456,19 @@ fn run_once(
             context.clone(),
             db.clone(),
             folder.path(),
+            configured.backup_folder.clone(),
             Some(keys.pair()),
             database::uploads(catalog.clone()),
         );
+        // On its own: a share that's gone may take long to say so.
+        tokio::spawn({
+            let backups = backups.clone();
+            async move {
+                if let Some(err) = backups.folder_problem().await {
+                    tracing::warn!("backups can't be made where BOSH_BACKUP_DIR says: {err}");
+                }
+            }
+        });
         // Live TV (live.md): providers' lineups and guides refreshed as
         // Live jobs, tuners found on the network, logos kept in `blobs/`.
         let live =

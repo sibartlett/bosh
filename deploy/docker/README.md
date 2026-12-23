@@ -65,6 +65,8 @@ Without `BOSH_IMAGE`, Compose builds the image from this checkout.
 | `BOSH_ADDRESS`, `BOSH_ADDRESS_WAY` | Settings' address | [Bosh's address](#boshs-address), and how it's reached |
 | `BOSH_OIDC_ISSUER` and the rest | Settings' provider | The [single sign-on provider](#single-sign-on) |
 | `BOSH_SMTP_HOST` and the rest | Settings' mail server | The [mail server](#the-mail-server) |
+| `BOSH_TMDB_API_KEY` | Settings' key | Your [TMDB API key](#your-tmdb-key) |
+| `BOSH_BACKUP_DIR` | Settings' folder, or `/config/backups` | The folder in the container [backups go to](#backups-on-another-disk) |
 
 Keep them in a `.env` file beside `compose.yaml`, `BOSH_IMAGE` and
 `BOSH_PULL_POLICY` too, so every `docker compose` command uses the same
@@ -166,6 +168,35 @@ secrets:
 `BOSH_SMTP_USERNAME_FILE` works the same way. Git ignores the `secrets`
 folder here; keep it as private as your data folder. To go back to the mail server Settings
 had, take the variables out and run `docker compose up -d`.
+
+## Your TMDB key
+
+Bosh can take your own TMDB API key, or read access token, from
+`BOSH_TMDB_API_KEY` in `.env` instead of **Settings → Connections**, which
+then only shows its last four characters and whether it works. Setup
+doesn't ask for one.
+
+`docker compose config` and `docker inspect` show the key, so
+`BOSH_TMDB_API_KEY_FILE` can name a file instead, as the [mail server's
+password](#the-mail-server) does. (`BOSH_TMDB_KEY` is another key: the
+project's, read only as Bosh is built.) To go back to the key Settings had,
+take the variable out and run `docker compose up -d`.
+
+## Backups on another disk
+
+Backups go to `/config/backups` unless you choose another folder. To keep
+them on another disk or a NAS share, [mount a folder on it and
+name it](https://bosh.media/docs/reference/configuration/#set-the-backups-folder-with-docker-compose)
+in `BOSH_BACKUP_DIR`. **Settings → Backups** then only shows it, and says
+when Bosh can't use it.
+
+Mount a folder inside the share rather than the share itself, with
+`create_host_path: false`: when the share isn't mounted the folder isn't
+there, so Docker says so instead of starting Bosh with backups filling the
+host's own disk. `docker exec bosh bosh backup` writes there too.
+
+Let only Bosh's user open the folder: a backup holds everyone's accounts and
+history.
 
 ## Casting
 

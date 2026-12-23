@@ -25,6 +25,7 @@ import {
 import { AreaHead, asError, Choose, fieldError, Section, useEdited, useSaving, useSay } from "./common";
 import { backupProblem, FileDialog, RestoreFlow, RestoreScreen, type Target } from "./RestoreFlow";
 import { useHeldOpen } from "./restoring";
+import { SetByEnvironment } from "./setBy";
 
 /** How often the page asks again while a backup is being made, besides the events. */
 const whileRunning = 2000;
@@ -504,8 +505,38 @@ function When({ data }: { data: BackupsPage }) {
   );
 }
 
-/** Where backups go: the data folder's, or a full path on the server. */
+/** Where backups go: the data folder's, or a full path on the server, which its environment may set. */
 function Where({ data }: { data: BackupsPage }) {
+  const { t } = useTranslation("backups");
+  if (!data.folder_set_by) return <WhereForm data={data} />;
+  const problem = data.folder_problem;
+  return (
+    <Section id="backups-where" title={t("where.title")}>
+      {problem && (
+        <Notice tone="problem" title={t("where.cantBackUp")}>
+          <span className="[overflow-wrap:anywhere]">{failedBecause(problem)}</span>
+        </Notice>
+      )}
+      <dl className="flex flex-col gap-1">
+        <dt className="text-sm font-semibold text-ink-soft">{t("where.label")}</dt>
+        <dd className="font-mono text-md [overflow-wrap:anywhere]">{data.folder}</dd>
+      </dl>
+      <SetByEnvironment variables={["BOSH_BACKUP_DIR"]} />
+      <p className="text-sm text-muted">
+        <EachSize data={data} /> {t("where.share")}
+      </p>
+    </Section>
+  );
+}
+
+/** About how large each backup is, once there's one to tell by. */
+function EachSize({ data }: { data: BackupsPage }) {
+  const { t } = useTranslation("backups");
+  const newest = data.backups.find((b) => b.health === "checked");
+  return newest ? t("where.eachSize", { size: size(newest.size) }) : null;
+}
+
+function WhereForm({ data }: { data: BackupsPage }) {
   const { t } = useTranslation("backups");
   const client = useQueryClient();
   const [problem, setProblem] = useState<string | undefined>(undefined);
@@ -530,7 +561,6 @@ function Where({ data }: { data: BackupsPage }) {
     setProblem(now);
     if (!now && !save.isPending) save.mutate(folder);
   };
-  const newest = data.backups.find((b) => b.health === "checked");
   const error = problem ?? fieldError(save.error, "folder");
   return (
     <Section id="backups-where" title={t("where.title")} saved={save.saved}>
@@ -554,8 +584,7 @@ function Where({ data }: { data: BackupsPage }) {
         </Button>
       </form>
       <p className="-mt-2 text-sm text-muted">
-        {data.folder_is_default ? t("where.inData") : null}{" "}
-        {newest ? t("where.eachSize", { size: size(newest.size) }) : null} {t("where.share")}
+        {data.folder_is_default ? t("where.inData") : null} <EachSize data={data} /> {t("where.share")}
       </p>
       {!data.folder_is_default && (
         <Button kind="quiet" className="-ml-2 self-start" onClick={() => save.mutate(null)} disabled={save.isPending}>
@@ -717,7 +746,7 @@ function PassphraseDialog(props: { changing: boolean; onClose: () => void; onSet
  * and what the system said put in as they are (specs/api.md#languages);
  * a reason not known here, by the server's English.
  */
-export function failedBecause(failure: BackupFailure): string {
+export function failedBecause(failure: Pick<BackupFailure, "error" | "reason" | "reason_values">): string {
   const values: Record<string, string | undefined> = failure.reason_values ?? {};
   const said = values.said ?? "";
   switch (failure.reason) {

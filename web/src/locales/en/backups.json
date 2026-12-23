@@ -88,6 +88,7 @@
   "where": {
     "title": "Where",
     "label": "Folder on the server",
+    "cantBackUp": "Bosh can’t back up to this folder.",
     "inData": "The backups folder in the server's data folder.",
     "eachSize": "Each backup is one file, about {{size}}.",
     "share": "A NAS share mounted on the server keeps them off its own disk. Bosh never makes the folder, so a share that isn't mounted fails the backup rather than filling the disk.",

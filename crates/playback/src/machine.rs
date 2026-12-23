@@ -883,15 +883,28 @@ pub fn free_and_total(path: &Path) -> Option<(u64, u64)> {
     space(path).map(|(_, free, total)| (free, total))
 }
 
-/// Free space, a row per disk, for `folders`: each what Bosh keeps there,
-/// a library's with its name. A folder that can't be read is left out.
-pub fn disks(folders: &[(Kept, Option<String>, PathBuf)]) -> Vec<Disk> {
+/// The disk a folder is on, as a look at it found it.
+#[derive(Debug, Clone)]
+pub struct Room {
+    key: DiskKey,
+    free: u64,
+    total: u64,
+}
+
+/// Looks at the disk `path` is on; `None` where it can't be read. It
+/// blocks, for as long as a share that stopped answering does.
+pub fn room(path: &Path) -> Option<Room> {
+    space(path).map(|(key, free, total)| Room { key, free, total })
+}
+
+/// Free space, a row per disk, for folders and the [`room`] found for each:
+/// what Bosh keeps there, a library's with its name.
+pub fn disks(folders: impl IntoIterator<Item = ((Kept, Option<String>, PathBuf), Room)>) -> Vec<Disk> {
     let mut found: Vec<(DiskKey, Disk)> = Vec::new();
-    for (kept, name, path) in folders {
-        let Some((key, free, total)) = space(path) else { continue };
+    for (folder, Room { key, free, total }) in folders {
         match found.iter_mut().find(|(k, _)| same_disk(k, &key)) {
-            Some((_, disk)) => disk.holds.push((*kept, name.clone(), path.clone())),
-            None => found.push((key, Disk { free, total, holds: vec![(*kept, name.clone(), path.clone())] })),
+            Some((_, disk)) => disk.holds.push(folder),
+            None => found.push((key, Disk { free, total, holds: vec![folder] })),
         }
     }
     let mut disks: Vec<Disk> = found.into_iter().map(|(_, disk)| disk).collect();
@@ -1099,11 +1112,12 @@ mod tests {
         let b = dir.path().join("b");
         std::fs::create_dir_all(&a).expect("a");
         std::fs::create_dir_all(&b).expect("b");
-        let disks = disks(&[
-            (Kept::Data, None, a.clone()),
-            (Kept::Library, Some("Movies".into()), b),
-            (Kept::Backups, None, dir.path().join("missing")),
-        ]);
+        assert!(room(&dir.path().join("missing")).is_none());
+        let folders = [(Kept::Data, None, a.clone()), (Kept::Library, Some("Movies".into()), b)];
+        let disks = disks(folders.map(|folder| {
+            let room = room(&folder.2).expect("its room");
+            (folder, room)
+        }));
         assert_eq!(disks.len(), 1);
         assert_eq!(disks[0].holds.len(), 2);
         assert!(disks[0].total >= disks[0].free && disks[0].total > 0);

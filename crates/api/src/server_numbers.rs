@@ -4,7 +4,10 @@
 //! whole machine's, never split by account or person, so every
 //! administrator reads the same.
 
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use axum::Json;
 use axum::extract::rejection::QueryRejection;
@@ -12,7 +15,9 @@ use axum::extract::{Query, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use context::time::rfc3339;
-use playback::machine::{Bucket, Disk, Kept};
+use futures_util::FutureExt;
+use futures_util::future::{BoxFuture, Shared};
+use playback::machine::{Bucket, Disk, Kept, Room};
 use playback::{Machine, Range, Sample};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -149,8 +154,7 @@ pub(crate) async fn server(State(state): State<AppState>, headers: HeaderMap) ->
         software: video.saturating_sub(hardware),
     };
     let folders = folders(&state, machine).await;
-    // Reading each disk asks the system: off the async threads.
-    let disks = tokio::task::spawn_blocking(move || playback::machine::disks(&folders)).await.unwrap_or_default();
+    let (disks, _) = state.disk_looks.disks(folders, state.context.now_ms()).await;
     Json(ServerNumbers {
         // The latest of the last few that read them: one read that failed
         // leaves the panel as it was, but an old reading isn't now.
@@ -162,14 +166,78 @@ pub(crate) async fn server(State(state): State<AppState>, headers: HeaderMap) ->
     .into_response()
 }
 
+/// How long anything waits for the disks: a share that stopped answering
+/// can hold a look at it for hours, and everything else goes on.
+const DISKS_WITHIN: Duration = Duration::from_secs(5);
+/// What a look that began longer ago than this found is too old to tell.
+const DISKS_FRESH: i64 = 2 * 60 * 1000;
+
+/// What Bosh keeps in a folder, a library's by its name.
+type Folder = (Kept, Option<String>, PathBuf);
+
+/// A look at the disk a folder is on, and when it began.
+#[derive(Clone)]
+struct Look {
+    began: i64,
+    room: Shared<BoxFuture<'static, Option<Room>>>,
+}
+
+/// The looks at disks under way, by folder, shared by all who ask: a share
+/// that hangs holds one thread, however often it's asked after.
+#[derive(Default)]
+pub(crate) struct DiskLooks(Mutex<HashMap<PathBuf, Look>>);
+
+impl DiskLooks {
+    /// The disks `folders` are on that answer in time, and whether all of
+    /// them did. Each folder is looked at apart, so a share that hangs
+    /// keeps only its own disk's figures.
+    pub(crate) async fn disks(&self, folders: Vec<Folder>, now: i64) -> (Vec<Disk>, bool) {
+        let looks: Vec<Look> = {
+            let mut looks = self.looks();
+            looks.retain(|path, _| folders.iter().any(|(_, _, folder)| folder == path));
+            let of = |path: &PathBuf| looks.entry(path.clone()).or_insert_with(|| look(path, now)).clone();
+            folders.iter().map(|(_, _, path)| path).map(of).collect()
+        };
+        let looked = looks.into_iter().zip(folders).map(async |(look, folder)| {
+            let room = tokio::time::timeout(DISKS_WITHIN, look.room.clone()).await.ok()?;
+            // Done: the next to ask looks again.
+            let mut looks = self.looks();
+            if looks.get(&folder.2).is_some_and(|kept| kept.room.ptr_eq(&look.room)) {
+                looks.remove(&folder.2);
+            }
+            (now - look.began <= DISKS_FRESH).then_some((folder, room))
+        });
+        let looked = futures_util::future::join_all(looked).await;
+        let all = looked.iter().all(Option::is_some);
+        let found = looked.into_iter().flatten().filter_map(|(folder, room)| Some((folder, room?)));
+        (playback::machine::disks(found), all)
+    }
+
+    fn looks(&self) -> MutexGuard<'_, HashMap<PathBuf, Look>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// Starts looking at the disk `path` is on, off the async threads.
+fn look(path: &Path, now: i64) -> Look {
+    let path = path.to_owned();
+    let look = tokio::task::spawn_blocking(move || playback::machine::room(&path));
+    Look { began: now, room: look.map(|room| room.ok().flatten()).boxed().shared() }
+}
+
 /// The folders Bosh keeps things in: the data folder, transcoding and
-/// backups in it, and the libraries' folders on this computer.
-pub(crate) async fn folders(state: &AppState, machine: &Machine) -> Vec<(Kept, Option<String>, PathBuf)> {
+/// backups in it (or in the folder chosen for them), and the libraries'
+/// folders on this computer.
+pub(crate) async fn folders(state: &AppState, machine: &Machine) -> Vec<Folder> {
     let data = machine.data_folder().to_path_buf();
+    let backups = match state.backups.get() {
+        Some(backups) => backups.folder().await.ok(),
+        None => None,
+    };
     let mut folders = vec![
         (Kept::Data, None, data.clone()),
         (Kept::Transcoding, None, data.join("transcode")),
-        (Kept::Backups, None, data.join(::backups::FOLDER)),
+        (Kept::Backups, None, backups.unwrap_or_else(|| data.join(::backups::FOLDER))),
     ];
     let local: Vec<uuid::Uuid> = match state.connections.store().list().await {
         Ok(list) => list.into_iter().filter(|c| c.integration == "local").map(|c| c.id).collect(),
@@ -367,4 +435,34 @@ fn round1f(v: f64) -> f64 {
 
 fn round2(v: f64) -> f64 {
     (v * 100.0).round() / 100.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_share_that_hangs_hides_no_other_disks_room() {
+        let here = std::env::temp_dir();
+        let share = PathBuf::from("/share");
+        let folders = || vec![(Kept::Data, None, here.clone()), (Kept::Library, None, share.clone())];
+        let looks = DiskLooks::default();
+        let hung = Look { began: 0, room: std::future::pending().boxed().shared() };
+        looks.looks().insert(share.clone(), hung.clone());
+
+        for _ in 0..2 {
+            let (disks, all) = looks.disks(folders(), 0).await;
+            assert_eq!(disks.iter().map(|d| d.holds.len()).collect::<Vec<_>>(), [1], "the data folder's alone");
+            assert!(!all, "the share hasn't answered");
+            assert!(looks.looks()[&share].room.ptr_eq(&hung.room), "still the one look");
+            assert_eq!(looks.looks().len(), 1, "the other is done");
+        }
+
+        // What the share said hours ago is no news; it's looked at again.
+        let late = std::future::ready(playback::machine::room(&here)).boxed().shared();
+        looks.looks().insert(share.clone(), Look { began: 0, room: late });
+        let (disks, all) = looks.disks(folders(), DISKS_FRESH * 9).await;
+        assert_eq!((disks[0].holds.len(), all), (1, false));
+        assert!(looks.looks().is_empty());
+    }
 }

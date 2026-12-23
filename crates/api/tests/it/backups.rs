@@ -59,6 +59,17 @@ fn uploads(catalog: catalog::Catalog) -> backups::UploadsFn {
 /// A server in `data` with `keys`, as `bosh run` puts it together, signed
 /// in by `auth` (its own sessions when `None`).
 async fn node(data: &Path, keys: &KeyPair, fake: &FakeTmdb, auth: Option<Arc<dyn Auth>>) -> Node {
+    node_with(data, keys, fake, auth, None).await
+}
+
+/// As [`node`], with the backups folder the environment sets.
+async fn node_with(
+    data: &Path,
+    keys: &KeyPair,
+    fake: &FakeTmdb,
+    auth: Option<Arc<dyn Auth>>,
+    folder: Option<std::path::PathBuf>,
+) -> Node {
     let db = db::Db::open(&data.join("bosh.db")).await.unwrap();
     db.migrate().await.unwrap();
     let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
@@ -74,7 +85,7 @@ async fn node(data: &Path, keys: &KeyPair, fake: &FakeTmdb, auth: Option<Arc<dyn
     );
     let accounts = accounts::Accounts::new(context.clone(), db.clone());
     let catalog = catalog::Catalog::new(context.clone(), db.clone());
-    let backups = Backups::new(context.clone(), db.clone(), data, Some(keys.clone()), uploads(catalog.clone()));
+    let backups = Backups::new(context.clone(), db.clone(), data, folder, Some(keys.clone()), uploads(catalog.clone()));
     let [daily, now] = backups::jobs::handlers(&backups);
     let jobs = jobs::Jobs::builder(context.clone(), db.clone()).handler(daily).handler(now).build();
     tokio::spawn({
@@ -492,6 +503,36 @@ async fn a_setup_code_still_held_once_an_account_exists_restores_nothing() {
     let answer = s.upload("/api/v1/auth/setup/backups", &[("x-setup-code", &code)], b"anything".to_vec()).await;
     assert_eq!(answer.status(), StatusCode::CONFLICT);
     s.db.close().await;
+}
+
+#[tokio::test]
+async fn a_folder_the_environment_sets_is_shown_and_not_changed() {
+    let fake = FakeTmdb::start(TMDB_KEY, Vec::new()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let keys = KeyPair::new([1; 32], [2; 32]);
+    let owner = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: true };
+    let folder = dir.path().join("mounted");
+    let s = node_with(dir.path(), &keys, &fake, Some(Arc::new(Signed(Some(owner)))), Some(folder.clone())).await;
+    let read = async || json(s.send(Method::GET, "/api/v1/server/backups", None, None).await).await;
+    let page = read().await;
+    assert_eq!((&page["folder"], &page["folder_is_default"]), (&json!(folder), &json!(false)));
+    assert_eq!(page["folder_set_by"], "environment");
+    let problem = &page["folder_problem"];
+    assert_eq!((&problem["reason"], &problem["reason_values"]), (&json!("no_folder"), &json!({ "folder": folder })));
+    assert!(problem["error"].as_str().unwrap().contains("isn't there"), "{problem}");
+    std::fs::create_dir(&folder).unwrap();
+    assert!(read().await.get("folder_problem").is_none());
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0, "the check leaves nothing");
+
+    let change = async |body| s.send(Method::PATCH, "/api/v1/server/backups/settings", None, Some(body)).await;
+    for body in [json!({ "folder": dir.path() }), json!({ "folder": null }), json!({ "folder": "", "keep_daily": 3 })] {
+        let refused = change(body).await;
+        assert_eq!(refused.status(), StatusCode::CONFLICT);
+        let said = "The server's environment sets the backups folder, so it's changed there.";
+        assert_eq!(json(refused).await["message"], said);
+    }
+    let page = json(change(json!({ "keep_daily": 3 })).await).await;
+    assert_eq!((&page["keep_daily"], &page["folder"]), (&json!(3), &json!(folder)));
 }
 
 #[tokio::test]

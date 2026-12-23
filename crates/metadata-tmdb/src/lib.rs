@@ -43,6 +43,7 @@ use schemars::Schema;
 use serde::Deserialize;
 use serde_json::Value;
 use url::Url;
+use uuid::Uuid;
 
 /// Where TMDB's API is.
 pub const API: &str = "https://api.themoviedb.org/3/";
@@ -55,6 +56,9 @@ const BOX_SET_PARTS_AT_MOST: usize = 200;
 const IMAGES: &str = "https://image.tmdb.org/t/p/";
 /// The secret that holds the owner's key.
 pub const API_KEY: &str = "api_key";
+/// The id of the connection the server's environment sets, the same at every
+/// start.
+pub const CONFIGURED: Uuid = Uuid::from_u128(0x626f7368_746d_8462_8000_656e7669726f);
 /// The largest answer read from TMDB: a page of results or a person is a
 /// few tens of KiB.
 const ANSWER_AT_MOST: usize = 1024 * 1024;
@@ -214,6 +218,12 @@ impl Connection for TmdbConnection {
     }
 }
 
+/// Whether `key` could be TMDB's: a key, or a read access token. Only TMDB
+/// can tell whether it takes it.
+pub fn valid_key(key: &str) -> bool {
+    Key::of(key).is_some()
+}
+
 /// How the key goes with each call.
 enum Key {
     /// A v3 key, as `api_key`.
@@ -226,7 +236,9 @@ impl Key {
     /// A v4 token is a JWT (three parts, with dots); a v3 key is 32 hex
     /// digits. `None` for what can't go in a request.
     fn of(key: &str) -> Option<Self> {
-        if key.contains('.') {
+        if key.is_empty() || key.contains(char::is_whitespace) {
+            None
+        } else if key.contains('.') {
             let mut value = HeaderValue::from_str(&format!("Bearer {key}")).ok()?;
             value.set_sensitive(true);
             Some(Self::Bearer(value))

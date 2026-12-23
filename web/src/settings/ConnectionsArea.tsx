@@ -14,6 +14,7 @@ import { MailSection } from "./MailServer";
 import { fulfillers, SERVICE_NAME, SERVICES } from "./AutomationArea";
 import { refreshRequests } from "../requests/data";
 import { AreaHead, asError, Section, useSay } from "./common";
+import { SetByEnvironment } from "./setBy";
 import {
   connectionsQuery,
   integrationsQuery,
@@ -222,46 +223,50 @@ function Tmdb({ builtIn, connection }: { builtIn: boolean; connection: Connectio
         </dd>
       </dl>
       {which === "built-in" && <p className="text-base text-ink-soft">{t("connections.builtInLine")}</p>}
-      <form onSubmit={submit} noValidate className="flex flex-col gap-4">
-        <Field
-          label={
-            which === "none"
-              ? t("connections.label.none")
-              : which === "yours"
-                ? t("connections.label.yours")
-                : t("connections.label.builtIn")
-          }
-          type="password"
-          value={typed}
-          autoComplete="off"
-          spellCheck={false}
-          autoCapitalize="none"
-          className="[&_input]:font-mono"
-          error={error}
-          hint={t("connections.hint")}
-          onChange={(event) => setTyped(event.target.value)}
-        />
-        {save.error != null && !error && <Problem error={asError(save.error)} />}
-        <div className="flex flex-wrap items-center gap-3">
-          <Button type="submit" kind="secondary" busy={save.isPending && t("connections.checking")}>
-            {t("connections.save")}
-          </Button>
-          <a
-            className={buttonClass("quiet")}
-            href="https://www.themoviedb.org/settings/api"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {t("connections.getKey")}
-            <span className="sr-only">{` ${t("newTab")}`}</span>
-          </a>
-          {which === "yours" && (
-            <Button kind="quiet" className="text-danger hover:text-danger" onClick={() => setRemoving(true)}>
-              {t("connections.remove")}
+      {connection?.set_by ? (
+        <SetByEnvironment variables={["BOSH_TMDB_API_KEY"]} />
+      ) : (
+        <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+          <Field
+            label={
+              which === "none"
+                ? t("connections.label.none")
+                : which === "yours"
+                  ? t("connections.label.yours")
+                  : t("connections.label.builtIn")
+            }
+            type="password"
+            value={typed}
+            autoComplete="off"
+            spellCheck={false}
+            autoCapitalize="none"
+            className="[&_input]:font-mono"
+            error={error}
+            hint={t("connections.hint")}
+            onChange={(event) => setTyped(event.target.value)}
+          />
+          {save.error != null && !error && <Problem error={asError(save.error)} />}
+          <div className="flex flex-wrap items-center gap-3">
+            <Button type="submit" kind="secondary" busy={save.isPending && t("connections.checking")}>
+              {t("connections.save")}
             </Button>
-          )}
-        </div>
-      </form>
+            <a
+              className={buttonClass("quiet")}
+              href="https://www.themoviedb.org/settings/api"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {t("connections.getKey")}
+              <span className="sr-only">{` ${t("newTab")}`}</span>
+            </a>
+            {which === "yours" && (
+              <Button kind="quiet" className="text-danger hover:text-danger" onClick={() => setRemoving(true)}>
+                {t("connections.remove")}
+              </Button>
+            )}
+          </div>
+        </form>
+      )}
       <TmdbCredit />
       {removing && (
         <AskFirst

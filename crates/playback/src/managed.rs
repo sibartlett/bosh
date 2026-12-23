@@ -352,9 +352,14 @@ mod tests {
 
     #[test]
     fn the_servers_own_variables_never_reach_it() {
-        for hidden in
-            ["BOSH_SMTP_PASSWORD", "BOSH_LISTEN", "bosh_smtp_password", "BOSH_TRANSCODER", "BOSH_TRANSCODER_LISTEN"]
-        {
+        for hidden in [
+            "BOSH_SMTP_PASSWORD",
+            "BOSH_TMDB_API_KEY",
+            "BOSH_LISTEN",
+            "bosh_smtp_password",
+            "BOSH_TRANSCODER",
+            "BOSH_TRANSCODER_LISTEN",
+        ] {
             assert!(is_the_servers(OsStr::new(hidden)), "{hidden}");
         }
         for given in ["PATH", "TZ", "BOSH_LOG", "BOSH_VAAPI_DEVICE", "BOSH_TRANSCODER_MAX_JOBS"] {

@@ -5513,6 +5513,10 @@ over a `muted` line with a lock ("Set by the BOSH_SMTP_… variables in the
 server's environment."), as [Reverse proxies](#reverse-proxies) has.
 **Test connection** stays. Replace and Disconnect go, and `/smtp/edit`
 shows this page.
+**TMDB's key** set there (the mock's TMDB key select) keeps its pill, its
+last four characters and any `problem` notice. The same line, naming
+BOSH_TMDB_API_KEY, takes the place of the field, Save, the link to get a
+key and Remove your key….
 See the [shared mail server](specs/integrations.md#mail-server).
 
 ### Settings → Logs
@@ -6062,6 +6066,18 @@ been confirmed in the last 4 hours, Bosh asks for the password (and the
 code, with two-step), a passkey or a single sign-on sign-in, then sends the
 change again (`index.html#settings`). Changes refused together share one
 prompt; a PIN never confirms.
+
+### Settings → Backups → Where
+
+The folder backups go to: a field with **Save**, how large each backup is,
+and **Use the data folder again** when it's another.
+
+**Set by the server's environment** (the mock's Backups group): the folder
+in mono under its label, over the `muted` line with a lock ("Set by
+BOSH_BACKUP_DIR in the server's environment."), as [Reverse
+proxies](#reverse-proxies) has, with no field or button. A `problem`
+notice leads while Bosh can't use the folder ("Bosh can't back up to this
+folder."), with the reason a failed backup gives.
 
 ### Restoring
 
