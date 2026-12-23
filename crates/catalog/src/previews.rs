@@ -81,11 +81,21 @@ pub struct PreviewSet {
     pub interval_ms: i64,
     pub columns: i64,
     pub rows: i64,
-    /// Thumbnails in all.
+    /// Thumbnails in all, one for each interval of the file: its sheets may
+    /// hold fewer ([`PreviewSet::held`]).
     pub count: i64,
     pub sheets: i64,
     /// The sheets' bytes, as written.
     pub bytes: i64,
+}
+
+impl PreviewSet {
+    /// The thumbnails its sheets hold: fewer than [`PreviewSet::count`]
+    /// where the file couldn't be read to its end
+    /// (scanning.md#seek-previews).
+    pub fn held(&self) -> i64 {
+        self.count.min(self.sheets.saturating_mul(self.columns).saturating_mul(self.rows))
+    }
 }
 
 /// What the transcoder made, to keep.

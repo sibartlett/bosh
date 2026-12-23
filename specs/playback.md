@@ -1124,7 +1124,9 @@ by the same decision, with these differences:
   the time between thumbnails, a sheet's columns and rows, how many
   thumbnails in all (thumbnail `k` shows `k × interval_ms`, left to right
   and top to bottom across the sheets), and the sheets' keyed addresses
-  in order ([api.md](api.md#media-addresses)). A copy of several parts
+  in order ([api.md](api.md#media-addresses)). A file that couldn't be read
+  to its end has fewer sheets than `count` fills: a time whose sheet isn't
+  there has no picture. A copy of several parts
   gets `null` for now: joining its parts' sets isn't built.
 - **Previews made while it plays**: when a file's previews are made, the
   sessions playing it get `previews_ready` on the event stream with the

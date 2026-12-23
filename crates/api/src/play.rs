@@ -447,7 +447,9 @@ pub(crate) struct PreviewsAnswer {
     /// A sheet's thumbnails across and down.
     pub(crate) columns: i64,
     pub(crate) rows: i64,
-    /// Thumbnails in all; the last sheet may have fewer than the others.
+    /// Thumbnails in all; the last sheet may have fewer than the others. A
+    /// file that couldn't be read to its end has fewer sheets than they fill:
+    /// a time whose sheet isn't there has no picture.
     pub(crate) count: i64,
     /// The sheets' addresses, in order: keyed for this session, as `url`.
     pub(crate) sheets: Vec<String>,

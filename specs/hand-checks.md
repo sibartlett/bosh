@@ -434,6 +434,19 @@ A Synology shared folder, mounted over SMB and over NFS, on the Linux VM
   again.
 - Covers: `version` in `crates/sources-local/src/lib.rs`.
 
+**SHR-6 · A share that drops while seek previews are made**
+- Set up: on the Linux VM, a share mounted over SMB, and over NFS with
+  `soft`; a library on it with seek previews on and a film of two hours
+  or more whose previews aren't made.
+- Do: open the film's page, and once Activity → Tasks says its previews
+  are past a third, stop the NAS's SMB or NFS service. Start it again
+  after a minute, wait 10 minutes and open the page again.
+- Pass: the transcoder's log says the file couldn't be read, and the film
+  isn't among the files that failed. The second run goes on from a sheet
+  (the log's "on from sheet"), and the player shows the right picture
+  before and after where the share dropped.
+- Covers: [scanning.md: seek previews](scanning.md#seek-previews).
+
 ## Clients
 
 Against the Synology unless the results say otherwise.
@@ -459,12 +472,14 @@ Against the Synology unless the results say otherwise.
   [playback.md: progress and markers](playback.md#progress-and-markers).
 
 **CLI-3 · Playing in browsers**
-- Set up: one movie that plays directly (H.264 in MP4) and one that
-  doesn't (HEVC in MKV).
+- Set up: one movie that plays directly (H.264 in MP4), one that
+  doesn't (HEVC in MKV), and an H.264 recording in `.ts`, which is
+  streamed with its video copied.
 - Do: play each in Safari on the Mac and in Chrome or Firefox; seek; stop
   partway in one browser and open it in the other.
-- Pass: the first plays directly and the second through HLS; seeking
-  works; the other browser resumes where the first stopped.
+- Pass: the first plays directly and the others through HLS; seeking
+  works, near the end too; the other browser resumes where the first
+  stopped.
 - Covers: [playback.md: sessions](playback.md#sessions),
   [web.md: browsers and devices](web.md#browsers-and-devices).
 
@@ -1203,6 +1218,8 @@ diagnose problems before the reference run.
 - **The Synology package**: SYN-6.
 - **1b2, Shows**: CLI-11.
 - **1b3, Activity**: SYN-7 and CLI-13.
+- **Seek previews cut short**: SHR-6, and CLI-3 again for its `.ts`
+  recording.
 - **Live TV**: CLI-8, CLI-9, CLI-10 and SVC-1; casting a channel,
   CLI-14 and CLI-15.
 - **Jellyfin apps**: CLI-10 (subtitles), CLI-12 (discovery), CLI-16

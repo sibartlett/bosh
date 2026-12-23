@@ -44960,7 +44960,7 @@
           "count": {
             "type": "integer",
             "format": "int64",
-            "description": "Thumbnails in all; the last sheet may have fewer than the others."
+            "description": "Thumbnails in all; the last sheet may have fewer than the others. A\nfile that couldn't be read to its end has fewer sheets than they fill:\na time whose sheet isn't there has no picture."
           },
           "height": {
             "type": "integer",

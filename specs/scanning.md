@@ -1080,8 +1080,9 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
 - **Failures**: a file the transcoder can't read for this (it answers
   `failed`, as for a broken stream) is marked with its reason and not tried
   again until the file changes or an administrator says Try again. A
-  timeout, a transcoder that's away or a file that's offline is the
-  queue's retry instead, and isn't the file's failure.
+  timeout, a transcoder that's away, a file that's offline or one whose
+  disk or share drops out as it's read is the queue's retry instead, and
+  isn't the file's failure.
 - **Try again is remembered** (`preview_retries`): from when it's asked
   until it ends, the failure stays listed at the time it first failed,
   marked as being tried (in line, or being made and how far), ahead of the
@@ -1234,6 +1235,15 @@ its first episode.
 - **When**: in the Idle class, as above; a title someone opens (its page,
   or playing it) is queued in Waiting, so the previews are usually made
   by the time it plays.
+- **Cut short**: when a disk or share drops out while a set is made, the
+  set isn't kept as if it were whole. It's asked for again at a later pass
+  or opening, and the file is read again no sooner than 10 minutes after.
+  The whole sheets already made aren't made again: the next try goes on
+  from them, if it comes within a day. The third time, the whole sheets
+  there are become the file's set, so a bad sector isn't read at every pass.
+  If there's only a part of the first sheet, that is kept, black past what
+  was read. Times past the last sheet have no picture, never another time's
+  ([TRANSCODER.md](../docs/TRANSCODER.md#media)).
 - **Gone** with the last file that has their fingerprint, or when the
   administrator removes them for a library with seek previews off.
 - **Given** to the web player in the play answer

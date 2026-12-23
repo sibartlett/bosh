@@ -281,6 +281,26 @@ async fn the_play_answer_carries_the_previews_and_streams_their_sheets() {
     assert!(s.playback.stream("not-a-session-key", &playback::preview_sheet(0)).await.is_err());
 }
 
+/// A set a dropping share cuts short isn't the file's failure: it's asked
+/// for again, and one the transcoder keeps short is kept as it is, its count
+/// the whole file's, so that no time past its sheets is shown a thumbnail.
+#[tokio::test]
+async fn a_file_that_cannot_be_read_to_its_end_is_asked_for_again() {
+    let s = setup(&["dropped"]).await;
+    let file = s.file("dropped");
+    let work = s.work_of(file).await;
+    s.previews.opened(work).await.unwrap();
+    s.until(|| async { !s.fake.trickplays.lock().unwrap().is_empty() }).await;
+    s.job_ended(file).await;
+    assert_eq!((s.failed().await, s.made(file).await), (0, false));
+    s.previews.opened(work).await.unwrap();
+    s.until(|| s.made(file)).await;
+    let set = s.catalog.previews_of_file(file).await.unwrap().unwrap();
+    assert_eq!((set.count, set.sheets, set.held()), (360, 2, 200));
+    assert!(s.previews.sheet(&set, 1).await.is_some());
+    assert_eq!(s.previews.sheet(&set, 2).await, None);
+}
+
 #[tokio::test]
 async fn a_file_that_fails_says_why_until_tried_again() {
     let s = setup(&["damaged", "silent", "gone"]).await;

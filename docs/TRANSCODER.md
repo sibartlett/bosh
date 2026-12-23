@@ -320,7 +320,7 @@ reaches FFmpeg's command line.
 | `width?` | thumbnail width in pixels (default 320) |
 
 It returns `TrickplayInfo {id, interval_ms, width, height, columns, rows,
-count, sheets, version}`. Thumbnail `k` shows the video at `k × interval_ms`;
+count, sheets, cut_short, version}`. Thumbnail `k` shows the video at `k × interval_ms`;
 each sheet holds `columns × rows` of them, left to right, top to bottom.
 `GET /v1/trickplay/{id}/{n}.jpg` returns sheet `n` (`0` to `sheets - 1`).
 
@@ -345,22 +345,45 @@ each sheet holds `columns × rows` of them, left to right, top to bottom.
   waits paused, so the cache's pruning doesn't take it for abandoned.
 - A set whose run stopped part way (the server ended the request: a
   playback starting, the end of quiet hours, a title opened) is gone on
-  with by the next request for it: its whole sheets are kept but the last,
-  which may have been cut short, and FFmpeg reads from where that one
+  with by the next request for it: its sheets are kept but the last the run
+  added, which may have been cut short, and FFmpeg reads from where that one
   starts (`-ss` before the input), numbering sheets on from it; its
   thumbnails are timed from there (`fps`'s `start_time=0`), not from the
-  first keyframe after. With fewer than two sheets, after the GPU failed
-  it, or when going on adds nothing (no keyframe after where it went on
-  from), the set starts again.
+  first keyframe after. With no whole sheet, after the GPU failed it or its
+  time ran out (a share that hangs rather than failing), or when going on
+  adds nothing (no keyframe after where it went on from), the set starts
+  again.
 - Under a CPU limit below the processors FFmpeg counts (a container's
   `--cpus`), each set's FFmpeg takes that many threads, rounded up;
   otherwise FFmpeg chooses.
-- A file FFprobe couldn't read answers `ffmpeg_failed`. A probe that timed
-  out (a share whose disks sleep) or couldn't start answers `internal`: the
-  file may be fine. A file that isn't there, or whose share doesn't answer
-  within a minute, answers `not_found`. Four files are looked at at once at
-  most, their wait for a turn counted in the minute: a share that never
-  answers holds no more than four threads, however often it is asked.
+- A file FFprobe or FFmpeg fails on answers `ffmpeg_failed`, unless it
+  can't be read: they fail alike on a damaged file and on one whose share
+  dropped, so a little of it is read then, in 16 places from its start to
+  its end. If that fails too, the answer is `internal`, as for a probe that
+  timed out (a share whose disks sleep) or couldn't start: the file may be
+  fine. A file that isn't there, or whose share doesn't answer within a
+  minute, answers `not_found`. Four files are looked at at once at most,
+  their wait for a turn counted in the minute: a share that never answers
+  holds no more than four threads, however often it is asked.
+- A set whose file can't be read to its end (its share drops, a bad sector,
+  a cloud mount that errors) is cut short, though FFmpeg exits as if it were
+  whole, once it has a picture: its log tells (FFmpeg 6.1 and later).
+  - The first two times, the answer is `internal`, and the next request
+    goes on from its whole sheets, as after a run that was stopped.
+  - The third time, the set is kept as far as it goes, with a warning in the
+    log and `cut_short` set, so that a bad sector isn't read again at every
+    pass. Its last sheet, black past the read error, is left out unless it's
+    the only one. `count` stays the whole file's, more than `sheets` hold: a
+    time with no sheet has no thumbnail, rather than the last one's. With no
+    sheet at all, the answer stays `internal`.
+  - For 10 minutes, a file that couldn't be read answers `internal` without
+    being read again, however often it is asked for. It is probed again for
+    the next try, as its length may be wrong too.
+  - The tries are counted for each file until a set of it is kept, and
+    forgotten when the transcoder restarts. One that leaves no sheet at all
+    isn't counted.
+  - A set of a file that ends early (a partial copy) or is damaged is kept
+    the first time.
 - Sheets are JPEGs at FFmpeg's quality 7. `version` says how a set was
   made: it goes up whenever sets are made otherwise (1: quality 7 rather
   than 5), and a server makes the previews it keeps again when they are
@@ -722,7 +745,9 @@ A segment that exists is served from disk or memory. Otherwise:
 - **Remux seeks** use `-noaccurate_seek`, so converted audio starts at the
   keyframe like the copied video. They land 140 ms past the boundary
   keyframe (at most halfway to the next) where FFmpeg moves B-frame seeks
-  back by 3/23 s (all containers but MP4 and MOV), 1 ms past elsewhere.
+  back by 3/23 s (all containers but MP4 and MOV), 1 ms past elsewhere. In
+  MPEG-TS and MPEG-PS too, though it moves those back: they have no index,
+  and FFmpeg copies from the first keyframe after where it lands.
 - A process started less than 3 s ago is not replaced while another request
   waits for it.
 
