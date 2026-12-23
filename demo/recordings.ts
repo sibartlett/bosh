@@ -14,6 +14,9 @@ type Rule = Schema["Rule"];
 type Recording = Schema["RecordingView"];
 type Program = Pick<Schema["ProgramView"], "title" | "start" | "stop" | "new">;
 
+/** Started longer after its time than this, a recording is missing its beginning, as on the server. */
+const lateAfter = 60_000;
+
 export function demoRecordings(
   startedAt: number,
   programs: (channel: string, from: number, to: number) => Program[],
@@ -60,7 +63,7 @@ export function demoRecordings(
     { work: "spring" },
     { work: "wing-it" },
   ];
-  const recorded: Recording[] = samples.map(({ work, as }, index) => {
+  let recorded: Recording[] = samples.map(({ work, as }, index) => {
     const start = startedAt - (index + 1) * day;
     const { title } = films.find((f) => f.id === work)!;
     return {
@@ -103,7 +106,6 @@ export function demoRecordings(
    */
   function refresh() {
     const now = Date.now();
-    scheduled = scheduled.filter((item) => item.stop > now);
     for (const [id, item] of skipped) if (item.stop <= now) skipped.delete(id);
     for (const r of rules.values()) {
       if (!recurring(r)) continue;
@@ -169,12 +171,50 @@ export function demoRecordings(
     });
     return result.sort(byStart);
   }
-  /** The schedule as it stands now: refilled, planned, and with the airings that have started under way. */
-  function settle() {
+  /**
+   * What has ended goes from the schedule to the recordings: recorded, or missed where another had the connection. No
+   * video is made, so a recording plays the first of its program's shorts.
+   */
+  function finish(now: number) {
+    const standing = plan();
+    // Without the connection until now, one that has started can only get the rest.
+    const waiting = new Set(standing.filter((item) => item.state === "conflict").map((item) => item.id));
+    for (const item of scheduled) if (waiting.has(item.id) && now - item.start > lateAfter) item.incomplete = true;
+    const ended = standing.filter((item) => item.stop <= now);
+    if (ended.length) {
+      scheduled = scheduled.filter((item) => item.stop > now);
+      for (const item of ended) {
+        if (item.state === "conflict") {
+          recorded.push({ ...item, state: "missed" });
+          continue;
+        }
+        const { blocks } = lineup.find((c) => c.id === item.channel)!;
+        const work = blocks.find((block) => block.title === item.title)!.films[0]!;
+        recorded.push({ ...item, state: "recorded", work, copy: work + "-copy" });
+      }
+      recorded.sort((a, b) => byStart(b, a));
+    }
+    for (const rule of rules.values()) {
+      if (rule.keep !== "latest") continue;
+      const own = recorded.filter((item) => item.rule === rule.id && item.state === "recorded");
+      const over = new Set(own.slice(rule.keep_latest ?? own.length));
+      recorded = recorded.filter((item) => !over.has(item));
+    }
+  }
+  /**
+   * The schedule as it stands now: refilled, planned, and with the airings that have started under way. One that only
+   * gets under way because of a change just made starts now, not when it aired.
+   */
+  function settle(changed = false) {
+    const now = Date.now();
+    finish(now);
     refresh();
     const current = plan();
-    const now = Date.now();
-    for (const item of current) if (item.state === "scheduled" && item.start <= now) item.state = "recording";
+    for (const item of current) {
+      if (item.state !== "scheduled" || item.start > now) continue;
+      item.state = "recording";
+      if (changed && now - item.start > lateAfter) item.incomplete = true;
+    }
     return current;
   }
   function detail(id: string, current: Recording[]) {
@@ -189,7 +229,9 @@ export function demoRecordings(
     return { ...found, priority_preview: { priority, records: !missed.has(id), displaced, anonymous: 0 } };
   }
   const missing = () => notFound("There’s nothing here.");
-  return async (request: Request, url: URL, profile: string): Promise<Response | undefined> => {
+  /** Whether one has ended since anything last asked. */
+  const ended = () => scheduled.some((item) => item.stop <= Date.now());
+  const handle = async (request: Request, url: URL, profile: string): Promise<Response | undefined> => {
     const match = /^\/api\/v1\/live\/(schedule|recordings|rules)(?:\/([^/]+)(\/restore)?)?$/.exec(url.pathname);
     if (!match) return;
     const [, kind, id, restore] = match;
@@ -263,7 +305,7 @@ export function demoRecordings(
         else if (!existing.rule)
           Object.assign(existing, { rule: added.id, library: added.library, stop: padded(added, existing).stop });
       }
-      current = settle();
+      current = settle(true);
       return json(ruleView(added), { status: 201 });
     }
     if (!id) return;
@@ -293,7 +335,7 @@ export function demoRecordings(
           item.library = r.library;
           Object.assign(item, padded(r, item));
         }
-      current = settle();
+      current = settle(true);
       return json(ruleView(r));
     }
     if (method === "DELETE" && kind === "rules") {
@@ -304,6 +346,7 @@ export function demoRecordings(
       for (const item of scheduled) if (item.rule === id) item.rule = null;
       for (const [key, item] of skipped) if (item.rule === id) skipped.delete(key);
       for (const item of recorded) if (item.rule === id) item.rule = null;
+      settle(true);
       return empty();
     }
     if (kind !== "recordings") return;
@@ -312,6 +355,7 @@ export function demoRecordings(
       if (upcoming >= 0) {
         const item = scheduled.splice(upcoming, 1)[0]!;
         if (item.rule) skipped.set(id, item);
+        settle(true);
         return empty();
       }
       const completed = recorded.findIndex((r) => r.id === id);
@@ -332,7 +376,10 @@ export function demoRecordings(
         restored.add(id);
         scheduled.push(item);
       }
-      return json({ recording: detail((again ?? item).id, settle()) ?? null } satisfies Schema["RestoredRecording"]);
+      return json({
+        recording: detail((again ?? item).id, settle(true)) ?? null,
+      } satisfies Schema["RestoredRecording"]);
     }
   };
+  return Object.assign(handle, { ended });
 }

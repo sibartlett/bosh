@@ -890,12 +890,16 @@ export function createTransport(
     }
     return method === "GET" ? missing() : unavailable();
   };
-  /** Whether time alone will change what's shown, and when what's here was requested: 0 until it comes. */
+  /**
+   * Whether time alone will change what's shown, when what's here was requested (0 until it comes), and whether a
+   * recording has ended that no page has been told of.
+   */
   function moving() {
     const coming = onItsWay(lib);
     return {
       any: coming || downloads.moving() || Object.values(state.arrivals ?? {}).some((time) => time > Date.now()),
       arrived: coming ? 0 : (lib.request?.made ?? 0),
+      recorded: recording.ended(),
     };
   }
   return Object.assign(handle, { moving });

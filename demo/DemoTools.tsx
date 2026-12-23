@@ -19,7 +19,7 @@ export function DemoTools({
   moving,
 }: {
   restart: () => void;
-  moving: () => { any: boolean; arrived: number };
+  moving: () => { any: boolean; arrived: number; recorded: boolean };
 }) {
   const client = useQueryClient();
   useEffect(() => {
@@ -28,7 +28,8 @@ export function DemoTools({
     shown ??= moving().arrived;
     const timer = setInterval(() => {
       if (document.hidden) return;
-      const { any, arrived } = moving();
+      const { any, arrived, recorded } = moving();
+      if (recorded) void client.invalidateQueries({ queryKey: ["live", "recordings"] });
       // A title that arrives can show anywhere: every page loaded asks again, once.
       if (arrived > shown!) void client.invalidateQueries();
       // Once more after the last change, to show how it ended.

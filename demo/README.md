@@ -116,8 +116,10 @@ As Alex, choose Record series in the guide. Coming up keeps the next
 three airings per series, including skips. Every third cycle of the guide
 counts as new. Schedule overlapping programs on different channels to
 try a conflict over the single connection. Skip one airing or change a
-rule’s priority. The schedule lasts for the visit. Recorded has three
-playable samples. Scheduling a program doesn’t create a video.
+rule’s priority. Recorded has three playable samples. When a recording
+ends it joins them, and plays the first short in its program. One that
+lost the connection is listed as missed. Recording a program doesn’t
+create a video, and the schedule and new recordings last for the visit.
 
 The demo opens as Alex, the server owner. The profile picker can switch to
 Riley or Maya, each with its own browser-local watch progress, My List,
