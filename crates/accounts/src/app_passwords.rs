@@ -405,14 +405,10 @@ impl Accounts {
             .await?
             .rows_affected()
         } else {
-            sqlx::query!(
-                "DELETE FROM jellyfin_tokens WHERE app_password_id = ?1 AND device_id = ?2 COLLATE NOCASE",
-                id,
-                device_id
-            )
-            .execute(&mut **tx)
-            .await?
-            .rows_affected()
+            sqlx::query!("DELETE FROM jellyfin_tokens WHERE app_password_id = ?1 AND device_id = ?2", id, device_id)
+                .execute(&mut **tx)
+                .await?
+                .rows_affected()
         };
         Ok(Some((MadeBy::AppPassword { id }, replaced)))
     }
