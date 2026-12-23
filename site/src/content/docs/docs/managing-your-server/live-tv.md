@@ -78,6 +78,7 @@ resolve recording conflicts](/docs/integrations/iptv/#resolve-a-recording-confli
 If an option is unavailable, check the account’s main profile first.
 Other profiles can only use the groups and permissions it allows.
 
-Ask them to [watch a channel](/docs/using-bosh/live-tv/) on their profile.
-If they can record, have them schedule a program and play it back
-after it ends to check the picture and sound.
+For profiles that can record, [check which libraries they can use](/docs/managing-your-household/viewing-limits/#open-a-profiles-limits).
+They need a shows library for episodes or a movies library for movies.
+See [Watch and record live TV](/docs/using-bosh/live-tv/) for the viewing
+and recording steps.

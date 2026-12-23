@@ -84,14 +84,10 @@ You can watch without listings, but you need them to schedule a program.
 
 ## Test a recording
 
-You can record on your administrator profile without changing permissions.
+Stay on your administrator profile for this test.
 [Check the recordings folder](/docs/managing-your-server/live-tv/#prepare-for-recordings)
 and make sure you have a shows library for episodes or a movies library
 for movies.
-
-To test as a member, first [allow that profile to watch and record](/docs/managing-your-server/live-tv/#let-someone-watch)
-and check [access to the library](/docs/managing-your-server/libraries/#add-a-folder-or-a-library).
-Then switch to the member profile.
 
 1. In **Live TV → Guide**, open a short upcoming program on that station.
    [Record one airing](/docs/using-bosh/live-tv/#record-a-program-or-series)
@@ -99,18 +95,27 @@ Then switch to the member profile.
 2. After the program ends, open **Recordings → Recorded**. Play it
    and check the program, picture and sound.
 
-If **Record** is missing, check the library on your administrator
-profile. For a member, also check **Record programs**.
+If **Record** is missing, check that you have [the right kind of library](/docs/managing-your-server/libraries/#add-a-folder-or-a-library)
+for the program.
+
+Once the recording plays, you can [choose who can watch and record](/docs/managing-your-server/live-tv/#let-someone-watch).
 
 ### Resolve a recording conflict
 
-If a program will be missed, open the conflict in **Coming up**.
-With one connection, you can only record one channel at a time.
-Even back-to-back programs on different channels can overlap if a
-recording starts early or ends late.
+In **Recordings → Coming up**, open the program marked **Will be missed**.
 
-If the limit looks wrong, confirm it with your provider. If you’re
-testing as a member, switch back to your administrator profile. Open
+**The channel has no feed with a connection free.** If no other recording
+is listed, try playing the channel in **Live TV → Channels**. In
+**Settings → Live TV → Providers**, check **Refreshed** and choose
+**Test**. For Xtream, check **Subscription** too. If it’s expired,
+contact your provider. Once the channel plays again, look for
+**Scheduled** in **Coming up**.
+
+**Overlapping recordings.** With one connection, you can only record
+one channel at a time. Even back-to-back programs on different channels
+can overlap if a recording starts early or ends late.
+
+If the limit looks wrong, confirm it with your provider. Open
 **Settings → Live TV → Providers** and choose **Edit** for that provider.
 
 - **M3U** — Set **Connections at once** to the confirmed limit.
@@ -125,5 +130,5 @@ again. Look for **Scheduled** beside the recording you want.
 If the programs still conflict, choose **Change the rule** to check
 **Start early** and **End late**. If you need both programs in full,
 look for another airing. Before choosing **Skip this one** for a competing
-series episode, check whose recording it is. Members can only skip their
-own recordings. Check the schedule again after skipping an episode.
+series episode, check whose recording it is. If you skip it, make sure
+the program you want now shows **Scheduled**.
