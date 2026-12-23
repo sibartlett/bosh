@@ -224,7 +224,7 @@ on home Wi-Fi. That includes the sidecar above. A device without
 Tailscale that uses Funnel goes out to the internet and back.
 
 If Bosh won’t open, compare the full name with `tailscale serve status`
-and check access to TCP port `443`. For Docker, prefix the command
+and check access to TCP port `443`. For the Docker sidecar, prefix the command
 with `docker compose exec tailscale`. See
 [connection checks for Serve and Funnel](/docs/troubleshooting/connections/#tailscale-serve-or-funnel).
 
@@ -237,14 +237,31 @@ Bosh checks which Tailscale user owns the device. **Any browser on it can sign i
 shared devices. Tagged clients, devices shared from another tailnet,
 subnet routers, exit nodes and app connectors can’t sign in this way.
 
+**Before you restart Bosh**, check how you’ll get back in. The Linux
+command below replaces `127.0.0.1` with the server’s Tailscale address.
+That stops Caddy or Serve from reaching Bosh on `127.0.0.1`. If you
+rely on that address for HTTPS, single sign-on or owner recovery,
+keep your current setup and use your usual Bosh sign-in.
+
+You’ll need password sign-in for the first visit. Passkeys won’t work
+at the direct HTTP address. If passkeys are your only second step,
+choose **Account → Sign-in → Add an authenticator app…** first. Try
+your owner password in a private window and use your [authenticator
+code](/docs/managing-your-household/two-step-sign-in/#sign-in-with-a-code)
+if asked. Keep your recovery codes handy.
+
+Save your current startup command or Compose settings. If you can’t
+sign in after the change, stop Bosh and restart it with the original
+command and data folder, or restore the Compose settings and run
+`docker compose up -d`.
+
 1. Use a direct connection to Bosh on the server’s Tailscale interface.
    Allow TCP `2674` only from the intended devices. Never forward
    other people’s traffic to this port through a personal device.
    Serve, Funnel and the userspace sidecar hide the identity Bosh checks.
 2. For the [Linux installation](/docs/getting-started/install-bosh/#linux),
-   stop Bosh and restart it with the same data folder. Use the server’s
-   Tailscale IPv4 address in place of `127.0.0.1`. This replaces the
-   loopback listener, so proxies using it will stop working.
+   stop Bosh and restart it with the same data folder. This example
+   uses the server’s Tailscale IPv4 address.
 
    ```sh wrap
    ip=$(tailscale ip -4) && ./bosh --data-dir "$HOME/bosh-test" --listen "$ip:2674"

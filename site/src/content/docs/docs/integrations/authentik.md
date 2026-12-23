@@ -14,7 +14,8 @@ Authentik 2026.11 and a [development build of Bosh](/docs/getting-started/instal
 
 Keep password sign-in on. Stay signed in as owner while you test in
 a second browser. Bosh uses one OpenID Connect provider at a time.
-If you’re replacing one, give everyone who relies on it a password first.
+If you’re replacing one, [check everyone can sign in without it](/docs/managing-your-server/single-sign-on/#before-you-switch-providers)
+while it still works.
 
 ## Copy the redirect address
 
@@ -71,10 +72,12 @@ https://bosh.example.com/api/v1/auth/sso/callback
    `openid` and `profile` mappings selected. Leave **Include claims in
    id_token** on, keep the hashed user ID for **Subject Mode** and use
    the [issuer based on the application slug](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/).
-7. Choose **Next**. Under **Configure Bindings**, allow only your own
-   account while you check Bosh’s access rules. Without a binding,
-   any Authentik user can reach the app.
-   Choose **Next**, review the settings and choose **Create Application**.
+7. Choose **Next**. Under **Configure Bindings**, choose **Bind existing
+   policy/group/user**, then **User**. Select the Authentik user you
+   want to link to the Bosh owner account. This may be different from
+   the administrator setting up the application. Choose **Save Binding**.
+   Without a binding, any Authentik user can reach the app.
+8. Choose **Next**, review the settings and choose **Create Application**.
 
 ## Connect Bosh and test
 
@@ -113,17 +116,20 @@ https://bosh.example.com/api/v1/auth/sso/callback
      BOSH_OIDC_NAME=Authentik
      ```
 
-4. In **Settings → Users → Sign-in**, check **New accounts** is
-   **Nobody** and **Administrators’ group** is empty. Choose **Try a
-   sign-in**. Sign in to Authentik and approve the request. Check the
-   name and **Groups** when you return to Bosh. The test doesn’t create
-   or link an account. A message that a first sign-in would be refused
-   is expected for an unlinked user.
+4. In a second browser with no Authentik session, open Bosh at the
+   HTTPS address you registered. Sign in as owner. In **Settings →
+   Users → Sign-in**, check **New accounts** is **Nobody** and
+   **Administrators’ group** is empty.
+5. Choose **Try a sign-in**. Sign in as the Authentik user you selected
+   under **Configure Bindings** and approve the request. Check the name
+   and **Groups** when you return to Bosh. The test doesn’t create or
+   link an account. A message that a first sign-in would be refused is
+   expected for an unlinked user.
 
 ## Link an existing account
 
-1. Check that the browser is signed in to the right Authentik account,
-   especially if you used a different administrator account for setup.
+1. To link the owner account, continue in the browser where you tested
+   sign-in. Check that the name Authentik returned is yours.
 2. In Bosh, open **Account → Sign-in → Link Authentik…** Confirm it’s
    you and continue to Authentik. Look for **Linked as** when you return.
 3. In a private window with no Bosh session, choose **Sign in with
@@ -143,14 +149,17 @@ names Authentik includes in its [default profile mapping](https://docs.goauthent
 
 1. In Authentik, open **Directory → Groups** and choose **New Group**.
    Start with an empty group such as `bosh-viewers`. On the group’s
-   **Users** tab, choose **Add Existing User** and add a test user
-   who has no Bosh account. Bind that user to the Bosh application
-   [as you did for existing members](#link-an-existing-account).
-2. In a second browser with no Authentik session, sign in as the Bosh
-   owner. From **Settings → Users → Sign-in**, choose **Try a sign-in**
+   **Users** tab, choose **Add Existing User** and add only a test user
+   who has no Bosh account or individual binding to this application.
+2. Open **Applications → Applications → Bosh → Policy / Group / User
+   Bindings**. Choose **Create or bind…**, then **Bind a group**.
+   Select `bosh-viewers` and choose **Create**. With **Policy engine
+   mode** set to **Any**, the group alone lets the test user reach Bosh.
+3. In a browser profile signed out of both services, sign in to Bosh
+   as owner. From **Settings → Users → Sign-in**, choose **Try a sign-in**
    and sign in to Authentik as the test user. Note the exact name
    under **Groups**.
-3. Keep application access limited to existing members and the test user.
+4. Keep application access limited to existing members and the test user.
    Choosing **People in a group** under **New accounts** immediately
    reuses any saved group name. Choose it, enter the name from **Groups**
    and press Enter. Review library access, age limits and **Lives here**.
@@ -160,11 +169,14 @@ names Authentik includes in its [default profile mapping](https://docs.goauthent
    Here, new members get every library, including ones added later.
    Choose **Only these** to limit them.
 
-4. In a separate browser profile signed out of both services, open Bosh.
+5. In a separate browser profile signed out of both services, open Bosh.
    Choose **Sign in with Authentik** as the test user. Check that Bosh
-   creates an account with the expected libraries. In the application’s
-   bindings, choose **Create or bind…** and **Bind a group**. Select
-   `bosh-viewers`, choose **Create** and add your members to the group.
+   creates an account with the expected libraries.
+6. From your owner session, open the temporary account in **Settings →
+   Users**. Choose **Disable…**, then **Disable the account** to sign it
+   out everywhere. In Authentik, remove the test user from the group
+   and remove any individual binding for that user. Keep the group
+   binding and add your members to the group.
 
 Removing someone from the group later won’t remove their account.
 Review access in **Settings → Users**.

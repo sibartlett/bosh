@@ -17,11 +17,11 @@ application settings. Keep your owner password handy and stay signed in
 while you test in another browser. If the environment sets your
 provider, [use Docker Compose](#set-the-provider-with-docker-compose).
 
-If you’re changing the issuer in Settings, first give everyone who
-relies on the old provider a password. Bosh unlinks their accounts but
-keeps the access rules. In **Settings → Users → Sign-in**, set **New
-accounts** to **Nobody**, clear **Administrators’ group** and press
-Enter. Check both changes have saved before switching.
+If you’re changing the issuer in Settings, [check that everyone can
+sign in without the old provider](#before-you-switch-providers).
+Bosh unlinks their accounts but keeps the access rules. In **Settings
+→ Users → Sign-in**, set **New accounts** to **Nobody**, clear
+**Administrators’ group** and press Enter. Wait for both changes to save.
 
 1. Open Bosh at the [HTTPS address](/docs/managing-your-server/https/)
    everyone will use. Go to **Settings → Users → Sign-in** and choose
@@ -45,8 +45,8 @@ compare the two addresses, including the port and path.
 
 ### Set the provider with Docker Compose
 
-If you’re switching issuers, give everyone who relies on the old
-provider a password first. They can’t use their old links to sign in.
+If you’re switching issuers, [check everyone’s access first](#before-you-switch-providers).
+People can’t use their old links while a different issuer is in use.
 
 [Set Bosh’s address](/docs/reference/configuration/#set-boshs-address-with-docker-compose)
 first, as people sign in and come back there. At your provider, register
@@ -74,12 +74,32 @@ doesn’t open afterwards, a value is missing or can’t be used, and
 environment sets it. Choose **Try a sign-in** there, and
 [decide who can join](#decide-who-can-join).
 
-Bosh keeps the links to the provider saved in Settings. To go back
-to that provider, remove the variables and run `docker compose up -d`.
+Bosh keeps the links to the provider saved in Settings. Before going
+back, [check everyone’s access again](#before-you-switch-providers),
+including people who joined through the current provider. Then remove
+the provider variables and run `docker compose up -d`.
 
 `docker compose config` prints the client secret. To keep it in a file of
 its own, use `BOSH_OIDC_CLIENT_SECRET_FILE` with
 [a Docker secret](https://github.com/sibartlett/bosh/blob/main/deploy/docker/README.md#single-sign-on).
+
+## Before you switch providers
+
+Keep the current provider working until you’ve checked everyone’s access.
+
+1. Stay signed in as owner. In **Settings → Users → Sign-in**, turn on
+   **Sign in with a password** if it’s off.
+2. Ask anyone without a password to open Bosh at the address they use
+   for single sign-on. Have them choose **Account → Sign-in → Set a
+   password…**, sign in again through the current provider and save a
+   password.
+3. If someone can’t do that, warn them first. Setting a password for
+   them signs them out everywhere. In **Settings → Users**, open their
+   account and choose **Set a password…**. Give them the temporary
+   password privately. They’ll choose their own at the next sign-in.
+4. Have everyone who relies on the provider, including you, try their
+   Bosh sign-in name and password in a private window. Finish any
+   second step and check that the usual profiles appear before switching.
 
 ## Link an existing account
 
@@ -90,7 +110,7 @@ its own, use `BOSH_OIDC_CLIENT_SECRET_FILE` with
    Check that you see your usual profiles and lists.
 
 Matching email addresses alone won’t link accounts. Before removing the
-provider, make sure everyone who relies on it has a password.
+provider, [check everyone’s access](#before-you-switch-providers).
 
 ## Decide who can join
 
@@ -122,9 +142,11 @@ untrusted proxy or through Tailscale Serve, even when playback counts
 as home. If you have no other way to connect, leave password sign-in on.
 
 1. Open **Settings → Users → Sign-in**. Under **Password sign-in**, ask
-   anyone listed to [link their provider account](#link-an-existing-account),
-   [add a passkey](/docs/managing-your-household/passkeys/) or
-   [link their Tailscale account](#sign-in-with-tailscale).
+   anyone listed to [link their provider account](#link-an-existing-account)
+   or [add a passkey](/docs/managing-your-household/passkeys/).
+   They can also link Tailscale if [direct sign-in](#sign-in-with-tailscale)
+   already works alongside HTTPS and your home recovery address.
+   Keep your current network settings while you test.
 2. Turn off **Sign in with a password**, then choose **Turn it off**.
 3. Stay signed in. On the second device on home Wi-Fi, open the home
    address in a private window. Choose **Sign in with the owner’s

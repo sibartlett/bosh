@@ -144,15 +144,18 @@ computer. Choose a setup, then [prepare the server](#prepare-the-server).
 ## On the internet
 
 1. [Protect your accounts](/docs/managing-your-server/away-from-home/#before-you-go-public)
-   before allowing public traffic. Point the public **A** record for
+   before allowing public traffic. If you’re setting up HTTPS for the
+   first time, [use an authenticator app](/docs/managing-your-household/two-step-sign-in/#with-an-authenticator-app)
+   for your second step. You can add passkeys once HTTPS works.
+2. Point the public **A** record for
    `bosh.example.com` to your home’s internet address. On Cloudflare,
    choose **DNS only**. Publish an **AAAA** record only if that IPv6
    address also reaches Caddy.
-2. Forward TCP port `443` to port `443` on the server and allow it
+3. Forward TCP port `443` to port `443` on the server and allow it
    through the firewall. Leave `2674` closed. Set up
    [home DNS for the same name](/docs/managing-your-server/away-from-home/#at-home-with-your-domain).
-3. If you already use a DNS challenge for this name, keep that site
-   and its token and go to step 4. Otherwise, add this site to
+4. If you already use a DNS challenge for this name, keep that site
+   and its token and go to step 5. Otherwise, add this site to
    `/etc/caddy/Caddyfile` and [load it](#load-the-caddyfile).
    Caddy can prove control of the domain over port `443` using the
    [TLS-ALPN challenge](https://caddyserver.com/docs/automatic-https#tls-alpn-challenge).
@@ -164,7 +167,7 @@ computer. Choose a setup, then [prepare the server](#prepare-the-server).
    }
    ```
 
-4. Open `https://bosh.example.com` and [finish in Bosh](#finish-in-bosh).
+5. Open `https://bosh.example.com` and [finish in Bosh](#finish-in-bosh).
 
 ## Load the Caddyfile
 

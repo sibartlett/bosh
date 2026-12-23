@@ -51,10 +51,12 @@ Protect your accounts **before you turn on Funnel or forward a port**.
 The sign-in page becomes public as soon as the server starts accepting
 connections, even if you haven’t shared the address yet.
 
-- Turn on [two-step sign-in](/docs/managing-your-household/two-step-sign-in/)
-  for every administrator account, starting with yours. It can use an
-  authenticator app or [your passkeys](/docs/managing-your-household/passkeys/).
-  A passkey on its own doesn’t stop someone signing in with your password.
+- Turn on two-step sign-in for every administrator account, starting
+  with yours. Use [an authenticator app](/docs/managing-your-household/two-step-sign-in/#with-an-authenticator-app)
+  if you’re still setting up HTTPS. If you already use HTTPS, you can
+  [use passkeys as your second step](/docs/managing-your-household/two-step-sign-in/#with-your-passkeys-instead).
+  Adding a passkey alone still lets someone sign in with your password.
+  If you sign in only through a provider, turn on its second step there.
 - Ask everyone else with an account to do the same.
 
 ## Tailscale
