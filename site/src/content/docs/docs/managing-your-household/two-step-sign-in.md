@@ -53,9 +53,9 @@ If your phone isn’t with you, choose **Use a recovery code** and enter one
 of your recovery codes. Each works once. Bosh then says how many you have
 left. Make new ones in **Account → Sign-in** before they run out.
 
-Jellyfin apps can’t ask for a code. Sign them in with
-[Quick Connect](/docs/reference/devices/#jellyfin-apps), or give the app
-an app password from **Account → Apps and devices**.
+Jellyfin apps can’t ask for your second step. Sign in with
+[Quick Connect](/docs/integrations/jellyfin/#use-quick-connect) or
+[make an app password](/docs/integrations/jellyfin/#use-an-app-password).
 
 ## Move to a new phone
 

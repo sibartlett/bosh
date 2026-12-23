@@ -8,20 +8,13 @@ sidebar:
 ## Add a provider
 
 Sign in as an administrator and open **Settings → Live TV → Providers**.
-Choose **Add a provider** and select the kind you have.
+Choose **Add a provider**. Follow the guide for your source to test it
+and bring in the channels you want.
 
 - **HDHomeRun** — [Scan for channels and connect your tuner](/docs/integrations/hdhomerun/).
   You can watch even if the tuner has no program listings.
-- **Xtream** — Enter the server address, user name and password from
-  your TV provider.
-- **M3U playlist** — Enter the playlist address or choose **A file on
-  the server** and enter its full path. With Docker, use the path inside
-  the container. Set **Connections at once** to your provider’s limit.
-  Keep playlist addresses private because they can include your password.
-
-Choose **Test**. When the provider answers, add it. For a large lineup,
-Bosh asks which groups to bring in first. Start with a region you watch.
-You can change the selection later under **Providers**.
+- **M3U playlist** or **Xtream** — [Set up IPTV with a playlist or
+  your provider’s sign-in details](/docs/integrations/iptv/).
 
 ## Fill in the program guide
 
@@ -68,8 +61,9 @@ Leave **Recordings folder** empty to use the server’s data folder or
 enter a folder Bosh can write to and choose **Save**. Check free space
 on that drive. The default Docker media folder is read-only.
 
-Check the provider’s connection limit. If it allows one stream, a
-recording may need the connection you’d use to watch a different channel.
+If your provider allows one stream, a recording may need the connection
+you’d use to watch a different channel. For IPTV, [check the limit and
+resolve recording conflicts](/docs/integrations/iptv/#resolve-a-recording-conflict).
 
 ## Let someone watch
 

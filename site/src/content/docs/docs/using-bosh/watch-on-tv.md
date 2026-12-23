@@ -5,6 +5,9 @@ sidebar:
   order: 6
 ---
 
+If your TV has a [Jellyfin app](/docs/integrations/jellyfin/), you can
+sign in on the TV and watch there without casting.
+
 ## Cast a movie
 
 For now, only profiles on the server owner’s account can cast to Google

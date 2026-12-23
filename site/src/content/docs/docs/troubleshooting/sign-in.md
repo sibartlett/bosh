@@ -29,7 +29,7 @@ Stop the server before running either command, then start it again.
   If everyone must use it, Bosh takes you straight to setup.
 
 Both commands sign you out everywhere, including Jellyfin apps, and
-revoke your app passwords. [Create new app passwords](/docs/reference/devices/#jellyfin-apps)
+revoke your app passwords. [Create new app passwords](/docs/integrations/jellyfin/#use-an-app-password)
 for any apps that used them.
 
 In the examples below, replace `sam` with your sign-in name. To reset
