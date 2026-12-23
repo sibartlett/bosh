@@ -115,9 +115,12 @@ as `cargo fmt` (`bun run format` at the root; CI runs
   short work take turns of their own on the runtime's blocking threads
   instead, so they never wait behind a scan's pictures: hashing a
   picture and compressing a large answer ([api.md](api.md#caching)), two
-  of each at once, and searching and ordering a library
-  (`CpuPool::run_soon`), as many at once as the pool has threads. Work
-  whose caller goes away while it waits never runs. Blocking file and
+  of each at once, and searching, ordering a library and reading a
+  picture's size (`CpuPool::run_soon`), as many at once as the pool has
+  threads. Work whose caller goes away while it waits never runs. One
+  kind of long work runs there too, one at a time and apart from those
+  turns, so it holds none of them: building search's [index of
+  slips](catalog.md#search). Blocking file and
   database calls go through their async wrappers. Reviews check it, and a
   test runtime warns when a task holds its thread too long.
 - **Request ids**: each request gets an id where it enters (the API, the

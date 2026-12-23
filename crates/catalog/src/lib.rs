@@ -297,7 +297,7 @@ pub enum CatalogError {
     Db(#[from] sqlx::Error),
     #[error(transparent)]
     Write(#[from] db::DbError),
-    /// Work for the processor pool that didn't finish.
+    /// Work off the async threads that didn't finish.
     #[error(transparent)]
     Cpu(#[from] jobs::CpuError),
     /// A field that can't be used: which, and why, for people (a key of

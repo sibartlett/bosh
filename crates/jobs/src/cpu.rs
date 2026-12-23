@@ -26,9 +26,9 @@ pub struct CpuPool {
     soon: Arc<Semaphore>,
 }
 
-/// The work panicked, or the pool's threads couldn't run it.
+/// The work panicked, or no thread could run it.
 #[derive(Debug, thiserror::Error)]
-#[error("the processor pool couldn't finish the work (it panicked, or the pool has stopped)")]
+#[error("the work couldn't be finished (it panicked, or its threads have stopped)")]
 pub struct CpuError;
 
 impl CpuPool {
@@ -82,7 +82,7 @@ impl CpuPool {
     }
 
     /// Runs `f`, short work someone's page waits for (a search, a library's
-    /// order), without waiting behind what the pool's threads do: on a
+    /// order, a picture's size), without waiting behind what the pool's threads do: on a
     /// background thread, as many at once as the pool has threads. Given up
     /// on while it waits its turn, `f` never runs; once it runs, it holds
     /// its turn to the end.
