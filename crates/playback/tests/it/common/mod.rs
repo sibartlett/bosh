@@ -57,6 +57,8 @@ pub struct Fake {
     /// Files, by the end of their path, whose sound is another: its codec
     /// (`none`, no sound), channels and sample rate.
     pub audios: Arc<Mutex<Vec<Audio>>>,
+    /// Files, by a part of their path, that can't be read now.
+    pub unread: Arc<Mutex<Vec<String>>>,
     /// A copy of video asked for is converted: its keyframes aren't read
     /// yet, say.
     pub copies_converted: Arc<Mutex<bool>>,
@@ -118,6 +120,7 @@ impl Fake {
             touches: Arc::default(),
             touched: Arc::default(),
             videos: Arc::default(),
+            unread: Arc::default(),
             audios: Arc::default(),
             copies_converted: Arc::default(),
             segment_count: Arc::new(Mutex::new(600)),
@@ -216,7 +219,8 @@ async fn info(State(fake): State<Fake>, headers: HeaderMap) -> Response {
     .into_response()
 }
 
-/// A file named `broken` FFprobe rejects; one named `asleep` times out;
+/// A file named `broken` FFprobe rejects; one named `asleep` times out; one
+/// named in `unread` can't be read now;
 /// any other is an hour of HEVC with English audio, English subtitles in
 /// SubRip and French ones in PGS, unless its video is another in `videos`.
 async fn probe(State(fake): State<Fake>, headers: HeaderMap, Json(request): Json<ProbeRequest>) -> Response {
@@ -229,6 +233,9 @@ async fn probe(State(fake): State<Fake>, headers: HeaderMap, Json(request): Json
     }
     if request.path.contains("asleep") {
         return error(StatusCode::GATEWAY_TIMEOUT, "timeout");
+    }
+    if fake.unread.lock().unwrap().iter().any(|name| request.path.contains(name.as_str())) {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, "internal");
     }
     let (codec, width, height) = fake
         .videos

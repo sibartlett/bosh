@@ -352,7 +352,11 @@ changes from the cursor ([sources.md](sources.md#finding-changes)).
   is probed at once on a job of its own (Waiting, subject
   `{location}/{file}`), which holds neither, so it never waits for a scan
   nor stops one; its seek previews are queued once it's probed, at the
-  same class, where it's a video that needs them. A metered location probes by ranges, never reading whole
+  same class, where it's a video that needs them. A file that can't be read
+  now (a share gone, a disk's read error, no permission) isn't taken for a
+  damaged one: it's tried again a minute later, then twice as long each time
+  up to a day, and what an older prober found of it is kept
+  ([TRANSCODER.md](../docs/TRANSCODER.md#media)). A metered location probes by ranges, never reading whole
   files.
 - **A track's marks**: as FFprobe reads a stream's disposition, kept on
   the track:

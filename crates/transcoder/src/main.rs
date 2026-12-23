@@ -620,7 +620,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
         )
         .with_background(background.clone()),
     );
-    let fingerprinter = Arc::new(fingerprint::Fingerprinter::new(ff.clone(), background.clone(), 2));
+    let fingerprinter = Arc::new(fingerprint::Fingerprinter::new(ff.clone(), prober.clone(), background.clone(), 2));
     let limits = Limits { max_jobs: args.max_jobs.max(1), max_hw_jobs: args.max_hw_jobs };
     let jobs = job::JobManager::new(
         ff.clone(),

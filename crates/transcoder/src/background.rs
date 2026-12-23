@@ -41,6 +41,7 @@ use tokio::sync::watch;
 use tokio::time::Instant;
 
 use crate::error::{ApiError, ApiResult};
+use crate::trickplay::read_error;
 
 /// The longest a playback start holds background work (a process whose
 /// first segments are slow to come, a job creation probing a sleeping disk).
@@ -236,7 +237,9 @@ impl Background {
     /// Run FFmpeg (or FFprobe) as background work: once nothing starts,
     /// transcodes or reads a player's subtitles, and paused while something
     /// does. Its output and log; an error when it fails or runs longer than
-    /// `timeout`.
+    /// `timeout`, or when a read error cut it short: FFmpeg exits as if all
+    /// were well then ([`read_error`]), and the output isn't whole. That one
+    /// is [`ApiError::Internal`], not the file's failure.
     pub async fn run(&self, cmd: Command, timeout: Duration) -> ApiResult<(Vec<u8>, String)> {
         self.run_limited(cmd, timeout, usize::MAX).await
     }
@@ -253,8 +256,12 @@ impl Background {
         };
         let (status, stdout, stderr) =
             tokio::join!(self.supervise(&mut child, timeout), read_up_to(stdout, limit), read_all(stderr));
+        let status = status?;
         let stderr = String::from_utf8_lossy(&stderr).trim().to_owned();
-        if !status?.success() {
+        if let Some(error) = read_error(&stderr) {
+            return Err(ApiError::Internal(anyhow::anyhow!("the file couldn't be read to its end: {error}")));
+        }
+        if !status.success() {
             let message = stderr.lines().last().unwrap_or("ffmpeg failed").to_owned();
             return Err(ApiError::Failed(message));
         }

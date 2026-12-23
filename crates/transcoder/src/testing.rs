@@ -166,6 +166,19 @@ pub fn program(dir: &Path, unix: &str, windows: &str) -> PathBuf {
     path
 }
 
+/// A stand-in for FFmpeg and ffprobe in `dir` that fails on the film
+/// there. Once there is a file `drops` in `dir`, the film goes away
+/// (`away.mkv`) while it is read.
+pub fn failing(dir: &Path) -> PathBuf {
+    let [drops, movie, away] = ["drops", "movie.mkv", "away.mkv"].map(|name| dir.join(name).display().to_string());
+    let log = "Error opening input files: Input/output error";
+    program(
+        dir,
+        &format!("if [ -e '{drops}' ]; then mv '{movie}' '{away}'; fi\necho '{log}' >&2\nexit 1"),
+        &format!("if exist \"{drops}\" move \"{movie}\" \"{away}\">nul\necho {log}>&2\nexit /b 1"),
+    )
+}
+
 /// A temporary folder, removed when this thread ends.
 pub fn tempdir() -> tempfile::TempDir {
     let mut dir = tempfile::tempdir().unwrap();

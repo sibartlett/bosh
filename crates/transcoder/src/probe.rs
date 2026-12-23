@@ -6,6 +6,7 @@
 //! and Dolby Vision detection. Results are cached in memory per file version.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::fs::File;
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::Arc;
@@ -22,6 +23,7 @@ use transcoder_api::{
 use crate::ffmpeg::Ffmpeg;
 use crate::metrics::Metrics;
 use crate::plan::MAX_DURATION_MS;
+use crate::trickplay::{FILE_LOOK, bounded, read_midway, read_throughout};
 use crate::util::{file_key, input_arg, input_options};
 
 /// The version of what a probe reads ([`transcoder_api::Capabilities::probe_version`]):
@@ -59,6 +61,10 @@ pub struct Prober {
     /// Slots of their own for probes a playback waits for, so that they
     /// don't wait behind a library scan's.
     urgent: Semaphore,
+    /// Reads of files FFprobe couldn't read or may have read in part
+    /// ([`Self::unread`]): a share that doesn't answer holds a blocking
+    /// thread for each, and no more than these.
+    looks: Arc<Semaphore>,
     cache: Mutex<ProbeCache>,
 }
 
@@ -78,6 +84,7 @@ impl Prober {
             metrics,
             limiter: Semaphore::new(concurrency.max(1)),
             urgent: Semaphore::new(URGENT_PROBES),
+            looks: Arc::new(Semaphore::new(concurrency.max(1) + URGENT_PROBES)),
             cache: Mutex::default(),
         }
     }
@@ -100,7 +107,7 @@ impl Prober {
         let _permit = slots.acquire().await?;
         let started = Instant::now();
         Metrics::inc(&self.metrics.probes);
-        let result = self.run_ffprobe(path).await;
+        let result = self.read(path).await;
         self.metrics
             .probe_ms_total
             .fetch_add(started.elapsed().as_millis() as u64, std::sync::atomic::Ordering::Relaxed);
@@ -142,6 +149,61 @@ impl Prober {
         let mut cache = self.cache.lock();
         cache.map.insert(key.clone(), Arc::new(info));
         cache.order.push_back(key);
+    }
+
+    /// What FFprobe says of the file: [`Rejected`] where the file is damaged,
+    /// or [`Unread`] where it can't be read now. FFprobe itself fails alike on
+    /// both, and says nothing of a read error once it has the streams: an
+    /// MPEG-TS file, whose length it reads off its end, then seems shorter.
+    async fn read(&self, path: &Path) -> anyhow::Result<MediaInfo> {
+        let mut probed = self.run_ffprobe(path).await;
+        for again in [true, false] {
+            if !probed.as_ref().is_err_and(|err| err.is::<Rejected>()) {
+                break;
+            }
+            if let Some(unread) = self.unread(path, read_throughout).await {
+                return Err(unread.into());
+            }
+            // A share that reconnects fails the reads under way, and takes
+            // the next ones: a file that is damaged fails again.
+            if again {
+                probed = self.run_ffprobe(path).await;
+            }
+        }
+        // Not where shares that don't answer hold every look, as the file may
+        // be on another, unless its length could be wrong.
+        if probed.as_ref().is_ok_and(|media| self.looks.available_permits() > 0 || !length_at_start(media))
+            && let Some(unread) = self.unread(path, read_midway).await
+        {
+            return Err(unread.into());
+        }
+        probed
+    }
+
+    /// Why `path` can't be read now, if `look` ([`read_throughout`],
+    /// [`read_midway`]) fails on it, given its size. An address isn't tried.
+    pub async fn unread(
+        &self,
+        path: &Path,
+        look: impl FnOnce(&mut File, u64) -> std::io::Result<()> + Send + 'static,
+    ) -> Option<Unread> {
+        if crate::source::is_remote(path) {
+            return None;
+        }
+        let file = path.to_owned();
+        let read = bounded(self.looks.clone(), FILE_LOOK, move || {
+            let read = File::open(&file).and_then(|mut file| {
+                let size = file.metadata()?.len();
+                look(&mut file, size)
+            });
+            Some(read)
+        });
+        let why = match read.await {
+            Ok(Some(read)) => read.err()?.to_string(),
+            Ok(None) => "no answer within a minute".to_owned(),
+            Err(why) => why.to_string(),
+        };
+        Some(Unread(format!("{} couldn't be read: {why}", path.display())))
     }
 
     async fn run_ffprobe(&self, path: &Path) -> anyhow::Result<MediaInfo> {
@@ -320,7 +382,8 @@ fn steps_back(times: &[i64]) -> usize {
     times.windows(2).filter(|w| w[1] < w[0]).count()
 }
 
-/// The first bytes of `path`, to tell its format by (none when unreadable).
+/// The first bytes of `path`, to tell its format by (none when unreadable, or
+/// not read in time).
 async fn head(path: &Path) -> Vec<u8> {
     use std::io::Read;
     let path = path.to_owned();
@@ -331,7 +394,8 @@ async fn head(path: &Path) -> Vec<u8> {
         }
         head
     };
-    tokio::task::spawn_blocking(read).await.unwrap_or_default()
+    let read = tokio::time::timeout(FILE_LOOK, tokio::task::spawn_blocking(read));
+    read.await.ok().and_then(Result::ok).unwrap_or_default()
 }
 
 /// Whether `video` may carry Dolby Vision its file doesn't name: 10-bit
@@ -516,8 +580,22 @@ fn enhancement_layer(metadata: &serde_json::Value) -> Option<DolbyVisionLayer> {
     Some(if minimal { DolbyVisionLayer::Mel } else { DolbyVisionLayer::Fel })
 }
 
-/// ffprobe ran and could not read the file, as opposed to a timeout or a
-/// problem starting it. Only this kind of failure is worth remembering.
+/// The file can't be read now (its share dropped, a disk's read error, no
+/// permission): not the file's failure, and worth trying again later.
+#[derive(Debug)]
+pub struct Unread(String);
+
+impl std::fmt::Display for Unread {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Unread {}
+
+/// ffprobe ran and could not read the file, though it can be read, as opposed
+/// to a timeout or a problem starting it. Only this kind of failure is worth
+/// remembering.
 #[derive(Debug)]
 pub struct Rejected(pub String);
 
@@ -892,6 +970,12 @@ fn bit_depth(pix_fmt: Option<&str>, raw: Option<&str>) -> Option<i64> {
     raw.and_then(|r| r.parse().ok())
 }
 
+/// Whether the file's own header or index says how long it is (Matroska,
+/// MP4). FFprobe reads others' length off their end, or works it out.
+fn length_at_start(media: &MediaInfo) -> bool {
+    media.format_name.as_deref().is_some_and(|name| name.starts_with("matroska") || name.starts_with("mov,"))
+}
+
 /// Map FFmpeg's demuxer names to the short container names clients understand.
 fn normalize_container(format_name: Option<&str>, path: &Path, streams: &[MediaStream]) -> Option<String> {
     let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
@@ -945,6 +1029,8 @@ fn leak_ext(ext: &str) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
 
     #[tokio::test]
@@ -968,6 +1054,135 @@ mod tests {
         assert!(urgent.is_ok_and(|r| r.is_err()), "not in line");
     }
 
+    /// A prober whose ffprobe is `ffprobe`.
+    fn with_ffprobe(ffprobe: PathBuf) -> Prober {
+        let ff = Ffmpeg {
+            ffmpeg: "ffmpeg".into(),
+            ffprobe,
+            caps: transcoder_api::Capabilities { ffprobe_available: true, ..Default::default() },
+            segment_times_relative: true,
+        };
+        Prober::new(Arc::new(ff), Arc::new(Metrics::default()), 1)
+    }
+
+    /// A film in `dir`, and a stand-in for ffprobe that finds an MPEG-TS file
+    /// of a second in it, or rejects it while there is a file `rejects` in
+    /// `dir`. A file `drops` there first makes the film go away (`away.ts`),
+    /// a file `drops_next` does so after one rejection, and a file
+    /// `reconnects` stops the rejections after one. It is a Matroska file with
+    /// one named `matroska`.
+    fn film_and_ffprobe(dir: &Path) -> (PathBuf, PathBuf) {
+        let film = dir.join("film.ts");
+        std::fs::write(&film, vec![0x47; 200_000]).unwrap();
+        let [drops, drops_next, rejects, reconnects, matroska, away] =
+            ["drops", "drops_next", "rejects", "reconnects", "matroska", "away.ts"]
+                .map(|name| dir.join(name).display().to_string());
+        let json = r#"{"streams":[{"index":0,"codec_name":"mp2","codec_type":"audio"}],"format":{"format_name":"mpegts","duration":"1.0"}}"#;
+        let mkv = json.replace("mpegts", "matroska");
+        let said = "film.ts: Input/output error";
+        let film_name = film.display();
+        let ffprobe = crate::testing::program(
+            dir,
+            &format!(
+                "if [ -e '{drops}' ]; then mv '{film_name}' '{away}'; fi\n\
+                 if [ -e '{rejects}' ]; then\n\
+                 if [ -e '{reconnects}' ]; then rm '{rejects}'; fi\n\
+                 if [ -e '{drops_next}' ]; then mv '{drops_next}' '{drops}'; fi\n\
+                 echo '{said}' >&2; exit 1\n\
+                 fi\n\
+                 if [ -e '{matroska}' ]; then echo '{mkv}'; else echo '{json}'; fi"
+            ),
+            &format!(
+                "if exist \"{drops}\" move \"{film_name}\" \"{away}\">nul\n\
+                 if not exist \"{rejects}\" goto found\n\
+                 if exist \"{reconnects}\" del \"{rejects}\"\n\
+                 if exist \"{drops_next}\" move \"{drops_next}\" \"{drops}\">nul\n\
+                 echo {said}>&2\n\
+                 exit /b 1\n\
+                 :found\n\
+                 if exist \"{matroska}\" (echo {mkv}) else (echo {json})"
+            ),
+        );
+        (film, ffprobe)
+    }
+
+    /// FFprobe fails alike on a damaged file and on one that can't be read,
+    /// and doesn't fail at all on one it read the start of. Only the first is
+    /// the file's failure, and nothing is kept of the others.
+    #[tokio::test]
+    async fn a_file_that_cannot_be_read_is_not_a_damaged_one() {
+        let dir = crate::testing::tempdir();
+        let (film, ffprobe) = film_and_ffprobe(dir.path());
+        let prober = with_ffprobe(ffprobe);
+        let set = |name: &str| std::fs::write(dir.path().join(name), b"").unwrap();
+        let clear = |name: &str| std::fs::remove_file(dir.path().join(name)).unwrap();
+
+        set("rejects");
+        let damaged = prober.probe(&film).await.unwrap_err();
+        assert!(damaged.is::<Rejected>(), "{damaged:#}");
+
+        // Before FFprobe reads it, before it is run once more, and where it
+        // finds a file all the same.
+        for (drops, rejects) in [("drops", true), ("drops_next", true), ("drops", false)] {
+            if !rejects {
+                clear("rejects");
+            }
+            set(drops);
+            let dropped = prober.probe(&film).await.unwrap_err();
+            assert!(dropped.is::<Unread>(), "{drops}, rejects: {rejects}, {dropped:#}");
+            clear("drops");
+            std::fs::rename(dir.path().join("away.ts"), &film).unwrap();
+        }
+        // The share is back: read again, not taken from what was found then.
+        set("rejects");
+        assert!(prober.probe(&film).await.unwrap_err().is::<Rejected>());
+
+        // One that failed only the reads under way as it reconnected.
+        set("reconnects");
+        assert_eq!(prober.probe(&film).await.unwrap().duration_ms, Some(1_000));
+    }
+
+    /// Shares that don't answer hold every look: a file on another, which
+    /// FFprobe read, doesn't wait for them. A shorter length than the file's
+    /// is still never kept.
+    #[tokio::test]
+    async fn a_probe_does_not_wait_for_shares_that_do_not_answer() {
+        let dir = crate::testing::tempdir();
+        let (film, ffprobe) = film_and_ffprobe(dir.path());
+        std::fs::write(dir.path().join("matroska"), b"").unwrap();
+        let prober = with_ffprobe(ffprobe);
+        let looks = prober.looks.available_permits() as u32;
+        let _held = prober.looks.clone().try_acquire_many_owned(looks).unwrap();
+        assert_eq!(prober.probe(&film).await.unwrap().duration_ms, Some(1_000));
+        let media = |format: &str| MediaInfo { format_name: Some(format.into()), ..Default::default() };
+        for (format, at_start) in [("matroska,webm", true), ("mov,mp4,m4a,3gp,3g2,mj2", true), ("mpegts", false)] {
+            assert_eq!(length_at_start(&media(format)), at_start, "{format}");
+        }
+    }
+
+    /// A file no one may read, with ffprobe's own words, and one that is
+    /// damaged.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_file_without_permission_is_not_a_damaged_one() {
+        use std::os::unix::fs::PermissionsExt as _;
+        if !crate::testing::has_ffmpeg() {
+            return;
+        }
+        let dir = crate::testing::tempdir();
+        let film = dir.path().join("film.mkv");
+        std::fs::write(&film, b"not a film").unwrap();
+        let prober = with_ffprobe("ffprobe".into());
+        assert!(prober.probe(&film).await.unwrap_err().is::<Rejected>());
+        std::fs::set_permissions(&film, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::File::open(&film).is_ok() {
+            eprintln!("run as root, who may read every file: skipped");
+            return;
+        }
+        let denied = prober.probe(&film).await.unwrap_err();
+        assert!(denied.is::<Unread>(), "{denied:#}");
+    }
+
     /// Media info from before probes read the pixels' shape (the server's)
     /// gets an anamorphic DVD's from the file; wider video is left unread.
     #[tokio::test]
@@ -984,13 +1199,7 @@ mod tests {
             .status()
             .unwrap();
         assert!(made.success());
-        let ff = Ffmpeg {
-            ffmpeg: "ffmpeg".into(),
-            ffprobe: "ffprobe".into(),
-            caps: transcoder_api::Capabilities { ffprobe_available: true, ..Default::default() },
-            segment_times_relative: true,
-        };
-        let prober = Prober::new(Arc::new(ff), Arc::new(Metrics::default()), 1);
+        let prober = with_ffprobe("ffprobe".into());
         let video = MediaStream {
             index: 0,
             kind: StreamKind::Video,

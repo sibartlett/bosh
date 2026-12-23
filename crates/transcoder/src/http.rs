@@ -737,7 +737,7 @@ mod tests {
         let background = crate::background::Background::new();
         let keyframes = KeyframeStore::new(ff.clone(), metrics.clone(), background.clone(), dir.join("keyframes"));
         let extractor = Arc::new(Extractor::new(ff.clone(), prober.clone(), metrics.clone(), dir.join("subtitles"), 1));
-        let fingerprinter = Arc::new(Fingerprinter::new(ff.clone(), background.clone(), 1));
+        let fingerprinter = Arc::new(Fingerprinter::new(ff.clone(), prober.clone(), background.clone(), 1));
         let trickplay = Arc::new(Trickplay::new(
             ff.clone(),
             prober.clone(),
@@ -1045,6 +1045,25 @@ mod tests {
             let answer = request(addr, "GET", path, None, None).await;
             assert_eq!((answer.status, answer.code()), (404, "not_found".to_owned()), "{path}");
         }
+    }
+
+    /// The server keeps `ffmpeg_failed` as the file's failure, and asks for
+    /// a file that couldn't be read again later.
+    #[tokio::test]
+    async fn a_probe_tells_a_damaged_file_from_one_that_cannot_be_read() {
+        let dir = crate::testing::tempdir();
+        let [movie, drops] = ["movie.mkv", "drops"].map(|name| dir.path().join(name));
+        std::fs::write(&movie, b"not really a movie").unwrap();
+        let ffprobe = crate::testing::failing(dir.path());
+        let caps = Capabilities { ffprobe_available: true, ..Default::default() };
+        let ff = Ffmpeg { ffmpeg: dir.path().join("no-ffmpeg"), ffprobe, caps, segment_times_relative: true };
+        let addr = serve_with(dir.path(), None, ff).await;
+        let probe = serde_json::json!({"path": movie}).to_string();
+        let damaged = request(addr, "POST", "/v1/probe", None, Some(probe.clone())).await;
+        assert_eq!((damaged.status, damaged.code()), (500, "ffmpeg_failed".to_owned()), "{}", damaged.body);
+        std::fs::write(&drops, b"").unwrap();
+        let dropped = request(addr, "POST", "/v1/probe", None, Some(probe)).await;
+        assert_eq!((dropped.status, dropped.code()), (500, "internal".to_owned()), "{}", dropped.body);
     }
 
     #[tokio::test]
