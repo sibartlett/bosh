@@ -911,7 +911,7 @@ pub(crate) async fn remove_device(
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
     let downloads = take!(downloads_of(&state));
     take!(may_manage(&state, &viewer).await);
-    let removed = match remove_and_sign_out(&state, &downloads, viewer.account, id).await {
+    let removed = match remove_and_sign_out(&state, downloads, viewer.account, id).await {
         Ok(removed) => removed,
         Err(answer) => return *answer,
     };
