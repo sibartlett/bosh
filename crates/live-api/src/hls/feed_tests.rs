@@ -727,6 +727,68 @@ async fn sound_in_many_short_segments_keeps_up_with_the_picture() {
 }
 
 #[tokio::test]
+async fn sound_whose_durations_are_short_doesnt_run_further_and_further_ahead() {
+    // Its segments last 2 s, a second longer than they say, and all are
+    // listed; the picture's durations are right.
+    for lasts in [2u32, 4, 6] {
+        let mut feed = Apart::new(sound_of(900, (0..400).step_by(2), 1), second).await;
+        let mut heard = Vec::new();
+        for (sequence, at) in (0..).zip((0..180).step_by(lasts as usize)) {
+            let segment = Segment { sequence, duration: lasts.into(), uri: format!("v{at}") };
+            heard.extend(feed.read(&segment, 200 - sequence).await);
+            let (now, last) = (at + u64::from(lasts), heard.last().unwrap() + 2);
+            assert!((now..=now + 12).contains(&last), "{lasts} s: until {last} at {now}");
+        }
+        assert_eq!(heard, (heard[0]..).step_by(2).take(heard.len()).collect::<Vec<_>>());
+    }
+}
+
+#[tokio::test]
+async fn sound_whose_durations_are_as_far_off_as_the_pictures_stays_beside_it() {
+    // Both last twice as long as they say.
+    let mut feed = Apart::new(sound_of(0, (0..200).step_by(2), 1), second).await;
+    for number in 0..80 {
+        let segment = Segment { sequence: number, duration: 1.0, uri: format!("v{}", number * 2) };
+        assert_eq!(feed.read(&segment, 4).await, [number * 2]);
+    }
+    // The same after an outage, listed a little later than the picture.
+    feed.outage().await;
+    for number in 100..110 {
+        let sound = if number < 102 { list::<&str>(None, []) } else { sound_of(95, (190..240).step_by(2), 1) };
+        feed.reload(sound).await;
+        let segment = Segment { sequence: number, duration: 1.0, uri: format!("v{}", number * 2) };
+        let heard = feed.read(&segment, 4).await;
+        assert_eq!(heard, if number < 102 { vec![] } else { vec![number * 2] });
+    }
+
+    // Three of it to each of the picture's, which says 3 s of its 6.
+    let mut feed = Apart::new(sound_of(900, (0..200).step_by(2), 1), second).await;
+    for (sequence, at) in (0..30).zip((0..).step_by(6)) {
+        let heard = feed.read(&Segment { sequence, duration: 3.0, uri: format!("v{at}") }, 99).await;
+        assert_eq!(heard, [at, at + 2, at + 4]);
+    }
+
+    // Both last a second less than they say.
+    let mut feed = Apart::new(sound_of(0, (0..200).step_by(5), 6), second).await;
+    for (sequence, at) in (0..30).zip((0..).step_by(5)) {
+        let heard = feed.read(&Segment { sequence, duration: 6.0, uri: format!("v{at}") }, 9).await;
+        assert_eq!(heard, [at]);
+    }
+}
+
+#[tokio::test]
+async fn sound_on_another_clock_is_due_by_its_durations_alone() {
+    // They're a second short, but an hour from the picture's timestamps.
+    let mut feed = Apart::new(sound_of(900, (3_600..3_800).step_by(2), 1), second).await;
+    let mut heard = Vec::new();
+    for sequence in 0..20 {
+        let segment = Segment { sequence, duration: 2.0, uri: format!("v{}", sequence * 2) };
+        heard.push(feed.read(&segment, 60).await.len());
+    }
+    assert_eq!(heard, [2; 20]);
+}
+
+#[tokio::test]
 async fn sound_timed_and_numbered_at_random_asks_for_no_more_than_a_rounds_worth() {
     let random = SeededRandom::new(1);
     fn pick<T: Copy>(random: &SeededRandom, from: &[T]) -> T {

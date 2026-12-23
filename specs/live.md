@@ -689,8 +689,10 @@ Wave 2 settled these:
   what's over already is passed over until some covers it, the newest listed
   is reached, or that went on for 15 s of the picture. The next sound is due
   by the timestamps too, not only by the durations listed, so sound cut at
-  other places than the picture isn't late. Sound that says no time, or one a
-  minute or more from the picture's, is played as it comes. A sound playlist that alone starts its numbers again is silent
+  other places than the picture isn't late, and sound whose durations are up
+  to a second short doesn't run further and further ahead. Sound that says no
+  time, or one a minute or more from the picture's, is played as it
+  comes. A sound playlist that alone starts its numbers again is silent
   until the next connection. The read proxy is the tuner itself: the server
   reads the provider, writes the buffer, and players and the transcoder read
   the buffer, so neither ever sees an address.

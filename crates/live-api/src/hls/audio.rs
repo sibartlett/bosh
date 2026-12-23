@@ -74,6 +74,10 @@ const LINE_UP_AT_MOST: f64 = 15.0;
 /// Seconds the sound may be further behind than its durations add up to:
 /// they're rounded, and it isn't cut where the picture is.
 const ROUNDED: f64 = 0.5;
+/// Seconds a segment may last longer than its duration, or less long: one cut
+/// to whole seconds is off by one at most, and a frame. More is a break in the
+/// timestamps.
+const LONGER_AT_MOST: f64 = 1.1;
 /// How far into a segment of the picture its first timestamp is looked for.
 const TIMED_WITHIN: usize = 2 << 20;
 /// Packed audio segments without a timestamp, before any had one, after
@@ -162,10 +166,16 @@ struct Position {
     next: Option<u64>,
     /// The last segment read, to tell whether the next follows it.
     last: Option<Timed>,
+    /// The picture's last segment, the same way.
+    picture: Option<Timed>,
     /// Seconds of audio read less those of the picture.
     ahead: f64,
     /// Seconds the timestamps took off that.
     lowered: f64,
+    /// Seconds to add to that once it's known how much longer than its duration
+    /// the picture's last segment lasted: how much longer the sound put in it
+    /// did, but for the last of it. The two may be rounded alike.
+    held: f64,
     /// Until the two are lined up.
     lining_up: Option<LiningUp>,
 }
@@ -195,6 +205,14 @@ impl Timed {
     fn is_before(&self, next: &Self) -> bool {
         self.sequence.checked_add(1) == Some(next.sequence)
     }
+
+    /// Seconds it lasts longer than its duration says (below 0: less long),
+    /// by when `next` starts; `None` when that can't be told.
+    fn longer(&self, next: &Self) -> Option<f64> {
+        let lasts = next.starts.zip(self.starts).filter(|_| self.is_before(next));
+        let longer = lasts.map(|(next, this)| apart(next, this) - self.duration);
+        longer.filter(|longer| longer.abs() <= LONGER_AT_MOST)
+    }
 }
 
 impl Position {
@@ -202,8 +220,10 @@ impl Position {
     const AFRESH: Self = Self {
         next: None,
         last: None,
+        picture: None,
         ahead: 0.0,
         lowered: 0.0,
+        held: 0.0,
         lining_up: Some(LiningUp { left: LINE_UP_AT_MOST, from: None }),
     };
 }
@@ -401,6 +421,7 @@ impl Rendition {
         if !heard.is_empty() {
             // The picture that went by without is made up for by none.
             self.at.ahead = heard.iter().map(|sound| sound.timed.duration).sum::<f64>() - picture.duration;
+            (self.at.picture, self.at.held) = (None, 0.0);
             self.at.lining_up = None;
         }
         passed
@@ -482,13 +503,27 @@ impl Rendition {
     /// `picture`'s segment: less far than its durations say when it started
     /// before the picture did, and the next is then due sooner. They're off by
     /// no more than a segment at once: anything else is sound on another clock,
-    /// or one of the two past a break in it. It's never due later than by its
-    /// durations.
+    /// or one of the two past a break in it. The next is due later than the
+    /// durations say only by what its own timestamps say they leave out, more
+    /// than the picture's do.
     fn measure(&mut self, audio: &[Sound], picture: Timed) {
         let at = &mut self.at;
         let on = at.last.and_then(|last| last.starts).zip(picture.starts).map(|(sound, picture)| apart(sound, picture));
+        let one_clock = on.is_some_and(|on| on.abs() <= APART_AT_MOST);
+        let before = at.picture.replace(picture);
+        if one_clock {
+            // When the picture's can't be told, it may be as much again.
+            if let Some(longer) = before.and_then(|before| before.longer(&picture)) {
+                // The first tells of the last put in before.
+                at.ahead += at.held + audio.first().map_or(0.0, |sound| sound.longer) - longer;
+            }
+            let longer = audio.iter().skip(1).map(|sound| sound.longer).sum::<f64>();
+            // Sooner needn't wait.
+            at.ahead += longer.min(0.0);
+            at.held = longer.max(0.0);
+        }
         let (Some(last), Some(on)) = (audio.last().map(|sound| sound.timed), on) else { return };
-        let off = on + last.duration - picture.duration - at.ahead;
+        let off = on + last.duration - picture.duration - at.ahead - at.held;
         if (ROUNDED..=last.duration + ROUNDED).contains(&off.abs()) {
             let off = off.min(at.lowered);
             at.ahead += off;
@@ -565,6 +600,8 @@ pub(super) struct Sound {
     data: Vec<u8>,
     timed: Timed,
     follows: bool,
+    /// Seconds the one it follows lasts longer than its duration says.
+    longer: f64,
 }
 
 impl Sound {
@@ -574,7 +611,7 @@ impl Sound {
         let starts = timestamp.or_else(|| first_pts(packets, |id| !is_video_stream(id)));
         let timed = Timed { sequence: segment.sequence, starts, duration: segment.duration };
         let follows = last.is_some_and(|last| last.is_before(&timed));
-        Self { data, timed, follows }
+        Self { data, timed, follows, longer: last.and_then(|last| last.longer(&timed)).unwrap_or(0.0) }
     }
 
     /// Whether it's over by `starts`, give or take what's [`rounded`].
