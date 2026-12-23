@@ -103,8 +103,10 @@ If you use Settings, copy the address from Bosh.
    **Using Compose instead?** Put the same values in the
    [provider variables](/docs/managing-your-server/single-sign-on/#set-the-provider-with-docker-compose)
    and run `docker compose up -d`.
-3. In another browser with no Authelia session, open Bosh at the HTTPS
-   address you registered with Authelia. Sign in as owner.
+3. In another browser with no Authelia session, open Bosh at **This
+   server’s address**, for example `https://bosh.example.com`. With
+   Compose, use Bosh’s configured HTTPS address. Leave off
+   `/api/v1/auth/sso/callback` in both cases. Sign in as owner.
    Under **Settings → Users → Sign-in**, check **New accounts** is
    **Nobody** and **Administrators’ group** is empty.
 4. Choose **Try a sign-in**. Sign in to Authelia, complete the second

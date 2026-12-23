@@ -17,17 +17,23 @@ ntfy. The ntfy server controls who can read each topic.
 ## Host a private ntfy server
 
 This example uses ntfy 2.39.0 in Docker with Caddy already running on
-the Linux host. Anyone on the internet can reach the sign-in page.
-Only people you authorize can read the topics. For home-only access,
-use one of the home certificate options in step 2 and leave port
-forwarding off.
+the Linux host. Choose who can reach the sign-in page. In either setup,
+only people you authorize can read the topics.
 
-Point a separate name such as `alerts.example.com` at Caddy. Both
-Bosh and your devices must be able to reach that name and trust its
-HTTPS certificate.
+- **On the internet**, anyone can reach the sign-in page.
+- **At home only**, leave port forwarding off. In the firewall, allow port
+  `443` (TCP and UDP) only from your home network, including on IPv6.
+  If Caddy already serves public sites, use a separate home-only server
+  for this setup.
+
+Point a separate name such as `alerts.example.com` at Caddy. Use
+`alerts.home.arpa` if you’re setting up a local certificate without a
+domain. Replace `alerts.example.com` throughout with your ntfy name.
+Both Bosh and your devices must be able to reach that name and trust
+its HTTPS certificate.
 
 1. For a new [ntfy installation](https://docs.ntfy.sh/install/), run
-   the following on the host. Replace the example name. The volume
+   the following on the host. The volume
    keeps the account database across container updates. Keep it private.
 
    ```sh wrap
@@ -46,27 +52,36 @@ HTTPS certificate.
    first. Changing the default to `deny-all` can interrupt other
    subscriptions. Check existing rules for anonymous or wildcard access.
 
-2. Add a separate site to the host’s Caddyfile. This example assumes
-   [Caddy is reachable from the internet](/docs/integrations/caddy/#on-the-internet).
+2. Add a separate site for ntfy to the host’s Caddyfile. Keep port
+   `8088` private. Choose one setup. Once Caddy has the certificate,
+   return here for step 3. Leave Bosh’s own address unchanged.
 
-   ```text wrap
-   alerts.example.com {
-       reverse_proxy 127.0.0.1:8088
-   }
-   ```
+   - **On the internet** with the [standard Caddy service](/docs/integrations/caddy/#on-the-internet),
+     add this block and [validate and reload Caddy](/docs/integrations/caddy/#load-the-caddyfile).
 
-   For home-only access, set up the ntfy name with a
-   [DNS challenge](/docs/integrations/caddy/#at-home-with-your-own-domain)
-   or a [local certificate](/docs/integrations/caddy/#at-home-without-a-domain).
-   Use a local certificate only if you can install Caddy’s root
-   certificate where Bosh runs and on every device that uses ntfy.
-   Keep `reverse_proxy 127.0.0.1:8088` for ntfy in either case.
+     ```text wrap
+     alerts.example.com {
+         reverse_proxy 127.0.0.1:8088
+     }
+     ```
 
-   [Reload Caddy](/docs/integrations/caddy/#load-the-caddyfile).
-   Keep port `8088` private.
+   - **At home with your own domain**, follow the [DNS challenge
+     steps](/docs/integrations/caddy/#at-home-with-your-own-domain)
+     with the ntfy name and `reverse_proxy 127.0.0.1:8088`. Validate
+     with the plugin build and token, then restart Caddy as shown there.
+     Skip the standard reload commands.
+   - **At home without a domain**, follow the [local certificate
+     steps](/docs/integrations/caddy/#at-home-without-a-domain) with a
+     name such as `alerts.home.arpa` and `reverse_proxy 127.0.0.1:8088`.
+     Install Caddy’s root certificate where Bosh runs and on every
+     device that uses ntfy.
 
-3. Open `https://alerts.example.com/v1/health` and check that
-   `healthy` is `true`. In a private window, open
+3. On home Wi-Fi, open `https://alerts.example.com/v1/health` with
+   your ntfy name and check that `healthy` is `true`. For home-only
+   access, try the same address on mobile data with Wi-Fi and any VPN
+   off. It should be unreachable. If it opens, check the firewall and
+   port forwarding before continuing.
+4. Back on home Wi-Fi, open a private window and visit
    `https://alerts.example.com/maya-shows/json?poll=1`. Expect a
    forbidden response. If you can read the topic without signing in,
    fix the permissions before sending any alerts.
