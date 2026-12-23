@@ -77,6 +77,7 @@ const ALEX: Viewer = Viewer { account: Uuid::from_u128(4), profile: Uuid::from_u
 
 struct Server {
     _dir: tempfile::TempDir,
+    db: db::Db,
     api: Api,
     address: SocketAddr,
     auth: ByName,
@@ -155,7 +156,7 @@ async fn server_made(every: Duration, devices: bool) -> Server {
             .unwrap();
             tx.commit().await.unwrap();
         }
-        let playback = playback::Playback::new(context, db, catalog, connections, playback::Transcoders::new());
+        let playback = playback::Playback::new(context, db.clone(), catalog, connections, playback::Transcoders::new());
         let downloads = playback::Downloads::new(playback.clone(), dir.path().join("conversions"));
         kept = Some(downloads.clone());
         api = api.with_playback(playback).with_downloads(downloads);
@@ -166,7 +167,7 @@ async fn server_made(every: Duration, devices: bool) -> Server {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(api.serve(listener));
-    Server { _dir: dir, api, address, auth, clock, downloads: kept }
+    Server { _dir: dir, db, api, address, auth, clock, downloads: kept }
 }
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
@@ -1046,7 +1047,10 @@ async fn a_browser_removed_and_named_again_is_listed_by_its_new_name() {
 
     // An app's device's name is never a browser's, whatever id it says.
     let app = Uuid::from_u128(6);
-    downloads.app_device(SAM.account, app, "Swiftfin", "iPad", "ipad-1").await.unwrap();
+    downloads
+        .app_device(server.db.write().await.unwrap(), SAM.account, app, "Swiftfin", "iPad", "ipad-1")
+        .await
+        .unwrap();
     let name = playback::downloads::DeviceChange { name: Some(Some("Kitchen".into())), remove_watched: None };
     downloads.change_device(SAM.account, app, name).await.unwrap();
     assert_eq!(downloads.naming(SAM.account, app, false).await.unwrap().chosen, None);

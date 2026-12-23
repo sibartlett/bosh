@@ -1,7 +1,7 @@
 // Administration reads, and the pages that use them
 // (specs/accounts.md#confirming-for-administration): every read whose
 // route is an administration one (`x-access` `admin` or `admin_session`)
-// or is one about another account (`own_or_admin_session`),
+// or is one about another's (`own_or_admin_session`; but the queue, `OWN`),
 // and every file outside the administration pages that makes one or
 // imports one. Such a read, made while the confirmation has lapsed, is
 // refused, and away from administration it asks for the password only
@@ -21,6 +21,9 @@ const document = JSON.parse(readFileSync(join(src, "../../crates/api/openapi.jso
 
 /** The administration pages: Settings (its users, moving in) and Activity. */
 const ADMINISTRATION = ["activity/", "movingIn/", "settings/", "users/"];
+
+/** Another's only in Activity: the rest ask it about what their own profile plays, which needs no confirming. */
+const OWN = "/api/v1/playback/{session}/queue";
 
 /** Files outside them that make or import an administration read, and why that's right. */
 const CHECKED: Record<string, string> = {
@@ -77,7 +80,8 @@ test("administration reads are used only by administration pages, and the files 
   const administration = new Set(
     Object.entries(document.paths)
       .filter(([, operations]) => /^(admin|own_or_admin_session$)/.test(operations.get?.["x-access"] ?? ""))
-      .map(([path]) => path),
+      .map(([path]) => path)
+      .filter((path) => path !== OWN),
   );
   // Settings' own reads, which the server refuses until confirmed, say so.
   for (const path of ["/api/v1/accounts", "/api/v1/folders", "/api/v1/server/settings", "/api/v1/network/settings"])

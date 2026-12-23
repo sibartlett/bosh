@@ -461,6 +461,54 @@ impl Default for RecordTimings {
 #[derive(Clone)]
 pub struct Recordings(Arc<Inner>);
 
+/// A rule written but not saved: dropped, there's none, and what it
+/// replaces stays. It holds the database's one writer and the schedule, so
+/// nothing slow is waited for meanwhile.
+#[must_use = "a rule is made once it's saved"]
+pub struct UnsavedRule<'a> {
+    id: Uuid,
+    tx: sqlx::Transaction<'static, sqlx::Sqlite>,
+    /// The wants of the replaced rules' recordings.
+    wants: Vec<Uuid>,
+    recordings: &'a Recordings,
+    /// The schedule isn't worked out until it's saved.
+    planning: tokio::sync::MutexGuard<'a, ()>,
+}
+
+impl UnsavedRule<'_> {
+    /// The rule's id, once it's saved.
+    pub fn id(&self) -> Uuid {
+        self.id
+    }
+
+    /// The change it's written in, for what's to be saved with it.
+    pub fn tx(&mut self) -> &mut sqlx::Transaction<'static, sqlx::Sqlite> {
+        &mut self.tx
+    }
+
+    /// Saves it. The schedule is worked out again soon after, so once this
+    /// answers the rule is made, whatever becomes of that.
+    pub async fn save(self) -> Result<Uuid, LiveError> {
+        let recordings = self.recordings;
+        let id = self.commit().await?;
+        recordings.reschedule_soon();
+        Ok(id)
+    }
+
+    /// [`Self::save`], the schedule the caller's to work out again.
+    async fn commit(self) -> Result<Uuid, LiveError> {
+        let Self { id, tx, wants, recordings, planning } = self;
+        tx.commit().await?;
+        drop(planning);
+        for want in wants {
+            if let Err(err) = recordings.0.catalog.drop_want(want).await {
+                tracing::warn!("a replaced rule's want can't be dropped: {err}");
+            }
+        }
+        Ok(id)
+    }
+}
+
 pub(crate) struct Inner {
     live: Live,
     tuning: Tuning,
@@ -709,13 +757,11 @@ impl Recordings {
 
     /// [`Recordings::add_rule`], but a spent rule for the program isn't
     /// taken up: refused as any rule the profile has. For rules brought
-    /// from elsewhere, which change none of the profile's own. Its id: the
-    /// schedule is worked out again soon after, so once this answers, all
-    /// that's left is for the caller to keep it.
-    pub async fn add_new_rule(&self, asker: &Asker, new: NewRule) -> Result<Uuid, LiveError> {
-        let id = self.add(asker, new, &[], false).await?;
-        self.reschedule_soon();
-        Ok(id)
+    /// from elsewhere, which change none of the profile's own. It isn't
+    /// saved until the caller says so ([`UnsavedRule::save`]), having
+    /// written where it came from in the same change.
+    pub async fn add_new_rule(&self, asker: &Asker, new: NewRule) -> Result<UnsavedRule<'_>, LiveError> {
+        self.add(asker, new, &[], false).await
     }
 
     /// [`Recordings::add_rule`], removing `replacing` (rules of `asker`'s
@@ -726,7 +772,7 @@ impl Recordings {
     /// this airing, a repeat, with the settings asked for, and is the one
     /// answered.
     pub async fn add_rule_replacing(&self, asker: &Asker, new: NewRule, replacing: &[Uuid]) -> Result<Rule, LiveError> {
-        let id = self.add(asker, new, replacing, true).await?;
+        let id = self.add(asker, new, replacing, true).await?.commit().await?;
         self.schedule_or_soon("a rule was made").await;
         self.rule(asker, id).await
     }
@@ -742,9 +788,15 @@ impl Recordings {
         false
     }
 
-    /// Saves a rule, and drops those it replaces: the one it made or took
-    /// up. The schedule is the caller's to work out again.
-    async fn add(&self, asker: &Asker, new: NewRule, replacing: &[Uuid], pick_up: bool) -> Result<Uuid, LiveError> {
+    /// Writes a rule, and drops those it replaces: the one it made or took
+    /// up, once saved. The schedule is the caller's to work out again.
+    async fn add(
+        &self,
+        asker: &Asker,
+        new: NewRule,
+        replacing: &[Uuid],
+        pick_up: bool,
+    ) -> Result<UnsavedRule<'_>, LiveError> {
         let inner = &self.0;
         check_padding(new.padding_before, new.padding_after)?;
         let keep = new.keep.unwrap_or(Keep::All);
@@ -886,14 +938,7 @@ impl Recordings {
             // Else, nothing replaced either: the write is dropped whole.
             picked.ok_or_else(|| invalid("kind", RULE_EXISTS))?
         };
-        tx.commit().await?;
-        drop(planning);
-        for want in wants {
-            if let Err(err) = inner.catalog.drop_want(want).await {
-                tracing::warn!("a replaced rule's want can't be dropped: {err}");
-            }
-        }
-        Ok(id)
+        Ok(UnsavedRule { id, tx, wants, recordings: self, planning })
     }
 
     /// The rule of `profile` for what a rule of `kind`, made from the

@@ -384,7 +384,7 @@ Each route says who may call it, in the OpenAPI document (`x-access`):
 | `key` | Anyone with its address, which holds a key made for it (a stream, a download, a webhook); no token |
 | `session` | The web client's session only; no app's token |
 | `manager_session` | Administrators' web client sessions, without confirming administration: what they do outside Settings (a title's details and pictures, Needs a match, collections, Home's rows); no token |
-| `own_or_admin_session` | The web client's session for its own account; for another account, an administrator's with administration confirmed; no token |
+| `own_or_admin_session` | The web client's session for its own account, or its own profile's playback queue; for another's, an administrator's with administration confirmed; no token |
 | A scope (`library`, `play`, `lists`, `live`, `requests`, `remote`, `profiles`, `activity`, `manage`, `server`) | The web client's session, and an app's or tool's token with that scope |
 | `admin` | Administrators' web client sessions with administration confirmed, and only tokens with the `server` scope on an administrator's profile, on the routes that scope opens |
 | `admin_session` | Administrators' web client sessions with administration confirmed only; no token, whatever its scopes ([accounts.md](accounts.md#scopes)) |
@@ -396,7 +396,9 @@ Each route says who may call it, in the OpenAPI document (`x-access`):
   those they name (the owner, or an account's main profile).
 - A test (`crates/api/tests/it/access.rs`) asks every route as no one, as a
   member and as an administrator who hasn't confirmed administration, and
-  fails where the handler and the document differ.
+  fails where the handler and the document differ. The routes that
+  answer `unavailable` there, for want of a part of the server, are listed
+  in it.
 - What each scope opens, and which never go to an app (an account's own
   password, two-step, devices and app tokens; the server's secrets), is in
   [accounts.md](accounts.md).

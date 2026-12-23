@@ -346,6 +346,20 @@ impl Accounts {
         Ok(self.still_good(viewer, row.last_used, held, used, &pending))
     }
 
+    /// A write for what stands only while the Jellyfin token with id `id`
+    /// does: none if it ended. Ending it waits until that's written, or came
+    /// before.
+    pub async fn write_for_jellyfin_token(
+        &self,
+        id: Uuid,
+    ) -> Result<Option<sqlx::Transaction<'static, sqlx::Sqlite>>, db::DbError> {
+        let mut tx = self.inner.db.write().await?;
+        let there = sqlx::query_scalar!(r#"SELECT 1 AS "one!: i64" FROM jellyfin_tokens WHERE id = ?1"#, id)
+            .fetch_optional(&mut *tx)
+            .await?;
+        Ok(there.map(|_| tx))
+    }
+
     /// Who the Jellyfin token with id `id` is for, if it's still good: for
     /// what stands for a token without being it (a media source's id).
     pub async fn jellyfin_token_by_id(&self, id: Uuid) -> Result<Option<TokenViewer>, AccountsError> {

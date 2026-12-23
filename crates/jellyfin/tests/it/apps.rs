@@ -1418,6 +1418,14 @@ async fn an_apps_device_is_among_the_accounts_and_a_profile_downloads_there_as_i
     assert_eq!(s.app(Method::GET, "/System/Info", None, &token).await.status(), StatusCode::UNAUTHORIZED);
     let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM jellyfin_tokens").fetch_one(s.db.read()).await.unwrap();
     assert_eq!(left, 0, "signed out on that device");
+
+    // Signed in there again at once, it's recorded again, as new.
+    let (token, _) = s.sign_in().await;
+    assert_eq!(s.app(Method::GET, "/System/Info", None, &token).await.status(), StatusCode::OK);
+    let devices = json(s.web(Method::GET, "/api/v1/devices", None).await).await;
+    let listed = devices["devices"].as_array().unwrap();
+    assert_eq!(listed.len(), 1, "{devices}");
+    assert_eq!((&listed[0]["id"], &listed[0]["name"]), (&json!(tv), &json!("Infuse · Apple TV")));
 }
 
 #[tokio::test]

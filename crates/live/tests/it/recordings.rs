@@ -1320,6 +1320,7 @@ async fn a_rule_is_made_though_the_schedule_fails_after_it() {
     .await;
     let made = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, news, 10, s.shows)).await.unwrap();
     let brought = s.recordings.add_new_rule(&sam(), Setup::rule(RuleKind::Program, two, 300, s.shows)).await.unwrap();
+    let brought = brought.save().await.unwrap();
     // Tried at the next tick, then again soon after, not in 5 minutes.
     assert!(s.recordings.tick().await.is_err(), "refused still");
     s.execute("DROP TRIGGER refuse_recording").await;
@@ -1354,7 +1355,8 @@ async fn whats_saved_is_done_though_the_schedule_fails_after_it() {
         "CREATE TRIGGER refuse_recording BEFORE INSERT ON live_recordings BEGIN SELECT RAISE(ABORT, 'refused'); END",
     )
     .await;
-    s.recordings.add_new_rule(&sam(), Setup::rule(RuleKind::Program, two, 500, s.shows)).await.unwrap();
+    let late = s.recordings.add_new_rule(&sam(), Setup::rule(RuleKind::Program, two, 500, s.shows)).await.unwrap();
+    late.save().await.unwrap();
     assert!(s.recordings.schedule().await.is_err());
 
     let change = RuleChange { priority: Some(Priority::High), ..RuleChange::default() };
@@ -1390,6 +1392,7 @@ async fn a_spent_one_program_rule_takes_up_a_repeat() {
 
     // A rule brought from elsewhere doesn't take it up.
     let brought = s.recordings.add_new_rule(&sam(), Setup::rule(RuleKind::Program, two, 300, s.shows)).await;
+    let brought = brought.map(|rule| rule.id());
     assert!(matches!(brought, Err(live::LiveError::Invalid { why: RULE_EXISTS, .. })), "{brought:?}");
     // Asked for again from the repeat, the spent rule takes it up, as
     // it's asked for.

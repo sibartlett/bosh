@@ -54,6 +54,7 @@ use catalog::Catalog;
 use context::Context;
 use i18n::Text;
 use playback::Playback;
+use playback::downloads::DownloadError;
 use tower::ServiceExt;
 use tracing::Instrument;
 
@@ -195,8 +196,10 @@ struct Inner {
     /// Converted downloads' devices, where apps' devices are kept
     /// ([`Jellyfin::with_downloads`]); none without them.
     downloads: OnceLock<playback::Downloads>,
-    /// When each app's device was last said to be heard from, so it's
-    /// written at most every [`APP_DEVICE_SEEN_EVERY`].
+    /// When each app's device was last said to be heard from, so its
+    /// requests write it at most every [`APP_DEVICE_SEEN_EVERY`]. By the
+    /// app's token, so that signing in again records a device removed since
+    /// at once.
     app_devices_seen: Mutex<std::collections::HashMap<uuid::Uuid, i64>>,
 }
 
@@ -611,6 +614,10 @@ impl Jellyfin {
         self.inner.downloads.get().map(|d| d.device_open(token.account, self.app_device(token)))
     }
 
+    fn app_devices_seen(&self) -> MutexGuard<'_, std::collections::HashMap<uuid::Uuid, i64>> {
+        self.inner.app_devices_seen.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Says `token`'s app's device was heard from, at most every
     /// [`APP_DEVICE_SEEN_EVERY`]; one the app gives no id for isn't kept.
     async fn app_device_seen(&self, token: &TokenViewer, device: uuid::Uuid) {
@@ -621,21 +628,59 @@ impl Jellyfin {
         let now = self.inner.context.now_ms();
         let every = i64::try_from(APP_DEVICE_SEEN_EVERY.as_millis()).unwrap_or(i64::MAX);
         {
-            let mut seen = self.inner.app_devices_seen.lock().unwrap_or_else(PoisonError::into_inner);
-            if seen.get(&device).is_some_and(|at| now - at < every) {
+            let mut seen = self.app_devices_seen();
+            if seen.get(&token.id).is_some_and(|at| now - at < every) {
                 return;
             }
             // Those long since are let go, so the map stays small.
             seen.retain(|_, at| now - *at < every);
-            seen.insert(device, now);
+            seen.insert(token.id, now);
         }
-        match downloads.app_device(token.account, device, &token.app, &token.device, &token.device_id).await {
-            Ok(()) | Err(playback::downloads::DownloadError::TooManyDevices) => {}
-            Err(err) => {
-                // Tried again at its next request, not an hour on.
-                self.inner.app_devices_seen.lock().unwrap_or_else(PoisonError::into_inner).remove(&device);
-                tracing::warn!("an app's device can't be kept: {err}");
+        // Of its own, so a request dropped as it waits for the database is
+        // recorded all the same.
+        let (jellyfin, downloads, token) = (self.clone(), downloads.clone(), token.clone());
+        let recording = tokio::spawn(async move {
+            // An error or a panic has it tried again at its next request, not
+            // an hour on.
+            let mut unrecorded = Unrecorded { jellyfin: &jellyfin, token: Some(token.id) };
+            match jellyfin.record_app_device(&downloads, &token, device).await {
+                Ok(()) => unrecorded.token = None,
+                Err(err) => tracing::warn!("an app's device can't be kept: {err}"),
             }
+        });
+        let _ = recording.await;
+    }
+
+    /// Records `token`'s app's `device`, if there's room. Removing a device
+    /// ends its sign-ins in the same change: one whose sign-in ended stays
+    /// removed.
+    async fn record_app_device(
+        &self,
+        downloads: &playback::Downloads,
+        token: &TokenViewer,
+        device: uuid::Uuid,
+    ) -> Result<(), DownloadError> {
+        let Some(tx) = self.inner.accounts.write_for_jellyfin_token(token.id).await? else { return Ok(()) };
+        match downloads.app_device(tx, token.account, device, &token.app, &token.device, &token.device_id).await {
+            Err(DownloadError::TooManyDevices) => Ok(()),
+            recorded => recorded,
+        }
+    }
+
+    /// `token`'s app connected, its device open already
+    /// ([`Self::app_device_open`]): recorded now if it isn't, however lately
+    /// it was heard from. It made way for another's since, or there was no
+    /// room for it.
+    pub(crate) async fn app_device_connected(&self, token: &TokenViewer) {
+        let Some(downloads) = self.inner.downloads.get() else { return };
+        let device = self.app_device(token);
+        match downloads.recorded(token.account, device).await {
+            Ok(true) => {}
+            Ok(false) => {
+                self.app_devices_seen().remove(&token.id);
+                self.app_device_seen(token, device).await;
+            }
+            Err(err) => tracing::warn!("whether an app's device is kept can't be read: {err}"),
         }
     }
 
@@ -650,6 +695,21 @@ impl Jellyfin {
             tracing::error!("the Jellyfin-compatible API can't read a profile's limits: {err}");
             JfError::Internal
         })
+    }
+}
+
+/// An app's device being recorded: `token`'s mark as heard from is let go
+/// when this is dropped, unless it's taken out first.
+struct Unrecorded<'a> {
+    jellyfin: &'a Jellyfin,
+    token: Option<uuid::Uuid>,
+}
+
+impl Drop for Unrecorded<'_> {
+    fn drop(&mut self) {
+        if let Some(token) = self.token {
+            self.jellyfin.app_devices_seen().remove(&token);
+        }
     }
 }
 
@@ -764,5 +824,93 @@ mod tests {
     fn paths_are_routed_in_lowercase() {
         let fixed = lowercase_path(request("/Users/AuthenticateByName/?x=Y", &[]));
         assert_eq!(fixed.uri(), "/users/authenticatebyname?x=Y");
+    }
+
+    /// A server with Sam's account, and Sam's app signed in to it.
+    async fn signed_in() -> (tempfile::TempDir, db::Db, Jellyfin, TokenViewer) {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+        db.migrate().await.unwrap();
+        let clock = Arc::new(context::ManualClock::at_unix_secs(1_795_000_000));
+        let context = Context::new(clock, Arc::new(context::SeededRandom::new(3)));
+        let accounts = Accounts::new(context.clone(), db.clone());
+        let from =
+            accounts::Device { user_agent: "test".into(), address: None, path_home: None, address_outside: false };
+        let code = accounts.setup_code().await.unwrap().unwrap();
+        let password = "correct horse battery";
+        accounts.setup(&code, "sam", password, None, &from).await.unwrap();
+        let app = accounts::AppDevice {
+            app: "Swiftfin".into(),
+            device: "iPad".into(),
+            device_id: "ipad-1".into(),
+            version: "1.3".into(),
+        };
+        let token = accounts.jellyfin_sign_in("sam", password, &app, &from).await.unwrap().id;
+        let token = accounts.jellyfin_token_by_id(token).await.unwrap().unwrap();
+        let connections = integrations::Connections::new(
+            context.clone(),
+            db.clone(),
+            integrations::Registry::new(),
+            integrations::SecretKey::derive(&[1; 32]),
+            dir.path().join("connections"),
+        );
+        let catalog = Catalog::new(context.clone(), db.clone());
+        let playback =
+            Playback::new(context.clone(), db.clone(), catalog.clone(), connections, playback::Transcoders::new());
+        let downloads = playback::Downloads::new(playback.clone(), dir.path().join("conversions"));
+        let limits = limits::ProfileLimits::new(context.clone(), db.clone());
+        let seer = limits::Seer::new(limits, Arc::new(accounts.clone()));
+        let language = i18n::ServerLanguage::new();
+        let jellyfin = Jellyfin::new(context, accounts, catalog, playback, None, seer, &[5; 32], language)
+            .with_downloads(downloads);
+        (dir, db, jellyfin, token)
+    }
+
+    async fn recorded(jellyfin: &Jellyfin, token: &TokenViewer) -> bool {
+        let downloads = jellyfin.inner.downloads.get().unwrap();
+        downloads.recorded(token.account, jellyfin.app_device(token)).await.unwrap()
+    }
+
+    /// Its record and its sign-in go as one: neither a request that waits
+    /// for that nor the socket opening after it brings the record back.
+    #[tokio::test]
+    async fn an_apps_device_removed_as_it_is_heard_from_stays_removed() {
+        let (_dir, db, jellyfin, token) = signed_in().await;
+        let device = jellyfin.app_device(&token);
+        jellyfin.app_device_seen(&token, device).await;
+        assert!(recorded(&jellyfin, &token).await);
+        // An hour on, for what it was last heard from.
+        jellyfin.app_devices_seen().clear();
+        let mut tx = db.write().await.unwrap();
+        let downloads = jellyfin.inner.downloads.get().unwrap();
+        let removed = downloads.remove_device(&mut tx, token.account, device).await.unwrap();
+        jellyfin.inner.accounts.end_jellyfin_device(&mut tx, token.account, &token.device_id).await.unwrap();
+        tokio::join!(biased; jellyfin.app_device_seen(&token, device), async { tx.commit().await.unwrap() });
+        downloads.device_removed(removed).await;
+        assert!(!recorded(&jellyfin, &token).await, "asked for something");
+        jellyfin.app_device_connected(&token).await;
+        assert!(!recorded(&jellyfin, &token).await, "connected");
+    }
+
+    /// A request dropped while the database is busy has its app's device
+    /// recorded all the same, not an hour on.
+    #[tokio::test]
+    async fn an_apps_device_is_recorded_though_its_request_is_dropped() {
+        let (_dir, db, jellyfin, token) = signed_in().await;
+        let device = jellyfin.app_device(&token);
+        let busy = db.write().await.unwrap();
+        tokio::select! {
+            biased;
+            () = jellyfin.app_device_seen(&token, device) => unreachable!("the database is busy"),
+            () = std::future::ready(()) => {}
+        }
+        drop(busy);
+        let kept = async {
+            while !recorded(&jellyfin, &token).await {
+                jellyfin.app_device_seen(&token, device).await;
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(5), kept).await.expect("recorded");
     }
 }

@@ -5,6 +5,7 @@
 
 #![allow(clippy::unwrap_used)]
 
+use crate::discovery::run;
 use crate::shapes;
 
 use std::net::SocketAddr;
@@ -382,30 +383,107 @@ async fn moonfin(s: &Server) -> (String, Socket, String) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_connected_apps_device_never_makes_way_for_another() {
     let s = server().await;
-    let device = |id: &str| format!(r#"MediaBrowser Client="Swiftfin", Device="iPad", DeviceId="{id}", Version="1.3""#);
-    let kept = async || {
-        let ids = sqlx::query_scalar::<_, String>("SELECT app_device_id FROM account_devices WHERE app IS NOT NULL");
-        ids.fetch_all(s.db.read()).await.unwrap()
-    };
-    let heard = async |id: &str| {
-        // All of them within a minute: past that, a socket that says nothing
-        // is lost.
-        s.clock.advance(Duration::from_millis(100));
-        let (token, _) = s.sign_in(&device(id), "sam").await;
-        let asked = s.app(&device(id), &token, Method::GET, "/System/Info", None).await;
-        assert_eq!(asked.status(), StatusCode::OK);
-        token
-    };
-    let first = heard("ipad-0").await;
+    let first = s.heard("ipad-0").await;
     let mut socket = app_socket(&s, &first).await;
     next_of(&mut socket, "ForceKeepAlive").await;
     for n in 1..=playback::downloads::DEVICES_AT_MOST {
-        heard(&format!("ipad-{n}")).await;
+        s.heard(&format!("ipad-{n}")).await;
     }
-    let kept = kept().await;
+    let kept = s.kept().await;
     assert_eq!(kept.len(), usize::try_from(playback::downloads::DEVICES_AT_MOST).unwrap());
     assert!(kept.iter().any(|id| id == "ipad-0"), "connected");
     assert!(!kept.iter().any(|id| id == "ipad-1"), "the longest unseen of the rest");
+}
+
+/// `device`'s app, as its header names it.
+fn ipad(device: &str) -> String {
+    format!(r#"MediaBrowser Client="Swiftfin", Device="iPad", DeviceId="{device}", Version="1.3""#)
+}
+
+impl Server {
+    /// The app on `device` signs in, and asks something.
+    async fn heard(&self, device: &str) -> String {
+        // Each a moment after the last, all within a minute: past that, a
+        // socket that says nothing is lost.
+        self.clock.advance(Duration::from_millis(100));
+        let (token, _) = self.sign_in(&ipad(device), "sam").await;
+        self.asks(device, &token).await;
+        token
+    }
+
+    async fn asks(&self, device: &str, token: &str) {
+        let asked = self.app(&ipad(device), token, Method::GET, "/System/Info", None).await;
+        assert_eq!(asked.status(), StatusCode::OK);
+    }
+
+    /// The apps' devices recorded, by their own ids.
+    async fn kept(&self) -> Vec<String> {
+        sqlx::query_scalar("SELECT app_device_id FROM account_devices WHERE app IS NOT NULL")
+            .fetch_all(self.db.read())
+            .await
+            .unwrap()
+    }
+
+    async fn keeps(&self, device: &str) -> bool {
+        self.kept().await.iter().any(|id| id == device)
+    }
+
+    /// Waits until `device` is recorded, 5 s at most: a socket opened
+    /// records it beside its first messages.
+    async fn until_kept(&self, device: &str) {
+        let kept = async {
+            while !self.keeps(device).await {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        assert!(tokio::time::timeout(Duration::from_secs(5), kept).await.is_ok(), "not recorded");
+    }
+}
+
+/// An app whose device made way for another's is recorded again as it
+/// connects, or signs in: not an hour after it was last heard from.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_app_whose_device_made_way_is_recorded_again_as_it_connects_or_signs_in() {
+    let s = server().await;
+    let most = playback::downloads::DEVICES_AT_MOST;
+    let first = s.heard("ipad-0").await;
+    for n in 1..=most + 1 {
+        s.heard(&format!("ipad-{n}")).await;
+    }
+    assert!(!s.keeps("ipad-0").await && !s.keeps("ipad-1").await, "the longest unseen two");
+    // Not by asking alone, or more apps than are kept would each put
+    // another out at every request.
+    s.asks("ipad-0", &first).await;
+    assert!(!s.keeps("ipad-0").await);
+
+    let mut socket = app_socket(&s, &first).await;
+    next_of(&mut socket, "ForceKeepAlive").await;
+    s.until_kept("ipad-0").await;
+    s.heard("ipad-1").await;
+    assert!(s.keeps("ipad-0").await && s.keeps("ipad-1").await);
+    assert_eq!(s.kept().await.len(), usize::try_from(most).unwrap());
+}
+
+/// An app whose device there's no room for is tried again an hour on, or as
+/// it connects: not at every request.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_app_there_is_no_room_for_is_tried_again_hourly_or_as_it_connects() {
+    let s = server().await;
+    for n in 1..=playback::downloads::DEVICES_AT_MOST {
+        s.heard(&format!("ipad-{n}")).await;
+    }
+    run(&s.db, "UPDATE account_devices SET chosen = 'Named'").await;
+    let (connects, asks) = (s.heard("ipad-0").await, s.heard("ipad-00").await);
+    assert!(!s.keeps("ipad-0").await && !s.keeps("ipad-00").await, "none makes way");
+    run(&s.db, "DELETE FROM account_devices WHERE app_device_id IN ('ipad-1', 'ipad-2')").await;
+    s.asks("ipad-0", &connects).await;
+    s.asks("ipad-00", &asks).await;
+    assert!(!s.keeps("ipad-0").await && !s.keeps("ipad-00").await, "not at every request");
+    let _socket = app_socket(&s, &connects).await;
+    s.until_kept("ipad-0").await;
+    s.clock.advance(Duration::from_secs(60 * 60));
+    s.asks("ipad-00", &asks).await;
+    assert!(s.keeps("ipad-00").await);
 }
 
 /// A stop come late for a version the app left leaves the one it plays now

@@ -595,10 +595,11 @@ anything away:
   An edit or picture Plex locked that no move brought yet (an earlier move
   without matches and edits, or before Plex's locks were read whole)
   comes, unless the field was changed here since: that stays.
-- An edit is written with the note that a move brought it, and a title's
-  watched state with how far bringing it has come, each pair in one
-  change. A move halted at any moment never takes what it brought for a
-  change made here, nor brings it again over a newer one.
+- An edit and a recording rule are written with the note that a move
+  brought them, and a title's watched state with how far bringing it has
+  come, each pair in one change. A move halted at any moment never takes
+  what it brought for a change made here, nor brings it again over a newer
+  one, nor says a rule it made wasn't.
 - A recording rule made before is found again. One saved is reported as
   made, even if the schedule can't be worked out just then: it's tried
   again.

@@ -10,7 +10,7 @@ use live::recordings::{Asker, Keep, NewRule, RuleKind, RuleMatch, WantedRule};
 use crate::MovingIn;
 use crate::plex::{self, PlexError, Subscription};
 use crate::run::{ASK_AGAIN, Reached, Step, brought, failed};
-use crate::store::Run;
+use crate::store::{Run, Store};
 use crate::types::{MoveStateName, RuleBrought};
 
 /// The longest padding Live TV keeps, in seconds.
@@ -168,15 +168,16 @@ impl MovingIn {
             keep_latest,
             priority: None,
         };
-        // As one: a rule made and not kept would be made again.
+        // As one: a rule here with no record would read as one the profile
+        // has already.
         let made = async {
-            let made = recordings.add_new_rule(&asker, new).await?;
-            let kept = self.inner.store.set_brought(&run.server_id, "rule", &rule.key, Some(made), None).await;
-            Ok::<_, LiveError>((made, kept))
+            let mut made = recordings.add_new_rule(&asker, new).await?;
+            let id = made.id();
+            Store::set_brought_in(made.tx(), &run.server_id, "rule", &rule.key, Some(id), None).await?;
+            made.save().await
         };
         match self.write(run, made).await? {
-            Ok((made, kept)) => {
-                kept.map_err(failed)?;
+            Ok(made) => {
                 outcome.rule = Some(made);
                 outcome.made = true;
             }
