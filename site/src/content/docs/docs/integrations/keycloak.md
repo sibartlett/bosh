@@ -1,0 +1,173 @@
+---
+title: Sign in with Keycloak
+description: Use a Keycloak account to open your usual Bosh profiles and let a group join your server.
+sidebar:
+  order: 5.75
+---
+
+## Before you start
+
+You’ll need the owner account on a [development build of Bosh](/docs/getting-started/install-bosh/)
+and permission to manage clients, groups and users in Keycloak.
+These steps use Keycloak 26.8.4 and a realm called `home`. Choose the
+realm that holds your household’s accounts. Your browser and the Bosh
+server both need to reach Keycloak and trust its HTTPS certificate.
+
+Keep password sign-in on. Stay signed in as owner while you test in
+another browser. Bosh uses one OpenID Connect provider at a time.
+If you’re switching, [check everyone’s access](/docs/managing-your-server/single-sign-on/#before-you-switch-providers)
+while the old provider works.
+
+## Copy the redirect address
+
+Keycloak sends the browser back to Bosh at this address after sign-in.
+
+- **First provider in Settings.** Open Bosh at the [HTTPS address](/docs/managing-your-server/https/)
+  everyone will use. In **Settings → Users → Sign-in**, choose
+  **Set up single sign-on…**. Check **This server’s address**,
+  copy **Redirect address** and leave the form open.
+- **Replacing a provider in Settings.** Changing issuers unlinks
+  existing accounts but keeps the group rules. A group with the same
+  name in Keycloak could get access immediately. In **Settings → Users
+  → Sign-in**, set **New accounts** to **Nobody**, clear
+  **Administrators’ group** and press Enter. Wait for both changes
+  to save. Choose **Change…** and copy the redirect address as above.
+- **Docker Compose.** [Set Bosh’s address](/docs/reference/configuration/#set-boshs-address-with-docker-compose)
+  first. Skip the form and add `/api/v1/auth/sso/callback` to that
+  HTTPS address.
+
+For example, a server at `https://bosh.example.com` uses this redirect.
+
+```text wrap
+https://bosh.example.com/api/v1/auth/sso/callback
+```
+
+## Create the Keycloak client
+
+1. In the Keycloak Admin Console, select your realm. Choose **Clients →
+   Create client**. Keep **OpenID Connect**, set **Client ID** to
+   `bosh` and choose **Next**.
+2. Turn on **Client authentication**. Under **Authentication flow**,
+   select only **Standard flow**. Turn on **Require PKCE** and choose
+   **S256** for **PKCE Method**. This ties the authorization code to
+   the sign-in Bosh started. Choose **Next**.
+3. Paste the exact redirect address into **Valid redirect URIs**.
+   Include any port and the whole path. Leave off wildcards and any
+   slash after `callback`. Choose **Save**.
+4. Open **Credentials** and keep the **Client secret** in a password
+   manager. You’ll need it when you connect Bosh.
+5. Open the realm’s [OpenID Connect configuration](https://www.keycloak.org/securing-apps/oidc-layers)
+   with your Keycloak host and realm name.
+
+   ```text wrap
+   https://auth.example.com/realms/home/.well-known/openid-configuration
+   ```
+
+   Copy the value of `issuer`, such as `https://auth.example.com/realms/home`.
+
+## Send groups to Bosh
+
+A group mapper tells Keycloak which memberships to include when
+someone signs in. Skip this section if you’ll invite everyone
+individually and won’t grant administrator rights through Keycloak.
+
+1. In **Groups**, create a top-level group called `bosh-viewers`.
+   Under **Users**, open your own account and use **Groups → Join group**
+   to add just yourself for now.
+2. Open **Clients → bosh → Client scopes** and select
+   **bosh-dedicated**. This keeps the mapper specific to Bosh.
+3. On **Mappers**, choose **Configure a new mapper**. If you already
+   have mappers, open **Add mapper → By configuration**.
+   Choose **Group Membership**.
+4. Enter `groups` for both **Name** and **Token Claim Name**.
+   Turn on **Full group path** and **Add to ID token**. Bosh only
+   needs the groups in the ID token. Choose **Save**.
+
+Keycloak sends the person’s group paths, including the leading slash.
+For example, `/bosh-viewers` and `/family/bosh-viewers` are different groups.
+
+## Test the connection
+
+1. **Settings.** In the Bosh form, enter the issuer under **Issuer address**,
+   `bosh` under **Client id** and the secret under **Client secret**.
+   When switching, fill in **New client secret** even if it says
+   optional. Set **Provider’s name** to `Keycloak`. Choose **Check
+   and save**. Confirm **Change it** only when everyone can sign in
+   without the old provider.
+
+   **Docker Compose.** Put those values in the [provider variables](/docs/managing-your-server/single-sign-on/#set-the-provider-with-docker-compose)
+   instead and run `docker compose up -d`. Reusing an issuer can
+   restore earlier links and group rules.
+2. In a second browser signed out of Keycloak, open the Bosh HTTPS
+   address you used to make the redirect. Leave off the callback path
+   and sign in as owner. In **Settings → Users → Sign-in**, check
+   that **New accounts** is **Nobody** and
+   **Administrators’ group** is empty. Turn on **Sign in with Keycloak**
+   if it’s off.
+3. Choose **Try a sign-in** and sign in to Keycloak. Check your name
+   back in Bosh. If you added the mapper, look for `/bosh-viewers`
+   under **Groups**. The test leaves accounts unchanged. A first
+   sign-in can still be refused until you link your account.
+
+## Link existing accounts
+
+In the second browser, open **Account → Sign-in** on your main
+profile. [Link your existing
+account](/docs/managing-your-server/single-sign-on/#link-an-existing-account)
+using **Link Keycloak…**. Confirm it’s you if asked. Check **Linked
+as**, then try **Sign in with Keycloak** in a fresh browser session.
+Look for your usual profiles and lists.
+
+Have each existing member do this before you allow new accounts.
+Use separate browser profiles on shared devices so Keycloak can’t
+reuse someone else’s session. Matching email addresses won’t link
+accounts.
+
+## Let a group join
+
+Leave **New accounts** set to **Nobody** to invite people individually.
+To let group members create accounts, [send groups to Bosh](#send-groups-to-bosh)
+and check the path in the sign-in test first.
+
+If you’ve used a group before, **People in a group** immediately
+reuses its name. To keep the old group from joining by mistake,
+pause Keycloak sign-in first. Stay signed in to Bosh as owner.
+In Keycloak, open **Clients → bosh**, turn off **Enabled** and
+confirm **Disable**. This pauses sign-in for everyone using that client.
+
+1. In **Settings → Users → Sign-in**, [set the new account rule](/docs/managing-your-server/single-sign-on/#decide-who-can-join)
+   to **People in a group**. Enter `/bosh-viewers` exactly as it
+   appeared in the test and press Enter.
+2. Check the libraries, age limits and **Lives here** for new accounts.
+   If you paused sign-in, turn the client back on in Keycloak.
+3. Add one new person to the group in Keycloak. Have them choose
+   **Sign in with Keycloak** and check which libraries they see.
+
+This rule controls who can join. Removing someone from the group
+leaves their Bosh account and link intact. Review their access in
+**Settings → Users**. For **Administrators’ group**, use a separate
+group such as `/bosh-admins` or leave it empty. Administrator rights
+can last up to four hours after someone leaves that group.
+
+## If sign-in fails
+
+- **Redirect rejected.** Compare **Valid redirect URIs** with Bosh’s
+  **Redirect address**. Start sign-in at the same Bosh address.
+- **Issuer check failed.** Check the realm name and certificate. Use
+  the `issuer` value without the discovery document’s
+  `/.well-known/openid-configuration` suffix.
+- **Saving worked but the test failed.** Check the client secret in
+  **Credentials**. Saving alone doesn’t test it. For missing groups,
+  check the user’s membership, the `groups` claim and **Add to ID token**.
+
+## Keep a way back in
+
+If Keycloak is down, use your Bosh owner password. From an open
+owner session, turning off **Sign in with Keycloak** restores
+password sign-in and keeps account links.
+
+Leave password sign-in on unless you can [test owner recovery on a
+second device at home](/docs/managing-your-server/single-sign-on/#turn-off-password-sign-in).
+If you turned passwords off, open the home address you tested and
+choose **Sign in with the owner’s password**. Bosh needs to see the
+device’s home network address. Tailscale Serve won’t work for recovery.

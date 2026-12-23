@@ -5,8 +5,9 @@ sidebar:
   order: 6
 ---
 
-For [Authelia](/docs/integrations/authelia/) or
-[Authentik](/docs/integrations/authentik/), follow the provider’s
+For [Authelia](/docs/integrations/authelia/),
+[Authentik](/docs/integrations/authentik/) or
+[Keycloak](/docs/integrations/keycloak/), follow the provider’s
 guide to set up the redirect address and groups. For another OpenID
 Connect provider, start below. To sign in using the identity of a
 personal device instead, [check the Tailscale requirements](#sign-in-with-tailscale).

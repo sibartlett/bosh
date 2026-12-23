@@ -63,7 +63,7 @@ and those someone has already requested. Choose **See all** to browse up to 100 
 **Coming to cinemas** lists movies in release order.
 
 If the rows are missing, ask your administrator to check the
-[TMDB connection](/docs/managing-your-server/libraries/#connect-to-tmdb)
+[TMDB connection](/docs/integrations/tmdb/)
 and [your request permissions](/docs/managing-your-server/connect-radarr-and-sonarr/#let-people-request).
 
 ## Search by title or person

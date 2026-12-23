@@ -121,6 +121,18 @@ and public certificate options for Caddy, and the redirect and group
 settings for Authentik. Keep Radarr and Sonarr here at their original
 server guide address. Link from the task where the owner makes the choice.
 
+**Get metadata from TMDB.** Explain both credentials where people get
+them. Check one movie before changing its match. Separate a missing
+poster from a failed connection.
+
+**Send email from Bosh.** Show how to check SMTP sign-in and delivery
+separately. Keep invitations and verification independent of the choice
+to offer email notifications.
+
+**Sign in with Keycloak.** Follow one realm from the client to the
+sign-in test. Show the full group path, link existing accounts before
+opening registration and keep an owner session for recovery.
+
 **Watch with Jellyfin apps.** Help readers choose an app before finding
 the server and signing in to a profile. Check progress in both directions
 with one movie. Separate the requests Bosh tests from behavior on a

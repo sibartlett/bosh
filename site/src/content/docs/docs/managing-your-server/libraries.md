@@ -24,17 +24,9 @@ If you deleted files and their titles still show, [forget the files](/docs/troub
 
 ## Connect to TMDB
 
-Bosh can look up metadata such as a movie’s release year, poster and
-summary on The Movie Database (TMDB).
-
-Open **Settings → Connections**. If TMDB says **Working**, you’re ready
-to look up titles. If it says **No key**, follow **Get a key at themoviedb.org**.
-Paste your **TMDB API key** into Bosh and choose **Save**. Check that the
-status changes to **Working**.
-
-If you run Bosh with Docker Compose, you can
-[keep the key with your other settings](/docs/reference/configuration/#set-your-tmdb-key-with-docker-compose)
-instead.
+[Connect The Movie Database (TMDB)](/docs/integrations/tmdb/) to look
+up titles, summaries and artwork. If **Settings → Connections** already
+shows **Working**, [check a movie](/docs/integrations/tmdb/#check-a-movie).
 
 ## Correct a match
 

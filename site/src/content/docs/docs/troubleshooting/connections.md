@@ -50,8 +50,7 @@ service’s address, or use its IP address. The message goes away within
 about ten minutes.
 
 If Bosh can’t find just one service, check the name in its address
-and whether your network blocks it. For TMDB, try the same key again
-once the address works.
+and whether your network blocks it. For TMDB, [check the connection and artwork](/docs/integrations/tmdb/#if-details-are-missing).
 
 ## Bosh works at home but not away
 

@@ -36,7 +36,7 @@ administrator. If your friend lives elsewhere, first check that they can
 If **Email address (optional)** is missing, check two settings.
 
 1. In **Settings → Connections**, look for **Manage mail server**. If you
-   see **Set up email**, [connect an outgoing mail server](/docs/reference/configuration/#mail-server).
+   see **Set up email**, [connect an outgoing mail server](/docs/integrations/smtp/).
 2. In **Settings → Network → Address**, check which address Bosh can
    put in the link. It uses Bosh’s HTTPS address or, if none is set, the
    address **On this network**. If neither appears, ask the owner to
@@ -85,7 +85,7 @@ already pending, skip to step 3. If you have the message, go to step 4.
    two minutes. Complete the second step if asked.
 3. If you saved an address without sending a link, wait until the owner
    has set [Bosh’s HTTPS address](/docs/managing-your-server/https/) and
-   an administrator has connected a [mail server](/docs/reference/configuration/#mail-server).
+   an administrator has connected a [mail server](/docs/integrations/smtp/).
    Return to **Account → Email** and choose **Send verification link**.
 4. Open the newest message, sign in to the same account if asked and
    choose **Verify email**. Look for **Verified** beside the address.
@@ -100,8 +100,8 @@ stops email and invalidates the pending link. With just one address,
 choose **Remove address**.
 
 Invitations and verification links work with email notifications off.
-For alerts, an administrator must [offer email notifications](/docs/reference/configuration/#notifications).
-Once you’ve verified your address, [choose alerts on your main profile](/docs/using-bosh/lists-and-playlists/#hear-about-new-episodes).
+For alerts, an administrator must [offer email notifications](/docs/integrations/smtp/#turn-on-email-notifications).
+Once you’ve verified your address, [choose alerts on your main profile](/docs/using-bosh/manage-notifications/#email).
 
 ## Add a profile to your account
 

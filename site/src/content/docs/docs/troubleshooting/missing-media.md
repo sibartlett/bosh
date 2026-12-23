@@ -91,4 +91,4 @@ that movie. If Bosh is waiting for you to pick a result, open
 **Settings → Libraries → Needs a match**. [Compare the title and year](/docs/managing-your-server/libraries/#correct-a-match)
 before choosing a match.
 
-If many new movies have no posters or summaries, [check the TMDB connection](/docs/managing-your-server/libraries/#connect-to-tmdb).
+If many new movies have no posters or summaries, [check the TMDB connection](/docs/integrations/tmdb/#if-details-are-missing).
