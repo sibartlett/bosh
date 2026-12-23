@@ -69,7 +69,8 @@ and [your request permissions](/docs/managing-your-server/connect-radarr-and-son
 ## Search by title or person
 
 Open **Search** and type part of a title, a year or someone’s name.
-Select a person to find their movies and shows in your libraries. If a
+Select a person to find their movies and shows in your libraries.
+Results also include collections, playlists and box sets by name. If a
 title is missing, try a shorter search and [check what your profile can see](/docs/troubleshooting/missing-media/).
 
 [Try searching for “steel” in the demo](/demo/search?q=steel). Open
