@@ -2148,9 +2148,10 @@ request sees its Request.
 
 On a touch screen (`pointer: coarse`) every control is at least 44px
 tall: buttons (40px, and 36px small, on the desk), segmented choices,
-checkbox, radio and switch rows, and back links, the drawn size staying
-where it is and the target growing around it. The desktop alphabet's
-letters are the exception, so that all 27 fit.
+checkbox, radio and switch rows, and back links. Where a taller or wider
+control would move what's around it, the drawn size stays and the target
+grows around it. The desktop alphabet's letters are the exception, so
+that all 27 fit.
 
 ### Menus and dialogs
 

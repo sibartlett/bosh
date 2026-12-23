@@ -1610,6 +1610,11 @@
 .cl-nothing-found p {
   margin: 0;
 }
+@media (pointer: coarse) {
+  .cl-nothing-found .link-button {
+    min-height: 44px;
+  }
+}
 @media (max-width: 600px) {
   .cl-tabtools .cl-find {
     flex-basis: 100%;
@@ -1627,6 +1632,11 @@
 }
 .cl-arrange a:hover {
   color: var(--color-ink);
+}
+@media (pointer: coarse) {
+  .cl-arrange a {
+    min-height: 44px;
+  }
 }
 .cl-arrange .icon {
   width: 16px;

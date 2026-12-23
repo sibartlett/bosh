@@ -1636,9 +1636,15 @@ progress.home-strip-bar {
   .library-sort select {
     min-height: 44px;
   }
+  /* The reverse button's target grows around it: a wider button would push
+     Scan now to a second row on a small tablet. */
   .library-sort button {
-    min-width: 44px;
-    min-height: 44px;
+    position: relative;
+  }
+  .library-sort button::before {
+    position: absolute;
+    inset: calc(50% - 22px);
+    content: "";
   }
 }
 

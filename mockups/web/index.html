@@ -1518,13 +1518,18 @@
       background: var(--color-well);
     }
     @media (pointer: coarse) {
-      .movie-filters :is(select, button),
+      .movie-filters :is(select, button:not(#direction)),
       #facet-panel select,
       #choices button {
         min-height: 44px;
       }
       .movie-filters #direction {
-        min-width: 44px;
+        position: relative;
+      }
+      .movie-filters #direction::before {
+        position: absolute;
+        inset: calc(50% - 22px);
+        content: "";
       }
     }
     @media (max-width: 680px) {
@@ -1864,6 +1869,11 @@
     }
     .empty-state :is(button, a):hover {
       background: var(--color-primary-hover);
+    }
+    @media (pointer: coarse) {
+      .empty-state :is(button, a) {
+        padding-block: 12px;
+      }
     }
     .empty-state .empty-link {
       margin-left: 8px;
@@ -3080,6 +3090,17 @@
     .library-sections a {
       flex: none;
       white-space: nowrap;
+    }
+    @media (pointer: coarse) {
+      /* Extend the 40px tabs into the strip's padding without moving the labels. */
+      .library-sections a {
+        position: relative;
+      }
+      .library-sections a::before {
+        position: absolute;
+        inset: -2px 0;
+        content: "";
+      }
     }
     @media (max-width: 680px) {
       .library-sections {
