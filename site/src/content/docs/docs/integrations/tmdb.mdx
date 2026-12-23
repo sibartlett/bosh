@@ -5,6 +5,9 @@ sidebar:
   order: 0.75
 ---
 
+import { Image } from "astro:assets";
+import tmdbLogo from "../../../../../../web/src/settings/tmdb.svg";
+
 ## Get a key or read access token
 
 If you’ve already set up a [development build of Bosh](/docs/getting-started/install-bosh/),
@@ -83,7 +86,7 @@ command again.
 
 1. Open a movie’s menu and choose **Fix the match**. For an unmatched
    movie, start in **Settings → Libraries → Needs a match**.
-2. Under **Search again**, enter a title and year, such as *Dune*
+2. Under **Search again**, enter a title and year, such as _Dune_
    and `2021`, then choose **Search**. In **Needs a match**, expand
    **Not these?** if the fields are hidden. Seeing results checks the
    lookup without changing the movie.
@@ -103,3 +106,9 @@ command again.
   can’t reach TMDB, [check DNS and network access](/docs/troubleshooting/connections/#bosh-cant-find-an-outside-service)
   to `api.themoviedb.org` and check [TMDB’s status](https://status.themoviedb.org/).
   Try the lookup again once the connection works.
+
+## Credits
+
+<Image src={tmdbLogo} alt="TMDB" width={80} style="border-radius: 0; height: auto" />
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.

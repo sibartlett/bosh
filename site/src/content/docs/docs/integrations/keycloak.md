@@ -15,8 +15,9 @@ server both need to reach Keycloak and trust its HTTPS certificate.
 
 Keep password sign-in on. Stay signed in as owner while you test in
 another browser. Bosh uses one OpenID Connect provider at a time.
-If you’re switching, [check everyone’s access](/docs/managing-your-server/single-sign-on/#before-you-switch-providers)
-while the old provider works.
+If you’re switching providers or moving from Docker Compose to Settings,
+[check everyone’s access](/docs/managing-your-server/single-sign-on/#before-you-switch-providers)
+while the current provider still works.
 
 ### Reconnect an existing realm
 
@@ -33,6 +34,11 @@ Leave it off until you’ve [checked the rules in Bosh](#test-the-connection).
 ## Copy the redirect address
 
 Keycloak sends the browser back to Bosh at this address after sign-in.
+
+If **Settings → Users → Sign-in** says the `BOSH_OIDC_` variables
+set the provider, Bosh hides **Set up single sign-on…** and **Change…**.
+Follow the Docker Compose steps below or [switch from Compose to Settings](/docs/managing-your-server/single-sign-on/#switch-from-compose-to-settings)
+before using the form.
 
 - **First provider in Settings.** Open Bosh at the [HTTPS address](/docs/managing-your-server/https/)
   everyone will use. In **Settings → Users → Sign-in**, choose

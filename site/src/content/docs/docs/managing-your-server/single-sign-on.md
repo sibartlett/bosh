@@ -79,14 +79,28 @@ on with the switch named after your provider (**Sign in with Household**
 in this example). Choose **Try a sign-in**, then
 [decide who can join](#decide-who-can-join).
 
-Bosh keeps the links to the provider saved in Settings. Before going
-back, [check everyone’s access again](#before-you-switch-providers),
-including people who joined through the current provider. Then remove
-the provider variables and run `docker compose up -d`.
-
 `docker compose config` prints the client secret. To keep it in a file of
 its own, use `BOSH_OIDC_CLIENT_SECRET_FILE` with
 [a Docker secret](https://github.com/sibartlett/bosh/blob/main/deploy/docker/README.md#single-sign-on).
+
+### Switch from Compose to Settings
+
+Removing the provider variables restores any provider saved in
+Settings, including its account links and group rules. If you never
+saved one, OpenID Connect sign-in stops until you set one up.
+
+1. Before pausing sign-in, [check everyone’s access](#before-you-switch-providers),
+   including people who joined through the current provider. Stay signed
+   in as owner.
+2. If you saved a provider in Settings, pause access to Bosh at that
+   provider until you’ve checked its rules. For Keycloak, [disable the
+   client](/docs/integrations/keycloak/#reconnect-an-existing-realm).
+3. Remove all `BOSH_OIDC_` variables from your `.env` file, shell and
+   Compose overrides, including `BOSH_OIDC_CLIENT_SECRET_FILE` if you
+   used a Docker secret. Run `docker compose up -d`.
+4. Open **Settings → Users → Sign-in**. If you see **Change…**, check
+   **New accounts** and **Administrators’ group** before allowing
+   sign-in again. If there’s no provider, choose **Set up single sign-on…**.
 
 ## Before you switch providers
 
