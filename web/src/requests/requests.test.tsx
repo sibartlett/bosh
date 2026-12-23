@@ -1,7 +1,7 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { at, me, serve, start, type Route } from "../testing";
+import { at, me, serve, settled, start, type Route } from "../testing";
 import { forgetAnnounced } from "../ui/backOut";
 import { goingOfWants, stateWords, whatAsked } from "./data";
 import { missingSeasons } from "./WorkRequest";
@@ -392,7 +392,7 @@ test("each row's See all opens its whole list as a grid, and one requested there
       body: asked("requested", { work: "w9", title: "Low Tide", tmdb: "5" }),
     }),
   });
-  start("/requests");
+  const { client } = start("/requests");
   const region = await screen.findByRole("region", { name: "To request" });
   await userEvent.click(within(region).getByRole("link", { name: "See all" }));
   await waitFor(() => expect(at.current).toBe("/requests/list/cinemas"));
@@ -408,6 +408,7 @@ test("each row's See all opens its whole list as a grid, and one requested there
   const requested = await within(grid).findByRole("link", { name: "Low Tide, 2026, Requested" });
   // Request gave way to its state: the poster has focus, so a remote stays on the card.
   expect(document.activeElement).toBe(requested);
+  await settled(client);
   // Its label says it's requested: it isn't announced as well. The region
   // would be there again as soon as anything was, its words a moment after.
   expect(document.getElementById("announce")).toBeNull();

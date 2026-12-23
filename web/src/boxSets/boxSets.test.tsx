@@ -454,13 +454,14 @@ test("a box set's film that isn't here, once requested, keeps the focus on its s
       return { status: 201, body: made };
     },
   });
-  start("/box-sets/b1");
+  const { client } = start("/box-sets/b1");
   const request = await screen.findByRole("button", { name: "Request The Hunger Games: Catching Fire" });
   forgetAnnounced();
   await userEvent.click(request);
   // Request gives way to its state, which takes the focus rather than the page.
   await waitFor(() => expect(document.activeElement?.classList.contains("rq-line")).toBe(true));
   expect(document.activeElement?.textContent).toMatch(/Requested/);
+  await settled(client);
   // The region would be there again as soon as anything was announced, its words a moment after.
   expect(document.getElementById("announce"), "said by the line it's on").toBeNull();
 });
