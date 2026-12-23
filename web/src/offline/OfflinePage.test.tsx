@@ -136,7 +136,7 @@ describe("switching in place", () => {
 
   it("says so and moves focus to Downloads", async () => {
     await switched(() => ({ status: 502, raw: "" }));
-    expect(document.activeElement).toBe(document.getElementById("content"));
+    await waitFor(() => expect(document.activeElement).toBe(document.getElementById("content")));
     await waitFor(() => expect(heard()).toBe("Sam’s server can’t be reached."));
   });
 
@@ -160,7 +160,7 @@ describe("switching in place", () => {
     expect(client.getQueryState(["home"])?.isInvalidated).toBe(true);
     // On the page they left.
     expect(page()).toBe('/works/w1?a=b#c"kept"');
-    expect(document.activeElement).toBe(document.getElementById("content"));
+    await waitFor(() => expect(document.activeElement).toBe(document.getElementById("content")));
   });
 
   it("hands over to the whole app when Bosh waits for a backup's keys", async () => {
