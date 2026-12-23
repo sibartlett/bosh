@@ -364,7 +364,7 @@
     const row = alongRows(from, key);
     if (row !== undefined) return row;
     // A library's own row of tools moves sideways along it, however far apart they are.
-    const tools = across(key) && from.closest(".cl-tabtools");
+    const tools = across(key) && from.closest(".cl-tabtools, .movie-filters");
     if (tools) {
       const next = closest(
         from,
@@ -403,7 +403,7 @@
         if (!bar || getComputedStyle(bar).position !== "fixed") return null;
         return bar.querySelector("[aria-current]:enabled") ?? bar.querySelector('[tabindex="0"]');
       }
-      if (outward(key)) return all.find((el) => part(el) === "rail" && el.hasAttribute("aria-current")) ?? null;
+      if (outward(key)) return railHere() ?? null;
     }
     const shelf = from.closest(".movie-shelf");
     if (shelf && across(key) && from.matches(".entry, .resume-card, .lo-face")) {
@@ -412,7 +412,7 @@
       const adjacent = closest(from, key, cards);
       if (adjacent || inward(key)) return adjacent;
       return (
-        document.querySelector(".rail [aria-current]") ||
+        railHere() ||
         closest(
           from,
           key,
@@ -799,7 +799,7 @@
       !segments.closest(".settings-body, dialog") &&
       here === [...segments.querySelectorAll("input[type=radio]:enabled")].filter(shown).at(0)
     ) {
-      const link = candidates(here).find((el) => part(el) === "rail" && el.hasAttribute("aria-current"));
+      const link = railHere();
       if (link) {
         e.preventDefault();
         move(link, e.key);
@@ -823,7 +823,7 @@
       const slide = new CustomEvent("bosh-slide", { cancelable: true, detail: back ? -1 : 1 });
       if (carousel.dispatchEvent(slide) && back) {
         const rail = candidates(here).filter((el) => part(el) === "rail" && !el.closest(".rail-head"));
-        const link = rail.find((el) => el.hasAttribute("aria-current")) || rail[0];
+        const link = railHere() || rail[0];
         if (link) move(link, e.key);
       }
       return;
@@ -886,7 +886,7 @@
     if (!first) {
       const controls = candidates(null);
       const fallback =
-        controls.find((el) => part(el) === "rail" && el.hasAttribute("aria-current")) ||
+        railHere() ||
         controls.find((el) => part(el) === "bar") ||
         controls.find((el) => part(el) === "rail" && !el.closest(".rail-head"));
       if (fallback) move(fallback, "ArrowLeft");

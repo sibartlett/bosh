@@ -2643,10 +2643,10 @@ confirmed web-client session:
   Horizontal directions reveal the selected card immediately. When a
   shelf changes width, keep the focused card in view. An unavailable card
   is a stop too, so its Remove can be reached.
-- **A library's Collections**: a remote's Down from the tabs goes to Sort,
-  then into the grid. Left and Right move along Sort and New collection
-  (`data-nav-toolbar`). A desktop's arrows go to New collection, since
-  Sort keeps their keys there.
+- **A library's tools** (`data-nav-toolbar`): Left and Right move along
+  the row, such as Filters and Scan now, however far apart they are, and
+  a desktop's pass Sort, which would keep them. Down from the tabs goes to
+  Sort, though a desktop's goes to New collection in Collections.
 - **Poster grids** keep horizontal moves on the current row. Up and Down
   visit the adjacent row before leaving the grid, including a short last
   row before Show more. Left at the edge can return to the sidebar.

@@ -86,10 +86,15 @@ const opposite: Record<string, string> = { ArrowUp: "ArrowDown", ArrowDown: "Arr
 
 const radio = (el: Element): el is HTMLInputElement => el instanceof HTMLInputElement && el.type === "radio";
 
+/** The part of the page `el` moves by rows in. "off" leaves one with columns of its own (a profile's limits) to distances. */
+export function rowsArea(el: Element) {
+  const area = el.closest("[data-nav-rows]");
+  return area?.getAttribute("data-nav-rows") === "off" ? null : area;
+}
+
 export const rows: Handler = ({ from, key, pad, nearest, rail }) => {
-  const area = from.closest("[data-nav-rows]");
-  // "off" leaves a part with columns of its own (a profile's limits) to distances.
-  if (!area || area.getAttribute("data-nav-rows") === "off" || !(from instanceof HTMLElement)) return;
+  const area = rowsArea(from);
+  if (!area || !(from instanceof HTMLElement)) return;
   // A segmented control's own handler takes Left and Right.
   if (across(key) && from.matches(segmentInput)) return;
   const overlay = area.closest("dialog, [role=dialog]");

@@ -1,10 +1,7 @@
 import { shown } from "../ui/focusable";
 import { across, edge, outward, type Handler } from "./direction";
-import { cards, playable, remembered } from "./shelf";
+import { cards, playable, remembered, shelfRow } from "./shelf";
 import { tools } from "./toolbar";
-
-/** With a TV's remote or a controller, not a desktop's arrows. */
-const remote = () => document.documentElement.matches(".tv, [data-pad-focus]");
 
 export function verticalJumpBar(el: Element) {
   return getComputedStyle(el).flexDirection === "column";
@@ -38,8 +35,7 @@ export const library: Handler = ({ from, key, nearest, rail }) => {
     if (strip) {
       const sort = page.querySelector<HTMLElement>(".library-sort select");
       if (sort && shown(sort)) return sort;
-      // A remote passes no tool on its way down. A desktop's dropdown keeps the arrows, so they'd stop there.
-      const bar = remote() && page.querySelector("[data-nav-toolbar]");
+      const bar = page.querySelector("[data-nav-toolbar]");
       const first = bar && tools(bar)[0];
       if (first) return first;
     }
@@ -48,7 +44,7 @@ export const library: Handler = ({ from, key, nearest, rail }) => {
       if (bar && !verticalJumpBar(bar)) return jumpStop(bar);
     }
   }
-  const row = from.closest(".poster-row");
+  const row = shelfRow(from);
   if (strip && across(key)) {
     const links = [...strip.querySelectorAll<HTMLAnchorElement>("a[href]")].filter((el) => el !== from && shown(el));
     return nearest(links) ?? edge(key, rail);

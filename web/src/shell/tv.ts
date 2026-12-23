@@ -6,14 +6,7 @@
 import { openPlayer, playerQueue, playerDirection } from "../navigation/player";
 import { guidePanel } from "../navigation/guide";
 import { controlDirection } from "../navigation/controls";
-import {
-  editParts,
-  fieldExit,
-  forgetField,
-  leaveWhenStuck,
-  rememberField,
-  rememberResult,
-} from "../navigation/fields";
+import { editParts, fieldExit, forgetField, leaveWhenStuck, rememberField, rememberResult } from "../navigation/fields";
 import { rememberCard, shelfHeading, shelfRow } from "../navigation/shelf";
 import { enter } from "../navigation/enter";
 import { markedStart, startRow } from "../navigation/start";
@@ -25,7 +18,7 @@ import { scrollStep } from "../navigation/scroll";
 import { segmentInput } from "../navigation/segments";
 import { useEffect, useSyncExternalStore } from "react";
 import { useLocation } from "react-router";
-import { focusable, shown } from "../ui/focusable";
+import { focusable, shown, topOfPage } from "../ui/focusable";
 import { showMenu } from "../ui/Menu";
 import { matches, PHONE, prefersStill } from "../ui/media";
 import { afterRestore, isRestoring } from "./scrollPlace";
@@ -196,7 +189,7 @@ function nearest(from: Element, key: string, skipped = new Set<HTMLElement>()): 
     }
     if (!found) continue;
     const entered = enter({ from, found, key, among: set });
-    if (entered !== found) return entered;
+    if (entered) return entered;
     const to = part(found);
     if (out && part(from) !== to && (to === "rail" || to === "list")) {
       const here = document.querySelector<HTMLElement>(`[data-tv=${to}] [aria-current]`);
@@ -323,7 +316,7 @@ function move(el: HTMLElement, key: string) {
   const skipAnimation = prefersStill() || (!vertical && shelfRow(el));
   // Level with focus isn't always in sight: the top bar covers the page's top.
   const box = el.getBoundingClientRect();
-  const bar = document.querySelector("[data-tv=bar]")?.getBoundingClientRect().bottom ?? 0;
+  const bar = topOfPage();
   const hidden = !!el.closest("main") && (box.top < bar || box.bottom > window.innerHeight);
   el.scrollIntoView?.({
     block: vertical || (hidden && !shelfRow(el)) ? "center" : "nearest",
@@ -440,7 +433,7 @@ function focusFirst(key?: string) {
   // A page scrolled down (come back to its place): the first thing in
   // sight, below the top bar.
   const inSight = () => {
-    const top = document.querySelector("[data-tv=bar]")?.getBoundingClientRect().bottom ?? 0;
+    const top = topOfPage();
     // A horizontally scrolled shelf can have many cards at the same height.
     const visible = page().filter((el) => {
       const row = shelfRow(el)?.getBoundingClientRect();
@@ -616,8 +609,8 @@ function moveByArrow(e: KeyboardEvent, here: Element | null, pad: boolean) {
   if (!next) {
     // Nowhere to go: what's left to read scrolls into sight, and a radio keeps
     // its choice. Arrows that haven't moved focus yet are still the browser's.
-    if (!overlay && !directional() && !here.matches("input[type=radio]")) return;
-    if (!overlay && across(e.key) && !here.matches("input[type=radio]")) return;
+    const radio = here.matches("input[type=radio]");
+    if (!overlay && !radio && (across(e.key) || !directional())) return;
     e.preventDefault();
     scrollStep(here, e.key);
     return;
@@ -702,7 +695,7 @@ function resumeArrows(key?: string) {
   desktopStop = null;
   if (scope() === document && stop?.isConnected && stop.matches(focusable) && available(stop)) {
     const box = stop.getBoundingClientRect();
-    const top = document.querySelector("[data-tv=bar]")?.getBoundingClientRect().bottom ?? 0;
+    const top = topOfPage();
     const row = shelfRow(stop)?.getBoundingClientRect();
     if (
       box.bottom > (stop.closest("main") ? top : 0) &&

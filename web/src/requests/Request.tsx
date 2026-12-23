@@ -377,7 +377,11 @@ export function RequestState(props: {
       )}
       {request.state === "failed" && mayAgain && request.work && request.kind && (
         <div className="rq-status-actions">
-          <AgainButton request={{ ...request, work: request.work, kind: request.kind }} title={props.subject.title} pageStart />
+          <AgainButton
+            request={{ ...request, work: request.work, kind: request.kind }}
+            title={props.subject.title}
+            pageStart
+          />
         </div>
       )}
     </div>

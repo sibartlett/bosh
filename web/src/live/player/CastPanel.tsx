@@ -64,7 +64,7 @@ export function CastPanel(props: {
   const { t } = useTranslation(["live", "player"]);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (ref.current) markOpened(ref.current);
+    markOpened(ref.current);
     ref.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
   }, []);
   const here = props.on === null;

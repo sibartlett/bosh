@@ -18,7 +18,6 @@ export type BackOutOptions = {
   onClose: () => void;
 };
 
-
 /**
  * The back-out rules for `dialog` while it's `open`: what Cancel and the
  * close button call (`backOut`), the handlers its `<dialog>` takes, and

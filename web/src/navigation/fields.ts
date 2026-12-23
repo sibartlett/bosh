@@ -108,7 +108,10 @@ export function fieldOwns(el: Element, key: string, pad: boolean) {
   // A date or a time has parts and no caret: its arrows are for them once OK has started editing.
   if (!pad && el === editing) return true;
   if (!pad && el instanceof HTMLTextAreaElement && !across(key))
-    return el !== stuck && !(el.selectionStart === el.selectionEnd && el.selectionEnd === (key === "ArrowUp" ? 0 : el.value.length));
+    return (
+      el !== stuck &&
+      !(el.selectionStart === el.selectionEnd && el.selectionEnd === (key === "ArrowUp" ? 0 : el.value.length))
+    );
   if (!across(key)) return false;
   const start = el.selectionStart,
     end = el.selectionEnd;

@@ -5,8 +5,11 @@ import type { EntryHandler } from "./enter";
 // A poster, a Continue Watching card, or a face in a work's Cast & crew.
 const card = ".entry,.resume-card,.face";
 /** An unavailable title is a stop as well: its page, or pressing it, says why it can't play, and it can be removed. */
-const stops = (el: HTMLElement) => el.matches(focusable) && !el.matches(":disabled") && shown(el);
+export const stops = (el: HTMLElement) => el.matches(focusable) && !el.matches(":disabled") && shown(el);
 export const playable = (el: HTMLElement) => !el.matches("[aria-disabled=true]");
+
+/** The shelf's row of cards it's in: it scrolls sideways by itself. */
+export const shelfRow = (el: Element) => el.closest(".poster-row");
 
 export function cards(row: Element) {
   return [...row.querySelectorAll<HTMLElement>(card)].filter(stops);
@@ -22,12 +25,9 @@ export function remembered(row: Element | null | undefined) {
 }
 
 export function rememberCard(previous: Element | null) {
-  const row = previous?.closest(".poster-row");
+  const row = previous && shelfRow(previous);
   if (row && previous instanceof HTMLElement && previous.matches(card)) lastCard.set(row, previous);
 }
-
-/** The shelf's row of cards it's in: it scrolls sideways by itself. */
-export const shelfRow = (el: Element) => el.closest(".poster-row");
 
 /** Up or down into a shelf: the last card visited there. */
 export const shelfEntry: EntryHandler = ({ from, found, key, among }) => {
@@ -39,7 +39,7 @@ export const shelfEntry: EntryHandler = ({ from, found, key, among }) => {
 
 export const shelf: Handler = ({ from, key, nearest, rail }) => {
   if (!across(key) || !from.matches(card)) return;
-  const row = from.closest(".poster-row");
+  const row = shelfRow(from);
   if (!row) return;
   // Desktop posters and Continue Watching wrap the link with secondary
   // actions. Check the neighboring slot before measuring the whole row.
@@ -59,6 +59,6 @@ export function shelfHeading(from: Element, to: Element, key: string, overlap: n
   if (!to.matches(".shelf .heading a")) return;
   if (key === "ArrowDown") return "skip";
   if (key !== "ArrowUp" || overlap > 0) return;
-  const row = from.closest(".poster-row");
+  const row = shelfRow(from);
   return beyond && row && to.closest(".shelf")?.contains(row) && cards(row).at(-1) === from ? "prefer" : "skip";
 }

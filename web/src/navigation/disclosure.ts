@@ -1,5 +1,6 @@
 import { focusable, shown } from "../ui/focusable";
 import type { Handler } from "./direction";
+import { rowsArea } from "./rows";
 import { outOfSight, scrollStep } from "./scroll";
 
 /** What a disclosure has opened, below it on the page: not a menu or a panel over it. */
@@ -19,8 +20,11 @@ function contents(from: Element) {
 export const disclosure: Handler = ({ from, key, nearest }) => {
   const opened = key === "ArrowDown" && contents(from);
   if (!opened) return;
-  const stops = [...opened.querySelectorAll<HTMLElement>(focusable)].filter((el) => el !== from && shown(el));
-  // A form's rows (rows.ts) already take what's opened in turn.
-  if (stops.length) return from.closest("[data-nav-rows]") ? undefined : (nearest(stops) ?? undefined);
+  const stop = (el: HTMLElement) => el !== from && shown(el);
+  const inside = [...opened.querySelectorAll<HTMLElement>(focusable)];
+  if (inside.some(stop)) {
+    // Rows already take what's opened in turn.
+    return rowsArea(from) ? undefined : (nearest(inside.filter(stop)) ?? undefined);
+  }
   return outOfSight(opened, true) && scrollStep(from, key) ? "handled" : undefined;
 };

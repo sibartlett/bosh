@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../../shell/Shell";
-import { me, serve, start, type Handler } from "../../testing";
+import { me, serve, start, type Route } from "../../testing";
 
 const channel = (n: number, favorite = false) => ({
   id: `ch${n}`,
@@ -49,7 +49,7 @@ const group = (channels: number, favorites = 0) => ({
   },
 });
 
-function signedIn(channels: number, routes: Record<string, Handler> = {}) {
+function signedIn(channels: number, routes: Record<string, Route> = {}) {
   serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: me }),
@@ -150,6 +150,22 @@ test("a program's details close onto its cell, though its row was scrolled away"
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   await waitFor(() => expect(focused()).toBe("Now 2"));
   expect(scroller.scrollTop).toBeLessThan(200);
+});
+
+test("a list that changes doesn't bring back a cell scrolled away by hand", async () => {
+  let total = 200;
+  signedIn(200, { "GET /api/v1/live/guide": (_, url) => ({ status: 200, body: rows(url, total) }) });
+  const cell = await labeled("Now 2,");
+  cell.focus();
+  const scroller = document.querySelector<HTMLElement>(".lv-guide-scroll")!;
+  scroller.scrollTop = 6000;
+  fireEvent.scroll(scroller);
+  await waitFor(() => expect(cell.isConnected).toBe(false));
+  total = 190;
+  scroller.scrollTop = 9000;
+  fireEvent.scroll(scroller);
+  await labeled("Watch 140 Channel 140");
+  expect(scroller.scrollTop).toBe(9000);
 });
 
 test("the last favorite's star taken away, focus goes to the one before it", async () => {

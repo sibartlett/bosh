@@ -546,23 +546,24 @@ export function Guide(props: {
   });
   // The cell focus was in went, behind what's open over the guide or as the
   // list changed (its star taken away), and focus is nowhere: it goes back to
-  // that place, or the last row left. Not for a cell scrolled out of the rows
-  // drawn: that would scroll it back.
-  const before = useRef({ covered: props.covered, l });
+  // that place, or the last row left.
+  const wasCovered = useRef(props.covered);
   useLayoutEffect(() => {
-    const was = before.current;
-    before.current = { covered: props.covered, l };
+    const uncovered = wasCovered.current;
+    wasCovered.current = props.covered;
     const last = held.current;
-    if (props.covered || !last || !l.rows || waiting.current || document.activeElement !== document.body) return;
-    if (was.covered || was.l !== l)
-      moveTo({ row: Math.min(last.row, l.rows - 1), at: active?.row === last.row ? active.at : last.at });
+    if (props.covered || !last || !l.rows || document.activeElement !== document.body) return;
+    // On its way already, unless the row it waits for went too.
+    if (waiting.current && (!active || active.row < l.rows)) return;
+    // Scrolled out of the rows drawn: going back would undo the scroll.
+    if (!uncovered && last.row < l.rows && !drawnRows.some((i) => i.row === last.row)) held.current = null;
+    else moveTo({ row: Math.min(last.row, l.rows - 1), at: active?.row === last.row ? active.at : last.at });
   });
-  // Focus left the rows for somewhere else on the page: there's no place to go back to.
+  // Focus left the rows for somewhere else on the page, not for what opens over them: no place to go back to.
   const onBlur = (event: ReactFocusEvent<HTMLDivElement>) => {
-    const to = event.relatedTarget;
     // The window lost focus, not the cell.
-    if (document.activeElement === event.target) return;
-    if (!to || !(event.currentTarget.contains(to) || to.closest("dialog, [role=dialog]"))) held.current = null;
+    if (props.covered || document.activeElement === event.target) return;
+    if (!event.currentTarget.contains(event.relatedTarget)) held.current = null;
   };
   // Asked to go to a row (a number typed, Now).
   useEffect(() => {
@@ -580,8 +581,11 @@ export function Guide(props: {
     if (row === 0 && event.key === "ArrowUp" && directional() && !event.shiftKey) return;
     const data = rowData(row);
     const programs = unitsIn(data?.programs ?? []);
-    const star = rowsBox.current?.querySelector(`[data-key="${row}:s"]`);
-    const starred = !!star && shown(star);
+    // A phone draws no stars.
+    const starred = () => {
+      const star = target.closest("[role=row]")?.querySelector(".lv-star");
+      return !!star && shown(star);
+    };
     const here = programs.findIndex((p) => String(p.start) === which);
     const current = here >= 0 ? programs[here]! : null;
     // Keep the chosen instant across channels with different program lengths.
@@ -596,14 +600,14 @@ export function Guide(props: {
     let next: Active | null = null;
     switch (event.key) {
       case "ArrowRight":
-        if (which === "c" && starred) next = { row, at: "star" };
+        if (which === "c" && starred()) next = { row, at: "star" };
         else if (here < 0)
           next = programs.length ? { row, at: (programAt(data?.programs ?? [], at) ?? programs[0]!).start } : null;
         else if (here < programs.length - 1) next = { row, at: programs[here + 1]!.start };
         break;
       case "ArrowLeft":
         if (here > 0) next = { row, at: programs[here - 1]!.start };
-        else if (here === 0 && starred) next = { row, at: "star" };
+        else if (here === 0 && starred()) next = { row, at: "star" };
         else if (which !== "c") next = { row, at: null };
         break;
       case "ArrowDown":

@@ -5,9 +5,9 @@
 const openedAt = new WeakMap<Element, number>();
 let openings = 0;
 
-/** Notes that a menu, a panel or a dialog has just opened, over whatever else is open. */
-export function markOpened(element: Element) {
-  openedAt.set(element, ++openings);
+/** Notes that a menu, a panel or a dialog has just opened, over whatever else is open. Also the `ref` of one that's open while it's drawn. */
+export function markOpened(element: Element | null) {
+  if (element) openedAt.set(element, ++openings);
 }
 
 /** The last opened of those `selector` finds; one that didn't say when is older than any that did. */

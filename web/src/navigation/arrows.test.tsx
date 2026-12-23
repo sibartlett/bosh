@@ -129,6 +129,22 @@ test("a library's Collections: Down from the tabs reaches Sort, and its tools mo
   ]);
 });
 
+test("a library's tools move sideways past what's nearer above and below them", () => {
+  render(
+    <main className="library">
+      <div data-nav-toolbar="">
+        <button data-at="300 60 100 40">Filters</button>
+        <button data-at="1600 60 100 40">Scan now</button>
+      </div>
+      <a href="#H" data-at="500 110 20 40">
+        H
+      </a>
+    </main>,
+  );
+  named("Filters").focus();
+  expect(press("ArrowRight", "ArrowLeft")).toEqual(["Scan now", "Filters"]);
+});
+
 test("a text box keeps Up and Down between its lines, and gives them up at its ends", async () => {
   render(
     <main>

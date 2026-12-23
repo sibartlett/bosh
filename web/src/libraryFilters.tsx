@@ -136,7 +136,7 @@ export function LibraryFilters({
   };
   return (
     <>
-      <div className="tools filter-tools">
+      <div className="tools filter-tools" data-nav-toolbar="">
         <LibrarySort />
         <button
           ref={toggle}

@@ -1703,6 +1703,8 @@
   const sectNone = (name) =>
     `<p class="lv-sect-none">${name === "Favorites" ? "Star a channel to keep it here." : "None yet."}</p>`;
   const VIRTUAL_OVER = 120;
+  // What the arrows stop at in a row: the channel, its star (not drawn on phones) and what's on.
+  const guideStops = ".lv-chan-link, .lv-chan .lv-star, .lv-cell";
   // A guide cell's key, to find it again once redrawn: its program, a run's programs, or its channel.
   const cellKey = (el) =>
     el?.dataset?.lvProgram
@@ -1746,7 +1748,7 @@
     const keyOf = cellKey;
     const act = document.activeElement,
       focusKey = win.contains(act) ? keyOf(act) : null;
-    V.stop = keyOf(win.querySelector('.lv-cell[tabindex="0"], .lv-chan :is(a, button)[tabindex="0"]')) || V.stop;
+    V.stop = keyOf(win.querySelector(`:is(${guideStops})[tabindex="0"]`)) || V.stop;
     V.i0 = lo;
     V.i1 = i1;
     win.innerHTML = `<div aria-hidden="true" style="height:${off[lo]}px"></div>${V.flat
@@ -1926,7 +1928,7 @@
       g.querySelector(".lv-cell.is-now") ||
       g.querySelector(".lv-cell:not(.is-past)") ||
       cells[0];
-    g.querySelectorAll('.lv-cell[tabindex="0"], .lv-chan :is(a, button)[tabindex="0"]').forEach((x) => {
+    g.querySelectorAll(`:is(${guideStops})[tabindex="0"]`).forEach((x) => {
       x.tabIndex = -1;
     });
     if (first) first.tabIndex = 0;
@@ -1950,8 +1952,6 @@
   }
   // Keep a time on the guide, independent of scroll position and program length.
   let guideAnchor;
-  // What the arrows stop at in a row: the channel, its star (not drawn on phones) and what's on.
-  const guideStops = ".lv-chan-link, .lv-chan .lv-star, .lv-cell";
   function moveInGuide(from, key) {
     const g = from.closest("[data-lv-guide]");
     let row = from.closest(".lv-row"),
@@ -2054,7 +2054,7 @@
     const link = g.querySelector(`.lv-chan-link[data-lv-watch="${CSS.escape(c.id)}"]`),
       to = link?.closest(".lv-row")?.querySelector(".lv-cell.is-now") || link;
     if (!to) return;
-    g.querySelectorAll('.lv-cell[tabindex="0"], .lv-chan :is(a, button)[tabindex="0"]').forEach((x) => {
+    g.querySelectorAll(`:is(${guideStops})[tabindex="0"]`).forEach((x) => {
       x.tabIndex = -1;
     });
     to.tabIndex = 0;

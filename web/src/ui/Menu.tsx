@@ -6,6 +6,7 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { cx } from "./cx";
+import { remote, topOfPage } from "./focusable";
 import { markOpened } from "./modal";
 
 /** The menus open now, newest last: Escape closes only the newest. */
@@ -82,8 +83,7 @@ export function showMenu(menu: HTMLElement) {
   const scale = menu.offsetHeight ? menu.getBoundingClientRect().height / menu.offsetHeight : 1;
   // A bar's own menu reckons from that bar alone.
   const own = menu.closest("[data-tv=bar]");
-  const bars = own ? [own] : [...document.querySelectorAll("[data-tv=bar]")];
-  const bottom = Math.max(0, ...bars.map((bar) => bar.getBoundingClientRect().bottom));
+  const bottom = own ? Math.max(0, own.getBoundingClientRect().bottom) : topOfPage();
   const room = `${Math.round(bottom / scale)}px`;
   if (menu.style.getPropertyValue("--bars") !== room) menu.style.setProperty("--bars", room);
   menu.scrollIntoView?.({ block: "nearest", inline: "nearest" });
@@ -112,13 +112,13 @@ export function Menu(props: {
     markOpened(menu);
     // With a remote or a controller, the menu comes into sight whole, below
     // the top bar, and focus then moves within it (shell/tv.ts).
-    const remote = document.documentElement.matches(".tv, [data-pad-focus]");
+    const moves = remote();
     for (const selector of starts) {
       const found = [...menu.querySelectorAll<HTMLElement>(selector)].find(drawn);
-      found?.focus({ preventScroll: remote });
+      found?.focus({ preventScroll: moves });
       if (found && document.activeElement === found) break;
     }
-    if (!remote) return;
+    if (!moves) return;
     // The menu whole, then the focused choice within the menu's own scroll.
     const show = () => {
       showMenu(menu);

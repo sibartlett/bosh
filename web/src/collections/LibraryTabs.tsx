@@ -165,7 +165,9 @@ export function CollectionsTab({ library, me }: { library: Library; me: Me }) {
     return (
       <>
         {/* An order that failed keeps Sort, so one that worked can be chosen again. */}
-        <div className="tools cl-tabtools" data-nav-toolbar="">{sortPick}</div>
+        <div className="tools cl-tabtools" data-nav-toolbar="">
+          {sortPick}
+        </div>
         <Problem error={all.error} retry={() => void all.refetch()} />
       </>
     );

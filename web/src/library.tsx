@@ -382,7 +382,7 @@ function Library({ id, me }: { id: string; me: Me }) {
           count={`${scanning ? `${t("scanning")} ` : scan.isSuccess ? `${t("scanQueued")} ` : ""}${total !== undefined ? noun(total) : ""}`}
         />
       ) : (
-        <div className="tools filter-tools">
+        <div className="tools filter-tools" data-nav-toolbar="">
           <span role="status">
             {scanning ? `${t("scanning")} ` : scan.isSuccess && `${t("scanQueued")} `}
             {total !== undefined && t("titles", { count: total, shown: count(total) })}
