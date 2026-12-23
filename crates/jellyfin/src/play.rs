@@ -1234,9 +1234,20 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
     let order = named.as_ref().map(|p| p.number);
     let play = match (named, item) {
         (Some(play), _) => Some(play),
-        // Asked by a version's id, a play of that version: a place in one
-        // isn't counted against another's length.
-        (None, Some(item)) => jellyfin.plays().latest(token.id, item.id, item.copy, false),
+        (None, Some(item)) => {
+            // Its media source's version only while a play of that goes on:
+            // an app may name the first it listed, whichever it was given.
+            let source = match (item.copy, body.str("MediaSourceId")) {
+                (None, Some(source)) => copy_named(jellyfin, token, item.id, source).await?,
+                _ => None,
+            };
+            let plays = jellyfin.plays();
+            let of_source =
+                source.and_then(|copy| plays.latest(token.id, item.id, Some(copy), false)).filter(|p| !p.stopped);
+            // Asked by a version's id, a play of that version: a place in one
+            // isn't counted against another's length.
+            of_source.or_else(|| plays.latest(token.id, item.id, item.copy, false))
+        }
         (None, None) => None,
     };
     let given = body.number("PositionTicks").map(|t| (t / TICKS_PER_MS).max(0));
@@ -1278,10 +1289,10 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
         jellyfin.app_reported(caller, copy, order, app).await;
     }
     let report = Report { position_ms: position, state, measures: playback::Measures::default(), touched: false };
-    // Only the play named (or, unnamed, the latest): a report for an old
-    // play never reaches a newer one, which may be another viewing. A
-    // stream opened again after a session ended goes on under the play's
-    // id.
+    // Only the play named (or, unnamed, its version's or the latest): a
+    // report for an old play never reaches a newer one, which may be another
+    // viewing. A stream opened again after a session ended goes on under the
+    // play's id.
     if let Some(live) = &play {
         // The app's own queue, shown read only: it keeps it itself.
         if let Some(serde_json::Value::Array(queue)) = body.get("NowPlayingQueue") {

@@ -826,6 +826,35 @@ async fn a_report_by_a_versions_id_counts_against_its_length() {
     }
 }
 
+/// So does one by the title's own id that names the version it's of, sent
+/// once another version plays: it's of the play it names, though that's
+/// over, and the one playing goes on where it was.
+#[tokio::test]
+async fn a_late_report_naming_its_version_counts_against_its_length() {
+    let s = server_of(VERSIONS).await;
+    let (token, _) = s.sign_in().await;
+    let (short, _) = two_versions(&s, &token).await;
+    let uri = format!("/Items/{}", s.id());
+    let opened = json(s.app(Method::GET, &uri, None, &token).await).await;
+    let long = opened["MediaSources"][0]["Id"].clone();
+    assert_ne!(long, short);
+    for version in [json!(short), long.clone()] {
+        let asked = json!({ "MediaSourceId": version });
+        let info = s.app(Method::POST, &format!("{uri}/PlaybackInfo"), Some(asked), &token).await;
+        assert_eq!(json(info).await["MediaSources"][0]["Id"], version);
+        s.clock.advance(Duration::from_secs(10));
+    }
+    // Past 90 % of the short one, under half of the long one playing now.
+    let near_its_end = DURATION_MS / 2 * 19 / 20 * TICKS_PER_MS;
+    let report = json!({ "ItemId": s.id(), "MediaSourceId": short, "PositionTicks": near_its_end });
+    let stopped = s.app(Method::POST, "/Sessions/Playing/Stopped", Some(report), &token).await;
+    assert_eq!(stopped.status(), StatusCode::NO_CONTENT);
+    let opened = json(s.app(Method::GET, &uri, None, &token).await).await;
+    assert_eq!(opened["UserData"]["Played"], true, "the short one's end");
+    let playing = json(s.web(Method::GET, "/api/v1/activity/sessions/count", None).await).await;
+    assert_eq!(playing["count"], 1, "the long one plays on");
+}
+
 /// An app that asks by the title's id is given a version to play, and may
 /// name the one it listed in its reports: they're still its play's.
 #[tokio::test]
