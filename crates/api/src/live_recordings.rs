@@ -394,7 +394,9 @@ pub(crate) async fn restore_recording(
 }
 
 /// Tells recordings' and schedules' changes to the event stream, each to
-/// its profile and the administrators, until `changes` ends.
+/// its profile and the administrators, and a library's new folder and the
+/// titles they came to or left to those who see the library, until
+/// `changes` ends.
 pub(crate) async fn send_changes(mut changes: tokio::sync::broadcast::Receiver<RecordingChange>, hub: Hub) {
     use tokio::sync::broadcast::error::RecvError;
     loop {
@@ -409,6 +411,14 @@ pub(crate) async fn send_changes(mut changes: tokio::sync::broadcast::Receiver<R
                 data.insert("recording".into(), recording.to_string().into());
                 data.insert("state".into(), state.as_str().into());
                 hub.publish(Event::new(EventType::RecordingChanged, Audience::Recording(profile), data));
+            }
+            RecordingChange::Folder { library } => {
+                hub.publish(Event::library_files_changed(library));
+            }
+            RecordingChange::Copies { libraries } => {
+                if let Some(event) = Event::works_changed(&libraries, false) {
+                    hub.publish(event);
+                }
             }
             RecordingChange::Schedule { profiles } => {
                 for profile in profiles {

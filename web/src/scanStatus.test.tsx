@@ -1,10 +1,10 @@
 // Home while a library fills: its first scan in the status strip above the
 // rows, and the works it finds arriving, marked as just found.
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { count, scanLeft, when } from "./format";
-import { at, events, me, serve, start, type Handler } from "./testing";
+import { at, events, me, serve, settled, start, type Handler } from "./testing";
 
 vi.mock("hls.js", () => ({ default: class {} }));
 
@@ -142,6 +142,7 @@ test("a member sees the first scan without a scan link", async () => {
 });
 
 test("a later scan isn't said on Home", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const stream = events();
   const sent = signedIn({
     "GET /api/v1/libraries/l1/scan": () => ({ status: 200, body: { ...scanning, first: false } }),
@@ -153,18 +154,19 @@ test("a later scan isn't said on Home", async () => {
   expect(screen.queryByRole("region", { name: /Scanning|First scan/ })).toBeNull();
   // Nor asked for again while it runs.
   const asked = sent.filter((s) => s.route === "GET /api/v1/libraries/l1/scan").length;
-  await new Promise((resolve) => setTimeout(resolve, 2500));
+  await act(() => vi.advanceTimersByTimeAsync(20_000));
   expect(sent.filter((s) => s.route === "GET /api/v1/libraries/l1/scan").length).toBe(asked);
 });
 
 test("a scan still listing is asked for until it says whether it's a first", async () => {
   const stream = events();
   let status: Record<string, unknown> = { ...scanning, first: false, listed: false };
-  signedIn({ "GET /api/v1/libraries/l1/scan": () => ({ status: 200, body: status }) });
-  start("/");
+  const sent = signedIn({ "GET /api/v1/libraries/l1/scan": () => ({ status: 200, body: status }) });
+  const { client } = start("/");
   expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
   stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  await waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/libraries/l1/scan")).toBe(true));
+  await settled(client);
   expect(screen.queryByRole("region", { name: /Scanning|First scan/ })).toBeNull();
   status = { ...scanning, first: true, listed: false };
   expect(await screen.findByRole("region", { name: "Scanning Movies" })).toBeTruthy();

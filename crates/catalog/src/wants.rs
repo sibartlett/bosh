@@ -267,8 +267,14 @@ impl Catalog {
     }
 
     /// The location of `library` at `root` on `connection`, added last
-    /// when it has none: where recordings into it are imported.
-    pub async fn location_at(&self, library: Uuid, connection: Uuid, root: &str) -> Result<Option<Uuid>, CatalogError> {
+    /// when it has none: where recordings into it are imported. And
+    /// whether it was added now. None when the library is gone.
+    pub async fn location_at(
+        &self,
+        library: Uuid,
+        connection: Uuid,
+        root: &str,
+    ) -> Result<Option<(Uuid, bool)>, CatalogError> {
         let found = sqlx::query_scalar!(
             r#"SELECT id AS "id!: Uuid" FROM locations WHERE library_id = ?1 AND connection_id = ?2 AND root = ?3"#,
             library,
@@ -277,11 +283,11 @@ impl Catalog {
         )
         .fetch_optional(self.db.read())
         .await?;
-        if found.is_some() {
-            return Ok(found);
+        if let Some(found) = found {
+            return Ok(Some((found, false)));
         }
         match self.add_location(library, NewLocation { connection, root: root.to_owned() }).await {
-            Ok(added) => Ok(added.map(|l| l.id)),
+            Ok(added) => Ok(added.map(|l| (l.id, true))),
             // Another import added it meanwhile.
             Err(CatalogError::Invalid { why: "catalog.invalid.folderAlready", .. }) => Ok(sqlx::query_scalar!(
                 r#"SELECT id AS "id!: Uuid" FROM locations WHERE library_id = ?1 AND connection_id = ?2 AND root = ?3"#,
@@ -290,7 +296,8 @@ impl Catalog {
                 root
             )
             .fetch_optional(self.db.read())
-            .await?),
+            .await?
+            .map(|found| (found, false))),
             Err(err) => Err(err),
         }
     }
@@ -355,13 +362,14 @@ impl Catalog {
     }
 
     /// Removes a recorded copy and its files' rows (the files themselves
-    /// are the caller's to delete). Returns whether there was one. In the
-    /// caller's transaction, so what deletes its recording goes with it.
+    /// are the caller's to delete). Returns the work it was a copy of, if
+    /// there was one. In the caller's transaction, so what deletes its
+    /// recording goes with it.
     pub async fn remove_recorded_copy(
         &self,
         tx: &mut Transaction<'static, Sqlite>,
         copy: Uuid,
-    ) -> Result<bool, CatalogError> {
+    ) -> Result<Option<Uuid>, CatalogError> {
         let now = self.context.now_ms();
         let Some(work) = sqlx::query_scalar!(
             r#"SELECT work_id AS "w!: Uuid" FROM copies WHERE id = ?1 AND origin = 'recorded'"#,
@@ -370,7 +378,7 @@ impl Catalog {
         .fetch_optional(&mut **tx)
         .await?
         else {
-            return Ok(false);
+            return Ok(None);
         };
         let files: Vec<Uuid> =
             sqlx::query_scalar!(r#"SELECT file_id AS "f!: Uuid" FROM copy_parts WHERE copy_id = ?1"#, copy)
@@ -386,7 +394,7 @@ impl Catalog {
             .await?;
         }
         availability(tx, work, now).await?;
-        Ok(true)
+        Ok(Some(work))
     }
 }
 

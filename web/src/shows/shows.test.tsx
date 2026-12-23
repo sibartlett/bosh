@@ -1,7 +1,7 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
-import { at, me, serve, start, type Route } from "../testing";
+import { at, me, serve, settled, start, type Route } from "../testing";
 
 // The player isn't tested here.
 vi.mock("hls.js", () => ({ default: class {} }));
@@ -1103,17 +1103,16 @@ test("what My List says about following never replaces a newer message", async (
   let answer = () => {};
   const asked = new Promise<void>((done) => (answer = done));
   const sent = followedShow({ following: null, listed: false }, { push: true, bosh: true }, asked);
-  start("/works/s1");
+  const { client } = start("/works/s1");
   await userEvent.click(await screen.findByRole("button", { name: "My List" }));
   await waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/notifications/settings")).toBe(true));
   await userEvent.click(screen.getByRole("button", { name: "More" }));
   await userEvent.click(await screen.findByText("Stop following"));
   expect(await screen.findByRole("button", { name: "Undo" })).toBeTruthy();
-  // Long enough for the answers to be read and anything they'd say to show.
-  await act(async () => {
-    answer();
-    await new Promise((done) => setTimeout(done, 50));
-  });
+  answer();
+  // The answers read, and anything they'd say shown.
+  await settled(client);
+  await act(() => new Promise((drawn) => requestAnimationFrame(drawn)));
   expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
   expect(screen.queryByText(/Added to My List/)).toBeNull();
 });

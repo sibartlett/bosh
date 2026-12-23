@@ -403,8 +403,11 @@ describe("what plays after an episode played from its download", () => {
     fireEvent(video, new Event("ended"));
     await userEvent.click(screen.getByRole("button", { name: "Leave the player" }));
     expect(leave).toHaveBeenCalled();
-    answer({ stream: "e2" });
-    await new Promise((later) => setTimeout(later, 20));
+    // The answer, and all that waited on it.
+    await act(async () => {
+      answer({ stream: "e2" });
+      await new Promise((later) => setTimeout(later, 0));
+    });
     expect(onStreamNext).not.toHaveBeenCalled();
   });
 

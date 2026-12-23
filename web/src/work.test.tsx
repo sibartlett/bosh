@@ -1809,10 +1809,7 @@ test("Forget's dialog stays until its answer when the event comes first, and the
   expect(sent.some((s) => s.route === "GET /api/v1/works/w1")).toBe(true);
 });
 
-test.each([
-  ["a scan ends", "scan_finished", { library: "l1", location: "o1", scan: 1 }],
-  ["its files are forgotten on another screen", "works_changed", { libraries: ["l1"] }],
-])("a film's open page shows its copies as they are when %s", async (_, name, data) => {
+test("a film's open page shows its copies as they are once its library's works changed", async () => {
   const stream = events();
   let gone = false;
   signedIn(
@@ -1825,8 +1822,47 @@ test.each([
   await screen.findByRole("button", { name: /^Play/ });
   expect(screen.queryByText("Can't play right now.")).toBeNull();
   gone = true;
-  stream.send(name, data);
+  stream.send("works_changed", { libraries: ["l1"] });
   expect(await screen.findByText("Can't play right now.")).toBeTruthy();
+});
+
+test("a match being saved keeps the title's page until its answer, though it's merged away by then", async () => {
+  const stream = events();
+  let merged = false;
+  let answer = () => {};
+  const waits = new Promise<void>((resolve) => (answer = resolve));
+  signedIn({
+    "GET /api/v1/metadata/candidates": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/works/w1": () =>
+      merged
+        ? { status: 404, body: { code: "not_found", message: "There's nothing here." } }
+        : { status: 200, body: tenet },
+    "GET /api/v1/works/w2": () => ({ status: 200, body: { ...tenet, id: "w2" } }),
+    "POST /api/v1/works/w1/match": async () => {
+      merged = true;
+      await waits;
+      return { status: 200, body: { work: "w2", merged: true } };
+    },
+  });
+  const user = userEvent.setup();
+  const { client } = start("/works/w1");
+  await user.click(await screen.findByRole("button", { name: "More" }));
+  await user.click(screen.getByRole("button", { name: /Fix the match/ }));
+  const dialog = screen.getByRole("dialog", { name: "Fix the match" });
+  await within(dialog).findByText(/No candidates/);
+  await user.type(within(dialog).getByRole("textbox", { name: "Id" }), "577922");
+  await user.click(within(dialog).getByRole("button", { name: "Look up" }));
+  await waitFor(() => expect(merged).toBe(true));
+  // The server says so before it answers, and a scan ends meanwhile.
+  stream.send("works_changed", { libraries: ["l1"], library: "l1" });
+  stream.send("scan_finished", { library: "l2", location: "o2", scan: 2 });
+  stream.send("works_changed", { libraries: ["l2"], library: "l2" });
+  expect(client.isFetching()).toBe(0);
+  expect(screen.queryByText("Nothing here")).toBeNull();
+  answer();
+  expect(await screen.findByText(/this copy joined it/)).toBeTruthy();
+  expect(at.current).toBe("/works/w2");
+  expect(screen.queryByText("Nothing here")).toBeNull();
 });
 
 test("labels stay in the dialog until Save and use the server's spelling", async () => {

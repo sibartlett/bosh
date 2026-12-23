@@ -26,7 +26,7 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::artwork::{LogoTone, PictureBytes, answer, serve_blob};
 use crate::error::{ApiError, ErrorCode};
-use crate::libraries::{invalid, manager, publish};
+use crate::libraries::{invalid, manager};
 
 /// The kinds of picture a work's page offers to choose.
 const CHOOSABLE: &[&str] = &["poster", "backdrop", "logo"];
@@ -602,9 +602,7 @@ pub(crate) async fn fix_and_tell(
     }
     libraries.sort_unstable();
     libraries.dedup();
-    for library in libraries {
-        publish(state, library);
-    }
+    state.hub.works_settled(&libraries);
     state.search.refresh();
     if let Err(err) = metadata::artwork::queue(&state.jobs, Class::Waiting).await {
         tracing::warn!("fetching pictures can't be queued: {err}");

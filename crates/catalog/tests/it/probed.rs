@@ -320,6 +320,32 @@ async fn failed_probes_are_tried_again_when_asked() {
 }
 
 #[tokio::test]
+async fn the_libraries_of_files_probed_since_are_found_once() {
+    let s = setup().await;
+    let start = s.catalog.changes_seen().await.unwrap();
+    s.catalog
+        .add_copy(s.location, vec![NewPart { file: facts("Heat (1995).mkv"), position: 0 }], &guess("Heat"))
+        .await
+        .unwrap();
+    let (none, seen) = s.catalog.libraries_probed_since(start).await.unwrap();
+    assert!(none.is_empty(), "found, not probed yet");
+    let library: Uuid = sqlx::query_scalar("SELECT library_id FROM locations WHERE id = ?1")
+        .bind(s.location)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    let files = s.to_probe(1).await;
+    s.catalog.probed(&files[0], &probed(Some(10_200_000), 1)).await.unwrap();
+    let (told, seen) = s.catalog.libraries_probed_since(seen).await.unwrap();
+    assert_eq!(told, [library]);
+    let (none, seen) = s.catalog.libraries_probed_since(seen).await.unwrap();
+    assert!(none.is_empty(), "told already");
+    // One that can't be read says so on its title's page.
+    s.catalog.probe_failed(&files[0], 2, ProbeFailure::Rejected, "no").await.unwrap();
+    assert_eq!(s.catalog.libraries_probed_since(seen).await.unwrap().0, [library]);
+}
+
+#[tokio::test]
 async fn copies_durations_are_recounted_from_their_parts() {
     let s = setup().await;
     s.catalog

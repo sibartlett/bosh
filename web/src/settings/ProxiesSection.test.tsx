@@ -3,7 +3,7 @@ import { act, cleanup, renderHook, screen, waitFor, within } from "@testing-libr
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
-import { me, serve, start, type Handler } from "../testing";
+import { me, serve, settled, start, type Handler } from "../testing";
 import { proxiesInBarQuery, proxiesQuery, useProxies } from "./proxies";
 
 type Proxy = {
@@ -298,6 +298,6 @@ test("the page left open shows what the top bar's check found", async () => {
   // Not an older answer over a change made since.
   act(() => void client.setQueryData(proxiesQuery.queryKey, base, { updatedAt: 3000 }));
   await waitFor(() => expect(result.current.data?.suggested).toBeNull());
-  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  await settled(client);
   expect(result.current.data?.suggested).toBeNull();
 });

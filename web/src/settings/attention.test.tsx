@@ -564,6 +564,30 @@ test("searching again and entering an id find other candidates", async () => {
   expect(await screen.findByText("Looked up by its id")).toBeTruthy();
 });
 
+test("a work waiting stays as it was asked about until its answer when the event comes first", async () => {
+  const stream = events();
+  let mine = false;
+  let answer = () => {};
+  const waits = new Promise<void>((resolve) => (answer = resolve));
+  signedIn({
+    "GET /api/v1/libraries/needs-match": () => waiting(mine ? [] : [{ ...beast, candidates: [] }]),
+    "POST /api/v1/libraries/needs-match/w1/own": async () => {
+      mine = true;
+      await waits;
+      return { status: 204 };
+    },
+  });
+  const { client } = start("/settings/libraries/match");
+  await userEvent.click(await screen.findByRole("button", { name: "Mark as your own" }));
+  await waitFor(() => expect(mine).toBe(true));
+  stream.send("works_changed", { libraries: ["l1"], library: "l1" });
+  expect(client.isFetching()).toBe(0);
+  expect(screen.getByRole("listitem", { name: /Beast/ })).toBeTruthy();
+  answer();
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Mark as your own" })).toBeNull());
+  await settled(client);
+});
+
 test("a work with no candidates offers the other ways at once, and can be marked as your own", async () => {
   const sent = signedIn({
     "GET /api/v1/libraries/needs-match": () => waiting([{ ...beast, alike: 0, candidates: [] }]),
@@ -971,6 +995,38 @@ test.each([
   stream.send("library_changed", { library: "l1", files: true });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(screen.queryByRole("button", { name: "Forget files…" })).toBeNull();
+  // The button that asked went too: focus is on the nearest left, its library's.
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("link", { name: "Edit Movies" })));
+});
+
+test("a folder's Forget backed out of gives focus back to what asked", async () => {
+  signedIn({
+    "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail({ files: 6655, missing: 120, holding: true }) }),
+  });
+  start("/settings/libraries");
+  const ask = await screen.findByRole("button", { name: "Forget files…" });
+  await userEvent.click(ask);
+  await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(document.activeElement).toBe(ask));
+});
+
+test("removing a library asked about while it's removed on another screen leaves focus on the way back", async () => {
+  const stream = events();
+  let gone = false;
+  signedIn({
+    "GET /api/v1/libraries/l1": () =>
+      gone
+        ? { status: 404, body: { code: "not_found", message: "There's nothing here." } }
+        : { status: 200, body: detail() },
+  });
+  start("/settings/libraries/l1");
+  await userEvent.click(await screen.findByRole("button", { name: "Remove Movies…" }));
+  await screen.findByRole("dialog");
+  gone = true;
+  stream.send("library_changed", { library: "l1", files: true });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+  expect(screen.getByRole("main").contains(document.activeElement)).toBe(true);
 });
 
 test.each([
@@ -1012,6 +1068,8 @@ test("a folder's question about taking it away closes once it's taken away on an
   stream.send("library_changed", { library: "l1", files: true });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(screen.queryByText("/media/More Movies")).toBeNull();
+  // The one folder left has nothing to press: the button after the list.
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add a folder" })));
 });
 
 test("a folder with missing files it isn't holding shows nothing of them", async () => {

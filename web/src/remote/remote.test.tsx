@@ -617,6 +617,7 @@ test("one row a browser: this one's other tabs aren't listed but the one playing
 
 test("a tab in front says so as it connects, and when it comes to the front", async () => {
   vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const sockets = remoteSockets();
   signedIn();
   start("/works/w1");
@@ -627,7 +628,7 @@ test("a tab in front says so as it connects, and when it comes to the front", as
   // A focus and a show together are said once.
   act(() => void globalThis.dispatchEvent(new Event("focus")));
   expect(socket.sent.filter((m) => m.type === "focus")).toHaveLength(1);
-  await new Promise((done) => setTimeout(done, 600));
+  await act(() => vi.advanceTimersByTimeAsync(600));
   act(() => void globalThis.dispatchEvent(new Event("focus")));
   expect(socket.sent.filter((m) => m.type === "focus")).toHaveLength(2);
 });
