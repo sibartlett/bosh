@@ -29,9 +29,11 @@ Choose **Sign in with Plex**. Sign in and select **Allow** in the Plex
 window. If the window doesn’t open, allow pop-ups for your Bosh server
 and try again.
 
-Back in the same Bosh tab, select your Plex server and continue. If you’re still in
-setup, finish the **Playback** step while Bosh prepares the preview.
-When it’s ready, select **Choose what comes over**.
+Back in the same Bosh tab, select your Plex server and continue.
+
+- **During setup**, finish **Playback** while Bosh prepares the preview.
+  When it’s ready, select **Choose what comes over**.
+- **From Settings**, Bosh takes you straight to **Libraries**.
 
 ## Decide what to import
 
@@ -39,9 +41,10 @@ When it’s ready, select **Choose what comes over**.
    the same files. For example, Plex might use `/movies` and Bosh might
    use `/media/Movies`. Turn off **Bring** for any library you want to skip.
 2. **People**. Choose a Bosh profile for each person in your Plex Home or
-   leave them out. Members with their own Plex account can have a separate
-   Bosh account. If Bosh asks for someone’s Plex PIN, enter it to import
-   their watch history.
+   leave them out. If Bosh asks for someone’s Plex PIN, enter it to import
+   their watch history. For a member with a Plex account, you can also
+   choose **An account of their own**. A separate Bosh account starts
+   with access to every library. Plex viewing limits don’t carry over.
 3. **What to bring**. Select the items you want to import. **What everyone watched**
    includes ratings and where each person stopped watching. You can also
    bring over collections and playlists, edits and artwork, and recording rules.
@@ -78,21 +81,29 @@ you can see how many titles kept the earlier date you added them to Plex.
   the new profile gets only the ones you brought over. Existing profiles
   keep their Bosh limits.
 
+For each separate account, open **Settings → Users** and
+[set the main profile’s viewing limits](/docs/managing-your-household/viewing-limits/#open-a-profiles-limits)
+before you set and share the password.
+
 ### Check a child’s access
 
 1. Before widening any limits, open **Settings → Users**, choose the
    account and open the child’s profile.
 2. On **Sees**, use [**Check a title**](/docs/managing-your-household/viewing-limits/#check-a-title)
-   to look up a movie they should see and one they shouldn’t. On a small
-   screen, choose **More** first.
-3. Check the reason for each result. If a label is missing, [fix the
-   title’s labels](/docs/managing-your-household/viewing-limits/#label-a-movie-or-show).
+   to look up a movie the child should see and one they shouldn’t.
+   If you used labels to hide movies in Plex, pick one of those for
+   the second check. On a small screen, choose **More** first.
+3. Read the reason for each result. If the library is closed, Bosh
+   doesn’t check labels. Before opening it, make sure the label you
+   rely on appears both on the movie and under **Hide works with these
+   labels** on the child’s profile.
+4. [Restore any missing label on the movie](/docs/managing-your-household/viewing-limits/#label-a-movie-or-show).
+   If it already has 50 labels, clear an unused one to make room.
    Check both movies again after any change.
 
 ### Check watch history and playlists
 
-Resume a movie you started in Plex and check a favorite playlist. If you
-created separate accounts, set their passwords in **Users**.
+Resume a movie you started in Plex and check a favorite playlist.
 
 If a smart collection lists unwatched shows, you’ll still see a show
 you’ve started until you’ve watched every episode in your library.

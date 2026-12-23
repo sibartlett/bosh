@@ -28,9 +28,10 @@ You may need a recovery code for two-step sign-in.
 
 - **The app opens the old address.** [Install the web app](/docs/using-bosh/install-the-web-app/)
   from the new address.
-- **Downloads are missing.** Copies stay at the old address. While online,
-  [download the titles again](/docs/using-bosh/watch-offline/#download-on-this-device)
-  at the new address.
+- **Downloads are missing.** Copies stay at the old address. On an iPhone
+  or iPad, open the new app from the Home Screen. While online, [check
+  your device and profile](/docs/using-bosh/watch-offline/#before-you-start)
+  and [download the titles again](/docs/using-bosh/watch-offline/#download-on-this-device).
 - **Push alerts stopped.** In **Account → Notifications**, [turn on push
   for this browser](/docs/using-bosh/lists-and-playlists/#hear-about-new-episodes)
   and choose **Send a test**.

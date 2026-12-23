@@ -173,9 +173,11 @@ don’t have to repeat the `export` commands in each new terminal.
 
 The proxy list, mail server and address are read-only in Settings while
 you supply them through Compose. To use a saved setting again, remove
-all its variables from `.env` and your terminal, then run
-`docker compose up -d`. For proxies, check for a [startup flag or file setting](#network)
-that also overrides the saved list.
+all its variables from `.env` and your terminal. If you used Docker
+secrets for mail, also remove `BOSH_SMTP_PASSWORD_FILE` and
+`BOSH_SMTP_USERNAME_FILE` wherever you set them, including in
+`compose.override.yaml`. Run `docker compose up -d` to apply the change.
+If the proxy list is still read-only, check for a [startup flag or file setting](#network).
 
 Only [trust addresses you’ve verified](/docs/managing-your-server/away-from-home/#trust-the-proxy).
 Use each proxy’s own address, never your whole network. Bosh won’t start

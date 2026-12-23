@@ -40,7 +40,8 @@ If **Email address (optional)** is missing, check two settings.
 2. In **Settings → Network → Address**, check which address Bosh can
    put in the link. It uses Bosh’s HTTPS address or, if none is set, the
    address **On this network**. If neither appears, ask the owner to
-   [set Bosh’s address](/docs/managing-your-server/away-from-home/#set-boshs-address).
+   [set up HTTPS](/docs/managing-your-server/away-from-home/#choose-a-way).
+   If HTTPS already works, the owner can [set Bosh’s address](/docs/managing-your-server/away-from-home/#set-boshs-address).
 
 **Invitation sent** means the mail server accepted the message. Look in
 **Settings → Users → Invitations** to see whether your friend has joined.
