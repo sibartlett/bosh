@@ -66,6 +66,7 @@ import { FromTheStart, PlayButton, whyNot } from "./play";
 import { QueueMenuItems, useQueueTarget } from "./queue/QueueMenuItems";
 import { useSetCurrentLibrary } from "./shell";
 import { languageName } from "./names";
+import { across, forward } from "./navigation/direction";
 import { subtitleLabel } from "./subtitles";
 import { Picture } from "./browse";
 import { wideWidths } from "./pictures";
@@ -2237,8 +2238,8 @@ function ArtworkDialog({ work, onClose }: { work: WorkDetail; onClose: () => voi
   });
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
     const at = kinds.findIndex((k) => k.kind === tab);
-    const by = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-    if (!by) return;
+    if (!across(event.key)) return;
+    const by = forward(event.currentTarget, event.key) ? 1 : -1;
     event.preventDefault();
     const next = kinds[(at + by + kinds.length) % kinds.length];
     if (!next) return;

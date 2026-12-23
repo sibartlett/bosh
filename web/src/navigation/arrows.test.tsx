@@ -160,13 +160,14 @@ test("Down past the last control scrolls only to what's still unread, never from
   render(
     <>
       {rail("0 0 80 40")}
-      <main data-at="100 0 900 1000">
+      <main data-at="100 0 900 2000">
         <nav data-tv="list">
           <a href="/logs" data-at="100 0 100 40">
             Logs
           </a>
         </nav>
         <button data-at="300 0 100 40">Save</button>
+        <p data-at="300 900 100 100">What saving does.</p>
       </main>
     </>,
   );
@@ -181,10 +182,13 @@ test("Down past the last control scrolls only to what's still unread, never from
   expect(scrolled).toBe(240);
   press("ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown");
   const end = scrolled;
-  // The end of the page is in sight: 1000 less a window of 768, within a step.
+  // The last line, at 1000, is in sight in a window of 768. Not the empty rest of the page.
   expect(end).toBeGreaterThanOrEqual(1000 - innerHeight);
   expect(end).toBeLessThan(1000 - innerHeight + 120);
   expect(focused()).toBe("Save");
+  // Up comes back to the control before it moves on.
+  press("ArrowUp", "ArrowUp");
+  expect(scrolled).toBe(end - 240);
 });
 
 test("Down from an open disclosure reads what it opened before passing it", () => {

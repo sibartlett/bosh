@@ -1,20 +1,37 @@
 // Past the last control that way: what's still out of sight there is
 // scrolled to in steps, so it can be read, and nothing scrolls once it's
-// all been seen.
+// all been seen. Back the other way, the control read from comes into
+// sight again before focus moves on from it.
+import type { Handler } from "./direction";
 
 const overlays = "dialog, [role=dialog], .p-queue";
 
 /** One press's share of a box `height` tall. */
 const step = (height: number) => Math.min(height * 0.4, 120);
 
-/** How far `main`'s own content reaches past the window that way, its padding aside. */
-function beyond(main: Element, down: boolean) {
-  const box = main.getBoundingClientRect();
-  const { paddingTop, paddingBottom } = getComputedStyle(main);
-  return down
-    ? box.bottom - (parseFloat(paddingBottom) || 0) - window.innerHeight
-    : -(box.top + (parseFloat(paddingTop) || 0));
+/** Where the page begins to show: below the top bar, and the server's own under it. */
+const topOfPage = () =>
+  Math.max(0, ...[...document.querySelectorAll("[data-tv=bar]")].map((bar) => bar.getBoundingClientRect().bottom));
+
+/**
+ * Whether anything written or drawn in `el` lies past `edge`. A page's box
+ * says nothing: it fills the window, and on a TV more. Last first (or first
+ * first), and only into what crosses the edge, so it's found or ruled out soon.
+ */
+function past(el: Element, edge: number, down: boolean): boolean {
+  const r = el.getBoundingClientRect();
+  const sized = r.width > 1 && r.height > 1;
+  const crosses = down ? r.bottom > edge + 1 : r.top < edge - 1;
+  if (sized && !crosses) return false;
+  const drawn = !el.childElementCount || [...el.childNodes].some((n) => n.nodeType === 3 && n.nodeValue?.trim());
+  if (drawn) return sized && getComputedStyle(el).visibility !== "hidden";
+  const inside = [...el.children];
+  if (down) inside.reverse();
+  return inside.some((child) => past(child, edge, down));
 }
+
+// What had focus as the page last scrolled past its controls.
+let readFrom: Element | null = null;
 
 /**
  * Scrolls a step from `el`: the box holding it that still can, in its open
@@ -33,21 +50,31 @@ export function scrollStep(el: Element, key: string) {
     if (overflowY !== "auto" && overflowY !== "scroll") continue;
     if (down ? box.scrollTop + box.clientHeight >= box.scrollHeight - 1 : box.scrollTop <= 0) continue;
     box.scrollBy({ top: (down ? 1 : -1) * step(box.clientHeight) });
+    readFrom = el;
     return true;
   }
-  if (!top?.matches("main") || beyond(top, down) <= 1) return false;
+  if (!top?.matches("main") || !past(top, down ? window.innerHeight : topOfPage(), down)) return false;
   window.scrollBy({ top: (down ? 1 : -1) * step(window.innerHeight) });
+  readFrom = el;
   return true;
 }
 
-/** Whether any of `el` that way is out of sight: below or above the window, or a box that scrolls it. */
+/** Whether any of `el` that way is out of sight: past the window, or a box that scrolls it. */
 export function outOfSight(el: Element, down: boolean) {
   const r = el.getBoundingClientRect();
+  const overlay = el.closest(overlays);
   for (let box = el.parentElement; box && !box.matches("body"); box = box.parentElement) {
     const { overflowY } = getComputedStyle(box);
     if (overflowY !== "auto" && overflowY !== "scroll") continue;
     const b = box.getBoundingClientRect();
     if (down ? r.bottom > b.bottom + 1 : r.top < b.top - 1) return true;
   }
-  return down ? r.bottom > window.innerHeight + 1 : r.top < 0;
+  if (overlay) return false;
+  return down ? r.bottom > window.innerHeight + 1 : r.top < topOfPage() - 1;
 }
+
+/** Back toward the control reading began from, scrolled out of sight since. */
+export const reading: Handler = ({ from, key }) => {
+  if (from !== readFrom || (key !== "ArrowUp" && key !== "ArrowDown")) return;
+  return outOfSight(from, key === "ArrowDown") && scrollStep(from, key) ? "handled" : undefined;
+};

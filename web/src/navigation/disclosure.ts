@@ -14,15 +14,13 @@ function contents(from: Element) {
 /**
  * Down from an open disclosure goes into what it opened before passing it.
  * With nothing to focus there (a table, a paragraph), it scrolls until its
- * end is in sight, and Up goes back the way it came.
+ * end is in sight.
  */
 export const disclosure: Handler = ({ from, key, nearest }) => {
-  const down = key === "ArrowDown";
-  if (!down && key !== "ArrowUp") return;
-  const opened = contents(from);
+  const opened = key === "ArrowDown" && contents(from);
   if (!opened) return;
   const stops = [...opened.querySelectorAll<HTMLElement>(focusable)].filter((el) => el !== from && shown(el));
   // A form's rows (rows.ts) already take what's opened in turn.
-  if (stops.length) return down && !from.closest("[data-nav-rows]") ? (nearest(stops) ?? undefined) : undefined;
-  return outOfSight(down ? opened : from, down) && scrollStep(from, key) ? "handled" : undefined;
+  if (stops.length) return from.closest("[data-nav-rows]") ? undefined : (nearest(stops) ?? undefined);
+  return outOfSight(opened, true) && scrollStep(from, key) ? "handled" : undefined;
 };

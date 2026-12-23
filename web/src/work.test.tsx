@@ -1034,6 +1034,12 @@ test("Choose artwork holds the choices until Save, then writes both kinds at onc
   const backdrop = within(dialog).getByRole("tabpanel", { name: "Backdrop" });
   expect(within(backdrop).getByText("TMDB · No text")).toBeTruthy();
   expect(within(dialog).getByRole("tab", { name: "Backdrop" }).getAttribute("aria-selected")).toBe("true");
+  // Right to left, the tab before is at the right.
+  document.documentElement.dir = "rtl";
+  await user.keyboard("{ArrowRight}");
+  document.documentElement.removeAttribute("dir");
+  expect(document.activeElement).toBe(posterTab);
+  await user.keyboard("{ArrowRight}");
   await user.click(within(backdrop).getByRole("radio", { name: "TMDB · No text, 3840 × 2160" }));
 
   // A changed Choose artwork asks before backing out.

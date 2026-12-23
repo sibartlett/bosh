@@ -8,12 +8,14 @@ import { shelf } from "./shelf";
 import type { Handler, Navigation } from "./direction";
 import { segments } from "./segments";
 import { rows } from "./rows";
+import { reading } from "./scroll";
 import { toolbar } from "./toolbar";
 
 const handlers: Handler[] = [
   guide,
   grid,
   search,
+  reading,
   disclosure,
   library,
   localDirection,
@@ -23,7 +25,7 @@ const handlers: Handler[] = [
   segments,
 ];
 // A dialog's form moves by rows, as a page's does. Nothing else of the page's applies in it.
-const inOverlay: Handler[] = [disclosure, rows];
+const inOverlay: Handler[] = [reading, disclosure, rows];
 
 export function navigate(input: Navigation, overlay = false) {
   for (const handler of overlay ? inOverlay : handlers) {
