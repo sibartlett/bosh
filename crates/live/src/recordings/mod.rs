@@ -705,9 +705,13 @@ impl Recordings {
 
     /// [`Recordings::add_rule`], but a spent rule for the program isn't
     /// taken up: refused as any rule the profile has. For rules brought
-    /// from elsewhere, which change none of the profile's own.
-    pub async fn add_new_rule(&self, asker: &Asker, new: NewRule) -> Result<Rule, LiveError> {
-        self.add(asker, new, &[], false).await
+    /// from elsewhere, which change none of the profile's own. Its id: the
+    /// schedule is worked out again soon after, so once this answers, all
+    /// that's left is for the caller to keep it.
+    pub async fn add_new_rule(&self, asker: &Asker, new: NewRule) -> Result<Uuid, LiveError> {
+        let id = self.add(asker, new, &[], false).await?;
+        self.reschedule_soon();
+        Ok(id)
     }
 
     /// [`Recordings::add_rule`], removing `replacing` (rules of `asker`'s
@@ -718,10 +722,19 @@ impl Recordings {
     /// this airing, a repeat, with the settings asked for, and is the one
     /// answered.
     pub async fn add_rule_replacing(&self, asker: &Asker, new: NewRule, replacing: &[Uuid]) -> Result<Rule, LiveError> {
-        self.add(asker, new, replacing, true).await
+        let id = self.add(asker, new, replacing, true).await?;
+        // The rule is made either way: a schedule that can't be worked out
+        // now is worked out at the next tick.
+        if let Err(err) = self.schedule().await {
+            tracing::warn!("the schedule can't be worked out after a rule was made: {err}");
+            self.reschedule_soon();
+        }
+        self.rule(asker, id).await
     }
 
-    async fn add(&self, asker: &Asker, new: NewRule, replacing: &[Uuid], pick_up: bool) -> Result<Rule, LiveError> {
+    /// Saves a rule, and drops those it replaces: the one it made or took
+    /// up. The schedule is the caller's to work out again.
+    async fn add(&self, asker: &Asker, new: NewRule, replacing: &[Uuid], pick_up: bool) -> Result<Uuid, LiveError> {
         let inner = &self.0;
         check_padding(new.padding_before, new.padding_after)?;
         let keep = new.keep.unwrap_or(Keep::All);
@@ -870,8 +883,7 @@ impl Recordings {
                 tracing::warn!("a replaced rule's want can't be dropped: {err}");
             }
         }
-        self.schedule().await?;
-        self.rule(asker, id).await
+        Ok(id)
     }
 
     /// The rule of `profile` for what a rule of `kind`, made from the

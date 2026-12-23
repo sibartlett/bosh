@@ -23,7 +23,7 @@ use std::io::Cursor;
 use std::time::Duration;
 
 use catalog::{
-    Access, CatalogError, Collection, CollectionChange, CollectionKind, Edit, MarkersBrought as Markers, NewCollection,
+    Access, CatalogError, Collection, CollectionChange, CollectionKind, MarkersBrought as Markers, NewCollection,
     RowPlace, RuleScope, SmartRule,
 };
 use integrations::Secret;
@@ -1687,24 +1687,21 @@ impl MovingIn {
                 run.progress.care.edits.kept_here += 1;
                 continue;
             }
-            let edits = [(field.to_owned(), Edit::Set(value.clone()))];
-            // As one to a pick-up: a field here with no record would read as
-            // edited here.
+            // A rating Plex gives with its country (`gb/15`) is read by that
+            // country's table.
+            let country = match field {
+                "content_rating" => item.content_rating.as_deref().and_then(plex_rating_country),
+                _ => None,
+            };
+            // As one: a field here with no record would read as edited here.
             let edited = async {
-                if catalog.edit_work(work, &edits).await?.is_none() {
+                let mut tx = self.inner.store.db().write().await?;
+                if !catalog.bring_edit(&mut tx, work, field, value.clone(), country).await? {
                     return Ok(false);
                 }
+                store::Store::set_brought_in(&mut tx, &run.server_id, "edit", &key, Some(work), Some(&text)).await?;
+                tx.commit().await?;
                 told.writing(work);
-                // A rating Plex gives with its country (`gb/15`) is read
-                // by that country's table.
-                if field == "content_rating"
-                    && let Some(country) = item.content_rating.as_deref().and_then(plex_rating_country)
-                    && catalog.set_rating_country(work, country).await?
-                {
-                    // A page may have refreshed since the field was written.
-                    told.writing(work);
-                }
-                self.inner.store.set_brought(&run.server_id, "edit", &key, Some(work), Some(&text)).await?;
                 Ok::<_, CatalogError>(true)
             };
             match self.write(run, edited).await? {

@@ -76,7 +76,7 @@ pub use box_sets::{
     BoxSetEntry, BoxSetInfo, BoxSetPart, BoxSetPartInfo, BoxSetPictures, BoxSetPoster, BoxSetToFetch, BoxSetView,
     BoxSetsPage,
 };
-pub use brought::{Brought, BroughtCounts, BroughtPlay, FoundWork};
+pub use brought::{Brought, BroughtChanges, BroughtCounts, BroughtPlay, FoundWork};
 pub use browse::{HomeArrival, LibraryChanges};
 pub use close_calls::{CLOSE_CALLS_AT_MOST, CloseCallList, CloseCallOf, Closed, Rechecked, Revisit};
 pub use collections::{

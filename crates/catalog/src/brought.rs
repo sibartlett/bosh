@@ -45,6 +45,15 @@ pub struct BroughtCounts {
     pub ratings: u64,
 }
 
+/// The works [`Catalog::bring`] changed, each with its number and what of
+/// it changed, for [`Catalog::tell_brought`].
+#[derive(Debug)]
+#[must_use = "a change committed is sent with `tell_brought`"]
+pub struct BroughtChanges {
+    profile: Uuid,
+    works: Vec<(Uuid, i64, Vec<DataField>)>,
+}
+
 /// One of a person's plays on Plex, to bring into History.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BroughtPlay {
@@ -151,18 +160,22 @@ impl Catalog {
     /// Brings `items`, one person's data from Plex, to `profile`, in one
     /// change: watched where Plex says (a work watched here stays as it
     /// is), a resume point where there's none further on here, a rating
-    /// where there's none here. Works gone meanwhile are left out. Each
-    /// change takes the profile's next number and goes out to
-    /// [`Catalog::people_changes`].
-    pub async fn bring(&self, profile: Uuid, items: &[Brought]) -> Result<BroughtCounts, CatalogError> {
+    /// where there's none here. Works gone meanwhile are left out. The
+    /// caller records them as brought in the same transaction, then sends
+    /// what changed ([`Catalog::tell_brought`]).
+    pub async fn bring(
+        &self,
+        tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
+        profile: Uuid,
+        items: &[Brought],
+    ) -> Result<(BroughtCounts, BroughtChanges), CatalogError> {
         let now = self.context.now_ms();
         let mut counts = BroughtCounts::default();
         let mut changes = Vec::new();
-        let mut tx = self.db.write().await?;
         for item in items {
             let exists =
                 sqlx::query_scalar!(r#"SELECT EXISTS (SELECT 1 FROM works WHERE id = ?1) AS "x!: bool""#, item.work)
-                    .fetch_one(&mut *tx)
+                    .fetch_one(&mut **tx)
                     .await?;
             if !exists {
                 continue;
@@ -173,7 +186,7 @@ impl Catalog {
                 profile,
                 item.work
             )
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut **tx)
             .await?;
             let (watched_here, rating_here) = here.as_ref().map_or((false, None), |r| (r.watched, r.rating));
             let mut fields = Vec::new();
@@ -191,7 +204,7 @@ impl Catalog {
                     let at = last_viewed.unwrap_or(now);
                     let at = if rewatching { at.saturating_sub(1) } else { at };
                     let times = item.views.clamp(1, TIMES_AT_MOST);
-                    let s = next_seq(&mut tx, profile).await?;
+                    let s = next_seq(tx, profile).await?;
                     seq = Some(s);
                     sqlx::query!(
                         "INSERT INTO work_states (profile_id, work_id, watched, times_watched, last_watched, seq)
@@ -205,7 +218,7 @@ impl Catalog {
                         at,
                         s
                     )
-                    .execute(&mut *tx)
+                    .execute(&mut **tx)
                     .await?;
                     fields.push(DataField::Watched);
                 }
@@ -217,7 +230,7 @@ impl Catalog {
                         r#"SELECT edition_key AS "edition!: String", duration FROM copies WHERE id = ?1"#,
                         copy
                     )
-                    .fetch_optional(&mut *tx)
+                    .fetch_optional(&mut **tx)
                     .await?
                     .map_or((String::new(), None), |r| (r.edition, r.duration)),
                     None => (String::new(), None),
@@ -230,13 +243,13 @@ impl Catalog {
                     edition,
                     position
                 )
-                .fetch_one(&mut *tx)
+                .fetch_one(&mut **tx)
                 .await?;
                 if !further {
                     let s = match seq {
                         Some(s) => s,
                         None => {
-                            let s = next_seq(&mut tx, profile).await?;
+                            let s = next_seq(tx, profile).await?;
                             seq = Some(s);
                             s
                         }
@@ -260,7 +273,7 @@ impl Catalog {
                         updated,
                         s
                     )
-                    .execute(&mut *tx)
+                    .execute(&mut **tx)
                     .await?;
                     fields.push(DataField::Progress);
                 }
@@ -271,7 +284,7 @@ impl Catalog {
                     let s = match seq {
                         Some(s) => s,
                         None => {
-                            let s = next_seq(&mut tx, profile).await?;
+                            let s = next_seq(tx, profile).await?;
                             seq = Some(s);
                             s
                         }
@@ -286,7 +299,7 @@ impl Catalog {
                         now,
                         s
                     )
-                    .execute(&mut *tx)
+                    .execute(&mut **tx)
                     .await?;
                     fields.push(DataField::Rating);
                 }
@@ -295,14 +308,16 @@ impl Catalog {
                 changes.push((item.work, seq, fields));
             }
         }
-        tx.commit().await?;
-        // A few messages, in order, each saying what changed of each of
-        // its works, so a long list brought doesn't overrun what a receiver
-        // keeps.
-        for change in PeopleChange::chunked(profile, changes) {
+        Ok((counts, BroughtChanges { profile, works: changes }))
+    }
+
+    /// Sends what [`Catalog::bring`] changed to [`Catalog::people_changes`],
+    /// once it's committed: a few messages, in order, so a long list brought
+    /// doesn't overrun what a receiver keeps.
+    pub fn tell_brought(&self, changes: BroughtChanges) {
+        for change in PeopleChange::chunked(changes.profile, changes.works) {
             self.changed(change);
         }
-        Ok(counts)
     }
 
     /// Brings a person's plays into History, each a finished play of its

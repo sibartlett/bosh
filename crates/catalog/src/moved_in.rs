@@ -70,6 +70,28 @@ impl Catalog {
         Ok(out)
     }
 
+    /// Makes `value` the owner's for `work`'s `field`, as
+    /// [`Catalog::edit_work`] does, a rating given in `country` read as that
+    /// country's. False if there's no such work. The caller records it in
+    /// the same transaction.
+    pub async fn bring_edit(
+        &self,
+        tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
+        work: Uuid,
+        field: &str,
+        value: serde_json::Value,
+        country: Option<&str>,
+    ) -> Result<bool, CatalogError> {
+        let edits = crate::edits::checked(&[(field.to_owned(), crate::Edit::Set(value))])?;
+        if self.write_edits(tx, work, edits).await?.is_none() {
+            return Ok(false);
+        }
+        if let Some(country) = country {
+            crate::labels::set_rating_country(tx, work, country).await?;
+        }
+        Ok(true)
+    }
+
     /// `work`'s picture of `kind` chosen by the owner, if one is: its
     /// hash, once it's fetched (one chosen from a provider may not be yet).
     pub async fn owner_picture(&self, work: Uuid, kind: &str) -> Result<Option<Option<String>>, CatalogError> {

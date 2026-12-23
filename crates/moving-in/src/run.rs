@@ -1369,9 +1369,12 @@ impl MovingIn {
                 let done: Vec<(String, String)> =
                     items.iter().map(|i| (i.rating_key.clone(), person.clone())).collect();
                 let mut progress = run.progress.clone();
-                // Counted as it's brought: picked up in between, what the
-                // report counts would be short of what came.
+                // Marked brought and counted in the same write: halted in
+                // between, it would be brought again, over what changed here
+                // since, and the report's counts would be short.
                 let bring = async {
+                    let mut tx = self.inner.store.db().write().await.map_err(failed)?;
+                    let mut changes = None;
                     if let Some(profile) = profiles.get(&person) {
                         let brought: Vec<Brought> = items
                             .iter()
@@ -1384,14 +1387,23 @@ impl MovingIn {
                                 rating: i.rating,
                             })
                             .collect();
-                        let counts = self.inner.catalog.bring(*profile, &brought).await.map_err(failed)?;
+                        let (counts, changed) =
+                            self.inner.catalog.bring(&mut tx, *profile, &brought).await.map_err(failed)?;
+                        changes = Some(changed);
                         if let Some(p) = progress.people.iter_mut().find(|p| p.plex_user == person) {
                             p.watched += counts.watched;
                             p.resume_points += counts.resume_points;
                             p.ratings += counts.ratings;
                         }
                     }
-                    self.inner.store.brought(run.id, &done, &run.step, &progress).await.map_err(failed)
+                    store::Store::set_states_brought_in(&mut tx, run.id, &done, &run.step, &progress)
+                        .await
+                        .map_err(failed)?;
+                    tx.commit().await.map_err(failed)?;
+                    if let Some(changes) = changes {
+                        self.inner.catalog.tell_brought(changes);
+                    }
+                    Ok::<_, JobError>(())
                 };
                 self.write(run, bring).await??;
                 run.progress = progress;

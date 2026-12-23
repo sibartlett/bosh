@@ -262,6 +262,12 @@ impl Setup {
         }
     }
 
+    async fn execute(&self, sql: &'static str) {
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::query(sql).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+
     async fn schedule(&self, asker: &Asker) -> Vec<RecordingView> {
         self.recordings.schedule_of(asker, T0 - 600 * MINUTE, T0 + 7 * 1440 * MINUTE).await.unwrap()
     }
@@ -1261,6 +1267,35 @@ async fn a_recordings_feed_that_stops_playing_leaves_later_airings_and_other_pro
     let next = all.iter().find(|r| start_of(r) == 120).unwrap();
     assert_eq!((next.state, next.reason.as_deref()), (RecordingState::Scheduled, None));
     s.recordings.pause_all().await;
+}
+
+/// A rule saved is made, though the schedule can't be worked out just
+/// after: what it records comes at the next round.
+#[tokio::test]
+async fn a_rule_is_made_though_the_schedule_fails_after_it() {
+    let s = setup().await;
+    s.provider("a", &[("News", "news.uk"), ("Two", "two.uk")], 2).await;
+    s.guide(&[
+        P("news.uk", 10, 30, "Big Match", "<sub-title>Final</sub-title>"),
+        P("two.uk", 300, 30, "Small Match", "<sub-title>Final</sub-title>"),
+    ])
+    .await;
+    let (news, two) = (s.channel("News").await, s.channel("Two").await);
+    s.execute(
+        "CREATE TRIGGER refuse_recording BEFORE INSERT ON live_recordings BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    )
+    .await;
+    let made = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, news, 10, s.shows)).await.unwrap();
+    let brought = s.recordings.add_new_rule(&sam(), Setup::rule(RuleKind::Program, two, 300, s.shows)).await.unwrap();
+    assert!(s.recordings.schedule().await.is_err(), "refused still");
+    s.recordings.reschedule_soon();
+    s.execute("DROP TRIGGER refuse_recording").await;
+    s.recordings.tick().await.unwrap();
+    let mut rules: Vec<_> = s.schedule(&sam()).await.into_iter().filter_map(|r| r.rule).collect();
+    rules.sort();
+    let mut expected = vec![made.id, brought];
+    expected.sort();
+    assert_eq!(rules, expected);
 }
 
 #[tokio::test]

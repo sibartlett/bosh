@@ -198,7 +198,10 @@ async fn imported_progress_recovers_duration_only_from_the_saved_copy() {
         position: Some(90_000),
         rating: None,
     };
-    catalog.bring(SAM, &[imported(episode), imported(other)]).await.unwrap();
+    let mut tx = db.write().await.unwrap();
+    let (_, changes) = catalog.bring(&mut tx, SAM, &[imported(episode), imported(other)]).await.unwrap();
+    tx.commit().await.unwrap();
+    catalog.tell_brought(changes);
     let saved = catalog.progress(SAM, episode, "").await.unwrap().unwrap();
     assert_eq!((saved.position, saved.duration), (90_000, None));
 

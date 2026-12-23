@@ -171,13 +171,13 @@ impl MovingIn {
         // As one: a rule made and not kept would be made again.
         let made = async {
             let made = recordings.add_new_rule(&asker, new).await?;
-            let kept = self.inner.store.set_brought(&run.server_id, "rule", &rule.key, Some(made.id), None).await;
+            let kept = self.inner.store.set_brought(&run.server_id, "rule", &rule.key, Some(made), None).await;
             Ok::<_, LiveError>((made, kept))
         };
         match self.write(run, made).await? {
             Ok((made, kept)) => {
                 kept.map_err(failed)?;
-                outcome.rule = Some(made.id);
+                outcome.rule = Some(made);
                 outcome.made = true;
             }
             Err(LiveError::Invalid { why, .. }) => {
