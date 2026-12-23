@@ -519,6 +519,7 @@ function HomeCarousel({
             widths={wideWidths}
             sizes={backdropSizes}
             eager
+            first
             onLoad={() => setCame(shown ?? null)}
             onError={() => setCame(shown ?? null)}
           />

@@ -64,6 +64,8 @@ export function Picture(props: {
   widths?: readonly number[];
   sizes?: string;
   eager?: boolean;
+  /** Fetched ahead of the page's other pictures. */
+  first?: boolean;
   onLoad?: () => void;
   onError?: () => void;
 }) {
@@ -81,6 +83,7 @@ export function Picture(props: {
       width={props.width ?? undefined}
       height={props.height ?? undefined}
       loading={props.eager ? "eager" : "lazy"}
+      fetchPriority={props.first ? "high" : undefined}
       decoding="async"
       onLoad={() => {
         setLoaded(true);
