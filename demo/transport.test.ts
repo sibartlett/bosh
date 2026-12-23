@@ -1754,3 +1754,15 @@ test("an episode begun or marked by mistake puts its announcement off", async ()
     expect(await kinds()).toContain("new_episodes");
   });
 });
+
+test("the page is told once a requested title arrives, whenever it asks", async () => {
+  await timed(async (later) => {
+    const demo = transport(createDemoClock());
+    const body = JSON.stringify({ work: requestable });
+    expect(demo.moving().arrived).toBe(0);
+    await demo(url("/requests"), { method: "POST", body });
+    expect(demo.moving()).toEqual({ any: true, arrived: 0 });
+    later(60_000);
+    expect(demo.moving().arrived).toBeGreaterThan(0);
+  });
+});

@@ -9,6 +9,9 @@ import films from "./media.json";
 /** What changes as time passes, beside requests: downloads, the bell and the requestable title's page. */
 const moves = [["downloads"], ["activity", "downloads"], ["notifications"], ["work", requestableMovie]];
 
+/** The arrival every page has been asked again for. Kept here, as the full-screen players take the menu away. */
+let shown: number | undefined;
+
 const credits = [...films, ...artwork];
 
 export function DemoTools({
@@ -16,23 +19,25 @@ export function DemoTools({
   moving,
 }: {
   restart: () => void;
-  moving: () => { any: boolean; coming: boolean };
+  moving: () => { any: boolean; arrived: number };
 }) {
   const client = useQueryClient();
   useEffect(() => {
     // The demo has no server event stream. Refresh only the views that can change on a timer.
-    let was = { any: true, coming: moving().coming };
+    let wasMoving = true;
+    shown ??= moving().arrived;
     const timer = setInterval(() => {
       if (document.hidden) return;
-      const now = moving();
+      const { any, arrived } = moving();
       // A title that arrives can show anywhere: every page loaded asks again, once.
-      if (was.coming && !now.coming) void client.invalidateQueries();
+      if (arrived > shown!) void client.invalidateQueries();
       // Once more after the last change, to show how it ended.
-      else if (now.any || was.any) {
+      else if (any || wasMoving) {
         refreshRequests(client);
         for (const queryKey of moves) void client.invalidateQueries({ queryKey });
       }
-      was = now;
+      wasMoving = any;
+      shown = arrived;
     }, 2000);
     return () => clearInterval(timer);
   }, [client, moving]);

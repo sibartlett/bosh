@@ -820,10 +820,13 @@ export function createTransport(
     }
     return method === "GET" ? missing() : unavailable();
   };
-  /** Whether time alone will change what's shown, and whether the requested title is still to come. */
+  /** Whether time alone will change what's shown, and when what's here was requested: 0 until it comes. */
   function moving() {
     const coming = onItsWay(lib);
-    return { any: coming || downloads.moving() || (state.episodeArrivesAt ?? 0) > Date.now(), coming };
+    return {
+      any: coming || downloads.moving() || (state.episodeArrivesAt ?? 0) > Date.now(),
+      arrived: coming ? 0 : (lib.request?.made ?? 0),
+    };
   }
   return Object.assign(handle, { moving });
 }
