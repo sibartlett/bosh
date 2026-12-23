@@ -1,8 +1,8 @@
 # Notifications
 
 Status: **draft**. The server keeps profile history and choices and sends
-web push for new episodes of followed shows, new sign-ins and repeated
-sign-in failures. The web client has the bell, Follow and notification settings.
+web push for new episodes of followed shows, requests ready to watch,
+new sign-ins and repeated sign-in failures. The web client has the bell, Follow and notification settings.
 Email, ntfy and Discord are available when an administrator enables them.
 Meets NOTE-1 to NOTE-4 in the [overview](overview.md#notifications-note).
 
@@ -41,7 +41,7 @@ Each profile turns these on or off for itself:
 | `list_available` | A movie or show in My List becomes available, from any location or paired server | On |
 | `recording_done` | A recording the profile scheduled finished, finished cut short, failed or was missed, with why ([live.md](live.md#recordings)) | On |
 | `recording_at_risk` | A recording the profile scheduled can't get a provider connection: a day ahead, and again an hour before | On |
-| `requests` | A request ready to watch, and from phase 8 approved or declined; once notifications are built, as requests ship first ([automation.md](automation.md#phase-7-requests-through-radarr-and-sonarr)); ready to watch takes the place of `list_available` for the same work, unless the profile has `requests` off on every channel | On |
+| `requests` | A request ready to watch ([automation.md](automation.md#phase-7-requests-through-radarr-and-sonarr)), and from phase 8 approved or declined; ready to watch takes the place of `list_available` for the same work, unless the profile has `requests` off on every channel | On |
 | `download_ready` | A converted download the profile asked for, in the web client or a native app, is ready, or failed, with why ([playback.md](playback.md#converted-downloads)); its device is told, and nudged when it's ready or stalled, by web push ([Downloads by web push](#downloads-by-web-push), built ahead) | On |
 
 - What the profile's limits hide never causes a notification: a new
@@ -547,9 +547,8 @@ server even if a client omits the corresponding controls.
 - **Phase 2**: servers' kinds, for your own servers.
 - **Phase 3**: recordings and Live TV kinds, and `subscription_expiring`.
 - **Phase 4**: the kinds for friends' servers.
-- **Requests**: ready to watch once notifications are built (requests
-  ship first, in phase 7); approved and declined from phase 8, once
-  notifications are built ([automation.md](automation.md#phase-8-approvals)).
+- **Requests**: ready to watch, for phase 7's requests; approved and
+  declined come with phase 8 ([automation.md](automation.md#phase-8-approvals)).
 - **Under consideration**: more notifiers and webhooks as extensions.
 
 ## Errors
