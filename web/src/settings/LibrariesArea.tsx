@@ -8,7 +8,7 @@
 // Taking a folder away and removing a library ask first; nothing on disk
 // is ever touched.
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useOpened } from "../ui/useOpened";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
@@ -38,6 +38,7 @@ import {
   Problem,
   Skeleton,
 } from "../ui";
+import { focusable } from "../ui/focusable";
 import { aboutFields, AreaHead, asError, Choose, fieldError, Section, useEdited, useFlash, useSay } from "./common";
 import { countryChoices, followsServer, languageChoices, ownLanguageName, serversChoice } from "./places";
 import { LibraryTabs } from "./attention";
@@ -450,6 +451,39 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
 }
 
 /**
+ * While `asking` a question, remembers what's around the button that asked
+ * it: if both go (the files or the folder went on another screen), focus
+ * goes to the control that was nearest it (its row's, then its library's,
+ * then the page's) rather than nowhere.
+ */
+function useFocusNearby(asking: boolean) {
+  useLayoutEffect(() => {
+    // The dialog, opened after this, takes focus from it.
+    const opener = document.activeElement;
+    const main = opener?.closest("main");
+    if (!asking || !opener || !main) return;
+    const controls = [...main.querySelectorAll<HTMLElement>(focusable)];
+    const at = controls.indexOf(opener as HTMLElement);
+    const nearest = [...controls.slice(at + 1), ...controls.slice(0, at).reverse()];
+    const around: Element[] = [];
+    for (let el = opener.parentElement; el && main.contains(el); el = el.parentElement) around.push(el);
+    return () => {
+      requestAnimationFrame(() => {
+        for (const part of around) {
+          if (!part.isConnected) continue;
+          // What's there now last, for a page drawn anew.
+          for (const el of [...nearest, ...part.querySelectorAll<HTMLElement>(focusable)]) {
+            // The browser gave it back, or this did.
+            if (document.activeElement && document.activeElement !== document.body) return;
+            if (part.contains(el)) el.focus();
+          }
+        }
+      });
+    };
+  }, [asking]);
+}
+
+/**
  * Forgetting a folder's files, asked first: `ask` opens the question,
  * `dialog` is it while open. Forgotten, the folder and the titles that
  * had its files are read again, and `said` says it.
@@ -481,6 +515,7 @@ function useForget(props: {
       say(props.said(t("libraries.files", { count: answer.files, shown: count(answer.files) })));
     },
   });
+  useFocusNearby(asking);
   // Nothing's left to ask about.
   if (asking && props.none && !forget.isPending) setAsking(false);
   const dialog = asking && (
@@ -748,6 +783,7 @@ function EditLibrary({ library, canScan }: { library: Detail; canScan: boolean }
   const [saved, setSaved] = useState<{ name?: boolean; place?: boolean; folders?: boolean }>({});
   const [takingAway, setTakingAway] = useState<{ id: string; root: string } | null>(null);
   const [removing, setRemoving] = useState(false);
+  useFocusNearby(takingAway !== null || removing);
   const key = libraryQuery(library.id).queryKey;
   const refresh = () => {
     void client.invalidateQueries({ queryKey: key });
