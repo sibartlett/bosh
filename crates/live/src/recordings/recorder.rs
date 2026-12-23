@@ -492,8 +492,12 @@ impl Recordings {
             let root = backend
                 .root(&root_dir.to_string_lossy())
                 .map_err(|err| LiveError::Provider(format!("live.local: {err}")))?;
-            let location =
+            let (location, new) =
                 inner.catalog.location_at(r.library, connection, &root).await?.ok_or(LiveError::NotFound("library"))?;
+            if new {
+                // It stays, whatever comes of this import.
+                let _ = inner.changes.send(super::RecordingChange::Folder { library: r.library });
+            }
             let source = backend.at(&root).map_err(|err| LiveError::Provider(format!("live.local: {err}")))?;
             let source_path =
                 SourcePath::new(relative.clone()).map_err(|err| LiveError::Provider(format!("live.local: {err}")))?;

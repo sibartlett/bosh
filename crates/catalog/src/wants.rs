@@ -267,8 +267,14 @@ impl Catalog {
     }
 
     /// The location of `library` at `root` on `connection`, added last
-    /// when it has none: where recordings into it are imported.
-    pub async fn location_at(&self, library: Uuid, connection: Uuid, root: &str) -> Result<Option<Uuid>, CatalogError> {
+    /// when it has none: where recordings into it are imported. And
+    /// whether it was added now. None when the library is gone.
+    pub async fn location_at(
+        &self,
+        library: Uuid,
+        connection: Uuid,
+        root: &str,
+    ) -> Result<Option<(Uuid, bool)>, CatalogError> {
         let found = sqlx::query_scalar!(
             r#"SELECT id AS "id!: Uuid" FROM locations WHERE library_id = ?1 AND connection_id = ?2 AND root = ?3"#,
             library,
@@ -277,11 +283,11 @@ impl Catalog {
         )
         .fetch_optional(self.db.read())
         .await?;
-        if found.is_some() {
-            return Ok(found);
+        if let Some(found) = found {
+            return Ok(Some((found, false)));
         }
         match self.add_location(library, NewLocation { connection, root: root.to_owned() }).await {
-            Ok(added) => Ok(added.map(|l| l.id)),
+            Ok(added) => Ok(added.map(|l| (l.id, true))),
             // Another import added it meanwhile.
             Err(CatalogError::Invalid { why: "catalog.invalid.folderAlready", .. }) => Ok(sqlx::query_scalar!(
                 r#"SELECT id AS "id!: Uuid" FROM locations WHERE library_id = ?1 AND connection_id = ?2 AND root = ?3"#,
@@ -290,7 +296,8 @@ impl Catalog {
                 root
             )
             .fetch_optional(self.db.read())
-            .await?),
+            .await?
+            .map(|found| (found, false))),
             Err(err) => Err(err),
         }
     }

@@ -416,6 +416,17 @@ impl Setup {
     }
 }
 
+/// The libraries `changes` has told got a folder.
+fn folders_told(changes: &mut tokio::sync::broadcast::Receiver<RecordingChange>) -> Vec<Uuid> {
+    let mut libraries = Vec::new();
+    while let Ok(change) = changes.try_recv() {
+        if let RecordingChange::Folder { library } = change {
+            libraries.push(library);
+        }
+    }
+    libraries
+}
+
 /// Waits until `changes` tells of recording `id` reaching `state`.
 async fn until_told(changes: &mut tokio::sync::broadcast::Receiver<RecordingChange>, id: Uuid, state: RecordingState) {
     let told = async {
@@ -613,6 +624,7 @@ async fn a_recording_fails_over_mid_way_and_is_imported_as_a_copy() {
     let generations = || [owner(), sam(), kim()].map(|asker| s.recordings.generation(&asker).seen);
     let [owners, sams, kims] = generations();
     let all = s.recordings.generation(&owner()).all;
+    let mut changes = s.recordings.changes();
 
     s.at(10).await;
     s.until_written(id, 0).await;
@@ -629,6 +641,9 @@ async fn a_recording_fails_over_mid_way_and_is_imported_as_a_copy() {
     s.until_written(id, s.written(id)).await;
     s.at(40).await;
     s.until_state(id, RecordingState::Recorded).await;
+
+    // The recordings' folder is one of the library's now.
+    assert_eq!(folders_told(&mut changes), [s.shows]);
 
     let done = s.recordings.recording(&sam(), id).await.unwrap();
     assert!(!done.incomplete, "the tuner wrote on without a gap");
@@ -725,12 +740,13 @@ async fn a_rule_keeps_its_latest_or_what_its_profile_has_not_watched() {
     assert_eq!(planned.len(), 3);
     // Keeping runs once a recording's import is written, so its deletes
     // are waited for as they're told.
-    let mut changes = s.recordings.changes();
+    let (mut changes, mut folders) = (s.recordings.changes(), s.recordings.changes());
     for &id in &planned {
         s.record_through(id).await;
     }
     // The first went once the third came.
     until_told(&mut changes, planned[0], RecordingState::Deleted).await;
+    assert_eq!(folders_told(&mut folders), [s.shows], "the first added the folder, for all three");
     assert_eq!(s.state_of(planned[0]).await, RecordingState::Deleted);
     assert_eq!(s.state_of(planned[1]).await, RecordingState::Recorded);
     let kept = s.recordings.recordings(&sam()).await.unwrap();

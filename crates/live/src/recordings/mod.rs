@@ -430,6 +430,8 @@ pub enum RecordingChange {
     Changed { recording: Uuid, profile: Uuid, state: RecordingState },
     /// These profiles' schedules changed.
     Schedule { profiles: Vec<Uuid> },
+    /// `library` got a folder it hadn't, for a recording imported into it.
+    Folder { library: Uuid },
 }
 
 /// How often recordings look at the clock, and try again.
