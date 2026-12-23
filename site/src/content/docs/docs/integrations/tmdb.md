@@ -93,8 +93,8 @@ command again.
 ## If details are missing
 
 - **One wrong title.** Check the [file name and year](/docs/managing-your-server/media-folders/#name-movies-and-episodes).
-  For a remake, use **Enter an id** with the number from the right
-  movie’s TMDB page.
+  For a remake, [correct the match](/docs/managing-your-server/libraries/#correct-a-match)
+  using the release year or the number from the right movie’s TMDB page.
 - **Right title, missing poster.** Check whether TMDB has a poster for
   that movie. If summaries appear but many posters are missing, check
   that the server can reach `image.tmdb.org` over HTTPS.

@@ -110,8 +110,10 @@ separately after joining.
 
 ## Turn on email notifications
 
-As an administrator, open **Settings → Connections → Manage mail
-server → Notification settings**. Check **Available to**.
+As an administrator, open **Settings → Connections**. If you see
+**Set up email**, [connect a mail server](#connect-in-settings) first.
+Then open **Manage mail server → Notification settings** and check
+**Available to**.
 
 - If email is already on, leave the setting as it is to [test delivery](#send-a-test-email).
   Changing **Everyone** to **Administrators only** cancels members’

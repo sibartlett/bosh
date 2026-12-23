@@ -34,12 +34,20 @@ For a movie Bosh couldn’t identify, go to **Settings → Libraries →
 Needs a match**. If Bosh picked the wrong movie, open the movie’s
 menu and choose **Fix the match**.
 
-1. Compare the titles and release years. For example, you might have
-   the 1984 version of *Dune* instead of the 2021 film.
-2. If the right movie is missing, use **Search again** with the title
-   and year. If you know the TMDB number, use **Enter an id**.
-3. Select **Choose** beside the right result. Open the movie in your
-   library to check the title and poster.
+1. Compare titles and release years. For example, you might have the
+   1984 version of *Dune* instead of the 2021 film. If the right movie
+   is missing, use **Search again** with the title and year.
+2. Follow the steps for the screen you’re on.
+   - **Needs a match** — To search by TMDB number, expand **Not these?**
+     if necessary, enter the number under **Enter an id** and choose
+     **Look up** to preview the result. If **Also match** is checked,
+     clear it to change only this movie. Select **Choose** beside the
+     right result.
+   - **Fix the match** — Select **Choose** beside a search result.
+     If you use **Enter an id** instead, double-check the number on
+     the movie’s TMDB page first. **Look up** applies the match
+     immediately and can merge the movie with another in your library.
+3. Open the movie in your library to check the title and poster.
 
 If the match is right and you just want to change the summary, choose
 **Edit details** from the movie’s menu, make your changes and choose **Save**.

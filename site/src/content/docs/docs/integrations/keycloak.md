@@ -18,6 +18,18 @@ another browser. Bosh uses one OpenID Connect provider at a time.
 If you’re switching, [check everyone’s access](/docs/managing-your-server/single-sign-on/#before-you-switch-providers)
 while the old provider works.
 
+### Reconnect an existing realm
+
+If you’ve connected this realm to Bosh before, saving in Settings or
+restarting with Docker Compose can restore account links and group
+rules. This can happen the first time you use Settings after Compose.
+
+In the Keycloak Admin Console, select your realm and open **Clients**.
+If you still have a client dedicated to this Bosh server, open it and
+pause sign-in before making changes. Turn off **Enabled** and confirm
+**Disable**. This pauses sign-in for everyone using that client.
+Leave it off until you’ve [checked the rules in Bosh](#test-the-connection).
+
 ## Copy the redirect address
 
 Keycloak sends the browser back to Bosh at this address after sign-in.
@@ -44,6 +56,11 @@ https://bosh.example.com/api/v1/auth/sso/callback
 
 ## Create the Keycloak client
 
+These steps use `bosh` as the client ID. If another application uses
+that ID, choose an unused one and use it throughout this guide.
+If you’re reusing this server’s client, [pause sign-in](#reconnect-an-existing-realm)
+and check its **Settings** against steps 2 and 3. Then go to step 4.
+
 1. In the Keycloak Admin Console, select your realm. Choose **Clients →
    Create client**. Keep **OpenID Connect**, set **Client ID** to
    `bosh` and choose **Next**.
@@ -53,7 +70,9 @@ https://bosh.example.com/api/v1/auth/sso/callback
    the sign-in Bosh started. Choose **Next**.
 3. Paste the exact redirect address into **Valid redirect URIs**.
    Include any port and the whole path. Leave off wildcards and any
-   slash after `callback`. Choose **Save**.
+   slash after `callback`. Choose **Save**. If you created a new client
+   for a previously used issuer, [pause sign-in](#reconnect-an-existing-realm)
+   on the new client now.
 4. Open **Credentials** and keep the **Client secret** in a password
    manager. You’ll need it when you connect Bosh.
 5. Open the realm’s [OpenID Connect configuration](https://www.keycloak.org/securing-apps/oidc-layers)
@@ -71,15 +90,17 @@ A group mapper tells Keycloak which memberships to include when
 someone signs in. Skip this section if you’ll invite everyone
 individually and won’t grant administrator rights through Keycloak.
 
-1. In **Groups**, create a top-level group called `bosh-viewers`.
-   Under **Users**, open your own account and use **Groups → Join group**
-   to add just yourself for now.
+1. In **Groups**, create a top-level group such as `bosh-viewers`
+   or check an existing group’s members. Everyone in the group could
+   join when you allow it. For now, use a group with just yourself.
+   To join, open your account under **Users** and choose **Groups → Join group**.
 2. Open **Clients → bosh → Client scopes** and select
-   **bosh-dedicated**. This keeps the mapper specific to Bosh.
-3. On **Mappers**, choose **Configure a new mapper**. If you already
-   have mappers, open **Add mapper → By configuration**.
-   Choose **Group Membership**.
-4. Enter `groups` for both **Name** and **Token Claim Name**.
+   **bosh-dedicated**. The name starts with your client ID.
+3. On **Mappers**, look for a **Group Membership** mapper that sends
+   `groups`. If you find one, open it and check the settings in step 4.
+   To add one, choose **Configure a new mapper** or, if other mappers
+   are listed, **Add mapper → By configuration**. Choose **Group Membership**.
+4. Name a new mapper `groups`. Set **Token Claim Name** to `groups`.
    Turn on **Full group path** and **Add to ID token**. Bosh only
    needs the groups in the ID token. Choose **Save**.
 
@@ -88,15 +109,8 @@ For example, `/bosh-viewers` and `/family/bosh-viewers` are different groups.
 
 ## Test the connection
 
-**Have you used this issuer with Bosh before?** Bosh can restore
-account links and group rules as soon as you save or restart. This
-can happen even the first time you use Settings if you used Docker
-Compose before.
-
-If you’re reusing the issuer, pause sign-in before you choose **Check
-and save** or run `docker compose up -d`. Stay signed in to Bosh as
-owner. In Keycloak, open **Clients → bosh**, turn off **Enabled** and
-confirm **Disable**. This pauses sign-in for everyone using that client.
+If you’ve used this issuer before, make sure [sign-in is paused](#reconnect-an-existing-realm)
+before you save or restart. Stay signed in to Bosh as owner.
 
 1. **Settings.** In the Bosh form, enter the issuer under **Issuer address**,
    `bosh` under **Client id** and the secret under **Client secret**.
@@ -115,10 +129,14 @@ confirm **Disable**. This pauses sign-in for everyone using that client.
    Wait for any changes to save. If you paused the client, turn it
    back on in Keycloak. In Bosh, turn on **Sign in with Keycloak** if
    it’s off.
-4. Choose **Try a sign-in** and sign in to Keycloak. Check your name
-   back in Bosh. If you added the mapper, look for `/bosh-viewers`
-   under **Groups**. The test leaves accounts unchanged. A first
-   sign-in can still be refused until you link your account.
+4. Choose **Try a sign-in** and sign in to Keycloak. Back in Bosh,
+   check your name and look under **Here**. If **Linked to** names a
+   different Bosh account, stop and check which Keycloak account you
+   used. If you set up a mapper, check your group path under **Groups**,
+   for example `/bosh-viewers`.
+
+The test leaves accounts unchanged. A first sign-in can still be
+refused until you link your account.
 
 ## Link existing accounts
 
@@ -146,12 +164,12 @@ and check the path in the sign-in test first.
 
 If you’ve used a group before, **People in a group** immediately
 reuses its name. To keep the old group from joining by mistake,
-[pause Keycloak sign-in](#test-the-connection) while you set
+[pause Keycloak sign-in](#reconnect-an-existing-realm) while you set
 the rule. Stay signed in to Bosh as owner.
 
 1. In **Settings → Users → Sign-in**, [set the new account rule](/docs/managing-your-server/single-sign-on/#decide-who-can-join)
-   to **People in a group**. Enter `/bosh-viewers` exactly as it
-   appeared in the test and press Enter.
+   to **People in a group**. Enter the exact path from the test,
+   such as `/bosh-viewers`, and press Enter.
 2. Check the libraries, age limits and **Lives here** for new accounts.
    If you paused sign-in, turn the client back on in Keycloak.
 3. Add one new person to the group in Keycloak. Have them choose
