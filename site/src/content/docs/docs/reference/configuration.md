@@ -22,84 +22,23 @@ helps people recognize your server when they sign in.
 
 ## Mail server
 
-In development builds, an administrator can connect one outgoing mail
-server for Bosh. Have your provider’s SMTP settings and sign-in details
-ready. If the provider requires an app password, create one for Bosh.
-
-1. Open **Settings → Connections → Set up email**.
-2. Enter the **SMTP server** name without a protocol or port.
-   Choose **STARTTLS** (usually port **587**) or **TLS** (usually **465**).
-   Use the port your provider specifies.
-3. Enter a **From address** the provider lets you send from, then your
-   **Username** and **Password**. Choose **Test and save**.
-
-When Bosh signs in, you’ll see the server, port, encryption and sender.
-Bosh keeps the sign-in details encrypted and hides them after saving.
-**Test connection** checks sign-in again. Neither test sends a message
-or checks whether the provider accepts the sender address.
-
-To [verify an account email address](/docs/managing-your-household/accounts-and-profiles/#verify-your-email-address),
-the owner must also set Bosh’s HTTPS address in **Settings → Network**.
-People who saved an address before setup can then request a link in
-**Account → Email**.
-
-If the test fails, check the host name, port and encryption together.
-Bosh requires a valid certificate for that name. For a refused sign-in,
-check whether your provider allows SMTP and requires an app password.
-After five tests in a minute, wait a minute before trying again.
-
-Open **Manage mail server → Replace** to change settings. Enter both
-sign-in fields again. The old server stays connected until the new one
-passes the test. To stop future mail, choose **Disconnect** and confirm.
-This removes the saved credentials. It leaves notification preferences alone.
+To send invitations, verification links and alerts, [connect a mail
+server in Settings](/docs/integrations/smtp/#connect-in-settings).
+You’ll need an administrator account and your provider’s
+[SMTP settings](/docs/integrations/smtp/#get-your-providers-settings).
+After testing sign-in, [check delivery to your inbox](/docs/integrations/smtp/#check-delivery).
 
 ### Set the mail server with Docker Compose
 
-You can keep the mail server with the rest of your deployment instead.
-Add all four settings to [the `.env` file](#with-docker-compose), then run
-`docker compose up -d`.
-
-```sh wrap
-BOSH_SMTP_HOST=smtp.example.com
-BOSH_SMTP_FROM=bosh@example.com
-BOSH_SMTP_USERNAME=bosh@example.com
-BOSH_SMTP_PASSWORD='your app password'
-```
-
-Bosh uses STARTTLS on port 587. If your provider needs TLS from the
-start, add `BOSH_SMTP_ENCRYPTION=tls`, which uses port 465. For any
-other port, add `BOSH_SMTP_PORT`.
-
-**Settings → Connections → Manage mail server** now shows this server and
-says the environment sets it. Choose **Test connection** to check the
-sign-in. To change the server, edit `.env` and run `docker compose up -d`
-again. To [use the saved server](#docker-compose-settings), remove all
-the `BOSH_SMTP_` variables first.
-
-Bosh won’t start with only some of the required settings.
-[The startup log](/docs/troubleshooting/logs/#when-bosh-wont-open) names the missing ones.
-
-To keep the password out of `.env`, replace `BOSH_SMTP_PASSWORD` with
-`BOSH_SMTP_PASSWORD_FILE` and use
-[a Docker secret](https://github.com/sibartlett/bosh/blob/main/deploy/docker/README.md#the-mail-server).
+[Configure SMTP in Compose](/docs/integrations/smtp/#connect-with-docker-compose)
+to supply the server, sender and sign-in details at startup. These
+settings override the saved connection until you [remove the variables](#docker-compose-settings).
 
 ## Set your TMDB key with Docker Compose
 
-If you use your own [TMDB API key](/docs/managing-your-server/libraries/#connect-to-tmdb),
-you can add it to [the `.env` file](#with-docker-compose) instead of
-entering it in Bosh. Then run `docker compose up -d`.
-
-```sh wrap
-BOSH_TMDB_API_KEY=your-key
-```
-
-**Settings → Connections** shows the last four characters, whether the key
-works and that the environment sets it. If you take the variable out, Bosh
-goes back to the key saved in Settings.
-
-`docker compose config` prints the key. To keep it in a file of its own,
-use `BOSH_TMDB_API_KEY_FILE` with
-[a Docker secret](https://github.com/sibartlett/bosh/blob/main/deploy/docker/README.md#your-tmdb-key).
+[Set a TMDB key or read access token](/docs/integrations/tmdb/#use-docker-compose)
+with `BOSH_TMDB_API_KEY` or use `BOSH_TMDB_API_KEY_FILE` for a Docker
+secret. The environment takes precedence over a key saved in Settings.
 
 ## Notifications
 
@@ -107,10 +46,8 @@ You’ll need an administrator account. If you’re
 [moving to another ntfy server](/docs/integrations/ntfy/#change-the-ntfy-server),
 follow those steps before turning delivery back on.
 
-- For email, [connect a mail server](#mail-server), then choose
-  **Notification settings** on the mail server page. This opens
-  **Email notifications**. Only main profiles with a verified address
-  can receive email.
+- For email, [connect a mail server and turn on email notifications](/docs/integrations/smtp/).
+  Only main profiles with a verified address can receive email.
 - To connect your first ntfy or Discord service, open **Settings →
   Connections**. Under **Notifications**, choose **Add ntfy** or
   **Add Discord**.

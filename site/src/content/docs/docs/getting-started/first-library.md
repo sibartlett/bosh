@@ -29,8 +29,9 @@ On **Your server**, choose a name people will recognize when they sign in.
 Check your country, time zone and preferred language for titles and summaries.
 
 For movie titles, summaries and artwork from The Movie Database (TMDB),
-enter your **TMDB API key**. You can play movies without a key and add one later
-in [**Settings → Connections**](/docs/managing-your-server/libraries/#connect-to-tmdb).
+[get an API key or read access token](/docs/integrations/tmdb/) if
+Bosh asks for one. You can play movies without a key and add one later
+in **Settings → Connections**.
 
 Choose **Continue**. On **How do you want to start?**, choose **Start fresh**
 to add your own folders. To keep your Plex watch history, follow
