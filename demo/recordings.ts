@@ -104,8 +104,7 @@ export function demoRecordings(
    * those before it. A skip counts as one of the three, and nothing new comes in its time: skipping one frees the
    * connection then.
    */
-  function refresh() {
-    const now = Date.now();
+  function refresh(now: number) {
     for (const [id, item] of skipped) if (item.stop <= now) skipped.delete(id);
     for (const r of rules.values()) {
       if (!recurring(r)) continue;
@@ -172,50 +171,45 @@ export function demoRecordings(
     return result.sort(byStart);
   }
   /**
-   * What has ended goes from the schedule to the recordings: recorded, or missed where another had the connection. No
-   * video is made, so a recording plays the first of its program's shorts.
+   * The schedule at one moment. What has ended joins the recordings: recorded, or missed where another had the
+   * connection. No video is made, so a recording plays the first of its program's shorts. Then it's refilled, and what
+   * can start does: late, where it waited for the connection or was asked for after it began.
    */
-  function finish(now: number) {
-    const standing = plan();
-    // Without the connection until now, one that has started can only get the rest.
-    const waiting = new Set(standing.filter((item) => item.state === "conflict").map((item) => item.id));
-    for (const item of scheduled) if (waiting.has(item.id) && now - item.start > lateAfter) item.incomplete = true;
-    const ended = standing.filter((item) => item.stop <= now);
-    if (ended.length) {
-      scheduled = scheduled.filter((item) => item.stop > now);
-      for (const item of ended) {
-        if (item.state === "conflict") {
-          recorded.push({ ...item, state: "missed" });
-          continue;
-        }
+  function step(at: number) {
+    for (const item of plan()) {
+      if (item.stop > at) continue;
+      if (item.state === "conflict") recorded.push({ ...item, state: "missed" });
+      else {
         const { blocks } = lineup.find((c) => c.id === item.channel)!;
         const work = blocks.find((block) => block.title === item.title)!.films[0]!;
         recorded.push({ ...item, state: "recorded", work, copy: work + "-copy" });
       }
-      recorded.sort((a, b) => byStart(b, a));
     }
+    scheduled = scheduled.filter((item) => item.stop > at);
+    recorded.sort((a, b) => byStart(b, a));
     for (const rule of rules.values()) {
       if (rule.keep !== "latest") continue;
       const own = recorded.filter((item) => item.rule === rule.id && item.state === "recorded");
       const over = new Set(own.slice(rule.keep_latest ?? own.length));
       recorded = recorded.filter((item) => !over.has(item));
     }
-  }
-  /**
-   * The schedule as it stands now: refilled, planned, and with the airings that have started under way. One that only
-   * gets under way because of a change just made starts now, not when it aired.
-   */
-  function settle(changed = false) {
-    const now = Date.now();
-    finish(now);
-    refresh();
-    const current = plan();
-    for (const item of current) {
-      if (item.state !== "scheduled" || item.start > now) continue;
+    refresh(at);
+    for (const item of plan()) {
+      if (item.state !== "scheduled" || item.start > at) continue;
       item.state = "recording";
-      if (changed && now - item.start > lateAfter) item.incomplete = true;
+      item.incomplete = at - item.start > lateAfter;
     }
-    return current;
+  }
+  let settled = startedAt;
+  /** The schedule as it stands now, after each start and stop since anything last asked, in turn. */
+  function settle() {
+    const now = Date.now();
+    do {
+      const times = [...scheduled, ...skipped.values()].flatMap(({ start, stop }) => [start, stop]);
+      settled = Math.min(now, ...times.filter((time) => time > settled));
+      step(settled);
+    } while (settled < now);
+    return plan();
   }
   function detail(id: string, current: Recording[]) {
     const found = current.find((item) => item.id === id);
@@ -305,7 +299,7 @@ export function demoRecordings(
         else if (!existing.rule)
           Object.assign(existing, { rule: added.id, library: added.library, stop: padded(added, existing).stop });
       }
-      current = settle(true);
+      current = settle();
       return json(ruleView(added), { status: 201 });
     }
     if (!id) return;
@@ -335,7 +329,7 @@ export function demoRecordings(
           item.library = r.library;
           Object.assign(item, padded(r, item));
         }
-      current = settle(true);
+      current = settle();
       return json(ruleView(r));
     }
     if (method === "DELETE" && kind === "rules") {
@@ -346,7 +340,7 @@ export function demoRecordings(
       for (const item of scheduled) if (item.rule === id) item.rule = null;
       for (const [key, item] of skipped) if (item.rule === id) skipped.delete(key);
       for (const item of recorded) if (item.rule === id) item.rule = null;
-      settle(true);
+      settle();
       return empty();
     }
     if (kind !== "recordings") return;
@@ -355,7 +349,7 @@ export function demoRecordings(
       if (upcoming >= 0) {
         const item = scheduled.splice(upcoming, 1)[0]!;
         if (item.rule) skipped.set(id, item);
-        settle(true);
+        settle();
         return empty();
       }
       const completed = recorded.findIndex((r) => r.id === id);
@@ -377,9 +371,10 @@ export function demoRecordings(
         scheduled.push(item);
       }
       return json({
-        recording: detail((again ?? item).id, settle(true)) ?? null,
+        recording: detail((again ?? item).id, settle()) ?? null,
       } satisfies Schema["RestoredRecording"]);
     }
   };
+  step(startedAt);
   return Object.assign(handle, { ended });
 }

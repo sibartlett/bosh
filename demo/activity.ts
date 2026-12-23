@@ -122,6 +122,11 @@ export function activity() {
     start,
     stop,
     report,
+    /** When a session that stopped did. */
+    ended: (id: string) => {
+      const at = plays.get(id)?.play.ended;
+      return at ? Date.parse(at) : undefined;
+    },
     stopAll: () => [...plays.keys()].forEach(stop),
     sessions: () =>
       shown()

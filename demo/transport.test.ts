@@ -1048,7 +1048,7 @@ function libraryVisit(clock?: DemoClock) {
     return response.status === 204 ? null : response.json();
   };
   const switchTo = (profile: string) => change("/auth/switch", "POST", { profile });
-  return { send, get, change, switchTo };
+  return { send, get, change, switchTo, moving: fetch.moving };
 }
 
 test("manual collection order, membership and pinned rows stay together", async () => {
@@ -2059,8 +2059,8 @@ test("changing a series' channels replans its airings and clears skips on exclud
 
 /** Caminandes Marathon's next airing on one channel. */
 const nextMarathon = { channel: "blender-classics", start: Date.parse("2026-12-22T12:30:00Z") };
-function recorderVisit() {
-  const visit = libraryVisit();
+function recorderVisit(clock?: DemoClock) {
+  const visit = libraryVisit(clock);
   const { get, change } = visit;
   const record = (kind: string, at: { channel: string; start: number }, only_this_channel = false) =>
     change("/live/rules", "POST", { kind, channel: at.channel, start: at.start, library: "shows", only_this_channel });
@@ -2071,10 +2071,7 @@ function recorderVisit() {
 
 test("a recording that ends joins the recordings and plays, and one without the connection is missed", async () => {
   await timed(async (later) => {
-    const demo = transport(createDemoClock());
-    const send = (path: string, method = "GET", body?: object) =>
-      demo(url(path), { method, body: JSON.stringify(body) });
-    const get = async (path: string) => (await send(path)).json();
+    const { send, get, change, switchTo, record, scheduled, moving } = recorderVisit(createDemoClock());
     const sample = "demo-recording-rule";
     const before = await get("/live/recordings");
     const [first] = (await get("/live/schedule")).items;
@@ -2084,18 +2081,17 @@ test("a recording that ends joins the recordings and plays, and one without the 
     const within = (p) => p.start === first.stop && p.stop <= first.stop + 3_600_000;
     const { channel, programs } = rows.find((row) => row.channel.id !== first.channel && row.programs.some(within));
     const { start } = programs.find(within);
-    await send("/live/rules/" + sample, "PATCH", { padding_after: 3600 });
-    await send("/live/rules", "POST", { kind: "program", channel: channel.id, start, library: "movies" });
-    const { items } = await get("/live/schedule");
-    const clash = items.find((r) => r.program_start === start);
+    await change("/live/rules/" + sample, "PATCH", { padding_after: 3600 });
+    const { id } = await record("program", { channel: channel.id, start });
+    const [clash] = await scheduled(id);
     expect(clash).toMatchObject({ state: "conflict" });
-    expect(demo.moving().recorded).toBe(false);
+    expect(moving().recorded).toBe(false);
 
     // Nobody asked for anything as it recorded.
     later(first.stop + 3_600_000 - atFive);
-    expect(demo.moving().recorded).toBe(true);
+    expect(moving().recorded).toBe(true);
     const after = await get("/live/recordings");
-    expect(demo.moving().recorded).toBe(false);
+    expect(moving().recorded).toBe(false);
     expect(ids((await get("/live/schedule")).items)).not.toContain(first.id);
     const recorded = after.items.find((r) => r.id === first.id);
     expect(recorded).toMatchObject({
@@ -2120,37 +2116,52 @@ test("a recording that ends joins the recordings and plays, and one without the 
       url: "/demo/media/llama-drama-720p.mp4",
     });
 
-    await send("/live/recordings/" + first.id, "DELETE");
+    await change("/live/recordings/" + first.id, "DELETE");
     expect(ids((await get("/live/recordings")).items)).not.toContain(first.id);
-    await send("/auth/switch", "POST", { profile: "demo-riley" });
+    await switchTo("demo-riley");
     expect(await get("/live/recordings")).toEqual({ items: [], total: 0 });
   }, atFive);
 });
 
 test("a recording that starts late is missing its beginning", async () => {
   await timed(async (later) => {
-    const { get, change, record } = recorderVisit();
+    const { get, change, record, scheduled } = recorderVisit();
     const { rows } = await get(`/live/guide?from=${Date.now()}&to=${Date.now() + 1}`);
     // Two already on, while the connection is free.
-    const [one, two] = rows.filter(({ programs }) => Date.now() - programs[0].start > 60_000).slice(1);
-    const first = await record("program", { channel: one.channel.id, start: one.programs[0].start });
-    const second = await record("program", { channel: two.channel.id, start: two.programs[0].start });
-    const states = async () => {
-      const { items } = await get("/live/schedule");
-      return [first, second].map(({ id }) => {
-        const found = items.find((r: { rule: string }) => r.rule === id);
-        return found && [found.state, found.incomplete];
-      });
-    };
-    expect(await states()).toEqual([
-      ["recording", true],
-      ["conflict", expect.any(Boolean)],
-    ]);
+    const on = rows.filter(({ programs }) => Date.now() - programs[0].start > 60_000).slice(1);
+    const [first, second] = await Promise.all(
+      on.slice(0, 2).map(({ channel, programs: [{ start }] }) => record("program", { channel: channel.id, start })),
+    );
+    const [stopped] = await scheduled(first.id);
+    expect(stopped).toMatchObject({ state: "recording", incomplete: true });
+    expect((await scheduled(second.id))[0]).toMatchObject({ state: "conflict", incomplete: false });
     // Stopping the first gives the second what's left of its program.
     later(60_000);
-    const { id } = (await get("/live/schedule")).items.find((r: { rule: string }) => r.rule === first.id);
-    await change("/live/recordings/" + id, "DELETE");
-    expect(await states()).toEqual([undefined, ["recording", true]]);
+    await change("/live/recordings/" + stopped.id, "DELETE");
+    expect((await scheduled(second.id))[0]).toMatchObject({ state: "recording", incomplete: true });
+  }, atFive);
+});
+
+test("a recording that waits for the connection gets the rest, whether or not a page asked meanwhile", async () => {
+  await timed(async (later) => {
+    const { get, change, record, scheduled } = recorderVisit(createDemoClock());
+    await change("/live/rules/demo-recording-rule", "DELETE");
+    const { rows } = await get(`/live/guide?from=${Date.now()}&to=${Date.now() + 4 * hour}`);
+    const airings = rows.flatMap(({ channel, programs }) =>
+      programs.filter((p) => p.start > Date.now()).map((p) => ({ ...p, channel: channel.id })),
+    );
+    const [early, late] = airings
+      .flatMap((a) => airings.map((b) => [a, b]))
+      .find(([a, b]) => a.channel !== b.channel && a.start < b.start && b.start + 60_000 < a.stop && a.stop < b.stop);
+    await record("program", early);
+    const [waiting] = await scheduled((await record("program", late)).id);
+    expect(waiting.state).toBe("conflict");
+    later(late.stop - atFive);
+    const { items } = await get("/live/recordings");
+    expect(items.find((r: { id: string }) => r.id === waiting.id)).toMatchObject({
+      state: "recorded",
+      incomplete: true,
+    });
   }, atFive);
 });
 

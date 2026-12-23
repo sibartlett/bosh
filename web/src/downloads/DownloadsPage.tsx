@@ -95,8 +95,7 @@ export function DownloadsPage() {
     );
   }
   // The demo has sample devices to show and keeps nothing here itself: it opens on Other devices, whatever link led to it.
-  const demo = !usesServerTransport();
-  if (demo && !other && !(state as Partial<typeof toThisDevice> | null)?.thisDevice)
+  if (!usesServerTransport() && !other && !(state as Partial<typeof toThisDevice> | null)?.thisDevice)
     return <Navigate to="/downloads/other" replace />;
   if (access.keeps === null) return null;
   if (access.here) return other ? <OtherPage access={access} tabs /> : <Downloads online />;
@@ -104,8 +103,7 @@ export function DownloadsPage() {
   // device saying how to install. Elsewhere (a TV's browser, no storage, not allowed): one list.
   if (access.why === "homeScreen" && access.mayHere)
     return other ? <OtherPage access={access} tabs /> : <InstallPage access={access} />;
-  // The demo runs without the client's offline worker, even in a current browser: that isn't said of the browser.
-  return <OtherPage access={access} tabs={false} saysWhy={!demo || access.why !== "browser"} />;
+  return <OtherPage access={access} tabs={false} />;
 }
 
 /** This device, where Bosh would keep downloads once it's on the Home Screen: how to put it there. */
@@ -176,15 +174,17 @@ function Tabs() {
  * Other devices: as a tab where this device keeps downloads, or would once
  * installed; else under why it can't, and what can be done.
  */
-function OtherPage({ access, tabs, saysWhy }: { access: Access; tabs: boolean; saysWhy?: boolean }) {
+function OtherPage({ access, tabs }: { access: Access; tabs: boolean }) {
   const server = useDownloads(true);
   const [whose, setWhose] = useWhose();
   const everyone = server.mayManage && whose === "everyone";
+  // The demo runs without the client's offline worker, even in a current browser.
+  const showHere = !tabs && (access.why !== "browser" || usesServerTransport());
   return (
     <div className="dl-page is-elsewhere">
       <PageHead manages={server.mayManage} whose={whose} onWhose={setWhose} />
       {tabs && <Tabs />}
-      {saysWhy && <HerePanel access={access} server={server} />}
+      {showHere && <HerePanel access={access} server={server} />}
       <OtherDevices server={server} everyone={everyone} access={access} />
     </div>
   );

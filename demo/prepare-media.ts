@@ -91,7 +91,8 @@ function download(url: string, path: string) {
 async function prepareArtwork(picture: (typeof artwork)[number]) {
   const size = picture.kind === "portrait" ? "320:320" : "600:900";
   const destination = join(output, artworkFile(picture));
-  if (await Bun.file(destination).exists()) return;
+  // One without artwork of its own is cut from its film's still.
+  if (await upToDate(destination, ...(picture.download ? [] : [join(output, stillFile(picture.id))]))) return;
   await withStaging(".artwork-", async (staging) => {
     const image = join(staging, artworkFile(picture));
     if (picture.original) {
