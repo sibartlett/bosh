@@ -305,6 +305,18 @@ function Trouble({ provider, owner }: { provider: Provider; owner: boolean }) {
   return null;
 }
 
+/** Who would have no way left to sign in, if anyone. */
+function CantSignIn({ names }: { names: string[] }) {
+  const { t } = useTranslation(["users", "signin"]);
+  if (names.length === 0) return null;
+  return (
+    <p>
+      <strong>{t("signIn.noPasswordNames", { names: andList(names), count: names.length })}</strong>
+      {t("signIn.removeStuck", { count: names.length })}
+    </p>
+  );
+}
+
 /** Accounts linked only through a provider that isn't used now, as the server's environment sets another. */
 function UnusedLinks({ provider }: { provider: Provider }) {
   const { t } = useTranslation(["users", "signin"]);
@@ -313,12 +325,7 @@ function UnusedLinks({ provider }: { provider: Provider }) {
   return (
     <Notice tone="trouble" icon="alert" title={t("signIn.trouble.unused", { count: linked })}>
       <p>{t("signIn.trouble.unusedMore", { count: linked })}</p>
-      {stuck.length > 0 && (
-        <p>
-          {t("signIn.noPasswordNames", { names: andList(stuck), count: stuck.length })}
-          {t("signIn.removeStuck", { count: stuck.length })}
-        </p>
-      )}
+      <CantSignIn names={stuck} />
     </Notice>
   );
 }
@@ -506,12 +513,7 @@ function Remove({ provider, onClose }: { provider: Provider; onClose: () => void
     >
       <p>{t("signIn.removeLine", { count: provider.linked })}</p>
       {passwordsOff && <p>{t("signIn.passwordsBackAsk")}</p>}
-      {stuck.length > 0 && (
-        <p>
-          <strong>{t("signIn.noPasswordNames", { names: andList(stuck), count: stuck.length })}</strong>
-          {t("signIn.removeStuck", { count: stuck.length })}
-        </p>
-      )}
+      <CantSignIn names={stuck} />
     </AskFirst>
   );
 }

@@ -222,8 +222,7 @@ impl Accounts {
             })
             .collect();
         if let Some(configured) = lock(&self.sso().configured).as_ref() {
-            let address = lock(&self.sso().address);
-            rows.iter_mut().for_each(|row| configured.over(row, address.as_ref()));
+            rows.iter_mut().for_each(|row| configured.over(row));
         }
         Ok(rows)
     }
@@ -382,14 +381,14 @@ impl Accounts {
         form: ProviderForm,
     ) -> Result<ProviderView, AccountsError> {
         self.owner_only(viewer).await?;
-        if self.configured_kind(&form.kind) {
+        let existing = self.provider_of_kind(&form.kind).await?;
+        if existing.as_ref().is_some_and(|row| row.configured.is_some()) {
             return Err(AccountsError::Conflict(Clash::SetByEnvironment));
         }
         let kind = self.kind(&form.kind).ok_or(AccountsError::Invalid { field: "kind", why: Refused::Kind })?;
         let name = check_name("name", &form.name)?;
         let address =
             saved_address(&form.address).ok_or(AccountsError::Invalid { field: "address", why: Refused::Address })?;
-        let existing = self.provider_of_kind(&form.kind).await?;
         let settings = kind.check(&form.settings).await.map_err(AccountsError::Provider)?;
         let same = existing.as_ref().is_some_and(|old| kind.same_provider(&old.settings, &settings));
         let secret: Option<Zeroizing<String>> = match (form.secret.filter(|s| !s.trim().is_empty()), &existing) {
@@ -636,9 +635,6 @@ impl Accounts {
         )
         .fetch_all(self.inner.db.read())
         .await?;
-        // As the environment names it, when it does.
-        let names = self.provider_rows().await?;
-        let named = |id| names.iter().find(|p| p.id == id).map(|p| p.name.clone());
         // Ways in that count: a password that signs in (password sign-in
         // is on, or it's the owner's), and links of every kind but
         // Tailscale's, which names a device, not a person.
@@ -648,7 +644,7 @@ impl Accounts {
             .map(|r| LinkView {
                 provider: r.provider,
                 kind: r.kind.clone(),
-                provider_name: named(r.provider).unwrap_or_else(|| r.provider_name.clone()),
+                provider_name: self.configured_name(r.provider).unwrap_or_else(|| r.provider_name.clone()),
                 name: r.name.clone(),
                 created: r.created,
                 last_used: r.last_used,

@@ -249,7 +249,7 @@ async fn a_provider_from_the_environment_is_shown_checked_and_not_changed_here()
         secret: zeroize::Zeroizing::new("hunter2".into()),
     };
     s.accounts.use_configured_provider(Some(configured)).await.unwrap();
-    s.accounts.sign_in_at(Some(ADDRESS.into())).await.unwrap();
+    s.accounts.boshs_address(Some(ADDRESS), accounts::passkeys::Follow::Started).await;
     let one = "/api/v1/sign-in/providers/oidc";
     let shown = json(send(&s.api, Method::GET, one, &[&owner], None).await).await;
     assert!(!shown.to_string().contains("hunter2"), "{shown}");

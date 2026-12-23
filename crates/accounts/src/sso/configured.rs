@@ -37,19 +37,21 @@ impl std::fmt::Debug for ConfiguredProvider {
 pub(super) struct InUse {
     row: Uuid,
     provider: ConfiguredProvider,
+    /// Bosh's address, where its sign-ins start and end.
+    address: Option<String>,
 }
 
 impl InUse {
-    /// Puts what the environment sets over what its row holds, and
-    /// `address`, Bosh's own, over the address saved with it.
-    pub(super) fn over(&self, row: &mut ProviderRow, address: Option<&String>) {
+    /// Puts what the environment sets over what its row holds, and Bosh's
+    /// address over the one saved with it.
+    pub(super) fn over(&self, row: &mut ProviderRow) {
         if row.id != self.row {
             return;
         }
         row.configured = Some(self.provider.secret.clone());
         row.name.clone_from(&self.provider.name);
         row.settings.clone_from(&self.provider.settings);
-        if let Some(address) = address {
+        if let Some(address) = &self.address {
             row.address.clone_from(address);
         }
     }
@@ -78,14 +80,12 @@ impl Accounts {
         let mut tx = self.inner.db.write().await?;
         let id = match (&configured, found) {
             (None, _) => None,
-            (Some(_), Some(row)) if row.saved => Some(row.id),
-            (Some(c), found) => {
-                let id = found.map_or_else(|| self.inner.context.new_id(), |row| row.id);
-                let (settings, now) = (c.settings.to_string(), self.now());
+            (Some(_), Some(row)) => Some(row.id),
+            (Some(c), None) => {
+                let (id, settings, now) = (self.inner.context.new_id(), c.settings.to_string(), self.now());
                 sqlx::query!(
-                    "INSERT INTO sign_in_providers (id, kind, name, enabled, settings, address, created, saved)
-                     VALUES (?1, ?2, ?3, 1, ?4, '', ?5, 0)
-                     ON CONFLICT (id) DO UPDATE SET name = excluded.name, settings = excluded.settings",
+                    "INSERT INTO sign_in_providers (id, kind, name, settings, address, created, enabled, saved)
+                     VALUES (?1, ?2, ?3, ?4, '', ?5, 1, 0)",
                     id,
                     c.kind,
                     c.name,
@@ -111,23 +111,35 @@ impl Accounts {
         crate::two_step::password_sign_in_holds(&mut tx).await?;
         tx.commit().await?;
 
-        for row in
-            rows.iter().filter(|row| row.in_use && Some(row.id) != id && (!row.saved || Some(&*row.kind) == kind))
-        {
-            audit(row.id, None, "the environment changed the provider: this one's links are kept, and not used");
+        for row in &rows {
+            let used = if Some(&*row.kind) == kind { Some(row.id) == id } else { row.saved };
+            match (row.in_use, used) {
+                (true, false) => {
+                    audit(
+                        row.id,
+                        None,
+                        "the environment changed the provider: this one's links are kept, and not used",
+                    );
+                }
+                (false, true) => {
+                    audit(row.id, None, "the environment changed the provider: this one's links are used again");
+                }
+                _ => {}
+            }
         }
-        for row in rows.iter().filter(|row| !row.in_use && (Some(row.id) == id || (id.is_none() && row.saved))) {
-            audit(row.id, None, "the environment changed the provider: this one's links are used again");
-        }
-        *lock(&self.sso().configured) = id.zip(configured).map(|(row, provider)| InUse { row, provider });
+        *lock(&self.sso().configured) =
+            id.zip(configured).map(|(row, provider)| InUse { row, provider, address: None });
         Ok(())
     }
 
     /// Bosh's address, now and as it changes: where sign-ins through the
     /// configured provider start and end. The last one is kept for when
     /// Bosh has none.
-    pub async fn sign_in_at(&self, address: Option<String>) -> Result<(), AccountsError> {
-        lock(&self.sso().address).clone_from(&address);
+    pub(crate) async fn sign_in_at(&self, address: Option<&str>) -> Result<(), AccountsError> {
+        match lock(&self.sso().configured).as_mut() {
+            Some(in_use) => in_use.address = address.map(str::to_owned),
+            None => return Ok(()),
+        }
         let Some(address) = address else { return Ok(()) };
         let mut tx = self.inner.db.write().await?;
         sqlx::query!("UPDATE sign_in_providers SET address = ?1 WHERE saved = 0 AND address != ?1", address)
@@ -138,23 +150,12 @@ impl Accounts {
     }
 
     /// Asks a provider whether it answers as itself, and notes its state.
-    /// The configured one's settings are then as it answered (its issuer
-    /// may have been typed without the slash the provider's own ends in).
     pub(super) async fn ask_provider(&self, row: &ProviderRow) -> Result<(), KindError> {
         let Some(kind) = self.kind(&row.kind) else { return Err(KindError::Setting("kind")) };
-        match kind.check(&row.settings).await {
-            Ok(settings) => {
-                if let Some(in_use) = lock(&self.sso().configured).as_mut().filter(|c| c.row == row.id) {
-                    in_use.provider.settings = settings;
-                }
-                self.provider_answered(row, Some(ProviderState::Working)).await;
-                Ok(())
-            }
-            Err(err) => {
-                self.provider_answered(row, ProviderState::of(&err)).await;
-                Err(err)
-            }
-        }
+        let answer = kind.check(&row.settings).await;
+        let state = answer.as_ref().map_or_else(ProviderState::of, |_| Some(ProviderState::Working));
+        self.provider_answered(row, state).await;
+        answer.map(drop)
     }
 
     /// Checks the provider in use again, for the owner.
@@ -194,8 +195,8 @@ impl Accounts {
         }
     }
 
-    /// Whether the environment sets the provider of `kind`.
-    pub(super) fn configured_kind(&self, kind: &str) -> bool {
-        lock(&self.sso().configured).as_ref().is_some_and(|c| c.provider.kind == kind)
+    /// The name the environment gives `provider`, when it sets it.
+    pub(super) fn configured_name(&self, provider: Uuid) -> Option<String> {
+        lock(&self.sso().configured).as_ref().filter(|c| c.row == provider).map(|c| c.provider.name.clone())
     }
 }

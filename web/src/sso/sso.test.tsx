@@ -706,7 +706,9 @@ test("links through a provider not used now are said, with who has no password",
   settings(provider({ unused: { linked: 2, without_password: ["leo"] } }));
   start("/settings/users/sign-in");
   expect(await screen.findByText("2 accounts are linked through another provider, which isn't used now.")).toBeTruthy();
-  expect(screen.getByText("leo has no password, so can't sign in until you set one on their account.")).toBeTruthy();
+  expect(screen.getByText("leo has no password").parentElement!.textContent).toBe(
+    "leo has no password, so can't sign in until you set one on their account.",
+  );
 });
 
 test("a provider that turned the client down says so, with Change…", async () => {

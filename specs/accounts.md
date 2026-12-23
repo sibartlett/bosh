@@ -817,7 +817,8 @@ Every way in besides a password feeds one layer, written once:
   provider decides who signs in as whom, and who is an administrator.
 - **Check and save** fetches the issuer's discovery document first and
   saves only when it answers, over HTTPS (or HTTP on a private address),
-  with the same issuer exactly. The page then shows whether it's working,
+  with the same issuer, a slash at its end aside: the provider's own is
+  the one kept. The page then shows whether it's working,
   can't be reached, or turned down the client (from the last sign-in's
   answer), each with what to check; **Check again** asks it once more. Only the server's own calls to the
   provider say so: an `error` in the callback comes through the browser,
@@ -840,7 +841,7 @@ Every way in besides a password feeds one layer, written once:
   that address; at another one (a LAN address, the tailnet's) the page
   says to open Bosh at the saved address instead of offering the button.
 - **The ID token's checks**: its issuer (and the callback's `iss`, where
-  the provider sends it) is the saved issuer exactly, its audience holds
+  the provider sends it) is exactly the one its discovery document names, its audience holds
   the client id (with `azp` the client id when there are others), its
   signature is by a key from the issuer's JWKS with an asymmetric
   algorithm (never `none`, nor a shared-secret one), it hasn't expired
@@ -971,14 +972,12 @@ environment](ops.md#settings-from-the-environment) is. All four or none.
 - **Password sign-in** turns back on when an account is left with only its
   password, as when the provider is turned off.
 - **Each provider has a row** (`in_use`, and `saved` for one Settings
-  saved), as links need one. The one the environment sets holds its name,
-  issuer and client id, never its secret. Which is in use is settled at
+  saved), as links need one. One only the environment has set holds its issuer,
+  never its secret. Which is in use is settled at
   each start, before anyone signs in.
 - **After a start** Bosh asks the provider, a few times over the first
   minutes while it doesn't answer, as both may be starting together. A
-  provider that can't be reached never stops the start. An issuer typed
-  without the slash its own ends in, or with one it doesn't have, is
-  taken as the provider's.
+  provider that can't be reached never stops the start.
 
 ### Tailscale
 
@@ -1191,8 +1190,7 @@ What the rules above leave open, as SSO2 built it:
   keys are kept an hour, and read again, at most every 30 seconds, for
   a token none of them fits or checks (a key rotated, under the same
   `kid` or none). Signing out waits 3 seconds at most to learn where
-  to sign out at the provider; past that it signs out here only. An issuer
-  typed with or without its last slash is saved as the provider's own.
+  to sign out at the provider; past that it signs out here only.
 - **Tool tokens** aren't built yet; a group's grant works by the
   account's role as each request reads it, which they'll take.
 - **Tailscale's provider** is a row of kind `tailscale`, made the first

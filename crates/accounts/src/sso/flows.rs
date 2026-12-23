@@ -13,10 +13,7 @@ use context::ms;
 use uuid::Uuid;
 
 use super::configured::InUse;
-use super::providers::ProviderRow;
-use super::{
-    Ask, FLOW_LASTS, FlowSecrets, Kind, KindError, KindProvider, ProviderState, VerifiedIdentity, redirect_address,
-};
+use super::{Ask, FLOW_LASTS, FlowSecrets, Kind, KindProvider, ProviderState, VerifiedIdentity, redirect_address};
 use crate::limits::{address_key, fairest_to_drop};
 use crate::{Accounts, AccountsError, Clash, Device, Forbid, SessionViewer, hash_token, same};
 
@@ -41,8 +38,6 @@ pub(crate) struct Sso {
     tries: Mutex<HashMap<Uuid, (Tried, i64)>>,
     /// The provider the environment sets.
     pub(super) configured: Mutex<Option<InUse>>,
-    /// Bosh's address, for that one.
-    pub(super) address: Mutex<Option<String>>,
 }
 
 pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -263,7 +258,7 @@ impl Accounts {
         return_to: Option<&str>,
         show_sign_in: bool,
     ) -> Result<Started, AccountsError> {
-        let mut found = self.provider_row(provider).await?.ok_or(AccountsError::NotFound)?;
+        let found = self.provider_row(provider).await?.ok_or(AccountsError::NotFound)?;
         // Starts nobody signed in for are limited by address, so a flood
         // from one can't push everyone's waiting flows out; one the server
         // can't tell apart shares a limit with everyone else's, below the
@@ -317,17 +312,22 @@ impl Accounts {
         }
         let secrets = FlowSecrets { state: self.hex::<32>(), nonce: self.hex::<32>(), verifier: self.hex::<32>() };
         let binding = self.hex::<32>();
+        let kind = self.kind(&found.kind).ok_or(AccountsError::Conflict(Clash::ProviderOff))?;
+        let secret = self.open_secret(&found)?;
+        let redirect = redirect_address(&found.address);
         let ask = Ask { fresh: matches!(purpose, Purpose::Confirm { .. }), show_sign_in };
-        let mut started = self.ask_to_start(&found, &secrets, ask).await?;
-        // The environment's issuer may not have been checked yet, as it is
-        // when Settings saves one.
-        if found.configured.is_some()
-            && matches!(started, Err(KindError::WrongIssuer))
-            && self.ask_provider(&found).await.is_ok()
-        {
-            found = self.provider_row(provider).await?.ok_or(AccountsError::NotFound)?;
-            started = self.ask_to_start(&found, &secrets, ask).await?;
-        }
+        let started = kind
+            .start(
+                KindProvider {
+                    id: found.id,
+                    settings: &found.settings,
+                    secret: secret.as_deref().map(String::as_str),
+                    redirect: &redirect,
+                },
+                &secrets,
+                ask,
+            )
+            .await;
         // The provider was asked: counted, whatever it answered.
         if let Some(counted) = counted {
             counted.keep();
@@ -358,24 +358,6 @@ impl Accounts {
         };
         keep_flow(&mut lock(&self.sso().flows), hash_token(&secrets.state), flow, now);
         Ok(Started { address, binding })
-    }
-
-    /// The address of `provider`'s sign-in, asked of its kind.
-    async fn ask_to_start(
-        &self,
-        provider: &ProviderRow,
-        secrets: &FlowSecrets,
-        ask: Ask,
-    ) -> Result<Result<String, KindError>, AccountsError> {
-        let kind = self.kind(&provider.kind).ok_or(AccountsError::Conflict(Clash::ProviderOff))?;
-        let secret = self.open_secret(provider)?;
-        let provider = KindProvider {
-            id: provider.id,
-            settings: &provider.settings,
-            secret: secret.as_deref().map(String::as_str),
-            redirect: &redirect_address(&provider.address),
-        };
-        Ok(kind.start(provider, secrets, ask).await)
     }
 
     /// Takes the flow `state` names, once: none when there's none, it

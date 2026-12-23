@@ -156,7 +156,7 @@ fn sign_on(vars: &Vars) -> Result<Option<ConfiguredProvider>, EnvironmentError> 
     match (issuer, client_id, secret, name) {
         (None, None, None, None) => Ok(None),
         (Some(issuer), Some(client_id), Some(secret), Some(name)) => Ok(Some(ConfiguredProvider {
-            kind: "oidc",
+            kind: oidc::KIND,
             name,
             settings: json!({ "issuer": issuer, "client_id": client_id }),
             secret: Zeroizing::new(secret.trim().to_owned()),

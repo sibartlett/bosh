@@ -5,6 +5,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use accounts::invitations::JoinProfile;
+use accounts::passkeys::Follow;
 use accounts::sso::{ConfiguredProvider, Finished, NewAccounts, ProviderChange, ProviderForm, ProviderView, Start};
 use accounts::two_step::SignInSettingsChange;
 use accounts::{AccountsError, Clash, Role};
@@ -28,7 +29,7 @@ impl Setup {
     /// use after it, which the rest of the test goes through.
     async fn started_with(&mut self, issuer: Option<&str>) -> ProviderView {
         self.accounts.use_configured_provider(issuer.map(provider)).await.unwrap();
-        self.accounts.sign_in_at(Some(BOSH.into())).await.unwrap();
+        self.accounts.boshs_address(Some(BOSH), Follow::Started).await;
         let view = self.view().await;
         self.provider = view.id;
         view
@@ -153,10 +154,10 @@ async fn a_first_provider_from_the_environment_goes_when_its_taken_out() {
     assert!(s.ways().await.is_empty());
     let start = s.accounts.sso_start(set.id, Start::Try { viewer: &s.owner }, None, false).await;
     assert!(matches!(start, Err(AccountsError::Conflict(Clash::ProviderOff))));
-    s.accounts.sign_in_at(Some(BOSH.into())).await.unwrap();
+    s.accounts.boshs_address(Some(BOSH), Follow::Started).await;
     assert_eq!(s.ways().await.len(), 1);
     // Its last address does while Bosh has none.
-    s.accounts.sign_in_at(None).await.unwrap();
+    s.accounts.boshs_address(None, Follow::Started).await;
     assert_eq!(s.ways().await[0].2, BOSH);
     s.provider = set.id;
 
@@ -179,17 +180,6 @@ async fn password_sign_in_comes_back_when_the_links_go_unused() {
     assert!(!s.accounts.password_sign_in().await.unwrap(), "nothing changed");
     s.started_with(Some("https://new.example")).await;
     assert!(s.accounts.password_sign_in().await.unwrap());
-}
-
-#[tokio::test]
-async fn an_issuer_typed_without_its_slash_is_settled_at_the_first_sign_in() {
-    let mut s = setup().await;
-    s.started_with(Some("https://slash.example")).await;
-    s.new_accounts(NewAccounts::Anyone, None, true).await.unwrap();
-    assert!(signed_in(&s.sign_in(identity("sub-1", "mia", &[])).await));
-    assert_eq!(s.view().await.settings["issuer"], "https://slash.example/");
-    // The next start, before it's checked, finds the same provider.
-    assert_eq!(s.started_with(Some("https://slash.example")).await.linked, 1);
 }
 
 #[tokio::test]

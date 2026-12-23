@@ -645,14 +645,7 @@ fn run_once(
             }
             // At every start, so one that fails is made up for by the next
             // (remote.md#from-the-environment).
-            if let Some(url) = now.url()
-                && let Err(err) = accounts.passkeys_follow(&url, accounts::passkeys::Follow::Started).await
-            {
-                tracing::warn!("passkeys didn't move to Bosh's address: {err}");
-            }
-            if let Err(err) = accounts.sign_in_at(now.url()).await {
-                tracing::warn!("Bosh's address wasn't kept with the sign-in provider: {err}");
-            }
+            accounts.boshs_address(now.url().as_deref(), accounts::passkeys::Follow::Started).await;
         }
         let away = opened.map(|(away, _)| away);
         // Requests and wants, sent through Radarr and Sonarr and read back

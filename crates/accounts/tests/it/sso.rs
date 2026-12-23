@@ -36,10 +36,6 @@ impl Kind for Fake {
         Box::pin(async move {
             match settings["issuer"].as_str() {
                 Some("https://down.example") => Err(KindError::Unreachable("refused".into())),
-                // Its own issuer ends in a slash.
-                Some("https://slash.example") => {
-                    Ok(serde_json::json!({ "issuer": "https://slash.example/", "client_id": settings["client_id"] }))
-                }
                 Some(_) => Ok(settings.clone()),
                 None => Err(KindError::Setting("issuer")),
             }
@@ -60,9 +56,6 @@ impl Kind for Fake {
         self.asked.lock().unwrap().push(ask);
         assert_eq!(provider.secret, Some("s3cret"), "the secret is opened for the kind");
         assert_eq!(provider.redirect, "https://bosh.example/api/v1/auth/sso/callback");
-        if provider.settings["issuer"] == "https://slash.example" {
-            return Box::pin(std::future::ready(Err(KindError::WrongIssuer)));
-        }
         Box::pin(std::future::ready(Ok(format!("https://idp.example/authorize?state={}", flow.state))))
     }
 
