@@ -1,6 +1,6 @@
 ---
 title: Watch away from home
-description: Give your household one secure address for Bosh that works at home and on the go.
+description: Give your household one secure Bosh address for home and away.
 sidebar:
   order: 5
 ---
@@ -11,39 +11,22 @@ and whether you need Tailscale.
 
 ## Use one address everywhere
 
-Use the same HTTPS address on home Wi-Fi and away. If you switch
-addresses, your [installed web app](/docs/using-bosh/install-the-web-app/)
-and [offline downloads](/docs/using-bosh/watch-offline/) stay at the
-old address. You may also need to set up passkeys and notifications again.
-
-Bosh calls this address **Bosh’s address**. You tell Bosh what it is in
-**Settings → Network → Address** after you finish the steps for your
-option below. A local address such as `http://192.168.1.10:2674`
-can still work for a TV if Bosh listens on your home network.
-Browsers at that address can’t keep downloads or use passkeys.
-With Docker Compose, you can
-[set the address in your `.env` file](/docs/reference/configuration/#set-boshs-address-with-docker-compose)
-instead.
+Use the same HTTPS address on Wi-Fi and away. Your
+[installed web app](/docs/using-bosh/install-the-web-app/) and
+[offline downloads](/docs/using-bosh/watch-offline/) stay at the
+address where you set them up. If you switch, you may also need to
+set up passkeys and notifications again.
 
 ## Choose a way
 
-Start with **Tailscale** if everyone can install it. It keeps Bosh
-private to your Tailscale network (your *tailnet*). With either public
-option, anyone can reach the sign-in page. Viewers still need an account.
-If you only watch at home, choose **HTTPS at home only**: it gives Bosh a
-secure address for installing the app, downloads and passkeys, and
-nothing outside your home can reach it.
-
-| Option | Who can reach the sign-in page | What you need |
-|---|---|---|
-| [Tailscale](#tailscale) | People you give access to in Tailscale | Tailscale on the server and each device |
-| [Tailscale Funnel](#tailscale-funnel) | Anyone on the internet | Tailscale on the server only |
-| [Your own domain](#your-own-domain) | Anyone on the internet | A domain, a router that can forward a port and a public IP address |
-| [HTTPS at home only](#https-at-home-only) | Devices on your home network | A domain or a trusted local certificate |
-
-Cloudflare Tunnel isn’t covered here. Cloudflare’s terms limit serving
-video through its network, and it decrypts everything that passes
-through it, passwords included.
+- **Everyone can install Tailscale.** Start with [Tailscale](#tailscale).
+  Only people you allow on your private network can reach Bosh.
+- **Someone needs access with just a browser.** Use
+  [your own domain](#your-own-domain) if you can forward a port.
+  Otherwise try [Tailscale Funnel](#tailscale-funnel). Both put the
+  sign-in page on the internet. Viewers still need a Bosh account.
+- **You only watch on home Wi-Fi.** Choose [HTTPS at home only](#https-at-home-only)
+  for downloads and passkeys without public access.
 
 ## Before you go public
 
@@ -117,155 +100,45 @@ or DNS provider’s dynamic DNS to keep the record up to date.
 
 ### Set it up
 
-For [Caddy](#caddy), follow its guide from the start. For nginx or
-Traefik, [protect your accounts](#before-you-go-public) before opening a port.
-
-1. On your router, reserve a private IP address for the server, such
-   as `192.168.1.50`.
-2. In your domain’s DNS settings, add an **A** record for
-   `bosh.example.com` pointing to your home’s internet address. On
-   Cloudflare, choose **DNS only**.
-3. On your router, forward TCP port `443` to the server’s private
-   address, port `443`. Never forward port `2674`. If the server has a
-   firewall, allow connections to port `443` from anywhere.
-4. Make sure `http://127.0.0.1:2674` opens Bosh on the server. The
-   [Docker and Linux installation examples](/docs/getting-started/install-bosh/)
-   already listen there.
-5. Set up [nginx](#nginx) or [Traefik](#traefik) on the server.
-6. [Set up access from home](#at-home-with-your-domain) so you can
-   open the new address on Wi-Fi.
-7. [Trust the proxy](#trust-the-proxy), [set Bosh’s address](#set-boshs-address)
-   choosing **A reverse proxy with a domain**, then
-   [check that it works](#check-that-it-works).
-
-Each example below lets Bosh’s live updates and remote control keep
-their connections open and lets uploads, such as a backup to restore,
-pass through at full size.
+1. [Install Bosh](/docs/getting-started/install-bosh/), create the owner
+   account and [protect your accounts](#before-you-go-public).
+   Check that `http://127.0.0.1:2674` opens Bosh on the server.
+   Never forward port `2674`.
+2. Reserve a private address for the server on your router, such as
+   `192.168.1.50`. Point the public **A** record for your name, such as
+   `bosh.example.com`, to your home’s internet address. Use **DNS only**
+   on Cloudflare. Publish an **AAAA** record only if IPv6 also reaches
+   the proxy.
+3. [Set up access from home](#at-home-with-your-domain). Follow the
+   guide for [Caddy](#caddy), [nginx](#nginx) or [Traefik](#traefik)
+   to open the ports, get a certificate and [set Bosh’s address](#set-boshs-address).
 
 ### Caddy
 
-[Use Caddy with a public domain](/docs/integrations/caddy/#prepare-the-server)
-to get and renew a certificate through port `443`. If you already use
-Caddy at home with this domain, you can keep the DNS challenge.
+[Set up Caddy](/docs/integrations/caddy/#prepare-the-server) if you’re
+starting from scratch. It can use port `443` alone or keep using your
+DNS provider if you already have HTTPS at home.
 
 ### nginx
 
-1. Forward TCP port `80` to the server too, and allow it through the
-   server’s firewall. Certbot needs it to get and renew the certificate.
-2. Install [Certbot](https://certbot.eff.org/) and its nginx plugin, then
-   get a certificate.
-
-   ```sh wrap
-   sudo certbot certonly --nginx -d bosh.example.com
-   ```
-
-3. Add this site to nginx’s configuration, then reload nginx. On nginx
-   1.25.1 or later, you can drop `http2` from each `listen` line and add
-   `http2 on;` instead.
-
-   ```nginx wrap
-   map $http_upgrade $connection_upgrade {
-       default upgrade;
-       ''      close;
-   }
-
-   server {
-       listen 443 ssl http2;
-       listen [::]:443 ssl http2;
-       server_name bosh.example.com;
-
-       ssl_certificate     /etc/letsencrypt/live/bosh.example.com/fullchain.pem;
-       ssl_certificate_key /etc/letsencrypt/live/bosh.example.com/privkey.pem;
-
-       client_max_body_size 0;
-
-       location / {
-           proxy_pass http://127.0.0.1:2674;
-           proxy_http_version 1.1;
-           proxy_set_header Host $host;
-           proxy_set_header X-Forwarded-For $remote_addr;
-           proxy_set_header X-Forwarded-Proto $scheme;
-           proxy_set_header X-Forwarded-Host $host;
-           proxy_set_header Upgrade $http_upgrade;
-           proxy_set_header Connection $connection_upgrade;
-           proxy_buffering off;
-           proxy_request_buffering off;
-           proxy_read_timeout 1h;
-       }
-   }
-   ```
-
-`X-Forwarded-For $remote_addr` replaces any address a viewer sends
-with the one nginx sees, so nobody can pretend to be at home.
+[Set up nginx](/docs/integrations/nginx/) if you already manage nginx
+sites. The guide uses port `443` for Bosh and `80` for Certbot renewals.
 
 ### Traefik
 
-This example runs Traefik on the server itself, with its settings in
-files. Traefik gets and renews the certificate through port `443`.
-
-1. In Traefik’s static configuration (`traefik.yml`), add an entry point
-   on port `443`, a certificate resolver and the file with Bosh’s route.
-   `readTimeout: 0s` removes Traefik’s one-minute limit on each request,
-   which would cut off long streams and large uploads.
-
-   ```yaml wrap
-   entryPoints:
-     websecure:
-       address: ":443"
-       transport:
-         respondingTimeouts:
-           readTimeout: 0s
-
-   certificatesResolvers:
-     letsencrypt:
-       acme:
-         storage: /var/lib/traefik/acme.json
-         tlsChallenge: {}
-
-   providers:
-     file:
-       filename: /etc/traefik/bosh.yml
-   ```
-
-2. Create `/etc/traefik/bosh.yml` with Bosh’s route, then restart Traefik.
-
-   ```yaml wrap
-   http:
-     routers:
-       bosh:
-         rule: Host(`bosh.example.com`)
-         entryPoints: [websecure]
-         service: bosh
-         tls:
-           certResolver: letsencrypt
-     services:
-       bosh:
-         loadBalancer:
-           servers:
-             - url: http://127.0.0.1:2674
-   ```
-
-If you use Traefik’s Docker labels instead, give Bosh the same router and
-service as labels. Traefik ignores forwarded addresses from viewers unless
-you tell it to trust them.
+[Set up Traefik](/docs/integrations/traefik/) with Docker Compose labels
+or a route in a file on the host. Both use port `443` alone.
 
 ### At home with your domain
 
-Devices at home need to reach the server directly at the same name.
-Choose one of these:
+In your router’s local DNS settings, point the same name to the server’s
+private address. Devices on Wi-Fi then reach the server directly and
+the certificate still matches.
 
-- **Your home’s DNS.** In your router’s local DNS settings, or in a
-  DNS server such as Pi-hole, point `bosh.example.com` to the server’s
-  private address. Devices at home then connect straight to the server,
-  and the certificate still matches because the name is the same.
-- **Your router.** Many routers send connections to their own internet
-  address back into the home without being asked. Others need it turned
-  on, often as *NAT loopback*, *hairpin NAT* or *NAT reflection*.
-  Streams then turn around at the router.
-
-Use your home’s DNS if you can. When the router turns connections
-around, Bosh may see every device at home as the router, or even as away
-from home, and they all share one limit on wrong passwords.
+If you can’t change home DNS, look for *NAT loopback*, *hairpin NAT* or
+*NAT reflection* on the router. It sends connections to your public
+address back into the home. Bosh may see everyone as the router, sharing
+one sign-in limit, or count them as away.
 
 ## HTTPS at home only
 
@@ -324,32 +197,17 @@ checks.
 3. Choose **Use this address**. For Funnel or your own domain, Bosh
    asks first, as the sign-in page goes on the internet.
 
-Bosh shows both addresses: Bosh’s address, for everyone at home and
-away, and the address **On this network**, for a TV or an app at home.
-Make new passkeys at Bosh’s address. Pages opened at the address on this
-network link to Bosh’s address wherever downloads or passkeys need it.
-
-If you change the address later, the old one stops working. Installed
-apps, downloads, notifications and passkeys made there stay behind, so
-Bosh asks first.
+Use **Bosh’s address** for passkeys and downloads. A TV at home may
+also be able to use the local address under **On this network**.
 
 ## Check that it works
 
-Bosh may offer to set up an address when you first invite someone
-outside your household, approve a Jellyfin app or sign in on a phone
-at home. Choose **Not now** to leave access as it is.
+In **Settings → Network → Address**, run both checks after setup and
+after any change to your router, DNS or proxy. For **HTTPS at home only**,
+skip to [Check from home](#check-from-home).
 
-Once you set an address, **Address health** shows the last daily DNS
-check. Bosh also checks when its networks change and every 15 minutes
-after a failure, and alerts administrators once the address has failed
-for a day. A name that points somewhere else is only a caution, as a proxy
-service in front of Bosh may answer there. If DNS finds the name, you still need to check that your
-devices can connect. Bosh doesn't look up a **Tailscale** address, which
-only devices on your tailnet can find.
-
-In **Settings → Network → Address**, run both checks after setting the
-address and whenever you change your router, DNS or proxy. For **HTTPS
-at home only**, skip to [Check from home](#check-from-home).
+**Address health** checks DNS daily except for private Tailscale names.
+Even if the name resolves, check that your devices can reach Bosh.
 
 ### Check from away
 
@@ -381,12 +239,8 @@ such as a TV. For your own domain, Bosh shows how to [set up access from
 home](#at-home-with-your-domain); for Funnel, it suggests Tailscale on
 the TV or the address **On this network**.
 
-**Over Tailscale** means Bosh couldn’t confirm a [direct connection at
-home](/docs/integrations/tailscale/#how-bosh-tells-home-from-away).
-If Bosh runs on Docker’s bridge network, it can’t see your home
-network. Tailscale devices always count as away, whether Tailscale
-runs on the host or in the sidecar. Otherwise, check that the device
-is on home Wi-Fi and try again. A relayed connection still counts as away.
+If you see **Over Tailscale**, check [how Bosh tells home from away](/docs/integrations/tailscale/#how-bosh-tells-home-from-away).
+On Docker’s bridge network, Tailscale devices always count as away.
 
 If Bosh reports an untrusted proxy, [verify its address](#trust-the-proxy)
 before choosing **Trust**. Bosh checks again.

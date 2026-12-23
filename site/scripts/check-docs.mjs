@@ -55,9 +55,12 @@ try {
         Math.abs(search.x + search.width / 2 - page.viewportSize().width / 2) < 2,
         "Center search without the sidebar",
       );
+      const automation = 'a[href="/docs/managing-your-server/connect-radarr-and-sonarr/"]';
+      const integrations = page.locator(".paths section").filter({ hasText: "Integrations" });
+      assert.equal(await integrations.locator(automation).count(), 1);
       for (const guide of docs.filter((d) => d !== path)) {
-        assert(await page.locator(`.paths a[href="${guide}"]`).count(), guide);
-        assert(await page.locator(`.sidebar a[href="${guide}"]`).count(), guide);
+        assert.equal(await page.locator(`.paths a[href="${guide}"]`).count(), 1, guide);
+        assert.equal(await page.locator(`.sidebar a[href="${guide}"]`).count(), 1, guide);
       }
     }
   }
@@ -93,6 +96,11 @@ try {
     ["keyboard shortcuts", "reference/keyboard-shortcuts"],
     ["sidecar", "integrations/tailscale"],
     ["DNS challenge", "integrations/caddy"],
+    ["Traefik", "integrations/traefik"],
+    ["nginx", "integrations/nginx"],
+    ["HDHomeRun", "integrations/hdhomerun"],
+    ["Schedules Direct", "integrations/hdhomerun"],
+    ["Radarr", "managing-your-server/connect-radarr-and-sonarr"],
     ["Authentik", "integrations/authentik"],
     ["remote access", "managing-your-server/https"],
     ["reverse proxies", "managing-your-server/https"],

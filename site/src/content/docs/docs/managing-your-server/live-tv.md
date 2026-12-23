@@ -10,8 +10,8 @@ sidebar:
 Sign in as an administrator and open **Settings → Live TV → Providers**.
 Choose **Add a provider** and select the kind you have.
 
-- **HDHomeRun** — Choose a tuner on your network. If Bosh can’t find
-  it, enter the tuner’s address.
+- **HDHomeRun** — [Scan for channels and connect your tuner](/docs/integrations/hdhomerun/).
+  You can watch without a guide subscription.
 - **Xtream** — Enter the server address, user name and password from
   your TV provider.
 - **M3U playlist** — Enter the playlist address or choose **A file on
@@ -26,14 +26,16 @@ You can change the selection later under **Providers**.
 ## Fill in the program guide
 
 Open **Live TV → Guide**. If the channels already show the right
-programs, you can skip this step.
+programs, you can skip this step. For Schedules Direct,
+[check eligibility and match stations](/docs/integrations/hdhomerun/#add-a-schedules-direct-lineup).
+For an XMLTV guide, follow these steps.
 
 1. In **Settings → Live TV → Guides**, choose **Add a guide**.
 2. Choose **XMLTV** and enter the schedule address or the path to the
-   file on your server. Choose **Add**. If you use **Schedules Direct**
-   instead, sign in and choose your lineup.
+   file on your server. Choose **Add**.
 3. Once the schedule loads, open **Channels** and filter by **No guide**.
-   Edit a channel, choose the matching **Guide channel** and save.
+   Edit a channel, select the **Guide** and enter the XMLTV channel
+   ID in **Guide channel**. Choose **Save**.
    Check the program and start time in **Live TV → Guide**.
 
 If a whole channel is missing, check which groups you brought in and

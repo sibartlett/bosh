@@ -30,7 +30,13 @@ export default defineConfig({
           label: "Managing your server",
           items: [{ autogenerate: { directory: "docs/managing-your-server" } }],
         },
-        { label: "Integrations", items: [{ autogenerate: { directory: "docs/integrations" } }] },
+        {
+          label: "Integrations",
+          items: [
+            { autogenerate: { directory: "docs/integrations" } },
+            "docs/managing-your-server/connect-radarr-and-sonarr",
+          ],
+        },
         { label: "Troubleshooting", items: [{ autogenerate: { directory: "docs/troubleshooting" } }] },
         { label: "Reference", items: [{ autogenerate: { directory: "docs/reference" } }] },
       ],
