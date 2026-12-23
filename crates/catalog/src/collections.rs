@@ -17,7 +17,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::rules::{RuleFound, RulePlace, RuleScope, SmartRule};
-use crate::{Access, Catalog, CatalogError, SortKey, WorksAfter, WorksSort, invalid, next_seq};
+use crate::{Access, Catalog, CatalogError, Queried, SortKey, WorksAfter, WorksSort, invalid, next_seq};
 
 /// How many of a page's collections are read at once: more gained little,
 /// and would leave other requests fewer of the database's readers.
@@ -285,6 +285,16 @@ pub struct CollectionChange {
 pub enum RowPlace {
     Home,
     Library(Uuid),
+}
+
+/// A work of a row, as its collection lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RowWork {
+    pub id: Uuid,
+    /// Where it is in a smart collection's order; `None` in a manual one's,
+    /// which no other shares. Nothing to go by in a shuffled one, which
+    /// shares none either ([`Collection::shared_order`]).
+    pub place: Option<WorksAfter>,
 }
 
 /// The library kinds whose collections list these kinds of works first.
@@ -1190,13 +1200,34 @@ impl Catalog {
         offset: u32,
         limit: u32,
     ) -> Result<(Vec<Uuid>, i64), CatalogError> {
+        let (works, total) = self.placed_works(access, profile, collection, sort, offset, limit).await?;
+        Ok((ids_of(works), total))
+    }
+
+    /// [`Self::collection_works`], each with its place in that order.
+    async fn placed_works(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        collection: &Collection,
+        sort: Option<&str>,
+        offset: u32,
+        limit: u32,
+    ) -> Result<(Vec<RowWork>, i64), CatalogError> {
         if let Some(rule) = &collection.rule {
             // The order asked, else the collection's own, else the rule's.
             let order = sort_order(sort.unwrap_or(&collection.sort));
             let scope = RuleScope::Library(collection.library);
             let RuleFound { items, total } =
                 self.evaluate_rule_in(access, profile, rule, scope, order, offset, limit).await?;
-            return Ok((items.into_iter().map(|w| w.id).collect(), total));
+            let works = items
+                .into_iter()
+                .map(|Queried { id, key, sort_title, .. }| RowWork {
+                    id,
+                    place: Some(WorksAfter { key, sort_title, id }),
+                })
+                .collect();
+            return Ok((works, total));
         }
         let works =
             self.fixed_works(access, collection.id, collection.library, sort.unwrap_or(&collection.sort)).await?;
@@ -1205,7 +1236,7 @@ impl Catalog {
             .into_iter()
             .skip(usize::try_from(offset).unwrap_or(usize::MAX))
             .take(usize::try_from(limit).unwrap_or(usize::MAX))
-            .map(|w| w.id)
+            .map(|w| RowWork { id: w.id, place: None })
             .collect();
         Ok((page, total))
     }
@@ -1405,56 +1436,6 @@ impl Catalog {
         Ok(found.total > 0)
     }
 
-    /// Several collections' `lists` of works, each of its library and in
-    /// the order they share (a rule's `sort`, `descending`), merged into
-    /// one, each work once: as a listing sorts them (its key, none first
-    /// ascending and last descending, then its sort title and id), each
-    /// read in its own list's library, and each list keeping its own order
-    /// (a work with nothing here to sort by comes where its list has it).
-    pub async fn merge_in_order(
-        &self,
-        access: &Access,
-        profile: Uuid,
-        lists: &[(Uuid, Vec<Uuid>)],
-        (sort, descending): (&str, bool),
-    ) -> Result<Vec<Uuid>, CatalogError> {
-        let sort = crate::rules::works_sort_named(sort);
-        let mut keys = Vec::with_capacity(lists.len());
-        for (library, works) in lists {
-            keys.push(self.sort_keys(access, profile, works, (sort, descending), Some(vec![*library])).await?);
-        }
-        let before = |a: &WorksAfter, b: &WorksAfter| {
-            let by_key = if descending { b.key.sql_cmp(&a.key) } else { a.key.sql_cmp(&b.key) };
-            by_key.then_with(|| a.sort_title.cmp(&b.sort_title)).then_with(|| a.id.cmp(&b.id)).is_lt()
-        };
-        let mut at = vec![0; lists.len()];
-        let mut seen = std::collections::HashSet::new();
-        let mut merged = Vec::new();
-        loop {
-            // The list whose next work comes first: one with nothing to sort
-            // by at once, else the first in order, the earlier list on a tie.
-            let mut next: Option<(usize, Option<&WorksAfter>)> = None;
-            for (n, (_, list)) in lists.iter().enumerate() {
-                let Some(work) = list.get(at[n]) else { continue };
-                let place = keys[n].get(work);
-                let Some(place) = place else {
-                    next = Some((n, None));
-                    break;
-                };
-                if next.is_none_or(|(_, best)| best.is_some_and(|best| before(place, best))) {
-                    next = Some((n, Some(place)));
-                }
-            }
-            let Some((n, _)) = next else { break };
-            let work = lists[n].1[at[n]];
-            at[n] += 1;
-            if seen.insert(work) {
-                merged.push(work);
-            }
-        }
-        Ok(merged)
-    }
-
     /// How many works each of `collections` holds for `profile`, as
     /// `access` sees them, and its first `first` works in its order.
     pub async fn collection_counts(
@@ -1464,15 +1445,79 @@ impl Catalog {
         collections: &[Collection],
         first: u32,
     ) -> Result<HashMap<Uuid, (i64, Vec<Uuid>)>, CatalogError> {
+        let found = self.first_works(access, profile, collections, first).await?;
+        Ok(found.into_iter().map(|(id, (works, total))| (id, (total, ids_of(works)))).collect())
+    }
+
+    /// Each of `collections`' first `first` works for a row, in its order,
+    /// as `access` sees them for `profile`: by collection.
+    pub async fn row_works(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        collections: &[Collection],
+        first: u32,
+    ) -> Result<HashMap<Uuid, Vec<RowWork>>, CatalogError> {
+        let found = self.first_works(access, profile, collections, first).await?;
+        Ok(found.into_iter().map(|(id, (works, _))| (id, works)).collect())
+    }
+
+    async fn first_works(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        collections: &[Collection],
+        first: u32,
+    ) -> Result<HashMap<Uuid, (Vec<RowWork>, i64)>, CatalogError> {
         let each: Vec<_> = collections
             .iter()
             .map(|collection| async move {
-                let (works, total) = self.collection_works(access, profile, collection, None, 0, first).await?;
-                Ok((collection.id, (total, works)))
+                Ok((collection.id, self.placed_works(access, profile, collection, None, 0, first).await?))
             })
             .collect();
         futures_util::stream::iter(each).buffer_unordered(READ_AT_ONCE).try_collect().await
     }
+}
+
+fn ids_of(works: Vec<RowWork>) -> Vec<Uuid> {
+    works.into_iter().map(|work| work.id).collect()
+}
+
+/// Several collections' `lists` of works, each in the order they share
+/// ([`Collection::shared_order`]), merged into one, each work once: as a
+/// listing sorts them (its key, none first ascending and last descending,
+/// then its sort title and id), each by its place in its own collection,
+/// and each list keeping its own order (a work without a place comes where
+/// its list has it).
+pub fn merge_in_order(lists: &[Vec<RowWork>], descending: bool) -> Vec<Uuid> {
+    let before = |a: &WorksAfter, b: &WorksAfter| {
+        let by_key = if descending { b.key.sql_cmp(&a.key) } else { a.key.sql_cmp(&b.key) };
+        by_key.then_with(|| a.sort_title.cmp(&b.sort_title)).then_with(|| a.id.cmp(&b.id)).is_lt()
+    };
+    let mut at = vec![0; lists.len()];
+    let mut seen = std::collections::HashSet::new();
+    let mut merged = Vec::new();
+    loop {
+        // The list whose next work comes first: one without a place at
+        // once, else the first in order, the earlier list on a tie.
+        let mut next: Option<(usize, &RowWork)> = None;
+        for (n, list) in lists.iter().enumerate() {
+            let Some(work) = list.get(at[n]) else { continue };
+            let Some(place) = &work.place else {
+                next = Some((n, work));
+                break;
+            };
+            if next.and_then(|(_, best)| best.place.as_ref()).is_none_or(|best| before(place, best)) {
+                next = Some((n, work));
+            }
+        }
+        let Some((n, work)) = next else { break };
+        at[n] += 1;
+        if seen.insert(work.id) {
+            merged.push(work.id);
+        }
+    }
+    merged
 }
 
 /// Adds `works` to collection `id` at its end, in order, each once: those

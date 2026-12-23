@@ -82,7 +82,8 @@ pub use close_calls::{CLOSE_CALLS_AT_MOST, CloseCallList, CloseCallOf, Closed, R
 pub use collections::{
     BUILT_IN, CHANGED_AT_MOST, COLLECTION_SORTS, COLLECTION_WORKS_AT_MOST, COLLECTIONS_AT_MOST, Collection,
     CollectionChange, CollectionKind, CollectionOrder, CollectionPlace, CollectionWorks, CollectionsAfter, MoveTo,
-    NewCollection, ROWS_AT_MOST, RowPlace, SUMMARY_AT_MOST, TITLE_AT_MOST, built_in_rule, built_in_title,
+    NewCollection, ROWS_AT_MOST, RowPlace, RowWork, SUMMARY_AT_MOST, TITLE_AT_MOST, built_in_rule, built_in_title,
+    merge_in_order,
 };
 pub use covers::{
     ArtChoice, ArtSet, COVER_LAYOUT, COVER_WORKS, CollectionArt, CollectionLook, ComposedCover, Cover, CoverShape,
@@ -296,7 +297,7 @@ pub enum CatalogError {
     Db(#[from] sqlx::Error),
     #[error(transparent)]
     Write(#[from] db::DbError),
-    /// Work for the processor pool that didn't finish.
+    /// Work off the async threads that didn't finish.
     #[error(transparent)]
     Cpu(#[from] jobs::CpuError),
     /// A field that can't be used: which, and why, for people (a key of

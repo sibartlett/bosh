@@ -1679,8 +1679,9 @@ From Pley's search, which finds what people mean through slips.
   typed, nor takes a place among the closest words from one it sees. Which
   works each limits see is worked out once for each index, for the last 8
   limits searched with. It's built in the background after
-  start, so start never waits for it; until it's ready, search finds words
-  as typed only, through FTS5. At the [target library
+  start, so start never waits for it, on a thread of its own, so it
+  doesn't wait behind a scan's pictures; until it's ready, search finds
+  words as typed only, through FTS5. At the [target library
   size](overview.md#quality-targets), it stays within the memory target, and
   a search answers in under 100 ms.
 - **Results** come grouped by kind (titles, then Live TV, then people,

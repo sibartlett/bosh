@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::Duration;
 
-use jobs::CpuPool;
+use jobs::{CpuError, CpuPool};
 use serde_json::Value;
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
@@ -90,7 +90,7 @@ struct Inner {
 }
 
 impl Search {
-    /// Search over `catalog`, building its index of slips on `cpu`.
+    /// Search over `catalog`, looking for slips in `cpu`'s turns.
     pub fn new(catalog: Catalog, cpu: CpuPool) -> Self {
         Self {
             inner: Arc::new(Inner {
@@ -213,15 +213,23 @@ impl Search {
             }
         }
         drop(read);
-        let words = self.inner.cpu.run(move || Words::build(seq, &names, works)).await?;
+        // On a thread of its own, so it neither waits behind a scan's
+        // pictures on the processor pool nor, as long work, takes a turn
+        // from a search or a library's page ([`CpuPool::run_soon`]).
+        // [`Self::refresh`] starts one build at a time.
+        let words =
+            tokio::task::spawn_blocking(move || Words::build(seq, &names, works)).await.map_err(|_| CpuError)?;
         let mut kept = self.inner.words.write().unwrap_or_else(PoisonError::into_inner);
         // A build that read the catalog earlier never replaces a later
         // one's.
         if kept.as_ref().is_some_and(|kept| kept.seq >= seq) {
             return Ok(false);
         }
-        *kept = Some(Arc::new(words));
+        let old = kept.replace(Arc::new(words));
         drop(kept);
+        // Freeing a large library's takes a while: not on this thread, nor
+        // while searches wait to read the new one.
+        tokio::task::spawn_blocking(move || drop(old));
         // And from its end, so a long build isn't followed by another at
         // once.
         self.set_checked();

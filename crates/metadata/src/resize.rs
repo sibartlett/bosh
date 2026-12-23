@@ -12,7 +12,8 @@
 //!   asked for.
 //! - **Bounded work**: at most [`AT_ONCE`] pictures are resized at a time,
 //!   on the processor pool; a picture's size is read from its header before
-//!   it's decoded, and one over [`MAX_PIXELS`] is served as it's stored
+//!   it's decoded (not behind the pool's work, as a copy already made waits
+//!   for it), and one over [`MAX_PIXELS`] is served as it's stored
 //!   rather than decoded. So is one whose resize would hold more than
 //!   [`MAX_HELD`] at once, the decoded picture and every copy made of it
 //!   counted (a 16-bit picture near the cap). Decoding has its own limits
@@ -408,7 +409,8 @@ impl Resizer {
             Some(size) => size,
             None => {
                 let Some(bytes) = source.get().await? else { return Ok(None) };
-                let Some(size) = self.run(move || seen_size(&bytes)).await? else {
+                // Its header's: quick, and a copy already made waits for it.
+                let Some(size) = self.run_soon(move || seen_size(&bytes)).await? else {
                     return Ok(source.take().await?.map(Made::stored_arc));
                 };
                 self.remember(hash, size);
@@ -601,6 +603,19 @@ impl Resizer {
     {
         match &self.inner.cpu {
             Some(cpu) => cpu.run(f).await.map_err(io::Error::other),
+            None => tokio::task::spawn_blocking(f).await.map_err(io::Error::other),
+        }
+    }
+
+    /// [`Self::run`] for quick work a request waits for: not behind the
+    /// pool's queue, which a scan's pictures fill ([`CpuPool::run_soon`]).
+    async fn run_soon<T, F>(&self, f: F) -> io::Result<T>
+    where
+        F: FnOnce() -> T + Send + 'static,
+        T: Send + 'static,
+    {
+        match &self.inner.cpu {
+            Some(cpu) => cpu.run_soon(f).await.map_err(io::Error::other),
             None => tokio::task::spawn_blocking(f).await.map_err(io::Error::other),
         }
     }
@@ -1101,6 +1116,40 @@ pub(crate) mod tests {
         // Larger than it is: as it's stored.
         let whole = resizer.made(&hash, &ask(4000), load()).await.unwrap().unwrap();
         assert_eq!((whole.bytes, whole.variant), (poster.clone(), None));
+    }
+
+    #[tokio::test]
+    async fn after_a_start_a_copy_already_made_is_served_while_the_processor_pool_is_busy() {
+        let dir = tempfile::tempdir().unwrap();
+        let context = Context::new(
+            Arc::new(context::ManualClock::at_unix_secs(1_800_000_000)),
+            Arc::new(context::SeededRandom::new(1)),
+        );
+        let poster = jpeg_of(1000, 1500);
+        let hash = hash_of(&poster);
+        let before = Resizer::new(context.clone(), dir.path(), CpuPool::new(1));
+        let made = before.made(&hash, &ask(300), async { Ok(Some(poster.clone())) }).await.unwrap();
+
+        // Started again, with the pool's only thread held, as by a scan's
+        // pictures: the poster's size isn't known yet.
+        let cpu = CpuPool::new(1);
+        let after = Resizer::new(context, dir.path(), cpu.clone());
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let (begins, begun) = tokio::sync::oneshot::channel();
+        tokio::spawn(async move {
+            cpu.run(move || {
+                let _ = begins.send(());
+                let _ = held.recv();
+            })
+            .await
+        });
+        begun.await.unwrap();
+        let ask = ask(300);
+        let served = after.made(&hash, &ask, async { Ok(Some(poster.clone())) });
+        let served = tokio::time::timeout(Duration::from_secs(20), served).await.expect("it waited behind the pool");
+        assert_eq!(served.unwrap(), made);
+        assert!(made.is_some_and(|made| made.variant.is_some()));
+        drop(release);
     }
 
     #[tokio::test]

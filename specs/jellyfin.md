@@ -641,7 +641,9 @@ a time and full-size pictures are slow on an Apple TV.
   ([catalog.md](catalog.md#artwork)). A picture with no tag of its own (a
   channel's logo) is kept a day.
 - **Bounded work**: at most two pictures are resized at once, on the
-  processor pool; a picture's size is read from its header first, and one
+  processor pool. A picture's size is read from its header first, not
+  behind the pool's work, so a copy already made doesn't wait for other
+  pictures' resizes. A picture
   over 24 million pixels (or 16,384 on a side) is served as it's stored,
   never decoded; one that can't be decoded is served as stored too. So is
   one whose resize would hold more than 192 MiB at once, the decoded

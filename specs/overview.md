@@ -446,9 +446,10 @@ interfaces settle before they're split.
   It is fenced in, since FFmpeg parses untrusted files
   ([playback.md](playback.md#the-transcoder)).
 - **Inside the server**, time comes from a clock each part is given,
-  processor-heavy work runs on one bounded pool apart from the async
-  runtime, and every request carries an id across the server, the
-  transcoder and paired servers ([practices.md](practices.md#rust)).
+  processor-heavy work runs apart from the async runtime's threads, on
+  one bounded pool but for a few kinds that mustn't wait behind it, and
+  every request carries an id across the server, the transcoder and
+  paired servers ([practices.md](practices.md#rust)).
 - **One server process per data folder**, with no clustering; the data
   folder's lock enforces it ([ops.md](ops.md#starting-and-stopping)).
 - **One transcoder** in version 1. Its protocol leaves room for several

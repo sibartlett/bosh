@@ -328,23 +328,28 @@ async fn slips_are_found_once_the_index_is_built_and_come_after_what_is_typed() 
     assert_eq!(f.titles("haet").await, ["Heat"]);
 }
 
-/// A scan's pictures can hold every thread of the processor pool.
+/// Holds the pool's only thread, as a scan's pictures can hold all of them,
+/// or its only turn for work done `soon`, until the sender this gives is
+/// dropped.
+async fn hold(cpu: &jobs::CpuPool, soon: bool) -> std::sync::mpsc::Sender<()> {
+    let cpu = cpu.clone();
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let (begins, begun) = tokio::sync::oneshot::channel();
+    let work = move || {
+        let _ = begins.send(());
+        let _ = held.recv();
+    };
+    tokio::spawn(async move { if soon { cpu.run_soon(work).await } else { cpu.run(work).await } });
+    begun.await.unwrap();
+    release
+}
+
 #[tokio::test]
 async fn a_search_and_a_librarys_order_dont_wait_behind_the_processor_pool() {
     let mut f = fixture().await;
     f.movie("Spider-Man", None, 2002).await;
     assert!(f.search.build().await.unwrap());
-    let (release, held) = std::sync::mpsc::channel::<()>();
-    let (begins, begun) = tokio::sync::oneshot::channel();
-    let cpu = f.cpu.clone();
-    tokio::spawn(async move {
-        cpu.run(move || {
-            let _ = begins.send(());
-            let _ = held.recv();
-        })
-        .await
-    });
-    begun.await.unwrap();
+    let _busy = hold(&f.cpu, false).await;
     let pages = async {
         assert_eq!(f.titles("spidre man").await, ["Spider-Man"], "through a slip");
         assert_eq!(f.titles("sppjder man").await, ["Spider-Man"], "a name alike enough");
@@ -359,7 +364,20 @@ async fn a_search_and_a_librarys_order_dont_wait_behind_the_processor_pool() {
         assert!(letters.contains(&("S".to_owned(), 1)));
     };
     tokio::time::timeout(Duration::from_secs(20), pages).await.expect("they waited behind the pool");
-    drop(release);
+}
+
+/// Started during a scan, the server still finds slips; and the build, long
+/// work, takes no turn from what someone waits for.
+#[tokio::test]
+async fn the_index_of_slips_is_built_while_the_processor_pool_is_busy() {
+    let mut f = fixture().await;
+    f.movie("The Matrix", None, 1999).await;
+    let _pictures = hold(&f.cpu, false).await;
+    let searching = hold(&f.cpu, true).await;
+    let built = tokio::time::timeout(Duration::from_secs(20), f.search.build()).await;
+    assert!(built.expect("it waited behind the pool, or for a search's turn").unwrap());
+    drop(searching);
+    assert_eq!(f.titles("matirx").await, ["The Matrix"]);
 }
 
 #[tokio::test]
