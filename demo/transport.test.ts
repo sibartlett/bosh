@@ -824,7 +824,7 @@ test("Home's Because you watched follows the latest film watched, and a local li
   expect(row?.title).toBe("Because you watched Sintel");
   // Not what the carousel features, nor what's watched.
   expect(row?.items.map(({ id }) => id)).toEqual(["hero", "cosmos-laundromat", "elephants-dream"]);
-  expect(await get("/requests/options")).toMatchObject({ may: true, not_here: "no_tmdb", requests: true });
+  expect(await get("/requests/options")).toMatchObject({ may: true, not_here: "off", requests: true });
   expect((await get("/requests/rows")).rows).toEqual([]);
   expect((await fetch(url("/requests/rows/trending"))).status).toBe(404);
 });
@@ -991,8 +991,8 @@ test("a visit saved before the sample films has them put in My List once", async
   });
 });
 
-function libraryVisit() {
-  const fetch = transport();
+function libraryVisit(clock?: DemoClock) {
+  const fetch = transport(clock);
   const send = (path: string, method = "GET", body?: object) =>
     fetch(url(path), { method, body: JSON.stringify(body) });
   const get = async (path: string) => (await send(path)).json();
@@ -1490,5 +1490,182 @@ test("a profile's subtitle default changes after a play but never overrides an e
     expect((await get("/me")).profile.name).toBe("Jamie");
     await change("/play", "POST", { work: "llama-drama", device: "screen", subtitles: null });
     expect((await play()).subtitles).toBeNull();
+  });
+});
+
+/** Runs `run` with a clock it moves on by `later(ms)` from its start, and with storage. */
+async function timed(run: (later: (ms: number) => void) => Promise<void>) {
+  const start = Date.now();
+  try {
+    setSystemTime(new Date(start));
+    await withStorage(new Map(), () => run((ms) => setSystemTime(new Date(start + ms))));
+  } finally {
+    setSystemTime();
+  }
+}
+const requestable = "the-daily-dweebs";
+
+test("a movie that isn't here stays off Home until it arrives, then leads Recently Added", async () => {
+  await timed(async (later) => {
+    const { get, change } = libraryVisit();
+    const rows = async () => {
+      const { rows, featured } = await get("/home");
+      const of = (kind: string) => ids(rows.find((row: { kind: string }) => row.kind === kind)?.items ?? []);
+      return { recent: of("recently_added"), because: of("because_you_watched"), featured: featured[0].work.id };
+    };
+    await change("/works/big-buck-bunny/watched", "PUT", { watched: true });
+    const before = await rows();
+    expect(before.because.length).toBeGreaterThan(0);
+    expect([...before.because, ...before.recent]).not.toContain(requestable);
+    await change("/requests", "POST", { work: requestable });
+    later(21_000);
+    expect(await rows()).toMatchObject({ featured: requestable });
+    expect((await rows()).recent[0]).toBe(requestable);
+  });
+});
+
+test("requests are listed by state, with who watched what they asked for", async () => {
+  await timed(async (later) => {
+    const { get, change, switchTo } = libraryVisit();
+    await switchTo("demo-riley");
+    await change("/requests", "POST", { work: requestable });
+    await switchTo(ownerId);
+    expect((await get("/requests?all=true&state=failed")).requests).toEqual([]);
+    expect((await get("/requests?all=true&state=downloading")).requests).toHaveLength(1);
+    later(21_000);
+    const asked = async () =>
+      (await get("/requests?all=true")).requests.find((r: { work: string }) => r.work === requestable);
+    await change(`/works/${requestable}/watched`, "PUT", { watched: true });
+    expect(await asked()).toMatchObject({ profile: "demo-riley", watched: false, watched_by: [] });
+    await switchTo("demo-riley");
+    await change(`/works/${requestable}/watched`, "PUT", { watched: true });
+    await switchTo(ownerId);
+    expect(await asked()).toMatchObject({ watched: true, watched_by: ["demo-riley"] });
+  });
+});
+
+test("Maya requests once her limits let her", async () => {
+  await withStorage(new Map(), async () => {
+    const { get, send, change, switchTo } = libraryVisit();
+    const path = "/profiles/demo-jamie/limits";
+    const { limits } = await get(path);
+    expect(limits.wanting).toBe(false);
+    const { limits: older } = await change(path, "PUT", { ...limits, age: null });
+    await switchTo("demo-jamie");
+    expect((await get("/requests/options")).may).toBe(false);
+    expect((await send("/requests", "POST", { work: requestable })).status).toBe(403);
+    await switchTo(ownerId);
+    expect((await change(path, "PUT", { ...older, wanting: true })).limits.wanting).toBe(true);
+    await switchTo("demo-jamie");
+    expect((await get("/requests/options")).may).toBe(true);
+    expect((await send("/requests", "POST", { work: requestable })).status).toBe(201);
+  });
+});
+
+test("a reload keeps download notices read", async () => {
+  await timed(async (later) => {
+    const ready = async ({ get }: ReturnType<typeof libraryVisit>) =>
+      (await get("/notifications")).items
+        .filter((item: { kind: string }) => item.kind === "download_ready")
+        .map(({ id, read }: { id: number; read: boolean }) => ({ id, read }));
+    const clock = createDemoClock();
+    const first = libraryVisit(clock);
+    later(15_000);
+    const { cutoff } = await first.get("/notifications");
+    await first.change("/notifications/read", "POST", { through: cutoff, read: true });
+    const read = await ready(first);
+    expect(read).toHaveLength(2);
+    later(40_000);
+    expect(await ready(libraryVisit(clock))).toEqual(read);
+    expect(read.every((notice: { read: boolean }) => notice.read)).toBe(true);
+  });
+});
+
+test("a play is one row in History through a change of quality, a rewind and a stop that wasn't one", async () => {
+  await timed(async (later) => {
+    const { get, change } = libraryVisit();
+    const play = (options: object) => change("/play", "POST", { work: "llama-drama", device: "browser", ...options });
+    const report = (session: string, state: string, position_ms: number) =>
+      change(`/playback/${session}/report`, "POST", { state, position_ms });
+    const history = async () => (await get("/activity/history")).items;
+    const before = (await history()).length;
+    const first = await play({ start_ms: 0 });
+    // Strict Mode's probe of a mounted player.
+    await report(first.session, "stopped", 0);
+    later(10_000);
+    await report(first.session, "playing", 10_000);
+    expect((await get("/activity/sessions")).items[0].id).toBe(first.session);
+    const small = await play({ replaces: first.session, quality: "2m", start_ms: 10_000 });
+    later(20_000);
+    await report(small.session, "playing", 20_000);
+    // The replaced player's last word changes nothing.
+    await report(first.session, "playing", 11_000);
+    expect(await history()).toHaveLength(before + 1);
+    expect((await history())[0]).toMatchObject({ id: first.session, played_ms: 20_000 });
+    await report(small.session, "playing", small.duration_ms);
+    await report(small.session, "stopped", 1000);
+    expect((await history())[0]).toMatchObject({ finished: true, position_ms: 1000 });
+    expect((await get("/activity/sessions")).items).toHaveLength(1);
+  });
+});
+
+test("a new profile name shows wherever the demo says it", async () => {
+  await withStorage(new Map(), async () => {
+    const { get, change, switchTo } = libraryVisit();
+    await change("/play", "POST", { work: "spring", device: "browser" });
+    await change("/profiles/" + ownerId, "PATCH", { name: "Sasha" });
+    for (const path of [
+      "/activity/history",
+      "/activity/sessions",
+      "/invitations",
+      "/network/proxies",
+      "/live/recordings",
+      "/live/rules",
+    ]) {
+      const said = JSON.stringify(await get(path));
+      expect(said).toContain("Sasha");
+      expect(said).not.toContain('"Alex"');
+    }
+    await switchTo("demo-jamie");
+    await change("/profiles/demo-jamie", "PATCH", { name: "Noor" });
+    await switchTo(ownerId);
+    const { items } = await get("/profiles/demo-jamie/sees/check?q=e");
+    const reasons = JSON.stringify(items.filter((item: { sees: boolean }) => !item.sees));
+    expect(reasons).toContain("Noor");
+    expect(reasons).not.toContain("Maya");
+  });
+});
+
+test("Always shows English descriptions only to a profile that reads English", async () => {
+  await withStorage(new Map(), async () => {
+    const { get, change } = libraryVisit();
+    const shown = async () => (await get("/works/llama-drama")).copies[0].subtitles;
+    const set = (details: object) => change("/profiles/" + ownerId, "PATCH", details);
+    await set({ subtitles: "always" });
+    expect(await shown()).toBe(3);
+    await set({ language: "fr" });
+    expect(await shown()).toBeNull();
+    await set({ subtitle_language: "en" });
+    expect(await shown()).toBe(3);
+  });
+});
+
+test("an episode being watched isn't announced as new, and the bell lists the latest first", async () => {
+  await timed(async (later) => {
+    const { get, change, switchTo } = libraryVisit();
+    await switchTo("demo-riley");
+    const { session } = await change("/play", "POST", { work: "llamigos", device: "browser" });
+    await change(`/playback/${session}/report`, "POST", { state: "playing", position_ms: 5000 });
+    later(15_000);
+    const kinds = async () => (await get("/notifications")).items.map((item: { kind: string }) => item.kind);
+    expect(await kinds()).not.toContain("new_episodes");
+    await switchTo(ownerId);
+    await change("/requests", "POST", { work: requestable });
+    later(2 * 86_400_000);
+    const tomorrow = libraryVisit(createDemoClock());
+    const times = (await tomorrow.get("/notifications")).items.map((item: { created_at: string }) =>
+      Date.parse(item.created_at),
+    );
+    expect(times).toEqual([...times].sort((a, b) => b - a));
   });
 });

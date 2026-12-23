@@ -52,7 +52,12 @@ export function serverRead(
     quality: { chosen: "original", playing: "original" },
     copy: { id: "llama-drama-copy" },
   };
-  const sessions = plays.sessions();
+  // Under each profile's name now: it can have changed since.
+  const named = <T extends { profile: { id: string; name: string } }>(play: T): T => ({
+    ...play,
+    profile: { ...play.profile, name: name(play.profile.id) },
+  });
+  const sessions = plays.sessions().map(named);
   const samplePlay: Schema["PlayView"] = {
     id: "demo-play",
     profile: { id: ownerId, name: name(ownerId) },
@@ -65,7 +70,7 @@ export function serverRead(
     played_ms: 184_000,
     finished: true,
   };
-  const history = [...plays.history(), samplePlay];
+  const history = [...plays.history().map(named), samplePlay];
   /** Each value once, in the order they were last played with. */
   const each = <T>(values: T[]) => [...new Set(values)];
   const matches = (key: string, value: string | null | undefined) =>
@@ -174,12 +179,12 @@ export function serverRead(
       ],
     },
     "/api/v1/network/settings": casting,
-    "/api/v1/network/proxies": { changes: true, owner: "Alex", proxies: [] } satisfies Schema["TrustedProxies"],
+    "/api/v1/network/proxies": { changes: true, owner: name(ownerId), proxies: [] } satisfies Schema["TrustedProxies"],
     // Bosh's address: at home only, as a new server starts; the checks need a real one.
     "/api/v1/network/address": {
       way: "home",
       changes: true,
-      owner: "Alex",
+      owner: name(ownerId),
       local: "http://192.0.2.10:2674",
       browser: { at: "home", address: "192.0.2.30" },
     },

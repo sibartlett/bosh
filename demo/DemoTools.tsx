@@ -7,24 +7,32 @@ import { requestableMovie } from "./library";
 import films from "./media.json";
 
 /** What changes as time passes, beside requests: downloads, the bell and the requestable title's page. */
-const moves = [["downloads", "list"], ["activity", "downloads"], ["notifications"], ["work", requestableMovie]];
+const moves = [["downloads"], ["activity", "downloads"], ["notifications"], ["work", requestableMovie]];
 
 const credits = [...films, ...artwork];
 
-export function DemoTools({ restart, moving }: { restart: () => void; moving: () => boolean }) {
+export function DemoTools({
+  restart,
+  moving,
+}: {
+  restart: () => void;
+  moving: () => { any: boolean; coming: boolean };
+}) {
   const client = useQueryClient();
   useEffect(() => {
     // The demo has no server event stream. Refresh only the views that can change on a timer.
-    let wasMoving = true;
+    let was = { any: true, coming: moving().coming };
     const timer = setInterval(() => {
       if (document.hidden) return;
-      const isMoving = moving();
+      const now = moving();
+      // A title that arrives can show anywhere: every page loaded asks again, once.
+      if (was.coming && !now.coming) void client.invalidateQueries();
       // Once more after the last change, to show how it ended.
-      if (isMoving || wasMoving) {
+      else if (now.any || was.any) {
         refreshRequests(client);
         for (const queryKey of moves) void client.invalidateQueries({ queryKey });
       }
-      wasMoving = isMoving;
+      was = now;
     }, 2000);
     return () => clearInterval(timer);
   }, [client, moving]);

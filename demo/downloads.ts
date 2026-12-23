@@ -133,12 +133,12 @@ export function createDownloads(
     made(ids.child, "glass-half", IPAD, "queued"),
   ];
 
-  // How far the samples are as the page opens, as the progress each is made with says.
-  const openedAt = Date.now();
+  // How far the samples are as the visit starts, as the progress each is made with says. By the tab's own clock, so
+  // a reload finds them where they'd got to, their notices read or not.
   const begun: Partial<Record<Download["state"], number>> = { queued: 0, converting: 8_200, collecting: 21_000 };
   for (const item of held) {
     const elapsed = begun[item.download.state];
-    if (elapsed !== undefined) item.start = openedAt - elapsed;
+    if (elapsed !== undefined) item.start = startedAt - elapsed;
   }
   /** Moves each transfer on to where it would be now. */
   function advance() {
@@ -173,7 +173,7 @@ export function createDownloads(
   function arrivals(profile: string): Arrival[] {
     advance();
     return held.flatMap(({ profile: whose, download: { work, ready } }) =>
-      whose === profile && ready != null && ready >= openedAt ? [{ kind: "download_ready", work, time: ready }] : [],
+      whose === profile && ready != null && ready >= startedAt ? [{ kind: "download_ready", work, time: ready }] : [],
     );
   }
   const nameOf = (profile: string) => profiles.find((p) => p.id === profile)?.name ?? "";

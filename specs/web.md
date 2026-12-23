@@ -236,7 +236,7 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   pre-encoded 480p alternative to 720p. Switching keeps the play position,
   and the profile’s subtitles and quality stay chosen for the next play.
   The browser simulates a movie request and collection on sample download
-  devices. Activity shows current downloads, plays and history. Each profile
+  devices. Maya can request once her limits allow it. Activity shows current downloads, plays and history. Each profile
   keeps its name and playback preferences and sees only notifications for
   titles it can access. Reset demo restores the sample household and library.
 - **Live updates**: the web client holds the event stream

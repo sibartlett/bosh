@@ -63,9 +63,13 @@ export const chosenBy = (body: Schema["PlayBody"], before: Choices = {}): Choice
   quality: body.quality ?? before.quality,
 });
 
-/** What Llama Drama plays with: what the profile chose for it, else its subtitle settings. */
+/**
+ * What Llama Drama plays with: what the profile chose for it, else its subtitle settings, whose language is the
+ * profile's own where none is chosen.
+ */
 export function sampleChoicesOf({ details, sampleChoices = {} }: State): Choices {
-  const english = ["eng", "en"].includes(details?.subtitle_language ?? "en");
+  const [language] = (details?.subtitle_language ?? details?.language ?? "en").split("-");
+  const english = language === "en" || language === "eng";
   const usual = details?.subtitles === "always" && english ? descriptionTrack : null;
   const { subtitles = usual, quality } = sampleChoices;
   return { subtitles, quality };

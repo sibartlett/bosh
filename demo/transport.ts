@@ -1,6 +1,6 @@
 import type { components } from "../web/src/schema";
 import { newUuid } from "../web/src/profile";
-import { catalog, allMovieIds, mediaUrl, movies, showId, type Assets } from "./catalog";
+import { catalog, allMovieIds, episodeIds, mediaUrl, movies, showId, type Assets } from "./catalog";
 import type { LiveCasting } from "./cast-controls";
 import { activity } from "./activity";
 import { serverRead } from "./admin";
@@ -145,11 +145,12 @@ export function createTransport(
   };
   /**
    * Keeps the profile's state. A change that starts it following the show, as its Follow button, My List or an episode
-   * watched can, has a new episode arrive soon after; one that stops it before then has none.
+   * watched can, has its last episode arrive soon after, unless it was that one; one that stops it before then has none.
    */
   const keepState = () => {
     const following = follows();
-    if (following && !followed) state.episodeArrivesAt ??= Date.now() + episodeAfter;
+    const begun = !!state.watch[episodeIds.at(-1)!];
+    if (following && !followed && !begun) state.episodeArrivesAt ??= Date.now() + episodeAfter;
     else if (!following && (state.episodeArrivesAt ?? 0) > Date.now()) delete state.episodeArrivesAt;
     followed = following;
     save(state, profile);
@@ -169,7 +170,9 @@ export function createTransport(
     });
   }
   const live = liveApi(assets, liveReady, state, () => keepState());
-  const recording = demoRecordings(clock.startedAt, live.programs, assets["llama-drama"]?.duration ?? 0);
+  const recording = demoRecordings(clock.startedAt, live.programs, assets["llama-drama"]?.duration ?? 0, () =>
+    nameOf(ownerId),
+  );
   const plays = activity();
   const logs = demoLogs(clock.startedAt);
   const sessions = new Map<string, DemoQueue>();
@@ -351,7 +354,10 @@ export function createTransport(
       return candidates(original, data, url.searchParams);
     }
     if (path.startsWith("/api/v1/requests") || path === "/api/v1/wanted") {
-      const api = requests(lib, data, profile, ownerId, clock.startedAt, nameOf);
+      const api = requests(lib, data, profile, ownerId, clock.startedAt, limitsOf(profile)?.wanting ?? true, (id) => ({
+        name: nameOf(id),
+        watched: (work) => !!(id === profile ? state : load(id)).watch[work]?.watched,
+      }));
       if (method === "GET") return api.get(path, url.searchParams) ?? missing();
       const body = await readObject(request);
       if (body instanceof Response) return body;
@@ -362,7 +368,7 @@ export function createTransport(
             ? api.remove(path.split("/").pop()!)
             : undefined;
       if (!answer) return missing();
-      saved();
+      if (answer.ok) saved();
       return answer;
     }
     if (path.startsWith("/api/v1/notifications")) {
@@ -515,7 +521,7 @@ export function createTransport(
       if (autoplay != null) state.autoplay = autoplay;
       keepState();
       const changed = changeProfile(profile, { appearance, autoplay: state.autoplay, details });
-      if ("subtitles" in body || "subtitle_language" in body) refresh();
+      refresh();
       return json(changed);
     }
     if (method === "POST" && path === "/api/v1/auth/switch") {
@@ -672,8 +678,8 @@ export function createTransport(
       // Up next picked up from the device's queue, for the player to say so once.
       const kept =
         !body.replaces && !body.queue_from && !body.entry && queue.next.length ? queue.next.length : undefined;
-      const previousSession = body.replaces ?? deviceSessions.get(body.device);
-      if (previousSession) plays.stop(previousSession);
+      const last = deviceSessions.get(body.device);
+      if (last && last !== body.replaces) plays.stop(last);
       const start = Math.min(film.duration, Math.max(0, body.start_ms ?? data.resume(film.id)?.position_ms ?? 0));
       sessions.set(session, queue);
       deviceSessions.set(body.device, session);
@@ -683,7 +689,7 @@ export function createTransport(
         refresh();
       }
       const { file, ...options } = playback(body, sampleChoicesOf(state));
-      plays.start(session, householdProfile(profile)!, data.detail(body.work)!, start, options);
+      plays.start(session, householdProfile(profile)!, data.detail(body.work)!, start, options, body.replaces);
       const shown = assets[film.id]?.previews;
       run.count = body.autoplayed ? run.count + 1 : film.id === run.work ? run.count : 0;
       run.work = film.id;
@@ -806,8 +812,10 @@ export function createTransport(
     }
     return method === "GET" ? missing() : unavailable();
   };
+  /** Whether time alone will change what's shown, and whether the requested title is still to come. */
   function moving() {
-    return downloads.moving() || onItsWay(lib) || (state.episodeArrivesAt ?? 0) > Date.now();
+    const coming = onItsWay(lib);
+    return { any: coming || downloads.moving() || (state.episodeArrivesAt ?? 0) > Date.now(), coming };
   }
   return Object.assign(handle, { moving });
 }

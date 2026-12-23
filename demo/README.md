@@ -120,7 +120,9 @@ Open The Daily Dweebs and choose Request. Follow it in Requests alongside
 Spring. After 20 seconds the movie plays for everyone allowed to see it.
 The demo uses a local sample file and contacts no request service.
 The bell tells the profile that asked when a movie or download is ready.
-Follow Caminandes to simulate an episode notification for Llamigos.
+Riley can request it too. Maya can once Alex turns on requests in her
+limits. Switch to Riley and follow Caminandes to simulate an episode
+notification for Llamigos. Alex already follows it.
 
 In Account → Profile, change the name, language and subtitle preferences.
 Each profile keeps its choices in this browser. An explicit subtitle choice

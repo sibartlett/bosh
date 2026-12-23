@@ -5,7 +5,7 @@ import { badRequest, invalid } from "./respond";
 import { keep } from "./storage";
 
 type Schema = components["schemas"];
-type Selection = Pick<Schema["Limits"], "libraries" | "hidden" | "shown" | "show" | "unrated">;
+type Selection = Pick<Schema["Limits"], "libraries" | "hidden" | "shown" | "show" | "unrated" | "wanting">;
 export type Collection = Pick<Schema["CollectionInfo"], "id" | "title" | "library" | "summary" | "sort"> & {
   works: string[];
   /** When it was made and last changed, for the Collections tab's sorts: 0 for the sample. */
@@ -17,8 +17,8 @@ type Edit = {
   fields?: Partial<Pick<Schema["WorkDetail"], "title" | "date" | "content_rating" | "genres" | "summary">>;
   artwork?: Record<string, string>;
 };
-/** What limits a profile's viewing, with its age today. */
-export type Limits = Selection & { age: number | null };
+/** What limits a profile's viewing, with its age today and its name, for saying why a title is hidden. */
+export type Limits = Selection & { age: number | null; name: string };
 export interface LibraryState {
   /** The request for the one title that isn't here. Dismissed, it's off Requests with the title kept. */
   request: { profile: string; made: number; dismissed?: boolean } | null;
@@ -61,7 +61,7 @@ export function loadLibrary(movies: string[], labels: LibraryState["labels"]) {
       },
     ],
     rows: { home: [], movies: [], shows: [] },
-    child: { libraries: null, hidden: [], shown: [], show: "as_well", unrated: false },
+    child: { libraries: null, hidden: [], shown: [], show: "as_well", unrated: false, wanting: false },
   });
   const lib = initial();
   let last: string | null = null;

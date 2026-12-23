@@ -25,7 +25,8 @@ export function requests(
   viewer: string,
   ownerId: string,
   start: number,
-  name: (id: string) => string,
+  may: boolean,
+  person: (id: string) => { name: string; watched: (work: string) => boolean },
 ) {
   function view(work: string, profile: string, made: number): Schema["RequestView"] {
     const film = data.detail(work)!;
@@ -42,22 +43,23 @@ export function requests(
       poster: film.poster,
       made,
       by: [profile],
-      names: [name(profile)],
+      names: [person(profile).name],
       episodes: "all",
       seasons: [],
       here: Number(ready),
       wanted: 1,
-      watched: film.watched,
+      watched: person(profile).watched(work),
       state: ready ? "available" : elapsed >= importingAfter ? "importing" : "downloading",
       progress: Math.min(1, elapsed / importingAfter),
       ready_at: ready ? arrivesAt(made) : null,
       done_at: arrivesAt(made),
     };
   }
-  const allowed = !!data.detail(requestableMovie);
+  const visible = !!data.detail(requestableMovie);
+  const allowed = may && visible;
   const { request } = lib;
   const list: Schema["RequestView"][] = [];
-  if (allowed && request && !request.dismissed && (viewer === request.profile || viewer === ownerId))
+  if (visible && request && !request.dismissed && (viewer === request.profile || viewer === ownerId))
     list.push(view(requestableMovie, request.profile, request.made));
   if (viewer === ownerId && data.detail(sampleRequest) && !lib.sampleDismissed)
     list.push(view(sampleRequest, ownerId, start - hour));
@@ -67,18 +69,23 @@ export function requests(
         case "/api/v1/requests/options":
           return json({
             may: allowed,
-            not_here: "no_tmdb",
+            not_here: "off",
             libraries: allowed ? [{ kind: "movies", library: "movies", name: "Movies" }] : [],
             requests: list.length > 0,
           } satisfies Schema["RequestOptions"]);
-        case "/api/v1/requests":
+        case "/api/v1/requests": {
+          const all = query.get("all") === "true";
+          const state = query.get("state");
           return json({
-            requests: query.get("all") === "true" ? list : list.filter((item) => item.profile === viewer),
-          });
+            requests: list
+              .filter((item) => (all || item.profile === viewer) && (!state || item.state === state))
+              .map((item) => (all ? { ...item, watched_by: item.watched ? [item.profile] : [] } : item)),
+          } satisfies Schema["RequestList"]);
+        }
         case "/api/v1/requests/rows":
           return json({ rows: [] });
         case "/api/v1/wanted": {
-          if (!allowed || !request || !onItsWay(lib) || query.get("work") !== requestableMovie)
+          if (!visible || !request || !onItsWay(lib) || query.get("work") !== requestableMovie)
             return json({ wants: [] });
           // Another profile can see progress without seeing who asked.
           const item = view(requestableMovie, request.profile, request.made);
@@ -105,7 +112,8 @@ export function requests(
       }
     },
     ask(work: unknown) {
-      if (!allowed || work !== requestableMovie || request) return;
+      if (!may) return json({ code: "forbidden", message: "This profile can't request titles." }, { status: 403 });
+      if (!visible || work !== requestableMovie || request) return;
       const made = Date.now();
       lib.request = { profile: viewer, made };
       return json(view(work, viewer, made), { status: 201 });

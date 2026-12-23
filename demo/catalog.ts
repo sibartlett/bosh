@@ -3,7 +3,7 @@ import { hasLabel } from "../web/src/limits/labelNames";
 import films from "./media.json";
 import artwork from "./artwork.json";
 import { biographies, foldName, ratedFor, relatedMovies, showMetadata, titleMetadata } from "./metadata";
-import { isHere, orderedLibraries, type LibraryState, type Limits } from "./library";
+import { isHere, orderedLibraries, requestableMovie, type LibraryState, type Limits } from "./library";
 import { addSampleTracks, sampleChoicesOf } from "./playback";
 import { artworkFile, sampleEpisode, stillFile } from "./media-format";
 import type { State, WatchState } from "./state";
@@ -101,32 +101,32 @@ function localDate(at: number): string {
 const COMING_IN_DAYS = 5;
 
 /**
- * Why Maya's `limits` hide a title from her, if they do: one answer for the
- * limits' preview and everything she can play.
+ * Why a profile's `limits` hide a title from it, if they do: one answer for
+ * the limits' preview and everything it can play.
  */
 export function reasonHidden(lib: LibraryState, limits: Limits | null, id: string): string | undefined {
   if (!limits) return;
-  const { age, libraries, shown, show, unrated } = limits;
+  const { age, name, libraries, shown, show, unrated } = limits;
   const labelsOf = (work: string) => lib.labels[work] ?? [];
   const hiding = (work: string) => limits.hidden?.filter((label) => hasLabel(labelsOf(work), label)) ?? [];
   const labelled = (names: string[]) =>
-    names.length ? `It’s labeled ${names.join(", ")}, which Maya never sees.` : undefined;
+    names.length ? `It’s labeled ${names.join(", ")}, which ${name} never sees.` : undefined;
   if (id !== showId && !allMovieIds.includes(id)) return reasonHidden(lib, limits, showId) ?? labelled(hiding(id));
   const library = id === showId ? shows : movies;
-  if (libraries && !libraries.includes(library.id)) return `It’s in ${library.name}, which Maya doesn’t see.`;
+  if (libraries && !libraries.includes(library.id)) return `It’s in ${library.name}, which ${name} doesn’t see.`;
   const label = labelled(hiding(id));
   if (label) return label;
   if (id === showId && episodeIds.every((episode) => hiding(episode).length))
-    return "A label hides each of its episodes from Maya.";
+    return `A label hides each of its episodes from ${name}.`;
   if (shown?.some((name) => hasLabel(labelsOf(id), name))) return;
-  if (show === "instead" && shown?.length) return `Maya sees only works labeled ${shown.join(", ")}.`;
+  if (show === "instead" && shown?.length) return `${name} sees only works labeled ${shown.join(", ")}.`;
   if (age === null) return;
   const { match, fields } = lib.edits[id] ?? {};
   const own = id === showId ? showMetadata : titleMetadata[match ?? id];
   const rating = fields?.content_rating !== undefined ? fields.content_rating : own?.contentRating;
   const rated = ratedFor(rating, id === showId);
-  if (rated === null) return unrated ? undefined : "It isn’t rated, and Maya doesn’t see unrated works.";
-  if (rated > age) return `Rated ${rating}, above Maya’s age limit of ${age}.`;
+  if (rated === null) return unrated ? undefined : `It isn’t rated, and ${name} doesn’t see unrated works.`;
+  if (rated > age) return `Rated ${rating}, above ${name}’s age limit of ${age}.`;
 }
 
 export function catalog(
@@ -227,7 +227,13 @@ export function catalog(
       : null;
   };
   const top = showVisible ? [...movieIds, showId] : movieIds;
-  const recent = arrivalOrder.filter((id) => top.includes(id));
+  /** Titles as they were added, the latest first: a requested one leads once it's here. */
+  const recent = () => {
+    const arrived = lib.request && isHere(lib, requestableMovie) ? [requestableMovie] : [];
+    return [...new Set([...arrived, ...arrivalOrder])].filter((id) => top.includes(id));
+  };
+  // Home's rows hold only what's here (specs/catalog.md).
+  const recentHere = () => recent().filter((id) => isHere(lib, id));
   const watchedEpisodes = () => episodes.filter((film) => seen(film.id)).length;
 
   const following = () =>
@@ -475,9 +481,9 @@ export function catalog(
       .filter((id) => seen(id) && movieIds.includes(id) && related(id).length)
       .reduce<string | undefined>((last, id) => (last === undefined || when(id) >= when(last) ? id : last), undefined);
     if (!from) return [];
-    const featured = recent.slice(0, featuredLimit);
+    const featured = recentHere().slice(0, featuredLimit);
     const items = related(from)
-      .filter((id) => !seen(id) && !continuing.includes(id) && !featured.includes(id))
+      .filter((id) => isHere(lib, id) && !seen(id) && !continuing.includes(id) && !featured.includes(id))
       .map(card);
     if (items.length === 0) return [];
     return [{ kind: "because_you_watched", title: `Because you watched ${detail(from)!.title}`, from, items }];
@@ -487,17 +493,19 @@ export function catalog(
     const inLibrary = (id: string) => !library || detail(id)?.library?.id === library;
     const next = nextEpisode();
     const continuing = playable.filter((film) => {
-      if (!inLibrary(film.id) || state.watch[film.id]?.hidden) return false;
+      if (!isHere(lib, film.id) || !inLibrary(film.id) || state.watch[film.id]?.hidden) return false;
       if (!film.episode) return !!resume(film.id);
       return film === next && !state.watch[showId]?.hidden && (!!resume(film.id) || watchedEpisodes() > 0);
     });
     return {
       featured: library
         ? []
-        : recent.slice(0, featuredLimit).map((id) => ({
-            work: card(id),
-            ...(id === showId ? { library: shows.id, season: 1 } : { library: movies.id }),
-          })),
+        : recentHere()
+            .slice(0, featuredLimit)
+            .map((id) => ({
+              work: card(id),
+              ...(id === showId ? { library: shows.id, season: 1 } : { library: movies.id }),
+            })),
       rows: [
         { kind: "continue_watching", title: "Continue Watching", items: continuing.map((film) => card(film.id)) },
         ...(!library ? becauseYouWatched(continuing.map((film) => film.id)) : []),
@@ -511,7 +519,9 @@ export function catalog(
             kind: "recently_added" as const,
             library: id,
             title: id === movies.id ? "Recently Added Movies" : "Recently Added TV Shows",
-            items: recent.filter((work) => detail(work)?.library?.id === id).map(card),
+            items: recentHere()
+              .filter((work) => detail(work)?.library?.id === id)
+              .map(card),
           })),
       ],
     };
@@ -578,7 +588,7 @@ export function catalog(
       const film = filmById(work.id);
       const at = state.watch[work.id]?.at;
       let date = String(work.year);
-      if (sort === "added") date = localDate(startedAt - recent.indexOf(work.id) * 86400000);
+      if (sort === "added") date = localDate(startedAt - recent().indexOf(work.id) * 86400000);
       else if (sort === "last_watched") date = at ? localDate(at) : "";
       else if (sort === "released") date = detail(work.id)?.date ?? date;
       const stop = sort === "title" ? (title[0]?.toUpperCase().match(/^[A-Z]$/)?.[0] ?? "#") : date.slice(0, 4);
@@ -637,7 +647,7 @@ export function catalog(
   }
 
   function inOrder(ids: string[], sort: string) {
-    if (sort === "added") return recent.filter((id) => ids.includes(id));
+    if (sort === "added") return recent().filter((id) => ids.includes(id));
     if (sort !== "title" && sort !== "release") return ids;
     const key = (id: string) => {
       const work = detail(id)!;

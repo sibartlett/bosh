@@ -86,6 +86,8 @@ export function history(
       kind === "download_ready" ? "/downloads" : "/works/" + (show?.id ?? work),
     );
   }
+  // Requests and episodes outlast the tab the samples are dated from.
+  items.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
   return {
     items,
     unread: items.filter((item) => !item.read).length,
