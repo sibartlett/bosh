@@ -388,7 +388,9 @@ async fn a_connected_apps_device_never_makes_way_for_another() {
         ids.fetch_all(s.db.read()).await.unwrap()
     };
     let heard = async |id: &str| {
-        s.clock.advance(Duration::from_secs(1));
+        // All of them within a minute: past that, a socket that says nothing
+        // is lost.
+        s.clock.advance(Duration::from_millis(100));
         let (token, _) = s.sign_in(&device(id), "sam").await;
         let asked = s.app(&device(id), &token, Method::GET, "/System/Info", None).await;
         assert_eq!(asked.status(), StatusCode::OK);
