@@ -54,6 +54,8 @@ const uuid = /^(?:urn:uuid:)?(?:[0-9a-f]{32}|\{?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]
 
 /** How long after a profile starts to follow the show a new episode arrives. */
 const episodeAfter = 12_000;
+/** How long a session's queue waits for its device's next one, as the server's does. */
+const queueKeptFor = 15 * 60_000;
 
 type Change = {
   appearance?: {
@@ -182,6 +184,8 @@ export function createTransport(
   const sessions = new Map<string, DemoQueue>();
   // Each device's latest session: a Play on it keeps that queue's Up next, as the server does.
   const deviceSessions = new Map<string, string>();
+  // When each session that has stopped did.
+  const ended = new Map<string, number>();
   const entry = (id: string, key = id): Schema["EntryAnswer"] => {
     const film = data.filmById(id)!;
     return {
@@ -250,7 +254,10 @@ export function createTransport(
     body: Pick<Schema["PlayBody"], "work" | "from" | "replaces" | "queue_from" | "entry"> & { device?: string },
   ): DemoQueue {
     const previous = sessionQueue(body.replaces ?? body.queue_from ?? undefined);
-    const earlier = previous ?? sessionQueue(deviceSessions.get(body.device ?? ""));
+    const last = deviceSessions.get(body.device ?? "") ?? "";
+    // One that ended keeps its queue for the device only so long.
+    const left = Date.now() - (ended.get(last) ?? Infinity) >= queueKeptFor;
+    const earlier = previous ?? (left ? undefined : sessionQueue(last));
     let source = previous ? previous.source : sourceOf(body.from, body.work);
     let next = earlier?.next ?? [];
     const chosen = next.findIndex(({ id, work }) => id === body.entry && work === body.work);
@@ -583,6 +590,7 @@ export function createTransport(
       channelCasting?.clear();
       plays.stopAll();
       sessions.clear();
+      ended.clear();
       live.clear();
       undo.clear();
       // A new session: its autoplay run and its pages' choices start again.
@@ -734,10 +742,11 @@ export function createTransport(
       if (!film) return missing();
       const session = newUuid();
       const queue = playbackQueue(session, body);
-      // Up next picked up from the device's queue, for the player to say so once.
-      const kept =
-        !body.replaces && !body.queue_from && !body.entry && queue.next.length ? queue.next.length : undefined;
       const last = deviceSessions.get(body.device);
+      // Up next picked up from the device's session before, for the player to say so once. A session still going hands
+      // its queue on, and that isn't said.
+      const pickedUp = !body.replaces && !body.queue_from && !body.entry && ended.has(last ?? "");
+      const kept = (pickedUp && queue.next.length) || undefined;
       const start = Math.min(film.duration, Math.max(0, body.start_ms ?? data.resume(film.id)?.position_ms ?? 0));
       sessions.set(session, queue);
       deviceSessions.set(body.device, session);
@@ -791,6 +800,9 @@ export function createTransport(
       const queue = sessionQueue(report[1]);
       const film = data.filmById(queue?.now?.work ?? "");
       if (!film) return missing();
+      // A player still open can go on after it said it stopped.
+      if (body.state !== "stopped") ended.delete(report[1]!);
+      else if (!ended.has(report[1]!)) ended.set(report[1]!, Date.now());
       // Someone pressed something, or paused: autoplay's run starts again.
       if (body.touched || body.state === "paused") run.count = 0;
       const watched = body.position_ms >= film.duration - 1000;

@@ -254,11 +254,49 @@ test("a Play on the same device keeps Up next and says so once", async () => {
   const play = async (body: object) => (await send("/play", { device: "laptop", ...body })).json();
   const first = await play({ work: "sintel" });
   await send(`/playback/${first.session}/queue`, { works: ["charge", "spring"] });
+  const report = (session: string, state: string) => send(`/playback/${session}/report`, { state, position_ms: 1000 });
+  const next = async ({ session }: { session: string }) =>
+    (await (await fetch(url(`/playback/${session}/queue`))).json()).next.map(({ work }) => work);
+  // The first hasn't ended: its queue is handed on, which isn't said.
   const second = await play({ work: "coffee-run" });
-  expect(second.queue_kept).toBe(2);
-  const queue = await (await fetch(url(`/playback/${second.session}/queue`))).json();
-  expect(queue.next.map(({ work }) => work)).toEqual(["charge", "spring"]);
+  expect(second.queue_kept).toBeUndefined();
+  expect(await next(second)).toEqual(["charge", "spring"]);
+  // Nor has one that plays on after it said it stopped.
+  await report(second.session, "stopped");
+  await report(second.session, "playing");
+  const third = await play({ work: "wing-it" });
+  expect(third.queue_kept).toBeUndefined();
+  await report(third.session, "stopped");
   expect((await play({ work: "wing-it", device: "tv" })).queue_kept).toBeUndefined();
+  const fourth = await play({ work: "sintel" });
+  expect(fourth.queue_kept).toBe(2);
+  expect(await next(fourth)).toEqual(["charge", "spring"]);
+  // One of its own entries knows the queue.
+  await report(fourth.session, "stopped");
+  const entry = (await (await fetch(url(`/playback/${fourth.session}/queue`))).json()).next[0];
+  const fifth = await play({ work: entry.work, entry: entry.id });
+  expect(fifth.queue_kept).toBeUndefined();
+  expect(await next(fifth)).toEqual(["spring"]);
+});
+
+test("a device's Up next is let go 15 minutes after its session ended", async () => {
+  await timed(async (later) => {
+    const { change, get } = libraryVisit();
+    const leave = async () => {
+      const { session } = await change("/play", "POST", { work: "sintel", device: "laptop" });
+      await change(`/playback/${session}/queue`, "DELETE");
+      await change(`/playback/${session}/queue`, "POST", { works: ["charge"] });
+      await change(`/playback/${session}/report`, "POST", { state: "stopped", position_ms: 1000 });
+    };
+    await leave();
+    later(14 * 60_000);
+    expect((await change("/play", "POST", { work: "spring", device: "laptop" })).queue_kept).toBe(1);
+    await leave();
+    later(29 * 60_000);
+    const { session, queue_kept } = await change("/play", "POST", { work: "spring", device: "laptop" });
+    expect(queue_kept).toBeUndefined();
+    expect((await get(`/playback/${session}/queue`)).next).toEqual([]);
+  });
 });
 
 test("Alex can change Maya's age limit, which immediately changes what Maya can browse and play", async () => {
