@@ -103,21 +103,24 @@ use `BOSH_TMDB_API_KEY_FILE` with
 
 ## Notifications
 
-As an administrator, open **Settings → Notifications**. If you’re
+You’ll need an administrator account. If you’re
 [moving to another ntfy server](/docs/integrations/ntfy/#change-the-ntfy-server),
 follow those steps before turning delivery back on.
 
-- For email, [connect a mail server](#mail-server), then return to
+- For email, [connect a mail server](#mail-server), then choose
+  **Notification settings** on the mail server page. This opens
   **Email notifications**. Only main profiles with a verified address
   can receive email.
-- If ntfy or Discord is already connected, use its existing section.
-  To add the other service or connect your first one, choose **Add ntfy**
-  or **Add Discord**. For ntfy, enter the server’s HTTPS address
-  without a topic.
+- To connect your first ntfy or Discord service, open **Settings →
+  Connections**. Under **Notifications**, choose **Add ntfy** or
+  **Add Discord**.
+- If ntfy or Discord is already connected, open **Settings →
+  Notifications** to manage it or add the other service.
 
 Under **Available to**, choose **Administrators only** or **Everyone**
-to turn on delivery. The default is **Off**. For a new ntfy or Discord
-connection, choose **Add**. People can now
+to turn on delivery. The default is **Off**. When adding ntfy, enter
+the server’s HTTPS address without a topic. Choose **Add** for a new
+ntfy or Discord connection. People can now
 [choose their alerts](/docs/using-bosh/manage-notifications/#get-alerts-by-email-ntfy-or-discord).
 
 For shared server alerts, set up a topic or webhook under **Server alerts

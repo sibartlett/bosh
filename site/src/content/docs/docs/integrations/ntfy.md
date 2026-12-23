@@ -131,22 +131,22 @@ account’s permissions. Never put an ntfy administrator token in Bosh.
 
 ## Add ntfy to Bosh
 
-As an administrator, open **Settings → Notifications**. If you’re
-replacing an existing server, [change the ntfy server](#change-the-ntfy-server)
-before changing who can use it. Turning delivery back on now would
-send alerts to the old server.
+If ntfy is already connected, open **Settings → Notifications → ntfy**.
+If you’re replacing the server, [change the ntfy server](#change-the-ntfy-server)
+before turning delivery back on. If you’re keeping it, choose **Everyone**
+under **Available to** to let viewers set up personal alerts.
 
-If you’re keeping the current server, check **Available to** under
-**ntfy**. Choose **Everyone** to let viewers set up personal alerts.
+To connect ntfy for the first time, sign in as an administrator.
 
-If you’re connecting ntfy for the first time, follow these steps.
-
-1. Choose **Add ntfy**.
+1. Open **Settings → Connections**. Under **Notifications**, choose
+   **Add ntfy**. If Discord is already connected, you’ll find
+   **Add ntfy** in **Settings → Notifications** instead.
 2. Under **Available to**, choose **Administrators only** or **Everyone**.
    Choose **Everyone** for Maya to set up her own alerts as a viewer.
 3. Enter `https://alerts.example.com` under **ntfy server address (HTTPS)**
    and choose **Add**. Use your own server address without a topic,
    path or login. Bosh uses this one server for all profiles.
+4. Check that **ntfy** now appears in **Settings → Notifications**.
 
 ## Get personal alerts
 
