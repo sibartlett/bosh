@@ -82,6 +82,7 @@ export function WhoIsWatchingPage() {
                 <button
                   type="button"
                   className="who-choice"
+                  data-page-start=""
                   onClick={() => choose(pick)}
                   aria-disabled={switching.isPending || undefined}
                 >

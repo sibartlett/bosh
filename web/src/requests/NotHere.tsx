@@ -166,10 +166,11 @@ function Loaded({ page }: { page: Page }) {
     comes,
   ].filter((x): x is string => !!x);
   const actions = (
-    <div className="sheet-actions rq-actions">
+    <div className="sheet-actions rq-actions" data-start-row="">
       <RequestButton
         subject={{ tmdb: page.tmdb, kind: page.kind, title: page.title }}
         size="page"
+        pageStart
         show={page.kind === "show" ? { seasons: page.seasons ?? [] } : undefined}
         onRequested={setMade}
       />

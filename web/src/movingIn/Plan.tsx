@@ -1153,7 +1153,7 @@ function Check({ plan, forgot }: { plan: Plan; forgot: boolean }) {
           })}
         />
       )}
-      <SumList id="mv-comes" title={t("check.comesTitle")} items={comesList} />
+      <SumList id="mv-comes" pageStart title={t("check.comesTitle")} items={comesList} />
       {stays.length > 0 && (
         <SumList
           id="mv-stays"
@@ -1225,15 +1225,18 @@ export function SumList({
   title,
   items,
   quiet,
+  pageStart,
 }: {
   id: string;
   title: string;
   items: { icon: IconName; text: ReactNode }[];
   quiet?: boolean;
+  /** Its heading is where the page starts, so the check is read from the top (`data-page-start`). */
+  pageStart?: boolean;
 }) {
   return (
     <section aria-labelledby={id} className="flex max-w-[52rem] flex-col gap-3">
-      <h2 id={id} tabIndex={-1} className="font-display text-subheading">
+      <h2 id={id} tabIndex={-1} data-page-start={pageStart ? "" : undefined} className="font-display text-subheading">
         {title}
       </h2>
       <ul className={cx("flex flex-col gap-2.5", quiet && "text-ink-soft")}>

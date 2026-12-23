@@ -146,7 +146,7 @@ export function HomeStatus({
   return (
     <>
       {strip && (
-        <section className="home-strip getting-ready" data-nav-vertical="" aria-labelledby="home-strip">
+        <section className="home-strip getting-ready" data-start-at="arrivals" data-nav-vertical="" aria-labelledby="home-strip">
           <h2 id="home-strip">
             {!lead ? (
               t("shell:scan.finished")

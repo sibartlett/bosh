@@ -1,5 +1,6 @@
 import { shown, focusable } from "../ui/focusable";
 import { across, edge, forward as toward, type Handler } from "./direction";
+import type { EntryHandler } from "./enter";
 
 // A poster, a Continue Watching card, or a face in a work's Cast & crew.
 const card = ".entry,.resume-card,.face";
@@ -26,10 +27,16 @@ export function rememberCard(previous: Element | null) {
   if (row && previous instanceof HTMLElement && previous.matches(card)) lastCard.set(row, previous);
 }
 
-export function enterShelf(from: Element, to: Element) {
-  const row = to.closest(".poster-row");
-  return row && !row.contains(from) && to.matches(card) ? remembered(row) : null;
-}
+/** The shelf's row of cards it's in: it scrolls sideways by itself. */
+export const shelfRow = (el: Element) => el.closest(".poster-row");
+
+/** Up or down into a shelf: the last card visited there. */
+export const shelfEntry: EntryHandler = ({ from, found, key, among }) => {
+  const row = across(key) ? null : shelfRow(found);
+  if (!row || row.contains(from) || !found.matches(card)) return;
+  const saved = remembered(row);
+  return saved && among.includes(saved) ? saved : undefined;
+};
 
 export const shelf: Handler = ({ from, key, nearest, rail }) => {
   if (!across(key) || !from.matches(card)) return;

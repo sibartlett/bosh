@@ -536,7 +536,7 @@ export function ActionRow({ hero, children }: { hero: boolean; children: ReactNo
     };
   }, [hero]);
   return (
-    <div ref={row} className={split ? "sheet-actions two-rows" : "sheet-actions"}>
+    <div ref={row} data-start-row="" className={split ? "sheet-actions two-rows" : "sheet-actions"}>
       {children}
     </div>
   );

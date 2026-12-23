@@ -42,7 +42,7 @@ export function LibrarySections({ library }: { library: Pick<Library, "id" | "na
   return (
     <nav ref={tabs} className="section-links library-sections" aria-label={t("sections.label", { name: library.name })}>
       {sections.map((section) => (
-        <NavLink data-section-link="" key={section.to} to={section.to} end={section.end}>
+        <NavLink data-page-start="" key={section.to} to={section.to} end={section.end}>
           {section.label}
         </NavLink>
       ))}

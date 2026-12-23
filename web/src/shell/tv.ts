@@ -4,10 +4,12 @@
 // The profile menu sets a browser preference. URL overrides and controllers
 // apply to the tab. Styles are tv.css, under html.tv.
 import { openPlayer, playerQueue, playerDirection } from "../navigation/player";
-import { guidePanel, enterGuide } from "../navigation/guide";
+import { guidePanel } from "../navigation/guide";
 import { controlDirection } from "../navigation/controls";
 import { fieldExit, forgetField, rememberField, rememberResult } from "../navigation/fields";
-import { enterShelf, rememberCard, shelfHeading } from "../navigation/shelf";
+import { rememberCard, shelfHeading, shelfRow } from "../navigation/shelf";
+import { enter } from "../navigation/enter";
+import { markedStart, startRow } from "../navigation/start";
 import { navigate } from "../navigation";
 import { besideGrid } from "../navigation/library";
 import { currentList, currentOf, rows, scrolledAway, scrollOverlay } from "../navigation/rows";
@@ -57,12 +59,10 @@ function scope(): ParentNode {
 function candidates(from: Element | null): HTMLElement[] {
   // The skip link stays first in Tab order. Its clipped box would catch
   // Up from the first row before the remote can reach the top bar.
+  // `data-nav-skip` is for the pointer and Tab: a shelf's paging buttons,
+  // a card's ⋯.
   return [...scope().querySelectorAll<HTMLElement>(focusable)].filter(
-    (el) =>
-      el !== from &&
-      !el.matches('a[href="#content"]') &&
-      !el.closest(".shelf-controls, .feature-controls") &&
-      shown(el),
+    (el) => el !== from && !el.matches('a[href="#content"]') && !el.closest("[data-nav-skip]") && shown(el),
   );
 }
 
@@ -153,9 +153,7 @@ function nearest(from: Element, key: string, skipped = new Set<HTMLElement>()): 
   // never by going up or down among them.
   const letters = key === "ArrowRight" ? null : besideGrid();
   const beside = letters?.contains(from) ? null : letters;
-  const all = candidates(from).filter(
-    (el) => !skipped.has(el) && !el.closest(".rail-head") && !el.matches(".card-more") && !beside?.contains(el),
-  );
+  const all = candidates(from).filter((el) => !skipped.has(el) && !el.closest(".rail-head") && !beside?.contains(el));
   if (key === "ArrowRight" && part(from) === "rail") {
     // Back to the item the sidebar covered. Without one that can still take
     // focus (a card's Remove hides with its card): the list beside the
@@ -185,12 +183,8 @@ function nearest(from: Element, key: string, skipped = new Set<HTMLElement>()): 
       rest = rest.filter((el) => el !== hidden);
     }
     if (!found) continue;
-    if (vertical) {
-      const saved = enterShelf(from, found);
-      if (saved && set.includes(saved)) return saved;
-    }
-    const stop = enterGuide(from, found, key);
-    if (stop) return stop;
+    const entered = enter({ from, found, key, among: set });
+    if (entered !== found) return entered;
     const to = part(found);
     if (key === "ArrowLeft" && part(from) !== to && (to === "rail" || to === "list")) {
       const here = document.querySelector<HTMLElement>(`[data-tv=${to}] [aria-current]`);
@@ -314,13 +308,13 @@ function move(el: HTMLElement, key: string) {
   }
   const vertical = key === "ArrowUp" || key === "ArrowDown";
   // Remotes may send a fresh keydown for every step, even while held.
-  const skipAnimation = prefersStill() || (!vertical && el.closest(".poster-row"));
+  const skipAnimation = prefersStill() || (!vertical && shelfRow(el));
   // Level with focus isn't always in sight: the top bar covers the page's top.
   const box = el.getBoundingClientRect();
   const bar = document.querySelector("[data-tv=bar]")?.getBoundingClientRect().bottom ?? 0;
   const hidden = !!el.closest("main") && (box.top < bar || box.bottom > window.innerHeight);
   el.scrollIntoView?.({
-    block: vertical || (hidden && !el.closest(".poster-row")) ? "center" : "nearest",
+    block: vertical || (hidden && !shelfRow(el)) ? "center" : "nearest",
     inline: "nearest",
     behavior: skipAnimation ? "instant" : "smooth",
   });
@@ -354,23 +348,12 @@ function waitForContent(root: Element, key?: string) {
 }
 
 function available(el: HTMLElement) {
-  return !el.matches(":disabled, [aria-disabled=true], .card-more") && shown(el);
+  return !el.matches(":disabled, [aria-disabled=true], [data-nav-skip]") && shown(el);
 }
 
 function currentRail() {
   const rail = document.querySelector<HTMLElement>("[data-tv=rail] a[aria-current]");
   return rail && available(rail) ? rail : undefined;
-}
-
-const featuredDetails = ".home-feature .hero-copy:not([inert]) .detail-link";
-const starts = `#mv-comes, [data-section-link][aria-current], .recent-list a, .who-choice, input.pin-input, .p-action, .sheet-actions .action, .home-continue button.resume-card, ${featuredDetails}, [data-page-start]`;
-
-function preferredStart(main: Element) {
-  if (main.querySelector(".getting-ready")) {
-    const details = main.querySelector<HTMLElement>(featuredDetails);
-    if (details && available(details)) return details;
-  }
-  return [...main.querySelectorAll<HTMLElement>(starts)].find(available);
 }
 
 function pageControls(main: Element) {
@@ -383,7 +366,7 @@ function pageControls(main: Element) {
 function pageStart() {
   const main = document.querySelector("main");
   if (!main) return;
-  return currentOf(preferredStart(main) ?? pageControls(main)[0]);
+  return currentOf(markedStart(main, available) ?? pageControls(main)[0]);
 }
 
 let following: (() => void) | undefined;
@@ -448,7 +431,7 @@ function focusFirst(key?: string) {
     const top = document.querySelector("[data-tv=bar]")?.getBoundingClientRect().bottom ?? 0;
     // A horizontally scrolled shelf can have many cards at the same height.
     const visible = page().filter((el) => {
-      const row = el.closest(".poster-row")?.getBoundingClientRect();
+      const row = shelfRow(el)?.getBoundingClientRect();
       if (!row) return true;
       const rect = el.getBoundingClientRect();
       return rect.left >= row.left && rect.right <= row.right;
@@ -475,7 +458,7 @@ function focusFirst(key?: string) {
   // a key asks to move.
   if (!key && main.querySelector("[data-start-wait]")) return waitForContent(main);
   // A title's sheet starts on Play (or Resume), not the link back above it.
-  const first = preferredStart(main);
+  const first = markedStart(main, available);
   // Wait for earlier content (profiles above Sign out). A later busy
   // region such as a guide row needn't hold up the page's first control.
   const busy = main.querySelector("[aria-busy=true]:not([data-load-more]), [data-nav-wait], :scope > [data-spinner]");
@@ -488,8 +471,7 @@ function focusFirst(key?: string) {
   }
   // A shelf can still be settling when Enter opens a title. A few pixels
   // of scroll there must not put focus on Back instead of Play.
-  const play =
-    (desktopArrows || padFocus()) && first?.closest(".sheet-actions") && first.getBoundingClientRect().bottom > 0;
+  const play = (desktopArrows || padFocus()) && first && startRow(first) && first.getBoundingClientRect().bottom > 0;
   const start = window.scrollY > 0 && !play ? inSight() : undefined;
   if (start) return start.focus({ preventScroll: true });
   if (!to) {
@@ -514,14 +496,14 @@ function focusFirst(key?: string) {
   if (to === first && (play || window.scrollY === 0)) {
     const reveal = () => {
       if (document.activeElement === to)
-        (to.closest(".sheet-actions") ?? to).scrollIntoView?.({
+        (startRow(to) ?? to).scrollIntoView?.({
           block: "nearest",
           inline: "nearest",
           behavior: "instant",
         });
     };
     reveal();
-    if (to.closest(".sheet-actions")) void document.fonts?.ready.then(reveal);
+    if (startRow(to)) void document.fonts?.ready.then(reveal);
   }
 }
 
@@ -700,7 +682,7 @@ function resumeArrows(key?: string) {
   if (scope() === document && stop?.isConnected && stop.matches(focusable) && available(stop)) {
     const box = stop.getBoundingClientRect();
     const top = document.querySelector("[data-tv=bar]")?.getBoundingClientRect().bottom ?? 0;
-    const row = stop.closest(".poster-row")?.getBoundingClientRect();
+    const row = shelfRow(stop)?.getBoundingClientRect();
     if (
       box.bottom > (stop.closest("main") ? top : 0) &&
       box.top < window.innerHeight &&

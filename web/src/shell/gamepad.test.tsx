@@ -223,8 +223,8 @@ test("desktop arrows navigate media without changing layout, and the pointer tak
       <a href="/back" data-n="0">
         Back
       </a>
-      <div className="sheet-actions">
-        <button className="action" data-n="1">
+      <div className="sheet-actions" data-start-row="">
+        <button className="action" data-page-start="" data-n="1">
           Play
         </button>
         <button data-n="2">My List</button>
@@ -383,10 +383,10 @@ test("a controller skips pagination and remembers each row across the carousel",
         </button>
       </div>
       <section className="home-feature" data-nav-vertical="">
-        <div className="feature-controls">
+        <div className="feature-controls" data-nav-skip="">
           <button data-n="4">Next slide</button>
         </div>
-        <a className="detail-link" href="/works/film" data-n="6">
+        <a className="detail-link" data-page-start="arrivals" href="/works/film" data-n="6">
           Details
         </a>
       </section>
@@ -395,7 +395,7 @@ test("a controller skips pagination and remembers each row across the carousel",
           <a href="/movies" data-n="9">
             All movies
           </a>
-          <span className="shelf-controls">
+          <span className="shelf-controls" data-nav-skip="">
             <button data-n="10">Next page</button>
           </span>
         </div>
@@ -437,10 +437,10 @@ test("Down skips carousel controls and the card's context menu shortcut", () => 
   render(
     <main data-browse="">
       <button data-n="0">Resume</button>
-      <div className="feature-controls">
+      <div className="feature-controls" data-nav-skip="">
         <button data-n="3">Previous title</button>
       </div>
-      <button className="card-more" tabIndex={-1} data-n="6">
+      <button className="card-more" data-nav-skip="" tabIndex={-1} data-n="6">
         More
       </button>
       <a href="/works/film" className="entry" data-n="9">
@@ -1072,19 +1072,19 @@ test.each([true, false])(
     render(
       <main>
         <div className="home-continue">
-          <button className="resume-card" data-n="0">
+          <button className="resume-card" data-page-start="" data-n="0">
             Resume
           </button>
         </div>
         <section className="home-feature" data-nav-vertical="">
           <div className="hero-copy">
-            <a className="detail-link" data-n="3" href="/works/film">
+            <a className="detail-link" data-page-start="arrivals" data-n="3" href="/works/film">
               Details
             </a>
           </div>
         </section>
         {scanning && (
-          <section className="getting-ready" data-nav-vertical="" data-n="11">
+          <section className="getting-ready" data-start-at="arrivals" data-nav-vertical="" data-n="11">
             <a href="/settings/libraries" data-n="11">
               See the scan
             </a>
@@ -1110,13 +1110,13 @@ test("Home's start waits to hear of a first scan, but not once a key asks to mov
   const home = (scan: React.ReactNode) => (
     <main>
       <div className="home-continue">
-        <button className="resume-card" data-n="0">
+        <button className="resume-card" data-page-start="" data-n="0">
           Resume
         </button>
       </div>
       <section className="home-feature">
         <div className="hero-copy">
-          <a className="detail-link" href="/works/w1" data-n="3">
+          <a className="detail-link" data-page-start="arrivals" href="/works/w1" data-n="3">
             Details
           </a>
         </div>
@@ -1128,7 +1128,7 @@ test("Home's start waits to hear of a first scan, but not once a key asks to mov
   const pad = makePad();
   beginNavigation(pad);
   expect(document.activeElement).toBe(document.body);
-  rerender(home(<section className="getting-ready" />));
+  rerender(home(<section className="getting-ready" data-start-at="arrivals" />));
   await vi.waitFor(() => expect(focused()).toBe("3"));
   (document.activeElement as HTMLElement).blur();
   rerender(home(<span hidden data-start-wait />));
@@ -1166,7 +1166,7 @@ test("TV focus waits for the playable card instead of trying to focus its skelet
   rerender(
     <main>
       <div className="home-continue">
-        <button className="resume-card" data-n="1">
+        <button className="resume-card" data-page-start="" data-n="1">
           Resume
         </button>
       </div>

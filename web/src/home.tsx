@@ -527,7 +527,7 @@ function HomeCarousel({
         <div className="feature-top">
           <p className="feature-library">{name ? t("hero.newIn", { library: name }) : t("hero.recentlyAdded")}</p>
           {items.length > 1 && (
-            <div className="feature-controls">
+            <div className="feature-controls" data-nav-skip="">
               <button
                 type="button"
                 aria-label={t("hero.previous")}
@@ -571,6 +571,7 @@ function HomeCarousel({
                 <Link
                   ref={i === index ? detailsLink : undefined}
                   className="detail-link"
+                  data-page-start="arrivals"
                   to={details}
                   aria-label={t("hero.detailsFor", { title: work.title })}
                 >

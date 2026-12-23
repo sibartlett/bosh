@@ -62,6 +62,7 @@ export function EpisodeCard({ work, show }: { work: WorkInfo; show: Episode }) {
       <button
         type="button"
         className="resume-card"
+        data-page-start=""
         data-resume-show={show.show}
         aria-label={label}
         aria-disabled={!work.available || undefined}
@@ -121,6 +122,7 @@ export function MovieResumeCard({ work, arriving = false }: { work: WorkInfo; ar
       <button
         type="button"
         className={arriving ? "resume-card arriving" : "resume-card"}
+        data-page-start=""
         aria-label={unavailable ? `${label}, ${unavailable}` : label}
         aria-disabled={!work.available || undefined}
         onClick={() => start(resumes ? undefined : 0)}

@@ -415,7 +415,7 @@ function Start({ recent }: { recent: ReturnType<typeof useRecent> }) {
           <ul className="recent-list">
             {recent.recent.map((q) => (
               <li key={q}>
-                <Link to={`/search?q=${encodeURIComponent(q)}`}>
+                <Link data-page-start="" to={`/search?q=${encodeURIComponent(q)}`}>
                   <Icon name="clock" />
                   <bdi>{q}</bdi>
                 </Link>

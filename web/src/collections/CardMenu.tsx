@@ -254,6 +254,7 @@ export function CardWithMenu({
         ref={more}
         type="button"
         className="card-more"
+        data-nav-skip=""
         tabIndex={-1}
         aria-label={t("card.more", { title: label })}
         aria-haspopup="dialog"

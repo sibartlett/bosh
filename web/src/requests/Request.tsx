@@ -81,6 +81,8 @@ export function RequestButton(props: {
    * library it went to, which that doesn't.
    */
   saysItself?: () => boolean;
+  /** In Play's place: where the page starts (`data-page-start`). */
+  pageStart?: boolean;
   className?: string;
 }) {
   const { t } = useTranslation("requests");
@@ -139,6 +141,7 @@ export function RequestButton(props: {
             ref={trigger}
             type="button"
             className={look}
+            data-page-start={props.pageStart ? "" : undefined}
             aria-label={named}
             aria-haspopup="dialog"
             aria-expanded={open}
@@ -174,6 +177,7 @@ export function RequestButton(props: {
         <button
           type="button"
           className={look}
+          data-page-start={props.pageStart ? "" : undefined}
           aria-label={named}
           aria-busy={busy || undefined}
           disabled={busy}
@@ -373,7 +377,7 @@ export function RequestState(props: {
       )}
       {request.state === "failed" && mayAgain && request.work && request.kind && (
         <div className="rq-status-actions">
-          <AgainButton request={{ ...request, work: request.work, kind: request.kind }} title={props.subject.title} />
+          <AgainButton request={{ ...request, work: request.work, kind: request.kind }} title={props.subject.title} pageStart />
         </div>
       )}
     </div>
@@ -391,11 +395,14 @@ export function AgainButton({
   title,
   className = "action rq-ask",
   label,
+  pageStart,
 }: {
   request: Pick<RequestView, "work" | "kind" | "episodes" | "library"> & Partial<Pick<RequestView, "seasons">>;
   title: string;
   className?: string;
   label?: string;
+  /** In Play's place: where the page starts (`data-page-start`). */
+  pageStart?: boolean;
 }) {
   const { t } = useTranslation("requests");
   const after = useAfterRequest();
@@ -420,6 +427,7 @@ export function AgainButton({
     <button
       type="button"
       className={className}
+      data-page-start={pageStart ? "" : undefined}
       aria-label={label ? t("row.againLabel", { title }) : undefined}
       aria-busy={again.isPending || undefined}
       disabled={again.isPending}

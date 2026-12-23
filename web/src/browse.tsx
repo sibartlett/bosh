@@ -267,7 +267,7 @@ export function Shelf(props: {
         <h2 id={id}>{props.title}</h2>
         {props.more && <Link to={props.more.to}>{props.more.label}</Link>}
         {(can.back || can.on) && (
-          <span className="shelf-controls">
+          <span className="shelf-controls" data-nav-skip="">
             <button
               type="button"
               aria-label={t("shelf.backIn", { title: props.title })}
