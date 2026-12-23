@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT d.chosen, IFNULL(d.version, n.version) AS \"version!: i64\"\n               FROM account_device_names n LEFT JOIN account_devices d ON d.account_id = ?1 AND d.id = ?2",
+  "query": "SELECT d.chosen, IFNULL(d.version, n.version) AS \"version!: i64\"\n               FROM account_device_names n\n                    LEFT JOIN account_devices d ON d.account_id = ?1 AND d.id = ?2 AND (d.app IS NOT NULL) = ?3",
   "describe": {
     "columns": [
       {
@@ -22,12 +22,12 @@
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 3
     },
     "nullable": [
       true,
       false
     ]
   },
-  "hash": "1e085c591952a3b4c3e1579fbe6bd79a6e795a457cd8f5b893bed5b95c3cd9ff"
+  "hash": "a50c674ab8288df87ffe5e187eedd99ec60280525405c443d217e3f5d2801be0"
 }

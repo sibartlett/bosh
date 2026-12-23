@@ -1417,7 +1417,7 @@ impl Remote {
         if let Some(downloads) = self.state.downloads.get() {
             let (downloads, targets) = (downloads.clone(), targets.clone());
             tokio::spawn(async move {
-                match downloads.naming(device.0, device.1).await {
+                match downloads.naming(device.0, device.1, false).await {
                     Ok(naming) => targets.name_device(device, naming.chosen, naming.version),
                     Err(err) => tracing::warn!("a browser's name can't be read: {err}"),
                 }

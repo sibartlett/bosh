@@ -599,7 +599,7 @@ impl Jellyfin {
     pub(crate) async fn app_device_naming(&self, token: &TokenViewer) -> Option<playback::downloads::Naming> {
         let downloads = self.inner.downloads.get()?;
         downloads
-            .naming(token.account, self.app_device(token))
+            .naming(token.account, self.app_device(token), true)
             .await
             .inspect_err(|err| tracing::warn!("an app's device's name can't be read: {err}"))
             .ok()

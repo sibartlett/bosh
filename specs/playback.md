@@ -1435,7 +1435,8 @@ reads it. Decided by the owner (#482, 2026-12-19).
   reader; an app's device, as the app names it.
 - **The latest name stands**: each naming, and each removal, takes the
   next number of one count for the server (`account_device_names`), and
-  the device's record keeps its latest (`version`). A connected device is
+  the device's record keeps its latest (`version`; the count as it's
+  recorded). A connected device is
   listed by the name with the highest, whichever is read or told first.
 - **Last used**: a tab of the browser focused, shown or playing (kept at
   most once a minute), its downloads' check-in, or its saying what it is.

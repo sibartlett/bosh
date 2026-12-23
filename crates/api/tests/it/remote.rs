@@ -1037,9 +1037,20 @@ async fn a_browser_removed_and_named_again_is_listed_by_its_new_name() {
     assert_eq!(call(&server, "sam", "DELETE", &path, None).await.0, 204);
     // Its own: worded by each client from its browser and system.
     assert_eq!((listed().description.name.as_str(), listed().named), ("", false));
-    server.downloads.as_ref().unwrap().browser_connected(SAM.account, device, "Safari on Mac").await.unwrap();
+    let downloads = server.downloads.as_ref().unwrap();
+    let again = downloads.browser_connected(SAM.account, device, "Safari on Mac").await.unwrap().unwrap();
+    // As new as its removal, which it undoes wherever that wasn't told.
+    assert_eq!(again.naming, downloads.naming(SAM.account, Uuid::from_u128(5), false).await.unwrap());
     assert_eq!(call(&server, "sam", "PATCH", &path, Some(json!({ "name": "Hall" }))).await.0, 200);
     assert_eq!(listed().description.name, "Hall");
+
+    // An app's device's name is never a browser's, whatever id it says.
+    let app = Uuid::from_u128(6);
+    downloads.app_device(SAM.account, app, "Swiftfin", "iPad", "ipad-1").await.unwrap();
+    let name = playback::downloads::DeviceChange { name: Some(Some("Kitchen".into())), remove_watched: None };
+    downloads.change_device(SAM.account, app, name).await.unwrap();
+    assert_eq!(downloads.naming(SAM.account, app, false).await.unwrap().chosen, None);
+    assert_eq!(downloads.naming(SAM.account, app, true).await.unwrap().chosen.as_deref(), Some("Kitchen"));
 }
 
 /// A tab open but idle keeps its browser's record at the most an account

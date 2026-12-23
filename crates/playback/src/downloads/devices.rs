@@ -11,7 +11,8 @@
 //! - **Names** carry a version ([`Naming`]), which goes up with every
 //!   naming and removal and never back, so whoever shows a name while its
 //!   device is connected (`targets`) keeps the latest, in whatever order
-//!   they arrive.
+//!   they arrive. A device recorded starts at the latest there is: its
+//!   having no name is newer than any it had before it was removed.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -156,7 +157,8 @@ impl Downloads {
         }
         // An app's device is the app's to say: a browser never takes it.
         let set = sqlx::query!(
-            "INSERT INTO account_devices (account_id, id, name, keeps, seen) VALUES (?1, ?2, ?3, ?4, ?5)
+            "INSERT INTO account_devices (account_id, id, name, keeps, seen, version)
+             VALUES (?1, ?2, ?3, ?4, ?5, (SELECT version FROM account_device_names))
              ON CONFLICT (account_id, id) DO UPDATE SET name = excluded.name, keeps = excluded.keeps,
                  seen = excluded.seen
              WHERE account_devices.app IS NULL",
@@ -222,8 +224,8 @@ impl Downloads {
             }
         }
         sqlx::query!(
-            "INSERT INTO account_devices (account_id, id, name, keeps, seen, app, app_device_id)
-             VALUES (?1, ?2, ?3, 0, ?4, ?5, ?6)
+            "INSERT INTO account_devices (account_id, id, name, keeps, seen, app, app_device_id, version)
+             VALUES (?1, ?2, ?3, 0, ?4, ?5, ?6, (SELECT version FROM account_device_names))
              ON CONFLICT (account_id, id) DO UPDATE SET name = excluded.name, seen = excluded.seen,
                  app = excluded.app, app_device_id = excluded.app_device_id
              WHERE account_devices.app IS NOT NULL",
@@ -283,15 +285,19 @@ impl Downloads {
         .await?)
     }
 
-    /// The name the person gave `account`'s device `device`, as it is now.
-    pub async fn naming(&self, account: Uuid, device: Uuid) -> Result<Naming, DbError> {
+    /// The name the person gave `account`'s device `device`, as it is now:
+    /// a Jellyfin app's, for `app`, else a browser's. One that's the other
+    /// has none here: a browser never goes by an app's.
+    pub async fn naming(&self, account: Uuid, device: Uuid, app: bool) -> Result<Naming, DbError> {
         // Of one not recorded, as of the latest naming there was.
         Ok(sqlx::query_as!(
             Naming,
             r#"SELECT d.chosen, IFNULL(d.version, n.version) AS "version!: i64"
-               FROM account_device_names n LEFT JOIN account_devices d ON d.account_id = ?1 AND d.id = ?2"#,
+               FROM account_device_names n
+                    LEFT JOIN account_devices d ON d.account_id = ?1 AND d.id = ?2 AND (d.app IS NOT NULL) = ?3"#,
             account,
-            device
+            device,
+            app
         )
         .fetch_one(self.db().read())
         .await?)
@@ -363,8 +369,8 @@ impl Downloads {
         let (_, forgotten) = forget_devices(&mut tx, Some(account), &stay, now).await?;
         let room = room_for_browser(&mut tx, account, device, &stay).await?;
         let row = sqlx::query!(
-            r#"INSERT INTO account_devices (account_id, id, name, keeps, seen)
-               SELECT ?1, ?2, ?3, 0, ?4
+            r#"INSERT INTO account_devices (account_id, id, name, keeps, seen, version)
+               SELECT ?1, ?2, ?3, 0, ?4, (SELECT version FROM account_device_names)
                WHERE ?5 OR EXISTS (SELECT 1 FROM account_devices WHERE account_id = ?1 AND id = ?2)
                ON CONFLICT (account_id, id) DO UPDATE SET name = IIF(name = '', excluded.name, name)
                WHERE account_devices.app IS NULL
