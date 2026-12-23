@@ -1,7 +1,7 @@
 import type { components } from "../web/src/schema";
 import { newUuid } from "../web/src/profile";
 import { episodesOf, mediaOf } from "./series";
-import { boxSet, setId } from "./box-set";
+import { boxSet, coverFile, setId } from "./box-set";
 import { catalog, allMovieIds, mediaUrl, movies, type Assets } from "./catalog";
 import type { LiveCasting } from "./cast-controls";
 import { activity } from "./activity";
@@ -366,12 +366,14 @@ export function createTransport(
       if (
         poster &&
         poster.kind !== "automatic" &&
+        !(poster.kind === "picture" && poster.picture === coverFile) &&
         !(poster.kind === "work" && set.works.some((w) => w.id === poster.work))
       )
         return invalid("poster", "Choose a poster from the set.");
       if (backdrop && backdrop.kind !== "automatic" && backdrop.kind !== "none")
         return invalid("backdrop", "Choose the automatic backdrop or none.");
-      if (poster) lib.box.poster = poster.kind === "work" ? poster.work : undefined;
+      if (poster)
+        lib.box.poster = poster.kind === "work" ? poster.work : poster.kind === "automatic" ? null : undefined;
       if (backdrop) lib.box.backdrop = backdrop.kind === "automatic";
       if (typeof hidden === "boolean") lib.box.hidden = hidden;
       saved();

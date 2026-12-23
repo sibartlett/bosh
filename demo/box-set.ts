@@ -1,9 +1,16 @@
 import type { components } from "../web/src/schema";
-import type { catalog } from "./catalog";
+import { demoUrl, type catalog } from "./catalog";
 import type { LibraryState } from "./library";
 
 type Schema = components["schemas"];
 export const setId = "open-worlds";
+export const coverFile = `${setId}.webp`;
+const cover = {
+  address: demoUrl(coverFile),
+  hash: coverFile,
+  width: 600,
+  height: 900,
+};
 // A local sample series, in release order. A part follows the match, not the file.
 const parts = ["big-buck-bunny", "sintel", "spring", "wing-it"];
 
@@ -21,7 +28,7 @@ export function boxSet(data: ReturnType<typeof catalog>, lib: LibraryState, owne
     name: "Open Worlds Collection",
     have: works.length,
     hidden: owner ? hidden : undefined,
-    poster: chosen?.poster ?? first.poster,
+    poster: chosen?.poster ?? (poster === null ? first.poster : cover),
   };
   const page = (current?: string): Schema["BoxSetPage"] => ({
     ...card,
@@ -36,8 +43,9 @@ export function boxSet(data: ReturnType<typeof catalog>, lib: LibraryState, owne
   });
   const artwork = (): Schema["BoxSetArtwork"] => ({
     poster: {
-      chosen: chosen ? "work" : "automatic",
+      chosen: chosen ? "work" : poster === null ? "automatic" : "own",
       work: chosen?.id,
+      own: cover,
       automatic: first.poster,
       works: works.flatMap((work) => (work.poster ? [{ work: work.id, title: work.title, picture: work.poster }] : [])),
     },

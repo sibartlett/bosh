@@ -175,7 +175,14 @@ export function ArtTiles({
           poster ? t("art.automaticPoster") : t("art.automaticBackdrop"),
         )}
         {!poster && tile("none", { kind: "none" }, null, t("art.none"), t("art.noneHint"), "close")}
-        {own && tile("own", { kind: "picture", picture: own.hash }, own, t("art.yourChoice"), t("art.shownNow"))}
+        {own &&
+          tile(
+            "own",
+            { kind: "picture", picture: own.hash },
+            own,
+            t("art.yourChoice"),
+            side.chosen === "own" ? t("art.shownNow") : size(own),
+          )}
         {plex &&
           side.plex &&
           tile("plex", { kind: "plex" }, side.plex, t("art.fromPlex"), size(side.plex) ?? t("art.fromPlexHint"))}

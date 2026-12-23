@@ -26,7 +26,10 @@ season one. *Coffee Run* starts season two. Follow either show or add it
 to My List and check Coming soon on Home.
 
 In Movies, open Box sets and play the Open Worlds Collection in release
-order. Compare Audience rating, Critic rating and Times watched in the
+order. Its [illustrated poster](public/open-worlds.webp) ships with the demo.
+After trying a film’s poster, pick **Your choice** in the box set editor
+to restore the illustration.
+Compare Audience rating, Critic rating and Times watched in the
 library. Scores are illustrative. Alex has watched *Big Buck Bunny* four
 times and *Wing It!* twice. More → Choose the match marks the current
 local title, including after Alex changes the match.

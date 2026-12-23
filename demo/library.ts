@@ -28,7 +28,8 @@ export interface LibraryState {
   edits: Record<string, Edit>;
   order: string[];
   collections: Collection[];
-  box: { hidden: boolean; poster?: string; backdrop: boolean };
+  /** An omitted poster uses the illustration, null uses Automatic and a film ID uses its poster. */
+  box: { hidden: boolean; poster?: string | null; backdrop: boolean };
   rows: Record<string, string[]>;
   child: Selection;
 }
