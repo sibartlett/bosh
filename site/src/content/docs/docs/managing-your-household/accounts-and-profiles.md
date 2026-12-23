@@ -25,14 +25,23 @@ administrator. If your friend lives elsewhere, first check that they can
    can change server settings and see every library and rating.
 3. Choose the libraries they can use, set any age limit and check when
    the invitation expires.
-4. To share a link, leave the email address blank if you see it. Choose
-   **Make the invitation**, then **Copy**. Send the link privately.
-   Bosh only shows it once.
+4. Choose how to share the invitation.
+   - **Copy a link.** Leave the email address blank if you see it. Choose
+     **Make the invitation**, then **Copy**. Send the link privately.
+     Bosh only shows it once.
+   - **Send by email** (development builds). Check whether your friend
+     needs to be on your home network or connected through Tailscale.
+     Enter one address and choose **Send invitation**.
 
-In development builds, you can also send the invitation by email after
-an administrator connects a [mail server](/docs/reference/configuration/#mail-server).
-Check whether your friend needs to be on your home network or connected
-through Tailscale. Enter one address and choose **Send invitation**.
+If **Email address (optional)** is missing, check two settings.
+
+1. In **Settings → Connections**, look for **Manage mail server**. If you
+   see **Set up email**, [connect an outgoing mail server](/docs/reference/configuration/#mail-server).
+2. In **Settings → Network → Address**, check which address Bosh can
+   put in the link. It uses Bosh’s HTTPS address or, if none is set, the
+   address **On this network**. If neither appears, ask the owner to
+   [set up HTTPS](/docs/managing-your-server/away-from-home/#choose-a-way).
+   If HTTPS already works, the owner can [set Bosh’s address](/docs/managing-your-server/away-from-home/#set-boshs-address).
 
 **Invitation sent** means the mail server accepted the message. Look in
 **Settings → Users → Invitations** to see whether your friend has joined.
@@ -45,6 +54,7 @@ whether the message went through, check with your friend first.
 The email link fills in the original address, so avoid forwarding it.
 Your friend can edit or clear it before creating their account. A copied
 link leaves it blank. They [verify their address separately](#verify-your-email-address).
+Verification needs Bosh’s HTTPS address even for someone at home.
 
 Each link works once. If [password sign-in is off](/docs/managing-your-server/single-sign-on/#turn-off-password-sign-in),
 the person you invite must join through your sign-in provider.
@@ -88,6 +98,10 @@ Your verified address stays active until you verify its replacement.
 **Discard pending address** keeps the old one. **Remove both addresses**
 stops email and invalidates the pending link. With just one address,
 choose **Remove address**.
+
+Invitations and verification links work with email notifications off.
+For alerts, an administrator must [offer email notifications](/docs/reference/configuration/#notifications).
+Once you’ve verified your address, [choose alerts on your main profile](/docs/using-bosh/lists-and-playlists/#hear-about-new-episodes).
 
 ## Add a profile to your account
 

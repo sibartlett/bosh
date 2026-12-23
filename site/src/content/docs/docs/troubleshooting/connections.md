@@ -20,6 +20,22 @@ port number.
   Tell them which address you tried and what the browser said. Keep
   setup links and invitation codes private.
 
+## After Bosh’s address changes
+
+Ask the owner for the new HTTPS address and open it in your browser.
+If you can’t sign in with your passkey, [check which address it belongs to](/docs/managing-your-household/passkeys/#if-the-address-changes).
+You may need a recovery code for two-step sign-in.
+
+- **The app opens the old address.** [Install the web app](/docs/using-bosh/install-the-web-app/)
+  from the new address.
+- **Downloads are missing.** Copies stay at the old address. On an iPhone
+  or iPad, open the new app from the Home Screen. While online, [check
+  your device and profile](/docs/using-bosh/watch-offline/#before-you-start)
+  and [download the titles again](/docs/using-bosh/watch-offline/#download-on-this-device).
+- **Push alerts stopped.** In **Account → Notifications**, [turn on push
+  for this browser](/docs/using-bosh/lists-and-playlists/#hear-about-new-episodes)
+  and choose **Send a test**.
+
 ## Bosh can’t find an outside service
 
 If **Settings** or **Activity** says the DNS server isn’t answering,
@@ -120,6 +136,34 @@ For the standard Docker and Linux installations, open
 
 - If Bosh opens there, check that your [HTTPS setup](/docs/managing-your-server/https/)
   points to the same address and port. For a certificate warning, check
-  the name and certificate on the device that failed.
+  the name and certificate on the device that failed. Then [check
+  Bosh’s address](#check-boshs-address).
 - If Bosh won’t open there, [read the startup log](/docs/troubleshooting/logs/#when-bosh-wont-open)
   for a port conflict or a data folder Bosh can’t open.
+
+## Check Bosh’s address
+
+As an administrator, open **Settings → Network → Address**. If you see
+**Only at home**, the owner can [set up an HTTPS address](/docs/managing-your-server/away-from-home/#use-one-address-everywhere).
+
+Otherwise, compare the address with the one the viewer tried. **Address
+health** shows the last DNS check. Bosh skips this lookup for **Tailscale**
+because the name is private to your tailnet.
+
+- **DNS couldn’t find the address.** Check the spelling and the DNS
+  record for that name.
+- **DNS didn’t answer.** [Check the server’s network settings](#bosh-cant-find-an-outside-service).
+- **The address pointed somewhere else.** A proxy service in front of
+  Bosh can explain this. Otherwise, [check the DNS record against your
+  home’s current internet address](#your-own-domain).
+
+Even if DNS found the name, [test the connection](/docs/managing-your-server/away-from-home/#check-that-it-works).
+For access away, choose **Check from a phone** and follow the steps
+on a phone using mobile data. At home, choose **Check from this browser**
+on home Wi-Fi. For **HTTPS at home only**, run just the home check.
+
+If Bosh says you came through a proxy it doesn’t trust, it may count
+you as away even at home. Ask the owner to [verify the proxy before
+trusting it](/docs/managing-your-server/away-from-home/#trust-the-proxy)
+in **Settings → Network → Reverse proxies**, then repeat the check.
+If the list is read-only, [check the startup settings](/docs/reference/configuration/#network).
