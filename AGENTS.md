@@ -70,8 +70,8 @@ A change visible in the web client or the mockup needs screenshots, whether or n
 [needs approval](#what-needs-approval): desktop, phone (390 px wide) and TV, before and after, covering its states, with
 a red box and caption marking the change. A new page or a layout change on the public website needs them too, desktop and phone, from the site built
 in your worktree; a change to its copy alone doesn't. Publish the comparisons in the pull request
-as part of opening it. For a nonvisual change, omit the Screenshots section and the `visible` label. Where the arrows
-go and what a screen reader says are nonvisual too, but can still need approval.
+as part of opening it. For a nonvisual change, omit the Screenshots section and the `visible` label. Where focus moves
+with the arrow keys or a remote, and what a screen reader says, are nonvisual too, but can still need approval.
 
 1. Use synthetic accounts and sample data. Inspect every image before uploading. Mask credentials, codes,
    private addresses, identifying details and sensitive links at capture time. Recapture anything unsafe.
@@ -114,20 +114,23 @@ Approval is for choices, not for everything visible.
   - removing something people use
   - anything that departs from a design guide
   - behavior that no design guide, spec or owner decision settles
-- **Waits for the owner, anywhere:** a design pull request, a change to either design guide, a new page or a layout
-  change on the public website, and anything the owner asked to see first.
+- **Waits for the owner, anywhere:** a design pull request (one that proposes a design in the mockup or a design guide),
+  any change to either design guide, a new page or a layout change on the public website, and anything the owner asked
+  to see first.
 - **Merges once reviewed and passing:**
-  - making the client match what a design guide, the approved mockup or an owner decision already says
-  - correcting the mockup where the client is what the owner approved
-  - fixing a plain fault with the components already there: something cut off, overlapping, hidden, unreachable or
-    misspelled
-  - a change to the public website's copy alone
+  - making the client match what a design guide, spec, the approved mockup or an owner decision already says
+  - fixing a plain fault with the components already there: something broken, out of date, cut off, overlapping,
+    hidden, unreachable or misspelled
+  - correcting the mockup where the client is what the owner approved, naming where they did
+  - any other change to the public website, such as to its copy
 
-An approved design settles the choice: a control it shows can merge, though it's new to the client. A whole new page
-still waits. When in doubt, it waits.
+What is already settled isn't a choice. A control the approved mockup shows can merge, though it's new to the client, and
+so can a plain fault's fix that moves things no further than it must. It waits if there's more than one sensible way
+to do it. A whole new page always waits. When in doubt, it waits.
 
-The pull request says under What changed which case it is and why. An item that needs approval is a batch of its own in
-#426, so it holds up nothing else. A batch agent that finds one in another batch leaves it out and reports it.
+The pull request says under What changed which case it is and why. In #426, items that need approval go in batches apart
+from those that don't, so that nothing else waits with them. A batch agent that finds one in another batch leaves it
+out and reports it, or says the whole batch now needs approval if the rest can't go without it.
 
 ## Orchestrating
 
@@ -145,8 +148,8 @@ The pull request says under What changed which case it is and why. An item that 
 - **Server-only and docs changes** merge once every check passes on the head, the reviews are done, and no question
   waits on the owner.
 - **Changes that [need approval](#what-needs-approval)** wait for the owner, who approves their
-  [screenshots](#screenshots), or what What changed says where no picture can show them. Approval is recorded in the
-  pull request.
+  [screenshots](#screenshots). Where no picture can show the change, "Waiting for the owner." goes under What changed,
+  and approval is recorded there in its place.
 - **Other changes to what people see** merge as server-only changes do. Before merging one, the orchestrator checks
   that it needs no approval. After, it tells the owner what changed, so they can object.
 - **How:** squash, with the title only:
