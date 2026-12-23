@@ -912,9 +912,22 @@ async fn reports_naming_another_version_than_theirs_count_against_the_one_playin
     says(&s, &token, "/Stopped", &short).await;
     assert!(!watched(&s, &token).await);
     assert_eq!(sessions(&s).await, 0, "the long one ends");
-    // Nor once its session is over.
+}
+
+/// Nor is its place written against the other's length once its session is
+/// over.
+#[tokio::test]
+async fn a_report_after_its_session_ended_counts_against_its_plays_version() {
+    let s = server_of(VERSIONS).await;
+    let (token, _) = s.sign_in().await;
+    let (short, _) = short_then_long(&s, &token).await;
+    let playing = json(s.web(Method::GET, "/api/v1/activity/sessions", None).await).await;
+    let session = playing["items"][0]["id"].as_str().unwrap_or_else(|| panic!("{playing}")).to_owned();
+    s.web(Method::POST, &format!("/api/v1/activity/sessions/{session}/stop"), Some(json!({}))).await;
+    assert_eq!(sessions(&s).await, 0);
+    s.clock.advance(Duration::from_secs(60));
     says(&s, &token, "/Stopped", &short).await;
-    assert!(!watched(&s, &token).await);
+    assert!(!watched(&s, &token).await, "under half of the long one");
 }
 
 /// An app that asks by the title's id is given a version to play, and may
