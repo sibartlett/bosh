@@ -728,24 +728,19 @@ pub(crate) async fn genre_or_studio(jellyfin: &Jellyfin, caller: &Caller, id: Uu
 /// programs on now or later whose name has it, for a profile that watches
 /// Live TV. `None` for any other request.
 pub(crate) async fn live_search(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResult<Option<Response>> {
-    let asked: Vec<String> = q.list("IncludeItemTypes").iter().map(|t| t.to_ascii_lowercase()).collect();
-    let programs = match asked.as_slice() {
-        [one] if one == "tvchannel" => false,
-        [one] if matches!(one.as_str(), "livetvprogram" | "program" | "tvprogram") => true,
-        _ => return Ok(None),
-    };
+    let types = q.list("IncludeItemTypes");
+    let [one] = types.as_slice() else { return Ok(None) };
+    let Some(kind) = items::live_kind(one) else { return Ok(None) };
     // Those named by `Ids` are found as `/Items` finds them.
     if !q.list("Ids").is_empty() {
         return Ok(None);
     }
-    let start = items::start_index(q);
-    let limit = u32::try_from(page_limit(q)).unwrap_or(u32::MAX);
     let term = q.get("SearchTerm").map(|t| catalog::alike(t.trim())).filter(|t| !t.is_empty());
     let Some(term) = term.filter(|_| items::wants_media(q, "Video")) else {
-        return Ok(Some(Json(QueryResult::<Item>::new(Vec::new(), 0, start)).into_response()));
+        return Ok(Some(Json(QueryResult::<Item>::new(Vec::new(), 0, items::start_index(q))).into_response()));
     };
-    let start = u32::try_from(start).unwrap_or(u32::MAX);
-    Ok(Some(crate::live_tv::search(jellyfin, caller, programs, term, start, limit).await?.into_response()))
+    let (start, limit) = items::offset_and_limit(q, items::LIMIT_AT_MOST);
+    Ok(Some(crate::live_tv::search(jellyfin, caller, kind == "program", term, start, limit).await?.into_response()))
 }
 
 #[cfg(test)]

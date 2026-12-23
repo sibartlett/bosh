@@ -882,6 +882,16 @@ pub(crate) fn listed_kinds(q: &Q, whole: &[&'static str]) -> Vec<&'static str> {
     asked
 }
 
+/// Live TV's kinds of items as `/Items` names them, `tvchannel` and
+/// `program`, by each name Jellyfin has for them: `None` for other types.
+pub(crate) fn live_kind(item_type: &str) -> Option<&'static str> {
+    match item_type.to_ascii_lowercase().as_str() {
+        "tvchannel" | "livetvchannel" => Some("tvchannel"),
+        "program" | "livetvprogram" | "tvprogram" => Some("program"),
+        _ => None,
+    }
+}
+
 fn wants(kinds: Option<&[&str]>, kind: &str) -> bool {
     kinds.is_none_or(|k| k.contains(&kind))
 }
@@ -1069,25 +1079,18 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
         // The rest may be Live TV's, if they're the kinds asked for and
         // nothing is asked of them they can't be: favorites, watch state,
         // a search, what only works have.
-        let asked: Vec<String> = q.list("IncludeItemTypes").iter().map(|t| t.to_ascii_lowercase()).collect();
-        let mut excluded: Vec<String> = q.list("ExcludeItemTypes").iter().map(|t| t.to_ascii_lowercase()).collect();
-        if !asked.is_empty() {
-            excluded.clear();
-        }
+        let any = q.list("IncludeItemTypes").is_empty();
+        let types = q.list(if any { "ExcludeItemTypes" } else { "IncludeItemTypes" });
+        let said: Vec<&str> = types.iter().filter_map(|t| live_kind(t)).collect();
+        let asked: Vec<&str> = ["tvchannel", "program"].into_iter().filter(|kind| said.contains(kind) != any).collect();
         // A flag asked false (`IsHd=false`) a channel meets.
         let filtered = WORKS_ONLY.iter().any(|name| q.get(name).is_some_and(|v| !v.eq_ignore_ascii_case("false")))
             || q.flag("IsMissing") == Some(true)
             || !wants_media(&q, "Video");
-        let live_asked = !filtered
-            && (asked.is_empty() || asked.iter().any(|t| t == "tvchannel" || t == "program"))
-            && !(excluded.iter().any(|t| t == "tvchannel") && excluded.iter().any(|t| t == "program"));
         let rest: Vec<Uuid> = ids.iter().filter(|id| !works.iter().any(|w| w.id == **id)).copied().collect();
-        if live_asked && !rest.is_empty() {
+        if !filtered && !asked.is_empty() && !rest.is_empty() {
             live = crate::live_tv::named(&jellyfin, &caller, &rest, Fields::of(&q).sources).await;
-            live.retain(|_, item| {
-                let kind = item.kind().to_ascii_lowercase();
-                (asked.is_empty() || asked.contains(&kind)) && !excluded.contains(&kind)
-            });
+            live.retain(|_, item| live_kind(item.kind()).is_some_and(|kind| asked.contains(&kind)));
         }
     } else if let Some(parent) = q.get("ParentId") {
         let parent = parse(parent).ok_or(JfError::NotFound)?;

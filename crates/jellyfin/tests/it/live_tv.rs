@@ -534,6 +534,20 @@ async fn swiftfin_plays_a_program_on_its_channel() {
     let channels =
         s.items(SWIFTFIN, &token, &format!("/Items?ids={bbc},{program_id}&includeItemTypes=TvChannel")).await;
     assert_eq!(names(&channels), ["BBC One"]);
+    // A program by any of Jellyfin's names for one, as jellyfin-web has it.
+    for (asked, found) in [
+        ("includeItemTypes=LiveTvProgram", &["EastEnders"][..]),
+        ("includeItemTypes=TvProgram", &["EastEnders"]),
+        ("includeItemTypes=Program", &["EastEnders"]),
+        ("includeItemTypes=LiveTvProgram,TvChannel", &["BBC One", "EastEnders"]),
+        ("includeItemTypes=LiveTvChannel", &["BBC One"]),
+        ("excludeItemTypes=LiveTvProgram", &["BBC One"]),
+        ("excludeItemTypes=LiveTvProgram,TvChannel", &[]),
+        ("excludeItemTypes=LiveTvProgram&includeItemTypes=LiveTvProgram", &["EastEnders"]),
+    ] {
+        let uri = format!("/Items?ids={bbc},{program_id}&{asked}");
+        assert_eq!(names(&s.items(SWIFTFIN, &token, &uri).await), found, "{uri}");
+    }
     for asked in ["mediaTypes=Video", "isHd=false"] {
         let uri = format!("/Items?ids={bbc}&{asked}");
         assert_eq!(names(&s.items(SWIFTFIN, &token, &uri).await), ["BBC One"], "{uri}");
@@ -868,6 +882,11 @@ async fn a_profiles_limits_keep_channels_from_it() {
     let profile = Uuid::parse_str(&user).unwrap();
     let bbc = s.channel("BBC One").await;
     let cbeebies = s.channel("CBeebies").await;
+    let on_now = s.items(SWIFTFIN, &token, "/LiveTv/Programs/Recommended?isAiring=true").await;
+    let program = |name: &str| on_now.iter().find(|p| p["Name"] == name).unwrap()["Id"].as_str().unwrap().to_owned();
+    let programs_named =
+        format!("/Items?ids={},{}&includeItemTypes=LiveTvProgram", program("EastEnders"), program("Bluey"));
+    assert_eq!(names(&s.items(SWIFTFIN, &token, &programs_named).await), ["EastEnders", "Bluey"]);
 
     // Only the Kids group.
     let kids = limits::Limits { live_groups: Some(vec![s.group("Kids").await]), ..limits::Limits::default() };
@@ -884,6 +903,7 @@ async fn a_profiles_limits_keep_channels_from_it() {
     }
     let named = s.items(SWIFTFIN, &token, &format!("/Items?ids={bbc},{cbeebies}")).await;
     assert_eq!(names(&named), ["CBeebies"], "named, only those it sees");
+    assert_eq!(names(&s.items(SWIFTFIN, &token, &programs_named).await), ["Bluey"], "and programs");
     let uri = format!("/Items/{bbc}/PlaybackInfo?UserId={user}");
     let body = json!({ "DeviceProfile": web_profile(), "AutoOpenLiveStream": true });
     let answer = s.send(SWIFTFIN, Some(&token), Method::POST, &uri, Some(body)).await;
