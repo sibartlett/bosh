@@ -273,16 +273,59 @@ async fn a_sessions_use_is_recorded_without_holding_up_the_request() {
     assert_eq!(last_used().await, made, "not written yet");
     drop(busy);
     // Written once the writer's free, the latest use kept whichever lands last.
-    let latest = made + 58 * 24 * 3600 * 1000;
-    let mut written = made;
+    becomes(last_used, made + 58 * 24 * 3600 * 1000).await;
+}
+
+/// Waits for what's written beside a request: until `read` finds `wanted`.
+async fn becomes<T: PartialEq + std::fmt::Debug>(read: impl AsyncFn() -> T, wanted: T) {
+    let mut found = read().await;
     for _ in 0..500 {
-        written = last_used().await;
-        if written == latest {
+        if found == wanted {
             break;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
+        found = read().await;
     }
-    assert_eq!(written, latest);
+    assert_eq!(found, wanted);
+}
+
+/// As a session's: an app's requests, by its token or by its id (a media
+/// source's), never wait for the writer.
+#[tokio::test]
+async fn a_jellyfin_tokens_use_is_recorded_without_holding_up_the_request() {
+    const DAY: u64 = 24 * 3600;
+    let s = setup().await;
+    with_owner(&s).await;
+    let app = accounts::AppDevice::default();
+    let signed_in = s.accounts.jellyfin_sign_in("Sam", PASSWORD, &app, &device("10.0.0.9")).await.unwrap();
+    let (token, id) = (signed_in.token.expose().to_owned(), signed_in.id);
+    let last_used = || async {
+        sqlx::query_scalar::<_, i64>("SELECT last_used FROM jellyfin_tokens").fetch_optional(s.db.read()).await.unwrap()
+    };
+    let made = last_used().await.unwrap();
+    let busy = s.db.write().await.unwrap();
+    s.clock.advance(Duration::from_secs(179 * DAY));
+    let found = tokio::time::timeout(Duration::from_secs(5), s.accounts.jellyfin_token(&token)).await;
+    assert!(found.unwrap().unwrap().is_some(), "answered without the writer");
+    // A use counts at once, whichever way it's asked next.
+    s.clock.advance(Duration::from_secs(179 * DAY));
+    let found = tokio::time::timeout(Duration::from_secs(5), s.accounts.jellyfin_token_by_id(id)).await;
+    assert!(found.unwrap().unwrap().is_some(), "used 179 days ago, not 358");
+    s.clock.advance(Duration::from_secs(179 * DAY));
+    assert!(s.accounts.jellyfin_token_checked(&token).await.unwrap().is_some());
+    assert_eq!(last_used().await, Some(made), "not written yet");
+    drop(busy);
+    // Written once the writer's free, the latest use kept whichever lands
+    // last; a check isn't a use.
+    becomes(last_used, Some(made + 358 * DAY as i64 * 1000)).await;
+
+    // Idle too long, it's refused at once too, and removed beside.
+    let busy = s.db.write().await.unwrap();
+    s.clock.advance(Duration::from_secs(2 * DAY));
+    let found = tokio::time::timeout(Duration::from_secs(5), s.accounts.jellyfin_token(&token)).await;
+    assert!(found.unwrap().unwrap().is_none(), "idle 181 days");
+    drop(busy);
+    becomes(last_used, None).await;
 }
 
 #[tokio::test]

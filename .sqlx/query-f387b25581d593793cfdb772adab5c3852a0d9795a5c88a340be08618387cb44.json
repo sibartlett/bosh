@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE jellyfin_tokens SET last_used = MAX(last_used, ?2) WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "f387b25581d593793cfdb772adab5c3852a0d9795a5c88a340be08618387cb44"
+}
