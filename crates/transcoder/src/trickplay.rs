@@ -188,6 +188,11 @@ fn progress_of(line: &str, duration_ms: i64, from_ms: i64) -> Option<f64> {
 /// when its last run started.
 const WHOLE: &str = "whole";
 
+/// The file in a set's folder that says software makes it. A run that goes
+/// on with its sheets is software's too, even after a restart: VAAPI may have
+/// failed on the set, and would again, and the sheets would be lost.
+const IN_SOFTWARE: &str = "software";
+
 /// The whole sheets of a set made in part, in `part`, which a run stopped
 /// (a playback starting, the end of quiet hours, a title opened) or a read
 /// error cut short: those numbered on from 0 but the last, which may have
@@ -571,12 +576,16 @@ impl Trickplay {
         // from its last whole sheet (decision 55 in #492).
         self.background.wait().await;
         let part = self.dir.join(format!("{id}.part"));
-        let mut kept = {
+        let (mut from, in_software) = {
             let part = part.clone();
-            tokio::task::spawn_blocking(move || sheets_kept(&part)).await.unwrap_or(0)
+            tokio::task::spawn_blocking(move || (sheets_kept(&part), part.join(IN_SOFTWARE).is_file()))
+                .await
+                .unwrap_or_default()
         };
-        if kept == 0 {
+        if from == 0 {
             let _ = tokio::fs::remove_dir_all(&part).await;
+        } else if in_software {
+            decoder = Decoder::Software;
         }
         tokio::fs::create_dir_all(&part).await?;
         let per_sheet = COLUMNS * ROWS;
@@ -584,8 +593,10 @@ impl Trickplay {
         let started = std::time::Instant::now();
         let reading = Reading::start(&self.reading, &req.path);
         let mut fell_back = false;
-        let mut from = kept;
         let (sheets, cut_short) = loop {
+            if decoder == Decoder::Software {
+                tokio::fs::write(part.join(IN_SOFTWARE), b"").await?;
+            }
             let (filter, placebo) = filter(decoder, from > 0);
             let from_ms = i64::from(from * per_sheet) * interval;
             let at = Resume { sheet: from, ms: from_ms };
@@ -649,7 +660,7 @@ impl Trickplay {
             if from > 0 && stalled {
                 let _ = tokio::fs::remove_dir_all(&part).await;
                 tokio::fs::create_dir_all(&part).await?;
-                (from, kept) = (0, 0);
+                from = 0;
                 continue;
             }
             // Too long on the GPU: software, which would take longer still,
@@ -709,7 +720,9 @@ impl Trickplay {
             cut_short: cut_short.is_some(),
             version: VERSION,
         };
-        let _ = tokio::fs::remove_file(part.join(WHOLE)).await;
+        for mark in [WHOLE, IN_SOFTWARE] {
+            let _ = tokio::fs::remove_file(part.join(mark)).await;
+        }
         tokio::fs::write(part.join("index.json"), serde_json::to_vec(&info).map_err(anyhow::Error::from)?).await?;
         let _ = tokio::fs::remove_dir_all(&dir).await;
         tokio::fs::rename(&part, &dir).await?;
@@ -726,7 +739,7 @@ impl Trickplay {
             info.count.min(sheets * per_sheet),
             decoder.name(),
             if fell_back { " after VAAPI failed" } else { "" },
-            if kept > 0 && !fell_back { format!(", on from sheet {kept}") } else { String::new() },
+            if from > 0 { format!(", on from sheet {from}") } else { String::new() },
             started.elapsed().as_secs_f32()
         );
         Ok(info)
@@ -1499,6 +1512,162 @@ mod tests {
         assert_eq!(trickplay.generate(&req).await.unwrap().sheets, 2);
     }
 
+    /// A stand-in for FFmpeg in `dir`, on Linux, that writes in the file
+    /// `runs` there what decodes each run and which sheet it starts at. VAAPI
+    /// fails on every run, but where there is a file `goes_on_only` in `dir`,
+    /// only on those that go on from a sheet, and takes the film away
+    /// (`away.mkv`) once there is a file `drops`. A run that goes through
+    /// writes its sheets up to the fifth. In software it stops after the
+    /// third, until it is killed, while there is a file `waits`.
+    #[cfg(target_os = "linux")]
+    fn numbered_runs(dir: &Path) -> PathBuf {
+        crate::testing::program(
+            dir,
+            &format!(
+                "cd '{}' || exit 1\n\
+                 by=software; from=0; resumed=; last=\n\
+                 for arg in \"$@\"; do\n\
+                 case \"$last\" in -hwaccel) by=$arg;; -start_number) from=$arg;; -ss) resumed=1;; esac\n\
+                 last=$arg\n\
+                 done\n\
+                 echo \"$by $from\" >> runs\n\
+                 if [ $by = vaapi ]; then\n\
+                 if [ -e drops ]; then mv movie.mkv away.mkv; fi\n\
+                 if [ ! -e goes_on_only ] || [ -n \"$resumed\" ]; then\n\
+                 echo 'Failed to initialise VAAPI' >&2; exit 1\n\
+                 fi\n\
+                 fi\n\
+                 for n in 0 1 2 3 4; do\n\
+                 if [ $by = software ] && [ $n = 3 ] && [ -e waits ]; then exec sleep 600; fi\n\
+                 if [ $n -ge $from ]; then echo \"$by $from\" > \"$(echo trickplay/*.part)/$n.jpg\"; fi\n\
+                 done",
+                dir.display()
+            ),
+            "",
+        )
+    }
+
+    /// The folder of `movie`'s set, made in part: three sheets.
+    fn made_in_part(trickplay: &Trickplay, movie: &Path) -> PathBuf {
+        let part = trickplay.dir.join(format!("{}-2000-320-v{VERSION}.part", file_key(movie).unwrap()));
+        std::fs::create_dir(&part).unwrap();
+        for sheet in 0..3 {
+            std::fs::write(part.join(format!("{sheet}.jpg")), b"sheet").unwrap();
+        }
+        part
+    }
+
+    /// The runs of [`numbered_runs`]'s FFmpeg so far, no longer listed after.
+    #[cfg(target_os = "linux")]
+    fn runs(dir: &Path) -> Vec<String> {
+        let runs = std::fs::read_to_string(dir.join("runs")).unwrap();
+        std::fs::remove_file(dir.join("runs")).unwrap();
+        runs.lines().map(str::to_owned).collect()
+    }
+
+    /// What made each sheet of the set `info`, and from which sheet on, by
+    /// [`numbered_runs`]'s FFmpeg.
+    #[cfg(target_os = "linux")]
+    fn made_by(trickplay: &Trickplay, info: &TrickplayInfo) -> Vec<String> {
+        let sheet = |n| std::fs::read_to_string(trickplay.sheet_path(&info.id, n).unwrap()).unwrap();
+        (0..info.sheets).map(|n| sheet(n).trim().to_owned()).collect()
+    }
+
+    /// The request ends while software makes a set, VAAPI having failed on it
+    /// or on another of its codec. The next goes on in software, from the
+    /// sheets it made, and so does the one after, each in a transcoder
+    /// started again, which doesn't know what VAAPI failed on.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_set_software_makes_is_gone_on_with_in_software() {
+        for failed_before in [false, true] {
+            let dir = crate::testing::tempdir();
+            let ffmpeg = numbered_runs(dir.path());
+            let (trickplay, _, req) =
+                with_tools(dir.path(), ffmpeg, dir.path().join("no-ffprobe"), vaapi_for(&["h264"]));
+            let started_again = || {
+                let (ff, prober) = (trickplay.ff.clone(), trickplay.prober.clone());
+                Trickplay::new(ff, prober, Background::new(), trickplay.dir.clone(), 1, Arc::default())
+            };
+            std::fs::write(dir.path().join("waits"), b"").unwrap();
+            let first = if failed_before { &["software 0"][..] } else { &["vaapi 0", "software 0"] };
+            for (goes_on, expected) in [(0, first), (2, &["software 2"])] {
+                let trickplay = started_again();
+                if failed_before && goes_on == 0 {
+                    trickplay.vaapi_failed.lock().insert("h264".into());
+                }
+                let making = trickplay.generate(&req);
+                tokio::pin!(making);
+                // Its third sheet made (again), by the run that goes on.
+                let made = || {
+                    let third = folder(&trickplay).map(|part| std::fs::read_to_string(part.join("2.jpg")));
+                    matches!(third, Some(Ok(by)) if by == format!("software {goes_on}\n"))
+                };
+                let deadline = Instant::now() + Duration::from_secs(60);
+                while !made() {
+                    assert!(Instant::now() < deadline, "no third sheet");
+                    tokio::select! {
+                        ended = &mut making => panic!("{ended:?}"),
+                        () = tokio::time::sleep(Duration::from_millis(5)) => {}
+                    }
+                }
+                assert_eq!(runs(dir.path()), expected);
+            }
+            std::fs::remove_file(dir.path().join("waits")).unwrap();
+            let trickplay = started_again();
+            let info = trickplay.generate(&req).await.unwrap();
+            assert_eq!(runs(dir.path()), ["software 2"]);
+            assert_eq!(
+                made_by(&trickplay, &info),
+                ["software 0", "software 0", "software 2", "software 2", "software 2"]
+            );
+            assert!(!folder(&trickplay).unwrap().join(IN_SOFTWARE).exists());
+            // The codec's other sets are still tried on VAAPI.
+            assert!(trickplay.vaapi_failed.lock().is_empty());
+        }
+    }
+
+    /// VAAPI fails to go on with a set it made in part. The set is made from
+    /// the start, on VAAPI where only going on failed (no keyframe follows),
+    /// and in software where it fails again. Its sheets stay where it is the
+    /// file that can't be read, and VAAPI isn't blamed.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn vaapi_that_fails_to_go_on_with_a_set_makes_it_again() {
+        let dir = crate::testing::tempdir();
+        let ffmpeg = numbered_runs(dir.path());
+        let (trickplay, _, req) = with_tools(dir.path(), ffmpeg, dir.path().join("no-ffprobe"), vaapi_for(&["h264"]));
+        let [drops, goes_on_only, movie, away] =
+            ["drops", "goes_on_only", "movie.mkv", "away.mkv"].map(|name| dir.path().join(name));
+
+        let part = made_in_part(&trickplay, &movie);
+        std::fs::write(&drops, b"").unwrap();
+        assert!(matches!(trickplay.generate(&req).await, Err(ApiError::Internal(_))));
+        assert_eq!(runs(dir.path()), ["vaapi 2"]);
+        assert_eq!(left(&trickplay), ["0.jpg", "1.jpg"]);
+        assert!(trickplay.vaapi_failed.lock().is_empty());
+        std::fs::remove_file(&drops).unwrap();
+        std::fs::rename(&away, &movie).unwrap();
+        std::fs::remove_dir_all(&part).unwrap();
+        probed(&trickplay.prober, &movie);
+        later().await;
+
+        made_in_part(&trickplay, &movie);
+        std::fs::write(&goes_on_only, b"").unwrap();
+        let info = trickplay.generate(&req).await.unwrap();
+        assert_eq!(runs(dir.path()), ["vaapi 2", "vaapi 0"]);
+        assert_eq!(made_by(&trickplay, &info), ["vaapi 0"; 5]);
+        assert!(trickplay.vaapi_failed.lock().is_empty());
+        std::fs::remove_file(&goes_on_only).unwrap();
+        std::fs::remove_dir_all(trickplay.dir.join(&info.id)).unwrap();
+
+        made_in_part(&trickplay, &movie);
+        let info = trickplay.generate(&req).await.unwrap();
+        assert_eq!(runs(dir.path()), ["vaapi 2", "vaapi 0", "software 0"]);
+        assert_eq!(made_by(&trickplay, &info), ["software 0"; 5]);
+        assert!(trickplay.vaapi_failed.lock().contains("h264"));
+    }
+
     /// Where the third run adds nothing, the whole sheets there were are
     /// the set.
     #[tokio::test]
@@ -1578,7 +1747,6 @@ mod tests {
         let (trickplay, _, req) = with_tools(dir.path(), tool.clone(), tool, Capabilities::default());
         let [drops, movie, away] = ["drops", "movie.mkv", "away.mkv"].map(|name| dir.path().join(name));
         let key = file_key(&movie).unwrap();
-        let part = trickplay.dir.join(format!("{key}-2000-320-v{VERSION}.part"));
         for failing in ["ffmpeg", "ffprobe"] {
             if failing == "ffprobe" {
                 trickplay.prober.forget(&key);
@@ -1586,10 +1754,7 @@ mod tests {
             let damaged = trickplay.generate(&req).await;
             assert!(matches!(damaged, Err(ApiError::Failed(_))), "{failing}: {damaged:?}");
             assert!(left(&trickplay).is_empty(), "{failing}");
-            std::fs::create_dir(&part).unwrap();
-            for sheet in 0..3 {
-                std::fs::write(part.join(format!("{sheet}.jpg")), b"sheet").unwrap();
-            }
+            let part = made_in_part(&trickplay, &movie);
             // Asked for again, it is read again at once: nothing kept it from
             // being read.
             std::fs::write(&drops, b"").unwrap();

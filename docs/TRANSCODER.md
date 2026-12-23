@@ -352,7 +352,8 @@ each sheet holds `columns × rows` of them, left to right, top to bottom.
   first keyframe after. With no whole sheet, after the GPU failed it or its
   time ran out (a share that hangs rather than failing), or when going on
   adds nothing (no keyframe after where it went on from), the set starts
-  again.
+  again. Sheets software made, after the GPU failed the set say, are gone on
+  with in software, after a restart too.
 - Under a CPU limit below the processors FFmpeg counts (a container's
   `--cpus`), each set's FFmpeg takes that many threads, rounded up;
   otherwise FFmpeg chooses.
