@@ -67,7 +67,7 @@ impl Fingerprinter {
 
         let _permit = self.limiter.acquire().await.map_err(|e| ApiError::Internal(e.into()))?;
         let ran = self.background.run(cmd, TIMEOUT);
-        let (raw, _) = self.prober.unless_unread(path, Waits::Background, ran).await?;
+        let (raw, _) = self.prober.unless_unread(&file, Waits::Background, ran).await?;
         Ok(Fingerprint { start_ms, item_seconds: ITEM_SECONDS, data: parse_raw(&raw) })
     }
 
@@ -100,14 +100,14 @@ impl Fingerprinter {
 
         let _permit = self.limiter.acquire().await.map_err(|e| ApiError::Internal(e.into()))?;
         let ran = self.background.run_limited(command(picture.is_some()), TIMEOUT, MAX_CUES_BYTES);
-        let (out, log, read_picture) = match self.prober.unless_unread(path, Waits::Background, ran).await {
+        let (out, log, read_picture) = match self.prober.unless_unread(&file, Waits::Background, ran).await {
             Ok((out, log)) => (out, log, picture.is_some()),
             // The subtitles in the way: the key frames alone. A pass that ran
             // out of time, or a file that can't be read, isn't run again.
             Err(err @ ApiError::Failed(_)) if picture.is_some() => {
                 tracing::debug!("key frames of {} without their subtitles: {err:?}", req.path);
                 let ran = self.background.run(command(false), TIMEOUT);
-                let (out, log) = self.prober.unless_unread(path, Waits::Background, ran).await?;
+                let (out, log) = self.prober.unless_unread(&file, Waits::Background, ran).await?;
                 (out, log, false)
             }
             Err(err) => return Err(err),
@@ -125,7 +125,7 @@ impl Fingerprinter {
                         // Not unknown for good: all of it is asked for again.
                         // A bad sector alone, maybe far past the part asked
                         // for, doesn't lose the key frames.
-                        if let Some(unread) = self.prober.unread(path, &file.drive, Waits::Background).await {
+                        if let Some(unread) = self.prober.unread(&file, Waits::Background).await {
                             return Err(ApiError::Internal(unread.into()));
                         }
                         tracing::debug!("no subtitle cues for {}: {err:?}", req.path);

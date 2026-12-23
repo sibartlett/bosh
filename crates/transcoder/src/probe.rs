@@ -167,22 +167,27 @@ impl Place {
 
 /// The device (`8:1`) of the mount `path` is under, in the lines of
 /// `/proc/self/mountinfo` (proc(5)): the one with the longest mount point above
-/// it, and the last of equal ones, as a mount over another hides it.
+/// it, and the last of equal ones, as a mount over another hides it. As the
+/// server's `disks` crate does, which this program doesn't take in.
 #[cfg(any(target_os = "linux", all(unix, test)))]
 fn device_in(mounts: &[u8], path: &Path) -> Option<String> {
     use std::os::unix::ffi::OsStringExt as _;
-    let mut found: Option<(usize, &[u8])> = None;
+    let mut found: (usize, Option<&[u8]>) = (0, None);
     for line in mounts.split(|&b| b == b'\n') {
         // `36 35 98:0 /root /mount\040point rw,noatime ...`
         let mut fields = line.split(|&b| b == b' ');
         let (Some(device), Some(point)) = (fields.nth(2), fields.nth(1)) else { continue };
+        // Escaped, it is no shorter than it is.
+        if point.len() < found.0 {
+            continue;
+        }
         let point = PathBuf::from(OsString::from_vec(unescaped(point)));
         let length = point.as_os_str().len();
-        if path.starts_with(&point) && found.is_none_or(|(longest, _)| length >= longest) {
-            found = Some((length, device));
+        if length >= found.0 && path.starts_with(&point) {
+            found = (length, Some(device));
         }
     }
-    found.map(|(_, device)| String::from_utf8_lossy(device).into_owned())
+    found.1.map(|device| String::from_utf8_lossy(device).into_owned())
 }
 
 /// `text` with the octal escapes of `/proc` undone (`\040`, a space).
@@ -209,8 +214,10 @@ fn unescaped(text: &[u8]) -> Vec<u8> {
 /// [`HungShare`]).
 struct System {
     place: fn(&Path) -> Place,
-    metadata: Arc<dyn Fn(&Path) -> std::io::Result<Metadata> + Send + Sync>,
+    metadata: Arc<Asked>,
 }
+
+type Asked = dyn Fn(&Path) -> std::io::Result<Metadata> + Send + Sync;
 
 /// A file as the system told of it, or an address ([`Prober::look_up`]).
 #[derive(Clone, Debug)]
@@ -251,6 +258,16 @@ pub enum LookUpError {
     Missing(std::io::Error),
     /// Its drive didn't answer within a minute: it may be there.
     NoAnswer(Unread),
+}
+
+impl LookUpError {
+    /// The error of reading `path`, which this kept from being read.
+    pub fn of(self, path: &Path) -> anyhow::Error {
+        match self {
+            Self::Missing(err) => anyhow::Error::from(err).context(format!("cannot access {}", path.display())),
+            Self::NoAnswer(unread) => unread.into(),
+        }
+    }
 }
 
 /// Turns taken for each drive (or place) on its own, a few at once at most:
@@ -344,7 +361,7 @@ impl Prober {
         }
         let (file, metadata) = (path.to_owned(), self.system.metadata.clone());
         let turns = self.look_ups.of(&(self.system.place)(path));
-        let asked = bounded(turns, FILE_LOOK, move || Some(metadata(&file).map(|meta| Found::told(&file, &meta))));
+        let asked = bounded(turns, FILE_LOOK, move || metadata(&file).map(|meta| Found::told(&file, &meta)));
         match asked.await {
             Ok(Some(told)) => told.map_err(LookUpError::Missing),
             Ok(None) => Err(LookUpError::NoAnswer(Unread::no_answer(path))),
@@ -354,50 +371,35 @@ impl Prober {
 
     /// The file at `path` a request names ([`Self::look_up`]).
     pub async fn file(&self, path: &str) -> ApiResult<Found> {
-        let missing = || ApiError::NotFound(format!("file not found: {path}"));
-        match self.look_up(Path::new(path)).await {
-            Ok(found) if found.is_file => Ok(found),
-            Ok(_) | Err(LookUpError::Missing(_)) => Err(missing()),
-            Err(LookUpError::NoAnswer(unread)) => Err(ApiError::Internal(unread.into())),
-        }
+        let found = self.media(path).await?;
+        if found.is_file { Ok(found) } else { Err(ApiError::NotFound(format!("file not found: {path}"))) }
     }
 
     /// [`Self::file`] for media whose tracks are read: a file, or an address
     /// ([`crate::source`]), which only reading tells of.
     pub async fn media(&self, path: &str) -> ApiResult<Found> {
-        if !crate::source::is_remote(Path::new(path)) {
-            return self.file(path).await;
-        }
-        self.look_up(Path::new(path)).await.map_err(|_| ApiError::NotFound(format!("file not found: {path}")))
-    }
-
-    /// What a job or a conversion reads: a file, or an address.
-    pub async fn input(&self, input: &str) -> ApiResult<Found> {
-        match self.look_up(Path::new(input)).await {
+        match self.look_up(Path::new(path)).await {
             Ok(found) if found.is_file || crate::source::is_remote(&found.path) => Ok(found),
-            Ok(_) => Err(ApiError::BadRequest(format!("{input} is not a file"))),
-            Err(LookUpError::Missing(_)) => Err(ApiError::NotFound(format!("input not found: {input}"))),
+            Ok(_) | Err(LookUpError::Missing(_)) => Err(ApiError::NotFound(format!("file not found: {path}"))),
             Err(LookUpError::NoAnswer(unread)) => Err(ApiError::Internal(unread.into())),
         }
     }
 
     pub async fn probe(&self, path: &Path) -> anyhow::Result<Arc<MediaInfo>> {
-        self.probe_with(path, Waits::Background).await
+        self.probe_found(&self.look_up(path).await.map_err(|err| err.of(path))?, Waits::Background).await
     }
 
     /// [`Self::probe`] for a player waiting for it: on slots of its own,
     /// not in line behind the others.
     pub async fn probe_now(&self, path: &Path) -> anyhow::Result<Arc<MediaInfo>> {
-        self.probe_with(path, Waits::Player).await
+        self.probe_found(&self.look_up(path).await.map_err(|err| err.of(path))?, Waits::Player).await
     }
 
-    /// [`Self::probe`], or [`Self::probe_now`], by who waits for it.
-    pub async fn probe_with(&self, path: &Path, waits: Waits) -> anyhow::Result<Arc<MediaInfo>> {
-        let Found { key, drive, .. } = self.look_up(path).await.map_err(|err| match err {
-            LookUpError::Missing(err) => anyhow::Error::from(err).context(format!("cannot access {}", path.display())),
-            LookUpError::NoAnswer(unread) => unread.into(),
-        })?;
-        if let Some(hit) = self.cache.lock().map.get(&key) {
+    /// [`Self::probe`], or [`Self::probe_now`], by who `waits` for it, of a file
+    /// looked up already.
+    pub async fn probe_found(&self, file: &Found, waits: Waits) -> anyhow::Result<Arc<MediaInfo>> {
+        let Found { path, key, drive, .. } = file;
+        if let Some(hit) = self.cache.lock().map.get(key) {
             return Ok(hit.clone());
         }
         let _slot = match waits {
@@ -405,14 +407,14 @@ impl Prober {
             // the slots kept for players in use.
             Waits::Player => tokio::select! {
                 biased;
-                slot = self.urgent.take(&drive) => slot?,
-                slot = self.limiter.take(&drive) => slot?,
+                slot = self.urgent.take(drive) => slot?,
+                slot = self.limiter.take(drive) => slot?,
             },
-            Waits::Background => self.limiter.take(&drive).await?,
+            Waits::Background => self.limiter.take(drive).await?,
         };
         let started = Instant::now();
         Metrics::inc(&self.metrics.probes);
-        let result = self.read(path, &drive, waits).await;
+        let result = self.read(path, drive, waits).await;
         self.metrics
             .probe_ms_total
             .fetch_add(started.elapsed().as_millis() as u64, std::sync::atomic::Ordering::Relaxed);
@@ -421,7 +423,7 @@ impl Prober {
                 let info = Arc::new(info);
                 let mut cache = self.cache.lock();
                 if cache.map.insert(key.clone(), info.clone()).is_none() {
-                    cache.order.push_back(key);
+                    cache.order.push_back(key.clone());
                     while cache.order.len() > CACHE_ENTRIES {
                         if let Some(old) = cache.order.pop_front() {
                             cache.map.remove(&old);
@@ -486,30 +488,23 @@ impl Prober {
         probed
     }
 
-    /// Why the file at `path`, on `drive`, can't be read now, where it can't.
-    pub async fn unread(&self, path: &Path, drive: &Drive, waits: Waits) -> Option<Unread> {
-        look_at(path, &self.looks.of(drive, waits), read_throughout).await
+    /// Why `file` can't be read now, where it can't.
+    pub async fn unread(&self, file: &Found, waits: Waits) -> Option<Unread> {
+        look_at(&file.path, &self.looks.of(&file.drive, waits), read_throughout).await
     }
 
-    /// What comes of `run`, an FFmpeg run over `path`. It fails the same way
+    /// What comes of `run`, an FFmpeg run over `file`. It fails the same way
     /// on a damaged file and on one that can't be read: the second isn't the
     /// file's failure ([`Unread`]), and is asked for again later.
     pub async fn unless_unread<T>(
         &self,
-        path: &Path,
+        file: &Found,
         waits: Waits,
         run: impl Future<Output = ApiResult<T>>,
     ) -> ApiResult<T> {
-        // The drive is told while it still answers: asking one that doesn't
-        // would wait with it.
-        let drive = match self.look_up(path).await {
-            Ok(found) => found.drive,
-            Err(LookUpError::Missing(_)) => Drive(None),
-            Err(LookUpError::NoAnswer(unread)) => return Err(ApiError::Internal(unread.into())),
-        };
         let ran = run.await;
         if matches!(ran, Err(ApiError::Failed(_)))
-            && let Some(unread) = self.unread(path, &drive, waits).await
+            && let Some(unread) = self.unread(file, waits).await
         {
             return Err(ApiError::Internal(unread.into()));
         }
@@ -527,7 +522,7 @@ impl Prober {
             if let Ok(source) = crate::source::Source::open(&file) {
                 let _ = source.take(12).read_to_end(&mut head);
             }
-            Some(head)
+            head
         });
         read.await.unwrap_or_default().ok_or_else(|| Unread::no_answer(path))
     }
@@ -716,11 +711,10 @@ async fn look_at(
     }
     let file = path.to_owned();
     let read = bounded(looks.clone(), FILE_LOOK, move || {
-        let read = File::open(&file).and_then(|mut file| {
+        File::open(&file).and_then(|mut file| {
             let size = file.metadata()?.len();
             look(&mut file, size)
-        });
-        Some(read)
+        })
     });
     match read.await {
         Ok(Some(read)) => read.err().map(|why| Unread::because(path, &why)),
@@ -1461,16 +1455,20 @@ impl Prober {
     /// Takes every turn to look up files where `path` is, as files that don't
     /// answer do.
     pub fn hold_look_ups(&self, path: &Path) -> OwnedSemaphorePermit {
-        let turns = self.look_ups.of(&(self.system.place)(path));
-        turns.try_acquire_many_owned(ASKED_AT_ONCE as u32).unwrap()
+        take_all(self.look_ups.of(&(self.system.place)(path)))
     }
 
     /// Takes every slot for probes no player waits for, as a library scan does.
     pub fn hold_slots(&self) -> OwnedSemaphorePermit {
-        let all = self.limiter.all.clone();
-        let every = all.available_permits() as u32;
-        all.try_acquire_many_owned(every).unwrap()
+        take_all(self.limiter.all.clone())
     }
+}
+
+/// Every turn there is.
+#[cfg(test)]
+fn take_all(turns: Arc<Semaphore>) -> OwnedSemaphorePermit {
+    let every = turns.available_permits() as u32;
+    turns.try_acquire_many_owned(every).unwrap()
 }
 
 #[cfg(test)]
@@ -1481,18 +1479,19 @@ mod tests {
 
     use super::*;
 
+    /// A prober whose ffprobe isn't there, of so many files at once.
+    fn without_ffprobe(dir: &Path, concurrency: usize) -> Prober {
+        let [ffmpeg, ffprobe] = ["no-ffmpeg", "no-ffprobe"].map(|name| dir.join(name));
+        let ff = Ffmpeg { ffmpeg, ffprobe, caps: Default::default(), segment_times_relative: true };
+        Prober::new(Arc::new(ff), Arc::new(Metrics::default()), concurrency)
+    }
+
     #[tokio::test]
     async fn a_probe_a_playback_waits_for_doesnt_wait_behind_the_others() {
         let dir = tempfile::tempdir().unwrap();
         let movie = dir.path().join("movie.mkv");
         std::fs::write(&movie, b"frames").unwrap();
-        let ff = Ffmpeg {
-            ffmpeg: dir.path().join("no-ffmpeg"),
-            ffprobe: dir.path().join("no-ffprobe"),
-            caps: Default::default(),
-            segment_times_relative: true,
-        };
-        let prober = Prober::new(Arc::new(ff), Arc::new(Metrics::default()), 1);
+        let prober = without_ffprobe(dir.path(), 1);
         // A scan's probe takes the only slot.
         let _busy = prober.hold_slots();
         let waits = Duration::from_millis(200);
@@ -1510,13 +1509,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let movie = dir.path().join("movie.mkv");
         std::fs::write(&movie, b"frames").unwrap();
-        let ff = Ffmpeg {
-            ffmpeg: dir.path().join("no-ffmpeg"),
-            ffprobe: dir.path().join("no-ffprobe"),
-            caps: Default::default(),
-            segment_times_relative: true,
-        };
-        let prober = Prober::new(Arc::new(ff), Arc::new(Metrics::default()), 4);
+        let prober = without_ffprobe(dir.path(), 4);
         let (own, hung) = (Found::now(&movie).drive, Drive(None));
         let take = |slots: &Slots, drive: &Drive| slots.take(drive).now_or_never().map(Result::unwrap);
 
@@ -1526,7 +1519,7 @@ mod tests {
         // Run at once (and fail: there's no ffprobe here).
         let long = Duration::from_secs(30);
         for waits in [Waits::Background, Waits::Player] {
-            let probed = tokio::time::timeout(long, prober.probe_with(&movie, waits)).await;
+            let probed = tokio::time::timeout(long, prober.probe_found(&Found::now(&movie), waits)).await;
             assert!(probed.is_ok_and(|r| r.is_err()), "{waits:?}");
         }
 
@@ -1553,8 +1546,7 @@ mod tests {
         let prober = with_ffprobe(ffprobe);
         let name = film.to_string_lossy();
 
-        let turns = prober.heads.of(&Found::now(&film).drive);
-        let held = turns.acquire_many_owned(ASKED_AT_ONCE as u32).await.unwrap();
+        let held = take_all(prober.heads.of(&Found::now(&film).drive));
         let asked = tokio::time::Instant::now();
         assert!(prober.probe(&film).await.unwrap_err().is::<Unread>());
         assert!(asked.elapsed() >= FILE_LOOK);
@@ -1562,7 +1554,7 @@ mod tests {
 
         let _held = prober.hold_look_ups(&film);
         assert!(prober.probe(&film).await.unwrap_err().is::<Unread>());
-        for told in [prober.file(&name).await, prober.media(&name).await, prober.input(&name).await] {
+        for told in [prober.file(&name).await, prober.media(&name).await] {
             assert!(matches!(told, Err(ApiError::Internal(_))), "{told:?}");
         }
         // An address isn't asked for here.
@@ -1700,9 +1692,7 @@ mod tests {
 
     /// Takes every look at files on `drive`, as files that don't answer do.
     fn hold(prober: &Prober, drive: &Drive, waits: Waits) -> tokio::sync::OwnedSemaphorePermit {
-        let looks = prober.looks.of(drive, waits);
-        let every = looks.available_permits() as u32;
-        looks.try_acquire_many_owned(every).unwrap()
+        take_all(prober.looks.of(drive, waits))
     }
 
     /// A share that hangs holds every look at its own files: one on another

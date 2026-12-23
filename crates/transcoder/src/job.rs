@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering::Relaxed, Ordering::SeqCst};
 use std::sync::{Arc, OnceLock};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader};
@@ -43,7 +43,7 @@ use crate::metrics::Metrics;
 use crate::plan::{
     ArgsContext, Burn, MAX_DURATION_MS, PROCESS_WINDOW, Pipeline, Plan, READRATE, READRATE_BURST_MS, READRATE_CATCHUP,
 };
-use crate::probe::{Found, Prober, probe_error};
+use crate::probe::{Found, Prober, Waits, probe_error};
 use crate::share::{self, Lessons, Share};
 use crate::tsedit::{self, Edited, Edits};
 use crate::util::now_ms;
@@ -375,7 +375,7 @@ pub struct JobManager {
     /// Whether the video of files probed before probes looked for HDR10's
     /// static metadata carries it, as their first frames said, by path, size
     /// and time of change: read once a file rather than at each job's start.
-    hdr10_metadata: Mutex<HashMap<PathBuf, (FileStamp, Option<bool>)>>,
+    hdr10_metadata: Mutex<HashMap<String, Option<bool>>>,
     /// Whether the CPU may decode for a GPU that falls behind (see
     /// [`crate::share`]).
     cpu_decode: AtomicBool,
@@ -869,9 +869,6 @@ fn playback_id(job: &Job) -> &str {
 /// Trying again costs a job one process that fails or decodes on the CPU.
 const LATCH_HOLDS: Duration = Duration::from_secs(30 * 60);
 
-/// A file's size and time of change: what tells it changed.
-type FileStamp = (u64, Option<SystemTime>);
-
 /// What a job warns of once FFmpeg said its GPU couldn't decode the video.
 const GPU_DECODING_FAILED: &str = "GPU decoding failed, using the CPU";
 
@@ -1161,7 +1158,7 @@ impl JobManager {
         // waiting; a job for later starts none, and keeps nobody waiting.
         let _starting = if req.deferred { self.background.start() } else { self.background.start_waited() };
         let input = PathBuf::from(&req.input);
-        let found = self.prober.input(&req.input).await?;
+        let found = self.prober.media(&req.input).await?;
         let wants_copy = req.video.as_ref().is_some_and(|v| v.mode == VideoMode::Copy);
         // Remuxing needs the container start time (keyframe times are absolute,
         // seeking is relative to it), where the media info sent lacks it.
@@ -1176,7 +1173,7 @@ impl JobManager {
             .filter(|m| !wants_copy || m.start_ms.is_some())
         {
             Some(media) => Arc::new(media),
-            None => self.prober.probe_now(&input).await.map_err(probe_error)?,
+            None => self.prober.probe_found(&found, Waits::Player).await.map_err(probe_error)?,
         };
         // Media info from before probes looked for HDR10's static metadata:
         // Quick Sync's tone mapping does nothing without it (see
@@ -2229,19 +2226,14 @@ impl JobManager {
     /// since the server keeps the media info it was given.
     async fn with_hdr10_metadata(&self, file: &Found, media: &MediaInfo) -> MediaInfo {
         let mut known = media.clone();
-        // An address names the version of its media itself.
-        let (input, stamp) = (&file.path, (file.len, file.modified));
-        let read_before = {
-            let cache = self.hdr10_metadata.lock();
-            cache.get(input).filter(|(was, _)| *was == stamp).map(|(_, has)| *has)
-        };
+        let read_before = self.hdr10_metadata.lock().get(&file.key).copied();
         let has = match read_before {
             Some(has) => has,
             None => {
                 // Only this of what the frames say: the rest stays as the
                 // server has it, which is all the file's later jobs get.
                 let mut read = media.clone();
-                self.prober.read_first_frames(input, &mut read).await;
+                self.prober.read_first_frames(&file.path, &mut read).await;
                 let has = read.video().and_then(|v| v.hdr10_metadata);
                 // A read that found no frames (a share that didn't answer in
                 // time) is tried again by the file's next job.
@@ -2251,7 +2243,7 @@ impl JobManager {
                     if cache.len() >= 4096 {
                         cache.clear();
                     }
-                    cache.insert(input.to_path_buf(), (stamp, has));
+                    cache.insert(file.key.clone(), has);
                 }
                 has
             }
@@ -4933,8 +4925,7 @@ mod tests {
         assert_eq!(read.video().unwrap().hdr10_metadata, None);
         assert!(mgr.hdr10_metadata.lock().is_empty());
         // What a read said is what the next job gets, unread.
-        let file = std::fs::metadata(&input).unwrap();
-        mgr.hdr10_metadata.lock().insert(input.clone(), ((file.len(), file.modified().ok()), Some(true)));
+        mgr.hdr10_metadata.lock().insert(Found::now(&input).key, Some(true));
         let again = mgr.with_hdr10_metadata(&Found::now(&input), &media).await;
         assert_eq!(again.video().unwrap().hdr10_metadata, Some(true));
         // A changed file is read again.

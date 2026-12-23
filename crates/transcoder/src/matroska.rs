@@ -388,22 +388,9 @@ struct Noting<'a, R> {
     budget: &'a Budget,
 }
 
-impl<R> Noting<'_, R> {
-    fn note<T>(&self, done: std::io::Result<T>) -> std::io::Result<T> {
-        use std::io::ErrorKind::{Interrupted, InvalidData};
-        // An address that can't be read this way never can
-        // ([`crate::source`]).
-        if done.as_ref().is_err_and(|err| !matches!(err.kind(), Interrupted | InvalidData)) {
-            self.budget.read_failed.store(true, Ordering::Relaxed);
-        }
-        done
-    }
-}
-
 impl<R: Read> Read for Noting<'_, R> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let read = self.inner.read(buf);
-        self.note(read)
+        self.budget.note(self.inner.read(buf))
     }
 }
 
@@ -451,8 +438,18 @@ impl Budget {
 
     /// The file or address at `path`, whose failed reads are noted.
     fn open(&self, path: &Path) -> std::io::Result<Noting<'_, Source>> {
-        let opened = Noting { inner: (), budget: self }.note(Source::open(path));
-        opened.map(|inner| Noting { inner, budget: self })
+        self.note(Source::open(path)).map(|inner| Noting { inner, budget: self })
+    }
+
+    /// What came of opening or reading the file, noted if it failed.
+    fn note<T>(&self, done: std::io::Result<T>) -> std::io::Result<T> {
+        use std::io::ErrorKind::{Interrupted, InvalidData};
+        // An address that can't be read this way never can
+        // ([`crate::source`]).
+        if done.as_ref().is_err_and(|err| !matches!(err.kind(), Interrupted | InvalidData)) {
+            self.read_failed.store(true, Ordering::Relaxed);
+        }
+        done
     }
 
     /// Whether the read has time left.

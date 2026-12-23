@@ -329,13 +329,12 @@ async fn metrics(State(state): Shared) -> impl IntoResponse {
 
 async fn probe(State(state): Shared, Json(req): Json<ProbeRequest>) -> ApiResult<Json<MediaInfo>> {
     let found = state.prober.media(&req.path).await?;
-    let path = &found.path;
     // Library scans ask; jobs probe without asking. A playback starting
     // goes first, unless this probe is one's own (`urgent`).
     if !req.urgent {
         state.jobs.background.wait_for_starts().await;
     }
-    let probed = state.prober.probe_with(path, Waits::of(req.urgent)).await;
+    let probed = state.prober.probe_found(&found, Waits::of(req.urgent)).await;
     let info = probed.map_err(|e| {
         // Only a file ffprobe could not read is a definitive failure; timeouts
         // (sleeping NAS) and start-up problems are worth retrying later. Not

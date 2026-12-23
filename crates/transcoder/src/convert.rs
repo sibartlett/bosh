@@ -126,7 +126,7 @@ impl Conversions {
             return Err(ApiError::Failed("ffmpeg is not available on the transcoder host".into()));
         }
         // An address ([`crate::source`]) names the version of its media itself.
-        let found = self.prober.input(&req.input).await?;
+        let found = self.prober.media(&req.input).await?;
         let modified = found.modified.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
         let id = conversion_id(&req, found.len, modified.map_or(0, |d| d.as_millis()));
         let duration_ms = req.media.as_ref().and_then(|m| m.duration_ms).unwrap_or(0);

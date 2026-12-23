@@ -141,7 +141,7 @@ impl KeyframeStore {
         if let Some(hit) = self.get(found) {
             return Some(hit);
         }
-        let Found { path, key, .. } = found.clone();
+        let (path, key) = (found.path.clone(), found.key.clone());
         let remote = crate::source::is_remote(&path);
         let budget = if remote { REMOTE_READ_BUDGET } else { READ_BUDGET };
         let deadline = Instant::now() + budget;

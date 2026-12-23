@@ -304,15 +304,13 @@ transcoder does at once, and files on the others go on:
 | Probes | half of `--probe-concurrency`, rounded up (4) |
 | Probes someone waits for | 1 of the 2 slots of their own, beside those above |
 
-- The first four each hold a thread until the drive answers: 18 at most for
-  each drive with the default. The threads are of the pool for work that
-  blocks, never those that answer requests.
-- The slots for probes are the same as ever in all: `--probe-concurrency`,
-  and two for someone who waits. Two shares that hang at once can take them
-  all, until FFprobe is stopped after two minutes.
+- The first four each hold a thread until the drive answers, never one that
+  answers requests: 18 at most for each drive by default.
+- Two shares that hang at once can take every slot for probes, until FFprobe
+  is stopped after two minutes.
 - A file that isn't told of within a minute, the wait for a turn included,
-  answers `internal`: it may be fine, and isn't taken for missing. Reading
-  ahead skips it after its ten seconds.
+  answers `internal`: it may be fine, and isn't taken for missing. Seek
+  previews answer `not_found`, and reading ahead skips it after 10 seconds.
 - A file is looked up by where its path says it is: the mount it is under on
   Linux, the folder in `/Volumes` on macOS, the drive's letter or the share on
   Windows. A path through a symbolic link counts where the link is. Once it
