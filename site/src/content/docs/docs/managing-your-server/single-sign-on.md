@@ -94,9 +94,9 @@ Keep the current provider working until you’ve checked everyone’s access.
 1. Stay signed in as owner. In **Settings → Users → Sign-in**, turn on
    **Sign in with a password** if it’s off.
 2. Ask anyone without a password to open Bosh at the address they use
-   for single sign-on. Have them choose **Account → Sign-in → Set a
-   password…**, sign in again through the current provider and save a
-   password.
+   for single sign-on and switch to their main profile. Have them choose
+   **Account → Sign-in → Set a password…**, sign in again through the
+   current provider and save a password.
 3. If someone can’t do that, warn them first. Setting a password for
    them signs them out everywhere. In **Settings → Users**, open their
    account and choose **Set a password…**. Give them the temporary
@@ -107,9 +107,10 @@ Keep the current provider working until you’ve checked everyone’s access.
 
 ## Link an existing account
 
-1. Sign in to Bosh as usual. Open **Account → Sign-in**. If **Linked as**
-   already shows your name at this provider, skip to step 3. If it shows
-   someone else’s name, stop and check the account and profile.
+1. Sign in to Bosh as usual. From your main profile, open **Account →
+   Sign-in**. If **Linked as** already shows your name at this provider,
+   skip to step 3. If it shows someone else’s name, stop and check the
+   account and profile.
 2. Choose **Link** followed by your provider’s name. Continue to the
    provider and sign in with your own account there.
 3. In another browser, open Bosh and choose the new sign-in button.

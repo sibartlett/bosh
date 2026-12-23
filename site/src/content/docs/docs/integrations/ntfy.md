@@ -11,14 +11,14 @@ you’ll need an administrator account on a [development build of Bosh](/docs/ge
 and access to the ntfy server.
 
 A topic is a named stream of messages. Anyone who can read it can
-see the alerts, including titles. Bosh controls who can send through
-ntfy. The ntfy server controls who can read each topic.
+see the alerts, including titles. Bosh controls who can set up alerts.
+The ntfy server controls who can read and post to each topic.
+ntfy administrators can always read and post to every topic.
 
 ## Host a private ntfy server
 
 This example uses ntfy 2.39.0 in Docker with Caddy already running on
-the Linux host. Choose who can reach the sign-in page. In either setup,
-only people you authorize can read the topics.
+the Linux host. Choose who can reach the sign-in page.
 
 - **On the internet**, anyone can reach the sign-in page.
 - **At home only**, leave port forwarding off. In the firewall, allow port
@@ -55,9 +55,10 @@ when you recreate it.
      binwiederhier/ntfy:v2.39.0 serve
    ```
 
-   On an existing server, review [access control](https://docs.ntfy.sh/config/#access-control)
-   first. Changing the default to `deny-all` can interrupt other
-   subscriptions. Check existing rules for anonymous or wildcard access.
+   On an existing server, check [access control](https://docs.ntfy.sh/config/#access-control)
+   first. This setup assumes `auth-default-access: deny-all`. Changing
+   the default can interrupt other subscriptions. If other users need
+   a more permissive default, consider a separate ntfy server for Bosh.
 
    Check the [web app settings](https://docs.ntfy.sh/config/#config-options).
    The steps below use the default `web-root` of `/` and require
@@ -103,18 +104,42 @@ when you recreate it.
 
 ## Give each topic its own permissions
 
-Use separate accounts for reading and posting. A token carries its
-account’s permissions. Never put an ntfy administrator token in Bosh.
+Before creating accounts, list the [access rules](https://docs.ntfy.sh/config/#access-control-list-acl).
+Check them again after setup, before sending any alerts.
 
-1. Create a reader for Maya and a publisher for her profile. Set a
-   different strong password at each prompt.
+```sh wrap
+docker exec ntfy ntfy access
+```
+
+- Under `user *` (anonymous), look for **no access to any (other) topics**.
+  If the default allows reading or posting, stop and check the server
+  settings first.
+- For each topic, check every account, including `user *`, for exact
+  names such as `server-alerts` and patterns such as `server-*`. If a
+  rule gives someone unintended access, fix it or choose a different
+  topic and check again.
+- Give readers read-only access (`ro`). Choose an unused publisher name
+  for each topic and give it write-only access (`wo`) to that topic
+  alone. A [token](https://docs.ntfy.sh/config/#access-tokens) carries
+  its account’s permissions. Never put an ntfy administrator token in Bosh.
+
+Stop if a command fails. If a publisher name is taken, choose a new
+one and repeat the publisher commands with that name.
+
+1. Create a reader for Maya. Use a different strong password for
+   each new account.
 
    ```sh wrap
-   docker exec -it ntfy ntfy user add maya
-   docker exec -it ntfy ntfy user add bosh-maya
-   docker exec ntfy ntfy access maya maya-shows ro
-   docker exec ntfy ntfy access bosh-maya maya-shows wo
-   docker exec ntfy ntfy token add bosh-maya
+   docker exec -it ntfy ntfy user add maya &&
+     docker exec ntfy ntfy access maya maya-shows ro
+   ```
+
+   Create a publisher for her profile and get its token.
+
+   ```sh wrap
+   docker exec -it ntfy ntfy user add bosh-maya &&
+     docker exec ntfy ntfy access bosh-maya maya-shows wo &&
+     docker exec ntfy ntfy token add bosh-maya
    ```
 
    Privately give Maya the server address (`https://alerts.example.com`),
@@ -122,20 +147,31 @@ account’s permissions. Never put an ntfy administrator token in Bosh.
    She’ll use the login to subscribe and the token to let Bosh post.
    Repeat with different names for each profile.
 
-2. If you want shared alerts, give each administrator their own reader
-   login. Here Alex is the first. Create the publisher just once.
+2. For shared alerts, give each Bosh administrator their own reader
+   login. If Alex already uses `alex` for personal alerts, skip the
+   next command and use that same login for both topics.
 
    ```sh wrap
    docker exec -it ntfy ntfy user add alex
-   docker exec ntfy ntfy access alex server-alerts ro
-   docker exec -it ntfy ntfy user add bosh-server
-   docker exec ntfy ntfy access bosh-server server-alerts wo
-   docker exec ntfy ntfy token add bosh-server
    ```
 
-   Keep this second token for the shared destination. Grant read
-   access only to current administrators. If someone stops managing
-   Bosh, revoke their topic access in ntfy too.
+   Grant read access to Alex. Repeat for each administrator with
+   their own username.
+
+   ```sh wrap
+   docker exec ntfy ntfy access alex server-alerts ro
+   ```
+
+   Create the shared publisher just once.
+
+   ```sh wrap
+   docker exec -it ntfy ntfy user add bosh-server &&
+     docker exec ntfy ntfy access bosh-server server-alerts wo &&
+     docker exec ntfy ntfy token add bosh-server
+   ```
+
+   Keep this token for shared alerts. If someone stops managing Bosh,
+   revoke their access to `server-alerts` in ntfy too.
 
 ## Add ntfy to Bosh
 
