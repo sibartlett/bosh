@@ -466,12 +466,15 @@ A Synology shared folder, mounted over SMB and over NFS, on the Linux VM
 **SHR-8 · A share that drops while files are probed**
 - Set up: on the Linux VM, a share mounted over SMB, and over NFS with
   `soft`; a library on it with a few hundred films, some of them `.ts`, not
-  scanned yet, and one file that is damaged (a text file named `.mkv`).
-- Do: press Scan now, and while Activity → Tasks shows files being probed,
+  scanned yet, and one file that is damaged (a text file named `.mkv`). A
+  second library on the VM's own disk, not scanned yet, with a damaged file
+  of its own.
+- Do: press Scan now for both, and while Activity → Tasks shows files being probed,
   stop the NAS's SMB or NFS service. Start it again after a minute, and
   wait 10 minutes.
 - Pass: while it's down, Files with problems says when each file is tried
-  again, and gives none but the damaged one as a file FFprobe can't read.
+  again, and gives none but the damaged ones as files FFprobe can't read,
+  the one on the VM's own disk even while the share is down.
   Once it's back, every other file is probed, and each `.ts` file shows its
   whole length.
 - Covers: [scanning.md: reading a file](scanning.md#reading-a-file).

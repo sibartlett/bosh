@@ -54,8 +54,8 @@ use crate::ffmpeg::Ffmpeg;
 use crate::plan::{
     PLACEBO_CURVE, PLACEBO_FALLBACK_PEAK, PLACEBO_STATIC_PEAK, ZSCALE_TONEMAP, placebo_still_options, untagged_hdr_fix,
 };
-use crate::probe::{Prober, Rejected, Unread};
-use crate::util::{MEDIA_INPUT_OPTIONS, background_priority, file_key, input_arg, touch};
+use crate::probe::{Drive, Prober, Unread, Waits, probe_error};
+use crate::util::{MEDIA_INPUT_OPTIONS, background_priority, file_key_of, input_arg, touch};
 
 const COLUMNS: u32 = 10;
 const ROWS: u32 = 10;
@@ -317,17 +317,6 @@ fn threads(quota: Option<f64>) -> Option<String> {
     quota.map(|cores| (cores.ceil().max(1.0) as u32).to_string())
 }
 
-/// What a probe that failed answers. Only a file ffprobe couldn't read is
-/// one previews can't be made of; a timeout (a share whose disks sleep) or
-/// ffprobe failing to start may pass, and isn't the file's failure.
-fn probe_error(err: anyhow::Error) -> ApiError {
-    if err.downcast_ref::<Rejected>().is_some() {
-        ApiError::Failed(format!("probe failed: {err:#}"))
-    } else {
-        ApiError::Internal(err.context("probe failed"))
-    }
-}
-
 /// `look`, which blocks, run off the async workers with one of `permits`,
 /// and its answer if that comes within `wait`, the wait for a permit
 /// included (`None` if not). It keeps its permit until it ends, answered
@@ -522,11 +511,11 @@ impl Trickplay {
         let file = path.to_owned();
         let looked = bounded(self.looks.clone(), FILE_LOOK, move || {
             let meta = std::fs::metadata(&file).ok().filter(|meta| meta.is_file())?;
-            Some(file_key(&file).map(|key| (key, meta.len())))
+            Some((file_key_of(&file, &meta), meta.len(), Drive::told(&file, &meta)))
         })
         .await;
-        let (key, size) = match looked.map_err(|e| ApiError::Internal(e.into()))? {
-            Some(found) => found?,
+        let (key, size, drive) = match looked.map_err(|e| ApiError::Internal(e.into()))? {
+            Some(found) => found,
             None => return Err(ApiError::NotFound(format!("file not found: {}", req.path))),
         };
         self.readable(&key)?;
@@ -618,7 +607,7 @@ impl Trickplay {
                     .await
                     .map_err(|e| ApiError::Internal(e.into()))?
             };
-            let error = ended.as_ref().ok().and_then(|(_, log)| read_error(log));
+            let error = ended.as_ref().ok().and_then(|(_, log)| Unread::in_log(log));
             let went_through = matches!(&ended, Ok((status, _)) if status.success());
             // Software made what VAAPI couldn't: the GPU's failure, not the
             // file's.
@@ -635,14 +624,14 @@ impl Trickplay {
                 // shorter one, and says nothing.
                 self.prober.forget(&key);
                 if made > 0 && !self.given_up(&key) {
-                    break (made, Some(error.to_owned()));
+                    break (made, Some(error));
                 }
                 if made == 0 {
                     // Not counted as a try: there is nothing to keep.
                     self.read_failed(&key, 0);
                 }
                 // Not the file's failure: the server asks again later.
-                return Err(ApiError::Internal(anyhow::anyhow!("the file couldn't be read to its end: {error}")));
+                return Err(ApiError::Internal(error.into()));
             }
             let result = match ended {
                 Ok(_) if went_through => Ok(made),
@@ -652,7 +641,7 @@ impl Trickplay {
             // FFmpeg fails the same way on a damaged file and on one that
             // can't be read (its share dropped before enough of it was).
             if matches!(result, Err(ApiError::Failed(_)))
-                && let Some(unread) = self.prober.unread(path, read_throughout).await
+                && let Some(unread) = self.prober.unread(path, &drive, Waits::Background).await
             {
                 return Err(self.unread(&key, unread.into()));
             }
@@ -741,10 +730,7 @@ impl Trickplay {
         tokio::fs::rename(&part, &dir).await?;
         self.read_errors.lock().remove(&key);
         if let Some(error) = cut_short {
-            tracing::warn!(
-                "{} still can't be read to its end ({error}): its seek previews are kept as far as they go",
-                path.display()
-            );
+            tracing::warn!("{}: {error}, again: its seek previews are kept as far as they go", path.display());
         }
         tracing::info!(
             "seek previews for {} ({} thumbnails, {}{}{}) made in {:.1}s",
@@ -839,6 +825,7 @@ mod tests {
     use transcoder_api::{MediaInfo, StreamKind};
 
     use super::*;
+    use crate::util::file_key;
 
     #[test]
     fn intervals_scale_with_length() {
@@ -1161,12 +1148,7 @@ mod tests {
 
     #[tokio::test]
     async fn probe_failures_that_may_pass_are_not_failures() {
-        let rejected = anyhow::Error::from(Rejected("ffprobe failed: Invalid data found".into()));
-        assert!(matches!(probe_error(rejected), ApiError::Failed(_)));
-        let elapsed = tokio::time::timeout(Duration::ZERO, std::future::pending::<()>()).await.unwrap_err();
-        let timed_out = anyhow::Error::from(elapsed).context("ffprobe timed out");
-        assert!(matches!(probe_error(timed_out), ApiError::Internal(_)), "a share whose disks sleep");
-        // Nor is ffprobe that can't start the file's failure.
+        // ffprobe can't start.
         let dir = tempfile::tempdir().unwrap();
         let (trickplay, _, _) = without_ffmpeg(dir.path());
         let unprobed = dir.path().join("unprobed.mkv");
@@ -1856,33 +1838,13 @@ mod tests {
         }
     }
 
-    /// Serves `served` as a file of `len` bytes, once: its address. With
-    /// less than `len`, the connection is cut there.
-    async fn serve_once(served: Vec<u8>, len: usize) -> String {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = format!("http://{}/movie.mkv", listener.local_addr().unwrap());
-        tokio::spawn(async move {
-            let (mut stream, _) = listener.accept().await.unwrap();
-            drop(listener);
-            let mut asked = Vec::new();
-            while !asked.ends_with(b"\r\n\r\n") {
-                asked.push(stream.read_u8().await.unwrap());
-            }
-            let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n");
-            stream.write_all(head.as_bytes()).await.unwrap();
-            let _ = stream.write_all(&served).await;
-            let _ = stream.shutdown().await;
-        });
-        address
-    }
-
     /// FFmpeg's own words, for a file whose reading fails part way (served
     /// over a connection that is cut, the same on every system) and for one
     /// that ends there: it exits as if all were well either way, unless the
     /// reading fails before the first picture.
     #[tokio::test]
     async fn ffmpeg_says_when_it_could_not_read_a_file_on() {
+        use crate::testing::serve_once;
         if !crate::testing::has_ffmpeg() {
             return;
         }

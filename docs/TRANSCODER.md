@@ -275,14 +275,21 @@ takes more than a minute, the probe answers `internal`: the file may be fine,
 and is asked for again later. If it can be read, FFprobe is run once more, as
 a share that reconnects fails only the reads under way. A file it fails on
 again, and that can still be read, is damaged, and answers `ffmpeg_failed`.
+Making a job and extracting subtitles answer the same way where their own
+probe fails.
 
 FFprobe also exits as if all were well when a file can't be read past its
 start, and an MPEG-TS file, whose length is read off its end, then seems
 shorter. So a little is read of the middle of a file it has read. If that
 fails, and does in two places more (a bad sector alone doesn't count), the
-probe answers `internal` and isn't cached. A Matroska or MP4 file, which says
-how long it is, isn't tried while shares that don't answer hold every such
-read. An address ([Remote inputs](#remote-inputs)) isn't tried either way.
+probe answers `internal` and isn't cached.
+
+Each drive or share has a few such reads at once, so files on one that doesn't
+answer hold up none of another's reads. Those of a probe someone waits for
+(`urgent`, or a job's own) are apart from a library scan's. A Matroska or MP4
+file, which says how long it is, isn't tried in its middle while files that
+don't answer hold every read of its drive. An address
+([Remote inputs](#remote-inputs)) isn't tried either way.
 
 #### Remote inputs
 
