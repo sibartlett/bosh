@@ -206,6 +206,9 @@ impl Server {
     async fn sessions(&self, cookie: &str) -> Vec<String> {
         let (status, list) = self.call(Method::GET, "/api/v1/activity/sessions", cookie, None).await;
         assert_eq!(status, StatusCode::OK, "{list}");
+        let (status, counted) = self.call(Method::GET, "/api/v1/activity/sessions/count", cookie, None).await;
+        assert_eq!(status, StatusCode::OK, "{counted}");
+        assert_eq!(counted, json!({ "count": list["items"].as_array().unwrap().len() }), "counted as it's listed");
         list["items"].as_array().unwrap().iter().map(|s| s["profile"]["name"].as_str().unwrap().to_owned()).collect()
     }
 }
@@ -280,8 +283,10 @@ async fn the_owner_sees_every_session_and_another_administrator_not_the_owners()
     assert_eq!(s.sessions(&sam).await.len(), 3);
 
     // A member isn't let in.
-    let (status, _) = s.call(Method::GET, "/api/v1/activity/sessions", &priya, None).await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
+    for route in ["/api/v1/activity/sessions", "/api/v1/activity/sessions/count"] {
+        let (status, _) = s.call(Method::GET, route, &priya, None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{route}");
+    }
     let (status, _) = s.call(Method::GET, "/api/v1/jobs", &priya, None).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
@@ -389,6 +394,7 @@ async fn a_live_session_is_in_now_playing_with_its_channel_and_stops_with_a_mess
         assert_eq!(item["channel"]["small"], true);
         assert_eq!(item["method"], "direct");
         assert_eq!(list["totals"]["playing"], 1);
+        assert_eq!(s.sessions(cookie).await, ["Priya"], "and in the count");
     }
 
     // Stopped with a message: its player's next report says who and why.

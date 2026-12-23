@@ -1331,6 +1331,7 @@ fn activity_numbers_and_history() -> OpenApiRouter<AppState> {
 fn activity() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(activity::sessions))
+        .routes(routes!(activity::sessions_count))
         .routes(routes!(activity::sending))
         .routes(routes!(activity::downloads))
         .routes(routes!(activity::downloads_count))

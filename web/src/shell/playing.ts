@@ -1,5 +1,6 @@
 // How many sessions are playing, for Activity's sidebar entry.
 import { fetchApi } from "../api";
+import type { components } from "../schema";
 
 /**
  * Asked without Confirm it's you (straight through `fetch`, not `api`), so
@@ -8,7 +9,7 @@ import { fetchApi } from "../api";
 export const playingQuery = {
   queryKey: ["activity", "sessions", "count"],
   queryFn: async (): Promise<number | null> => {
-    const request = new Request(new URL("/api/v1/activity/sessions", globalThis.location.origin), {
+    const request = new Request(new URL("/api/v1/activity/sessions/count", globalThis.location.origin), {
       headers: { "X-Requested-With": "web" },
       credentials: "same-origin",
     });
@@ -16,8 +17,8 @@ export const playingQuery = {
     // Refused until administration is confirmed: no count, and no asking every minute.
     if (response.status === 401 || response.status === 403) return null;
     if (!response.ok) return 0;
-    const body = (await response.json()) as { items?: unknown[] };
-    return Array.isArray(body.items) ? body.items.length : 0;
+    const body = (await response.json()) as Partial<components["schemas"]["ActivitySessionsCount"]>;
+    return body.count ?? 0;
   },
   staleTime: 30_000,
   refetchInterval: (query: { state: { data: number | null | undefined } }) =>

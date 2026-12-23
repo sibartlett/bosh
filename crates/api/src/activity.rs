@@ -259,6 +259,32 @@ pub(crate) async fn sessions(State(state): State<AppState>, headers: HeaderMap) 
     Json(ActivitySessions { items, totals }).into_response()
 }
 
+/// How many play sessions the caller may see: what `GET
+/// /activity/sessions` lists, counted alone, for the sidebar's count.
+#[utoipa::path(
+    get,
+    path = "/activity/sessions/count",
+    operation_id = "count_activity_sessions",
+    tag = "activity",
+    responses(
+        (status = 200, description = "How many", body = ActivitySessionsCount),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator, or administration needs confirming", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn sessions_count(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let viewer = take!(session(&state, &headers).await);
+    let seen: HashSet<Uuid> = match state.accounts.activity_profiles(&viewer).await {
+        Ok(profiles) => profiles.into_iter().map(|p| p.id).collect(),
+        Err(err) => return error(err),
+    };
+    let mut playing = state.playback.get().map(playback::Playback::live_profiles).unwrap_or_default();
+    playing.extend(state.tuning.get().map(live::tuning::Tuning::activity_profiles).unwrap_or_default());
+    let count = playing.iter().filter(|profile| seen.contains(profile)).count() as u64;
+    Json(ActivitySessionsCount { count }).into_response()
+}
+
 /// The most clients [`sending`] lists, the busiest first.
 const SENDING_AT_MOST: usize = 50;
 
@@ -369,6 +395,13 @@ pub(crate) struct ActivityDownloads {
     /// What they may take there (Settings → Playback's space for
     /// downloads), in bytes; null where the server has no playback.
     budget_bytes: Option<u64>,
+}
+
+/// How many play sessions there are.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ActivitySessionsCount {
+    /// As many as `GET /activity/sessions` lists.
+    count: u64,
 }
 
 /// How many converted downloads are in the queue.

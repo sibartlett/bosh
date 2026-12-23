@@ -1613,6 +1613,7 @@ test("a play is one row in History through a change of quality, a rewind and a s
     await report(small.session, "stopped", 1000);
     expect((await history())[0]).toMatchObject({ finished: true, position_ms: 1000 });
     expect((await get("/activity/sessions")).items).toHaveLength(1);
+    expect(await get("/activity/sessions/count")).toEqual({ count: 1 });
   });
 });
 
