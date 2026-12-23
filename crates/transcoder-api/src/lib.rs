@@ -2171,8 +2171,13 @@ pub struct TrickplayInfo {
     pub rows: u32,
     /// Number of thumbnails; thumbnail `k` shows the video at `k × interval_ms`.
     pub count: u32,
-    /// Number of sheets, `0.jpg` to `{sheets - 1}.jpg`.
+    /// Number of sheets, `0.jpg` to `{sheets - 1}.jpg`: fewer than `count`
+    /// fills for a set [cut short](Self::cut_short).
     pub sheets: u32,
+    /// The file couldn't be read to its end, time after time: the sheets
+    /// reach as far as it could, `count` still the whole file's.
+    #[serde(default)]
+    pub cut_short: bool,
     /// How the sheets were made: a transcoder making them otherwise (their
     /// quality, size or spacing) has a higher one
     /// ([`Capabilities::trickplay_version`]).

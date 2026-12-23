@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // From Pley's apps/transcoder/src/trickplay.rs (https://github.com/pley-media-server/pley, commit
-// 3eb451cce; CUDA and Metal from commit 280997b26, #468), Copyright (c) 2026 the Pley authors.
+// 3eb451cce; CUDA and Metal from commit 280997b26, #468; read errors from commit a7803020c, #561),
+// Copyright (c) 2026 the Pley authors.
 //! Seek-bar preview thumbnails ("trickplay"): one small frame every few
 //! seconds, tiled into JPEG sprite sheets. Only keyframes are decoded, but
 //! the whole file is read, so a set takes as long as its disk or share takes
@@ -20,12 +21,17 @@
 //! works, every set of that codec is, until a restart. Pley makes
 //! its previews in software alone: this differs from its file.
 //!
+//! A set a read error cuts short (a share that drops) isn't taken for a
+//! whole one. Its whole sheets are kept for the next run to go on from, where
+//! Pley makes the set again from the start.
+//!
 //! Up to `--max-previews` sets are made at once ([`default_runs`]): a title
 //! someone opened beside the libraries' backlog, which the server
 //! spreads over disks. Where runs can't be paused (macOS), one at a time: a
 //! second would keep reading through every playback start and transcode.
 
 use std::collections::{HashMap, HashSet};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -34,6 +40,7 @@ use parking_lot::Mutex;
 use tokio::process::Command;
 use tokio::sync::Semaphore;
 use tokio::task::JoinError;
+use tokio::time::Instant;
 use transcoder_api::{
     Capabilities, HwAccel, MediaStream, Tonemapper, TrickplayInfo, TrickplayProgress, TrickplayRequest,
 };
@@ -71,8 +78,33 @@ const FILE_LOOK: Duration = Duration::from_secs(60);
 /// files are asked for again.
 const LOOKS_AT_ONCE: usize = 4;
 /// Sets whose fetched sheets are tracked at once (sets fetched only in part
-/// are forgotten beyond that, and left to cache pruning).
+/// are forgotten beyond that, and left to cache pruning), and files whose read
+/// errors are counted (beyond that it is the storage that fails, not those
+/// files, and the counts start over).
 const MAX_TRACKED: usize = 1000;
+/// What FFmpeg (6.1 and later) logs when it can't read its input on (a share
+/// that drops, a bad sector, a cloud mount that errors), before the system's
+/// words for why. It then makes do with what it has read, and exits as if all
+/// were well, or fails if it had read no picture yet. Files that end early get
+/// other lines.
+const READ_ERROR: &str = "Error during demuxing";
+/// Its words for why when it is the file that is damaged, not the reading of
+/// it that fails (an Ogg file, for one): it won't be whole another time.
+const DAMAGED: &str = "Invalid data found when processing input";
+/// How many times a set cut short by a read error is given up, to be gone on
+/// with when it is asked for again. The next is kept as far as it goes: a bad
+/// sector would otherwise be read again at every pass.
+const READ_ERROR_TRIES: u32 = 2;
+/// A file isn't read again for its previews this soon after a read error:
+/// its title may be opened again and again meanwhile, so that a share's short
+/// trouble would soon use up every try, and a failing disk would be read over
+/// and over while the file plays from it.
+const READ_ERRORS_APART: Duration = Duration::from_secs(10 * 60);
+/// Where [`read_throughout`] reads a file, evenly from its start to its end,
+/// and how much there. More than its start: what was read of a file before
+/// its share dropped may still be in memory.
+const PLACES_READ: u64 = 16;
+const READ_AT_EACH: u64 = 4096;
 
 pub struct Trickplay {
     ff: Arc<Ffmpeg>,
@@ -89,6 +121,10 @@ pub struct Trickplay {
     locks: Locks,
     /// Sheets fetched so far, per set.
     served: Mutex<HashMap<String, HashSet<u32>>>,
+    /// Read errors, by their file's key, until a set of it is kept. Not by
+    /// set: a file probed when it can't be read may seem shorter, and its set
+    /// then has another interval.
+    read_errors: Mutex<HashMap<String, ReadErrors>>,
     /// How busy the processors are: a CPU limit it finds sizes FFmpeg's
     /// threads.
     cpu: Arc<CpuMeter>,
@@ -99,6 +135,14 @@ pub struct Trickplay {
     /// How far each set being made has got, by its file's path as asked
     /// for: 0 to 1 ([`Trickplay::progress`]).
     reading: Arc<Mutex<HashMap<String, f64>>>,
+}
+
+/// A file's read errors ([`READ_ERRORS_APART`]).
+struct ReadErrors {
+    /// Those that cut a set short.
+    count: u32,
+    /// When the last one was met.
+    at: Instant,
 }
 
 /// A set's place in [`Trickplay::progress`], let go however its run ends.
@@ -140,21 +184,26 @@ fn progress_of(line: &str, duration_ms: i64, from_ms: i64) -> Option<f64> {
     Some(((us / 1000.0 + from_ms as f64) / duration_ms as f64).clamp(0.0, 1.0))
 }
 
+/// The file in a set's folder that says how many of its sheets were whole
+/// when its last run started.
+const WHOLE: &str = "whole";
+
 /// The whole sheets of a set made in part, in `part`, which a run stopped
-/// (a playback starting, the end of quiet hours, a title opened): those
-/// numbered on from 0 but the last, which may have been cut short, and is
-/// removed. None where there's no such folder, or fewer than two sheets.
-/// Blocking.
+/// (a playback starting, the end of quiet hours, a title opened) or a read
+/// error cut short: those numbered on from 0 but the last, which may have
+/// been cut short, and is removed. Not one that was whole before that run
+/// ([`WHOLE`]), which then added none. 0 where there's no such folder, or
+/// nothing whole in it. Blocking.
 fn sheets_kept(part: &Path) -> u32 {
     let made = count_sheets(part);
-    if made < 2 {
+    let marker = part.join(WHOLE);
+    let before = std::fs::read_to_string(&marker).ok().and_then(|whole| whole.parse::<u32>().ok()).unwrap_or(0);
+    let whole = before.min(made).max(made.saturating_sub(1));
+    if whole == 0 {
         return 0;
     }
-    let last = made - 1;
-    match std::fs::remove_file(part.join(format!("{last}.jpg"))) {
-        Ok(()) => last,
-        Err(_) => 0,
-    }
+    let last_let_go = whole == made || std::fs::remove_file(part.join(format!("{whole}.jpg"))).is_ok();
+    if last_let_go && std::fs::write(&marker, whole.to_string()).is_ok() { whole } else { 0 }
 }
 
 /// Where a set's run starts: its first sheet's number, and the time in the
@@ -291,6 +340,25 @@ async fn bounded<T: Send + 'static>(
     tokio::time::timeout(wait, run).await.unwrap_or(Ok(None))
 }
 
+/// The read error that cut short an FFmpeg run, whether it went through or
+/// failed for it, as its `log` says it.
+fn read_error(log: &str) -> Option<&str> {
+    log.lines()
+        .filter_map(|line| line.find(READ_ERROR).map(|at| line[at..].trim_end()))
+        .find(|error| !error.ends_with(DAMAGED))
+}
+
+/// Reads a little of `file`, of `size` bytes, in several places, and says
+/// what fails.
+fn read_throughout(file: &mut (impl Read + Seek), size: u64) -> io::Result<()> {
+    let last = size.saturating_sub(READ_AT_EACH);
+    for place in 0..PLACES_READ {
+        file.seek(SeekFrom::Start(last * place / (PLACES_READ - 1)))?;
+        io::copy(&mut file.by_ref().take(READ_AT_EACH), &mut io::sink())?;
+    }
+    Ok(())
+}
+
 /// Marks a set's folder as being written, for the cache's pruning: a marker
 /// made and removed in it changes the folder's time on every system.
 fn freshen(part: &Path) {
@@ -321,6 +389,7 @@ impl Trickplay {
             looks: Arc::new(Semaphore::new(LOOKS_AT_ONCE)),
             locks: Mutex::default(),
             served: Mutex::default(),
+            read_errors: Mutex::default(),
             cpu,
             vaapi_failed: Mutex::default(),
             reading: Arc::default(),
@@ -380,6 +449,62 @@ impl Trickplay {
         }
     }
 
+    /// Counts a read error that cut a set of the file `key` short; whether
+    /// the set is given up for it, to be gone on with when it is asked for
+    /// again.
+    fn given_up(&self, key: &str) -> bool {
+        self.read_failed(key, 1) <= READ_ERROR_TRIES
+    }
+
+    /// Notes that the file `key` couldn't be read just now, `sets` of it cut
+    /// short: how many have been.
+    fn read_failed(&self, key: &str, sets: u32) -> u32 {
+        let mut files = self.read_errors.lock();
+        if files.len() >= MAX_TRACKED && !files.contains_key(key) {
+            files.clear();
+        }
+        let count = files.get(key).map_or(0, |errors| errors.count) + sets;
+        files.insert(key.to_owned(), ReadErrors { count, at: Instant::now() });
+        count
+    }
+
+    /// What to answer instead of `err`, a probe's or a run's, if it failed
+    /// because the file can't be read. FFmpeg and ffprobe fail the same way
+    /// on a damaged file and on one that can't be read (its share dropped
+    /// before enough of it was): the second isn't the file's failure, which
+    /// the server would keep, and is asked for again later.
+    async fn unread(&self, err: &ApiError, path: &Path, key: &str, size: u64) -> Option<ApiError> {
+        if !matches!(err, ApiError::Failed(_)) {
+            return None;
+        }
+        let file = path.to_owned();
+        let read = bounded(self.looks.clone(), FILE_LOOK, move || {
+            Some(std::fs::File::open(&file).and_then(|mut file| read_throughout(&mut file, size)))
+        })
+        .await;
+        let why = match read {
+            Ok(Some(Ok(()))) => return None,
+            Ok(Some(Err(why))) => why.to_string(),
+            Ok(None) => "no answer within a minute".to_owned(),
+            Err(why) => return Some(ApiError::Internal(why.into())),
+        };
+        // Not counted as a try: nothing was made that could be kept.
+        self.read_failed(key, 0);
+        self.prober.forget(key);
+        Some(ApiError::Internal(anyhow::anyhow!("the file couldn't be read: {why}")))
+    }
+
+    /// Refuses the file `key` for a while after a read error
+    /// ([`READ_ERRORS_APART`]).
+    fn readable(&self, key: &str) -> ApiResult<()> {
+        match self.read_errors.lock().get(key) {
+            Some(errors) if errors.at.elapsed() < READ_ERRORS_APART => Err(ApiError::Internal(anyhow::anyhow!(
+                "the file couldn't be read a few minutes ago: it is read again later"
+            ))),
+            _ => Ok(()),
+        }
+    }
+
     pub async fn generate(&self, req: &TrickplayRequest) -> ApiResult<TrickplayInfo> {
         let path = Path::new(&req.path);
         // One look at the file, off the async workers: a share whose disks
@@ -396,7 +521,14 @@ impl Trickplay {
             Some(found) => found?,
             None => return Err(ApiError::NotFound(format!("file not found: {}", req.path))),
         };
-        let media = self.prober.probe(path).await.map_err(probe_error)?;
+        self.readable(&key)?;
+        let media = match self.prober.probe(path).await {
+            Ok(media) => media,
+            Err(err) => {
+                let err = probe_error(err);
+                return Err(self.unread(&err, path, &key, size).await.unwrap_or(err));
+            }
+        };
         let video = media.video().ok_or_else(|| ApiError::BadRequest("the file has no video".into()))?;
         let duration =
             media.duration_ms.filter(|d| *d > 0).ok_or_else(|| ApiError::BadRequest("unknown duration".into()))?;
@@ -419,11 +551,13 @@ impl Trickplay {
             return Ok(info);
         }
         let _permit = self.limiter.acquire().await.map_err(|e| ApiError::Internal(e.into()))?;
+        // The run this one waited for may have met a read error.
+        self.readable(&key)?;
 
         let caps = &self.ff.caps;
-        let key = video.decode_key();
+        let codec = video.decode_key();
         let mut decoder = match Decoder::for_video(caps, video) {
-            Decoder::Vaapi if self.vaapi_failed.lock().contains(&key) => Decoder::Software,
+            Decoder::Vaapi if self.vaapi_failed.lock().contains(&codec) => Decoder::Software,
             decoder => decoder,
         };
         let filter = |decoder, resumed| {
@@ -451,7 +585,7 @@ impl Trickplay {
         let reading = Reading::start(&self.reading, &req.path);
         let mut fell_back = false;
         let mut from = kept;
-        let sheets = loop {
+        let (sheets, cut_short) = loop {
             let (filter, placebo) = filter(decoder, from > 0);
             let from_ms = i64::from(from * per_sheet) * interval;
             let at = Resume { sheet: from, ms: from_ms };
@@ -465,19 +599,53 @@ impl Trickplay {
                 }
             };
             let run = self.background.run_reading(cmd, run_limit(size), progress);
-            let result = kept_fresh(run, KEEP_FRESH, || freshen(&part)).await;
-            let result = result.map(|_| count_sheets(&part));
+            let ended = kept_fresh(run, KEEP_FRESH, || freshen(&part)).await;
+            let made = {
+                let part = part.clone();
+                tokio::task::spawn_blocking(move || count_sheets(&part))
+                    .await
+                    .map_err(|e| ApiError::Internal(e.into()))?
+            };
+            let error = ended.as_ref().ok().and_then(|(_, log)| read_error(log));
+            let went_through = matches!(&ended, Ok((status, _)) if status.success());
+            // Software made what VAAPI couldn't: the GPU's failure, not the
+            // file's.
+            if fell_back && made > 0 && (went_through || error.is_some()) {
+                self.vaapi_failed.lock().insert(codec.clone());
+            }
+            // Whether the file couldn't be read, before the GPU or where the
+            // run went on from is blamed for it. What was made stays, for the
+            // next run to go on with ([`sheets_kept`]). FFmpeg fails for a
+            // read error only where it had nothing to write yet.
+            if let Some(error) = error {
+                // The probe may have met the same trouble: ffprobe then takes
+                // an MPEG-TS file, whose length is read off its end, for a
+                // shorter one, and says nothing.
+                self.prober.forget(&key);
+                if made > 0 && !self.given_up(&key) {
+                    break (made, Some(error.to_owned()));
+                }
+                if made == 0 {
+                    // Not counted as a try: there is nothing to keep.
+                    self.read_failed(&key, 0);
+                }
+                // Not the file's failure: the server asks again later.
+                return Err(ApiError::Internal(anyhow::anyhow!("the file couldn't be read to its end: {error}")));
+            }
+            let result = match ended {
+                Ok(_) if went_through => Ok(made),
+                Ok((_, log)) => Err(ApiError::Failed(log.lines().last().unwrap_or("ffmpeg failed").to_owned())),
+                Err(err) => Err(err),
+            };
+            if let Err(err) = &result
+                && let Some(unread) = self.unread(err, path, &key, size).await
+            {
+                return Err(unread);
+            }
             // Gone on with but nothing added: no keyframe follows where it
             // went on from, and FFmpeg may fail for it. Made again from the
             // start, on the same decoder.
-            let stalled = match &result {
-                Ok(sheets) => *sheets <= from,
-                Err(ApiError::Failed(_)) => {
-                    let part = part.clone();
-                    tokio::task::spawn_blocking(move || count_sheets(&part)).await.unwrap_or(0) <= from
-                }
-                Err(_) => false,
-            };
+            let stalled = made <= from && matches!(result, Ok(_) | Err(ApiError::Failed(_)));
             if from > 0 && stalled {
                 let _ = tokio::fs::remove_dir_all(&part).await;
                 tokio::fs::create_dir_all(&part).await?;
@@ -487,7 +655,7 @@ impl Trickplay {
             // Too long on the GPU: software, which would take longer still,
             // isn't tried now, but makes that codec's next sets.
             if decoder == Decoder::Vaapi && matches!(result, Err(ApiError::Timeout(_))) {
-                self.vaapi_failed.lock().insert(key.clone());
+                self.vaapi_failed.lock().insert(codec.clone());
             }
             if again_in_software(decoder, &result) {
                 let said = match &result {
@@ -509,14 +677,7 @@ impl Trickplay {
                     let _ = tokio::fs::remove_dir_all(&part).await;
                     return Err(ApiError::Failed("no thumbnails could be made".into()));
                 }
-                Ok(sheets) => {
-                    // Software made what VAAPI couldn't: the GPU's failure,
-                    // not the file's.
-                    if fell_back {
-                        self.vaapi_failed.lock().insert(key);
-                    }
-                    break sheets;
-                }
+                Ok(sheets) => break (sheets, None),
                 Err(err) => {
                     let _ = tokio::fs::remove_dir_all(&part).await;
                     return Err(err);
@@ -524,6 +685,18 @@ impl Trickplay {
             }
         };
         let count = ((duration + interval - 1) / interval) as u32;
+        // A set cut short counts the whole file's thumbnails all the same:
+        // clients find no sheet for the times it doesn't reach, and show
+        // none, rather than its last one. Its last sheet, black past the read
+        // error, isn't kept, unless it's all there is.
+        let (sheets, count) = match cut_short {
+            None => (sheets, count.min(sheets * per_sheet)),
+            Some(_) if sheets > from.max(1) => {
+                tokio::fs::remove_file(part.join(format!("{}.jpg", sheets - 1))).await?;
+                (sheets - 1, count)
+            }
+            Some(_) => (sheets, count),
+        };
         let info = TrickplayInfo {
             id: id.clone(),
             interval_ms: interval,
@@ -531,17 +704,26 @@ impl Trickplay {
             height,
             columns: COLUMNS,
             rows: ROWS,
-            count: count.min(sheets * per_sheet),
+            count,
             sheets,
+            cut_short: cut_short.is_some(),
             version: VERSION,
         };
+        let _ = tokio::fs::remove_file(part.join(WHOLE)).await;
         tokio::fs::write(part.join("index.json"), serde_json::to_vec(&info).map_err(anyhow::Error::from)?).await?;
         let _ = tokio::fs::remove_dir_all(&dir).await;
         tokio::fs::rename(&part, &dir).await?;
+        self.read_errors.lock().remove(&key);
+        if let Some(error) = cut_short {
+            tracing::warn!(
+                "{} still can't be read to its end ({error}): its seek previews are kept as far as they go",
+                path.display()
+            );
+        }
         tracing::info!(
             "seek previews for {} ({} thumbnails, {}{}{}) made in {:.1}s",
             path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default(),
-            info.count,
+            info.count.min(sheets * per_sheet),
             decoder.name(),
             if fell_back { " after VAAPI failed" } else { "" },
             if kept > 0 && !fell_back { format!(", on from sheet {kept}") } else { String::new() },
@@ -710,7 +892,8 @@ mod tests {
                 seen.push(progress);
             }
         });
-        run.await.unwrap();
+        let (status, log) = run.await.unwrap();
+        assert!(status.success(), "{log}");
         assert_eq!(count_sheets(&part), 2);
         assert!(seen.windows(2).all(|w| w[0] <= w[1]), "{seen:?}");
         // The copy beside the sheets reads to the end, which the sheets'
@@ -987,26 +1170,44 @@ mod tests {
         assert_eq!(std::fs::read_dir(&part).unwrap().count(), 0);
     }
 
-    /// Previews without FFmpeg (it isn't there), with one at a time, and a
-    /// film ffprobe would have read: the request for it, and the background
-    /// work it waits for.
+    /// Previews without FFmpeg (it isn't there): see [`with_ffmpeg`].
     fn without_ffmpeg(dir: &Path) -> (Arc<Trickplay>, Arc<Background>, TrickplayRequest) {
-        let ff = Arc::new(Ffmpeg {
-            ffmpeg: dir.join("no-ffmpeg"),
-            ffprobe: dir.join("no-ffprobe"),
-            caps: Default::default(),
-            segment_times_relative: true,
-        });
+        with_ffmpeg(dir, dir.join("no-ffmpeg"))
+    }
+
+    /// Previews made with `ffmpeg`, one at a time, and a film ffprobe would
+    /// have read: the request for it, and the background work it waits for.
+    fn with_ffmpeg(dir: &Path, ffmpeg: PathBuf) -> (Arc<Trickplay>, Arc<Background>, TrickplayRequest) {
+        with_tools(dir, ffmpeg, dir.join("no-ffprobe"), Capabilities::default())
+    }
+
+    /// [`with_ffmpeg`], what FFmpeg can do, and `ffprobe` for files not probed
+    /// yet.
+    fn with_tools(
+        dir: &Path,
+        ffmpeg: PathBuf,
+        ffprobe: PathBuf,
+        caps: Capabilities,
+    ) -> (Arc<Trickplay>, Arc<Background>, TrickplayRequest) {
+        let caps = Capabilities { ffprobe_available: ffprobe.is_file(), ..caps };
+        let ff = Arc::new(Ffmpeg { ffmpeg, ffprobe, caps, segment_times_relative: true });
         let prober = Arc::new(Prober::new(ff.clone(), Arc::new(crate::metrics::Metrics::default()), 1));
         let background = Background::new();
         let trickplay =
             Trickplay::new(ff, prober.clone(), background.clone(), dir.join("trickplay"), 1, Arc::default());
         let movie = dir.join("movie.mkv");
         std::fs::write(&movie, b"not really a movie").unwrap();
-        let video = crate::matroska::tests::stream(0, StreamKind::Video, "h264");
-        prober.remember(&movie, MediaInfo { duration_ms: Some(60_000), streams: vec![video], ..Default::default() });
+        probed(&prober, &movie);
         let req = TrickplayRequest { path: movie.to_string_lossy().into_owned(), ..Default::default() };
         (Arc::new(trickplay), background, req)
+    }
+
+    /// Takes `movie` for 1,000 seconds of video, as if ffprobe had read it:
+    /// 500 thumbnails, in five sheets.
+    fn probed(prober: &Prober, movie: &Path) {
+        let video = crate::matroska::tests::stream(0, StreamKind::Video, "h264");
+        let media = MediaInfo { duration_ms: Some(1_000_000), streams: vec![video], ..Default::default() };
+        prober.remember(movie, media);
     }
 
     #[tokio::test]
@@ -1079,5 +1280,498 @@ mod tests {
         assert!(run.await.unwrap().is_err());
         assert_eq!((trickplay.running(), folders()), (0, 0));
         assert!(trickplay.locks.lock().is_empty());
+    }
+
+    #[test]
+    fn a_read_error_is_told_from_a_file_that_ends_early_or_is_damaged() {
+        let mkv = "[in#0/matroska,webm @ 0000019a8cdf4c80] Error during demuxing: Permission denied";
+        assert_eq!(read_error(mkv), Some("Error during demuxing: Permission denied"));
+        let ts = "[h264 @ 0x5581] error while decoding MB 6 0\r\n\
+                  [in#0/mpegts @ 0x5580] Error during demuxing: Input/output error\r\n\
+                  [h264 @ 0x5582] error while decoding MB 6 0";
+        assert_eq!(read_error(ts), Some("Error during demuxing: Input/output error"));
+        // An MP4 says of both that a sample isn't whole.
+        let mp4 = "[in#0/mov,mp4,m4a,3gp,3g2,mj2 @ 0x5580] stream 0, offset 0x3000c0: partial file\n";
+        let decoding = "[vist#0:0/h264 @ 0x5590] [dec:h264 @ 0x5591] Decoding error: Invalid data found when \
+                        processing input";
+        let unread =
+            format!("{mp4}[in#0/mov,mp4,m4a,3gp,3g2,mj2 @ 0x5580] Error during demuxing: I/O error\n{decoding}");
+        assert_eq!(read_error(&unread), Some("Error during demuxing: I/O error"));
+        let early = "[in#0/matroska,webm @ 0x5580] File ended prematurely";
+        for ended in [format!("{mp4}{decoding}").as_str(), early, ""] {
+            assert_eq!(read_error(ended), None, "{ended}");
+        }
+        let damaged = "[in#0/ogg @ 0x5580] Error during demuxing: Invalid data found when processing input\r\n";
+        assert_eq!(read_error(damaged), None);
+        assert_eq!(read_error(&format!("{damaged}{mkv}")), Some("Error during demuxing: Permission denied"));
+    }
+
+    /// What FFmpeg logs when a file can't be read on.
+    const CUT: &str = "[in#0/matroska,webm @ 0x5580] Error during demuxing: Input/output error";
+
+    /// A stand-in for FFmpeg in `dir`, for one set at a time: it writes the
+    /// sheets the test last [asked for](makes), says that its input couldn't
+    /// be read on, and exits as if all were well, or fails if it wrote none,
+    /// as FFmpeg does. Once there is a file `readable` in `dir`, it says
+    /// nothing.
+    fn cut_short(dir: &Path) -> PathBuf {
+        let [sets, makes, readable] =
+            ["trickplay", "makes", "readable"].map(|name| dir.join(name).display().to_string());
+        crate::testing::program(
+            dir,
+            &format!(
+                "for set in '{sets}'/*.part; do\n\
+                 while read -r n; do echo sheet > \"$set/$n.jpg\"; done < '{makes}'\n\
+                 done\n\
+                 if [ ! -e '{readable}' ]; then echo '{CUT}' >&2; echo 'Nothing was written' >&2; [ -s '{makes}' ]; fi"
+            ),
+            &format!(
+                "for /d %%s in (\"{sets}\\*.part\") do (\n\
+                 for /f \"usebackq\" %%n in (\"{makes}\") do echo sheet> \"%%s\\%%n.jpg\"\n\
+                 )\n\
+                 if exist \"{readable}\" exit /b 0\n\
+                 echo {CUT}>&2\n\
+                 echo Nothing was written>&2\n\
+                 for %%f in (\"{makes}\") do if %%~zf==0 exit /b 1\n\
+                 exit /b 0"
+            ),
+        )
+    }
+
+    /// A stand-in for FFmpeg in `dir` whose VAAPI always fails. In software
+    /// it does as [`cut_short`]'s, or fails for a reason of its own once
+    /// there is a file `fails` in `dir`.
+    #[cfg(target_os = "linux")]
+    fn vaapi_failing(dir: &Path) -> PathBuf {
+        let software = dir.join("software");
+        std::fs::create_dir(&software).unwrap();
+        let cut_short = cut_short(dir);
+        std::fs::rename(&cut_short, software.join("ffmpeg")).unwrap();
+        let (software, fails) = (software.join("ffmpeg"), dir.join("fails"));
+        crate::testing::program(
+            dir,
+            &format!(
+                "case \"$*\" in *vaapi*) echo 'Failed to initialise VAAPI' >&2; exit 1;; esac\n\
+                 if [ ! -e '{fails}' ]; then exec '{software}'; fi\n\
+                 '{software}' 2>/dev/null\n\
+                 echo 'No space left on device' >&2\n\
+                 exit 1",
+                software = software.display(),
+                fails = fails.display()
+            ),
+            "",
+        )
+    }
+
+    /// The sheets the next run of [`cut_short`]'s FFmpeg writes.
+    fn makes(dir: &Path, sheets: std::ops::Range<u32>) {
+        let lines: String = sheets.map(|n| format!("{n}\n")).collect();
+        std::fs::write(dir.join("makes"), lines).unwrap();
+    }
+
+    /// Whether the set `req` asks for was given up for a read error, to be
+    /// asked for again, its file's probe forgotten (the file is probed again
+    /// for the next time).
+    async fn given_up(trickplay: &Trickplay, req: &TrickplayRequest) -> bool {
+        let made = trickplay.generate(req).await;
+        let movie = Path::new(&req.path);
+        let clean = trickplay.running() == 0
+            && trickplay.locks.lock().is_empty()
+            && trickplay.prober.probe(movie).await.is_err();
+        probed(&trickplay.prober, movie);
+        matches!(&made, Err(ApiError::Internal(err)) if err.to_string().contains(READ_ERROR)) && clean
+    }
+
+    /// The one folder of `trickplay`'s sets, if there is one.
+    fn folder(trickplay: &Trickplay) -> Option<PathBuf> {
+        let mut folders: Vec<_> = std::fs::read_dir(&trickplay.dir).unwrap().map(|f| f.unwrap().path()).collect();
+        assert!(folders.len() <= 1, "{folders:?}");
+        folders.pop()
+    }
+
+    /// The sheets in that folder, sorted.
+    fn left(trickplay: &Trickplay) -> Vec<String> {
+        let files = folder(trickplay).into_iter().flat_map(|folder| std::fs::read_dir(folder).unwrap());
+        let mut names: Vec<_> = files.map(|f| f.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        names.retain(|name| name.ends_with(".jpg"));
+        names.sort();
+        names
+    }
+
+    /// Time goes on by [`READ_ERRORS_APART`].
+    async fn later() {
+        tokio::time::pause();
+        tokio::time::advance(READ_ERRORS_APART).await;
+        tokio::time::resume();
+    }
+
+    #[tokio::test]
+    async fn a_set_a_read_error_cuts_short_is_kept_only_the_third_time() {
+        let dir = crate::testing::tempdir();
+        let (trickplay, _, req) = with_ffmpeg(dir.path(), cut_short(dir.path()));
+        makes(dir.path(), 0..1);
+        for _ in 0..2 {
+            assert!(given_up(&trickplay, &req).await);
+            // Its one sheet isn't whole: there is nothing to go on with.
+            assert_eq!(sheets_kept(&folder(&trickplay).unwrap()), 0);
+            later().await;
+        }
+        // The file can't be read, now as then: what was made of it is kept,
+        // and counts no fewer thumbnails, so that no time after it is shown
+        // the last one.
+        let info = trickplay.generate(&req).await.unwrap();
+        assert_eq!((info.sheets, info.count, info.cut_short), (1, 500, true));
+        assert!(trickplay.sheet_path(&info.id, 0).is_some());
+        assert!(trickplay.read_errors.lock().is_empty());
+    }
+
+    /// The whole sheets of a set cut short are gone on with, never made
+    /// again, and the last of all, black past the read error, isn't kept.
+    #[tokio::test]
+    async fn a_set_cut_short_keeps_its_whole_sheets() {
+        let dir = crate::testing::tempdir();
+        let (trickplay, _, req) = with_ffmpeg(dir.path(), cut_short(dir.path()));
+        makes(dir.path(), 0..3);
+        assert!(given_up(&trickplay, &req).await);
+        assert_eq!(left(&trickplay), ["0.jpg", "1.jpg", "2.jpg"]);
+        let part = folder(&trickplay).unwrap();
+        for whole in ["0.jpg", "1.jpg"] {
+            std::fs::write(part.join(whole), b"whole").unwrap();
+        }
+        // The share drops before the next run makes any: both stay whole.
+        later().await;
+        makes(dir.path(), 2..2);
+        assert!(given_up(&trickplay, &req).await);
+        // The third gets further, and is kept, its last sheet left out.
+        later().await;
+        makes(dir.path(), 2..4);
+        let info = trickplay.generate(&req).await.unwrap();
+        assert_eq!((info.sheets, info.count), (3, 500));
+        assert_eq!(left(&trickplay), ["0.jpg", "1.jpg", "2.jpg"]);
+        assert!(!folder(&trickplay).unwrap().join(WHOLE).exists());
+        for whole in 0..2 {
+            assert_eq!(std::fs::read(trickplay.sheet_path(&info.id, whole).unwrap()).unwrap(), b"whole");
+        }
+    }
+
+    /// Runs stopped before they add a sheet, one after another, take none of
+    /// those there were.
+    #[test]
+    fn runs_that_add_nothing_lose_no_whole_sheet() {
+        let part = tempfile::tempdir().unwrap();
+        let sheet = |n: u32| std::fs::write(part.path().join(format!("{n}.jpg")), b"sheet").unwrap();
+        assert_eq!(sheets_kept(&part.path().join("none")), 0);
+        sheet(0);
+        assert_eq!(sheets_kept(part.path()), 0, "one, maybe cut short");
+        (1..3).for_each(sheet);
+        for _ in 0..3 {
+            assert_eq!(sheets_kept(part.path()), 2);
+            assert_eq!(count_sheets(part.path()), 2);
+        }
+        // One added, maybe cut short, then another after it.
+        sheet(2);
+        assert_eq!(sheets_kept(part.path()), 2);
+        (2..4).for_each(sheet);
+        assert_eq!(sheets_kept(part.path()), 3);
+    }
+
+    /// A codec whose set software makes, cut short or not, where VAAPI failed
+    /// is software's from then on, so that the next run goes on in software
+    /// from the sheets there are. Not one software failed too.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_set_cut_short_after_vaapi_failed_is_gone_on_with_in_software() {
+        let dir = crate::testing::tempdir();
+        let ffmpeg = vaapi_failing(dir.path());
+        let (trickplay, _, req) = with_tools(dir.path(), ffmpeg, dir.path().join("no-ffprobe"), vaapi_for(&["h264"]));
+        makes(dir.path(), 0..3);
+        std::fs::write(dir.path().join("fails"), b"").unwrap();
+        assert!(matches!(trickplay.generate(&req).await, Err(ApiError::Failed(_))));
+        assert!(trickplay.vaapi_failed.lock().is_empty());
+        std::fs::remove_file(dir.path().join("fails")).unwrap();
+        for _ in 0..2 {
+            assert!(given_up(&trickplay, &req).await);
+            assert!(trickplay.vaapi_failed.lock().contains("h264"));
+            assert!(left(&trickplay).starts_with(&["0.jpg".into(), "1.jpg".into()]));
+            makes(dir.path(), 2..2);
+            later().await;
+        }
+        assert_eq!(trickplay.generate(&req).await.unwrap().sheets, 2);
+    }
+
+    /// Where the third run adds nothing, the whole sheets there were are
+    /// the set.
+    #[tokio::test]
+    async fn a_third_run_that_adds_nothing_keeps_what_there_is() {
+        let dir = crate::testing::tempdir();
+        let (trickplay, _, req) = with_ffmpeg(dir.path(), cut_short(dir.path()));
+        makes(dir.path(), 0..3);
+        for _ in 0..2 {
+            assert!(given_up(&trickplay, &req).await);
+            makes(dir.path(), 2..2);
+            later().await;
+        }
+        let info = trickplay.generate(&req).await.unwrap();
+        assert_eq!((info.sheets, info.count), (2, 500));
+        assert_eq!(left(&trickplay), ["0.jpg", "1.jpg"]);
+    }
+
+    /// A file nothing can be made of for read errors is never taken for a
+    /// damaged one, however often it is tried.
+    #[tokio::test]
+    async fn a_file_unread_from_its_start_is_not_damaged() {
+        let dir = crate::testing::tempdir();
+        let (trickplay, _, req) = with_ffmpeg(dir.path(), cut_short(dir.path()));
+        makes(dir.path(), 0..0);
+        for _ in 0..4 {
+            assert!(given_up(&trickplay, &req).await);
+            later().await;
+        }
+        // Nor do those tries count: the first to make a sheet is a first one.
+        makes(dir.path(), 0..1);
+        assert!(given_up(&trickplay, &req).await);
+        later().await;
+        std::fs::write(dir.path().join("readable"), b"").unwrap();
+        makes(dir.path(), 0..5);
+        assert_eq!(trickplay.generate(&req).await.unwrap().sheets, 5);
+    }
+
+    #[tokio::test]
+    async fn a_set_is_made_whole_once_its_file_can_be_read() {
+        let dir = crate::testing::tempdir();
+        let (trickplay, _, req) = with_ffmpeg(dir.path(), cut_short(dir.path()));
+        makes(dir.path(), 0..3);
+        assert!(given_up(&trickplay, &req).await);
+        std::fs::write(dir.path().join("readable"), b"").unwrap();
+        makes(dir.path(), 2..5);
+        // Not read again at once, however often it is asked for.
+        for _ in 0..3 {
+            assert!(matches!(trickplay.generate(&req).await, Err(ApiError::Internal(_))));
+            assert_eq!(left(&trickplay), ["0.jpg", "1.jpg", "2.jpg"]);
+        }
+        later().await;
+        let info = trickplay.generate(&req).await.unwrap();
+        assert_eq!((info.sheets, info.count, info.cut_short), (5, 500, false));
+        assert!(trickplay.read_errors.lock().is_empty(), "the next read error is a first one");
+    }
+
+    /// A stand-in for FFmpeg and ffprobe in `dir` that fails on the film
+    /// there. Once there is a file `drops` in `dir`, the film goes away
+    /// (`away.mkv`) while it is read.
+    fn failing(dir: &Path) -> PathBuf {
+        let [drops, movie, away] = ["drops", "movie.mkv", "away.mkv"].map(|name| dir.join(name).display().to_string());
+        let log = "Error opening input files: Input/output error";
+        crate::testing::program(
+            dir,
+            &format!("if [ -e '{drops}' ]; then mv '{movie}' '{away}'; fi\necho '{log}' >&2\nexit 1"),
+            &format!("if exist \"{drops}\" move \"{movie}\" \"{away}\">nul\necho {log}>&2\nexit /b 1"),
+        )
+    }
+
+    /// FFmpeg and ffprobe fail alike on a damaged file and on one whose share
+    /// drops: only the first is the file's failure, and takes the sheets of a
+    /// set made in part with it.
+    #[tokio::test]
+    async fn a_failure_is_the_files_own_only_if_it_can_be_read() {
+        let dir = crate::testing::tempdir();
+        let tool = failing(dir.path());
+        let (trickplay, _, req) = with_tools(dir.path(), tool.clone(), tool, Capabilities::default());
+        let [drops, movie, away] = ["drops", "movie.mkv", "away.mkv"].map(|name| dir.path().join(name));
+        let key = file_key(&movie).unwrap();
+        let part = trickplay.dir.join(format!("{key}-2000-320-v{VERSION}.part"));
+        for failing in ["ffmpeg", "ffprobe"] {
+            if failing == "ffprobe" {
+                trickplay.prober.forget(&key);
+            }
+            let damaged = trickplay.generate(&req).await;
+            assert!(matches!(damaged, Err(ApiError::Failed(_))), "{failing}: {damaged:?}");
+            assert!(left(&trickplay).is_empty(), "{failing}");
+            std::fs::create_dir(&part).unwrap();
+            for sheet in 0..3 {
+                std::fs::write(part.join(format!("{sheet}.jpg")), b"sheet").unwrap();
+            }
+            // Asked for again, it is read again at once: nothing kept it from
+            // being read.
+            std::fs::write(&drops, b"").unwrap();
+            let dropped = trickplay.generate(&req).await;
+            let unread =
+                matches!(&dropped, Err(ApiError::Internal(err)) if err.to_string().contains("couldn't be read"));
+            assert!(unread, "{failing}: {dropped:?}");
+            // Its whole sheets stay.
+            assert_eq!(sheets_kept(&part), 2, "{failing}");
+            std::fs::remove_dir_all(&part).unwrap();
+            // The share is back. The film isn't read again at once, and is
+            // probed again when it is.
+            std::fs::remove_file(&drops).unwrap();
+            std::fs::rename(&away, &movie).unwrap();
+            assert_eq!(file_key(&movie).unwrap(), key);
+            assert!(matches!(trickplay.generate(&req).await, Err(ApiError::Internal(_))), "{failing}");
+            assert!(trickplay.prober.probe(&movie).await.is_err(), "{failing}");
+            // No set was cut short: none is kept for it sooner.
+            assert_eq!(trickplay.read_errors.lock()[&key].count, 0);
+            probed(&trickplay.prober, &movie);
+            later().await;
+        }
+    }
+
+    #[test]
+    fn a_file_is_read_from_its_start_to_its_end() {
+        /// A file whose first `readable` bytes can be read.
+        struct Dropped {
+            at: u64,
+            readable: u64,
+        }
+        impl Read for Dropped {
+            fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+                self.at += bytes.len() as u64;
+                if self.at > self.readable { Err(io::ErrorKind::ConnectionReset.into()) } else { Ok(bytes.len()) }
+            }
+        }
+        impl Seek for Dropped {
+            fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+                let SeekFrom::Start(at) = to else { unreachable!("read from its start") };
+                self.at = at;
+                Ok(at)
+            }
+        }
+        let size = 70_000_000_000;
+        let read = |readable| read_throughout(&mut Dropped { at: 0, readable }, size);
+        assert!(read(size).is_ok());
+        for readable in [0, READ_AT_EACH, size / 100, size / 2, size - 1] {
+            assert!(read(readable).is_err(), "{readable}");
+        }
+        // Files shorter than what is read of each place, too.
+        for bytes in [&b""[..], b"short"] {
+            assert!(read_throughout(&mut io::Cursor::new(bytes), bytes.len() as u64).is_ok());
+        }
+    }
+
+    /// Serves `served` as a file of `len` bytes, once: its address. With
+    /// less than `len`, the connection is cut there.
+    async fn serve_once(served: Vec<u8>, len: usize) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}/movie.mkv", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            drop(listener);
+            let mut asked = Vec::new();
+            while !asked.ends_with(b"\r\n\r\n") {
+                asked.push(stream.read_u8().await.unwrap());
+            }
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n");
+            stream.write_all(head.as_bytes()).await.unwrap();
+            let _ = stream.write_all(&served).await;
+            let _ = stream.shutdown().await;
+        });
+        address
+    }
+
+    /// FFmpeg's own words, for a file whose reading fails part way (served
+    /// over a connection that is cut, the same on every system) and for one
+    /// that ends there: it exits as if all were well either way, unless the
+    /// reading fails before the first picture.
+    #[tokio::test]
+    async fn ffmpeg_says_when_it_could_not_read_a_file_on() {
+        if !crate::testing::has_ffmpeg() {
+            return;
+        }
+        let dir = crate::testing::tempdir();
+        let movie = dir.path().join("whole.mkv");
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-v", "error", "-f", "lavfi", "-i", "testsrc2=duration=60:size=320x180:rate=10"])
+            .args(["-c:v", "mpeg4", "-g", "10", "-q:v", "2"])
+            .arg(&movie)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let movie = std::fs::read(&movie).unwrap();
+        let (start, len) = (movie[..movie.len() * 4 / 10].to_vec(), movie.len());
+        let header = movie[..2_000].to_vec();
+        let ended = dir.path().join("ended.mkv");
+        std::fs::write(&ended, &start).unwrap();
+        let (unread, served) = (serve_once(start, len).await, serve_once(movie, len).await);
+        let nothing = serve_once(header, len).await;
+
+        let (trickplay, background, _) = with_ffmpeg(dir.path(), "ffmpeg".into());
+        let set = dir.path().join("set.part");
+        // How many sheets each has, and which is said to be cut short.
+        let runs = [
+            (Path::new(&unread), 1..8, true),
+            (Path::new(&served), 8..9, false),
+            (&ended, 1..8, false),
+            (Path::new(&nothing), 0..1, true),
+        ];
+        for (path, sheets, cut_short) in runs {
+            // FFmpeg fails where it could read no picture.
+            let made = !sheets.contains(&0);
+            std::fs::create_dir(&set).unwrap();
+            let filter = "fps=1/2,scale=96:54,tile=2x2";
+            let cmd = trickplay.command(path, 0, filter, false, Decoder::Software, Some("1"), &set, Resume::default());
+            let (status, log) = background.run_reading(cmd, TIMEOUT, |_| {}).await.unwrap();
+            assert_eq!(status.success(), made, "{}: {log}", path.display());
+            assert_eq!(read_error(&log).is_some(), cut_short, "{}: {log}", path.display());
+            let found = count_sheets(&set);
+            assert!(sheets.contains(&found), "{}: {found}, {log}", path.display());
+            std::fs::remove_dir_all(&set).unwrap();
+        }
+    }
+
+    /// A share that drops part way and comes back, with FFmpeg's own sheets:
+    /// the set ends the same as one made in one go.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_set_cut_short_and_gone_on_with_is_the_set_made_whole() {
+        if !crate::testing::has_encoder("libx264") {
+            return;
+        }
+        let dir = crate::testing::tempdir();
+        // FFmpeg reads the first 60% of the film, and says why no more, until
+        // it can be read.
+        let [movie, start, readable] =
+            ["movie.mkv", "start.mkv", "readable"].map(|name| dir.path().join(name).display().to_string());
+        let tool = crate::testing::program(
+            dir.path(),
+            &format!(
+                "if [ -e '{readable}' ]; then exec ffmpeg \"$@\"; fi\n\
+                 for arg in \"$@\"; do\n\
+                 shift\n\
+                 if [ \"$arg\" = 'file:{movie}' ]; then arg='file:{start}'; fi\n\
+                 set -- \"$@\" \"$arg\"\n\
+                 done\n\
+                 ffmpeg \"$@\"\n\
+                 echo '{CUT}' >&2"
+            ),
+            "",
+        );
+        let (trickplay, _, req) = with_ffmpeg(dir.path(), tool);
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=duration=1000:size=160x90:rate=4"])
+            .args(["-c:v", "libx264", "-preset", "ultrafast", "-g", "4"])
+            .arg(&movie)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let bytes = std::fs::read(&movie).unwrap();
+        std::fs::write(&start, &bytes[..bytes.len() * 6 / 10]).unwrap();
+        probed(&trickplay.prober, Path::new(&movie));
+
+        assert!(given_up(&trickplay, &req).await);
+        let part = folder(&trickplay).unwrap();
+        let cut = count_sheets(&part);
+        assert!((2..5).contains(&cut), "{cut}");
+        let whole: Vec<_> = (0..cut - 1).map(|n| std::fs::read(part.join(format!("{n}.jpg"))).unwrap()).collect();
+        std::fs::write(&readable, b"").unwrap();
+        later().await;
+        let info = trickplay.generate(&req).await.unwrap();
+        assert_eq!((info.sheets, info.count), (5, 500));
+        let sheets = |info: &TrickplayInfo| -> Vec<_> {
+            (0..info.sheets).map(|n| std::fs::read(trickplay.sheet_path(&info.id, n).unwrap()).unwrap()).collect()
+        };
+        let gone_on = sheets(&info);
+        assert!(gone_on.starts_with(&whole), "whole sheets aren't made again");
+        std::fs::remove_dir_all(trickplay.dir.join(&info.id)).unwrap();
+        let info = trickplay.generate(&req).await.unwrap();
+        assert!(sheets(&info) == gone_on, "each thumbnail where a run in one go puts it");
     }
 }

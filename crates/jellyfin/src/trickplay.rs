@@ -137,13 +137,14 @@ fn sheet_index(file: &str) -> Option<i64> {
 pub(crate) fn playlist(set: &PreviewSet, source: &str, token: &str) -> String {
     let per_sheet = (set.columns * set.rows).max(1);
     let thumbnail = set.interval_ms as f64 / 1000.0;
-    let sheets = (set.count + per_sheet - 1) / per_sheet;
+    let held = set.held();
+    let sheets = (held + per_sheet - 1) / per_sheet;
     let mut out = String::new();
     out.push_str("#EXTM3U\n");
     out.push_str(&format!("#EXT-X-TARGETDURATION:{sheets}\n"));
     out.push_str("#EXT-X-VERSION:7\n#EXT-X-MEDIA-SEQUENCE:1\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-IMAGES-ONLY\n");
     for i in 0..sheets {
-        let here = (set.count - i * per_sheet).min(per_sheet);
+        let here = (held - i * per_sheet).min(per_sheet);
         out.push_str(&format!("#EXTINF:{},\n", number(thumbnail * here as f64)));
         out.push_str(&format!(
             "#EXT-X-TILES:RESOLUTION={}x{},LAYOUT={}x{},DURATION={}\n",
@@ -204,6 +205,17 @@ mod tests {
              #EXTINF:500,\n#EXT-X-TILES:RESOLUTION=320x134,LAYOUT=10x10,DURATION=10\n2.jpg?MediaSourceId=abc&ApiKey=tok\n\
              #EXT-X-ENDLIST\n"
         );
+    }
+
+    /// A set whose file couldn't be read to its end lists the sheets it has.
+    #[test]
+    fn a_set_cut_short_lists_only_its_sheets() {
+        let short = PreviewSet { sheets: 2, bytes: 250_000, ..set(720) };
+        let text = playlist(&short, "abc", "tok");
+        assert_eq!(text.matches("#EXTINF:1000,").count(), 2, "{text}");
+        assert!(!text.contains("2.jpg"), "{text}");
+        let info = crate::items::TrickplayInfo::of(&short);
+        assert_eq!((info.thumbnail_count, info.bandwidth), (200, 1_000));
     }
 
     #[test]

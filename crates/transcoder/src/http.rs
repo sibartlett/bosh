@@ -1063,6 +1063,7 @@ mod tests {
             rows: 10,
             count: 150,
             sheets: 2,
+            cut_short: false,
             version: 1,
         };
         std::fs::write(set.join("index.json"), serde_json::to_vec(&info).unwrap()).unwrap();

@@ -811,6 +811,9 @@ apps choose from the widths an item lists, so one is enough.
   sheets take over the time they cover (a 475 KB sheet over 1,000 seconds
   is 3,800). Jellyfin works it out from the largest sheet; this server
   keeps only the set's bytes, so it's the whole set's over its time.
+  `ThumbnailCount` and the playlist below count only thumbnails there are
+  sheets for: fewer than the file's length needs when it couldn't be read
+  to its end ([scanning.md](scanning.md#seek-previews)).
   A media source whose previews aren't made is left out, and an item
   with none made has no `Trickplay` (not an empty object), which apps
   take as nothing to show.

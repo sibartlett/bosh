@@ -2,8 +2,8 @@
 // From Pley's apps/transcoder/src/testing.rs (https://github.com/pley-media-server/pley, commit
 // 58a033afd), Copyright (c) 2026 the Pley authors.
 //! What the tests share: FFmpeg, which the tests that run it look for first,
-//! and temporary folders for tests whose files stay open after the test (a
-//! transcoder's, its jobs' FFmpeg).
+//! programs that stand in for it, and temporary folders for tests whose files
+//! stay open after the test (a transcoder's, its jobs' FFmpeg).
 //!
 //! A test that runs FFmpeg is skipped where FFmpeg, ffprobe, or an encoder or
 //! filter it needs isn't there, unless `BOSH_TEST_FFMPEG=1`: then it fails. What only some builds or versions of FFmpeg have (libx265
@@ -20,7 +20,7 @@
 //! again while the last files close.
 
 use std::cell::RefCell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
@@ -137,7 +137,7 @@ const GRACE: Duration = Duration::from_secs(10);
 /// process's open files from forking until it runs: one written here could
 /// be refused for that moment (#364).
 #[cfg(unix)]
-pub fn write_program(path: &std::path::Path, script: &str) {
+pub fn write_program(path: &Path, script: &str) {
     use std::io::Write as _;
     let mut sh = Command::new("sh")
         .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
@@ -147,6 +147,23 @@ pub fn write_program(path: &std::path::Path, script: &str) {
         .unwrap();
     sh.stdin.take().unwrap().write_all(script.as_bytes()).unwrap();
     assert!(sh.wait().unwrap().success(), "{} wasn't written", path.display());
+}
+
+/// A program in `dir` that runs `unix`, a shell script's body, or
+/// `windows`, a `.cmd`'s.
+pub fn program(dir: &Path, unix: &str, windows: &str) -> PathBuf {
+    let (path, script) = if cfg!(windows) {
+        (dir.join("program.cmd"), format!("@echo off\r\n{}\r\n", windows.replace('\n', "\r\n")))
+    } else {
+        (dir.join("program"), format!("#!/bin/sh\n{unix}\n"))
+    };
+    // Written by another process on Unix, so no test's fork holds it
+    // open for writing as it runs (#364).
+    #[cfg(unix)]
+    write_program(&path, &script);
+    #[cfg(not(unix))]
+    std::fs::write(&path, script).unwrap();
+    path
 }
 
 /// A temporary folder, removed when this thread ends.

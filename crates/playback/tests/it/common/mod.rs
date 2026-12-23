@@ -446,9 +446,11 @@ async fn subtitles(State(fake): State<Fake>, headers: HeaderMap, Json(request): 
 
 /// Seek previews of a file: one named `damaged` FFmpeg can't read, one
 /// named `silent` has no video, one named `gone` is gone for now, one named
-/// `flaky` can't be read the first time only; any other is an hour, a
-/// thumbnail every 10 seconds, 360 of them on 4 sheets, taking two seconds
-/// for one named `slow`, and until [`Fake::released`] for one named `held`.
+/// `flaky` can't be read the first time only, one named `dropped` is cut
+/// short the first time and kept short, with 2 sheets, the next; any other
+/// is an hour, a thumbnail every 10 seconds, 360 of them on 4 sheets, taking
+/// two seconds for one named `slow`, and until [`Fake::released`] for one
+/// named `held`.
 async fn trickplay(State(fake): State<Fake>, headers: HeaderMap, Json(request): Json<TrickplayRequest>) -> Response {
     if !fake.allows(&headers) {
         return error(StatusCode::UNAUTHORIZED, "unauthorized");
@@ -479,6 +481,10 @@ async fn trickplay(State(fake): State<Fake>, headers: HeaderMap, Json(request): 
     if request.path.contains("gone") {
         return error(StatusCode::NOT_FOUND, "not_found");
     }
+    let dropped = request.path.contains("dropped");
+    if dropped && first {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, "internal");
+    }
     let width = request.width.unwrap_or(320);
     Json(TrickplayInfo {
         id: "0123456789abcdef0123456789abcdef".into(),
@@ -488,7 +494,8 @@ async fn trickplay(State(fake): State<Fake>, headers: HeaderMap, Json(request): 
         columns: 10,
         rows: 10,
         count: 360,
-        sheets: 4,
+        sheets: if dropped { 2 } else { 4 },
+        cut_short: dropped,
         version: fake.trickplay_version,
     })
     .into_response()

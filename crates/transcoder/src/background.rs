@@ -263,14 +263,15 @@ impl Background {
     }
 
     /// [`Background::run`], each line of the output handed to `line` as it
-    /// comes rather than kept (FFmpeg's `-progress pipe:1`): its log, or an
-    /// error when it fails or runs longer than `timeout`.
+    /// comes rather than kept (FFmpeg's `-progress pipe:1`): how it ended and
+    /// its log, which may say why it failed before its last line does, or an
+    /// error when it can't run or runs longer than `timeout`.
     pub async fn run_reading(
         &self,
         mut cmd: Command,
         timeout: Duration,
         mut line: impl FnMut(&str),
-    ) -> ApiResult<String> {
+    ) -> ApiResult<(ExitStatus, String)> {
         self.wait().await;
         cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut child = cmd.spawn().map_err(|e| ApiError::Internal(anyhow::anyhow!("failed to start ffmpeg: {e}")))?;
@@ -287,12 +288,7 @@ impl Background {
             }
         };
         let (status, (), stderr) = tokio::join!(self.supervise(&mut child, timeout), lines, read_all(stderr));
-        let stderr = String::from_utf8_lossy(&stderr).trim().to_owned();
-        if !status?.success() {
-            let message = stderr.lines().last().unwrap_or("ffmpeg failed").to_owned();
-            return Err(ApiError::Failed(message));
-        }
-        Ok(stderr)
+        Ok((status?, String::from_utf8_lossy(&stderr).trim().to_owned()))
     }
 
     /// Wait for a background process to end, pausing it while a playback

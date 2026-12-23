@@ -395,14 +395,14 @@ impl TrickplayInfo {
         // Jellyfin's is the largest sheet's bits over the time it covers;
         // only the set's bytes are kept, so the set's over its time, which
         // a part-filled last sheet doesn't lower.
-        let seconds = (set.interval_ms as f64 / 1000.0) * set.count as f64;
+        let seconds = (set.interval_ms as f64 / 1000.0) * set.held() as f64;
         let bandwidth = if seconds > 0.0 { (set.bytes as f64 * 8.0 / seconds).ceil() as i64 } else { 0 };
         Self {
             width: set.width,
             height: set.height,
             tile_width: set.columns,
             tile_height: set.rows,
-            thumbnail_count: set.count,
+            thumbnail_count: set.held(),
             interval: set.interval_ms,
             bandwidth,
         }

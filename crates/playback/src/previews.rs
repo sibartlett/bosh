@@ -36,8 +36,8 @@
 //! words, and isn't tried again until it changes or an administrator says
 //! Try again, which is kept until they're made or fail again, so its row in
 //! Activity says what came of it. A file that can't be read now (offline,
-//! the transcoder away or timing out) is left for the next pass, and isn't
-//! the file's failure.
+//! the transcoder away or timing out, its share dropping as it's read) is
+//! left for the next pass, and isn't the file's failure.
 //!
 //! Files the transcoder doesn't read by path get none, whatever their
 //! library's switches (scanning.md#background-work): `.strm` copies (their
@@ -985,7 +985,7 @@ impl Previews {
             || info.sheets == 0
             || info.sheets > SHEETS_AT_MOST
             || info.count == 0
-            || u64::from(info.count) > room
+            || (u64::from(info.count) > room && !info.cut_short)
             || info.interval_ms <= 0
             || info.width == 0
             || info.height == 0
@@ -1018,7 +1018,7 @@ impl Previews {
         };
         let files = self.catalog.previews_made(&key, &made).await?;
         self.sets_made.fetch_add(1, Ordering::Relaxed);
-        tracing::info!(file = %file.id, sheets = info.sheets, bytes, "seek previews were made");
+        tracing::info!(file = %file.id, sheets = info.sheets, cut_short = info.cut_short, bytes, "seek previews were made");
         let _ = self.made.send(files);
         Ok(Outcome::Made)
     }
