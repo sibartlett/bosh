@@ -204,8 +204,12 @@ fn descriptor_tags(mut descriptors: &[u8]) -> Vec<u8> {
 fn is_video_keyframe(packet: &[u8]) -> bool {
     let control = (packet[3] >> 4) & 3;
     let random_access = control & 2 != 0 && packet[4] > 0 && packet[5] & 0x40 != 0;
-    random_access
-        && payload(packet).is_some_and(|p| p.len() >= 4 && p[..3] == [0, 0, 1] && (0xe0..=0xef).contains(&p[3]))
+    random_access && payload(packet).is_some_and(|p| p.len() >= 4 && p[..3] == [0, 0, 1] && is_video_stream(p[3]))
+}
+
+/// Whether a PES stream id is a video's.
+pub(crate) fn is_video_stream(id: u8) -> bool {
+    (0xe0..=0xef).contains(&id)
 }
 
 /// Packets for tests: a PAT, a PMT naming H.264 and AAC, keyframes and

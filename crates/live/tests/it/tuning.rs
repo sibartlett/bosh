@@ -1,9 +1,10 @@
 //! Tuning against M3U playlists and streams served locally, its clock
 //! moved on by hand: a tuner shared, connections counted and taken over,
-//! the reserve, failing over, a stall, an HLS feed that stands still, lacks
-//! a segment or has its sound apart, the pause buffer, a tuner lingering or
-//! stopping at once, two changes of channel at once on a device, and a raw
-//! stream read twice, as a TV's player opens it, and ended with its session.
+//! the reserve, failing over, a stall, an HLS feed that stands still (under
+//! the same numbers or others), lacks a segment or has its sound apart, the
+//! pause buffer, a tuner lingering or stopping at once, two changes of
+//! channel at once on a device, and a raw stream read twice, as a TV's
+//! player opens it, and ended with its session.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -648,16 +649,22 @@ async fn a_stalled_connection_is_made_again() {
     assert!(chunk.unwrap().is_ok());
 }
 
-#[tokio::test]
-async fn an_hls_feed_that_stands_still_isnt_replayed_and_gives_way_to_the_next() {
+/// A channel watched whose first feed is an HLS playlist, `stuck.m3u8`, of
+/// segments 1 to 3 that stands still, listed as `list` says for each
+/// connection from 1: read until the channel's next feed, NewsTwo, sends.
+/// How often each segment was asked for.
+async fn stuck_feed_gives_way(list: impl Fn(usize) -> String) -> [usize; 3] {
     let s = setup().await;
-    // Its last segments are more than a connection that worked sends.
+    // Its segments are more than a connection that worked sends.
     let gop = fake::gop(1, 3);
     let segment = gop.repeat((3 << 19) / gop.len() + 1);
-    s.hls("still", 1..4, &segment, None);
+    let serve = |name: &str, body: Vec<u8>| s.feeds.files.lock().unwrap().insert(name.to_owned(), body);
+    for n in 1..=3 {
+        serve(&format!("{n}.ts"), [fake::keyframe(n), segment.clone()].concat());
+    }
+    serve("stuck.m3u8", list(1).into_bytes());
     // Asked for once a connection.
-    let variants = b"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=8000000\nstill.m3u8\n";
-    s.feeds.files.lock().unwrap().insert("news.m3u8".to_owned(), variants.to_vec());
+    serve("news.m3u8", b"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=8000000\nstuck.m3u8\n".to_vec());
     let a = s.hls_provider("a", "news.m3u8").await;
     let b = s.provider("b", &[("News Two", "news.uk")]).await;
     s.limit(a, 1, 0).await;
@@ -665,14 +672,17 @@ async fn an_hls_feed_that_stands_still_isnt_replayed_and_gives_way_to_the_next()
     let news = s.channel("News").await;
     let watching = s.watch(&viewer(1, false, "Sam"), news, 1).await.unwrap();
     let _stream = s.tuning.stream(&watching.key, None).unwrap();
-    let (connections, playlist) = (|| s.asked("news.m3u8"), || s.asked("still.m3u8"));
+    let playlist = || s.asked("stuck.m3u8");
+    let mut read = 0;
     for connection in 1..=2 {
         // It has read all there is once it reads the playlist again.
-        let from = playlist();
-        until("the playlist read again", || playlist() > from).await;
+        until("the playlist read", || playlist() > read).await;
+        read = playlist();
+        until("the playlist read again", || playlist() > read).await;
+        serve("stuck.m3u8", list(connection + 1).into_bytes());
         // Nothing for the stall's time.
         until("the connection made again, or the next feed", || {
-            let moved = connections() > connection || s.open("NewsTwo") == 1;
+            let moved = s.asked("news.m3u8") > connection || s.open("NewsTwo") == 1;
             if !moved {
                 s.clock.advance(Duration::from_secs(16));
                 s.tuning.sweep();
@@ -680,9 +690,33 @@ async fn an_hls_feed_that_stands_still_isnt_replayed_and_gives_way_to_the_next()
             moved
         })
         .await;
+        read = playlist();
     }
     until("the next feed", || s.open("NewsTwo") == 1).await;
-    assert_eq!([1, 2, 3].map(|n| s.asked(&format!("still{n}.ts"))), [1, 1, 1], "nothing twice");
+    assert_eq!(s.asked("news.m3u8"), 2, "as many as the attempts there are");
+    [1, 2, 3].map(|n| s.asked(&format!("{n}.ts")))
+}
+
+/// [`stuck_feed_gives_way`]'s playlist, numbered `number` if it says.
+fn stuck_list(number: Option<usize>) -> String {
+    let number = number.map_or(String::new(), |n| format!("#EXT-X-MEDIA-SEQUENCE:{n}\n"));
+    format!("#EXTM3U\n#EXT-X-TARGETDURATION:1\n{number}#EXTINF:1,\n1.ts\n#EXTINF:1,\n2.ts\n#EXTINF:1,\n3.ts\n")
+}
+
+#[tokio::test]
+async fn an_hls_feed_that_stands_still_isnt_replayed_and_gives_way_to_the_next() {
+    let asked = stuck_feed_gives_way(|_| stuck_list(Some(1))).await;
+    assert_eq!(asked, [1; 3], "nothing twice");
+}
+
+#[tokio::test]
+async fn an_hls_feed_stuck_under_no_numbers_gives_way_to_the_next() {
+    stuck_feed_gives_way(|_| stuck_list(None)).await;
+}
+
+#[tokio::test]
+async fn an_hls_feed_stuck_under_other_numbers_gives_way_to_the_next() {
+    stuck_feed_gives_way(|connection| stuck_list(Some(connection * 100))).await;
 }
 
 #[tokio::test]
