@@ -119,19 +119,19 @@ test("a member sees the other library, without a scan link", async () => {
 
 test("a move needing the sign-in says why, with the one thing to do", async () => {
   const stream = events();
-  const sent = signedIn(
+  signedIn(
     { "GET /api/v1/libraries/l2/scan": () => ({ status: 200, body: shows }) },
     {
       ...finding,
       waiting: "sign_in",
     },
   );
-  start("/");
+  const { client } = start("/");
   const strip = await screen.findByRole("region", { name: "Moving in from Plex" });
   expect(within(strip).getByText("Your Plex sign-in ended. Sign in again to carry on.")).toBeTruthy();
   stream.send("scan_started", { library: "l2", location: "o2", scan: 2 });
-  await waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/libraries/l2/scan")).toBe(true));
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  // The scan's status has come, so its progress would show by now.
+  await waitFor(() => expect(client.getQueryData(["scan", "l2"])).toEqual(shows));
   const signIn = within(strip).getByRole("link", { name: "Sign in with Plex" });
   expect(signIn.getAttribute("href")).toBe("/settings/moving-in");
   expect(within(strip).getAllByRole("link")).toHaveLength(1);

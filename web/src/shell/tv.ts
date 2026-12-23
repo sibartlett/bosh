@@ -108,26 +108,39 @@ function reachable(from: Element, key: string, all: HTMLElement[]): HTMLElement[
 let railReturn: HTMLElement | null = null;
 // And from a list of areas, to the control Left came from.
 let listReturn: HTMLElement | null = null;
-// Where focus last was, when choosing there changes the page under it: an
-// area in that list, a tab, one of a set of choices. Focus stays on it.
-let inList = false;
-let inPage = false;
-let inTabs = false;
-let inChoice = "";
-// The link focus was on: only the page a tab chose keeps focus on its tab, not one Back returned to.
-let inHref: string | null = null;
+/** Finds, in the page now shown, the control to keep focus on; none for the page's own start. */
+type Landing = (main: Element) => HTMLElement | undefined;
+// Set by where focus last was, for when choosing there changes the page
+// under it. From anywhere but the page itself: the area you're in, in the
+// list beside it.
+let landing: Landing = currentList;
 
-/** The current link, if it's the one focus was on when it was chosen. */
-function chosen(link: HTMLElement | undefined) {
-  return link && link.getAttribute("href") === inHref ? link : undefined;
+/** Where focus stays once `here` changes the page: on the area, tab or choice it is. */
+function landingFrom(here: Element): Landing {
+  const inPage = !here.closest("[data-tv=list]") && !!here.closest("main");
+  let same: Landing | undefined;
+  if (here instanceof HTMLInputElement && here.type === "radio" && here.name) {
+    const { name } = here;
+    same = (main) =>
+      [...main.querySelectorAll<HTMLInputElement>("input[type=radio]:checked")].find(
+        (el) => el.name === name && available(el),
+      );
+  } else if (inPage && here.closest("main nav")) {
+    // Only the page a tab chose keeps focus on its tab, not one Back returned to.
+    const href = here.getAttribute("href");
+    same = (main) => {
+      const tabs = main.querySelectorAll<HTMLElement>("nav:not([data-tv=list]) a[aria-current=page]");
+      const current = [...tabs].find(available);
+      return current?.getAttribute("href") === href ? current : undefined;
+    };
+  }
+  return (main) => (inPage ? undefined : currentList()) ?? same?.(main);
 }
 
 /** Forgets where focus was, as a new session of arrows would. */
 function forgetPlace() {
   railReturn = listReturn = null;
-  inList = inPage = inTabs = false;
-  inChoice = "";
-  inHref = null;
+  landing = currentList;
   following?.();
 }
 /**
@@ -422,18 +435,8 @@ function focusFirst(key?: string) {
     if (!openPlayer()) waitForContent(document.body, key);
     return;
   }
-  // An area chosen from the list beside it: focus stays on the list.
-  const kept =
-    // Arriving from elsewhere starts on the list too: on the area you're in, never in its first field.
-    (!inPage && currentList()) ||
-    (inTabs &&
-      chosen(
-        [...main.querySelectorAll<HTMLElement>("nav:not([data-tv=list]) a[aria-current=page]")].find(available),
-      )) ||
-    (inChoice &&
-      [...main.querySelectorAll<HTMLInputElement>("input[type=radio]:checked")].find(
-        (el) => el.name === inChoice && available(el),
-      ));
+  // Arriving from elsewhere starts on the list too: on the area you're in, never in its first field.
+  const kept = landing(main);
   const sight = (el: HTMLElement) => {
     const box = el.getBoundingClientRect();
     return box.top >= 0 && box.bottom <= window.innerHeight;
@@ -933,11 +936,7 @@ export function useTvFocus() {
       disabled.disconnect();
       const here = document.activeElement;
       if (!here || nowhere(here)) return;
-      inList = !!here.closest("[data-tv=list]");
-      inPage = !inList && !!here.closest("main");
-      inTabs = !inList && !!here.closest("main nav");
-      inChoice = here instanceof HTMLInputElement && here.type === "radio" ? here.name : "";
-      inHref = here.getAttribute("href");
+      landing = landingFrom(here);
       cancelPending();
       if (!directional() || !here.closest("main") || scope() !== document) return;
       tracked = here;
