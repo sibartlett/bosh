@@ -541,8 +541,10 @@ finds none.
   playlist holds isn't narrowed. `/Items/Filters` takes it too; `/Items/Latest`,
   `/Items/Filters2`, `/Genres`, `/Studios` and `/UserViews` don't, as in Jellyfin.
 - **`ExcludeItemTypes`** leaves movies, shows, seasons, episodes, channels and
-  programs out of `/Items` and Continue Watching where `IncludeItemTypes`
-  isn't given.
+  programs out of `/Items` and Continue Watching, and the genres and studios
+  of movies or shows out of `/Genres` and `/Studios`, where
+  `IncludeItemTypes` isn't given. A program is `Program`, `LiveTvProgram` or
+  `TvProgram` in either, and a channel `TvChannel` or `LiveTvChannel`.
 - **`StartIndex`** is answered as asked, past the end too.
 - **Filters**: `Genres`, `GenreIds`, `Studios`, `StudioIds`, `Tags`,
   `Years`, `OfficialRatings` (an episode's, else its show's),
@@ -594,7 +596,7 @@ finds none.
   `CommunityRating`, as `Fields` asks; an item opened by id has them all.
 - **Genres and studios**: `/Genres` and `/Studios` list those of what the
   profile sees within the `ParentId` (a library, or every one) and
-  `IncludeItemTypes`, by name, each once whatever its case, narrowed by
+  `IncludeItemTypes` or `ExcludeItemTypes`, by name, each once whatever its case, narrowed by
   `SearchTerm`, `NameStartsWith`, `NameStartsWithOrGreater` and
   `NameLessThan`. An episode's are its show's. One opens by its id as a
   `Genre` or `Studio` item, as jellyfin-web opens it to name the page of

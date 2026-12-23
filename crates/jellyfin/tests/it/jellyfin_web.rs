@@ -94,6 +94,10 @@ async fn genres_and_studios_are_listed_and_open_their_titles() {
         // the Favorites page asks for, are titles only.
         ("IncludeItemTypes=Movie", vec![]),
         ("IncludeItemTypes=MusicAlbum", vec![]),
+        // All but what's left out, unless some are asked for.
+        ("ExcludeItemTypes=Series", vec![]),
+        ("ExcludeItemTypes=Movie,Episode", vec!["Animation", "Comedy", "Drama"]),
+        ("ExcludeItemTypes=Series&IncludeItemTypes=Series", vec!["Animation", "Comedy", "Drama"]),
         ("ParentId=00000000000000000000000000000077", vec![]),
         ("IsFavorite=true", vec![]),
         ("Filters=IsFavorite", vec![]),
@@ -101,6 +105,22 @@ async fn genres_and_studios_are_listed_and_open_their_titles() {
     ] {
         assert_eq!(names(&s.items(&token, &format!("/Genres?{asked}")).await), found, "{asked}");
     }
+    // Films and shows apart, and studios as genres.
+    let matinee = film(&s, 90, "Matinee", 2001).await;
+    for sql in [
+        "INSERT INTO work_tags (work_id, kind, value, position) VALUES (?1, 'genre', 'Musical', 0)",
+        "INSERT INTO work_tags (work_id, kind, value, position) VALUES (?1, 'studio', 'Big Pictures', 0)",
+    ] {
+        run(&s.db, sql, matinee).await;
+    }
+    for (asked, found) in [
+        ("/Genres?ExcludeItemTypes=Series", &["Musical"][..]),
+        ("/Studios?ExcludeItemTypes=Series", &["Big Pictures"]),
+        ("/Studios?ExcludeItemTypes=Movie", &["A Network", "Endeavor"]),
+    ] {
+        assert_eq!(names(&s.items(&token, asked).await), found, "{asked}");
+    }
+    run(&s.db, "DELETE FROM works WHERE id = ?1", matinee).await;
     for uri in ["/Artists?Filters=IsFavorite&Recursive=true", "/Artists/AlbumArtists"] {
         assert!(s.items(&token, uri).await.is_empty(), "{uri}");
     }
@@ -159,7 +179,9 @@ async fn genres_and_studios_are_listed_and_open_their_titles() {
     let severance = work(&s.db, "show", "Severance").await;
     run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')", severance).await;
     limit(&s, &user, hiding("Gore")).await;
-    assert!(!names(&s.items(&token, "/Genres").await).contains(&"Drama"));
+    for asked in ["", "?ExcludeItemTypes=Movie"] {
+        assert!(!names(&s.items(&token, &format!("/Genres{asked}")).await).contains(&"Drama"), "{asked}");
+    }
     assert_eq!(status(&s, &token, &format!("/Users/{user}/Items/{drama}")).await, StatusCode::NOT_FOUND);
 }
 

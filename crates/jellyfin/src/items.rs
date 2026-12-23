@@ -817,7 +817,7 @@ pub(crate) fn kinds(q: &Q) -> Option<Vec<&'static str>> {
 
 /// The kinds `ExcludeItemTypes` leaves out, which Jellyfin reads only
 /// without `IncludeItemTypes`.
-fn excluded(q: &Q) -> Vec<&'static str> {
+pub(crate) fn excluded(q: &Q) -> Vec<&'static str> {
     if q.list("IncludeItemTypes").is_empty() { catalog_kinds(&q.list("ExcludeItemTypes")) } else { Vec::new() }
 }
 

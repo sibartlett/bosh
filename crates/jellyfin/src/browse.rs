@@ -487,8 +487,8 @@ pub(crate) async fn query(
     Ok(Json(QueryResult::new(items, total, start)))
 }
 
-/// The kinds a library's or the libraries' filters are of: those asked
-/// for, else what a library holds at its top.
+/// The kinds a library's or the libraries' filters, genres or studios are
+/// of: those asked for, else what a library holds at its top.
 fn filter_kinds(asked: Option<Vec<&'static str>>, library: Option<&Library>) -> Vec<String> {
     let kinds: Vec<&str> = match (asked, library) {
         (Some(kinds), _) => kinds,
@@ -683,13 +683,19 @@ async fn artists(caller: Caller, q: Q) -> JfResult<Json<QueryResult<Item>>> {
     Ok(Json(QueryResult::all(Vec::new())))
 }
 
-/// The genres or studios (`kind`) of the works of `IncludeItemTypes` in
-/// `ParentId`, each once whatever its case, by name, narrowed by
+/// The genres or studios (`kind`) of the works of `IncludeItemTypes`, or of
+/// all but `ExcludeItemTypes`, in `ParentId`, each once whatever its case, by name, narrowed by
 /// `SearchTerm`, `NameStartsWith`, `NameStartsWithOrGreater` and
 /// `NameLessThan`. None are favorites or rated: only titles are.
 async fn names_listed(jellyfin: &Jellyfin, caller: &Caller, q: &Q, kind: &str) -> JfResult<Json<QueryResult<Item>>> {
     let asked = asked_of(jellyfin, caller, q, items::kinds(q)).await?;
-    let Some((kinds, library)) = asked.filter(|_| !items::Traits::of(q).by_my_list_or_rating()) else {
+    let excluded = items::excluded(q);
+    let asked = asked.map(|(mut kinds, library)| {
+        kinds.retain(|kind| !excluded.contains(&kind.as_str()));
+        (kinds, library)
+    });
+    let none = items::Traits::of(q).by_my_list_or_rating();
+    let Some((kinds, library)) = asked.filter(|(kinds, _)| !none && !kinds.is_empty()) else {
         return Ok(Json(items::paged(Vec::new(), q)));
     };
     let names = jellyfin.inner.catalog.tag_names_of(&caller.limits.access, kind, Some(&kinds), library).await?;
