@@ -7,14 +7,15 @@ request works in the library and [titles that aren't here](#titles-that-arent-he
 The client shows request rows and progress. Administrators configure connections and
 import targets. Webhooks prompt the server to check progress with the service.
 
-The server supports [following shows](#following). The web controls,
-[approvals](#phase-8-approvals) and [the calendar](#the-calendar) are planned.
+The server and web client support [following shows](#following): a show's page says
+when the profile follows it, and More on the show or its card has Follow and
+Stop following. [Approvals](#phase-8-approvals) and
+[the calendar](#the-calendar) are planned.
 
 Version 1 includes recording rules, following shows, the episode and
-recording calendar, and native requests and approvals. Phase 7 builds
-requests through Radarr and Sonarr, with no approval and before
-notifications; phase 8 adds approval for other members. Requests is
-also where titles that aren't here are found, in rows to request
+recording calendar, and native requests and approvals. Phase 7's
+requests through Radarr and Sonarr are built, with no approval; phase 8
+adds approval for other members. Requests is also where titles that aren't here are found, in rows to request
 ([catalog.md](catalog.md#requests-rows)); they replaced Discover (RQ6)
 in RQ9, whose rows of what's here went to Home. The movie release
 calendar and a one-time import from Seerr follow separately. See the
