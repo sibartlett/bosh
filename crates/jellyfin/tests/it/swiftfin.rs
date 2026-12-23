@@ -39,12 +39,12 @@ use tower::ServiceExt;
 use transcoder_api::{AudioCodec, AudioMode, MediaInfo, MediaStream, StreamKind, VideoMode};
 use uuid::Uuid;
 
-const PASSWORD: &str = "correct horse battery";
+pub(crate) const PASSWORD: &str = "correct horse battery";
 const KEY: &str = "0123456789abcdef0123456789abcdef";
 const APP: &str = r#"MediaBrowser Client="Swiftfin tvOS", Device="Apple TV", DeviceId="atv-1", Version="1.3.0""#;
 /// Each episode's length.
 const DURATION_MS: i64 = 1_500_000;
-const TICKS_PER_MS: i64 = 10_000;
+pub(crate) const TICKS_PER_MS: i64 = 10_000;
 /// The fields Swiftfin asks for on posters (`PosterSubtitleField.itemFields`).
 const FIELDS: &str = "MediaStreams,Genres,Studios";
 /// What Swiftfin says it can do, as query parameters, repeated.
@@ -63,15 +63,15 @@ const FILES: &[&str] = &[
 /// The subtitle file beside the first episode.
 const SIDECAR: &str = "Severance (2022)/Season 01/Severance S01E01.fr.srt";
 
-struct Server {
+pub(crate) struct Server {
     _dir: tempfile::TempDir,
     _media: tempfile::TempDir,
     _tmdb: FakeTmdb,
     clock: Arc<ManualClock>,
-    router: Router,
-    db: db::Db,
+    pub(crate) router: Router,
+    pub(crate) db: db::Db,
     library: Uuid,
-    bytes: Vec<u8>,
+    pub(crate) bytes: Vec<u8>,
     transcoder: transcoder::Fake,
     catalog: catalog::Catalog,
     previews: Arc<playback::Previews>,
@@ -186,7 +186,7 @@ async fn choose(db: &db::Db, blobs: &metadata::Blobs, work: Uuid, kind: &str, by
 /// A server with one account and a TV library of the files, scanned,
 /// probed and matched on a stand-in for TMDB, with pictures for
 /// Severance, its first season and its first episode.
-async fn server() -> Server {
+pub(crate) async fn server() -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
     db.migrate().await.unwrap();
@@ -388,7 +388,7 @@ async fn server() -> Server {
     }
 }
 
-async fn work(db: &db::Db, kind: &str, title: &str) -> Uuid {
+pub(crate) async fn work(db: &db::Db, kind: &str, title: &str) -> Uuid {
     sqlx::query_scalar("SELECT id FROM works WHERE kind = ?1 AND title = ?2")
         .bind(kind)
         .bind(title)
@@ -416,21 +416,21 @@ async fn watched(db: &db::Db, work: Uuid) -> bool {
         .unwrap_or(false)
 }
 
-fn hex(id: Uuid) -> String {
+pub(crate) fn hex(id: Uuid) -> String {
     id.simple().to_string()
 }
 
-async fn json(response: Response) -> Value {
+pub(crate) async fn json(response: Response) -> Value {
     let body = response.into_body().collect().await.unwrap().to_bytes();
     serde_json::from_slice(&body).unwrap_or(Value::Null)
 }
 
-async fn bytes(response: Response) -> Vec<u8> {
+pub(crate) async fn bytes(response: Response) -> Vec<u8> {
     response.into_body().collect().await.unwrap().to_bytes().to_vec()
 }
 
 impl Server {
-    async fn send(&self, method: Method, uri: &str, body: Option<Value>, token: Option<&str>) -> Response {
+    pub(crate) async fn send(&self, method: Method, uri: &str, body: Option<Value>, token: Option<&str>) -> Response {
         let mut request = Request::builder().method(method).uri(uri);
         if let Some(token) = token {
             request = request.header("authorization", format!(r#"{APP}, Token="{token}""#));
@@ -464,7 +464,7 @@ impl Server {
     }
 
     /// Signs in: the token, and the user's id.
-    async fn sign_in(&self) -> (String, String) {
+    pub(crate) async fn sign_in(&self) -> (String, String) {
         let body = json!({ "Username": "sam", "Pw": PASSWORD });
         let answer = self
             .router

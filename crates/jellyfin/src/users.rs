@@ -30,7 +30,6 @@ pub(crate) fn routes() -> Router<Jellyfin> {
         .route("/plugins", get(none))
         .route("/packages", get(none))
         .route("/localization/cultures", get(crate::languages::cultures))
-        .route("/users/authenticatebyname", post(authenticate))
         .route("/users/public", get(public_users))
         .route("/users/me", get(me))
         .route("/users", get(users))
@@ -40,14 +39,19 @@ pub(crate) fn routes() -> Router<Jellyfin> {
         .merge(own_routes())
 }
 
-/// The user's password and picture, in a builder of their own so no one
-/// builder grows too large for a small stack.
-fn own_routes() -> Router<Jellyfin> {
+/// Where a password is checked, closed to other origins
+/// ([`Jellyfin::router`]).
+pub(crate) fn password_routes() -> Router<Jellyfin> {
     Router::new()
+        .route("/users/authenticatebyname", post(authenticate))
         .route("/users/password", post(change_password))
         .route("/users/{id}/password", post(change_password_of))
-        .route("/userimage", get(user_image))
-        .route("/users/{id}/images/primary", get(user_image_of))
+}
+
+/// The user's picture, in a builder of their own so no one
+/// builder grows too large for a small stack.
+fn own_routes() -> Router<Jellyfin> {
+    Router::new().route("/userimage", get(user_image)).route("/users/{id}/images/primary", get(user_image_of))
 }
 
 /// A time as Jellyfin writes them: ISO 8601 in UTC, seven digits of
@@ -105,7 +109,20 @@ struct SystemInfo {
     can_launch_web_browser: bool,
     has_update_available: bool,
     completed_installations: [(); 0],
-    cast_receiver_applications: [(); 0],
+    cast_receiver_applications: [CastReceiverApplication; 1],
+}
+
+/// Jellyfin's own Google Cast receiver, its stable one: the app's id at
+/// Google, which Jellyfin gives users by default. Without one, senders built
+/// on jellyfin-web never start Google Cast.
+const CAST_RECEIVER: CastReceiverApplication = CastReceiverApplication { id: "F007D354", name: "Stable" };
+
+/// A receiver an app may open on a Google Cast device.
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct CastReceiverApplication {
+    id: &'static str,
+    name: &'static str,
 }
 
 /// `/System/Info`, for a signed-in app.
@@ -126,7 +143,7 @@ async fn info(
         can_launch_web_browser: false,
         has_update_available: false,
         completed_installations: [],
-        cast_receiver_applications: [],
+        cast_receiver_applications: [CAST_RECEIVER],
     })
 }
 
@@ -221,6 +238,7 @@ struct UserConfiguration {
     remember_audio_selections: bool,
     remember_subtitle_selections: bool,
     enable_next_episode_auto_play: bool,
+    cast_receiver_id: &'static str,
 }
 
 #[derive(Serialize)]
@@ -290,6 +308,7 @@ fn user_dto(jellyfin: &Jellyfin, token: uuid::Uuid, me: &Me, (live, record): (bo
             remember_audio_selections: true,
             remember_subtitle_selections: true,
             enable_next_episode_auto_play: true,
+            cast_receiver_id: CAST_RECEIVER.id,
         },
         policy: UserPolicy {
             is_administrator: false,

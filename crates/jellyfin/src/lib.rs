@@ -27,6 +27,7 @@ mod items;
 mod languages;
 mod lists;
 mod live_tv;
+mod origins;
 mod pictures;
 mod play;
 mod profile;
@@ -322,7 +323,6 @@ impl Jellyfin {
         // socket run as long as they take.
         let quick = Router::new()
             .merge(users::routes())
-            .merge(quick_connect::routes())
             .merge(items::routes())
             .merge(lists::routes())
             .merge(browse::routes())
@@ -332,6 +332,13 @@ impl Jellyfin {
             .merge(sessions::routes())
             .merge(play::quick_routes())
             .route_layer(middleware::from_fn(time_limit));
+        // Signing in and changing a password stay closed to other origins,
+        // outside `any_origin`: any site could otherwise have its visitors'
+        // browsers guess passwords here (jellyfin.md#other-origins).
+        let closed = Router::new()
+            .merge(users::password_routes())
+            .merge(quick_connect::routes())
+            .route_layer(middleware::from_fn(time_limit));
         let routes = Router::new()
             .merge(quick)
             .merge(live_tv::routes())
@@ -339,6 +346,8 @@ impl Jellyfin {
             .merge(trickplay::routes())
             .merge(socket::routes())
             .fallback(|| async { JfError::NotFound })
+            .layer(middleware::from_fn(origins::any_origin))
+            .merge(closed)
             .layer(axum::extract::DefaultBodyLimit::max(BODY_LIMIT))
             .layer(middleware::from_fn_with_state(self.clone(), every_answer))
             .with_state(self.clone());
@@ -354,7 +363,8 @@ impl Jellyfin {
     /// `other` (the server's own API and web client) with this API in front
     /// of it, on the same port: a request for a path only Jellyfin's API
     /// has, or for a path both may have with a Jellyfin app's header or
-    /// token, comes here; everything else goes on to `other`.
+    /// token (or a browser asking whether it may send one), comes here;
+    /// everything else goes on to `other`.
     pub fn in_front_of(&self, other: Router) -> Router {
         let mine = self.router();
         Router::new().fallback(move |request: Request| {
@@ -385,6 +395,7 @@ fn is_jellyfin_request(request: &Request) -> bool {
     client.app.is_some()
         || client.token.is_some()
         || query_value(request.uri().query(), &["api_key", "apikey"]).is_some()
+        || origins::asks_for_an_app(request.method(), request.headers())
 }
 
 /// The request with its path in lowercase, a trailing slash left out.
@@ -688,6 +699,27 @@ mod tests {
         assert!(is_jellyfin_request(&request("/Libraries/AvailableOptions", &auth)));
         assert!(is_jellyfin_request(&request("/Collections?Name=x&api_key=t", &[])));
         assert!(!is_jellyfin_request(&request("/api/v1/libraries", &auth)), "the server's API, whatever it carries");
+    }
+
+    #[test]
+    fn a_browser_asking_first_is_told_by_the_headers_it_asks_for() {
+        let asking = |uri: &str, headers: &str| {
+            let asked = [
+                ("Origin", "https://receiver.example"),
+                ("Access-Control-Request-Method", "GET"),
+                ("Access-Control-Request-Headers", headers),
+            ];
+            let mut request = request(uri, &asked);
+            *request.method_mut() = axum::http::Method::OPTIONS;
+            request
+        };
+        assert!(is_jellyfin_request(&asking("/Playlists/abc/Items", "authorization")));
+        assert!(is_jellyfin_request(&asking("/Library/MediaFolders", "content-type, X-Emby-Token")));
+        assert!(is_jellyfin_request(&asking("/Search/Hints", "content-type,x-mediabrowser-token")));
+        assert!(!is_jellyfin_request(&asking("/playlists", "content-type")), "the web client's");
+        assert!(!is_jellyfin_request(&asking("/api/v1/playlists", "authorization")), "the server's API");
+        let get = request("/playlists", &[("Access-Control-Request-Headers", "authorization")]);
+        assert!(!is_jellyfin_request(&get), "not asking first");
     }
 
     #[test]

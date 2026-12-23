@@ -472,6 +472,7 @@ pub(crate) const MODELS: &[(&str, &[Field])] = &[
     (
         "UserConfiguration",
         &[
+            ("CastReceiverId", "string", None),
             ("DisplayCollectionsView", "bool", None),
             ("DisplayMissingEpisodes", "bool", None),
             ("EnableLocalPassword", "bool", None),
@@ -487,6 +488,7 @@ pub(crate) const MODELS: &[(&str, &[Field])] = &[
             ("SubtitleMode", "string", Some("SubtitlePlaybackMode")),
         ],
     ),
+    ("CastReceiverApplication", &[("Id", "string", None), ("Name", "string", None)]),
     ("NameGuidPair", &[("Id", "string", None), ("Name", "string", None)]),
     ("NameValuePair", &[("Name", "string", None), ("Value", "string", None)]),
     (

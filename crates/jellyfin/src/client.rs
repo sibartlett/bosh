@@ -81,6 +81,13 @@ impl Client {
     }
 }
 
+/// Whether a header, its name in lowercase, is one apps sign in and name
+/// themselves with: those [`Client::of`] reads, and the others apps send
+/// beside them (`X-Emby-Device-Id`).
+pub(crate) fn is_app_header(name: &str) -> bool {
+    matches!(name, "authorization" | "x-mediabrowser-token") || name.starts_with("x-emby-")
+}
+
 /// `a="1", b="x, y"`: the parameters, commas inside quotes kept.
 fn split_params(text: &str) -> Vec<&str> {
     let mut parts = Vec::new();
