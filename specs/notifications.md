@@ -37,8 +37,8 @@ questions](#open-questions)
 ## For everyone
 
 Each profile turns these on or off for itself. Not built yet
-([Phases](#phases)): `recording_done`, `recording_at_risk`, and titles from
-paired servers.
+([Phases](#phases)): `recording_done`, `recording_at_risk`, requests approved
+or declined, and titles from paired servers.
 
 | Kind | When | Default |
 |---|---|---|
@@ -388,7 +388,8 @@ The message's shape is in [api.md](api.md#web-push-messages).
   page, the session to sign out.
 - **Never** a secret, a stream address, another profile's viewing, or a
   path a member couldn't see. Email, ntfy and Discord carry the title and
-  body only; a push also names the page its tap opens
+  body only. A push, encrypted for its browser, adds what the web client
+  needs to show and open it, such as the page and the profile
   ([api.md](api.md#web-push-messages)).
 - **Not built yet**: pictures, by a keyed address that expires, and links
   in email, ntfy and Discord, with the server's address people use from
