@@ -174,9 +174,9 @@ async fn a_poster_is_kept_while_its_address_stays_and_an_overview_while_none_com
     f.catalog.keep_titles(std::slice::from_ref(&ronin)).await.unwrap();
     let url = ronin.poster_url.clone().unwrap();
     let elsewhere = f.catalog.keep_title_poster("movie", "10", "https://elsewhere/x.jpg", "zz").await.unwrap();
-    assert_eq!(elsewhere, (false, vec!["zz".to_owned()]), "not its poster now: dropped");
+    assert!(!elsewhere, "not its poster now");
     assert_eq!(f.catalog.title_poster("movie", "10").await.unwrap(), Some((url.clone(), None)));
-    assert_eq!(f.catalog.keep_title_poster("movie", "10", &url, "aa").await.unwrap(), (true, Vec::new()));
+    assert!(f.catalog.keep_title_poster("movie", "10", &url, "aa").await.unwrap());
 
     // Listed again, as search lists it: no overview.
     f.catalog.keep_titles(&[title("movie", "10", "Ronin", 1998)]).await.unwrap();
@@ -188,7 +188,8 @@ async fn a_poster_is_kept_while_its_address_stays_and_an_overview_while_none_com
     let moved = NewTitle { poster_url: Some(new.into()), ..ronin };
     f.catalog.keep_titles(&[moved]).await.unwrap();
     assert_eq!(f.catalog.title_not_here("movie", "10").await.unwrap().unwrap().poster, None);
-    assert_eq!(f.catalog.keep_title_poster("movie", "10", new, "bb").await.unwrap(), (true, vec!["aa".to_owned()]));
+    assert!(f.catalog.keep_title_poster("movie", "10", new, "bb").await.unwrap());
+    assert_eq!(f.catalog.title_poster("movie", "10").await.unwrap(), Some((new.to_owned(), Some("bb".to_owned()))));
 }
 
 #[tokio::test]
@@ -382,19 +383,18 @@ async fn a_works_recommendations_not_here_follow_its_lists() {
 }
 
 #[tokio::test]
-async fn forgetting_stale_references_gives_the_posters_nothing_else_keeps() {
+async fn stale_references_no_one_listed_are_forgotten() {
     let f = fixture().await;
     let kept =
         [title("movie", "10", "Ronin", 1998), title("movie", "11", "Tron", 1982), title("movie", "12", "Up", 2009)];
     f.catalog.keep_titles(&kept).await.unwrap();
-    f.catalog.keep_title_poster("movie", "10", "https://image.tmdb.org/t/p/w780/10.jpg", "aa").await.unwrap();
-    f.catalog.keep_title_poster("movie", "11", "https://image.tmdb.org/t/p/w780/11.jpg", "bb").await.unwrap();
     f.catalog.set_title_listed(ALEX, "movie", "11", true).await.unwrap();
-    assert!(f.catalog.forget_stale_titles("movie", "1").await.unwrap().is_empty(), "nothing's stale yet");
+    f.catalog.forget_stale_titles("movie", "1").await.unwrap();
+    assert!(f.catalog.title_not_here("movie", "10").await.unwrap().is_some(), "nothing's stale yet");
     f.later(TITLES_KEPT_MS + 1);
-    let gone = f.catalog.forget_stale_titles("movie", "12").await.unwrap();
-    assert_eq!(gone, ["aa"], "Tron is in My List");
-    assert!(f.catalog.title_not_here("movie", "11").await.unwrap().is_some());
+    f.catalog.forget_stale_titles("movie", "12").await.unwrap();
+    assert!(f.catalog.title_not_here("movie", "10").await.unwrap().is_none());
+    assert!(f.catalog.title_not_here("movie", "11").await.unwrap().is_some(), "Tron is in My List");
     assert!(f.catalog.title_not_here("movie", "12").await.unwrap().is_some(), "the one being shown stays");
 }
 

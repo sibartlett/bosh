@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT blob AS \"text!: String\" FROM artwork WHERE blob IS NOT NULL\n           UNION ALL SELECT photo FROM people WHERE photo IS NOT NULL\n           UNION ALL SELECT logo_hash FROM live_channels WHERE logo_hash IS NOT NULL\n           UNION ALL SELECT blob FROM candidate_posters WHERE blob IS NOT NULL\n           UNION ALL SELECT poster FROM titles_not_here WHERE poster IS NOT NULL\n           UNION ALL SELECT blob FROM composed_covers WHERE blob IS NOT NULL\n           UNION ALL SELECT posters FROM composed_covers\n           UNION ALL SELECT c.value FROM collections k,\n               json_each(json_array(k.poster, k.backdrop, k.icon, k.poster_background, k.poster_choice,\n                                    k.backdrop_choice, k.plex_poster, k.plex_backdrop)) c\n               WHERE c.value IS NOT NULL\n           UNION ALL SELECT poster FROM playlists WHERE poster IS NOT NULL\n           UNION ALL SELECT sidecars FROM files WHERE length(sidecars) >= 64\n           UNION ALL SELECT value FROM moving_in_brought WHERE length(value) >= 64",
+  "describe": {
+    "columns": [
+      {
+        "name": "text!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artwork",
+            "name": "blob"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "9c969484998177a580e6ac4895b9e5e8f0932bc5b86196fc449102db0ea21e02"
+}

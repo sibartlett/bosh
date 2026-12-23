@@ -24,9 +24,6 @@ use crate::profile_limits::viewer_and_access;
 use crate::works::internal;
 use crate::{AppState, Viewer};
 
-/// How many posters a playlist's cover takes: four make a 2×2.
-const COVERS: usize = 4;
-
 /// A playlist, as its profile sees it.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct PlaylistInfo {
@@ -94,15 +91,7 @@ pub(crate) struct EntriesQuery {
 
 async fn info(state: &AppState, access: &Access, playlist: Playlist) -> Result<PlaylistInfo, CatalogError> {
     let entries = state.catalog.playlist_entries(access, &playlist).await?;
-    let mut firsts: Vec<Uuid> = Vec::with_capacity(COVERS);
-    for entry in &entries {
-        if !firsts.contains(&entry.work) {
-            firsts.push(entry.work);
-        }
-        if firsts.len() == COVERS {
-            break;
-        }
-    }
+    let firsts = catalog::first_works(&entries);
     let covers =
         in_order(state, playlist.profile, access, &firsts).await?.into_iter().filter_map(|c| c.poster).collect();
     Ok(PlaylistInfo {

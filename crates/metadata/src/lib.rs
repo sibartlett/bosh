@@ -37,6 +37,7 @@
 pub mod artwork;
 pub mod blobs;
 pub mod box_sets;
+pub mod clear_up;
 pub mod cover;
 pub mod fix;
 pub mod not_here;
@@ -70,6 +71,7 @@ pub use crate::artwork::{
     FETCH, FetchError, Fetched, Fetcher, OUTAGE_IN_A_ROW, OUTAGE_WAIT, keep_picture, picture_client,
 };
 pub use crate::blobs::Blobs;
+pub use crate::clear_up::{CLEAR_UP, ClearUp, Cleared};
 pub use crate::refresh::{REFRESH, Refreshed, Refresher};
 pub use crate::resize::{Ask, CARD_WIDTHS, Made, Resizer, Want, unchanged};
 use crate::score::Decision;

@@ -1,11 +1,22 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT posters, blob FROM composed_covers WHERE key = ?1",
+  "query": "SELECT shape, posters, blob FROM composed_covers WHERE key = ?1",
   "describe": {
     "columns": [
       {
-        "name": "posters",
+        "name": "shape",
         "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "composed_covers",
+            "name": "shape"
+          }
+        }
+      },
+      {
+        "name": "posters",
+        "ordinal": 1,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -16,7 +27,7 @@
       },
       {
         "name": "blob",
-        "ordinal": 1,
+        "ordinal": 2,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -31,8 +42,9 @@
     },
     "nullable": [
       false,
+      false,
       true
     ]
   },
-  "hash": "fa9e6340774578b2acf44186d7de30eff56677c0dd8a540392e146cb1d627414"
+  "hash": "fe168ab46b100c98173496999bb01885ec3ee81e224a8fe59b8127d66a59a16a"
 }

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE titles_not_here SET poster = ?4, poster_from = ?3 WHERE kind = ?1 AND tmdb = ?2 AND poster_url = ?3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "31ae46b16272734eafcd153cf6e561cea0348082eed343db2249c945b979bd72"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM pictures_waiting\n             WHERE hash IN (SELECT value FROM json_each(?1)) AND (added IS NULL OR added <= ?2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "373e101b55409ac55cb3815f3076bf827ac5b41d2b7203a7b3526a5ff2944ccf"
+}

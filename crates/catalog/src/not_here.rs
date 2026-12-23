@@ -479,57 +479,30 @@ impl Catalog {
 
     /// Keeps `hash` as the poster of the title of `kind` and `tmdb`, as
     /// fetched from `url`: only while that's still its poster's address.
-    /// Whether it was kept, and the pictures for the blob store to drop
-    /// that nothing keeps now: the poster it had, or this one, not kept.
-    pub async fn keep_title_poster(
-        &self,
-        kind: &str,
-        tmdb: &str,
-        url: &str,
-        hash: &str,
-    ) -> Result<(bool, Vec<String>), CatalogError> {
+    /// Whether it was kept. The poster it had, or this one not kept, leaves
+    /// the blob store in a clear-up ([`Self::look_at_pictures`]).
+    pub async fn keep_title_poster(&self, kind: &str, tmdb: &str, url: &str, hash: &str) -> Result<bool, CatalogError> {
         let mut tx = self.db.write().await?;
-        let old = sqlx::query_scalar!(
-            r#"SELECT poster AS "poster?: String" FROM titles_not_here WHERE kind = ?1 AND tmdb = ?2 AND poster_url = ?3"#,
+        let kept = sqlx::query!(
+            "UPDATE titles_not_here SET poster = ?4, poster_from = ?3 WHERE kind = ?1 AND tmdb = ?2 AND poster_url = ?3",
             kind,
             tmdb,
-            url
+            url,
+            hash
         )
-        .fetch_optional(&mut *tx)
+        .execute(&mut *tx)
         .await?;
-        let (kept, unkept) = match old {
-            Some(old) => {
-                sqlx::query!(
-                    "UPDATE titles_not_here SET poster = ?4, poster_from = ?3 WHERE kind = ?1 AND tmdb = ?2",
-                    kind,
-                    tmdb,
-                    url,
-                    hash
-                )
-                .execute(&mut *tx)
-                .await?;
-                (true, old.filter(|old| old != hash))
-            }
-            None => (false, Some(hash.to_owned())),
-        };
-        let mut gone = Vec::new();
-        if let Some(unkept) = unkept
-            && !crate::covers::blob_kept(&mut tx, &unkept).await?
-        {
-            gone.push(unkept);
-        }
         tx.commit().await?;
-        Ok((kept, gone))
+        Ok(kept.rows_affected() > 0)
     }
 
     /// Forgets the references fetched over a week ago that nothing holds
     /// (`titles_held`: a My List, a person's credits fetched within the
     /// week, TMDB's lists for Requests' rows), and people's credits fetched as long ago
-    /// (fetched again when their page is next opened): the hashes of the posters gone, for the
-    /// blob store to drop, those nothing else keeps. Not the title of
+    /// (fetched again when their page is next opened). Not the title of
     /// `kind` and `tmdb`, being shown. Only a read when nothing is that
     /// old.
-    pub async fn forget_stale_titles(&self, kind: &str, tmdb: &str) -> Result<Vec<String>, CatalogError> {
+    pub async fn forget_stale_titles(&self, kind: &str, tmdb: &str) -> Result<(), CatalogError> {
         let before = self.context.now_ms() - TITLES_KEPT_MS;
         let stale = sqlx::query_scalar!(
             r#"SELECT 1 AS "one!: i64"
@@ -543,7 +516,7 @@ impl Catalog {
         .fetch_optional(self.db.read())
         .await?;
         if stale.is_none() {
-            return Ok(Vec::new());
+            return Ok(());
         }
         let mut tx = self.db.write().await?;
         sqlx::query!(
@@ -559,26 +532,19 @@ impl Catalog {
         )
         .execute(&mut *tx)
         .await?;
-        let posters = sqlx::query_scalar!(
-            r#"DELETE FROM titles_not_here
+        sqlx::query!(
+            "DELETE FROM titles_not_here
                WHERE fetched < ?1 AND NOT (kind = ?2 AND tmdb = ?3)
                  AND NOT EXISTS (SELECT 1 FROM titles_held h WHERE h.kind = titles_not_here.kind
-                                 AND h.tmdb = titles_not_here.tmdb)
-               RETURNING poster AS "poster?: String""#,
+                                 AND h.tmdb = titles_not_here.tmdb)",
             before,
             kind,
             tmdb
         )
-        .fetch_all(&mut *tx)
+        .execute(&mut *tx)
         .await?;
-        let mut gone = Vec::new();
-        for hash in posters.into_iter().flatten() {
-            if !gone.contains(&hash) && !crate::covers::blob_kept(&mut tx, &hash).await? {
-                gone.push(hash);
-            }
-        }
         tx.commit().await?;
-        Ok(gone)
+        Ok(())
     }
 
     /// Puts the title of `kind` with TMDB's id `tmdb` in `profile`'s My

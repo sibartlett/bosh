@@ -1386,38 +1386,42 @@ As Pley does it:
     collection or playlist: that cover. A listing gives the tag
     (`ImageTags.Primary`) for the cover composed for that profile, which
     holds only works it sees, and the tag is opaque (keyed with `secret.key` over the
-    collection's or box set's id and the cover's key,
+    collection's, box set's or playlist's id and the cover's key,
     [ops.md](ops.md#keys)), so it can't be worked out from posters one
     already has, nor replayed on another collection's id to show it a
     cover it never had. This is how an app's grid, listed with a token and loaded
     without one, shows each profile its own cover.
   - **Without either**: the chosen poster; else a cover composed only from
-    works every profile on the server sees (its works as
+    works that every profile shown the collection sees (its works as
     [catalog.md](catalog.md#a-collections-cover) picks them, where they're
     among those); else no picture (`404`). An id opens pictures only once
     the server has given it out, and it's given out only in a listing to a
-    token whose profile sees the collection. A playlist is its profile's
-    alone, so its id is too, and only that profile's apps can ask for its
-    picture; until the server composes a playlist's 2×2, its picture is its
-    first entry's poster that the profile sees, or without a token the
-    first every profile sees. A `404` says nothing of the works, nor that the collection is
-    empty for anyone, only that no work in it is one every profile sees.
+    token whose profile is shown the collection, so a profile that isn't
+    (its library or every work in it hidden) takes nothing away from the
+    cover. Who is shown it is worked out at each request, so limits
+    changed since count at once. A playlist is its profile's alone, so its
+    id is too, and its cover is composed from what that profile sees. A
+    `404` says nothing of the works, nor that the collection is empty for
+    anyone, only that no work in it is one all of those profiles see.
   - **A box set** answers the same way ([Box sets](#box-sets)), with TMDB's
     poster after the chosen one: chosen, else TMDB's, else a cover of
-    films every profile sees, else none.
+    films that every profile shown the box set sees, else none.
   - **Backdrops** (`/Items/{id}/Images/Backdrop`) of a collection or box
     set: a chosen backdrop, or a box set's TMDB backdrop (unless Automatic
     was chosen over it), is served with or without a token, as a chosen
     poster is. An automatic one, the first film's, is the first film that
-    profile sees with a token, and without one the first film every
-    profile sees (no `tag` path: an app that loads pictures without a
-    token shows that one); else none (`404`). It never shows a film the
+    profile sees with a token, and without one the first film that every
+    profile shown it sees (no `tag` path: an app that loads pictures
+    without a token shows that one); else none (`404`). It never shows a film the
     viewer can't see.
   - Why not always the profile's cover, or always none: without a token
     the server doesn't know whose request it is, so a profile's cover
     could show a child's profile a work it can't see; and none at all
     would leave most apps, which load pictures without a token, with no
-    covers. What every profile sees is safe for anyone holding the id.
+    covers. What every profile shown it sees is safe for anyone the
+    server gave the id to. An app that still holds the id of a collection
+    its profile is no longer shown can be answered with a cover of works
+    that profile doesn't see.
     The first-work poster served without a token before took every work
     into account, which this closes.
 - Not built yet: editing metadata and pictures. When it comes, they are

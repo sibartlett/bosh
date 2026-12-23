@@ -1628,8 +1628,9 @@ pub(crate) async fn choose_artwork(
         let set = match pick {
             None => None,
             Some(pick) => match art_set(&state, pick).await {
-                Some(set) => Some(set),
-                None => return ApiError::invalid(field, "catalog.collections.noSuchArtwork").into_response(),
+                Ok(Some(set)) => Some(set),
+                Ok(None) => return ApiError::invalid(field, "catalog.collections.noSuchArtwork").into_response(),
+                Err(err) => return internal(&err),
             },
         };
         sets.push(set);
@@ -1653,16 +1654,19 @@ pub(crate) async fn choose_artwork(
 
 /// A pick as the catalog takes it; `None` when it names a picture that
 /// isn't one added, or isn't a collection's choice (TMDB's).
-async fn art_set(state: &AppState, pick: crate::pictures::ArtworkPick) -> Option<catalog::ArtSet> {
+async fn art_set(
+    state: &AppState,
+    pick: crate::pictures::ArtworkPick,
+) -> Result<Option<catalog::ArtSet>, catalog::CatalogError> {
     use crate::pictures::ArtworkPick;
-    Some(match pick {
+    Ok(Some(match pick {
         ArtworkPick::Automatic => catalog::ArtSet::Automatic,
         ArtworkPick::None => catalog::ArtSet::None,
         ArtworkPick::Plex => catalog::ArtSet::Plex,
-        ArtworkPick::Tmdb => return None,
+        ArtworkPick::Tmdb => return Ok(None),
         ArtworkPick::Work { work } => catalog::ArtSet::Work(work),
         ArtworkPick::Picture { picture, link } => {
-            let (width, height) = crate::pictures::added(state, &picture).await?;
+            let Some((width, height)) = crate::pictures::added(state, &picture).await? else { return Ok(None) };
             catalog::ArtSet::Own {
                 source: if link { "link" } else { "upload" },
                 hash: picture,
@@ -1670,5 +1674,5 @@ async fn art_set(state: &AppState, pick: crate::pictures::ArtworkPick) -> Option
                 height: Some(height),
             }
         }
-    })
+    }))
 }

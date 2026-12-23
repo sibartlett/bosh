@@ -73,8 +73,8 @@ impl Keys {
         self.id(&[b"profile picture", profile.as_bytes(), &updated.to_be_bytes(), token.as_bytes()])
     }
 
-    /// The tag of a cover composed as `key` for `owner` (a collection or a
-    /// box set): its key, and the key's MAC with the owner's id, so it
+    /// The tag of a cover composed as `key` for `owner` (a collection, a
+    /// box set or a playlist): its key, and the key's MAC with the owner's id, so it
     /// opens that cover without a token for that owner alone and can't be
     /// worked out from posters one has, nor replayed on another's id.
     pub(crate) fn cover_tag(&self, owner: Uuid, key: &str) -> String {

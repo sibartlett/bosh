@@ -87,6 +87,7 @@ async fn a_backup_holds_the_database_the_keys_and_uploads_but_no_sessions() {
     )
     .await;
     sql(&s.db, "INSERT INTO composed_covers (key, posters, blob) VALUES ('k', '[\"p\"]', 'blob:made')").await;
+    sql(&s.db, "INSERT INTO pictures_waiting (hash, unnamed) VALUES ('old', 1)").await;
     sql(
         &s.db,
         "INSERT INTO account_devices (account_id, id, name, keeps, seen, chosen)
@@ -131,6 +132,8 @@ async fn a_backup_holds_the_database_the_keys_and_uploads_but_no_sessions() {
     assert_eq!(sessions, 0, "no one's session is in a backup");
     let covers: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM composed_covers").fetch_one(&mut conn).await.unwrap();
     assert_eq!(covers, 0, "covers are made again as they're asked for");
+    let waiting: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pictures_waiting").fetch_one(&mut conn).await.unwrap();
+    assert_eq!(waiting, 0, "a restored server starts each picture's wait again");
     let pushes: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM push_subscriptions").fetch_one(&mut conn).await.unwrap();
     assert_eq!(pushes, 0, "browsers subscribe again");
     let waiting: i64 = sqlx::query_scalar(

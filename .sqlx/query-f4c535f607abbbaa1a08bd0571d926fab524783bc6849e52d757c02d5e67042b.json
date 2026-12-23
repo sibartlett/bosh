@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT hash AS \"hash!: String\" FROM pictures_waiting\n               WHERE unnamed <= ?1 AND (added IS NULL OR added <= ?1) LIMIT ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "hash!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pictures_waiting",
+            "name": "hash"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f4c535f607abbbaa1a08bd0571d926fab524783bc6849e52d757c02d5e67042b"
+}

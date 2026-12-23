@@ -2111,46 +2111,8 @@ async fn box_sets_are_a_view_of_their_own() {
     let s = server().await;
     let (token, user) = s.sign_in().await;
     // Two films of a series, put in the library as the catalog keeps them.
-    let mut tx = s.db.write().await.unwrap();
-    for (n, title, year) in [(91_u128, "Second", 2005), (90, "First", 2001)] {
-        let id = Uuid::from_u128(n);
-        sqlx::query(
-            "INSERT INTO works (id, kind, root_id, language, title, sort_title, year, date, origin, seq)
-             VALUES (?1, 'movie', ?1, 'en', ?2, ?3, ?4, ?4 || '-06-01', 'provider', 0)",
-        )
-        .bind(id)
-        .bind(title)
-        .bind(title.to_lowercase())
-        .bind(year)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-        sqlx::query(
-            "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable, added)
-             VALUES (?1, ?2, ?2, 'movie', 1, 1, 0)",
-        )
-        .bind(s.library)
-        .bind(id)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-        sqlx::query(
-            "INSERT INTO work_box_sets (work_id, provider, value, title) VALUES (?1, 'tmdb', '10', 'The Films')",
-        )
-        .bind(id)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    }
-    sqlx::query(
-        "INSERT INTO box_sets (id, provider, provider_id, name, sort_name, created, seq)
-         VALUES (?1, 'tmdb', '10', 'The Films', 'films', 0, 0)",
-    )
-    .bind(Uuid::from_u128(77))
-    .execute(&mut *tx)
-    .await
-    .unwrap();
-    tx.commit().await.unwrap();
+    let films = [film(&s, 91, "Second", 2005).await, film(&s, 90, "First", 2001).await];
+    box_set_of(&s, 77, &films).await;
 
     let views = s.items(&token, &format!("/UserViews?userId={user}")).await;
     assert!(!names(&views).contains(&"Collections"), "a box set isn't a collection");
@@ -2201,8 +2163,309 @@ async fn box_sets_are_a_view_of_their_own() {
     assert_eq!(s.send(Method::GET, &poster, None, Some(&token)).await.status(), StatusCode::OK, "an administrator's");
 }
 
+/// The hash of `work`'s chosen poster.
+async fn poster_of(s: &Server, work: Uuid) -> String {
+    let blob: String =
+        sqlx::query_scalar("SELECT blob FROM artwork WHERE work_id = ?1 AND kind = 'poster' AND chosen = 1")
+            .bind(work)
+            .fetch_one(s.db.read())
+            .await
+            .unwrap();
+    blob.trim_start_matches("blob:").to_owned()
+}
+
+/// A film in the library, as the catalog keeps it: its id.
+async fn film(s: &Server, n: u128, title: &str, year: i64) -> Uuid {
+    let id = Uuid::from_u128(n);
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO works (id, kind, root_id, language, title, sort_title, year, date, origin, seq)
+         VALUES (?1, 'movie', ?1, 'en', ?2, ?3, ?4, ?4 || '-06-01', 'provider', 0)",
+    )
+    .bind(id)
+    .bind(title)
+    .bind(title.to_lowercase())
+    .bind(year)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable, added)
+         VALUES (?1, ?2, ?2, 'movie', 1, 1, 0)",
+    )
+    .bind(s.library)
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    id
+}
+
+/// A box set of `films`, by the id `n`.
+async fn box_set_of(s: &Server, n: u128, films: &[Uuid]) {
+    run(
+        &s.db,
+        "INSERT INTO box_sets (id, provider, provider_id, name, sort_name, created, seq)
+         VALUES (?1, 'tmdb', '10', 'The Films', 'films', 0, 0)",
+        Uuid::from_u128(n),
+    )
+    .await;
+    for film in films {
+        let sql = "INSERT INTO work_box_sets (work_id, provider, value, title) VALUES (?1, 'tmdb', '10', 'The Films')";
+        run(&s.db, sql, *film).await;
+    }
+}
+
+/// Another profile of Sam's account, a member under `limits`: its id.
+async fn member(s: &Server, n: u128, limits: limits::Limits) -> Uuid {
+    let id = Uuid::from_u128(n);
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO profiles (id, account_id, name, role, main, created)
+         SELECT ?1, id, ?2, 3, 0, 1 FROM accounts",
+    )
+    .bind(id)
+    .bind(format!("Member {n}"))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    s.limits.set(id, limits).await.unwrap();
+    id
+}
+
+/// The posters the cover at `uri`, asked for without a token, is made of;
+/// none for no picture.
+async fn shown_without_a_token(s: &Server, uri: &str) -> Option<Vec<String>> {
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("DELETE FROM composed_covers").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let answer = s.send(Method::GET, uri, None, None).await;
+    if answer.status() == StatusCode::NOT_FOUND {
+        return None;
+    }
+    assert_eq!(answer.status(), StatusCode::OK);
+    let made: String = sqlx::query_scalar("SELECT posters FROM composed_covers").fetch_one(s.db.read()).await.unwrap();
+    Some(serde_json::from_str(&made).unwrap())
+}
+
+/// Without a token, a collection's cover leaves out only what's kept from a
+/// profile that's shown the collection: one it isn't shown to never has its
+/// id, so its limits don't count.
+#[tokio::test]
+async fn a_cover_without_a_token_goes_by_who_is_shown_the_collection() {
+    let s = server().await;
+    let (token, _) = s.sign_in().await;
+    let (severance, bluey) = (work(&s.db, "show", "Severance").await, work(&s.db, "show", "Bluey").await);
+    choose(&s.db, &s.blobs, bluey, "poster", jpeg(200, 300), 0xc000).await;
+    choose(&s.db, &s.blobs, severance, "poster", jpeg(210, 300), 0xc001).await;
+    let (light, dark) = (poster_of(&s, bluey).await, poster_of(&s, severance).await);
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')", severance).await;
+    let collection = async |name: &str, works: &[Uuid]| {
+        let ids: Vec<String> = works.iter().map(|w| hex(*w)).collect();
+        let uri = format!("/Collections?name={name}&ids={}", ids.join(","));
+        let made = json(s.send(Method::POST, &uri, None, Some(&token)).await).await;
+        format!("/Items/{}/Images/Primary", made["Id"].as_str().unwrap())
+    };
+    let both = collection("Both", &[bluey, severance]).await;
+    let grown_up = collection("Grownup", &[severance]).await;
+    assert_eq!(shown_without_a_token(&s, &both).await.unwrap().len(), 2);
+
+    // A child kept from Severance is shown the collection of both, so its
+    // cover leaves it out; the other isn't shown to the child.
+    let child = member(&s, 0xc1, hiding("Gore")).await;
+    assert_eq!(shown_without_a_token(&s, &both).await, Some(vec![light.clone()]));
+    assert_eq!(shown_without_a_token(&s, &grown_up).await, Some(vec![dark.clone()]));
+    // Nor does a profile kept from the library count, for either.
+    let elsewhere = limits::Limits { libraries: Some(Vec::new()), ..limits::Limits::default() };
+    s.limits.set(child, elsewhere.clone()).await.unwrap();
+    assert_eq!(shown_without_a_token(&s, &both).await.unwrap().len(), 2);
+    // Two shown it, each kept from the other's: nothing both see.
+    s.limits.set(child, hiding("Gore")).await.unwrap();
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Dogs')", bluey).await;
+    member(&s, 0xc2, hiding("Dogs")).await;
+    assert_eq!(shown_without_a_token(&s, &both).await, None);
+    assert_eq!(shown_without_a_token(&s, &grown_up).await, Some(vec![dark]));
+}
+
+/// A collection's own poster and backdrop are the same without a token, even
+/// where no profile is shown it; it has no other picture.
+#[tokio::test]
+async fn a_collections_own_pictures_need_no_token() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let bluey = work(&s.db, "show", "Bluey").await;
+    let uri = format!("/Collections?name=Mine&ids={}", hex(bluey));
+    let made = json(s.send(Method::POST, &uri, None, Some(&token)).await).await;
+    let id = made["Id"].as_str().unwrap();
+    let (poster, backdrop) = (jpeg(220, 330), jpeg(320, 180));
+    let mut choices = Vec::new();
+    for picture in [&poster, &backdrop] {
+        let hash = s.blobs.put(picture.clone()).await.unwrap();
+        choices.push(json!({ "source": "upload", "blob": format!("blob:{hash}") }).to_string());
+    }
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE collections SET poster_choice = ?2, backdrop_choice = ?3 WHERE id = ?1")
+        .bind(Uuid::parse_str(id).unwrap())
+        .bind(&choices[0])
+        .bind(&choices[1])
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let elsewhere = limits::Limits { libraries: Some(Vec::new()), ..limits::Limits::default() };
+    limit(&s, &user, elsewhere).await;
+    for (kind, picture) in [("Primary", Some(&poster)), ("Backdrop", Some(&backdrop)), ("Logo", None)] {
+        let answer = s.send(Method::GET, &format!("/Items/{id}/Images/{kind}"), None, None).await;
+        match picture {
+            Some(picture) => assert_eq!(&bytes(answer).await, picture, "{kind}"),
+            None => assert_eq!(answer.status(), StatusCode::NOT_FOUND, "{kind}"),
+        }
+    }
+}
+
+/// The same, of a box set.
+#[tokio::test]
+async fn a_box_sets_cover_without_a_token_goes_by_who_is_shown_it() {
+    let s = server().await;
+    let films = [film(&s, 90, "Loud", 2001).await, film(&s, 91, "Quiet", 2005).await];
+    box_set_of(&s, 77, &films).await;
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')", films[0]).await;
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Calm')", films[1]).await;
+    choose(&s.db, &s.blobs, films[0], "poster", jpeg(200, 300), 0xc000).await;
+    choose(&s.db, &s.blobs, films[1], "poster", jpeg(210, 300), 0xc001).await;
+    let calm = poster_of(&s, films[1]).await;
+    let poster = format!("/Items/{}/Images/Primary", hex(Uuid::from_u128(77)));
+    let both = limits::Limits { hidden: vec!["Gore".into(), "Calm".into()], ..limits::Limits::default() };
+    let child = member(&s, 0xc1, both).await;
+    assert_eq!(shown_without_a_token(&s, &poster).await.unwrap().len(), 2, "not the child's");
+    s.limits.set(child, hiding("Gore")).await.unwrap();
+    assert_eq!(shown_without_a_token(&s, &poster).await, Some(vec![calm]));
+}
+
+/// A box set's own poster, and TMDB's, are the same without a token, even
+/// where no profile is shown it. TMDB's isn't once Automatic is chosen over
+/// it: its cover is then of films, and nobody sees those.
+#[tokio::test]
+async fn a_box_sets_own_and_tmdbs_pictures_need_no_token() {
+    let s = server().await;
+    let (_, user) = s.sign_in().await;
+    let films = [film(&s, 90, "Loud", 2001).await, film(&s, 91, "Quiet", 2005).await];
+    box_set_of(&s, 77, &films).await;
+    choose(&s.db, &s.blobs, films[0], "poster", jpeg(200, 300), 0xc000).await;
+    choose(&s.db, &s.blobs, films[1], "poster", jpeg(210, 300), 0xc001).await;
+    let set = hex(Uuid::from_u128(77));
+    let elsewhere = limits::Limits { libraries: Some(Vec::new()), ..limits::Limits::default() };
+    limit(&s, &user, elsewhere).await;
+    let shown = async |kind: &str| {
+        let answer = s.send(Method::GET, &format!("/Items/{set}/Images/{kind}"), None, None).await;
+        if answer.status() == StatusCode::OK { Some(bytes(answer).await) } else { None }
+    };
+    assert_eq!(shown("Primary").await, None);
+    let (tmdbs, own) = (jpeg(220, 330), jpeg(230, 345));
+    let art = async |source: &str, picture: &[u8]| {
+        let hash = s.blobs.put(picture.to_vec()).await.unwrap();
+        let mut tx = s.db.write().await.unwrap();
+        sqlx::query(
+            "INSERT INTO artwork (id, box_set_id, kind, source, blob, chosen)
+             VALUES (randomblob(16), ?1, 'poster', ?2, ?3, 1)",
+        )
+        .bind(Uuid::from_u128(77))
+        .bind(source)
+        .bind(format!("blob:{hash}"))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    };
+    art("provider", &tmdbs).await;
+    assert_eq!(shown("Primary").await.as_ref(), Some(&tmdbs));
+    // A film's is chosen over it: whoever sees the film gets that, and
+    // TMDB's shows while nobody does.
+    run(
+        &s.db,
+        "INSERT INTO artwork (id, box_set_id, kind, source, film_id, chosen)
+         VALUES (X'F1', X'0000000000000000000000000000004D', 'poster', 'owner', ?1, 1)",
+        films[0],
+    )
+    .await;
+    assert_eq!(shown("Primary").await.as_ref(), Some(&tmdbs));
+    limit(&s, &user, limits::Limits::default()).await;
+    assert_eq!(shown("Primary").await, Some(jpeg(200, 300)));
+    let elsewhere = limits::Limits { libraries: Some(Vec::new()), ..limits::Limits::default() };
+    limit(&s, &user, elsewhere).await;
+    run(&s.db, "DELETE FROM artwork WHERE film_id = ?1", films[0]).await;
+    run(&s.db, "UPDATE box_sets SET poster_choice = 'automatic' WHERE id = ?1", Uuid::from_u128(77)).await;
+    assert_eq!(shown("Primary").await, None);
+    art("owner", &own).await;
+    assert_eq!(shown("Primary").await.as_ref(), Some(&own));
+    for other in ["Backdrop", "Logo"] {
+        assert_eq!(shown(other).await, None, "{other}");
+    }
+}
+
+/// A playlist's cover is the web client's square 2×2, composed by the
+/// server: listed with a tag that opens it, for that playlist alone, and
+/// without one as its own profile sees it, whatever others are kept from.
+#[tokio::test]
+async fn a_playlists_cover_is_a_square_of_its_first_four_posters() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let (severance, bluey) = (work(&s.db, "show", "Severance").await, work(&s.db, "show", "Bluey").await);
+    let mut works = vec![work(&s.db, "episode", "Half Loop").await, bluey];
+    choose(&s.db, &s.blobs, severance, "poster", jpeg(210, 300), 0xc001).await;
+    choose(&s.db, &s.blobs, bluey, "poster", jpeg(200, 300), 0xc000).await;
+    for n in 0..2_u32 {
+        let film = film(&s, 0x90 + u128::from(n), "Film", 2001).await;
+        choose(&s.db, &s.blobs, film, "poster", jpeg(220 + n * 10, 300), 0xd000 + u128::from(n)).await;
+        works.push(film);
+    }
+    let ids: Vec<String> = works.iter().map(|w| hex(*w)).collect();
+    let make = async |name: &str, ids: &[String]| {
+        let body = json!({ "Name": name, "Ids": ids, "UserId": user, "MediaType": "Video" });
+        let made = json(s.send(Method::POST, "/Playlists", Some(body), Some(&token)).await).await;
+        made["Id"].as_str().unwrap().to_owned()
+    };
+    let four = make("Four", &ids).await;
+    let three = make("Three", &ids[..3]).await;
+    // Another profile, kept from Severance, never has the ids.
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')", severance).await;
+    member(&s, 0xc1, hiding("Gore")).await;
+
+    let listed = s.get(&token, &format!("/Users/{user}/Items/{four}")).await;
+    check_item(&listed);
+    assert_eq!(listed["PrimaryImageAspectRatio"], 1.0);
+    let tag = listed["ImageTags"]["Primary"].as_str().unwrap().to_owned();
+    let tagged = s.send(Method::GET, &format!("/Items/{four}/Images/Primary?tag={tag}"), None, None).await;
+    assert_eq!(tagged.status(), StatusCode::OK);
+    assert!(tagged.headers()[header::CACHE_CONTROL].to_str().unwrap().contains("immutable"));
+    assert_eq!(size_of(&bytes(tagged).await), (1440, 1440));
+    // An episode stands as its show.
+    let mut posters = Vec::new();
+    for work in [severance, bluey, works[2], works[3]] {
+        posters.push(poster_of(&s, work).await);
+    }
+    let untagged = format!("/Items/{four}/Images/Primary");
+    assert_eq!(shown_without_a_token(&s, &untagged).await.as_ref(), Some(&posters));
+    // With fewer than four, the first alone, still square.
+    let alone = s.send(Method::GET, &format!("/Items/{three}/Images/Primary"), None, Some(&token)).await;
+    assert_eq!(size_of(&bytes(alone).await), (1440, 1440));
+    let alone = format!("/Items/{three}/Images/Primary");
+    assert_eq!(shown_without_a_token(&s, &alone).await, Some(vec![posters[0].clone()]));
+    // A tag opens its own playlist's cover alone: another's falls to that
+    // playlist's own.
+    let replayed = s.send(Method::GET, &format!("/Items/{three}/Images/Primary?tag={tag}"), None, None).await;
+    assert!(!replayed.headers()[header::CACHE_CONTROL].to_str().unwrap().contains("immutable"));
+
+    // Its own profile, kept from Severance since: the cover leaves it out,
+    // with a token or without.
+    limit(&s, &user, hiding("Gore")).await;
+    assert_eq!(shown_without_a_token(&s, &untagged).await, Some(vec![posters[1].clone()]));
+}
+
 /// A collection's cover loaded without a token is made of what every
-/// profile sees, never a work one is kept from; the tag a listing gives
+/// profile shown it sees, never a work one is kept from; the tag a listing gives
 /// for it opens it on that collection alone; an empty one has none.
 #[tokio::test]
 async fn a_collections_cover_without_a_token_shows_only_what_everyone_sees() {
@@ -2212,19 +2475,7 @@ async fn a_collections_cover_without_a_token_shows_only_what_everyone_sees() {
     let blobs = metadata::Blobs::new(s._dir.path().join("blobs"));
     choose(&s.db, &blobs, bluey, "poster", jpeg(200, 300), 0xc000).await;
     choose(&s.db, &blobs, severance, "poster", jpeg(210, 300), 0xc001).await;
-    let poster_of = |work: Uuid| {
-        let db = s.db.clone();
-        async move {
-            let blob: String =
-                sqlx::query_scalar("SELECT blob FROM artwork WHERE work_id = ?1 AND kind = 'poster' AND chosen = 1")
-                    .bind(work)
-                    .fetch_one(db.read())
-                    .await
-                    .unwrap();
-            blob.trim_start_matches("blob:").to_owned()
-        }
-    };
-    let (bluey_poster, severance_poster) = (poster_of(bluey).await, poster_of(severance).await);
+    let (bluey_poster, severance_poster) = (poster_of(&s, bluey).await, poster_of(&s, severance).await);
     let uri = format!("/Collections?name=Favourites&ids={},{}", hex(bluey), hex(severance));
     let full = json(s.send(Method::POST, &uri, None, Some(&token)).await).await["Id"].as_str().unwrap().to_owned();
     let uri = format!("/Collections?name=Empty&ids={}", hex(bluey));

@@ -49,7 +49,9 @@ const SIGNED_IN: [&str; 4] = [
 ];
 /// What's derived from what the server has, made again when next asked
 /// for: never in a backup (catalog.md#a-collections-cover). Its pictures
-/// aren't uploads, so they're never added. Converted downloads and their
+/// aren't uploads, so they're never added. Pictures waiting to be cleared
+/// away (`pictures_waiting`) are the running server's: a restored one starts
+/// each wait again. Converted downloads and their
 /// files are made again on request (playback.md#converted-downloads), their
 /// files in `conversions/` never backed up; so are browsers' push
 /// subscriptions, sent again by the web client
@@ -59,8 +61,9 @@ const SIGNED_IN: [&str; 4] = [
 /// (playback.md#an-accounts-devices). Pushes, emails and
 /// messages waiting to go (`notification_push`, `notification_outbox`) were
 /// sent, or given up, by the server backed up.
-const DERIVED: [(&str, &str); 6] = [
+const DERIVED: [(&str, &str); 7] = [
     ("composed_covers", "DELETE FROM composed_covers"),
+    ("pictures_waiting", "DELETE FROM pictures_waiting"),
     ("downloads", "DELETE FROM downloads"),
     ("download_files", "DELETE FROM download_files"),
     ("push_subscriptions", "DELETE FROM push_subscriptions"),

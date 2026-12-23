@@ -12,11 +12,16 @@
 
 use std::collections::HashMap;
 
+use futures_util::{StreamExt as _, TryStreamExt as _};
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::rules::{RuleFound, RulePlace, RuleScope, SmartRule};
 use crate::{Access, Catalog, CatalogError, SortKey, WorksAfter, WorksSort, invalid, next_seq};
+
+/// How many of a page's collections are read at once: more gained little,
+/// and would leave other requests fewer of the database's readers.
+const READ_AT_ONCE: usize = 2;
 
 /// How many changes to rows are kept for a listener that's behind.
 pub(crate) const ROWS_KEPT: usize = 256;
@@ -1364,6 +1369,22 @@ impl Catalog {
         Ok(admin || count > 0 || self.listed_when_empty(access, profile, collection).await?)
     }
 
+    /// Whether `collection` is shown to `profile`, not an administrator's,
+    /// through `access`: in a library it sees, and [`Self::collection_shown`]
+    /// for what it holds there.
+    pub async fn collection_shown_to(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        collection: &Collection,
+    ) -> Result<bool, CatalogError> {
+        if !access.sees_library(collection.library) {
+            return Ok(false);
+        }
+        let (_, count) = self.collection_works(access, profile, collection, None, 0, 1).await?;
+        self.collection_shown(access, profile, collection, count, false).await
+    }
+
     /// Whether a collection that holds nothing for `profile` is still
     /// listed for it (catalog.md#collections-and-playlists): a smart one
     /// whose conditions about the person looking leave it empty, when its
@@ -1443,12 +1464,14 @@ impl Catalog {
         collections: &[Collection],
         first: u32,
     ) -> Result<HashMap<Uuid, (i64, Vec<Uuid>)>, CatalogError> {
-        let mut counts = HashMap::with_capacity(collections.len());
-        for collection in collections {
-            let (works, total) = self.collection_works(access, profile, collection, None, 0, first).await?;
-            counts.insert(collection.id, (total, works));
-        }
-        Ok(counts)
+        let each: Vec<_> = collections
+            .iter()
+            .map(|collection| async move {
+                let (works, total) = self.collection_works(access, profile, collection, None, 0, first).await?;
+                Ok((collection.id, (total, works)))
+            })
+            .collect();
+        futures_util::stream::iter(each).buffer_unordered(READ_AT_ONCE).try_collect().await
     }
 }
 
