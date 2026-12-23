@@ -1,6 +1,7 @@
 //! Keyset paging in both directions. Only the keys of the filtered set
 //! cross from SQLite. Unicode folding and local calendar dates use the
-//! same libraries as search and rules, on the server's processor pool.
+//! same libraries as search and rules, off the async threads
+//! (`CpuPool::run_soon`).
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -135,7 +136,7 @@ impl Catalog {
         let rows = self.library_keys(access, library, filter, Some((order.sort, order.profile))).await?;
         let zone = self.context.zone();
         let day = zone.day_at(self.context.now_ms());
-        Ok(cpu.run(move || order.window(rows, page.0, page.1 as usize, zone, day)).await?)
+        Ok(cpu.run_soon(move || order.window(rows, page.0, page.1 as usize, zone, day)).await?)
     }
 
     pub async fn library_letters(
@@ -155,7 +156,7 @@ impl Catalog {
         let rows = self.library_keys(access, library, filter, Some((order.sort, order.profile))).await?;
         let zone = self.context.zone();
         Ok(cpu
-            .run(move || {
+            .run_soon(move || {
                 let mut counts = BTreeMap::new();
                 if order.sort == WorksSort::Name {
                     for c in "#ABCDEFGHIJKLMNOPQRSTUVWXYZ".chars() {
