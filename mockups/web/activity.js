@@ -501,7 +501,9 @@
   function liveConnections(idle) {
     const L = window.boshLive;
     if (!L || L.S.noProviders) return "";
-    const limit = Object.fromEntries(L.PROVIDERS.map((p) => [p.id, p.limit]));
+    // With the large lineup's provider, when the mockup's control has it on.
+    const providers = L.S.big === "off" ? L.PROVIDERS : [...L.PROVIDERS, L.BIG.provider];
+    const limit = Object.fromEntries(providers.map((p) => [p.id, p.limit]));
     const inUse = { iptv: 0, hdhr: 0, m3u: 0 };
     const take = (feeds) => {
       const f = feeds.find((f) => (inUse[f.prov] || 0) < (limit[f.prov] || 0));
@@ -537,10 +539,12 @@
       .join(" ");
     return `<div class="srv-part">
         <p class="srv-label">Live TV connections <a href="#settings/live-tv">Providers</a></p>
-        <ul class="meters">${L.PROVIDERS.map((p) => {
-          const n = inUse[p.id] || 0;
-          return `<li><span class="m-name">${esc(p.name)}</span><span class="m-fig">${n} of ${p.limit}</span><span class="m-bar" role="meter" aria-label="${esc(p.name)}: connections in use" aria-valuemin="0" aria-valuemax="${p.limit}" aria-valuenow="${n}" aria-valuetext="${n} of ${p.limit}${p.reserve ? `, ${p.reserve} kept for this home` : ""}"><span style="width:${(n / p.limit) * 100}%"></span></span></li>`;
-        }).join("")}</ul>
+        <ul class="meters">${providers
+          .map((p) => {
+            const n = inUse[p.id] || 0;
+            return `<li><span class="m-name">${esc(p.name)}</span><span class="m-fig">${n} of ${p.limit}</span><span class="m-bar" role="meter" aria-label="${esc(p.name)}: connections in use" aria-valuemin="0" aria-valuemax="${p.limit}" aria-valuenow="${n}" aria-valuetext="${n} of ${p.limit}${p.reserve ? `, ${p.reserve} kept for this home` : ""}"><span style="width:${(n / p.limit) * 100}%"></span></span></li>`;
+          })
+          .join("")}</ul>
         <p class="srv-note">${who} One of Northwind IPTV’s is kept for this home: paired servers never use it.</p>
       </div>`;
   }
@@ -1434,16 +1438,14 @@
         return `<li class="tk-row is-retrying" id="tk-${r.id}">
           <time datetime="${r.at}">${t(r.at)}</time>
           <span class="tk-what"><strong>${esc(kindName(r.kind))}</strong><span>${esc(r.subject)}</span><small class="path">${esc(r.path)}</small></span>
-          <span class="tk-out" tabindex="-1">${svg("busy", "spin")}<span>${at === "line" ? "Trying again: next in line" : `Trying again · <span class="num">${pct(at)}</span>`}</span></span>
-          <span class="tk-act"></span>
+          <span class="tk-out is-wide" tabindex="-1">${svg("busy", "spin")}<span>${at === "line" ? "Trying again: next in line" : `Trying again · <span class="num">${pct(at)}</span>`}</span></span>
         </li>`;
       }
       if (r.why && !r.failed)
         return `<li class="tk-row" id="tk-${r.id}">
           <time datetime="${r.at}">${t(r.at)}</time>
           <span class="tk-what"><strong>${esc(kindName(r.kind))}</strong><span>${esc(r.subject)}</span></span>
-          <span class="tk-out">${svg("check")}<span>${r.kind === "previews" ? "Made" : "Read"} when tried again, ${t(RETRY_AT)}</span></span>
-          <span class="tk-act"></span>
+          <span class="tk-out is-wide">${svg("check")}<span>${r.kind === "previews" ? "Made" : "Read"} when tried again, ${t(RETRY_AT)}</span></span>
         </li>`;
       if (r.failed)
         return `<li class="tk-row is-failed" id="tk-${r.id}">
@@ -1456,8 +1458,8 @@
       return `<li class="tk-row" id="tk-${r.id}">
           <time datetime="${r.at}">${t(r.at)}${r.end ? `<span>–${t(r.end)}</span>` : ""}</time>
           <span class="tk-what"><strong>${esc(kindName(r.kind))}</strong><span>${esc(r.subject)}</span></span>
-          <span class="tk-out">${svg("check")}<span>${esc(r.sum)}</span></span>
-          <span class="tk-act">${r.items ? `<button type="button" class="btn quiet small" data-tk-open="${r.id}" aria-expanded="${open}" aria-controls="tk-${r.id}-items">Which${svg("chevdown", "chev")}</button>` : ""}</span>
+          <span class="tk-out${r.items ? "" : " is-wide"}">${svg("check")}<span>${esc(r.sum)}</span></span>
+          ${r.items ? `<span class="tk-act"><button type="button" class="btn quiet small" data-tk-open="${r.id}" aria-expanded="${open}" aria-controls="tk-${r.id}-items">Which${svg("chevdown", "chev")}</button></span>` : ""}
           ${r.items ? `<ul class="tk-items" id="tk-${r.id}-items"${open ? "" : " hidden"}>${r.items.map((x) => `<li>${esc(x)}</li>`).join("")}<li class="tk-items-more">And ${num(parseInt(r.subject) - r.items.length)} more</li></ul>` : ""}
         </li>`;
     };
