@@ -152,12 +152,20 @@ async function showQueuedDownload(page) {
 }
 
 async function scheduleGuideRecording(page) {
+  const dialog = page.getByRole("dialog");
+  const record = dialog.getByRole("button", { name: "Record", exact: true });
+  // Free the demo's only connection for the 8:30 PM recording on Dusk.
+  await page.getByRole("gridcell", { name: /^Caminandes Marathon,.*Records tonight at 8:30 PM/ }).click();
+  await dialog.getByRole("button", { name: "Skip this one" }).click();
+  await record.waitFor();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+
   await page
     .getByRole("gridcell", { name: /^Blender Open Movies,.*at 8:30 PM/ })
     .first()
     .click();
-  const dialog = page.getByRole("dialog");
-  await dialog.getByRole("button", { name: "Record", exact: true }).click();
+  await record.click();
   await dialog.getByRole("button", { name: "Recording options", exact: true }).waitFor();
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "hidden" });
