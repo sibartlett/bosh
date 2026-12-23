@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used)]
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Router;
 use context::Context;
@@ -53,4 +54,15 @@ pub async fn connect(live: &Live, integration: &str, name: &str, address: &str) 
     let info = connections.store().create(integration.as_ref(), name, &[Role::LiveProvider], settings).await.unwrap();
     connections.open(info.id).await.unwrap();
     info.id
+}
+
+/// Waits until `check` holds, for a few seconds at most.
+pub async fn until(what: &str, check: impl Fn() -> bool) {
+    for _ in 0..300 {
+        if check() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("never: {what}");
 }

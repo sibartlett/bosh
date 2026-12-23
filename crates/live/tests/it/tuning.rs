@@ -36,7 +36,7 @@ use live_api::{
 use playback::{Client, PlayState};
 use uuid::Uuid;
 
-use crate::common::{Home, connect, serve};
+use crate::common::{Home, connect, serve, until};
 
 /// How a feed's address answers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -397,17 +397,6 @@ fn viewer(n: u128, admin: bool, name: &str) -> Viewer {
 /// Whether `stream` ends within a few seconds: its response closes.
 async fn ends(stream: &mut LiveStream) -> bool {
     tokio::time::timeout(Duration::from_secs(3), async { while stream.next().await.is_some() {} }).await.is_ok()
-}
-
-/// Waits until `check` holds, for a few seconds at most.
-async fn until(what: &str, check: impl Fn() -> bool) {
-    for _ in 0..200 {
-        if check() {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    panic!("never: {what}");
 }
 
 #[tokio::test]
