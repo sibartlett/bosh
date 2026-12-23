@@ -42,11 +42,15 @@ waiting for its artwork.
 To investigate a failure in **Activity → Tasks**, follow these steps.
 
 1. Under **Past runs**, choose the **Kind** of work and select **Failed**.
-2. Read the reason. If you see **Which**, open it to find the affected files.
-3. Fix the cause, then use the retry button if one appears.
-   - **Try again** retries one failed job or one video’s seek previews.
-   - **Try them again** under **Which** retries all eligible files
-     from that run together.
+2. Find the failure and read the reason.
+   - If **Reading files** shows **Which**, open it to see the files
+     Bosh couldn’t read.
+   - For **Seek previews**, look for a separate row with the video’s
+     file path. On the nightly summary, **Which** lists only videos
+     whose previews Bosh made that night.
+3. Fix the cause, then choose **Try again** if it’s available beside
+   the failed job or video. For **Reading files**, **Try them again**
+   under **Which** retries all eligible files from that run together.
 4. Switch back to **Everything** to check the result.
 
 ## Choose server quiet hours

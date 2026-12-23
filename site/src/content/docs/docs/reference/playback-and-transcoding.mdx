@@ -74,18 +74,21 @@ found on this server, see [Use hardware acceleration](/docs/managing-your-server
 
 ## Track down buffering
 
-1. While the picture stalls, check **Right now** in **How it plays**.
-   If **Loaded** keeps saying **Waiting for data**, the player is
-   running out of video. If several seconds are loaded but **Dropped
-   frames** keeps climbing, try the same scene on another device.
-   The first device may be struggling to display the picture.
-2. For repeated waits, note the time, title, device and playback method.
-   Ask an administrator to find that device in [Activity → Now playing](/docs/managing-your-server/monitor-your-server/#whos-watching-right-now)
-   and open **How it plays** while you’re still watching.
+If the [player checks](/docs/troubleshooting/playback/#the-picture-keeps-buffering)
+show **Waiting for data** repeatedly, ask an administrator to compare
+what you see with Activity while you’re still watching.
+
+1. Open **Settings → How it plays** in the player. Tell the administrator
+   the title, device, playback method and when the picture stalled.
+   Include your time zone if you’re away from home.
+2. Ask the administrator to find your device in [Activity → Now playing](/docs/managing-your-server/monitor-your-server/#whos-watching-right-now)
+   and open **How it plays**. Compare the **Video** and **Audio** rows.
 3. Choose a test based on how the movie plays.
-   - For **Direct Play** away from home, ask the administrator to check
-     **Activity → Dashboard → Sending now** for other traffic sharing
-     the server’s upload. Try a stronger connection.
+   - For **Direct Play** or **Direct Stream** away from home, ask the
+     administrator to check [Dashboard → Sending now](/docs/managing-your-server/monitor-your-server/#was-the-server-busy-when-playback-stalled)
+     for streams or downloads sharing the server’s upload. Other
+     administrators’ streams may be hidden, so ask the owner to check
+     if needed. Try the scene again when the connection is quieter.
    - If Bosh is converting video, try a [different copy](/docs/troubleshooting/playback/#find-out-whats-affected)
      if one is available. Ask the administrator to check **Now playing**
      again to see whether the new copy plays without video conversion.

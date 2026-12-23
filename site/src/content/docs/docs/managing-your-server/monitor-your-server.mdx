@@ -32,8 +32,9 @@ If they stop, choose **Try now**.
 <figcaption>In the [demo’s simulated session](/demo/activity), open **How it plays** to check Riley’s stream without interrupting it.</figcaption>
 </figure>
 
-Above the cards, **Sending** shows the rate for the visible streams
-in megabits per second (Mbps). **Transcoder** counts sessions using
+Above the cards, **Sending** adds up the bitrates of the visible
+streams in megabits per second (Mbps). For actual traffic, check
+**Dashboard → Sending now**. **Transcoder** counts sessions using
 the transcoder and shows how many convert video. Repackaging a file
 can use the transcoder without converting the picture.
 
@@ -64,10 +65,13 @@ for work that’s already finished. If the same files keep failing,
    or app listed for that device. On an iPhone or iPad, open Bosh
    [from the Home Screen](/docs/using-bosh/watch-offline/#before-you-start).
    Stay connected while **Downloading** shows the transfer progress.
-3. On the receiving device, choose the profile shown in Activity.
-   Open **Downloads → This device** and look
-   for the title under **On this device** before
-   [going offline](/docs/using-bosh/watch-offline/#find-your-downloads).
+3. Check the receiving device even if the row is missing. Both
+   collected and failed downloads leave the queue. Choose the profile
+   that requested the download and open **Downloads → This device**.
+   - Under **On this device**, look for the title before
+     [going offline](/docs/using-bosh/watch-offline/#find-your-downloads).
+   - If it’s under **Failed**, read the reason, fix the problem and
+     choose **Try again**.
 
 <figure>
 
@@ -86,6 +90,10 @@ Open **Dashboard** and choose **24 hours** to compare hours, or **7 days**
 or **30 days** to compare days. Choose **Show as a table** below a chart
 to compare exact values.
 
+Charts use the server’s time zone. **History** uses your browser’s.
+If they differ, check **Settings → Server → Time zone** and convert
+the time of the stall to the server’s clock before looking it up.
+
 - **The processor** shows average use for each hour or day. If the
   whole computer was busy but Bosh used very little, check what else
   was running. Compare **Memory** the same way.
@@ -94,8 +102,10 @@ to compare exact values.
   configured limit. The [hardware acceleration](/docs/managing-your-server/hardware-acceleration/)
   percentage, when shown, covers all conversions over the selected period.
 - **The network** shows how much data Bosh sent at home and away.
-  For a problem happening now, check **Sending now** for the busiest
-  clients over the last ten seconds. Downloads also use bandwidth.
+  **Sending now** measures what Bosh sent over the last ten seconds,
+  including downloads. It lists the busiest devices for profiles you
+  can see, plus clients that haven’t signed in. If you suspect other
+  traffic, ask the owner to check for streams you can’t see.
 - **Free space** shows what each disk holds and how much room it has
   now. If downloads are waiting, [check the disk with the data folder](/docs/managing-your-server/manage-background-work/#when-disk-space-is-low).
 
