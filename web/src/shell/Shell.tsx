@@ -20,7 +20,7 @@ import {
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Link, matchPath, NavLink, useLocation, useMatch } from "react-router";
-import { api, call, Failure, isAdmin, type Library, type Me } from "../api";
+import { api, call, Failure, isAdmin, usesServerTransport, type Library, type Me } from "../api";
 import { locale } from "../i18n";
 import {
   BrandIcon,
@@ -683,8 +683,11 @@ const tabItem =
 
 function DownloadsLink({ className, children }: { className: string; children: ReactNode }) {
   const current = useMatch("/downloads/*");
+  const other = useMatch("/downloads/other");
+  // The demo's page sends this on to Other devices: from there, that's no step to go back over.
+  const again = (other && !usesServerTransport()) || undefined;
   return (
-    <Link to="/downloads" className={className} aria-current={current ? "page" : undefined}>
+    <Link to="/downloads" replace={again} className={className} aria-current={current ? "page" : undefined}>
       {children}
     </Link>
   );
