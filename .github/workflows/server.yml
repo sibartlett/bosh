@@ -104,11 +104,21 @@ jobs:
         with:
           toolchain: stable
       - run: rustup toolchain install
+      # rust-cache's key leaves out the root Cargo.toml, whose profiles decide
+      # how the cached crates were compiled. Only the dev and test ones are added:
+      # the rest of the file changes with every new crate.
+      - &profiles
+        name: Hash the build profiles
+        id: profiles
+        shell: bash
+        run: |
+          hash=$(awk '/^\[/ { keep = /^\[profile\.(dev|test)[].]/ } keep && !/^#/' Cargo.toml | git hash-object --stdin)
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
       # Keep the CLI and its install records with Cargo's dependencies.
       # Workspace crates must build again against the freshly migrated DB.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: sqlx-cli-${{ env.SQLX_CLI_VERSION }}-sqlite
+          key: sqlx-cli-${{ env.SQLX_CLI_VERSION }}-sqlite-${{ steps.profiles.outputs.hash }}
           cache-bin: true
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       - run: cargo install sqlx-cli --version "$SQLX_CLI_VERSION" --no-default-features --features sqlite --locked
@@ -189,11 +199,13 @@ jobs:
           flags="-Clink-arg=-B$gcc_ld -Clink-arg=-fuse-ld=lld"
           echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS=$flags" >> "$GITHUB_ENV"
           echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTDOCFLAGS=$flags" >> "$GITHUB_ENV"
+      - *profiles
       # On Windows, restoring dependencies costs less than unpacking a
       # compiler snapshot when changes to shared crates force a rebuild.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: runner.os == 'Windows'
         with:
+          key: ${{ steps.profiles.outputs.hash }}
           workspaces: . -> ../dev-drive/target
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2

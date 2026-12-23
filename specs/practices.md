@@ -294,6 +294,7 @@ Checked by hand, in two tiers:
   Windows server tests use Cargo and `rust-cache` to reuse dependencies
   separately for each architecture. Only pushes to `main` save these
   caches. Pull requests and manual runs can restore them.
+  `rust-cache`'s keys include a hash of the root `Cargo.toml`'s dev and test profiles.
 - SQLx checks the saved queries in parallel with Clippy. Its own
   `rust-cache` keeps the SQLx CLI with SQLite support and compiled
   dependencies. The job always migrates a new database and checks the
