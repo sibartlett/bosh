@@ -1,20 +1,21 @@
 ---
 title: Get back into Bosh
-description: Reset a forgotten password or a lost second step from the server's computer.
+description: Recover your account if you forgot your password or lost your second step.
 sidebar:
   order: 5
 ---
 
 If you’ve lost the device you sign in with, try a [recovery code](/docs/managing-your-household/two-step-sign-in/#sign-in-with-a-code)
-or a passkey on another device. If you’re still locked out, ask an
-administrator to reset your password or turn off two-step sign-in
-in **Settings → Users**.
+or a passkey on another device. If you’re still locked out, follow the
+steps for your role.
 
-Use the commands below if you run the server and no other administrator
-can help you sign in.
-
-You’ll need access to the command line on the computer running Bosh.
-Stop the server before running either command, then start it again.
+- **Member.** Ask an administrator for help. In **Settings → Users**,
+  they can reset your password or turn off two-step sign-in.
+- **Administrator.** Ask the server owner. Only the owner can make
+  those changes for an administrator.
+- **Owner.** Use the commands below. You’ll need access to the command
+  line on the computer running Bosh. Stop the server before running
+  either command, then start it again.
 
 ## Choose the command
 

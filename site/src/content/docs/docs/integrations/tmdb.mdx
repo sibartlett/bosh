@@ -108,9 +108,16 @@ remove the variable and any secret mount you added, then run
 
 ### Missing posters
 
-If the title is right but the poster is missing, check whether TMDB
-has a poster for that movie. If summaries appear but many posters are
-missing, check that the server can reach `image.tmdb.org` over HTTPS.
+If one movie has the right title but no poster, check whether TMDB
+has a poster for that movie.
+
+If many posters are missing, check whether the movies have summaries.
+
+- **Summaries are missing too.** Ask an administrator to
+  [check the TMDB connection](#if-details-are-missing).
+- **Summaries appear.** Ask an administrator to check that the server
+  can reach `image.tmdb.org` over HTTPS. Bosh automatically retries
+  failed poster downloads.
 
 ## Credits
 
