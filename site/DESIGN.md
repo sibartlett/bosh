@@ -97,6 +97,11 @@ bookmark the steps for their server. Follow a task in the order someone does
 it, and branch where the app asks for the same choice. Explain what an undo
 or a restore brings back, and put recovery steps before disruptive changes.
 
+**Manage notifications.** Start with following a show and finding the
+alert in the bell. Use _Caminandes_ to show what Undo restores. Separate
+profile choices from browser permission and services an administrator
+offers. Help readers trace a missing alert from the bell to its destination.
+
 Use the same sample household in guides about profiles, limits and downloads,
 so readers can check what Maya sees in the demo. Name simulated actions beside
 their links. Leave section links on the guide itself.
