@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { stopTv, turnOnTv } from "../shell/tv";
 import { events, serve, start, type Handler } from "../testing";
-import { ageOf, birthdayAge, nextBirthday, ratingFor } from "./data";
+import { ageOf, birthdayAge, countryInWords, nextBirthday, ratingFor } from "./data";
 import { forgetLabelsOpened, labelsLine } from "./Labels";
 import { forgetSeesOpened } from "./SeesPanel";
 import { limitsServer, ratings } from "./testing";
@@ -129,6 +129,23 @@ test("a birthday's age goes up as its month begins in the server's time zone, as
   start(kidsPage);
   expect(await screen.findByText("Kids is held to age 10.")).toBeTruthy();
   expect(screen.getByText("11 on March 1, 2028, and the limit ends at 21.")).toBeTruthy();
+});
+
+test("an age's readout names the country as What Kids sees does (#491)", async () => {
+  const server = limitsServer(KIDS, { age: { how: "age", age: 9 } });
+  signedIn(server.routes, { ...owner, server: { country: "GB" } });
+  start(kidsPage);
+  expect(await screen.findByText(/About PG in the UK\./)).toBeTruthy();
+  const panel = await screen.findByRole("complementary", { name: "Kids' limits, in short" });
+  expect(await within(panel).findByText(/\(PG in the UK\)/)).toBeTruthy();
+});
+
+test("a country is named in the server's words, or by its code where it has none", () => {
+  expect(countryInWords("GB")).toBe("the UK");
+  expect(countryInWords("us")).toBe("the US");
+  expect(countryInWords("NL")).toBe("the Netherlands");
+  expect(countryInWords("DE")).toBe("Germany");
+  expect(countryInWords("XX")).toBe("XX");
 });
 
 test("the labels' summary leaves idle labels out", () => {
