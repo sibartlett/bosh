@@ -46,7 +46,7 @@ bosh-transcoder [OPTIONS]
 | `--max-jobs <N>` | `BOSH_TRANSCODER_MAX_JOBS` | 8 | Concurrent FFmpeg transcodes (transcode slots). |
 | `--max-hw-jobs <N>` | `BOSH_TRANSCODER_MAX_HW_JOBS` | 8 | Concurrent hardware encoder sessions. Extra jobs encode in software. |
 | `--cpu-decode <auto\|never>` | `BOSH_TRANSCODER_CPU_DECODE` | `auto` | Whether the CPU may decode jobs the GPU can't keep ahead ([Sharing the GPU](#sharing-the-gpu)). |
-| `--probe-concurrency <N>` | – | 8 | Concurrent probes and extractions. |
+| `--probe-concurrency <N>` | – | 8 | Concurrent probes and extractions. Files on one drive take half the probes at most ([Drives that don't answer](#drives-that-dont-answer)). |
 | `--max-previews <N>` | `BOSH_TRANSCODER_MAX_PREVIEWS` | 5 (1 where runs can't be paused: macOS) | Seek-preview sets made at once, 1 to 16 ([Media](#media)). Pley's server sent no more: one for a title someone opens, four for the libraries. 1 makes them one at a time. |
 | `--announce` | – | off | Print `{"event":"listening","addr":"…"}` on stdout once ready. |
 | `--exit-with-parent` | – | off | Exit when stdin closes (managed mode). |
@@ -260,11 +260,11 @@ a flag:
 `POST /v1/probe` takes `{path, urgent?}` and returns `MediaInfo`, cached per file
 version (path, size, modification time). With `urgent` (someone waits to
 play the media), it waits for no playback starting and runs on the slots
-of a job's own probe. Probes share `--probe-concurrency`
-with extractions, except a job's own probe of its file (when the server's
-`media` lacks what the job needs, such as the start time a remux needs):
-a playback waits for it, so it runs on two slots of its own rather than in
-line behind a library scan's. The log says how long each job took to make,
+of a job's own probe. At most `--probe-concurrency` run at once, but for a
+job's own probe of its file (when the server's `media` lacks what the job
+needs, such as the start time a remux needs) and a subtitle track's that
+someone waits for (`urgent`): two more slots are kept for those, so that they
+don't wait in line behind a library scan's. The log says how long each job took to make,
 of it probing and reading keyframes, and how long after it its first
 segment was out.
 
@@ -284,12 +284,41 @@ shorter. So a little is read of the middle of a file it has read. If that
 fails, and does in two places more (a bad sector alone doesn't count), the
 probe answers `internal` and isn't cached.
 
-Each drive or share has a few such reads at once, so files on one that doesn't
-answer hold up none of another's reads. Those of a probe someone waits for
-(`urgent`, or a job's own) are apart from a library scan's. A Matroska or MP4
-file, which says how long it is, isn't tried in its middle while files that
-don't answer hold every read of its drive. An address
+A Matroska or MP4 file, which says how long it is, isn't tried in its middle
+while files that don't answer hold every such read of its drive. An address
 ([Remote inputs](#remote-inputs)) isn't tried either way.
+
+#### Drives that don't answer
+
+A share can hang rather than fail (NFS mounted `hard`, a server that went
+away). What asks it about a file then waits for as long as that lasts, and
+can't be stopped, so each drive or share has a limited part in what the
+transcoder does at once, and files on the others go on:
+
+| At once, for the files of one drive or share | At most |
+|---|---|
+| Looking a file up, which starts every request that names one | 4, and 4 that someone waits for |
+| Reading a file's first bytes, for a probe | 4, and 4 that someone waits for |
+| Trying whether a file can be read | `--probe-concurrency` (8), and 2 that someone waits for |
+| Probes | half of `--probe-concurrency`, rounded up (4), and 2 that someone waits for: one on the slots kept for those, one on the others |
+
+- The first three each hold a thread until the drive answers, never one that
+  answers requests: 26 at most for each drive by default.
+- Two shares that hang at once can take every slot for probes, until FFprobe
+  is stopped after two minutes.
+- A file that isn't told of within a minute, the wait for a turn included, or
+  that the system can't tell of now (its share dropped, no permission),
+  answers `internal`: it may be fine, and isn't taken for missing. Seek
+  previews answer `not_found`, and reading ahead skips it after 10 seconds.
+- Addresses count as on one drive.
+- A file is looked up by where its path says it is: the mount it is under on
+  Linux, the folder in `/Volumes` on macOS, the drive's letter or the share on
+  Windows. A path through a symbolic link counts where the link is. Once it
+  is found, the system says which drive it is on.
+- Reads that follow a look-up that was answered (a file's subtitle blocks, key
+  frames, fonts and seek previews, and FFmpeg's own) have no limit for each
+  drive, only those of their kind. A share that hangs in the middle of
+  them holds their turns.
 
 #### Remote inputs
 
@@ -386,9 +415,8 @@ each sheet holds `columns × rows` of them, left to right, top to bottom.
   probe that timed out (a share whose disks sleep) or couldn't start: the
   file may be fine. One FFmpeg couldn't open, and that can be read after, is
   tried once more. A file that isn't there, or whose share doesn't answer within a
-  minute, answers `not_found`. Four files at most get this first look at once,
-  their wait for a turn counted in the minute: a share that never answers
-  holds no more than four threads for it, however often it is asked.
+  minute ([Drives that don't answer](#drives-that-dont-answer)), answers
+  `not_found`.
 - A set whose file can't be read to its end (its share drops, a bad sector,
   a cloud mount that errors) is cut short, though FFmpeg exits as if it were
   whole, once it has a picture: its log tells (FFmpeg 6.1 and later).
@@ -431,6 +459,7 @@ each sheet holds `columns × rows` of them, left to right, top to bottom.
 | `path` | the file |
 | `stream_index?` | the embedded text track. Without it, `path` is itself a subtitle file. |
 | `partial?` | embedded tracks: answer within a few seconds (below) |
+| `urgent?` | someone waits for it: the probe an embedded track may need takes the slots of a playback's ([Media](#media)), rather than wait in line behind a library scan's. Missing, it waits in line. The request that starts the track's extraction decides. |
 
 With `partial`, the answer is the whole track when it is done within a few
 seconds (as a rule, when it can be read through the file's Cues). Otherwise it
@@ -2169,7 +2198,9 @@ tracks, laced blocks, a track's own timestamp scale, cues out of order or
 pointing at the wrong block, mkvmerge's `S_TEXT/WEBVTT`, and the other cases
 `src/matroska.rs` checks. A track the Cues couldn't give goes straight to
 FFmpeg next time, unless it is a picture track whose read failed past the
-blocks around the player (a busy disk can run it out of time).
+blocks around the player (a busy disk can run it out of time). Nor does a track
+whose read failed because the file couldn't be read (its share dropped, a bad
+sector): its Cues are tried again once a failed pass is forgotten.
 
 - Every text track comes out in one pass over the file, with a time limit of
   20 minutes or the time to read the file at 10 MB/s, whichever is longer. A

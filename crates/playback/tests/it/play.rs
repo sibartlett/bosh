@@ -1126,7 +1126,7 @@ async fn text_subtitles_come_beside_the_file_as_webvtt_and_the_choice_is_kept() 
     };
     assert!(!complete, "the cues so far, the rest asked for again");
     let asked = fake.subtitles.lock().unwrap().last().cloned().unwrap();
-    assert!(asked.path.ends_with("Heat (1995).mkv") && asked.partial, "{asked:?}");
+    assert!(asked.path.ends_with("Heat (1995).mkv") && asked.partial && asked.urgent, "{asked:?}");
 
     // Asked again without a choice: the one kept, by what the track is like.
     s.later(1);

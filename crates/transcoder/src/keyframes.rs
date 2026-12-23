@@ -25,9 +25,9 @@ use crate::extract::rescale;
 use crate::ffmpeg::Ffmpeg;
 use crate::fingerprint::{is_key, time_base};
 use crate::metrics::Metrics;
-use crate::probe::Unread;
+use crate::probe::{Found, Unread};
 use crate::source::Source;
-use crate::util::{MEDIA_INPUT_OPTIONS, background_priority, file_key, input_arg, touch, write_atomically};
+use crate::util::{MEDIA_INPUT_OPTIONS, background_priority, input_arg, touch, write_atomically};
 
 const MEMORY_ENTRIES: usize = 256;
 /// How long creating a job may spend reading a file's own index (only walking
@@ -115,10 +115,10 @@ impl KeyframeStore {
         store
     }
 
-    /// Cached keyframe times (ms) for `path`, if an index exists.
-    pub fn get(&self, path: &Path) -> Option<Arc<Vec<i64>>> {
-        let key = file_key(path).ok()?;
-        if let Some(hit) = self.memory.lock().get(&key) {
+    /// Cached keyframe times (ms) for `file`, if an index exists.
+    pub fn get(&self, file: &Found) -> Option<Arc<Vec<i64>>> {
+        let key = &file.key;
+        if let Some(hit) = self.memory.lock().get(key) {
             return Some(hit.clone());
         }
         let file = self.dir.join(format!("{key}.txt"));
@@ -130,19 +130,19 @@ impl KeyframeStore {
         // In use: cache pruning keeps it.
         touch(&file);
         let times = Arc::new(times);
-        self.remember(key, times.clone());
+        self.remember(key.clone(), times.clone());
         Some(times)
     }
 
     /// Like [`get`](Self::get), but without a cached index first reads the
     /// file's own (Matroska cues, MP4 sample tables), which takes
     /// milliseconds.
-    pub async fn get_or_read(self: &Arc<Self>, path: &Path) -> Option<Arc<Vec<i64>>> {
-        if let Some(hit) = self.get(path) {
+    pub async fn get_or_read(self: &Arc<Self>, found: &Found) -> Option<Arc<Vec<i64>>> {
+        if let Some(hit) = self.get(found) {
             return Some(hit);
         }
-        let key = file_key(path).ok()?;
-        let remote = crate::source::is_remote(path);
+        let (path, key) = (found.path.clone(), found.key.clone());
+        let remote = crate::source::is_remote(&path);
         let budget = if remote { REMOTE_READ_BUDGET } else { READ_BUDGET };
         let deadline = Instant::now() + budget;
         // An address is read once at a time: another job waits for that
@@ -151,9 +151,9 @@ impl KeyframeStore {
             while Instant::now() < deadline && self.reading.lock().contains(&key) {
                 tokio::time::sleep(Duration::from_millis(100)).await;
             }
-            return self.get(path);
+            return self.get(found);
         }
-        let (store, file, started) = (self.clone(), path.to_path_buf(), Instant::now());
+        let (store, file, started) = (self.clone(), path, Instant::now());
         // A file's index past the budget is the background scan's; an
         // address has none, so its reading goes on to the end.
         let until = (!remote).then_some(budget);
@@ -184,19 +184,19 @@ impl KeyframeStore {
     /// for an address ([`crate::source`]): reading every packet would fetch
     /// all of its media. Nor for a file whose scan has just failed
     /// ([`SCANS_APART`]).
-    pub fn request(&self, path: &Path) {
+    pub fn request(&self, file: &Found) {
+        let Found { path, key, .. } = file;
         if crate::source::is_remote(path) {
             return;
         }
-        let Ok(key) = file_key(path) else { return };
-        if self.memory.lock().contains_key(&key) || self.dir.join(format!("{key}.txt")).exists() {
+        if self.memory.lock().contains_key(key) || self.dir.join(format!("{key}.txt")).exists() {
             return;
         }
-        if self.failed.lock().get(&key).is_some_and(|at| at.elapsed() < SCANS_APART) {
+        if self.failed.lock().get(key).is_some_and(|at| at.elapsed() < SCANS_APART) {
             return;
         }
         if self.pending.lock().insert(key.clone()) {
-            let _ = self.queue.send((key, path.to_path_buf()));
+            let _ = self.queue.send((key.clone(), path.clone()));
         }
     }
 
@@ -307,6 +307,7 @@ fn keyframe(line: &str, base: (i64, i64)) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::util::file_key;
 
     fn store(dir: &Path) -> Arc<KeyframeStore> {
         store_with(dir, dir.join("no-ffmpeg"))
@@ -318,22 +319,22 @@ mod tests {
         let movie = dir.path().join("movie.mp4");
         std::fs::write(&movie, b"frames").unwrap();
         let keyframes = store(dir.path());
-        assert!(keyframes.get(&movie).is_none());
+        assert!(keyframes.get(&Found::now(&movie)).is_none());
         keyframes.save(&file_key(&movie).unwrap(), vec![0, 2_002, 4_004]).await;
-        assert_eq!(keyframes.get(&movie).as_deref(), Some(&vec![0, 2_002, 4_004]));
+        assert_eq!(keyframes.get(&Found::now(&movie)).as_deref(), Some(&vec![0, 2_002, 4_004]));
         // On disk too: a new store (a restarted transcoder) finds it.
         let restarted = store(dir.path());
-        assert_eq!(restarted.get(&movie).as_deref(), Some(&vec![0, 2_002, 4_004]));
+        assert_eq!(restarted.get(&Found::now(&movie)).as_deref(), Some(&vec![0, 2_002, 4_004]));
         // An index exists: no scan is queued.
-        restarted.request(&movie);
+        restarted.request(&Found::now(&movie));
         assert!(restarted.pending.lock().is_empty());
         // A replaced file needs a new index; empty ones are never stored.
         std::fs::write(&movie, b"other frames").unwrap();
-        assert!(restarted.get(&movie).is_none());
+        assert!(restarted.get(&Found::now(&movie)).is_none());
         restarted.save(&file_key(&movie).unwrap(), vec![]).await;
-        assert!(restarted.get(&movie).is_none());
+        assert!(restarted.get(&Found::now(&movie)).is_none());
         // Neither Matroska nor MP4 inside: it waits for a scan.
-        assert!(restarted.get_or_read(&movie).await.is_none());
+        assert!(restarted.get_or_read(&Found::now(&movie)).await.is_none());
         // Nothing half-written is left behind.
         let leftovers: Vec<_> = std::fs::read_dir(dir.path().join("keyframes"))
             .unwrap()
@@ -398,20 +399,20 @@ mod tests {
         let runs = || std::fs::read_to_string(&runs).unwrap().lines().count();
 
         std::fs::write(&cut, b"").unwrap();
-        keyframes.request(&movie);
+        keyframes.request(&Found::now(&movie));
         scanned(&keyframes).await;
-        assert_eq!((keyframes.get(&movie), runs()), (None, 1));
+        assert_eq!((keyframes.get(&Found::now(&movie)), runs()), (None, 1));
         assert_eq!(std::fs::read_dir(dir.path().join("keyframes")).unwrap().count(), 0);
         // Not read again at once, as each job and item page asks...
         std::fs::remove_file(&cut).unwrap();
-        keyframes.request(&movie);
+        keyframes.request(&Found::now(&movie));
         assert!(keyframes.pending.lock().is_empty());
         // ...but a while later.
         let Some(long_ago) = Instant::now().checked_sub(SCANS_APART) else { return };
         keyframes.failed.lock().values_mut().for_each(|at| *at = long_ago);
-        keyframes.request(&movie);
+        keyframes.request(&Found::now(&movie));
         scanned(&keyframes).await;
-        assert_eq!((keyframes.get(&movie).as_deref(), runs()), (Some(&vec![0, 2_000]), 2));
+        assert_eq!((keyframes.get(&Found::now(&movie)).as_deref(), runs()), (Some(&vec![0, 2_000]), 2));
     }
 
     /// H.264 in AVI has no times, however often it is read through.
@@ -422,10 +423,10 @@ mod tests {
         std::fs::write(&movie, b"not really a film").unwrap();
         let ffmpeg = crate::testing::program(dir.path(), "exit 0", "exit /b 0");
         let keyframes = store_with(dir.path(), ffmpeg);
-        keyframes.request(&movie);
+        keyframes.request(&Found::now(&movie));
         scanned(&keyframes).await;
-        assert!(keyframes.get(&movie).is_none());
-        keyframes.request(&movie);
+        assert!(keyframes.get(&Found::now(&movie)).is_none());
+        keyframes.request(&Found::now(&movie));
         assert!(keyframes.pending.lock().is_empty());
     }
 
@@ -510,12 +511,12 @@ mod tests {
         let movie = dir.path().join("movie.m4v.part");
         std::fs::write(&movie, tiny_mp4()).unwrap();
         let keyframes = store(dir.path());
-        assert_eq!(keyframes.get_or_read(&movie).await.as_deref(), Some(&vec![0, 1_000, 2_000]));
+        assert_eq!(keyframes.get_or_read(&Found::now(&movie)).await.as_deref(), Some(&vec![0, 1_000, 2_000]));
         // Saved: a restarted transcoder has it without reading the file.
-        assert_eq!(store(dir.path()).get(&movie).as_deref(), Some(&vec![0, 1_000, 2_000]));
+        assert_eq!(store(dir.path()).get(&Found::now(&movie)).as_deref(), Some(&vec![0, 1_000, 2_000]));
         // A damaged one is left to the background scan.
         let broken = dir.path().join("broken.mp4");
         std::fs::write(&broken, &tiny_mp4()[..60]).unwrap();
-        assert!(keyframes.get_or_read(&broken).await.is_none());
+        assert!(keyframes.get_or_read(&Found::now(&broken)).await.is_none());
     }
 }

@@ -1960,6 +1960,11 @@ pub struct SubtitleRequest {
     /// asks for what's new alone, not the whole of it each time.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub after: u64,
+    /// A player waits for it: the probe the track may need first isn't in line
+    /// behind a library scan's. Taken by the request that starts the reading
+    /// of the track.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub urgent: bool,
 }
 
 fn is_zero(n: &u64) -> bool {
@@ -2431,6 +2436,16 @@ mod tests {
         // Nothing to go by: the file's.
         let unknown = MediaStream { dv_level: Some(10), ..Default::default() };
         assert_eq!((unknown.dv_level_needed(), unknown.dv_level_named()), (None, Some(10)));
+    }
+
+    #[test]
+    fn subtitles_nobody_says_they_wait_for_arent_urgent() {
+        let asked = r#"{"path":"/m/a.mkv","stream_index":2}"#;
+        assert!(!serde_json::from_str::<SubtitleRequest>(asked).unwrap().urgent);
+        let request = SubtitleRequest { path: "/m/a.mkv".into(), ..Default::default() };
+        assert!(!serde_json::to_string(&request).unwrap().contains("urgent"));
+        let urgent = SubtitleRequest { urgent: true, ..request };
+        assert_eq!(serde_json::from_str::<SubtitleRequest>(&serde_json::to_string(&urgent).unwrap()).unwrap(), urgent);
     }
 
     #[test]

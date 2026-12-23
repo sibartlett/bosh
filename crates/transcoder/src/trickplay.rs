@@ -54,8 +54,8 @@ use crate::ffmpeg::Ffmpeg;
 use crate::plan::{
     PLACEBO_CURVE, PLACEBO_FALLBACK_PEAK, PLACEBO_STATIC_PEAK, ZSCALE_TONEMAP, placebo_still_options, untagged_hdr_fix,
 };
-use crate::probe::{Drive, Prober, Unread, Waits, probe_error};
-use crate::util::{MEDIA_INPUT_OPTIONS, background_priority, file_key_of, input_arg, touch};
+use crate::probe::{Prober, Unread, Waits, probe_error};
+use crate::util::{MEDIA_INPUT_OPTIONS, background_priority, input_arg, touch};
 
 const COLUMNS: u32 = 10;
 const ROWS: u32 = 10;
@@ -73,10 +73,6 @@ const TIMEOUT: Duration = Duration::from_secs(60 * 60);
 /// How long the file is waited for at first: a share whose disks spin up
 /// answers within it.
 pub const FILE_LOOK: Duration = Duration::from_secs(60);
-/// Files looked at at once at most: a share that doesn't answer holds a
-/// blocking thread for each, and no more than these, however often its
-/// files are asked for again.
-const LOOKS_AT_ONCE: usize = 4;
 /// Sets whose fetched sheets are tracked at once (sets fetched only in part
 /// are forgotten beyond that, and left to cache pruning), and files whose read
 /// errors are counted (beyond that it is the storage that fails, not those
@@ -118,8 +114,6 @@ pub struct Trickplay {
     /// for what it wants first. Further requests wait their turn.
     limiter: Semaphore,
     runs: usize,
-    /// First looks at files ([`LOOKS_AT_ONCE`]).
-    looks: Arc<Semaphore>,
     /// One generation per set, the lock forgotten however it ends.
     locks: Locks,
     /// Sheets fetched so far, per set.
@@ -324,13 +318,13 @@ fn threads(quota: Option<f64>) -> Option<String> {
 pub async fn bounded<T: Send + 'static>(
     permits: Arc<Semaphore>,
     wait: Duration,
-    look: impl FnOnce() -> Option<T> + Send + 'static,
+    look: impl FnOnce() -> T + Send + 'static,
 ) -> Result<Option<T>, JoinError> {
     let run = async move {
         let Ok(permit) = permits.acquire_owned().await else { return Ok(None) };
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            look()
+            Some(look())
         })
         .await
     };
@@ -399,7 +393,6 @@ impl Trickplay {
             dir,
             limiter: Semaphore::new(runs),
             runs,
-            looks: Arc::new(Semaphore::new(LOOKS_AT_ONCE)),
             locks: Mutex::default(),
             served: Mutex::default(),
             read_errors: Mutex::default(),
@@ -504,24 +497,17 @@ impl Trickplay {
 
     pub async fn generate(&self, req: &TrickplayRequest) -> ApiResult<TrickplayInfo> {
         let path = Path::new(&req.path);
-        // One look at the file, off the async workers: a share whose disks
-        // sleep takes seconds to answer, and one that doesn't answer in a
-        // minute, its turn included, is taken for one that isn't there (it
-        // may be later).
-        let file = path.to_owned();
-        let looked = bounded(self.looks.clone(), FILE_LOOK, move || {
-            let meta = std::fs::metadata(&file).ok().filter(|meta| meta.is_file())?;
-            Some((file_key_of(&file, &meta), meta.len(), Drive::told(&file, &meta)))
-        })
-        .await;
-        let (key, size, drive) = match looked.map_err(|e| ApiError::Internal(e.into()))? {
-            Some(found) => found,
-            None => return Err(ApiError::NotFound(format!("file not found: {}", req.path))),
+        // One on a share that doesn't answer is taken for one that isn't
+        // there (it may be later).
+        let file = match self.prober.look_up(path, Waits::Background).await {
+            Ok(found) if found.is_file => found,
+            _ => return Err(ApiError::NotFound(format!("file not found: {}", req.path))),
         };
-        self.readable(&key)?;
-        let media = match self.prober.probe(path).await {
+        let (key, size) = (&file.key, file.len);
+        self.readable(key)?;
+        let media = match self.prober.probe_found(&file, Waits::Background).await {
             Ok(media) => media,
-            Err(err) if err.is::<Unread>() => return Err(self.unread(&key, err)),
+            Err(err) if err.is::<Unread>() => return Err(self.unread(key, err)),
             Err(err) => return Err(probe_error(err)),
         };
         let video = media.video().ok_or_else(|| ApiError::BadRequest("the file has no video".into()))?;
@@ -547,7 +533,7 @@ impl Trickplay {
         }
         let _permit = self.limiter.acquire().await.map_err(|e| ApiError::Internal(e.into()))?;
         // The run this one waited for may have met a read error.
-        self.readable(&key)?;
+        self.readable(key)?;
 
         let caps = &self.ff.caps;
         let codec = video.decode_key();
@@ -622,13 +608,13 @@ impl Trickplay {
                 // The probe may have met the same trouble: ffprobe then takes
                 // an MPEG-TS file, whose length is read off its end, for a
                 // shorter one, and says nothing.
-                self.prober.forget(&key);
-                if made > 0 && !self.given_up(&key) {
+                self.prober.forget(key);
+                if made > 0 && !self.given_up(key) {
                     break (made, Some(error));
                 }
                 if made == 0 {
                     // Not counted as a try: there is nothing to keep.
-                    self.read_failed(&key, 0);
+                    self.read_failed(key, 0);
                 }
                 // Not the file's failure: the server asks again later.
                 return Err(ApiError::Internal(error.into()));
@@ -641,9 +627,9 @@ impl Trickplay {
             // FFmpeg fails the same way on a damaged file and on one that
             // can't be read (its share dropped before enough of it was).
             if matches!(result, Err(ApiError::Failed(_)))
-                && let Some(unread) = self.prober.unread(path, &drive, Waits::Background).await
+                && let Some(unread) = self.prober.unread(&file, Waits::Background).await
             {
-                return Err(self.unread(&key, unread.into()));
+                return Err(self.unread(key, unread.into()));
             }
             // It couldn't be opened, and reads now: a share that reconnected,
             // unless it fails again.
@@ -728,7 +714,7 @@ impl Trickplay {
         tokio::fs::write(part.join("index.json"), serde_json::to_vec(&info).map_err(anyhow::Error::from)?).await?;
         let _ = tokio::fs::remove_dir_all(&dir).await;
         tokio::fs::rename(&part, &dir).await?;
-        self.read_errors.lock().remove(&key);
+        self.read_errors.lock().remove(key);
         if let Some(error) = cut_short {
             tracing::warn!("{}: {error}, again: its seek previews are kept as far as they go", path.display());
         }
@@ -1236,7 +1222,6 @@ mod tests {
             let looked = looked.clone();
             let look = move || {
                 looked.store(true, Ordering::SeqCst);
-                Some(())
             };
             assert_eq!(bounded(permits.clone(), wait, look).await.unwrap(), None);
         }
@@ -1245,7 +1230,7 @@ mod tests {
         for release in releases {
             release.send(()).unwrap();
         }
-        assert_eq!(bounded(permits, Duration::from_secs(10), || Some(3)).await.unwrap(), Some(3));
+        assert_eq!(bounded(permits, Duration::from_secs(10), || 3).await.unwrap(), Some(3));
     }
 
     #[tokio::test(start_paused = true)]
@@ -1253,7 +1238,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (trickplay, _, req) = without_ffmpeg(dir.path());
         // Every look is taken by files that don't answer.
-        let _taken = trickplay.looks.clone().acquire_many_owned(LOOKS_AT_ONCE as u32).await.unwrap();
+        let _taken = trickplay.prober.hold_look_ups(Path::new(&req.path), Waits::Background);
         let asked = tokio::time::Instant::now();
         assert!(matches!(trickplay.generate(&req).await, Err(ApiError::NotFound(_))));
         assert!(asked.elapsed() >= FILE_LOOK);

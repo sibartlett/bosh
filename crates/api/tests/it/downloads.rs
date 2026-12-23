@@ -80,6 +80,7 @@ struct Fake {
     conversions: Arc<Mutex<Vec<JobRequest>>>,
     deleted: Arc<Mutex<Vec<String>>>,
     reprobe: Arc<Mutex<Option<db::Db>>>,
+    subtitles: Arc<Mutex<Vec<SubtitleRequest>>>,
 }
 
 fn converted() -> Vec<u8> {
@@ -159,7 +160,8 @@ async fn file() -> Response {
     converted().into_response()
 }
 
-async fn subtitles(Json(request): Json<SubtitleRequest>) -> Response {
+async fn subtitles(State(fake): State<Fake>, Json(request): Json<SubtitleRequest>) -> Response {
+    fake.subtitles.lock().unwrap().push(request.clone());
     format!("WEBVTT\n\n00:00.000 --> 00:01.000\nTrack {}\n", request.stream_index.unwrap_or(-1)).into_response()
 }
 
@@ -559,6 +561,8 @@ async fn two_profiles_share_one_conversion_and_the_file_is_kept_once_both_collec
     assert_eq!(file["chunks"].as_array().unwrap().len(), 3);
     assert_eq!(file["subtitles"][0]["track"], 3);
     assert_eq!(file["subtitles"][0]["language"], "eng", "as the rest of playback names languages");
+    let asked = s.fake.subtitles.lock().unwrap().clone();
+    assert!(!asked.is_empty() && asked.iter().all(|asked| !asked.urgent), "nobody waits: {asked:?}");
     let vtt = s.send("nobody", Method::GET, file["subtitles"][0]["url"].as_str().unwrap(), None, None).await;
     assert_eq!(vtt.status(), StatusCode::OK);
     assert_eq!(s.collect(file).await, converted());

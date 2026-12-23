@@ -19,7 +19,7 @@ use transcoder_api::{Cue, CuesSource, Fingerprint, FingerprintRequest, FrameStat
 use crate::background::Background;
 use crate::error::{ApiError, ApiResult};
 use crate::ffmpeg::Ffmpeg;
-use crate::probe::{Drive, Prober, Waits};
+use crate::probe::{Prober, Waits};
 use crate::util::{MEDIA_INPUT_OPTIONS, background_priority, input_arg, secs};
 
 /// Chromaprint's default algorithm works on 11025 Hz audio in frames that
@@ -44,10 +44,8 @@ impl Fingerprinter {
         if !self.ff.caps.chromaprint {
             return Err(ApiError::BadRequest("this FFmpeg build has no chromaprint muxer".into()));
         }
-        let path = Path::new(&req.path);
-        if !path.is_file() {
-            return Err(ApiError::NotFound(format!("file not found: {}", req.path)));
-        }
+        let file = self.prober.file(&req.path, Waits::Background).await?;
+        let path = file.path.as_path();
         let start_ms = req.start_ms.max(0);
         let duration_ms = req.duration_ms.clamp(1_000, MAX_DURATION_MS);
         let map = match req.stream_index {
@@ -69,7 +67,7 @@ impl Fingerprinter {
 
         let _permit = self.limiter.acquire().await.map_err(|e| ApiError::Internal(e.into()))?;
         let ran = self.background.run(cmd, TIMEOUT);
-        let (raw, _) = self.prober.unless_unread(path, Waits::Background, ran).await?;
+        let (raw, _) = self.prober.unless_unread(&file, Waits::Background, ran).await?;
         Ok(Fingerprint { start_ms, item_seconds: ITEM_SECONDS, data: parse_raw(&raw) })
     }
 
@@ -77,10 +75,8 @@ impl Fingerprinter {
     /// stream. Only key frames are decoded (a few seconds apart), shrunk
     /// before measuring: cheap next to reading the file.
     pub async fn frames(&self, req: &FramesRequest) -> ApiResult<Frames> {
-        let path = Path::new(&req.path);
-        if !path.is_file() {
-            return Err(ApiError::NotFound(format!("file not found: {}", req.path)));
-        }
+        let file = self.prober.file(&req.path, Waits::Background).await?;
+        let path = file.path.as_path();
         let start_ms = req.start_ms.max(0);
         let duration_ms = req.duration_ms.clamp(1_000, MAX_DURATION_MS);
         // An embedded picture track is read with the key frames, in the same
@@ -104,14 +100,14 @@ impl Fingerprinter {
 
         let _permit = self.limiter.acquire().await.map_err(|e| ApiError::Internal(e.into()))?;
         let ran = self.background.run_limited(command(picture.is_some()), TIMEOUT, MAX_CUES_BYTES);
-        let (out, log, read_picture) = match self.prober.unless_unread(path, Waits::Background, ran).await {
+        let (out, log, read_picture) = match self.prober.unless_unread(&file, Waits::Background, ran).await {
             Ok((out, log)) => (out, log, picture.is_some()),
             // The subtitles in the way: the key frames alone. A pass that ran
             // out of time, or a file that can't be read, isn't run again.
             Err(err @ ApiError::Failed(_)) if picture.is_some() => {
                 tracing::debug!("key frames of {} without their subtitles: {err:?}", req.path);
                 let ran = self.background.run(command(false), TIMEOUT);
-                let (out, log) = self.prober.unless_unread(path, Waits::Background, ran).await?;
+                let (out, log) = self.prober.unless_unread(&file, Waits::Background, ran).await?;
                 (out, log, false)
             }
             Err(err) => return Err(err),
@@ -123,14 +119,13 @@ impl Fingerprinter {
                 read_picture.then(|| picture_cues(&parse_framecrc(&String::from_utf8_lossy(&out), start_ms)))
             }
             (Some(source), None) => {
-                let drive = Drive::ask(path);
                 match self.text_cues(path, source, start_ms, duration_ms).await {
                     Ok(cues) => Some(cues),
                     Err(err) => {
                         // Not unknown for good: all of it is asked for again.
                         // A bad sector alone, maybe far past the part asked
                         // for, doesn't lose the key frames.
-                        if let Some(unread) = self.prober.unread(path, &drive.await, Waits::Background).await {
+                        if let Some(unread) = self.prober.unread(&file, Waits::Background).await {
                             return Err(ApiError::Internal(unread.into()));
                         }
                         tracing::debug!("no subtitle cues for {}: {err:?}", req.path);
