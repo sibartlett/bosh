@@ -232,7 +232,10 @@ impl Traffic {
         // Clients with no sign-in take half the room at most, so that a
         // crowd of them can't leave the signed in nameless.
         let room = if client.profile.is_some() { MAX_CLIENTS } else { MAX_CLIENTS / 2 };
-        let (client, other) = if clients.len() >= room && !clients.contains_key(&client) {
+        // One nothing is known of has the shared count's own name: it's
+        // counted among the others, as its line stands for them too.
+        let nameless = client == Client::default();
+        let (client, other) = if nameless || (clients.len() >= room && !clients.contains_key(&client)) {
             // Not a new tally's: noted at its first bytes.
             let other = Other {
                 hash: self.hasher.hash_one(&client),
@@ -246,9 +249,9 @@ impl Traffic {
         Counter { client: clients.entry(client).or_default().clone(), total, other }
     }
 
-    /// How many clients past the most counted apart were sent anything
-    /// since this was asked before: those [`Client::default`]'s count is
-    /// of.
+    /// How many clients past the most counted apart (or with nothing known
+    /// of them) were sent anything since this was asked before: those
+    /// [`Client::default`]'s count is of.
     pub fn others(&self) -> usize {
         self.others.tally()
     }
@@ -499,6 +502,11 @@ mod tests {
         assert_eq!(traffic.others(), 0, "sent nothing since");
         counters[MAX_CLIENTS / 2].add(1);
         assert_eq!(traffic.others(), 1);
+        // One with nothing known of it is on their line, and one of them.
+        counters[MAX_CLIENTS / 2].add(1);
+        traffic.counter(Client::default()).add(1);
+        traffic.counter(Client::default()).add(1);
+        assert_eq!(traffic.others(), 2);
     }
 
     #[test]
