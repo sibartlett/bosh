@@ -120,6 +120,32 @@ async fn genres_and_studios_are_listed_and_open_their_titles() {
         let titles = format!("/Items?{by}={id}&IncludeItemTypes=Series&Recursive=true");
         assert_eq!(names(&s.items(&token, &titles).await), ["Bluey", "Severance"], "{by}");
     }
+    // By name too, in either case, or in one no title has it in.
+    for (show, sql) in [
+        ("Severance", "UPDATE work_tags SET value = 'Études' WHERE value = 'Endeavor' AND work_id = ?1"),
+        ("Bluey", "UPDATE work_tags SET value = 'études' WHERE value = 'Endeavor' AND work_id = ?1"),
+    ] {
+        run(&s.db, sql, work(&s.db, "show", show).await).await;
+    }
+    let shows = [work(&s.db, "show", "Severance").await, work(&s.db, "show", "Bluey").await].map(hex).join(",");
+    let both = ["Bluey", "Severance"];
+    for (asked, found) in [
+        ("Genres=%C3%89cole", &both[..]),
+        ("Genres=%C3%A9cole", &both),
+        ("Genres=%C3%89COLE", &both),
+        ("Genres=%C3%A9cole|Western", &both),
+        ("Genres=%C3%A9cole&Studios=%C3%89tudes", &both),
+        ("Studios=%C3%A9tudes", &both),
+        // A name and an id are both asked for; a name nothing has, none.
+        (&format!("Genres=drama&GenreIds={id}"), &["Severance"]),
+        ("Genres=%C3%A9cole&Studios=Western", &[]),
+        ("Genres=ecole", &[]),
+    ] {
+        let titles = format!("/Items?{asked}&IncludeItemTypes=Series&Recursive=true");
+        assert_eq!(names(&s.items(&token, &titles).await), found, "{asked}");
+        let named = format!("/Items?{asked}&Ids={shows}&SortBy=SortName");
+        assert_eq!(names(&s.items(&token, &named).await), found, "{asked}, of those named");
+    }
 
     // Another profile's, and one its limits leave out.
     let other = hex(Uuid::from_u128(5));

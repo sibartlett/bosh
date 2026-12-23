@@ -542,7 +542,9 @@ finds none.
   main profiles, and profiles not members: as the web client shows them).
 - **Genre and studio ids** are keyed hashes of their names, so the same
   name has the same id everywhere and a `GenreIds` filter or a genre as
-  `ParentId` finds it again.
+  `ParentId` finds it again. The case of a letter makes no difference, in
+  any alphabet: "École" and "école" are one, by name (`Genres`, `Studios`)
+  as by id.
 - **Sorts**: `SortName`, `ProductionYear`, `PremiereDate`, `DateCreated`,
   `CommunityRating` (the audience rating), `CriticRating`, `Runtime`,
   `PlayCount`, `DatePlayed`, `IsPlayed`, `IsUnplayed`, `OfficialRating`

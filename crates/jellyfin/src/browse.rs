@@ -241,11 +241,27 @@ async fn sees_labels(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<bool> {
     Ok(me.is_some_and(|me| me.main || me.role != accounts::Role::Member))
 }
 
-/// The names among those of `kind` the caller sees whose ids are `ids`.
-async fn names_of(jellyfin: &Jellyfin, caller: &Caller, kind: &str, ids: &[Uuid]) -> JfResult<Vec<String>> {
-    let wanted: HashSet<String> = ids.iter().map(|id| hex(*id)).collect();
-    let names = jellyfin.inner.catalog.tag_names(&caller.limits.access, kind).await?;
-    Ok(names.into_iter().filter(|name| wanted.contains(&jellyfin.name_id(kind, name))).collect())
+/// For each of `groups` of ids, the names among those of `kind` the caller
+/// sees that have one of them, in each case they're written in.
+async fn names_of(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    kind: &str,
+    groups: &[HashSet<String>],
+) -> JfResult<Vec<Vec<String>>> {
+    let mut found = vec![Vec::new(); groups.len()];
+    if groups.is_empty() {
+        return Ok(found);
+    }
+    for name in jellyfin.inner.catalog.tag_names(&caller.limits.access, kind).await? {
+        let id = jellyfin.name_id(kind, &name);
+        for (group, names) in groups.iter().zip(&mut found) {
+            if group.contains(&id) {
+                names.push(name.clone());
+            }
+        }
+    }
+    Ok(found)
 }
 
 /// What a parent that isn't a library or a work stands for: a genre, a
@@ -261,7 +277,7 @@ pub(crate) enum Parent {
 /// ("École", "école").
 async fn tag_of(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<Option<(&'static str, Vec<String>)>> {
     for kind in ["genre", "studio"] {
-        let names = names_of(jellyfin, caller, kind, &[id]).await?;
+        let names = names_of(jellyfin, caller, kind, &[HashSet::from([hex(id)])]).await?.concat();
         if !names.is_empty() {
             return Ok(Some((kind, names)));
         }
@@ -314,18 +330,28 @@ async fn works_query(
     }
     let ids = |name: &str| -> Vec<Uuid> { q.list(name).iter().filter_map(|id| parse(id)).collect() };
     // Each filter of a kind is a group the works must match one of: by
-    // name, by id, and the parent, all of them.
-    let mut genres = vec![q.names("Genres")];
-    let mut studios = vec![q.names("Studios")];
-    for (kind, name, groups) in [("genre", "GenreIds", &mut genres), ("studio", "StudioIds", &mut studios)] {
-        if q.list(name).is_empty() {
-            continue;
+    // name, by id, and the parent, all of them. A name finds what its id
+    // does: the catalog's own comparison knows only ASCII's cases, and so
+    // would find one of "École" and "école".
+    let mut genres = Vec::new();
+    let mut studios = Vec::new();
+    for (kind, by_name, by_id, groups) in
+        [("genre", "Genres", "GenreIds", &mut genres), ("studio", "Studios", "StudioIds", &mut studios)]
+    {
+        let mut asked: Vec<HashSet<String>> = Vec::new();
+        let names = q.names(by_name);
+        if !names.is_empty() {
+            asked.push(names.iter().map(|name| jellyfin.name_id(kind, name)).collect());
         }
-        let named = names_of(jellyfin, caller, kind, &ids(name)).await?;
-        if named.is_empty() {
-            return Ok(None);
+        if !q.list(by_id).is_empty() {
+            asked.push(ids(by_id).into_iter().map(hex).collect());
         }
-        groups.push(named);
+        for named in names_of(jellyfin, caller, kind, &asked).await? {
+            if named.is_empty() {
+                return Ok(None);
+            }
+            groups.push(named);
+        }
     }
     let mut people = vec![ids("PersonIds")];
     if !q.list("PersonIds").is_empty() && people[0].is_empty() {
@@ -351,9 +377,6 @@ async fn works_query(
         Some(Parent::Studio(studio)) => studios.push(studio.clone()),
         Some(Parent::Person(person)) => people.push(vec![*person]),
         None => {}
-    }
-    for groups in [&mut genres, &mut studios] {
-        groups.retain(|g| !g.is_empty());
     }
     people.retain(|g| !g.is_empty());
     let labels = q.names("Tags");
