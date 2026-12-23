@@ -162,6 +162,40 @@ pub(crate) fn webp_exif(bytes: &[u8]) -> Option<&[u8]> {
     }
 }
 
+/// Whether a WebP with a header of its own (`VP8X`) has a lossy picture in
+/// it larger than that header says, which its decoder would make room for,
+/// some 400 MB at most, before it refuses it. Looked for wherever its
+/// decoder does: among its chunks, and in the first two of each frame of an
+/// animation; a chunk cut short is looked at too.
+pub(crate) fn webp_overflows(bytes: &[u8]) -> bool {
+    let Some((Format::Webp, width, height)) = read(bytes).filter(|_| bytes.get(12..16) == Some(b"VP8X")) else {
+        return false;
+    };
+    let size = |at: usize| usize::try_from(le32(bytes, at)?).ok();
+    // Where the chunk after the one at `at` starts, padded to an even length.
+    let next = |at: usize| at.checked_add(8)?.checked_add(size(at + 4)?)?.checked_next_multiple_of(2);
+    let larger = |at: usize| {
+        let side = |at: usize| Some(u32::from(le16(bytes, at)? & 0x3FFF));
+        bytes.get(at..at + 4) == Some(b"VP8 ")
+            && (side(at + 14).is_some_and(|w| w > width) || side(at + 16).is_some_and(|h| h > height))
+    };
+    let mut at = 12;
+    while let Some(name) = bytes.get(at..).and_then(|chunk| chunk.get(..4)) {
+        if larger(at) {
+            return true;
+        }
+        if name == b"ANMF" {
+            let first = at + 24;
+            if larger(first) || next(first).is_some_and(larger) {
+                return true;
+            }
+        }
+        let Some(after) = next(at) else { break };
+        at = after;
+    }
+    false
+}
+
 /// A PNG without its color profile and text, which aren't used, and whose
 /// decoder would unpack the one and keep each of the others apart: for a
 /// file made for it, hundreds of MB. The rest is as it was, byte for byte.
@@ -314,6 +348,39 @@ pub(crate) mod tests {
         webp[4..8].copy_from_slice(&34_u32.to_le_bytes());
         assert_eq!(webp_exif(&webp), None);
         assert_eq!(webp_exif(&webp_of(b"VP8L", &[0x2F, 0, 0, 0, 0])), None, "no header of its own");
+    }
+
+    #[test]
+    fn a_webp_whose_picture_is_larger_than_it_says_is_told() {
+        let chunk = |name: &[u8; 4], data: &[u8]| {
+            let length = u32::try_from(data.len()).unwrap().to_le_bytes();
+            [&name[..], &length, data, &[0][..data.len() % 2]].concat()
+        };
+        let webp = |chunks: &[Vec<u8>]| {
+            // 500 by 750.
+            [webp_of(b"VP8X", &[0, 0, 0, 0, 0xF3, 1, 0, 0xED, 2, 0]), chunks.concat()].concat()
+        };
+        let lossy = |width: u16, height: u16| {
+            let sides = [width.to_le_bytes(), height.to_le_bytes()].concat();
+            chunk(b"VP8 ", &[&[0, 0, 0, 0x9D, 1, 0x2A], &sides[..], &[0; 3]].concat())
+        };
+        let frame = |chunks: &[Vec<u8>]| chunk(b"ANMF", &[vec![0; 16], chunks.concat()].concat());
+        let alpha = chunk(b"ALPH", b"see");
+        for (right, wrong) in [(lossy(500, 750), lossy(501, 750)), (lossy(1, 1), lossy(500, 16383))] {
+            for [before, after] in [[vec![], vec![]], [alpha.clone(), alpha.clone()]] {
+                let of = |picture: &Vec<u8>| [before.clone(), picture.clone(), after.clone()];
+                assert!(!webp_overflows(&webp(&of(&right))));
+                assert!(webp_overflows(&webp(&of(&wrong))));
+                assert!(!webp_overflows(&webp(&[frame(&of(&right)[..2])])));
+                assert!(webp_overflows(&webp(&[frame(&of(&wrong)[..2])])));
+            }
+            // After a frame whose own chunks don't fill it, and cut short.
+            let after = webp(&[frame(&[vec![1; 9]]), wrong.clone()]);
+            assert!(webp_overflows(&after));
+            assert!(webp_overflows(&after[..after.len() - 4]));
+        }
+        assert!(!webp_overflows(&webp(&[chunk(b"ICCP", &lossy(501, 750))])), "in another chunk");
+        assert!(!webp_overflows(&webp_of(b"VP8 ", &lossy(501, 750)[8..])), "no header of its own");
     }
 
     #[test]

@@ -809,7 +809,7 @@ fn seen_size(bytes: &[u8]) -> Option<(u32, u32)> {
 
 /// Whether turning a picture as `orientation` says swaps its width and
 /// height.
-fn on_its_side(orientation: Orientation) -> bool {
+pub(crate) fn on_its_side(orientation: Orientation) -> bool {
     matches!(
         orientation,
         Orientation::Rotate90 | Orientation::Rotate270 | Orientation::Rotate90FlipH | Orientation::Rotate270FlipH
@@ -837,6 +837,9 @@ pub(crate) fn open(
     tests::panic_on_purpose(bytes);
     if format == Format::Jpeg && picture::slow_jpeg(bytes) {
         return Err(RenderError::Slow);
+    }
+    if format == Format::Webp && picture::webp_overflows(bytes) {
+        return Err(RenderError::TooLarge);
     }
     let read = if format == Format::Png { picture::png_without_extras(bytes) } else { Cow::Borrowed(bytes) };
     let mut reader = ImageReader::with_format(
@@ -1386,6 +1389,20 @@ pub(crate) mod tests {
         assert_eq!(DynamicImage::from_decoder(whole).unwrap().into_rgb8(), picture);
         let read = open(&png, Format::Png, BOUNDS).unwrap().0;
         assert_eq!(DynamicImage::from_decoder(read).unwrap().into_rgb8(), picture);
+    }
+
+    #[test]
+    fn a_webp_whose_picture_is_larger_than_it_says_isnt_decoded() {
+        let webp = |width: u16| {
+            // 500 by 750, and a lossy picture of `width` by 750 in it.
+            let mut webp = b"RIFF\x2C\0\0\0WEBPVP8X\x0A\0\0\0\0\0\0\0\xF3\x01\0\xED\x02\0".to_vec();
+            webp.extend_from_slice(b"VP8 \x0E\0\0\0\0\0\0\x9D\x01\x2A");
+            webp.extend_from_slice(&width.to_le_bytes());
+            webp.extend_from_slice(&[0xEE, 2, 0, 0, 0, 0]);
+            webp
+        };
+        assert!(open(&webp(500), Format::Webp, BOUNDS).is_ok());
+        assert!(matches!(open(&webp(16_383), Format::Webp, BOUNDS), Err(RenderError::TooLarge)));
     }
 
     #[tokio::test]
