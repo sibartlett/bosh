@@ -148,14 +148,22 @@ async function pickQuality(user: ReturnType<typeof userEvent.setup>, name: RegEx
 }
 
 /**
- * The stream given its file, and the controls driving it. They take it a
- * render or two after the file is set (the stream hands itself over in an
- * effect, and the controls read it in another), so the renders those
- * effects set off are let finish too.
+ * The video of the stream given its file, and the controls driving it. They
+ * take it a render or two after the file is set (the stream hands itself
+ * over in an effect, and the controls read it in another), so the renders
+ * those effects set off are let finish too. After a stream failed, not
+ * `failed`, its video: that stays on the page for a moment once the next
+ * stream is asked for, and what happens to it then is heard by no one.
  */
-async function streaming() {
-  await vi.waitFor(() => expect(video().src).not.toBe(""));
+async function streaming(failed: HTMLVideoElement | null = null): Promise<HTMLVideoElement> {
+  const playing = await vi.waitFor(() => {
+    const now = video();
+    expect(now).not.toBe(failed);
+    expect(now.src).not.toBe("");
+    return now;
+  });
   await act(async () => {});
+  return playing;
 }
 
 /** The stream made ready beside the one playing says it can play, and takes over. */
@@ -371,33 +379,15 @@ test("a stream that fails is asked for again of any copy, though the page named 
   expect(again).toMatchObject({ copy: null, replaces: "s1" });
 });
 
-/** Fails `element` as a browser's decoder does: a decode error, its message naming the track or not. */
-function decodeError(element: HTMLVideoElement, message = "") {
-  Object.defineProperty(element, "error", { configurable: true, value: { code: 3, message } });
+/** Fails `element` with a browser's error. */
+function failWith(element: HTMLVideoElement, code: number, message: string) {
+  Object.defineProperty(element, "error", { configurable: true, value: { code, message } });
   element.dispatchEvent(new Event("error"));
 }
-
-/**
- * The next stream's video, once it's given its file: not `failed`'s, which
- * stays on the page for a moment after the next stream is asked for, its
- * listeners already done with it.
- */
-async function nextVideo(failed: HTMLVideoElement | null): Promise<HTMLVideoElement> {
-  const next = await vi.waitFor(() => {
-    const now = video();
-    expect(now).not.toBe(failed);
-    expect(now.src).not.toBe("");
-    return now;
-  });
-  await act(async () => {});
-  return next;
-}
-
-/** Safari can't play `element`'s source, and says nothing of why. */
-function refuseSilently(element: HTMLVideoElement) {
-  Object.defineProperty(element, "error", { configurable: true, value: { code: 4, message: "" } });
-  element.dispatchEvent(new Event("error"));
-}
+/** As a browser's decoder does: a decode error, its message naming the track or not. */
+const decodeError = (element: HTMLVideoElement, message = "") => failWith(element, 3, message);
+/** As Safari refuses a source: it can't play it, and says nothing of why. */
+const refuseSilently = (element: HTMLVideoElement) => failWith(element, 4, "");
 
 /** A browser whose `<video>` claims `types`. */
 function claims(types: string[]) {
@@ -418,7 +408,7 @@ test("audio, then video, a decoder refused played as it is are left out of the p
   await vi.waitFor(() => expect(plays(sent)).toHaveLength(1));
   const profile = (body: unknown) => (body as { profile: { audio_decode: string[] } }).profile;
   expect(profile(plays(sent)[0]).audio_decode).toContain("ac3");
-  const first = await nextVideo(null);
+  const first = await streaming();
   // The copy's AC-3 track plays as it is: the decoder failing on it leaves it out.
   // The work's copies are known, so the track that plays is too.
   await vi.waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/works/w1")).toBe(true));
@@ -431,7 +421,7 @@ test("audio, then video, a decoder refused played as it is are left out of the p
   const decoders = (body: unknown) =>
     (body as { profile: { video: { codec: string }[] } }).profile.video.map((v) => v.codec);
   expect(decoders(plays(sent)[1])).toEqual(["h264", "hevc"]);
-  const second = await nextVideo(first);
+  const second = await streaming(first);
   decodeError(second, "PIPELINE_ERROR_DECODE: video decoder reinitialization failed");
   await vi.waitFor(() => expect(plays(sent)).toHaveLength(3));
   expect(decoders(plays(sent)[2])).toEqual(["h264"]);
@@ -509,13 +499,13 @@ test("Safari's silent refusal counts against the codec when the source answers, 
   await vi.waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/works/w1")).toBe(true));
   // The file that didn't load: nothing is left out.
   answers = false;
-  const first = await nextVideo(null);
+  const first = await streaming();
   refuseSilently(first);
   await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
   expect(profile(plays(sent)[1]).audio_decode).toContain("ac3");
   // The file loads, so its decoder refused it: the copy's AC-3 goes.
   answers = true;
-  refuseSilently(await nextVideo(first));
+  refuseSilently(await streaming(first));
   await vi.waitFor(() => expect(plays(sent)).toHaveLength(3));
   expect(profile(plays(sent)[2]).audio_decode).not.toContain("ac3");
   expect(sent.filter((s) => s.route === "HEAD /api/v1/streams/k3y/file.mp4")).toHaveLength(2);
@@ -563,13 +553,13 @@ test("Safari's silent refusal of a stream counts against the codec when the segm
   start("/play/w1", { state: { title: "Heat", resume: true } });
   const profile = (body: unknown) => (body as { profile: { audio_decode: string[] } }).profile;
   // The segment didn't load: nothing is left out.
-  const first = await nextVideo(null);
+  const first = await streaming();
   refuseSilently(first);
   await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
   expect(profile(plays(sent)[1]).audio_decode).toContain("ac3");
   // It loads, so its decoder refused it: the stream's AC-3 goes.
   segment = 200;
-  refuseSilently(await nextVideo(first));
+  refuseSilently(await streaming(first));
   await vi.waitFor(() => expect(plays(sent)).toHaveLength(3));
   expect(profile(plays(sent)[2]).audio_decode).not.toContain("ac3");
   expect(sent.filter((s) => s.route === "HEAD /api/v1/streams/k3y/v0/s20.m4s")).toHaveLength(2);
@@ -652,12 +642,12 @@ test("a stream's silent refusal isn't asked about once it has played, nor with n
   });
   start("/play/w1", { state: { title: "Heat", resume: true } });
   // Copied, but it played: the segment that failed may be one read ahead.
-  const first = await nextVideo(null);
+  const first = await streaming();
   first.dispatchEvent(new Event("playing"));
   refuseSilently(first);
   await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
   // Nothing copied: nothing it could count against.
-  refuseSilently(await nextVideo(first));
+  refuseSilently(await streaming(first));
   await vi.waitFor(() => expect(plays(sent)).toHaveLength(3));
   expect(sent.some((s) => s.route.includes("/streams/"))).toBe(false);
   const profile = (body: unknown) => (body as { profile: { audio_decode: string[] } }).profile;
@@ -734,7 +724,7 @@ test("a player closed while Safari's refusal is asked about gives the question u
     return new Promise(() => {});
   });
   start("/play/w1", { state: { title: "Heat", resume: true } });
-  refuseSilently(await nextVideo(null));
+  refuseSilently(await streaming());
   await vi.waitFor(() => expect(heads).toHaveLength(1));
   expect(heads[0]!.signal.aborted).toBe(false);
   cleanup();
@@ -767,21 +757,13 @@ test("video a decoder refused, copied into a stream, is left out of the profile;
   start("/play/w1", { state: { title: "Heat", resume: true } });
   const decoders = (body: unknown) =>
     (body as { profile: { video: { codec: string }[] } }).profile.video.map((v) => v.codec);
-  const failing = async (count: number, message: string) => {
-    await vi.waitFor(() => expect(plays(sent)).toHaveLength(count));
-    const now = await vi.waitFor(() => {
-      const v = video();
-      expect(v.src).not.toBe("");
-      return v;
-    });
-    decodeError(now, message);
-  };
-  await failing(1, "PIPELINE_ERROR_DECODE: video decoder failed");
+  const first = await streaming();
+  decodeError(first, "PIPELINE_ERROR_DECODE: video decoder failed");
   await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
   expect(decoders(plays(sent)[0])).toEqual(["h264", "hevc"]);
   expect(decoders(plays(sent)[1])).toEqual(["h264"]);
   // Failing again on the copied AAC, or the converted H.264, leaves nothing more out.
-  await failing(2, "audio renderer error");
+  decodeError(await streaming(first), "audio renderer error");
   await vi.waitFor(() => expect(plays(sent)).toHaveLength(3));
   const third = plays(sent)[2] as { profile: { audio_decode: string[] } };
   expect(decoders(third)).toEqual(["h264"]);
@@ -797,16 +779,9 @@ test("played again after it kept failing, any copy may play, from where it was",
   let failing: HTMLVideoElement | null = null;
   // Bounded, so a player that never gives up fails below, not on the test's time limit.
   for (let failed = 1; failed <= 10; failed += 1) {
-    await vi.waitFor(() => expect(plays(sent)).toHaveLength(failed));
-    // The video of the stream that failed may not have gone yet.
-    const playing = await vi.waitFor(() => {
-      const now = video();
-      expect(now).not.toBe(failing);
-      expect(now.src).not.toBe("");
-      return now;
-    });
-    failing = playing;
-    playing.dispatchEvent(new Event("error"));
+    failing = await streaming(failing);
+    expect(plays(sent)).toHaveLength(failed);
+    failing.dispatchEvent(new Event("error"));
     // A failure either asks for the stream again or, once it keeps failing, offers to play again.
     const offered = () => screen.queryByRole("button", { name: /^Play again from/ }) !== null;
     await vi.waitFor(() => expect(offered() || plays(sent).length > failed).toBe(true));
