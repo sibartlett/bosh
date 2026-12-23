@@ -154,13 +154,33 @@ pub struct Scanned {
 
 impl Scanned {
     /// Whether nothing a page of titles shows can have changed: only a
-    /// scan that did all it had to can say so. (What only Settings shows,
-    /// a folder that can't be read or a file still settling, isn't
-    /// counted.)
+    /// scan that did all it had to can say so. Names every field, so one
+    /// added is weighed here too.
     fn changed_nothing(&self) -> bool {
-        let files = self.added + self.changed + self.moved + self.missing + self.returned;
-        let beside = self.nfos + self.artwork + self.subtitles;
-        files + beside == 0 && self.removed == 0 && !self.shown_otherwise && !self.first && !self.stopped
+        let &Self {
+            added,
+            changed,
+            moved,
+            nfos,
+            artwork,
+            subtitles,
+            missing,
+            returned,
+            removed,
+            stopped,
+            first,
+            shown_otherwise,
+            // Settings alone shows these, or the others tell what came of them.
+            settling: _,
+            unreadable: _,
+            newly_unreadable: _,
+            offline: _,
+            holding: _,
+            held: _,
+        } = self;
+        [added, changed, moved, nfos, artwork, subtitles, missing, returned].iter().all(|&files| files == 0)
+            && removed == 0
+            && !(stopped || first || shown_otherwise)
     }
 }
 
@@ -234,10 +254,9 @@ struct Running<'a> {
     listeners: &'a Listeners<ScanChange>,
     progresses: &'a Progresses,
     nfos_told: &'a NfosTold,
+    /// What its end says: of titles, those it may change, until it's known
+    /// to have changed nothing.
     change: ScanChange,
-    /// What its end says of titles ([`ScanChange::titles`]): those it may
-    /// change, until it's known to have changed nothing.
-    titles: Vec<Uuid>,
 }
 
 /// The locations whose running scan has told it wrote NFOs.
@@ -277,8 +296,7 @@ impl<'a> Running<'a> {
             listeners: &scanner.listeners,
             progresses: &scanner.progresses,
             nfos_told: &scanner.nfos_told,
-            change,
-            titles: vec![library],
+            change: ScanChange { titles: vec![library], ..change },
         }
     }
 }
@@ -287,7 +305,7 @@ impl Drop for Running<'_> {
     fn drop(&mut self) {
         self.progresses.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&self.change.location);
         let nfos_told = self.nfos_told.take(self.change.location);
-        let titles = std::mem::take(&mut self.titles);
+        let titles = std::mem::take(&mut self.change.titles);
         self.listeners.send(ScanChange { running: false, nfos_told, titles, ..self.change });
     }
 }
@@ -525,25 +543,17 @@ impl Scanner {
         let mut running = Running::start(self, target.library, location, started);
         // Before a title in two libraries loses its last file here, and
         // isn't in this one any more.
-        running.titles = self.sharing(target.library).await;
+        running.change.titles = self.catalog.libraries_sharing(target.library).await;
         self.read_location(&target, kind, started, job, stop, scanned).await?;
         if scanned.changed_nothing() {
-            running.titles.clear();
+            running.change.titles.clear();
         } else {
             // And those that share what it added.
-            running.titles.extend(self.sharing(target.library).await);
-            running.titles.sort_unstable();
-            running.titles.dedup();
+            running.change.titles.extend(self.catalog.libraries_sharing(target.library).await);
+            running.change.titles.sort_unstable();
+            running.change.titles.dedup();
         }
         Ok(())
-    }
-
-    /// The libraries that hold a title `library` does, it among them.
-    async fn sharing(&self, library: Uuid) -> Vec<Uuid> {
-        self.catalog.libraries_sharing(library).await.unwrap_or_else(|err| {
-            tracing::warn!(%library, "the libraries sharing its titles can't be read: {err}");
-            vec![library]
-        })
     }
 
     /// [`Scanner::scan_location`], said to run.

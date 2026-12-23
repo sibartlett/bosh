@@ -883,7 +883,7 @@ pub(crate) async fn remove_location(
     let Ok(Path((id, location))) = ids else {
         return ApiError::not_found().into_response();
     };
-    let shown = sharing(&state, id).await;
+    let shown = state.catalog.libraries_sharing(id).await;
     match state.catalog.remove_location(id, location, &scan::names(&state.context)).await {
         Ok(true) => {
             publish_files_left(&state, &[id], &shown);
@@ -1019,7 +1019,7 @@ pub(crate) async fn remove(
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
     };
-    let shown = sharing(&state, id).await;
+    let shown = state.catalog.libraries_sharing(id).await;
     match state.catalog.remove_library(id, &scan::names(&state.context)).await {
         Ok(true) => {
             publish_files_left(&state, &[id], &shown);
@@ -1324,7 +1324,7 @@ pub(crate) async fn forget_location(
     if scanning(&state, location) {
         return ApiError::new(ErrorCode::Conflict, "libraries.folderBeingChecked").into_response();
     }
-    let shown = sharing(&state, id).await;
+    let shown = state.catalog.libraries_sharing(id).await;
     match state.catalog.forget_location(id, location, &scan::names(&state.context)).await {
         Ok(Some(files)) => {
             publish_files_left(&state, &[id], &shown);
@@ -1376,7 +1376,7 @@ pub(crate) async fn forget_missing(
     if scanning(&state, location) {
         return ApiError::new(ErrorCode::Conflict, "libraries.folderBeingChecked").into_response();
     }
-    let shown = sharing(&state, id).await;
+    let shown = state.catalog.libraries_sharing(id).await;
     match state.catalog.forget_missing(id, location, &scan::names(&state.context)).await {
         Ok(Some(files)) => {
             publish_files_left(&state, &[id], &shown);
@@ -2051,16 +2051,6 @@ async fn queue_previews(state: &AppState) {
 /// Tells clients a library was added, changed or removed.
 pub(crate) fn publish(state: &AppState, library: Uuid) {
     state.hub.publish(Event::library_changed(library));
-}
-
-/// The libraries whose pages may show what `library` loses, asked before
-/// its files go: a title in two of them is unavailable in both once its
-/// last copy that plays goes.
-async fn sharing(state: &AppState, library: Uuid) -> Vec<Uuid> {
-    state.catalog.libraries_sharing(library).await.unwrap_or_else(|err| {
-        tracing::warn!(%library, "the libraries sharing its titles can't be read: {err}");
-        vec![library]
-    })
 }
 
 /// Tells clients that files left `libraries` for good (forgotten, or their

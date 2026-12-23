@@ -457,14 +457,11 @@ pub(crate) async fn own(
     match state.catalog.make_owners_own(&waiting.work).await {
         Ok(true) => {
             // Every library it's in shows it, not only the one it waits in.
-            let libraries = match state.catalog.libraries_holding(&[waiting.work.id]).await {
-                Ok(holding) if !holding.libraries.is_empty() => holding.libraries,
-                Ok(_) => vec![waiting.library],
-                Err(err) => {
-                    tracing::warn!(work = %waiting.work.id, "the libraries of the owner's own work can't be read: {err}");
-                    vec![waiting.library]
-                }
-            };
+            let holding = state.catalog.libraries_holding(&[waiting.work.id]).await;
+            let libraries = holding.map(|h| h.libraries).unwrap_or_else(|err| {
+                tracing::warn!(work = %waiting.work.id, "the libraries of the owner's own work can't be read: {err}");
+                vec![waiting.library]
+            });
             state.hub.works_settled(&libraries);
             StatusCode::NO_CONTENT.into_response()
         }

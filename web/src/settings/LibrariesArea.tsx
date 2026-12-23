@@ -469,14 +469,17 @@ function useFocusNearby(asking: boolean) {
     for (let el = opener.parentElement; el && main.contains(el); el = el.parentElement) around.push(el);
     return () => {
       requestAnimationFrame(() => {
-        for (const part of around) {
-          if (!part.isConnected) continue;
+        const left = around
+          .filter((part) => part.isConnected)
           // What's there now last, for a page drawn anew.
-          for (const el of [...nearest, ...part.querySelectorAll<HTMLElement>(focusable)]) {
-            // The browser gave it back, or this did.
-            if (document.activeElement && document.activeElement !== document.body) return;
-            if (part.contains(el)) el.focus();
-          }
+          .flatMap((part) => [
+            ...nearest.filter((el) => part.contains(el)),
+            ...part.querySelectorAll<HTMLElement>(focusable),
+          ]);
+        for (const el of left) {
+          // The browser gave it back, or this did.
+          if (document.activeElement && document.activeElement !== document.body) return;
+          el.focus();
         }
       });
     };

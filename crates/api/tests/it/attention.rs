@@ -148,6 +148,18 @@ impl Server {
         self.api.router().oneshot(request.body(body).unwrap()).await.unwrap()
     }
 
+    /// Another movie library, with nothing in it yet.
+    async fn second_library(&self) -> catalog::LibraryDetail {
+        let new = NewLibrary {
+            name: "Movies 4K".into(),
+            kind: "movies".into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![NewLocation { connection: Uuid::from_u128(1), root: "/movies-4k".into() }],
+        };
+        self.catalog.add_library(new).await.unwrap()
+    }
+
     /// The event stream of a member whose limits show them `library` alone.
     async fn member_seeing(&self, library: Uuid) -> Body {
         let mut tx = self.db.write().await.unwrap();
@@ -677,17 +689,7 @@ async fn a_choice_of_a_work_kept_apart_is_refused_and_its_candidates_stay() {
 #[tokio::test]
 async fn a_match_merged_into_a_work_elsewhere_tells_that_library() {
     let s = server(OWNER).await;
-    let other = s
-        .catalog
-        .add_library(NewLibrary {
-            name: "Movies 4K".into(),
-            kind: "movies".into(),
-            language: "en".into(),
-            country: "US".into(),
-            locations: vec![NewLocation { connection: Uuid::from_u128(1), root: "/movies-4k".into() }],
-        })
-        .await
-        .unwrap();
+    let other = s.second_library().await;
     let part = NewPart {
         file: FileFacts {
             path: "The Beast (2019)/The.Beast.2160p.mkv".into(),
@@ -732,17 +734,7 @@ async fn a_match_merged_into_a_work_elsewhere_tells_that_library() {
 #[tokio::test]
 async fn a_work_made_the_owners_own_is_told_to_every_library_it_is_in() {
     let s = server(OWNER).await;
-    let other = s
-        .catalog
-        .add_library(NewLibrary {
-            name: "Movies 4K".into(),
-            kind: "movies".into(),
-            language: "en".into(),
-            country: "US".into(),
-            locations: vec![NewLocation { connection: Uuid::from_u128(1), root: "/movies-4k".into() }],
-        })
-        .await
-        .unwrap();
+    let other = s.second_library().await;
     // An id its files name, which TMDB doesn't have: one film in both, waiting.
     let guess = Guess {
         kind: "movie",

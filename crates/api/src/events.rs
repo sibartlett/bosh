@@ -93,10 +93,8 @@ pub enum EventType {
     /// `files` true when its folders or the files in them did: its works
     /// that changed with them have a `works_changed` of their own.
     LibraryChanged,
-    /// Works changed: a scan found or lost some, or they were matched, by
-    /// hand or not, or made the owner's own, refreshed in their library's
-    /// language, or had their pictures fetched, or their files forgotten
-    /// or removed with their folder or library: `libraries`, the
+    /// Works changed, came or went, whatever did it (a scan, a match, a
+    /// refresh, pictures fetched, files forgotten): `libraries`, the
     /// ids of those they're in that the viewer sees (empty when only works
     /// in no library changed), and `library` too when that's one and only
     /// works in it changed; or, without `libraries`, works in any library

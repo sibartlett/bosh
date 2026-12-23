@@ -1422,18 +1422,20 @@ async fn a_changed_nfo_is_read_again_and_a_gone_one_leaves_its_fields_to_provide
     assert_eq!(s.copies("Heat").await, [(None, vec!["Heat (1995)/Heat (1995).mkv".to_owned()])]);
 }
 
+/// What the scan that just ended said at its end.
+fn ended(changes: &mut tokio::sync::mpsc::UnboundedReceiver<scan::ScanChange>) -> scan::ScanChange {
+    let mut last = None;
+    while let Ok(change) = changes.try_recv() {
+        last = Some(change);
+    }
+    last.filter(|c| !c.running).unwrap()
+}
+
 #[tokio::test]
 async fn a_scan_says_once_it_has_written_what_nfos_say() {
     let s = setup().await;
     let mut written = s.scanner.nfos_written();
     let mut changes = s.scanner.changes();
-    let ended = |changes: &mut tokio::sync::mpsc::UnboundedReceiver<scan::ScanChange>| {
-        let mut last = None;
-        while let Ok(change) = changes.try_recv() {
-            last = Some(change);
-        }
-        last.filter(|c| !c.running).unwrap()
-    };
     s.file("Heat (1995)/Heat (1995).mkv", 300_000);
     s.scan().await;
     assert!(written.try_recv().is_err(), "no NFO, nothing to say");
@@ -2319,15 +2321,6 @@ async fn a_scan_says_when_it_starts_and_ends_however_it_ends() {
     assert!(!changes.try_recv().unwrap().running);
 }
 
-/// What the scan that just ended says of titles.
-fn titles_told(changes: &mut tokio::sync::mpsc::UnboundedReceiver<scan::ScanChange>) -> Vec<Uuid> {
-    let mut last = None;
-    while let Ok(change) = changes.try_recv() {
-        last = Some(change);
-    }
-    last.filter(|c| !c.running).unwrap().titles
-}
-
 #[tokio::test]
 async fn a_scans_end_names_the_libraries_whose_titles_it_may_have_changed() {
     let s = setup().await;
@@ -2335,22 +2328,22 @@ async fn a_scans_end_names_the_libraries_whose_titles_it_may_have_changed() {
     let heat = "Heat (1995)/Heat (1995).mkv";
     s.file(heat, 300_000);
     s.scan().await;
-    assert_eq!(titles_told(&mut changes), [s.library], "what it added");
+    assert_eq!(ended(&mut changes).titles, [s.library], "what it added");
     s.scan().await;
-    assert!(titles_told(&mut changes).is_empty(), "nothing changed");
+    assert!(ended(&mut changes).titles.is_empty(), "nothing changed");
 
     // Beside a file, and in it.
     s.text("Heat (1995)/Heat (1995).nfo", HEAT_NFO, OLD);
     s.scan().await;
-    assert_eq!(titles_told(&mut changes), [s.library], "its NFO");
+    assert_eq!(ended(&mut changes).titles, [s.library], "its NFO");
     s.file("Heat (1995)/Heat (1995).en.srt", 100);
     s.scan().await;
-    assert_eq!(titles_told(&mut changes), [s.library], "its subtitles");
+    assert_eq!(ended(&mut changes).titles, [s.library], "its subtitles");
     s.file(heat, 400_000);
     s.scan().await;
-    assert_eq!(titles_told(&mut changes), [s.library], "a file written again");
+    assert_eq!(ended(&mut changes).titles, [s.library], "a file written again");
     s.scan().await;
-    assert!(titles_told(&mut changes).is_empty(), "nothing since");
+    assert!(ended(&mut changes).titles.is_empty(), "nothing since");
 
     // Another library with the same film loses a copy with this one's.
     let other_media = tempfile::tempdir().unwrap();
@@ -2371,12 +2364,12 @@ async fn a_scans_end_names_the_libraries_whose_titles_it_may_have_changed() {
     s.scanner.scan(other.locations[0].id, || false).await.unwrap();
     let mut both = vec![s.library, other.library.id];
     both.sort_unstable();
-    assert_eq!(titles_told(&mut changes), both, "a copy more of a film in both");
+    assert_eq!(ended(&mut changes).titles, both, "a copy more of a film in both");
     std::fs::remove_file(s.media.path().join(heat)).unwrap();
     assert!(s.scan().await.missing > 0);
-    assert_eq!(titles_told(&mut changes), both, "both show the film");
+    assert_eq!(ended(&mut changes).titles, both, "both show the film");
     s.scan().await;
-    assert!(titles_told(&mut changes).is_empty(), "still gone, as before");
+    assert!(ended(&mut changes).titles.is_empty(), "still gone, as before");
 }
 
 #[tokio::test]
@@ -2388,14 +2381,14 @@ async fn a_scan_that_finds_its_folder_gone_or_back_says_so_once() {
     let away = s.media.path().with_extension("away");
     std::fs::rename(s.media.path(), &away).unwrap();
     assert!(s.scan().await.offline);
-    assert_eq!(titles_told(&mut changes), [s.library], "nothing in it plays now");
+    assert_eq!(ended(&mut changes).titles, [s.library], "nothing in it plays now");
     assert!(s.scan().await.offline);
-    assert!(titles_told(&mut changes).is_empty(), "offline still");
+    assert!(ended(&mut changes).titles.is_empty(), "offline still");
     std::fs::rename(&away, s.media.path()).unwrap();
     assert!(!s.scan().await.offline);
-    assert_eq!(titles_told(&mut changes), [s.library], "it plays again");
+    assert_eq!(ended(&mut changes).titles, [s.library], "it plays again");
     s.scan().await;
-    assert!(titles_told(&mut changes).is_empty());
+    assert!(ended(&mut changes).titles.is_empty());
 }
 
 #[tokio::test]

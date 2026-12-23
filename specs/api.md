@@ -735,8 +735,8 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   does, the other libraries with those titles too, which may be
   unavailable there now),
   one `works_changed` names every library they're in,
-  `libraries`: changes that come within a second of the first are told
-  together, and a picture run tells of what it fetched every few seconds
+  `libraries`: matches and refreshes that come within a second of the
+  first are told together, and a picture run tells of what it fetched every few seconds
   as it goes, so pages showing works ask again once for each, however
   many libraries it touched. Each profile is told only of the libraries
   it sees, and gets the event only if it sees one of them, unless works
