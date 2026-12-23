@@ -48,15 +48,18 @@ from each accessible library and filters the current profile’s playlists by
 name. A failed lookup can be retried without hiding the other results.
 The event stream, for libraries changed, their
 works changed after a scan (`works_changed`: matched, their pictures
-fetched or refreshed in another language, asked for again wherever they
+fetched or refreshed in another language, or their files forgotten or
+removed, asked for again wherever they
 show, once for an event however many libraries it names), the profile's own marks and place on a work (`work_changed`, from
 another tab, a play or a Jellyfin app: its watched badge and place are
 asked for again wherever they show, a place moving on at most every half
 minute, with an immediate refresh when the player’s stop report succeeds),
 and scans' starts and ends, told apart by each scan's number
-(a page asks again every few seconds while a
+(what this page itself removes or forgets, it asks again for once that's
+answered; a page asks again every few seconds while a
 library it shows is scanned, a library its first page only, and the end
-refreshes it once; the client opens the stream again itself from the
+refreshes it once, with every other page showing titles, a film's own
+too; the client opens the stream again itself from the
 last event seen, waiting longer each time it's refused, and a hidden page
 lets it go until it's shown, as HTTP/1.1 allows a server only a few
 connections per browser; so does a page left for another address
@@ -2708,7 +2711,9 @@ confirmed web-client session:
   finds, a library or its works changed, watched marks and places, My
   List, ratings, box sets, recordings, the move from Plex
   ([Shape](#shape)); each change also asks again for the lists that show
-  it (a library's home and grid, collections, search). A change to My
+  it (a library's home and grid, collections, playlists, box sets, search,
+  related titles, people's pages, and its folders and files with problems
+  in Settings). A change to My
   List is put right into a library's grid where the card shows, rather
   than asking again for its pages, which may be many.
 - What must stay live is asked for on every visit, as before: who's

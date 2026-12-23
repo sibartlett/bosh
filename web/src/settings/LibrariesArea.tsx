@@ -15,6 +15,7 @@ import { Link, useNavigate } from "react-router";
 import { api, call, Failure, type Library } from "../api";
 import { count, scanLeft, when } from "../format";
 import { libraryQuery } from "../folders";
+import { removalKey } from "../queries";
 import { refreshForgotten } from "../forgetFiles";
 import { i18n, t as translate } from "../i18n";
 import { useScanStatus } from "../scanStatus";
@@ -363,6 +364,7 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
     folder,
     title: t("libraries.forget.title", { count: folder.files, shown: count(folder.files), name: library.name }),
     files,
+    none: folder.files === 0 || folder.reachable,
     more: "libraries.forget.more",
     forget: () => call(api.POST("/api/v1/libraries/{id}/locations/{location}/forget", { params: { path } })),
     said: (forgotten) => t("libraries.forgotSaid", { files: forgotten, name: library.name }),
@@ -376,6 +378,7 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
       name: library.name,
     }),
     files: missing,
+    none: folder.missing === 0,
     more: "libraries.held.more",
     forget: () => call(api.POST("/api/v1/libraries/{id}/locations/{location}/forget-missing", { params: { path } })),
     said: (forgotten) => t("libraries.held.said", { files: forgotten }),
@@ -457,6 +460,8 @@ function useForget(props: {
   title: string;
   /** The files that go: "120 files". */
   files: string;
+  /** None are left to go: forgotten on another screen, or their folder is back. */
+  none: boolean;
   /** The words for what becomes of them. */
   more: "libraries.forget.more" | "libraries.held.more";
   forget: () => Promise<{ files: number }>;
@@ -468,6 +473,7 @@ function useForget(props: {
   const [asking, setAsking] = useState(false);
   const { library, folder } = props;
   const forget = useMutation({
+    mutationKey: removalKey(library.id),
     mutationFn: props.forget,
     onSuccess: (answer) => {
       setAsking(false);
@@ -475,6 +481,8 @@ function useForget(props: {
       say(props.said(t("libraries.files", { count: answer.files, shown: count(answer.files) })));
     },
   });
+  // Nothing's left to ask about.
+  if (asking && props.none && !forget.isPending) setAsking(false);
   const dialog = asking && (
     <AskFirst
       title={props.title}
@@ -497,7 +505,12 @@ function useForget(props: {
       </p>
     </AskFirst>
   );
-  return { ask: () => setAsking(true), dialog };
+  const ask = () => {
+    // Not with what went wrong the last time.
+    forget.reset();
+    setAsking(true);
+  };
+  return { ask, dialog };
 }
 
 /** A folder's icon: a disk for one on a share, a folder for one on this computer (mockups/web/admin.js). */
@@ -779,6 +792,7 @@ function EditLibrary({ library, canScan }: { library: Detail; canScan: boolean }
     },
   });
   const takeAway = useMutation({
+    mutationKey: removalKey(library.id),
     onMutate: () => setSaved((s) => ({ ...s, folders: false })),
     mutationFn: (location: string) =>
       call(
@@ -791,7 +805,10 @@ function EditLibrary({ library, canScan }: { library: Detail; canScan: boolean }
       say(t("libraries.takenAway"));
     },
   });
+  // Taken away on another screen: there's nothing left to ask about.
+  if (takingAway && !takeAway.isPending && !library.locations?.some((l) => l.id === takingAway.id)) setTakingAway(null);
   const remove = useMutation({
+    mutationKey: removalKey(library.id),
     mutationFn: () => call(api.DELETE("/api/v1/libraries/{id}", { params: { path: { id: library.id } } })),
     onSuccess: () => {
       // Gone from the list at once, then read again; its page isn't left in
@@ -872,7 +889,10 @@ function EditLibrary({ library, canScan }: { library: Detail; canScan: boolean }
                   kind="quiet"
                   className="text-danger hover:text-danger"
                   aria-label={t("libraries.takeAwayNamed", { root: folder.root })}
-                  onClick={() => setTakingAway({ id: folder.id, root: folder.root })}
+                  onClick={() => {
+                    takeAway.reset();
+                    setTakingAway({ id: folder.id, root: folder.root });
+                  }}
                 >
                   {t("libraries.takeAway")}
                 </Button>

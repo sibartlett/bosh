@@ -30,12 +30,13 @@
 // a few such loads in a row left the next one no connection for its
 // requests. Shown again (`pageshow`), it opens the stream from the last
 // event seen, which brings what it missed; until then it counts as down.
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { streamsEvents, type Me } from "../api";
 import type { components } from "../schema";
 import { meQuery } from "../signin/session";
-import { watchChanges } from "../watchState";
+import { needsMatchKey } from "../waiting";
+import { titleLists, watchChanges } from "../watchState";
 import { refreshList, refreshRating } from "../myList/myList";
 import { LIVE_ENDED_EVENT } from "../live/watch";
 import { noteCastStopped, type CastStopped } from "../live/cast";
@@ -43,6 +44,7 @@ import { known } from "./look";
 import { CHANGED as DOWNLOADS_CHANGED } from "../downloads/collector";
 import { savingRows } from "../collections/data";
 import { optionsQuery, refreshRequests } from "../requests/data";
+import { onceRemoved } from "../queries";
 
 /** How long after the stream drops it's opened again, at first. */
 export const reopenAfter = 5000;
@@ -147,6 +149,91 @@ export function useLocationScansEnded(location: string): number {
 }
 
 /**
+ * What shows titles, but for each library's own pages: as titles change,
+ * come or go, any of these may show one that did. Only those on screen are
+ * read at once; the rest as they're next shown.
+ */
+const SHOWS_TITLES: readonly QueryKey[] = [
+  ["home"],
+  ["work"],
+  // A show's page, its seasons and what's next.
+  ["show"],
+  ["season"],
+  // Collections and playlists, whose rules may now take them in or leave them out, among them.
+  ...titleLists,
+  // Their covers, and how many titles each has.
+  ["collections"],
+  // What's left waiting for a match, or to be checked.
+  needsMatchKey,
+  ["settings", "close-calls"],
+];
+
+/** Titles changed, came or went: what shows them is read again. */
+function refreshTitles(client: QueryClient) {
+  for (const queryKey of SHOWS_TITLES) void client.invalidateQueries({ queryKey });
+}
+
+/** `library`'s home and its grid, whatever it's filtered by, are read again. */
+function refreshLibrary(client: QueryClient, library: string) {
+  void client.invalidateQueries({ queryKey: ["library-home", library] });
+  void client.invalidateQueries({ queryKey: ["works", library], exact: true });
+  void client.invalidateQueries({ queryKey: ["works", library, "filtered"] });
+}
+
+/** `library`'s folders in Settings, with their files, and the files with problems, are read again. */
+function refreshFolders(client: QueryClient, library: string) {
+  void client.invalidateQueries({ queryKey: ["settings", "library", library] });
+  void client.invalidateQueries({ queryKey: ["settings", "problems"] });
+}
+
+/** The library or libraries an event names, if it does. */
+function named(libraries: unknown): string[] | undefined {
+  if (typeof libraries === "string") return [libraries];
+  return Array.isArray(libraries) ? libraries.filter((l): l is string => typeof l === "string") : undefined;
+}
+
+/** A `library_changed`; with `files`, its folders or the files in them did. */
+function libraryChanged(client: QueryClient, library: unknown, files: boolean) {
+  void client.invalidateQueries({ queryKey: ["libraries"] });
+  if (typeof library === "string" && files) {
+    // Works that went with them have a `works_changed`, and those that
+    // came a scan's end, which read what shows titles.
+    refreshFolders(client, library);
+    return;
+  }
+  void client.invalidateQueries({ queryKey: ["home"] });
+  if (typeof library === "string") refreshLibrary(client, library);
+}
+
+/**
+ * A `works_changed`, of each library in `libraries` (none, when only works
+ * in no library changed), or of every library without them. One event names
+ * every library a change touched, so each query is asked again once.
+ */
+function worksChanged(client: QueryClient, libraries: readonly string[] | undefined) {
+  refreshTitles(client);
+  if (libraries) {
+    if (libraries.length > 0) void client.invalidateQueries({ queryKey: ["libraries"], exact: true });
+    for (const one of libraries) {
+      refreshLibrary(client, one);
+      void client.invalidateQueries({ queryKey: ["scan", one] });
+    }
+  } else {
+    void client.invalidateQueries({
+      predicate: (query) =>
+        query.queryKey[0] === "works" && (query.queryKey.length === 2 || query.queryKey[2] === "filtered"),
+    });
+    void client.invalidateQueries({ queryKey: ["library-home"] });
+    void client.invalidateQueries({ queryKey: ["scan"] });
+  }
+  // What each profile sees, counted by library, and a title checked against its limits.
+  void client.invalidateQueries({
+    predicate: (query) =>
+      query.queryKey[0] === "limits" && (query.queryKey[2] === "sees" || query.queryKey[2] === "check"),
+  });
+}
+
+/**
  * The events of `profile`: a switch of profile opens the stream afresh, as
  * the new one. None while there's no profile (no one signed in yet).
  */
@@ -178,66 +265,14 @@ export function Events({ profile, children }: { profile: string | undefined; chi
         case "reset":
           // The scans running follow it.
           setScans(new Map());
-          void client.invalidateQueries();
+          onceRemoved(client, undefined, () => void client.invalidateQueries());
           return;
         case "library_changed":
-          void client.invalidateQueries({ queryKey: ["libraries"] });
-          void client.invalidateQueries({ queryKey: ["home"] });
-          if (typeof library === "string") {
-            void client.invalidateQueries({ queryKey: ["library-home", library] });
-            void client.invalidateQueries({ queryKey: ["works", library], exact: true });
-            void client.invalidateQueries({ queryKey: ["works", library, "filtered"] });
-          }
+          onceRemoved(client, named(library), () => libraryChanged(client, library, data.files === true));
           return;
-        case "works_changed": {
-          // Their titles, pictures and credits, wherever they show, and
-          // what's left waiting for a match: of each library named (its
-          // works matched, refreshed or their pictures fetched; none, when
-          // only works in no library changed), or of every library when
-          // the event names none; and each library's count of works. One
-          // event names every library a change touched, so each query is
-          // asked again once.
-          void client.invalidateQueries({ queryKey: ["home"] });
-          // Collections' and playlists' works, whose rules may now take them in or leave them out,
-          // and shows' pages, with their seasons and what's next.
-          void client.invalidateQueries({ queryKey: ["collection-works"] });
-          void client.invalidateQueries({ queryKey: ["playlists"] });
-          void client.invalidateQueries({ queryKey: ["show"] });
-          void client.invalidateQueries({ queryKey: ["season"] });
-          const named = Array.isArray(data.libraries)
-            ? data.libraries.filter((l): l is string => typeof l === "string")
-            : undefined;
-          if (named) {
-            if (named.length > 0) void client.invalidateQueries({ queryKey: ["libraries"], exact: true });
-            for (const one of named) {
-              void client.invalidateQueries({ queryKey: ["library-home", one] });
-              void client.invalidateQueries({ queryKey: ["works", one], exact: true });
-              void client.invalidateQueries({ queryKey: ["works", one, "filtered"] });
-              void client.invalidateQueries({ queryKey: ["scan", one] });
-            }
-          } else {
-            void client.invalidateQueries({
-              predicate: (query) =>
-                query.queryKey[0] === "works" && (query.queryKey.length === 2 || query.queryKey[2] === "filtered"),
-            });
-            void client.invalidateQueries({ queryKey: ["library-home"] });
-            void client.invalidateQueries({ queryKey: ["scan"] });
-          }
-          void client.invalidateQueries({ queryKey: ["work"] });
-          void client.invalidateQueries({ queryKey: ["related"] });
-          void client.invalidateQueries({ queryKey: ["person"] });
-          void client.invalidateQueries({ queryKey: ["search"] });
-          // Box sets follow their films: their parts and pictures come with a match or a refresh.
-          void client.invalidateQueries({ queryKey: ["box-sets"] });
-          void client.invalidateQueries({ queryKey: ["settings", "needs-match"] });
-          void client.invalidateQueries({ queryKey: ["settings", "close-calls"] });
-          // What each profile sees, counted by library, and a title checked against its limits.
-          void client.invalidateQueries({
-            predicate: (query) =>
-              query.queryKey[0] === "limits" && (query.queryKey[2] === "sees" || query.queryKey[2] === "check"),
-          });
+        case "works_changed":
+          onceRemoved(client, named(data.libraries), () => worksChanged(client, named(data.libraries)));
           return;
-        }
         case "notification":
           void client.invalidateQueries({ queryKey: ["notifications"] });
           return;
@@ -284,8 +319,10 @@ export function Events({ profile, children }: { profile: string | undefined; chi
           // A folder's scan joined or left the queue: the library's status,
           // and its folders in Settings, which say it's queued.
           if (typeof library !== "string") return;
-          void client.invalidateQueries({ queryKey: ["scan", library] });
-          void client.invalidateQueries({ queryKey: ["settings", "library", library] });
+          onceRemoved(client, [library], () => {
+            void client.invalidateQueries({ queryKey: ["scan", library] });
+            void client.invalidateQueries({ queryKey: ["settings", "library", library] });
+          });
           return;
         case "scan_finished":
           if (typeof library !== "string" || scan === undefined) return;
@@ -300,25 +337,16 @@ export function Events({ profile, children }: { profile: string | undefined; chi
             // Administrators', who get the location.
             return typeof location === "string" ? now.set(location, (was.get(location) ?? 0) + 1) : now;
           });
-          // What it found is in the library now: every page loaded, once.
-          void client.invalidateQueries({ queryKey: ["home"] });
-          void client.invalidateQueries({ queryKey: ["library-home", library] });
-          void client.invalidateQueries({ queryKey: ["collection-works"] });
-          void client.invalidateQueries({ queryKey: ["playlists"] });
-          // A show's new episodes: its page, its seasons and what's next.
-          void client.invalidateQueries({ queryKey: ["show"] });
-          void client.invalidateQueries({ queryKey: ["season"] });
-          void client.invalidateQueries({ queryKey: ["works", library], exact: true });
-          // A library's filtered pages ("works", id, "filtered", …) too.
-          void client.invalidateQueries({ queryKey: ["works", library, "filtered"] });
-          void client.invalidateQueries({ queryKey: ["search"] });
-          // And in Settings: its status, its folders' counts, and what it
-          // left waiting for a match or couldn't read.
-          void client.invalidateQueries({ queryKey: ["scan", library] });
-          void client.invalidateQueries({ queryKey: ["settings", "library", library] });
-          void client.invalidateQueries({ queryKey: ["settings", "needs-match"] });
-          void client.invalidateQueries({ queryKey: ["settings", "close-calls"] });
-          void client.invalidateQueries({ queryKey: ["settings", "problems"] });
+          // What it found is in the library now, and what it found gone isn't:
+          // every page loaded, once.
+          onceRemoved(client, [library], () => {
+            refreshTitles(client);
+            refreshLibrary(client, library);
+            // And in Settings: its status, its folders' counts, and what it
+            // couldn't read.
+            void client.invalidateQueries({ queryKey: ["scan", library] });
+            refreshFolders(client, library);
+          });
           return;
         case "profile_changed": {
           // Chosen on another screen: this one redraws in it (App.tsx draws
