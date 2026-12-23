@@ -25,7 +25,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::error::{ApiError, ErrorCode};
-use crate::libraries::{manager, publish};
+use crate::libraries::manager;
 use crate::manage::CandidateInfo;
 use crate::paging;
 
@@ -456,7 +456,16 @@ pub(crate) async fn own(
     let waiting = take!(waiting(&state, work).await);
     match state.catalog.make_owners_own(&waiting.work).await {
         Ok(true) => {
-            publish(&state, waiting.library);
+            // Every library it's in shows it, not only the one it waits in.
+            let libraries = match state.catalog.libraries_holding(&[waiting.work.id]).await {
+                Ok(holding) if !holding.libraries.is_empty() => holding.libraries,
+                Ok(_) => vec![waiting.library],
+                Err(err) => {
+                    tracing::warn!(work = %waiting.work.id, "the libraries of the owner's own work can't be read: {err}");
+                    vec![waiting.library]
+                }
+            };
+            state.hub.works_settled(&libraries);
             StatusCode::NO_CONTENT.into_response()
         }
         Ok(false) => changed(),

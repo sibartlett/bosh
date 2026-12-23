@@ -25,6 +25,8 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::told::told_until;
+
 const KEY: &str = "0123456789abcdef0123456789abcdef";
 const OWNER: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: true };
 const MEMBER: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(4), admin: false };
@@ -32,8 +34,9 @@ const MEMBER: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from
 struct Signed(Viewer);
 
 impl Auth for Signed {
-    fn viewer<'a>(&'a self, _: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Viewer>> + Send + 'a>> {
-        Box::pin(std::future::ready(Some(self.0)))
+    fn viewer<'a>(&'a self, headers: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Viewer>> + Send + 'a>> {
+        // Whoever the server was made for, or the member where a request says so.
+        Box::pin(std::future::ready(Some(if headers.contains_key("x-member") { MEMBER } else { self.0 })))
     }
 }
 
@@ -143,6 +146,22 @@ impl Server {
             None => Body::empty(),
         };
         self.api.router().oneshot(request.body(body).unwrap()).await.unwrap()
+    }
+
+    /// The event stream of a member whose limits show them `library` alone.
+    async fn member_seeing(&self, library: Uuid) -> Body {
+        let mut tx = self.db.write().await.unwrap();
+        for sql in [
+            "INSERT INTO accounts (id, name, created) VALUES (?1, 'kid', 0)",
+            "INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (?2, ?1, 'Kid', 3, 1, 0)",
+        ] {
+            sqlx::query(sql).bind(MEMBER.account).bind(MEMBER.profile).execute(&mut *tx).await.unwrap();
+        }
+        tx.commit().await.unwrap();
+        let only = limits::Limits { libraries: Some(vec![library]), ..Default::default() };
+        self.api.seer().limits().set(MEMBER.profile, only).await.unwrap();
+        let request = Request::builder().uri("/api/v1/events").header("x-member", "1").body(Body::empty()).unwrap();
+        self.api.router().oneshot(request).await.unwrap().into_body()
     }
 
     async fn get(&self, uri: &str) -> Value {
@@ -689,21 +708,80 @@ async fn a_match_merged_into_a_work_elsewhere_tells_that_library() {
     };
     let into = s.catalog.add_copy(other.locations[0].id, vec![part], &guess).await.unwrap();
     let mut events = s.send(Method::GET, "/api/v1/events", None).await.into_body();
+    let mut kids = s.member_seeing(other.library.id).await;
+    let mut others = s.api.hub().library_changes();
 
     let uri = format!("/api/v1/works/{}/match", s.beast);
     let answer = s.send(Method::POST, &uri, Some(json!({ "provider": "tmdb", "id": "1094473" }))).await;
     assert_eq!(answer.status(), StatusCode::OK);
     assert_eq!(json(answer).await["work"], into.to_string());
-    let told = |library: Uuid| format!("event: library_changed\ndata: {{\"library\":\"{library}\"");
-    let mut sent = String::new();
-    while !(sent.contains(&told(s.library)) && sent.contains(&told(other.library.id))) {
-        let frame = tokio::time::timeout(std::time::Duration::from_secs(5), events.frame())
-            .await
-            .unwrap_or_else(|_| panic!("both libraries told: {sent}"))
-            .unwrap()
-            .unwrap();
-        sent.push_str(std::str::from_utf8(&frame.into_data().unwrap()).unwrap());
-    }
+    let told = told_until(&mut events, "event: works_changed\n").await;
+    assert_eq!(told.matches("event: ").count(), 1, "one event for both: {told}");
+    let mut both = [s.library, other.library.id];
+    both.sort_unstable();
+    assert!(told.contains(&format!(r#""libraries":["{}","{}"]"#, both[0], both[1])), "{told}");
+    // One who sees only the library merged into hears of that alone, and
+    // of no title.
+    let told = told_until(&mut kids, "event: works_changed\n").await;
+    assert!(told.contains(&other.library.id.to_string()) && !told.contains(&s.library.to_string()), "{told}");
+    assert!(!told.contains(&s.beast.to_string()) && !told.contains(&into.to_string()), "{told}");
+    // Jellyfin apps are told of both, as before.
+    assert_eq!([others.try_recv().unwrap(), others.try_recv().unwrap()], both);
+}
+
+#[tokio::test]
+async fn a_work_made_the_owners_own_is_told_to_every_library_it_is_in() {
+    let s = server(OWNER).await;
+    let other = s
+        .catalog
+        .add_library(NewLibrary {
+            name: "Movies 4K".into(),
+            kind: "movies".into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![NewLocation { connection: Uuid::from_u128(1), root: "/movies-4k".into() }],
+        })
+        .await
+        .unwrap();
+    // An id its files name, which TMDB doesn't have: one film in both, waiting.
+    let guess = Guess {
+        kind: "movie",
+        title: "Our Wedding".into(),
+        year: Some(2020),
+        ids: vec![("tmdb", "5".into())],
+        edition: None,
+        episode: None,
+    };
+    let part = |n: u8| NewPart {
+        file: FileFacts {
+            path: "Our Wedding (2020).mkv".into(),
+            size: i64::from(n),
+            modified: None,
+            version: None,
+            fingerprint: Some(vec![n; 8]),
+        },
+        position: 0,
+    };
+    let wedding = s.catalog.add_copy(s.location, vec![part(8)], &guess).await.unwrap();
+    let copied = s.catalog.add_copy(other.locations[0].id, vec![part(9)], &guess).await.unwrap();
+    assert_eq!(copied, wedding, "one work in both");
+    s.write("UPDATE files SET probe_tries = 1").await;
+    s.matcher.match_library(s.library, || false).await.unwrap();
+    let mut events = s.send(Method::GET, "/api/v1/events", None).await.into_body();
+    let mut kids = s.member_seeing(other.library.id).await;
+    let mut others = s.api.hub().library_changes();
+    let uri = format!("/api/v1/libraries/needs-match/{wedding}/own");
+    assert_eq!(s.send(Method::POST, &uri, None).await.status(), StatusCode::NO_CONTENT);
+    let told = told_until(&mut events, "event: works_changed\n").await;
+    assert_eq!(told.matches("event: ").count(), 1, "{told}");
+    assert!(told.contains(&s.library.to_string()) && told.contains(&other.library.id.to_string()), "{told}");
+    let told = told_until(&mut kids, "event: works_changed\n").await;
+    assert!(told.contains(&other.library.id.to_string()) && !told.contains(&s.library.to_string()), "{told}");
+    let mut heard = [others.try_recv().unwrap(), others.try_recv().unwrap()];
+    heard.sort_unstable();
+    let mut both = [s.library, other.library.id];
+    both.sort_unstable();
+    assert_eq!(heard, both, "Jellyfin apps too");
 }
 
 #[tokio::test]

@@ -91,12 +91,12 @@ pub enum EventType {
     ConnectionHealth,
     /// A library was added, changed or removed: its `library` id, with
     /// `files` true when its folders or the files in them did: its works
-    /// that changed with them have a `works_changed`, or a scan's end, of
-    /// their own.
+    /// that changed with them have a `works_changed` of their own.
     LibraryChanged,
-    /// Works changed after their scan (matched, refreshed in their
-    /// library's language, their pictures fetched, or their files forgotten
-    /// or removed with their folder or library): `libraries`, the
+    /// Works changed: a scan found or lost some, or they were matched, by
+    /// hand or not, or made the owner's own, refreshed in their library's
+    /// language, or had their pictures fetched, or their files forgotten
+    /// or removed with their folder or library: `libraries`, the
     /// ids of those they're in that the viewer sees (empty when only works
     /// in no library changed), and `library` too when that's one and only
     /// works in it changed; or, without `libraries`, works in any library
@@ -115,7 +115,8 @@ pub enum EventType {
     ScanStarted,
     /// That scan ended, however it ended: its `library`, `scan` and, for
     /// administrators, `location`. What it found is in the library by
-    /// then.
+    /// then; when it may have changed works, a `works_changed` follows,
+    /// naming its library and those that hold any of the same titles.
     ScanFinished,
     /// A scan of one of a library's locations was queued, or left the
     /// queue, or its wait changed or ran out: its `library`, whether a
@@ -361,7 +362,7 @@ impl Event {
         Self::new(EventType::LibraryChanged, Audience::Library(library), data)
     }
 
-    /// Works changed after their scan (matched, refreshed in their
+    /// Works changed (found or lost by a scan, matched, refreshed in their
     /// library's language, their pictures fetched, their files forgotten
     /// or removed): one `works_changed` naming every library they're in
     /// (`libraries`), for those who see any of them; for everyone when `elsewhere`, some are in no library.
@@ -599,7 +600,7 @@ pub struct Hub {
     /// When `home_changed` was last sent, or is to be sent next, by library
     /// (`None`: Home's rows).
     homes: Arc<Mutex<HashMap<Option<Uuid>, Duration>>>,
-    /// Each library a `library_changed` was published for, for other
+    /// Each library that changed ([`Hub::library_changes`]), for other
     /// parts of the server to tell their own clients.
     libraries: broadcast::Sender<Uuid>,
     /// Sent as profiles' languages change ([`Event::languages_changed`]),
@@ -725,8 +726,22 @@ impl Hub {
         seq
     }
 
-    /// The libraries `library_changed` is published for from now on: one
-    /// added, changed or removed, or one whose collections changed.
+    /// Tells of works matched by hand, or made the owner's own, in
+    /// `libraries` (none: in no library): one `works_changed`, and other
+    /// parts of the server of each library, as a `library_changed` would.
+    pub(crate) fn works_settled(&self, libraries: &[Uuid]) {
+        if let Some(event) = Event::works_changed(libraries, libraries.is_empty()) {
+            self.publish(event);
+        }
+        for library in libraries {
+            let _ = self.libraries.send(*library);
+        }
+    }
+
+    /// The libraries whose changes other parts of the server tell their own
+    /// clients of, from now on: one `library_changed` is published for
+    /// (added, changed or removed, or its collections changed), or with
+    /// works matched by hand ([`Hub::works_settled`]).
     pub fn library_changes(&self) -> broadcast::Receiver<Uuid> {
         self.libraries.subscribe()
     }
@@ -1021,6 +1036,16 @@ mod tests {
         hub.publish(Event::library_changed(library));
         assert_eq!(changes.try_recv().ok(), Some(library));
         assert!(changes.try_recv().is_err(), "only library_changed");
+
+        // Works matched by hand: one event for the pages, and each library for the others.
+        let other = Uuid::from_u128(8);
+        let before = hub.latest();
+        hub.works_settled(&[library, other]);
+        assert_eq!(hub.latest(), before + 1, "one event, however many libraries");
+        assert_eq!((changes.try_recv().ok(), changes.try_recv().ok()), (Some(library), Some(other)));
+        hub.works_settled(&[]);
+        assert_eq!(hub.latest(), before + 2, "a work in no library is told of too");
+        assert!(changes.try_recv().is_err());
     }
 
     fn seqs(events: Since) -> Option<Vec<u64>> {
