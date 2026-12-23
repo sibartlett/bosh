@@ -826,9 +826,25 @@ async fn a_report_by_a_versions_id_counts_against_its_length() {
     }
 }
 
+/// A start that names its play tells its version as well.
+#[tokio::test]
+async fn a_start_naming_its_play_says_the_app_names_versions_rightly() {
+    let s = server_of(VERSIONS).await;
+    let (token, _) = s.sign_in().await;
+    let (short, long) = short_then_long(&s, &token).await;
+    let uri = format!("/Items/{}/PlaybackInfo", s.id());
+    let info = json(s.app(Method::POST, &uri, Some(json!({ "MediaSourceId": long })), &token).await).await;
+    let play = &info["PlaySessionId"];
+    assert!(play.is_string(), "{info}");
+    let start = json!({ "ItemId": s.id(), "MediaSourceId": long, "PlaySessionId": play, "PositionTicks": 0 });
+    s.app(Method::POST, "/Sessions/Playing", Some(start), &token).await;
+    says(&s, &token, "/Stopped", &short).await;
+    assert!(watched(&s, &token).await, "the short one's end");
+    assert_eq!(sessions(&s).await, 1, "the long one plays on");
+}
+
 /// Two versions of the film, played one after the other as the app asks for
-/// them, the short one first and never stopped: their sources' ids, and a
-/// report of `version` at 95 % of the short one, under half of the long.
+/// them, the short one first and never stopped: their sources' ids.
 async fn short_then_long(s: &Server, token: &str) -> (String, String) {
     let (short, _) = two_versions(s, token).await;
     let uri = format!("/Items/{}", s.id());
@@ -844,6 +860,8 @@ async fn short_then_long(s: &Server, token: &str) -> (String, String) {
     (short, long)
 }
 
+/// Reports `version`, by the title's id, at 95 % of the short one: under
+/// half of the long.
 async fn says(s: &Server, token: &str, report: &str, version: &str) {
     let near_the_short_ones_end = DURATION_MS / 2 * 19 / 20 * TICKS_PER_MS;
     let body = json!({ "ItemId": s.id(), "MediaSourceId": version, "PositionTicks": near_the_short_ones_end });
@@ -894,6 +912,9 @@ async fn reports_naming_another_version_than_theirs_count_against_the_one_playin
     says(&s, &token, "/Stopped", &short).await;
     assert!(!watched(&s, &token).await);
     assert_eq!(sessions(&s).await, 0, "the long one ends");
+    // Nor once its session is over.
+    says(&s, &token, "/Stopped", &short).await;
+    assert!(!watched(&s, &token).await);
 }
 
 /// An app that asks by the title's id is given a version to play, and may

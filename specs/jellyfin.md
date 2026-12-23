@@ -355,10 +355,11 @@ server's configuration is `404`.
 - **A play report naming the title's own id** and no play counts against
   the app's latest play of the title, whatever its `MediaSourceId`: some
   apps name the first version listed whichever they play. But one whose
-  `MediaSourceId` names another version the app played and never stopped is
-  of that play, and counts against its length, while the latest hasn't
-  begun, or once the app has named that one by its own version. Late with
-  the latest playing, it changes nothing remotes are shown.
+  `MediaSourceId` names another version the app played is of that play, and
+  counts against its length, once the app has named the latest by its own
+  version; and, that play never stopped, in the 30 seconds after the latest
+  is asked for, until it begins. Late with the latest playing, it changes
+  nothing remotes are shown.
 - **HLS streams** are reached by their session's id (128 random bits),
   while the token that started them works.
 - **Pictures** answer without a token for an id the server gave out, and

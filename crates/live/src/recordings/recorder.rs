@@ -668,8 +668,11 @@ impl Inner {
         let rules: Vec<Uuid> = sqlx::query_scalar!(r#"SELECT id AS "id: Uuid" FROM live_rules WHERE keep <> 'all'"#)
             .fetch_all(self.live.0.db.read())
             .await?;
+        // One that can't holds up no other, nor the round.
         for rule in rules {
-            self.keep(rule).await?;
+            if let Err(err) = self.keep(rule).await {
+                tracing::warn!("a rule's recordings can't be kept as it says: {err}");
+            }
         }
         Ok(())
     }

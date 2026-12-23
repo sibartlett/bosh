@@ -773,6 +773,8 @@ async fn what_a_changed_rule_no_longer_keeps_goes_later_where_it_cant_now() {
     let changed = s.recordings.change_rule(&sam(), rule.id, change).await.unwrap();
     assert_eq!((changed.keep, changed.keep_latest), (Keep::Latest, Some(1)));
     assert_eq!(s.state_of(planned[0]).await, RecordingState::Recorded, "refused");
+    s.clock.advance(Duration::from_secs(600));
+    s.recordings.tick().await.expect("the round goes on");
     s.execute("DROP TRIGGER refuse_deleting").await;
     s.clock.advance(Duration::from_secs(600));
     s.recordings.tick().await.unwrap();
