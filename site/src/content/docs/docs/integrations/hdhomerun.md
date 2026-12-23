@@ -17,9 +17,10 @@ Schedules Direct subscription.
    several tuners, use the device ID on the one you want, for example
    `http://104fffff.local`. You can also find its address on your router.
 3. Open **Channel Lineup** and choose **Detect Channels**. Wait for
-   the scan to finish. Pick one channel you recognize, such as 7.1,
-   and note its station name. Bosh skips channels marked as protected
-   by DRM (digital rights management).
+   the scan to finish. Bosh skips channels marked as protected by DRM
+   (digital rights management). Pick a channel you recognize and note
+   its number and station name. Use its number in place of 7.1
+   throughout this guide.
 4. Play that channel in the HDHomeRun app. If it’s missing or breaks
    up, check the feed and scan again before adding the tuner to Bosh.
 
@@ -81,6 +82,10 @@ app that uses it.
 
 ## Match stations
 
+If a row says **Another guide’s**, the channel already uses a guide
+such as XMLTV. Saving here keeps that guide. To switch the channel to
+Schedules Direct, [change its guide in Channels](#change-a-channels-guide).
+
 1. Compare the tuner’s channels with the **Schedules Direct station**
    column. Bosh tries the channel number first, then the station’s
    call sign. Check the station you watched earlier. If Bosh picked
@@ -102,21 +107,32 @@ app that uses it.
 - **One channel has no guide.** In **Channels**, filter by **No guide**.
   Return to **Guides → Schedules Direct → Match stations** to match it.
   If the station is missing, check the area and service under **Lineups**.
-- **The listings are for another station.** In **Settings → Live TV →
-  Channels**, edit the channel. If you know the correct Schedules Direct
-  station ID, select that guide and enter the ID in **Guide channel**.
-  Otherwise, set **Guide** to **As the lineup has it** to undo a saved
-  match. Choose **Save** and check the listings again. If they’re still
-  wrong, check **Guides → Schedules Direct → Lineups** and return to
-  [Match stations](#match-stations).
-  If Bosh suggests the wrong station again, skip saving. You can
-  [use XMLTV](/docs/managing-your-server/live-tv/#fill-in-the-program-guide)
-  for just that channel.
+- **The listings are for another station.** [Change the channel’s guide](#change-a-channels-guide)
+  to correct the match.
 - **Several schedules stop early.** In **Guides**, check **Days kept
   ahead** and the last fetch. If the account has lapsed, renew with
   Schedules Direct first. Choose **Fetch now** and check the guide again.
   Channels still play when stored listings run out, but Bosh needs
   listings to find future airings.
+
+### Change a channel’s guide
+
+1. In **Settings → Live TV → Channels**, choose **All**, find the
+   channel and choose **Edit**.
+2. If you know the Schedules Direct station ID, choose **Schedules
+   Direct** under **Guide** and enter the ID in **Guide channel**.
+   Otherwise, choose **As the lineup has it** under **Guide** to clear
+   a manual choice. Choose **Save**.
+3. Check the listings in **Live TV → Guide**. If you still need to
+   match the station, check the area and service under **Settings →
+   Live TV → Guides → Schedules Direct → Lineups**, then return to
+   [Match stations](#match-stations).
+
+Bosh may still match the channel to XMLTV automatically. If you see
+**Another guide’s** again, keep that guide until you have the Schedules
+Direct station ID. If Bosh suggests the wrong station, skip saving.
+You can [use XMLTV](/docs/managing-your-server/live-tv/#fill-in-the-program-guide)
+for just that channel.
 
 ## Test a recording
 

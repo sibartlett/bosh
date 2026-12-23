@@ -33,9 +33,12 @@ If you have an HDHomeRun, [check whether you can use Schedules Direct to match s
 For any provider, use these steps to add an XMLTV guide or replace
 a short schedule.
 
-1. In **Settings → Live TV → Guides**, choose **Add a guide**.
-2. Choose **XMLTV** and enter the schedule address or the path to the
-   file on your server. Choose **Add**.
+1. In **Settings → Live TV → Guides**, choose **Add a guide → XMLTV**.
+2. Choose **By address** and paste the guide URL, or choose **A file on
+   the server** and enter the full path. With Docker, use a file Bosh
+   can read inside the container. For example, if you mounted `/srv/media`
+   as `/media`, enter `/media/guide.xml` for `/srv/media/guide.xml`.
+   Choose **Add**.
 3. Once the schedule loads, open **Channels**. Choose **All** and
    search by name or number. To see only channels without a guide,
    choose **No guide**.
