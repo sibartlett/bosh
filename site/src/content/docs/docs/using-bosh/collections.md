@@ -1,0 +1,117 @@
+---
+title: Create and manage collections
+description: Give everyone a row of movies they haven’t started, or pick the titles for a family movie night.
+sidebar:
+  order: 4.5
+---
+
+Only the server owner and other administrators can create and manage
+collections. Each collection belongs to one library. Anyone with access
+to that library can [browse its collections](/docs/using-bosh/lists-and-playlists/#browse-a-collection)
+within their viewing limits.
+
+## Pick titles by hand
+
+For a manual collection, you choose the titles and their order. These
+examples use a movie library called **Movies**.
+
+1. Open **Movies**. On a phone, open **Libraries** first. Choose
+   **Collections → New collection**.
+2. Name it _Weekend picks_, select **Titles you choose** and
+   choose **Make the collection**. It starts out empty.
+3. Open a movie in the same library and choose **More → Add to a collection**.
+   Select _Weekend picks_. Repeat for a second movie.
+4. Go back to **Movies → Collections → Weekend picks**. Choose
+   **More → Change the order**. Drag a movie or use the arrows to move it.
+   **Remove** takes it out of the collection. Changes save as you go.
+   Choose **Done** when you finish.
+
+[Open Movies → Collections in the demo](/demo/libraries/movies/collections).
+As Alex, you can browse _Open Movies_, make _Weekend picks_ and
+[show it as a row](#show-and-arrange-rows). **Reset demo** undoes your
+changes. The demo doesn’t run smart rules or preview their results.
+Use a development build of Bosh for those steps.
+
+## Make a smart collection
+
+A smart collection updates itself. For example, _New to you_ shows
+movies added in the last 30 days that the person browsing hasn’t started.
+
+1. Open **Movies → Collections → New collection**. Enter _New to you_
+   and make sure **Whatever a rule finds** is selected.
+2. Leave **It lists** set to **Movies** and **Titles that match** set
+   to **All** so both conditions must apply.
+3. Choose **Add a condition**. Select **Date added → is in the last**,
+   enter **30** and choose **days**.
+4. Choose **Add a condition** again. Select **Watch state → is → Unwatched**.
+   A movie that’s **In progress** drops out for that profile.
+5. Under **In order of**, choose **Newest added first**. Check the count
+   and posters under **What it finds**. On a phone, scroll past the form
+   to see the preview.
+6. To check another profile, choose its name under **See it as**.
+   Confirm your password if asked. The count and posters now show
+   what that person would see. Your choice applies only to the preview.
+7. Choose **Make the collection**. To adjust it later, open _New to you_,
+   choose **More → Edit the rule**, make your changes and choose **Save**.
+
+**See it as** appears for administrators when a condition depends on the
+viewer. If Alex starts a movie, it can still appear for Maya if she
+hasn’t started it and her [viewing limits](/docs/managing-your-household/viewing-limits/#check-a-title)
+allow it. If her limits hide every movie from the last 30 days,
+she won’t see the collection. If she’s watched all the recent movies
+she’s allowed to see, she can still open the empty collection.
+
+## Check why a movie is missing
+
+For both filtering and sorting, **Date added** is when the title arrived
+in this collection’s library. If a movie came to **Movies** last year
+and to **Movies 4K** yesterday, it won’t appear in _New to you_ in
+**Movies**. For a show, Bosh uses the most recently added episode.
+A movie you’ve requested has no date until a copy arrives.
+
+If the preview is empty, try a longer period. If you’re checking
+another profile, switch back to your own name to compare.
+
+## Show and arrange rows
+
+1. Open a collection and choose **More**. Under **Show as a row on**,
+   choose **Home** or **Movies home**. To show it in both places,
+   open **More** again and choose the other one. You can also check
+   both boxes when you create the collection.
+2. On **Home**, scroll to the bottom and choose **Arrange Home’s rows**.
+   For the library’s home, open **Movies → Recommended** and choose
+   **Arrange this library’s rows** at the bottom.
+3. Use the arrows to move a row. Choose **Take off** to remove the row
+   and keep the collection, or **Add a row** to put it back. Look for
+   **Saved**.
+
+Each page has its own row order, shared by everyone. Locked rows such as
+**Continue Watching** stay in place. Each collection row shows up to 30
+titles the profile can watch. An empty row disappears for that profile.
+On Home, collections you give the same name in different libraries share
+one row.
+
+## Browse a box set
+
+For a film series, open **Movies → Box sets**. Bosh groups films in
+release order using The Movie Database (TMDB). A series appears here
+when you can see at least two of its films in the library. You can’t
+add films to a box set by hand or show it as a row.
+
+[Open Box sets in the demo](/demo/libraries/movies/box-sets) and choose
+_Open Worlds Collection_ to see the films in order.
+
+## Make a personal smart playlist
+
+Any profile can make a smart playlist. Only you can see yours.
+
+1. Open **Playlists → New playlist**. On a phone, look under **Libraries**.
+2. Enter a name and choose **Whatever a rule finds**. Try the two
+   conditions from [_New to you_](#make-a-smart-collection).
+3. Check **What it finds** and choose **Make the playlist**. Open
+   **Playlists** to find it again.
+
+A smart playlist looks across the libraries your profile can see.
+**Date added** uses the latest arrival across those libraries. So a
+movie added to **Movies** last year and **Movies 4K** yesterday counts
+as new if you have access to **Movies 4K**.

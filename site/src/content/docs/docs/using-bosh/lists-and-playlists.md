@@ -46,7 +46,5 @@ its titles. Your profile’s viewing limits still apply.
 
 [Browse the Open Movies collection in the demo](/demo/libraries/movies/collections).
 
-To try making one as Alex, choose **New collection**, enter a name, select
-**Home** and choose **Make the collection**. Open a movie and choose
-**More → Add to a collection**, then select your collection. Go back to
-Home to see the new row. **Reset demo** removes the collection.
+If you run the server, [create and manage collections](/docs/using-bosh/collections/)
+to put a row on Home or show each person movies they haven’t started.
