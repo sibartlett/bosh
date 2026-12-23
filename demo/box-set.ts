@@ -46,5 +46,6 @@ export function boxSet(data: ReturnType<typeof catalog>, lib: LibraryState, owne
     },
     backdrop: { chosen: backdrop ? "automatic" : "none", automatic: first.backdrop, works: [] },
   });
-  return { card, page, artwork, works };
+  // A hidden one is out of reach but for Movies → Box sets, where its owner can show it again.
+  return { card, page, artwork, works, shown: !hidden, listed: works.length >= 2 };
 }

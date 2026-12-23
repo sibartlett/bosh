@@ -2,7 +2,7 @@ import type { components } from "../web/src/schema";
 import { newUuid } from "../web/src/profile";
 import { episodesOf, mediaOf } from "./series";
 import { boxSet, coverFile, setId } from "./box-set";
-import { catalog, allMovieIds, mediaUrl, movies, type Assets } from "./catalog";
+import { catalog, allMovieIds, mediaUrl, movies, timesWatched, type Assets } from "./catalog";
 import type { LiveCasting } from "./cast-controls";
 import { activity } from "./activity";
 import { serverRead } from "./admin";
@@ -202,10 +202,10 @@ export function createTransport(
   const box = () => boxSet(data, lib, profile === ownerId, !!limitsOf(profile));
   const lists = () => playlistsOf(state, clock.startedAt);
   function sourceOf(from: Schema["PlayBody"]["from"], work: string): Schema["SourceAnswer"] | null {
-    if (from?.kind === "box_set" && from.id === setId && !lib.box.hidden) {
-      const set = box();
-      const at = set?.works.findIndex((item) => item.id === work) ?? -1;
-      if (set && at >= 0)
+    const set = from?.kind === "box_set" && from.id === setId ? box() : undefined;
+    if (set?.shown) {
+      const at = set.works.findIndex((item) => item.id === work);
+      if (at >= 0)
         return {
           kind: "box_set",
           id: setId,
@@ -271,8 +271,8 @@ export function createTransport(
     };
   }
   const markOf = (id: string) => {
-    const { watched = false, times = Number(watched), at } = state.watch[id] ?? {};
-    return { watched, times, at };
+    const { watched = false, at } = state.watch[id] ?? {};
+    return { watched, times: timesWatched(state.watch[id]), at };
   };
   type Mark = ReturnType<typeof markOf>;
   const undo = new Map<string, Map<string, { before: Mark; after: Mark }>>();
@@ -631,9 +631,7 @@ export function createTransport(
             titles: query ? titles.filter((work) => work.title.toLowerCase().includes(query)) : [],
             people: data.findPeople(query),
             box_sets:
-              query && set && set.card.have >= 2 && !set.card.hidden && set.card.name.toLowerCase().includes(query)
-                ? [set.card]
-                : [],
+              query && set?.listed && set.shown && set.card.name.toLowerCase().includes(query) ? [set.card] : [],
           } satisfies Schema["SearchResults"]);
         }
       }
@@ -657,7 +655,7 @@ export function createTransport(
         if (library[2] === "home") return json(data.home(id, views.shelves(id)));
         if (library[2] === "box-sets") {
           const set = id === movies.id ? box() : undefined;
-          const items = set && set.card.have >= 2 ? [set.card] : [];
+          const items = set?.listed ? [set.card] : [];
           return json({ items, total: items.length });
         }
         const ids = id === movies.id ? data.movieIds : data.visibleShows;
@@ -674,10 +672,7 @@ export function createTransport(
         const genre = url.searchParams.get("genre");
         const works = ids.filter((id) => !genre || data.detail(id)!.genres.includes(genre)).map(data.card);
         const items = works.filter((work) => {
-          const started =
-            work.resume ||
-            work.watched_episodes ||
-            (work.kind === "show" && data.inShow(work.id).some((film) => data.resume(film.id)));
+          const started = data.begun(work.id);
           switch (url.searchParams.get("watch")) {
             case "watched":
               return work.watched;
@@ -706,9 +701,7 @@ export function createTransport(
             } satisfies Schema["WorkPlaylists"]);
           case "box-set": {
             const set = box();
-            return set && !set.card.hidden && set.works.some((w) => w.id === detail.id)
-              ? json(set.page(detail.id))
-              : noContent();
+            return set?.shown && set.works.some((w) => w.id === detail.id) ? json(set.page(detail.id)) : noContent();
           }
           case "related": {
             const limit = Number(url.searchParams.get("limit") ?? 20);

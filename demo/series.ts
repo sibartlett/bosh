@@ -1,18 +1,15 @@
 import films from "./media.json";
-import { showMetadata } from "./metadata";
 
 export const showId = "caminandes";
 export const showTitle = "Caminandes";
 
-// The anthology reuses four movie files. Watching an episode leaves the movie's place alone.
+/** The service worker reads this too, so a show's credits and rating stay in metadata.ts. */
 export const series = [
   {
     id: showId,
     title: showTitle,
     year: 2013,
     summary: "Koro the llama explores Patagonia and meets a few obstacles along the way.",
-    rating: showMetadata.contentRating,
-    credits: showMetadata.credits,
     seasons: [
       films
         .filter((f) => f.episode !== null)
@@ -26,8 +23,8 @@ export const series = [
     year: 2020,
     summary:
       "An anthology of Blender shorts. Meet two art critics and a rabbit in season one, then take a ride through memories and into space.",
-    rating: "7+",
-    credits: [],
+    /** An illustration of its own, titled in English, that ships with the demo. */
+    poster: "short-takes.webp",
     seasons: [
       ["glass-half", "big-buck-bunny"],
       ["coffee-run", "wing-it"],
@@ -36,10 +33,12 @@ export const series = [
 ];
 export const showIds = series.map((show) => show.id);
 export const seriesById = (id: string) => series.find((show) => show.id === id);
+const isEpisodeFile = (media: string) => films.some((f) => f.id === media && f.episode !== null);
+// An anthology's episode borrows a movie's file under an ID of its own, so watching it leaves the movie's place alone.
 export const episodes = series.flatMap((show) =>
   show.seasons.flatMap((season, s) =>
     season.map((media, i) => ({
-      id: show.id === showId ? media : `${show.id}-${media}`,
+      id: isEpisodeFile(media) ? media : `${show.id}-${media}`,
       media,
       show: show.id,
       season: s + 1,

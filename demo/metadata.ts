@@ -79,15 +79,18 @@ function crew(name: string, ...roles: CrewRole[]): Credit[] {
   return roles.map((role) => ({ person: personId(name), name, role }));
 }
 
-export const showMetadata: TitleMetadata = {
-  contentRating: "7+",
-  credits: [
-    ...crew("Pablo Vazquez", "creator"),
-    ...crew("Francesco Siddi", "producer"),
-    ...crew("Beorn Leonard", "writer"),
-    ...crew("Jan Morgenstern", "composer"),
-    ...crew("Torin Borrowdale", "composer"),
-  ],
+export const showMetadata: Record<string, TitleMetadata> = {
+  caminandes: {
+    contentRating: "7+",
+    credits: [
+      ...crew("Pablo Vazquez", "creator"),
+      ...crew("Francesco Siddi", "producer"),
+      ...crew("Beorn Leonard", "writer"),
+      ...crew("Jan Morgenstern", "composer"),
+      ...crew("Torin Borrowdale", "composer"),
+    ],
+  },
+  "short-takes": { contentRating: "7+", credits: [] },
 };
 
 // Principal credits come from the films' credit rolls and the linked project credits.

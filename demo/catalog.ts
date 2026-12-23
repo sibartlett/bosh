@@ -1,10 +1,19 @@
 import type { components } from "../web/src/schema";
 import { hasLabel } from "../web/src/limits/labelNames";
-import { episodeById, episodes as allEpisodes, episodesOf, seriesById, showIds, mediaOf } from "./series";
+import {
+  artworkMedia,
+  episodeById,
+  episodes as allEpisodes,
+  episodesOf,
+  seriesById,
+  series as allSeries,
+  showIds,
+  mediaOf,
+} from "./series";
 import { day } from "./clock";
 import films from "./media.json";
 import artwork from "./artwork.json";
-import { biographies, foldName, ratedFor, relatedMovies, scores, titleMetadata } from "./metadata";
+import { biographies, foldName, ratedFor, relatedMovies, scores, showMetadata, titleMetadata } from "./metadata";
 import { isHere, orderedLibraries, requestableMovie, type LibraryState, type Limits } from "./library";
 import { addSampleTracks, sampleChoicesOf } from "./playback";
 import { artworkFile, sampleEpisode, stillFile } from "./media-format";
@@ -38,6 +47,9 @@ const arrivalOrder = [
   ]),
 ];
 const featuredLimit = 6;
+/** How many times it's been watched. A visit saved before the demo counted has only whether it was. */
+export const timesWatched = (watch?: WatchState) => watch?.times ?? Number(watch?.watched ?? false);
+
 /** An address under the demo's base. */
 export const demoUrl = (path: string) => `${import.meta.env.BASE_URL ?? "/demo/"}${path}`;
 export const mediaUrl = (file: string) => demoUrl(`media/${file}`);
@@ -69,8 +81,12 @@ const posters = new Map(
     .filter(({ kind }) => !kind || kind === "poster")
     .map((picture) => [picture.id, artworkPicture(picture, 600, 900)]),
 );
-const shortTakesPoster = bundledPoster("short-takes.webp");
-posters.set("short-takes", shortTakesPoster);
+const illustrated = new Set<string>();
+for (const { id, poster } of allSeries) {
+  if (!poster) continue;
+  posters.set(id, bundledPoster(poster));
+  illustrated.add(poster);
+}
 const backdrops = new Map(
   artwork.filter(({ kind }) => kind === "backdrop").map((picture) => [picture.id, artworkPicture(picture, 1280, 720)]),
 );
@@ -132,7 +148,7 @@ export function reasonHidden(lib: LibraryState, limits: Limits | null, id: strin
   if (show === "instead" && shown?.length) return `${name} sees only works labeled ${shown.join(", ")}.`;
   if (age === null) return;
   const { match, fields } = lib.edits[id] ?? {};
-  const own = seriesById(match ?? id)?.rating ?? titleMetadata[match ?? id]?.contentRating;
+  const own = (showMetadata[match ?? id] ?? titleMetadata[match ?? id])?.contentRating;
   const rating = fields?.content_rating !== undefined ? fields.content_rating : own;
   const rated = ratedFor(rating, !!series);
   if (rated === null) return unrated ? undefined : `It isn’t rated, and ${name} doesn’t see unrated works.`;
@@ -214,7 +230,6 @@ export function catalog(
       id,
       media,
       source: source.id,
-      frame,
       metadata,
       credits,
       duration,
@@ -231,7 +246,6 @@ export function catalog(
   const inShow = (id: string, season?: number) =>
     episodes.filter((film) => film.episode?.id === id && (season === undefined || film.episode.season === season));
   const seasonNumbers = (id: string) => [...new Set(inShow(id).map((f) => f.episode!.season))];
-  const showFrame = (id: string) => frameOf(episodesOf(id)[0]!.media);
   const seen = (id: string) => state.watch[id]?.watched ?? false;
   const resume = (id: string): Schema["ResumeInfo"] | null => {
     const watch: WatchState | undefined = state.watch[id];
@@ -249,8 +263,10 @@ export function catalog(
   // Home's rows hold only what's here (specs/catalog.md).
   const recentHere = () => recent().filter((id) => isHere(lib, id));
   const watchedEpisodes = (id: string, season?: number) => inShow(id, season).filter((film) => seen(film.id)).length;
-  const following = (id: string) =>
-    state.follows?.[id] ?? (state.list.includes(id) || inShow(id).some((film) => seen(film.id) || !!resume(film.id)));
+  /** Whether any of a title has been watched: for a show, any of its episodes. */
+  const begun = (id: string) =>
+    seen(id) || !!resume(id) || inShow(id).some((film) => seen(film.id) || !!resume(film.id));
+  const following = (id: string) => state.follows?.[id] ?? (state.list.includes(id) || begun(id));
   function original(id: string): Schema["WorkDetail"] | undefined {
     const common = {
       id,
@@ -273,19 +289,20 @@ export function catalog(
     };
     if (visibleShows.includes(id)) {
       const source = showSource(id);
-      const first = episodesOf(source.id)[0]!.media;
+      const { credits, contentRating } = showMetadata[source.id]!;
+      const first = artworkMedia(source.id);
       return {
         ...common,
         following: following(id),
-        credits: withPortraits(source.credits),
+        credits: withPortraits(credits),
         kind: "show",
         title: source.title,
         year: source.year,
-        content_rating: source.rating,
+        content_rating: contentRating,
         summary: source.summary,
         library: showLibrary,
-        poster: posters.get(source.id) ?? showFrame(source.id),
-        backdrop: backdrops.get(first) ?? showFrame(source.id),
+        poster: posters.get(source.id) ?? frameOf(first),
+        backdrop: backdrops.get(first) ?? frameOf(first),
         copies: [],
         formats: { pictures: [], audio: [], audio_description: false },
         watched: watchedEpisodes(id) === inShow(id).length,
@@ -315,7 +332,7 @@ export function catalog(
   }
 
   function pictures(id: string, work: Schema["WorkDetail"]) {
-    const frame = filmById(id)?.frame ?? showFrame(id);
+    const frame = frameOf(artworkMedia(id));
     const choices = lib.edits[id]?.artwork;
     const kinds = (["poster", "backdrop", "logo"] as const).map((kind) => {
       const options: Schema["ArtworkChoices"]["kinds"][number]["options"] = [];
@@ -326,8 +343,8 @@ export function catalog(
         options.push({
           ...picture,
           id: picture.hash,
-          source: picture === frame ? "generated" : "local",
-          language: picture.hash === shortTakesPoster.hash ? "en" : undefined,
+          source: picture.hash === frame.hash ? "generated" : "local",
+          language: illustrated.has(picture.hash) ? "en" : undefined,
           chosen: choices?.[kind] ? choices[kind] === picture.hash : !options.length,
           tone: kind === "logo" ? work.logo_tone : undefined,
         });
@@ -637,11 +654,11 @@ export function catalog(
           case "added":
             return date;
           case "last_watched":
-            return at ?? 0;
+            return at;
           case "duration":
             return film?.duration ?? inShow(work.id).reduce((total, f) => total + f.duration, 0);
           case "times_watched":
-            return ids.reduce((total, id) => total + (state.watch[id]?.times ?? Number(seen(id))), 0);
+            return ids.reduce((total, id) => total + timesWatched(state.watch[id]), 0);
           case "audience_rating":
             return ratings?.[0] ?? 0;
           case "critic_rating":
@@ -700,6 +717,7 @@ export function catalog(
     filmById: (id: string) => (isHere(lib, id) ? filmById(id) : undefined),
     episodes,
     inShow,
+    begun,
     following,
     visibleShows,
     movieIds,
