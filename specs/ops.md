@@ -488,10 +488,13 @@ how many are kept stay in Settings.
 
 - Every backup goes there: the daily ones, Back up now, those before an
   upgrade, a restore or a move, and `bosh backup` and `bosh restore` run
-  with the same variable (`docker exec` has the container's).
+  with the same variable (`docker exec` has the container's). They read it
+  only when they back up to it: not with `--to` or `--no-backup-first`.
 - Like a folder chosen in Settings, Bosh never makes it: a volume that
   isn't mounted fails the backup rather than filling another disk. It
-  doesn't stop the start, unless an upgrade needs a backup first.
+  doesn't stop the start, unless an upgrade needs a backup first. Only the
+  data folder's own `backups/` is made as it's needed, so it isn't reported
+  missing.
 - Settings checks a folder before saving it. This one is checked at the
   start, which logs why it can't be used, and as Settings → Backups is
   read (`folder_problem`: `reason`, `reason_values` and `error`, as a
@@ -822,7 +825,8 @@ Docker's image and the Synology package use `/health/ready`, through
   hour; `/api/v1/activity/dashboard` over 24 hours, 7 or 30 days), so it
   works without Prometheus. Free space comes from [Disk space](#disk-space)'s
   checks, a row per disk naming the folders on it, with the libraries'
-  locations on local disks added.
+  locations on local disks added. A folder that doesn't answer within 5
+  seconds (a share that hangs) is left out until it does.
 
 
 ### History and the dashboard's numbers

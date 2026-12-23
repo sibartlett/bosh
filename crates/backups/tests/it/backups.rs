@@ -659,6 +659,9 @@ async fn the_environments_folder_is_used_over_the_one_saved_which_stays() {
     let own = Backups::new(context, s.db.clone(), s.dir.path(), own, None, Backups::no_uploads());
     assert!(own.folder_problem().await.is_none(), "the data folder's own is made as it's needed");
     own.back_up(Kind::Daily).await.unwrap();
+    std::fs::remove_dir_all(s.dir.path().join("backups")).unwrap();
+    std::fs::write(s.dir.path().join("backups"), "").unwrap();
+    assert!(own.folder_problem().await.is_some(), "one that's there is checked as any other");
 }
 
 #[tokio::test]

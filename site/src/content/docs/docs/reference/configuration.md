@@ -142,7 +142,8 @@ check that you started it with the original data folder.
 ### Set the backups folder with Docker Compose
 
 To keep [backups](/docs/managing-your-server/backups/) on another drive or a
-NAS share, make a folder there that Bosh’s user can write to. Then create
+NAS share, make a folder there that Bosh’s user can write to. Let no one
+else open it: a backup holds everyone’s accounts and history. Then create
 `compose.override.yaml` beside the supplied Compose file, with the path to
 your folder as the `source`.
 

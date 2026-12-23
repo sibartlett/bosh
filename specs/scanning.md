@@ -907,8 +907,8 @@ also count against an account, which is the owner's own:
   is: a key or a read access token. `BOSH_TMDB_KEY` is the project's, read
   only by the build. It's a connection with an id that's the same at every
   start, marked `set_by: "environment"`, and it can be tested (a `PATCH`
-  with nothing to change) but not changed. Setup doesn't ask for a key
-  then.
+  with nothing to change) but not changed. A test that fails leaves an
+  open connection open. Setup doesn't ask for a key then.
 - **Without any TMDB key**, setup's "Your server" step asks for one, with
   a link to get one and the choice to skip; until then, shows match by
   name from TVmaze, and movies wait in Needs a match.

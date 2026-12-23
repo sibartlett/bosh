@@ -8,9 +8,7 @@ use notifications::{
     delivery::{self, Outcome},
     inbox::{self, Channels, WINDOW},
 };
-use playback::machine::{Disk, Kept};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::PathBuf;
 use uuid::Uuid;
 
 pub(super) type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -193,43 +191,9 @@ impl Api {
 
 /// A server still starting has no transcoder yet: not a failure for this long.
 const TRANSCODER_STARTS_WITHIN: i64 = 2 * 60 * 1000;
-/// What a look that took longer than this found is too old to tell.
-const DISKS_FRESH: i64 = 2 * 60 * 1000;
 /// What a transcoder that lost its hardware encoder is an incident of,
 /// apart from one that's down (nil): either can clear without the other.
 const ENCODER: Uuid = Uuid::from_u128(1);
-
-/// Each folder's look at its disk under way, and when it began.
-type Looks = HashMap<PathBuf, (i64, tokio::task::JoinHandle<Vec<Disk>>)>;
-
-/// Whether a disk `folders` are on is short of room: `None` while none is
-/// but one can't be read yet. Each folder is looked at apart, so a share
-/// that hangs keeps only its own disk's figures.
-async fn low_disk(looks: &mut Looks, folders: Vec<(Kept, Option<String>, PathBuf)>, now: i64) -> Option<bool> {
-    looks.retain(|path, _| folders.iter().any(|(_, _, folder)| folder == path));
-    for folder in folders {
-        looks.entry(folder.2.clone()).or_insert_with(|| {
-            (now, tokio::task::spawn_blocking(move || playback::machine::disks(std::slice::from_ref(&folder))))
-        });
-    }
-    let looked = looks.iter_mut().map(async |(path, (began, look))| {
-        let disks = tokio::time::timeout(crate::server_numbers::DISKS_WITHIN, look).await.ok()?;
-        Some((path.clone(), *began, disks.unwrap_or_default()))
-    });
-    let (mut low, mut read, mut done) = (false, false, Vec::new());
-    for (path, began, disks) in futures_util::future::join_all(looked).await.into_iter().flatten() {
-        done.push(path);
-        if now - began <= DISKS_FRESH {
-            read = true;
-            low |= disks.iter().any(|disk| playback::machine::low(disk.free, disk.total));
-        }
-    }
-    let all = looks.len() == done.len();
-    for path in done {
-        looks.remove(&path);
-    }
-    if low { Some(true) } else { (all && read).then_some(false) }
-}
 
 /// What the alerts remember from one pass to the next.
 #[derive(Default)]
@@ -238,7 +202,6 @@ pub(crate) struct Watch {
     starting: Option<i64>,
     had_transcoder: bool,
     had_hardware: bool,
-    disks: Looks,
 }
 
 impl Watch {
@@ -257,7 +220,10 @@ impl Api {
         self.check_transcoder(watch, now).await?;
         let Some(machine) = state.machine.get() else { return Ok(()) };
         let folders = crate::server_numbers::folders(state, machine).await;
-        if let Some(low) = low_disk(&mut watch.disks, folders, now).await {
+        let (disks, all) = state.disk_looks.disks(folders, now).await;
+        // While none is but one can't be read yet, that one may be.
+        let low = disks.iter().any(|disk| playback::machine::low(disk.free, disk.total));
+        if low || all {
             alerts::watched(&state.db, now, "disk_low", Uuid::nil(), low.then_some(now)).await?;
         }
         Ok(())
@@ -297,22 +263,5 @@ mod tests {
         assert!(watch.should_have_transcoder(5 + TRANSCODER_STARTS_WITHIN));
         let mut watch = Watch { had_transcoder: true, ..Default::default() };
         assert!(watch.should_have_transcoder(5), "one that was there is missed at once");
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_share_that_hangs_hides_no_other_disks_room() {
-        let folder = |path: &str| (Kept::Library, None, PathBuf::from(path));
-        let disk = |free| tokio::spawn(std::future::ready(vec![Disk { free, total: 1 << 40, holds: Vec::new() }]));
-        let both = || vec![folder("/data"), folder("/share")];
-        let mut looks =
-            Looks::from([("/data".into(), (0, disk(1))), ("/share".into(), (0, tokio::spawn(std::future::pending())))]);
-        assert_eq!(low_disk(&mut looks, both(), 0).await, Some(true));
-        assert!(looks.contains_key(&PathBuf::from("/share")), "still looked at");
-        looks.insert("/data".into(), (0, disk(1 << 39)));
-        assert_eq!(low_disk(&mut looks, both(), 0).await, None, "the share may be the one that's low");
-        // What the share said hours ago is no news.
-        looks.insert("/data".into(), (DISKS_FRESH * 9, disk(1 << 39)));
-        looks.insert("/share".into(), (0, disk(1)));
-        assert_ne!(low_disk(&mut looks, both(), DISKS_FRESH * 9).await, Some(true));
     }
 }

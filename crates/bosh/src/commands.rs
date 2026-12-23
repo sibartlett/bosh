@@ -89,7 +89,6 @@ pub fn restore(
     back_up_first: bool,
 ) -> Result<(), RunError> {
     let config = Config::resolve(flags)?;
-    let backup_folder = if back_up_first { environment::backup_folder(&|name| std::env::var_os(name))? } else { None };
     let folder = lock_stopped(&config, "or restore from Settings → Backups")?;
     let data = folder.path().to_owned();
     let file: PathBuf = file.to_owned();
@@ -103,6 +102,7 @@ pub fn restore(
         let unlocked = matches!(keys, KeysChoice::Unlock(_));
         let current = data.join(database::FILE_NAME);
         if back_up_first && current.exists() {
+            let backup_folder = environment::backup_folder(&|name| std::env::var_os(name))?;
             let db = Db::open(&current).await.map_err(database::OpenError::Db)?;
             let existing = DataFolder::existing_keys(&data)?.map(|keys| keys.pair());
             if let Err(why) = database::use_server_zone(&context, &db).await {

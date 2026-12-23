@@ -916,6 +916,12 @@ async fn one_the_environment_sets_stands_in_for_the_saved_ones_until_it_doesnt()
     assert!(matches!(changed, OpenFailed::Store(StoreError::Configured(_))), "{changed}");
     let (tested, _) = c.change(id, None, json!({})).await.unwrap();
     assert_eq!(tested.id, id, "opened again, with nothing to change");
+    let open = c.get(id).unwrap();
+    s.seen.fails.store(s.seen.calls.load(Ordering::SeqCst) + 1, Ordering::SeqCst);
+    let failed = c.change(id, None, json!({})).await.unwrap_err();
+    assert!(matches!(failed, OpenFailed::Open(_)), "{failed}");
+    assert!(Arc::ptr_eq(&c.get(id).unwrap(), &open), "a moment's failure leaves what's open");
+    assert_eq!(c.health().get(id), Some(Health::Online));
     let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM connections").fetch_one(s.db.read()).await.unwrap();
     assert_eq!(rows, 1, "never saved");
     c.close_all().await;

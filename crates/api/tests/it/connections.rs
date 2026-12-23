@@ -450,6 +450,7 @@ async fn a_tmdb_key_the_environment_sets_is_shown_used_and_tested() {
     assert!(s.fake.requests() > asked, "TMDB was asked again");
 
     let s = server_with(Some(OWNER), vec![set("ffffffffffffffffffffffffffffffff")]).await;
+    s.connections.open(metadata_tmdb::CONFIGURED).await.unwrap_err();
     let refused = s.send(Method::PATCH, &uri, Some(json!({}))).await;
     assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
     let refused = json(refused).await;

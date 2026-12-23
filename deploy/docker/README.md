@@ -195,6 +195,9 @@ Mount a folder inside the share rather than the share itself, with
 there, so Docker says so instead of starting Bosh with backups filling the
 host's own disk. `docker exec bosh bosh backup` writes there too.
 
+Let only Bosh's user open the folder: a backup holds everyone's accounts and
+history.
+
 ## Casting
 
 Casting to Google Cast and AirPlay devices (Settings → Network) needs the

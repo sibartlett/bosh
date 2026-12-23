@@ -360,6 +360,8 @@ pub(crate) struct Inner {
     pub(crate) playback: OnceLock<playback::Playback>,
     /// The server's numbers, for Activity ([`Api::with_machine`]).
     pub(crate) machine: OnceLock<playback::Machine>,
+    /// The looks at free space under way.
+    pub(crate) disk_looks: server_numbers::DiskLooks,
     /// Seek previews, made in the background ([`Api::with_previews`]).
     pub(crate) previews: OnceLock<Arc<playback::Previews>>,
     /// Converted downloads and their queue ([`Api::with_downloads`]).
@@ -495,6 +497,7 @@ impl Api {
             fetcher: OnceLock::new(),
             playback: OnceLock::new(),
             machine: OnceLock::new(),
+            disk_looks: server_numbers::DiskLooks::default(),
             previews: OnceLock::new(),
             downloads: OnceLock::new(),
             push: OnceLock::new(),

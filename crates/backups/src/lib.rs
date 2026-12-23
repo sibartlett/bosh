@@ -603,12 +603,17 @@ impl Backups {
 
     /// Why backups can't go to the folder the environment sets: it isn't
     /// there, or takes no files. One saved was checked as it was, and the
-    /// data folder's own is made as it's needed. `None`
-    /// while a backup or a restore runs, which say for themselves and are
-    /// asked after again and again.
+    /// data folder's own is made as it's needed. `None` while a backup or a
+    /// restore runs, which say for themselves and are asked after again and
+    /// again.
     pub async fn folder_problem(&self) -> Option<BackupError> {
         let folder = self.inner.configured_folder.as_deref()?;
-        if folder == self.inner.data.join(FOLDER) || self.stage().is_some() || self.restoring().is_some() {
+        if self.stage().is_some() || self.restoring().is_some() {
+            return None;
+        }
+        // A link to nowhere is there: nothing can be made in its place.
+        let found = tokio::fs::symlink_metadata(folder).await;
+        if folder == self.inner.data.join(FOLDER) && found.is_err_and(|err| err.kind() == io::ErrorKind::NotFound) {
             return None;
         }
         check_folder(folder, self.inner.context.new_id()).await.err()
