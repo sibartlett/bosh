@@ -868,8 +868,9 @@ Decided by the owner (#567).
   isn't pushed to. Its id is the app's `DeviceId` hashed with the
   account, so two accounts' apps never share one. A `DeviceId` is
   compared exactly, as Jellyfin does: two that differ only in case are
-  two devices, listed, named, removed and signed in apart (only
-  `/Sessions`' `DeviceId` ignores case, as Jellyfin's). The one an app
+  two devices, listed, named, removed and signed in apart. Case is
+  ignored only by `/Sessions`' `DeviceId`, as Jellyfin's is, and in
+  telling a cast receiver from the app whose token it was given. The one an app
   signed in with is its device until it signs in again, whatever its
   later requests' headers say.
 - **A download is allowed** for a profile whose "download to this

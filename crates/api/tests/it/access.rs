@@ -4,8 +4,9 @@
 //! who hasn't confirmed administration, about the member's account and
 //! about their own. A route added is checked from the document, with
 //! nothing to add here unless it needs something that's there. The server
-//! has every part a route asks for, with stand-ins on this computer for
-//! what's elsewhere (TMDB, Radarr, a picture's server).
+//! has every part those routes ask for, with stand-ins on this computer for
+//! what's elsewhere (TMDB, Radarr, a picture's server). Routes that need
+//! administration confirmed are checked as far as that.
 
 #![allow(clippy::unwrap_used)]
 
@@ -225,6 +226,8 @@ async fn server() -> Server {
     let mut tx = db.write().await.unwrap();
     sqlx::query("UPDATE accounts SET password_change_needed = 0").execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
+    let wanting = limits::Limits { wanting: true, ..limits::Limits::default() };
+    limits::ProfileLimits::new(context.clone(), db.clone()).set(robin.profile, wanting).await.unwrap();
     let mut registry = integrations::Registry::new();
     registry.register(Arc::new(sources_local::Local)).unwrap();
     registry.register(Arc::new(radarr::Radarr)).unwrap();
@@ -622,8 +625,8 @@ fn routes(document: &Value) -> Vec<Route> {
 }
 
 /// Routes that do what they're asked only with a part of the server, or
-/// something there, made for them here: an administrator's succeed, so what
-/// each checks on the way is known to be seen.
+/// something there, made for them here: whoever may ask is given what they
+/// ask for, so what each checks on the way is known to be seen.
 const REACHED: [&str; 12] = [
     // Bosh's address, and a check from away.
     "GET /.well-known/away-check",
@@ -655,7 +658,8 @@ fn drift(route: &Route, nobody: &Answer, member: &[Answer; 2], admin: &[Answer; 
     let signed_in = || member.iter().chain(admin);
     check(!admin.iter().all(|a| a.code == "unavailable"), "needs a part this server hasn't", &admin[0]);
     if REACHED.contains(&route.name.as_str()) {
-        check(admin[0].succeeded(), "isn't reached by an administrator here", &admin[0]);
+        check(admin[0].succeeded(), "gives an administrator nothing", &admin[0]);
+        check(member[0].succeeded() || route.access == "manager_session", "gives a member nothing", &member[0]);
     }
     if route.uri.contains(PLAYING) {
         for [own, _] in [member, admin] {

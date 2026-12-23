@@ -251,9 +251,6 @@ impl Accounts {
             MadeBy::QuickConnect { approved_by } => ("quick_connect", Some(approved_by), None),
             MadeBy::AppPassword { id } => ("app_password", None, Some(id)),
         };
-        // In any case, unlike the device itself: it only tells whether a
-        // sign-in is news, and is how those kept were remembered.
-        let marker = device_id.to_ascii_lowercase();
         let sign_in_device = crate::NewSignIn {
             device: crate::SignInDevice::App(
                 [app_name.as_str(), &device_name].into_iter().filter(|n| !n.is_empty()).collect::<Vec<_>>().join(" · "),
@@ -262,7 +259,7 @@ impl Accounts {
             path_home,
             at: now,
         }
-        .remember(tx, account, &marker, false)
+        .remember(tx, account, &device_id, false)
         .await?;
         // Every account's ended tokens go, not only this one's.
         self.write_uses_pending(tx).await?;

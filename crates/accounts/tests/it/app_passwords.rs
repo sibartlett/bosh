@@ -374,6 +374,19 @@ async fn devices_whose_ids_differ_only_in_case_keep_their_own_sign_ins() {
         good.push(s.accounts.jellyfin_token(token.expose()).await.unwrap().is_some());
     }
     assert_eq!(good, [true, false, true], "only the same id's earlier sign-in ends");
+
+    // One removed, its next sign-in is news again, though the other stays.
+    let notices = async || {
+        let count = "SELECT COUNT(*) FROM notification_events WHERE kind='security' AND detail LIKE '%Home Assistant%'";
+        sqlx::query_scalar::<_, i64>(count).fetch_one(s.db.read()).await.unwrap()
+    };
+    assert_eq!(notices().await, 2, "each new once");
+    let mut tx = s.db.write().await.unwrap();
+    s.accounts.end_jellyfin_device(&mut tx, sam.account, "Kitchen").await.unwrap();
+    tx.commit().await.unwrap();
+    let app = AppDevice { device_id: "Kitchen".into(), ..home_assistant() };
+    s.accounts.jellyfin_sign_in("sam", made.password.expose(), &app, &device()).await.unwrap();
+    assert_eq!(notices().await, 3);
 }
 
 #[tokio::test]
