@@ -152,6 +152,40 @@ test("Save waits for a change to a provider, a group's name and a recording rule
   expect(sent.filter((s) => !s.route.startsWith("GET"))).toEqual([]);
 });
 
+test("a playlist with no limit set yet can be saved with the one shown, and a number typed is a change", async () => {
+  const sent = signedIn({
+    "GET /api/v1/live/providers": () => ({
+      status: 200,
+      body: { items: [{ ...provider, connection_limit: null }] },
+    }),
+    "PATCH /api/v1/live/providers/c1": () => ({ status: 200, body: provider }),
+  });
+  start("/settings/live-tv/providers");
+  await userEvent.click(await screen.findByRole("button", { name: /^Edit/ }));
+  const dialog = await screen.findByRole("dialog", { name: "Northwind IPTV" });
+  const save = within(dialog).getByRole("button", { name: "Save" });
+  expect(off(save)).toBe(false);
+  // It's no change of the person's, so backing out doesn't ask.
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await userEvent.click(screen.getByRole("button", { name: /^Edit/ }));
+  const again = await screen.findByRole("dialog", { name: "Northwind IPTV" });
+  await userEvent.click(within(again).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(sent.filter((s) => s.route.startsWith("PATCH")).map((s) => s.body)).toEqual([
+    { connection_limit: 2, reserve: 0, refresh_hours: 24 },
+  ]);
+  cleanup();
+
+  signedIn();
+  start("/settings/live-tv/providers");
+  await userEvent.click(await screen.findByRole("button", { name: /^Edit/ }));
+  const set = await screen.findByRole("dialog", { name: "Northwind IPTV" });
+  expect(off(within(set).getByRole("button", { name: "Save" }))).toBe(true);
+  await userEvent.type(within(set).getAllByRole("spinbutton")[0]!, "4");
+  expect(off(within(set).getByRole("button", { name: "Save" }))).toBe(false);
+});
+
 test("a guide's dialog opened before its connection loads waits, then shows the file it comes from", async () => {
   let loaded: () => void = () => undefined;
   const sent = signedIn({
@@ -168,7 +202,9 @@ test("a guide's dialog opened before its connection loads waits, then shows the 
   const dialog = await screen.findByRole("dialog", { name: "Sample guide" });
   // Neither source is offered as its own till it's known, and Enter saves nothing.
   expect(within(dialog).queryByLabelText("Address")).toBeNull();
-  await userEvent.type(within(dialog).getByLabelText(/^Name/), "x{Enter}{Backspace}");
+  await userEvent.type(within(dialog).getByLabelText(/^Name/), "x{Enter}");
+  expect(off(within(dialog).getByRole("button", { name: "Save" }))).toBe(true);
+  await userEvent.type(within(dialog).getByLabelText(/^Name/), "{Backspace}");
   loaded();
   const file = await within(dialog).findByLabelText<HTMLInputElement>(/^File/);
   expect(file.value).toBe("/guides/guide.xml");

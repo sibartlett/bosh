@@ -488,6 +488,8 @@ function EditProvider({
   const [opened] = useState(() => ({ name, own, limit, reserve, hours }));
   // An M3U playlist doesn't say how many it allows: its limit is always set here.
   const byHand = p.integration === "m3u" || !own;
+  // Shown one that isn't set yet, Save sets it.
+  const unset = p.integration === "m3u" && opened.own;
   // At least one connection left for anyone; the provider's own limit isn't
   // known here, so only the server's bound holds then.
   const most = byHand ? limit : 1001;
@@ -534,6 +536,13 @@ function EditProvider({
     event.preventDefault();
     if (!save.isPending) save.mutate();
   };
+  const dirty =
+    name !== opened.name ||
+    own !== opened.own ||
+    limit !== opened.limit ||
+    reserve !== opened.reserve ||
+    hours !== opened.hours ||
+    Object.values(secrets).some((v) => v.trim() !== "");
   if (removing) {
     return (
       <AskFirst
@@ -552,21 +561,7 @@ function EditProvider({
     );
   }
   return (
-    <Dialog
-      open
-      onClose={onClose}
-      title={p.name}
-      editor={{
-        saving: save.isPending,
-        dirty:
-          name !== opened.name ||
-          own !== opened.own ||
-          limit !== opened.limit ||
-          reserve !== opened.reserve ||
-          hours !== opened.hours ||
-          Object.values(secrets).some((v) => v.trim() !== ""),
-      }}
-    >
+    <Dialog open onClose={onClose} title={p.name} editor={{ saving: save.isPending, dirty }}>
       <form onSubmit={submit} noValidate className="flex flex-col gap-5">
         <Field
           label={t("providers.form.name")}
@@ -616,6 +611,7 @@ function EditProvider({
             min={1}
             max={1000}
             onChange={(n) => setLimit(n)}
+            asTyped
             hint={p.integration === "m3u" ? t("providers.form.limitM3u") : undefined}
           />
         )}
@@ -625,6 +621,7 @@ function EditProvider({
           min={0}
           max={Math.max(0, most - 1)}
           onChange={(n) => setReserve(n)}
+          asTyped
           hint={t("providers.form.reserveHint")}
         />
         <div className="flex flex-col gap-1.5">
@@ -650,7 +647,9 @@ function EditProvider({
         <DialogFoot sticky>
           <DialogRemove onClick={() => setRemoving(true)}>{t("providers.remove")}</DialogRemove>
           <DialogCancel kind="secondary">{t("cancel")}</DialogCancel>
-          <DialogSave busy={save.isPending && t("saving")}>{t("save")}</DialogSave>
+          <DialogSave ready={dirty || unset} busy={save.isPending && t("saving")}>
+            {t("save")}
+          </DialogSave>
         </DialogFoot>
       </form>
     </Dialog>

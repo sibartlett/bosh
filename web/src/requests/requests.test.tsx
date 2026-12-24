@@ -869,3 +869,46 @@ test("a connection's page gives its webhook's address to copy, and makes a new o
   await userEvent.click(screen.getByRole("button", { name: "Copy" }));
   expect(writeText).toHaveBeenLastCalledWith("http://192.168.1.5:2674/api/v1/automation/hooks/c1/new");
 });
+
+test("choosing where a library's requests go sets the folder too, so another connection's own folder can be saved", async () => {
+  const radarr = (id: string, name: string) => ({
+    id,
+    integration: "radarr",
+    name,
+    roles: ["fulfiller"],
+    config: { address: "http://radarr.example.invalid", root_folder: "/movies" },
+    secrets_set: ["api_key"],
+    secret_endings: {},
+    health: { state: "online" },
+  });
+  const sent = signedIn({
+    "GET /api/v1/connections": () => ({
+      status: 200,
+      body: { items: [radarr("c1", "Radarr"), radarr("c2", "Radarr 4K")] },
+    }),
+    "GET /api/v1/libraries/l1/import-target": () => ({
+      status: 200,
+      body: { import_target: { connection: "c1", root_folder: "/kept" } },
+    }),
+    "GET /api/v1/connections/c1/fulfiller": () => ({
+      status: 200,
+      body: { root_folders: [{ path: "/kept", accessible: true }], quality_profiles: [] },
+    }),
+    "GET /api/v1/connections/c2/fulfiller": () => ({ status: 200, body: { root_folders: [], quality_profiles: [] } }),
+    "PUT /api/v1/libraries/l1/import-target": () => ({ status: 200, body: { connection: "c1" } }),
+  });
+  start("/settings/automation");
+  await userEvent.click(await screen.findByRole("button", { name: /Movies/ }));
+  const dialog = await screen.findByRole("dialog");
+  const [connection, folder] = within(dialog).getAllByRole<HTMLSelectElement>("combobox");
+  await waitFor(() => expect(folder!.value).toBe("/kept"));
+  const save = within(dialog).getByRole("button", { name: "Save" });
+  expect(save.getAttribute("aria-disabled")).toBe("true");
+  await userEvent.selectOptions(connection!, "c2");
+  await userEvent.selectOptions(connection!, "c1");
+  // The same connection, now with its own folder.
+  expect(save.getAttribute("aria-disabled")).toBe("false");
+  await userEvent.click(save);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(sent.filter((s) => s.route.startsWith("PUT")).map((s) => s.body)).toEqual([{ connection: "c1" }]);
+});

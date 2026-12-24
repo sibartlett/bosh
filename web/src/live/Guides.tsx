@@ -470,7 +470,10 @@ function XmltvDialog({
         <DialogFoot sticky>
           {guide && <DialogRemove onClick={() => setRemoving(true)}>{t("guides.remove")}</DialogRemove>}
           <DialogCancel kind="secondary">{t("cancel")}</DialogCancel>
-          <DialogSave busy={save.isPending && (guide ? t("saving") : t("guides.adding"))}>
+          <DialogSave
+            ready={loading ? false : undefined}
+            busy={save.isPending && (guide ? t("saving") : t("guides.adding"))}
+          >
             {guide ? t("save") : t("guides.addIt")}
           </DialogSave>
         </DialogFoot>

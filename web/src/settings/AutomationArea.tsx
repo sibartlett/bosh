@@ -335,6 +335,8 @@ function ChangeTarget({
   const say = useSay();
   const [connection, setConnection] = useState(target?.connection ?? "");
   const [root, setRoot] = useState(target?.root_folder ?? "");
+  // What it opened with: a refetch under it isn't a change.
+  const [opened] = useState(() => ({ connection, root }));
   const folders = useQuery(choicesQuery(connection));
   const save = useMutation({
     mutationFn: async () => {
@@ -365,7 +367,11 @@ function ChangeTarget({
       narrow
       onClose={onClose}
       title={t("automation.changeTitle", { library: library.name })}
-      editor={{ saving: save.isPending }}
+      editor={{
+        saving: save.isPending,
+        // Choosing a connection sets its folder too, which the form's own controls don't tell of.
+        dirty: connection !== opened.connection || root !== opened.root,
+      }}
       actions={
         <>
           <DialogCancel kind="secondary">{t("automation.cancel")}</DialogCancel>

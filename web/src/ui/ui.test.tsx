@@ -153,6 +153,49 @@ test("a number typed between steps goes to the nearest step", async () => {
   expect(changed).toHaveBeenCalledWith(5);
 });
 
+test("a number typed in a dialog that edits is a change at once, and Enter sends nothing while Save is off", async () => {
+  const sent = vi.fn();
+  const closed = vi.fn();
+  function Limit() {
+    const [n, setN] = useState(2);
+    return (
+      <Dialog open title="Limit" onClose={closed} editor={{ dirty: n !== 2 }}>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            sent(n);
+          }}
+        >
+          <NumberStepper label="Connections" value={n} min={5} max={1000} onChange={setN} asTyped />
+          <DialogSave>Save</DialogSave>
+        </form>
+      </Dialog>
+    );
+  }
+  render(<Limit />);
+  const field = screen.getByLabelText<HTMLInputElement>("Connections");
+  const save = screen.getByRole("button", { name: "Save" });
+  const pressed = vi.fn((event: Event) => event.defaultPrevented);
+  save.addEventListener("click", pressed);
+  field.focus();
+  // Left as it was: held to the least allowed only once something's typed.
+  await userEvent.clear(field);
+  await userEvent.keyboard("{Enter}");
+  await waitFor(() => expect(pressed).toHaveBeenCalledTimes(1));
+  expect(sent).not.toHaveBeenCalled();
+  // On the way to 15, "1" isn't put right under the person typing.
+  await userEvent.clear(field);
+  await userEvent.type(field, "15");
+  expect(field.value).toBe("15");
+  expect(save.getAttribute("aria-disabled")).toBe("false");
+  fireEvent(field.closest("dialog")!, new Event("cancel", { cancelable: true }));
+  expect(await screen.findByRole("dialog", { name: "Discard changes?" })).toBeTruthy();
+  expect(closed).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+  await userEvent.type(field, "{Enter}");
+  await waitFor(() => expect(sent).toHaveBeenCalledWith(15));
+});
+
 test("a notice is an alert only for a person's own error", () => {
   render(
     <>
@@ -769,6 +812,27 @@ test("Escape on a dialog drawn in another closes only that one", async () => {
   );
   expect(inner).toHaveBeenCalledTimes(1);
   expect(outer).not.toHaveBeenCalled();
+});
+
+test("a dialog opened again by nothing on the page gives focus to nothing, not to what opened it before", async () => {
+  const page = (open: boolean) => (
+    <>
+      <button type="button">Open</button>
+      <Dialog open={open} title="It" onClose={() => undefined} />
+    </>
+  );
+  const view = render(page(false));
+  const opener = screen.getByRole("button", { name: "Open" });
+  opener.focus();
+  view.rerender(page(true));
+  opener.blur();
+  view.rerender(page(false));
+  await waitFor(() => expect(document.activeElement).toBe(opener));
+  opener.blur();
+  view.rerender(page(true));
+  view.rerender(page(false));
+  await act(async () => undefined);
+  expect(document.activeElement).toBe(document.body);
 });
 
 test("any modal gives focus back to what opened it, though a question over it closes with it", async () => {

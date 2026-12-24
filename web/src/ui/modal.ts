@@ -66,7 +66,9 @@ export function closeModal(element: HTMLDialogElement) {
   shut();
   queueMicrotask(() => {
     const from = openers.get(element);
-    if (element.open || document.activeElement !== document.body) return;
+    if (element.open) return;
+    openers.delete(element);
+    if (document.activeElement !== document.body) return;
     if (from instanceof HTMLElement && from.isConnected) from.focus();
   });
 }
