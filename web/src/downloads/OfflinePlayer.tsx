@@ -14,6 +14,7 @@ import type { DownloadedChoice } from "../play";
 import { clock } from "../format";
 import { languageName } from "../names";
 import { PIcon } from "../player/icons";
+import { CUES_CHANGED, keepCuesClear } from "../player/cueLift";
 import { commandFor } from "../player/keys";
 import { useMedia, type Handle } from "../player/media";
 import { OfflineSettingsPanel, TracksPanel } from "../player/panels";
@@ -21,7 +22,7 @@ import { useFullScreen, useVolume } from "../player/hooks";
 import { loadStyle, saveStyle, SPEEDS } from "../player/prefs";
 import { SeekBar } from "../player/SeekBar";
 import { episodeCode } from "../shows/episodes";
-import { parseCues } from "../subtitles";
+import { addCues, parseCues } from "../subtitles";
 import { usePageTitle } from "../ui";
 import { watchedHere } from "./collector";
 import { sizeWords } from "./data";
@@ -93,6 +94,8 @@ export function OfflinePlayer(props: {
   const [idle, setIdle] = useState(false);
   const fullScreen = useFullScreen();
   const root = useRef<HTMLElement>(null);
+  // The seek bar and buttons, which subtitles keep clear of while they show.
+  const bottom = useRef<HTMLDivElement>(null);
   const kept = found?.kept ?? null;
   // The download playing, for the next one's subtitles.
   const shown = useRef<Kept | null>(null);
@@ -231,13 +234,20 @@ export function OfflinePlayer(props: {
       .then((file) => file?.text())
       .then((text) => {
         if (gone || !text) return;
-        for (const cue of parseCues(text)) track.addCue(new VTTCue(cue.start, cue.end, cue.text));
+        addCues(track, new Map(), parseCues(text), (cue) => new VTTCue(cue.start, cue.end, cue.text));
+        v.dispatchEvent(new Event(CUES_CHANGED));
       });
     return () => {
       gone = true;
       track.mode = "disabled";
     };
   }, [kept, src, subtitles, t]);
+  // Subtitles rise above the controls while they show, as when streaming.
+  useEffect(() => {
+    const v = video.current;
+    if (!v) return;
+    return keepCuesClear(v, bottom.current, !idle);
+  }, [src, idle]);
 
   useEffect(() => {
     const v = video.current;
@@ -445,7 +455,7 @@ export function OfflinePlayer(props: {
           <PIcon name="fwd10" />
         </button>
       </div>
-      <div className="p-bottom">
+      <div ref={bottom} className="p-bottom">
         <SeekBar
           time={media.time}
           length={length}

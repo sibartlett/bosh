@@ -80,6 +80,7 @@ export function keptInMemory<T extends object>(real: T) {
     removeFiles: async (id: string) => dropFiles(id),
     writeFile: async (id: string, name: string, data: ArrayBuffer | Blob) =>
       void stored.files.set(`${id}/${name}`, data),
+    readFile: async (id: string, name: string) => stored.files.get(`${id}/${name}`) ?? null,
     wholeFile: async () => new Blob(["x"]),
     playedOf: async (profile: string) => [...stored.played.values()].filter((p) => p.profile === profile),
     notePlayed: async (p: Played) => storePlayed(p),

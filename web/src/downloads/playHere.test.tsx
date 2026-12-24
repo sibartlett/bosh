@@ -9,7 +9,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { OfflinePage } from "../offline/OfflinePage";
 import { PlayButton } from "../play";
 import { noteLost } from "../shell/serverReach";
-import { serve } from "../testing";
+import { serve, textTracks } from "../testing";
 import { forgetCollecting, seeHere } from "./collector";
 import { episodeAfter, nextToPlay } from "./DownloadedRoute";
 import type { Kept, Played } from "./kept";
@@ -45,6 +45,7 @@ afterEach(() => {
   forgetStored();
   forgetCollecting();
   noteLost(false);
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -417,6 +418,36 @@ describe("what plays after an episode played from its download", () => {
     expect(screen.getByText("720p, as downloaded")).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Stream instead" }));
     expect(onStream).toHaveBeenCalledWith(0);
+  });
+
+  it("shows no more than 50 subtitles at once, of a file with more", async () => {
+    const { cues, track } = textTracks();
+    const line = (_: unknown, n: number) => `00:01.000 --> 00:05.000\nVoice ${n}\n\n`;
+    const text = `WEBVTT\n\n${Array.from({ length: 60 }, line).join("")}`;
+    stored.files.set("d-e1/subtitles-2.vtt", { text: async () => text } as Blob);
+    await player([{ ...one, subtitles: [{ track: 2, language: "en" }] }], { online: false });
+    await userEvent.keyboard("c");
+    await waitFor(() => expect(cues).toHaveLength(50));
+    expect(cues[0]?.text).toBe("Voice 0");
+    expect(track.mode).toBe("showing");
+  });
+
+  it("keeps subtitles above the controls while those show", async () => {
+    // A picture 900 px tall, the controls from 780 px down.
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(0, this.classList.contains("p-bottom") ? 780 : 0, 1600, 900);
+    });
+    const { video } = await player([one], { online: false });
+    const lift = () => video.style.getPropertyValue("--p-cue-lift");
+    expect(lift()).toBe("128px");
+    // They go back down as the controls hide while it plays, and up again as they come back.
+    vi.useFakeTimers();
+    Object.defineProperty(video, "paused", { value: false });
+    fireEvent(video, new Event("play"));
+    act(() => vi.advanceTimersByTime(3_000));
+    expect(lift()).toBe("0px");
+    fireEvent.pointerMove(document.querySelector(".player")!);
+    expect(lift()).toBe("128px");
   });
 
   it("offers no stream while Bosh can't be reached", async () => {
