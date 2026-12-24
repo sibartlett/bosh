@@ -291,9 +291,9 @@ fn rule_verdict(work: &WorkChecked, name: &str, limits: &Limits, now: Month) -> 
         }
         None => against(Text::new("limits.why.unratedHidden").with("name", name)),
         // For all ages is never above a limit.
-        Some(0) => allows(
-            Text::new("limits.why.withinAllAges").with("rating", rating).with("name", name).with("limit", limit),
-        ),
+        Some(0) => {
+            allows(Text::new("limits.why.withinAllAges").with("rating", rating).with("name", name).with("limit", limit))
+        }
         Some(rated) if rated <= limit => allows(
             Text::new("limits.why.withinAge")
                 .with("rating", rating)
