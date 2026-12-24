@@ -1779,10 +1779,19 @@ async fn a_search_for_titles_finds_the_collections_box_sets_and_playlists_asked_
     }
 
     // One that can't be read doesn't lose the rest.
-    for (table, lost) in [("collections", "Newsroom"), ("box_sets", "The Anchors"), ("playlists", "Nightly")] {
+    for (table, lost) in [
+        ("collections", &["Newsroom"][..]),
+        ("box_sets", &["The Anchors"]),
+        ("playlists", &["Nightly"]),
+        // Channels can still be counted without the guide.
+        ("live_programs", &["BBC One", "News 24"]),
+    ] {
         s.sql(&format!("ALTER TABLE {table} RENAME TO aside")).await;
-        let rest: Vec<&str> = all.iter().copied().filter(|name| *name != lost).collect();
+        let rest: Vec<&str> = all.iter().copied().filter(|name| !lost.contains(name)).collect();
         s.finds(WEB, &token, &[(mixed.clone(), &rest)]).await;
+        let answer = s.get(WEB, &token, &format!("{mixed}&startIndex=2&limit=3")).await;
+        assert_eq!(names(answer["Items"].as_array().unwrap()), rest[2..5], "{table}");
+        assert_eq!(answer["TotalRecordCount"], json!(rest.len()), "{table}");
         s.sql(&format!("ALTER TABLE aside RENAME TO {table}")).await;
     }
 
@@ -1859,6 +1868,24 @@ async fn a_search_that_finds_a_page_of_titles_leaves_room_for_each_other_type() 
     };
     assert_ne!(names(&shuffled), names(whole));
     assert_eq!(sorted(&shuffled), sorted(whole));
+    // And where what's shown is excluded too.
+    let mut shown: Vec<Value> = Vec::new();
+    while shown.len() < 138 {
+        let ids: Vec<&str> = shown.iter().map(|i| i["Id"].as_str().unwrap()).collect();
+        let uri = format!("{mixed}&sortBy=Random&startIndex={}&limit=60&excludeItemIds={}", ids.len(), ids.join(","));
+        let answer = s.get(WEB, &token, &uri).await;
+        assert_eq!(answer["TotalRecordCount"], 138);
+        let page = answer["Items"].as_array().unwrap();
+        assert_eq!(page.len(), 60.min(138 - shown.len()));
+        shown.extend(page.clone());
+    }
+    assert_eq!(sorted(&shown), sorted(whole));
+    // One not yet shown gives its place to the next.
+    let playlist = shown.iter().find(|i| i["Type"] == "Playlist").unwrap()["Id"].as_str().unwrap();
+    let uri = format!("{mixed}&sortBy=Random&limit=100&excludeItemIds={playlist}");
+    let answer = s.get(WEB, &token, &uri).await;
+    assert_eq!((answer["Items"].as_array().unwrap().len(), &answer["TotalRecordCount"]), (100, &json!(137)));
+    assert!(answer["Items"].as_array().unwrap().iter().all(|i| i["Id"] != playlist));
     // Far past the end, none.
     let past = s.get(WEB, &token, &format!("{mixed}&startIndex=9223372036854775807&limit=100")).await;
     assert_eq!((&past["Items"], &past["TotalRecordCount"]), (&json!([]), &json!(138)));

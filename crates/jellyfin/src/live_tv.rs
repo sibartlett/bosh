@@ -556,6 +556,11 @@ impl LiveItem {
     pub(crate) fn kind(&self) -> &'static str {
         self.kind
     }
+
+    /// Its id, as apps are given it.
+    pub(crate) fn hex_id(&self) -> &str {
+        &self.id
+    }
 }
 
 /// A channel's watch state, only whether it's a favorite; a program's,

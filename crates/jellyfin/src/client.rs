@@ -162,11 +162,17 @@ impl Q {
     /// What this asks, but for `limit` from `start`, shuffled by the same
     /// seed.
     pub(crate) fn paged(&self, start: usize, limit: usize) -> Self {
-        let paged = |name: &str| ["StartIndex", "Limit"].iter().any(|n| name.eq_ignore_ascii_case(n));
-        let mut pairs: Vec<(String, String)> = self.0.iter().filter(|(name, _)| !paged(name)).cloned().collect();
-        pairs.push(("StartIndex".to_owned(), start.to_string()));
-        pairs.push(("Limit".to_owned(), limit.to_string()));
-        Self(pairs, self.1.clone())
+        let mut paged = self.without(&["StartIndex", "Limit"]);
+        paged.0.push(("StartIndex".to_owned(), start.to_string()));
+        paged.0.push(("Limit".to_owned(), limit.to_string()));
+        paged
+    }
+
+    /// What this asks but for the parameters of these names, shuffled by the
+    /// same seed.
+    pub(crate) fn without(&self, names: &[&str]) -> Self {
+        let named = |name: &str| names.iter().any(|n| name.eq_ignore_ascii_case(n));
+        Self(self.0.iter().filter(|(name, _)| !named(name)).cloned().collect(), self.1.clone())
     }
 
     pub(crate) fn get(&self, name: &str) -> Option<&str> {

@@ -10,10 +10,13 @@
 //! one. Jellyfin shares nothing out: it lists the nearest matches first,
 //! whatever their type.
 
+use std::collections::HashSet;
+
 use catalog::WorksSort;
 
 use crate::browse;
 use crate::client::Q;
+use crate::ids::parse;
 use crate::items::{self, Item, Listing, QueryResult};
 use crate::lists::{self, Listed};
 use crate::live_tv::{self, Asks};
@@ -75,11 +78,23 @@ pub(crate) async fn search(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfRes
     if !several || items::search_term(q).is_none() || !q.list("Ids").is_empty() {
         return Ok(None);
     }
-    if browse::sorts_of(q).iter().any(|(sort, _)| *sort == WorksSort::Random) {
-        // One shuffle for every type, by where this page starts, not where
-        // it does in each.
+    let (start, limit) = (items::start_index(q), items::page_limit(q));
+    // One shuffle for every type, by where this page starts, not where it
+    // does in each. What's excluded has its place in it, and is left out of
+    // the page alone: an app that excludes what it has shown would else find
+    // the types shared out differently, and miss some. So as many more are
+    // read.
+    let shuffled = browse::sorts_of(q).iter().any(|(sort, _)| *sort == WorksSort::Random);
+    let mut except = HashSet::new();
+    let mut whole = None;
+    if shuffled {
         browse::seed_for(jellyfin, caller, q);
+        except.extend(lists::ids_of(q, "ExcludeItemIds"));
+        whole = Some(q.without(&["ExcludeItemIds"]));
     }
+    let q = whole.as_ref().unwrap_or(q);
+    let read = (limit + except.len()).min(items::LIMIT_AT_MOST);
+
     let asked = if live { or_none("channels", Asks::of(jellyfin, q).await) } else { None };
     let channels_from = async |first: usize, many: usize| {
         let Some(asked) = &asked else { return (Vec::new(), 0) };
@@ -87,8 +102,11 @@ pub(crate) async fn search(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfRes
         let found = live_tv::list_channels(jellyfin, caller, asked, page).await;
         or_none("channels", found.map(QueryResult::into_parts))
     };
+    // One channel is read as they're counted: where the guide can't be read
+    // they aren't counted, on a page with none of them either, so every page
+    // shares its places out alike.
     let ([collections, box_sets, playlists], (_, channels)) =
-        tokio::join!(lists::of_types(jellyfin, caller, q), channels_from(0, 0));
+        tokio::join!(lists::of_types(jellyfin, caller, q), channels_from(0, 1));
     let mut sets = or_none("collections", collections);
     sets.extend(or_none("box sets", box_sets));
     let sets = Listed::of(jellyfin, caller, sets, q);
@@ -97,13 +115,11 @@ pub(crate) async fn search(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfRes
     // How many titles there are is known once they're read. Until there are
     // no more of them the pages are the same however many that is, and past
     // that none are found.
-    let (start, limit) = (items::start_index(q), items::page_limit(q));
-    let (before, runs) = page([usize::MAX, sets.total(), playlists.total(), channels], start, limit);
+    let (before, runs) = page([usize::MAX, sets.total(), playlists.total(), channels], start, read);
     let titles = items::found(jellyfin, caller, &q.paged(before[0], held(&runs, 0))).await?;
     let (titles, titles_total) = titles.into_parts();
-
     let totals = [titles_total, sets.total(), playlists.total(), channels];
-    let (before, runs) = page(totals, start, limit);
+    let (before, runs) = page(totals, start, read);
     let live = match held(&runs, 3) {
         0 => Vec::new(),
         many => channels_from(before[3], many).await.0,
@@ -116,8 +132,18 @@ pub(crate) async fn search(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfRes
         live.into_iter().map(|channel| Listing::Live(Box::new(channel))).collect(),
     ]
     .map(Vec::into_iter);
-    let items = runs.into_iter().flat_map(|(part, many)| parts[part].by_ref().take(many).collect::<Vec<_>>()).collect();
-    Ok(Some(QueryResult::new(items, totals.iter().sum(), start)))
+    let mut items = Vec::new();
+    for (part, many) in runs {
+        items.extend(parts[part].by_ref().take(many));
+    }
+    let mut total = totals.iter().sum::<usize>();
+    if !except.is_empty() {
+        let read = items.len();
+        items.retain(|item| !parse(item.hex_id()).is_some_and(|id| except.contains(&id)));
+        total -= read - items.len();
+        items.truncate(limit);
+    }
+    Ok(Some(QueryResult::new(items, total, start)))
 }
 
 #[cfg(test)]

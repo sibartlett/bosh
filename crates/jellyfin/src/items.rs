@@ -1515,6 +1515,13 @@ impl Listing {
     pub(crate) fn work(item: Item) -> Self {
         Self::Work(Box::new(item))
     }
+
+    pub(crate) fn hex_id(&self) -> &str {
+        match self {
+            Self::Work(item) => item.hex_id(),
+            Self::Live(item) => item.hex_id(),
+        }
+    }
 }
 
 /// What `Filters` (`IsResumable`, `IsPlayed`, `IsUnplayed`, `IsFavorite`,

@@ -105,9 +105,9 @@ stay as they were.
 
 ### Search
 
-Searching in an app can find your collections, playlists and Live TV
-channels as well as movies and shows. Each app chooses which of these it
-shows in its results.
+Searching in an app can find your collections, box sets, playlists and
+Live TV channels as well as movies and shows. Each app chooses which of
+these it shows in its results.
 
 ## Check playback progress
 
