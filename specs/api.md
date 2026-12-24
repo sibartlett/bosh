@@ -1293,6 +1293,12 @@ none answers `404`, as a work it can't see does
   when any of it is refused (a rule that can't be used, or `on_home` or
   `on_library_home` when those rows are full), nothing. Making one with
   a place on full rows makes nothing either.
+- **Making a smart one a list**: `PATCH /collections/{id}` and
+  `PATCH /playlists/{id}` with `"rule": null` keep what the rule finds
+  then ([catalog.md](catalog.md#smart-rules)). A playlist that's a list
+  already isn't changed by it. A rule this version of the server can't
+  read, or a collection's that finds more than 1,000 titles, answers
+  `422`, and nothing is saved.
 - **Moving one**: `PUT /collections/{id}/works/{work}/position` and
   `PUT /playlists/{id}/entries/{entry}/position` take `{ "index": n }`
   (from 0; past the end is last) or `{ "after": "<id>" }` (right after

@@ -117,6 +117,22 @@ impl Fixture {
         tx.commit().await.unwrap();
     }
 
+    /// Commits `other`, which holds the one writer, once `changes` changes
+    /// wait for it: they've read all they read before they write.
+    async fn commit_as_they_wait(&self, other: sqlx::Transaction<'static, sqlx::Sqlite>, changes: usize) {
+        while self.db.waiting_to_write() < changes {
+            tokio::task::yield_now().await;
+        }
+        other.commit().await.unwrap();
+    }
+
+    /// The works of `PROFILE`'s playlist, in order.
+    async fn playlist_works(&self, id: Uuid) -> Vec<Uuid> {
+        let playlist = self.catalog.playlist(PROFILE, id).await.unwrap().unwrap();
+        let entries = self.catalog.playlist_entries(&Access::everything(), &playlist).await.unwrap();
+        entries.iter().map(|e| e.work).collect()
+    }
+
     async fn found(&self, access: &Access, rule: serde_json::Value, scope: RuleScope) -> Vec<Uuid> {
         let rule = SmartRule::parse(&rule).unwrap();
         let found = self.catalog.evaluate_rule(access, PROFILE, &rule, scope, 0, 100).await.unwrap();
@@ -774,11 +790,7 @@ async fn collections_listed_together_are_shown_as_each_would_be_alone() {
 #[tokio::test]
 async fn a_smart_collection_made_manual_keeps_what_its_rule_finds_then() {
     let (f, [inception, heat, up, _]) = movies().await;
-    let genre = |op: &str| {
-        json!({ "version": 1, "kind": "movie",
-                "match": { "all": [ { "field": "genre", "op": op, "values": ["Family"] } ] } })
-    };
-    let rule = Some(SmartRule::parse(&genre("is")).unwrap());
+    let rule = Some(SmartRule::parse(&family("is")).unwrap());
     let made = f.catalog.add_collection(NewCollection { rule, ..manual("Family") }).await.unwrap();
     let all = Access::everything();
     let holds = async |collection: &Collection| {
@@ -789,26 +801,236 @@ async fn a_smart_collection_made_manual_keeps_what_its_rule_finds_then() {
     let mut other = f.db.write().await.unwrap();
     sqlx::query("UPDATE collections SET rule = ?2 WHERE id = ?1")
         .bind(made.id)
-        .bind(genre("is_not").to_string())
+        .bind(family("is_not").to_string())
         .execute(&mut *other)
         .await
         .unwrap();
-    let by_hand = CollectionChange {
-        rule: Some(None),
-        sort: Some("title".into()),
-        by: Some((PROFILE, all.clone())),
-        ..CollectionChange::default()
-    };
-    let (kept, ()) = tokio::join!(f.catalog.change_collection(made.id, by_hand), async {
-        // By now the change has read all it reads before it writes.
-        for _ in 0..10 {
-            holds(&made).await;
-        }
-        other.commit().await.unwrap();
-    });
+    let by_hand = CollectionChange { sort: Some("title".into()), ..made_manual() };
+    let kept = done_during(f.catalog.change_collection(made.id, by_hand), f.commit_as_they_wait(other, 1)).await;
     let kept = kept.unwrap().unwrap();
     assert_eq!((kept.kind, kept.sort.as_str()), (CollectionKind::Manual, "title"));
     assert_eq!(holds(&kept).await, [heat, inception]);
+}
+
+/// What `change` returns, with `others` done while it runs. They're to be
+/// done before it is: it waits to write each time they commit.
+async fn done_during<T: std::fmt::Debug>(change: impl Future<Output = T>, others: impl Future<Output = ()>) -> T {
+    let mut change = std::pin::pin!(change);
+    tokio::select! {
+        biased;
+        early = &mut change => panic!("the change was done before the others were: {early:?}"),
+        () = others => {}
+    }
+    change.await
+}
+
+/// A rule of the movies whose genre `op` Family.
+fn family(op: &str) -> serde_json::Value {
+    json!({ "version": 1, "kind": "movie",
+            "match": { "all": [ { "field": "genre", "op": op, "values": ["Family"] } ] } })
+}
+
+/// A smart collection made manual, as `PROFILE` with no limits asks it.
+fn made_manual() -> CollectionChange {
+    CollectionChange { rule: Some(None), by: Some((PROFILE, Access::everything())), ..CollectionChange::default() }
+}
+
+/// A smart playlist made a list as its rule changes keeps what the rule it
+/// has then finds, not what the one it had did.
+#[tokio::test]
+async fn a_smart_playlist_made_a_list_keeps_what_its_rule_finds_then() {
+    let (f, [inception, heat, up, paddington]) = movies().await;
+    let rule = SmartRule::parse(&family("is")).unwrap();
+    let all = Access::everything();
+    let made = f.catalog.add_playlist(&all, PROFILE, "Family", Some(&rule), &[]).await.unwrap();
+    assert_eq!(f.playlist_works(made.id).await, [paddington, up]);
+    let mut other = f.db.write().await.unwrap();
+    sqlx::query("UPDATE playlists SET rule = ?2 WHERE id = ?1")
+        .bind(made.id)
+        .bind(family("is_not").to_string())
+        .execute(&mut *other)
+        .await
+        .unwrap();
+    let change = f.catalog.change_playlist(&all, PROFILE, made.id, None, Some(None));
+    let kept = done_during(change, f.commit_as_they_wait(other, 1)).await.unwrap().unwrap();
+    assert_eq!(kept.rule, None);
+    assert_eq!(f.playlist_works(made.id).await, [heat, inception]);
+
+    // Deleted meanwhile, it isn't there to change.
+    f.catalog.change_playlist(&all, PROFILE, made.id, None, Some(Some(&rule))).await.unwrap().unwrap();
+    let mut other = f.db.write().await.unwrap();
+    sqlx::query("DELETE FROM playlists WHERE id = ?1").bind(made.id).execute(&mut *other).await.unwrap();
+    let change = f.catalog.change_playlist(&all, PROFILE, made.id, None, Some(None));
+    assert_eq!(done_during(change, f.commit_as_they_wait(other, 1)).await.unwrap(), None);
+}
+
+/// Asked twice at once to be a list, a smart playlist holds what it found
+/// once: the second finds a list, and changes nothing.
+#[tokio::test]
+async fn a_smart_playlist_made_a_list_twice_at_once_holds_its_titles_once() {
+    let (f, [_, _, up, paddington]) = movies().await;
+    let rule = SmartRule::parse(&family("is")).unwrap();
+    let all = Access::everything();
+    let made = f.catalog.add_playlist(&all, PROFILE, "Family", Some(&rule), &[]).await.unwrap();
+    let ask = || f.catalog.change_playlist(&all, PROFILE, made.id, None, Some(None));
+    let holding = f.db.write().await.unwrap();
+    let both = async { tokio::join!(ask(), ask()) };
+    let (first, second) = done_during(both, f.commit_as_they_wait(holding, 2)).await;
+    assert_eq!(first.unwrap().unwrap().rule, None);
+    let second = second.unwrap().unwrap();
+    assert_eq!(second.rule, None);
+    assert_eq!(f.playlist_works(made.id).await, [paddington, up]);
+
+    // Nor does asking later count as a change to it.
+    f.clock.advance(std::time::Duration::from_secs(60));
+    assert_eq!(ask().await.unwrap().unwrap(), second);
+    let named = f.catalog.change_playlist(&all, PROFILE, made.id, Some("Family"), Some(None)).await;
+    assert_eq!(named.unwrap().unwrap(), second);
+    assert_eq!(f.playlist_works(made.id).await, [paddington, up]);
+}
+
+/// What [`movies`] are made as, then Up's and Heat's duplicates.
+const INCEPTION: Uuid = Uuid::from_u128(1);
+const HEAT: Uuid = Uuid::from_u128(2);
+const UP: Uuid = Uuid::from_u128(3);
+const PADDINGTON: Uuid = Uuid::from_u128(4);
+const UPS_TWIN: Uuid = Uuid::from_u128(5);
+const HEATS_TWIN: Uuid = Uuid::from_u128(6);
+
+/// Asks for a smart collection of Movies by year to be made manual, and a
+/// playlist by the same rule a list: the works each then holds. Each of
+/// `changes` (SQL, and the works it's given) is committed as the change next
+/// waits to write, having found its titles without it. The duplicates are in
+/// no library.
+async fn made_manual_as(changes: &[(&'static str, [Uuid; 2])]) -> [Vec<Uuid>; 2] {
+    let all = Access::everything();
+    let mut held = [Vec::new(), Vec::new()];
+    for (n, held) in held.iter_mut().enumerate() {
+        let (mut f, _) = movies().await;
+        for (title, year, twin) in [("Up", 2009, UPS_TWIN), ("Heat", 1995, HEATS_TWIN)] {
+            assert_eq!(f.movie(title, year, &[], 8.0, MOVIES, 60).await, twin);
+            f.sql("DELETE FROM library_works WHERE work_id IN (?1, ?2)", twin, twin).await;
+        }
+        let rule = SmartRule::parse(&json!({ "version": 1, "kind": "movie", "sort": { "by": "year" } })).unwrap();
+        let new = NewCollection { rule: Some(rule.clone()), ..manual("By year") };
+        let collection = f.catalog.add_collection(new).await.unwrap();
+        let playlist = f.catalog.add_playlist(&all, PROFILE, "By year", Some(&rule), &[]).await.unwrap();
+        // The writer is taken here first, and again each time straight after
+        // the change, which waits for it before this does.
+        let mut first = Some(f.db.write().await.unwrap());
+        let others = async {
+            for (sql, works) in changes {
+                let mut other = match first.take() {
+                    Some(first) => first,
+                    None => f.db.write().await.unwrap(),
+                };
+                sqlx::query(*sql).bind(works[0]).bind(works[1]).execute(&mut *other).await.unwrap();
+                f.commit_as_they_wait(other, 1).await;
+            }
+        };
+        *held = if n == 0 {
+            let kept = done_during(f.catalog.change_collection(collection.id, made_manual()), others).await;
+            let kept = kept.unwrap().unwrap();
+            assert_eq!(kept.kind, CollectionKind::Manual);
+            f.catalog.collection_works(&all, PROFILE, &kept, None, 0, 10).await.unwrap().0
+        } else {
+            let change = f.catalog.change_playlist(&all, PROFILE, playlist.id, None, Some(None));
+            assert_eq!(done_during(change, others).await.unwrap().unwrap().rule, None);
+            // Its entries as they're kept, one that isn't shown too.
+            sqlx::query_scalar("SELECT work_id FROM playlist_entries WHERE playlist_id = ?1 ORDER BY position")
+                .bind(playlist.id)
+                .fetch_all(f.db.read())
+                .await
+                .unwrap()
+        };
+    }
+    held
+}
+
+/// A title a scan removes just as a smart list is made one chosen by hand
+/// is left out, and the rest are kept.
+#[tokio::test]
+async fn a_smart_list_made_manual_leaves_out_a_title_gone_meanwhile() {
+    let left = [vec![HEAT, INCEPTION], vec![HEAT, INCEPTION, PADDINGTON]];
+    // Gone from its library, its record kept for now; and its record too.
+    for gone in ["DELETE FROM library_works WHERE work_id IN (?1, ?2)", "DELETE FROM works WHERE id IN (?1, ?2)"] {
+        assert_eq!(made_manual_as(&[(gone, [UP, UP])]).await, left);
+    }
+}
+
+/// One merged into its duplicate meanwhile is kept, as that; and another
+/// merged as the titles are found again.
+#[tokio::test]
+async fn a_smart_list_made_manual_keeps_titles_merged_meanwhile() {
+    let merged = "UPDATE library_works SET work_id = ?2, root_id = ?2 WHERE work_id = ?1";
+    let held = made_manual_as(&[(merged, [UP, UPS_TWIN]), (merged, [HEAT, HEATS_TWIN])]).await;
+    let movies = vec![HEATS_TWIN, UPS_TWIN, INCEPTION];
+    assert_eq!(held, [movies.clone(), [movies, vec![PADDINGTON]].concat()]);
+}
+
+/// Titles going each time they're found again don't hold the change up for
+/// good: after a few it's saved, without the one gone by then.
+#[tokio::test]
+async fn a_smart_list_made_manual_settles_as_titles_keep_going() {
+    // Up and its duplicate merged into each other, over and over.
+    let merged = "UPDATE library_works SET work_id = ?2, root_id = ?2 WHERE work_id = ?1";
+    let there = (merged, [UP, UPS_TWIN]);
+    let back = (merged, [UPS_TWIN, UP]);
+    let held = made_manual_as(&[there, back, there, back, there, back]).await;
+    assert_eq!(held, [vec![HEAT, INCEPTION], vec![HEAT, INCEPTION, PADDINGTON]]);
+}
+
+/// A smart collection or playlist whose rule this version can't read isn't
+/// made a list, which would hold nothing: it's refused, saying what's wrong
+/// with the rule, and left as it was.
+#[tokio::test]
+async fn a_rule_this_version_cant_read_isnt_made_an_empty_list() {
+    let (f, _) = movies().await;
+    let rule = SmartRule::parse(&json!({ "version": 1, "kind": "movie" })).unwrap();
+    let all = Access::everything();
+    let collection =
+        f.catalog.add_collection(NewCollection { rule: Some(rule.clone()), ..manual("Later") }).await.unwrap();
+    let playlist = f.catalog.add_playlist(&all, PROFILE, "Later", Some(&rule), &[]).await.unwrap();
+    for (unreadable, why) in [
+        (r#"{"version":2,"kind":"movie"}"#, "catalog.rules.newer"),
+        (r#"{"version":1,"kind":"podcast"}"#, "catalog.rules.kind"),
+        ("{", "catalog.rules.notARule"),
+    ] {
+        let mut tx = f.db.write().await.unwrap();
+        for table in ["collections", "playlists"] {
+            sqlx::query(sqlx::AssertSqlSafe(format!("UPDATE {table} SET rule = ?1 WHERE title = 'Later'")))
+                .bind(unreadable)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+        }
+        tx.commit().await.unwrap();
+        let before = f.catalog.collection(collection.id).await.unwrap().unwrap();
+        let change = CollectionChange { title: Some("Now".into()), ..made_manual() };
+        match f.catalog.change_collection(collection.id, change).await {
+            Err(CatalogError::Rule(problem)) => assert_eq!(problem.why.key(), why),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(f.catalog.collection(collection.id).await.unwrap().unwrap(), before);
+        assert_eq!(before.kind, CollectionKind::Smart);
+        match f.catalog.change_playlist(&all, PROFILE, playlist.id, Some("Now"), Some(None)).await {
+            Err(CatalogError::Rule(problem)) => assert_eq!(problem.why.key(), why),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(f.catalog.playlist(PROFILE, playlist.id).await.unwrap().unwrap().title, "Later");
+        for table in ["collections", "playlists"] {
+            let kept: Option<String> =
+                sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT rule FROM {table} WHERE title = 'Later'")))
+                    .fetch_one(f.db.read())
+                    .await
+                    .unwrap();
+            assert_eq!(kept.as_deref(), Some(unreadable));
+        }
+    }
+    // A new rule still takes its place.
+    let change = CollectionChange { rule: Some(Some(rule)), ..CollectionChange::default() };
+    let changed = f.catalog.change_collection(collection.id, change).await.unwrap().unwrap();
+    assert!(changed.rule.is_some());
 }
 
 /// Finding which of the collections that hold nothing are still shown costs

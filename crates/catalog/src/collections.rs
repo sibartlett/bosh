@@ -17,7 +17,7 @@ use serde_json::json;
 use tokio::sync::OnceCell;
 use uuid::Uuid;
 
-use crate::rules::{RuleFound, RulePlace, RuleScope, SmartRule};
+use crate::rules::{RuleFound, RulePlace, RuleProblem, RuleScope, SmartRule};
 use crate::{Access, Catalog, CatalogError, Queried, SortKey, WorksAfter, WorksSort, invalid, next_seq};
 
 /// How many of a page's collections are read at once: more gained little,
@@ -26,6 +26,10 @@ const READ_AT_ONCE: usize = 2;
 
 /// How many changes to rows are kept for a listener that's behind.
 pub(crate) const ROWS_KEPT: usize = 256;
+
+/// How many times a smart list made manual finds its titles again, as some
+/// go each time: a scan could take titles away for minutes.
+pub(crate) const FOUND_AGAIN_AT_MOST: usize = 5;
 
 /// The library of the collection `id`, when it's a row: on Home or its
 /// library's home.
@@ -209,6 +213,8 @@ pub struct Collection {
     pub kind: CollectionKind,
     /// A smart one's rule.
     pub rule: Option<SmartRule>,
+    /// Why a smart one's rule can't be read, for one that can't.
+    pub unreadable: Option<Box<RuleProblem>>,
     /// A manual one's order: one of [`COLLECTION_SORTS`].
     pub sort: String,
     /// Its own poster, as a blob reference, if one was chosen.
@@ -395,8 +401,11 @@ struct CollectionRow {
 
 impl From<CollectionRow> for Collection {
     fn from(row: CollectionRow) -> Self {
-        let rule =
-            row.rule.as_deref().and_then(|r| serde_json::from_str(r).ok()).and_then(|r| SmartRule::parse(&r).ok());
+        let kind = CollectionKind::read(&row.kind);
+        let (rule, unreadable) = match kind {
+            CollectionKind::Smart => SmartRule::read_kept(row.rule.as_deref()),
+            CollectionKind::Manual => (None, None),
+        };
         Self {
             id: row.id,
             library: row.library_id,
@@ -405,8 +414,9 @@ impl From<CollectionRow> for Collection {
             sort_title: row.sort_title,
             renamed: row.renamed,
             summary: row.summary,
-            kind: CollectionKind::read(&row.kind),
+            kind,
             rule,
+            unreadable,
             sort: row.sort,
             poster: row.poster,
             home_position: row.home_position,
@@ -796,14 +806,20 @@ impl Catalog {
             return Err(invalid("sort", "catalog.collections.noSuchSort"));
         }
         let (by, access) = change.by.unwrap_or_default();
+        let made_manual = matches!(change.rule, Some(None));
         let Some(mut before) = self.collection(id).await? else { return Ok(None) };
+        let mut found_again = 0;
         let (mut tx, kept) = loop {
+            // Made manual, it would hold nothing, and its rule be lost.
+            if let Some(problem) = before.unreadable.take_if(|_| made_manual) {
+                return Err(CatalogError::Rule(problem));
+            }
             // What a smart one found, for one made manual: as the profile
             // making it so sees it (its own data, for a rule about the
             // person looking), and refused if it's more than a collection
             // holds.
-            let kept = match (&before.rule, &change.rule) {
-                (Some(rule), Some(None)) => {
+            let mut kept: Vec<Uuid> = match &before.rule {
+                Some(rule) if made_manual => {
                     let at_most = u32::try_from(CHANGED_AT_MOST).unwrap_or(u32::MAX);
                     let scope = RuleScope::Library(before.library);
                     // Kept in the order it was shown in.
@@ -816,15 +832,27 @@ impl Catalog {
                 }
                 _ => Vec::new(),
             };
-            let tx = self.db.write().await?;
+            let mut tx = self.db.write().await?;
             // As it is now, with the write held: what's compared is what's
             // written over. What it found is found again should its rule or
             // order have changed meanwhile.
             let Some(now) = self.collection(id).await? else { return Ok(None) };
-            let same = now.rule == before.rule && now.sort == before.sort;
+            let same = (now.kind, &now.rule, &now.sort) == (before.kind, &before.rule, &before.sort);
             before = now;
-            if same || !matches!(change.rule, Some(None)) {
+            if !made_manual {
                 break (tx, kept);
+            }
+            if same {
+                let found = kept.len();
+                let there = in_library(&mut tx, before.library, &kept).await?;
+                kept.retain(|w| there.contains(w));
+                // One gone may be here as another by now (merged into its
+                // duplicate): found again, and left out only when titles go
+                // each time.
+                if found_again == FOUND_AGAIN_AT_MOST || kept.len() == found {
+                    break (tx, kept);
+                }
+                found_again += 1;
             }
         };
         let now = self.context.now_ms();
@@ -893,7 +921,7 @@ impl Catalog {
                 sqlx::query!("UPDATE collections SET kind = 'manual', rule = NULL, sort = ?2 WHERE id = ?1", id, sort)
                     .execute(&mut *tx)
                     .await?;
-                add_works(&mut tx, id, before.library, &kept).await?;
+                insert_works(&mut tx, id, &kept).await?;
             }
             _ => {}
         }
@@ -1589,6 +1617,22 @@ async fn place_row(tx: &mut Tx, place: RowPlace, id: Uuid, on: Option<bool>) -> 
     Ok(true)
 }
 
+/// Those of `works` a collection of `library`'s may hold: the movies, shows
+/// and episodes in it.
+async fn in_library(tx: &mut Tx, library: Uuid, works: &[Uuid]) -> Result<HashSet<Uuid>, CatalogError> {
+    let ids = crate::ids_json(works);
+    let there = sqlx::query_scalar!(
+        r#"SELECT w.id AS "id!: Uuid" FROM works w
+           WHERE w.id IN (SELECT unhex(value) FROM json_each(?1)) AND w.kind IN ('movie', 'show', 'episode')
+             AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id AND v.library_id = ?2)"#,
+        ids,
+        library
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(there.into_iter().collect())
+}
+
 /// Adds `works` to collection `id` at its end, in order, each once: those
 /// of `library` that are movies, shows or episodes. How many were added.
 async fn add_works(tx: &mut Tx, id: Uuid, library: Uuid, works: &[Uuid]) -> Result<usize, CatalogError> {
@@ -1602,19 +1646,15 @@ async fn add_works(tx: &mut Tx, id: Uuid, library: Uuid, works: &[Uuid]) -> Resu
     if usize::try_from(held).unwrap_or(usize::MAX).saturating_add(works.len()) > COLLECTION_WORKS_AT_MOST {
         return Err(invalid("works", "catalog.collections.tooManyWorks"));
     }
-    let ids = crate::ids_json(works);
-    let fit: Vec<Uuid> = sqlx::query_scalar!(
-        r#"SELECT w.id AS "id!: Uuid" FROM works w
-           WHERE w.id IN (SELECT unhex(value) FROM json_each(?1)) AND w.kind IN ('movie', 'show', 'episode')
-             AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id AND v.library_id = ?2)"#,
-        ids,
-        library
-    )
-    .fetch_all(&mut **tx)
-    .await?;
-    if fit.len() < works.iter().collect::<std::collections::HashSet<_>>().len() {
+    let there = in_library(tx, library, works).await?;
+    if works.iter().any(|w| !there.contains(w)) {
         return Err(invalid("works", "catalog.collections.notInLibrary"));
     }
+    insert_works(tx, id, works).await
+}
+
+/// [`add_works`], for works already checked.
+async fn insert_works(tx: &mut Tx, id: Uuid, works: &[Uuid]) -> Result<usize, CatalogError> {
     let mut last = sqlx::query_scalar!(
         r#"SELECT CAST(IFNULL(MAX(position), 0) AS REAL) AS "p!: f64" FROM collection_works WHERE collection_id = ?1"#,
         id

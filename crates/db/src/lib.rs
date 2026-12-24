@@ -81,6 +81,8 @@ pub struct Db {
     read: SqlitePool,
     write: SqlitePool,
     migrator: &'static Migrator,
+    #[cfg(any(test, feature = "test-util"))]
+    waiting: test_util::Waiting,
 }
 
 /// What [`Db::migrate`] would do.
@@ -136,7 +138,13 @@ impl Db {
             .connect_with(base.read_only(true).pragma("cache_size", READER_CACHE))
             .await
             .map_err(fail)?;
-        Ok(Self { read, write, migrator })
+        Ok(Self {
+            read,
+            write,
+            migrator,
+            #[cfg(any(test, feature = "test-util"))]
+            waiting: test_util::Waiting::default(),
+        })
     }
 
     /// The readers, for queries.
@@ -151,6 +159,8 @@ impl Db {
     /// one that read first would fail, not wait, if a command beside the
     /// server wrote before its own first write.
     pub async fn write(&self) -> Result<Transaction<'static, Sqlite>, DbError> {
+        #[cfg(any(test, feature = "test-util"))]
+        let _waiting = self.waiting.one_more();
         Ok(self.write.begin_with("BEGIN IMMEDIATE").await?)
     }
 

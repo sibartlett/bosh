@@ -24,4 +24,5 @@ workspace = true
 [features]
 # `migrated`, an empty database for tests, this crate's and others' (as a
 # dev-dependency feature); never in the server.
+# `Db::waiting_to_write`, for tests of changes made at once, likewise.
 test-util = ["dep:tempfile"]
