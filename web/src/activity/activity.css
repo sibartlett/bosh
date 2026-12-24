@@ -769,8 +769,9 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Dark mode's tint-soft doesn't show on the card, so it takes tint, as the guide's On now does. */
 .where.is-home {
-  background: var(--color-tint-soft);
+  background: light-dark(var(--color-tint-soft), var(--color-tint));
   color: var(--color-primary-strong);
 }
 .sess-how {

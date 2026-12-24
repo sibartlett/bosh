@@ -4421,8 +4421,8 @@ size (an account's page could show its sessions this way).
   on a `night` pill.
 - Under it: who (the profile's 28px picture, the name in semibold, the
   device and app in `muted` with the device's icon, wrapping rather than
-  cut), **Home** (`tint-soft`, a house) or **Away** (`well`, a pin) at the
-  right, the pin's word the country's name when the list places the address
+  cut), **Home** (`tint-soft`, `tint` in dark mode, where `tint-soft` doesn't show on
+  the card; a house) or **Away** (`well`, a pin) at the right, the pin's word the country's name when the list places the address
   ([Places for addresses](#places-for-addresses)), cut at 12em with the
   whole name in the details' Network row; the play-mode badge on paper (the player's outline pill, in `ink`
   on a `line-control` edge) beside the quality and what it sends now (the
