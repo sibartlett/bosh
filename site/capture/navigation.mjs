@@ -311,6 +311,7 @@ async function guide({ page, focus, key, pad }) {
       letter.selectNodeContents(avatar);
       const [circle, text] = [avatar.getBoundingClientRect(), letter.getBoundingClientRect()];
       avatar.remove();
+      if (!circle.height) return NaN;
       return Math.abs(circle.top + circle.height / 2 - text.top - text.height / 2);
     });
   assert.ok(off < 1, "a profile's initial is " + off + "px from the middle of its circle");
