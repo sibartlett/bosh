@@ -172,7 +172,10 @@ async fn setup_within(file: &str, listening: Listening, setup_port: u16, cast_wi
     let targets = targets::Targets::new();
     casting.serve_targets(targets.clone());
     casting.set_casting(true).await.unwrap();
-    Setup { _dir: dir, _media: media, clock, db, catalog, playback, casting, targets, seen, work }
+    let s = Setup { _dir: dir, _media: media, clock, db, catalog, playback, casting, targets, seen, work };
+    // Room for every cast of a test that sets no limit of its own.
+    s.conversions_at_most(8, 4).await;
+    s
 }
 
 /// The server as tests run it: on this computer, devices here taken as
@@ -229,9 +232,15 @@ impl Setup {
         limits.set(SAM.profile, limited).await.unwrap();
     }
 
-    /// Has the server convert `videos` videos at once, whatever the computer.
-    async fn video_conversions_at_most(&self, videos: u32) {
-        let settings = playback::Settings { video_conversions: Some(videos), ..playback::Settings::default() };
+    /// Has the server make `streams` streams at once, `videos` of them
+    /// converting video. Left to the computer's cores, it's 2 and 1 with
+    /// fewer than 8, and a test would go another way there.
+    async fn conversions_at_most(&self, streams: u32, videos: u32) {
+        let settings = playback::Settings {
+            streams: Some(streams),
+            video_conversions: Some(videos),
+            ..playback::Settings::default()
+        };
         self.playback.set_settings(settings).await.unwrap();
     }
 
@@ -472,7 +481,7 @@ async fn a_second_try_after_the_first_made_room_is_the_same_play_too() {
 /// converting `videos` videos at once: one play in History, carried on.
 async fn cast_again_is_the_same_play(videos: u32) {
     let s = setup().await;
-    s.video_conversions_at_most(videos).await;
+    s.conversions_at_most(2 * videos, videos).await;
     casts_again_are_the_same_play(s, "Chromecast", 0).await;
 }
 
@@ -1718,6 +1727,31 @@ async fn stopping_a_film_leaves_the_player_to_another_profiles_cast_loading_ther
 }
 
 #[tokio::test]
+async fn stop_of_a_film_that_gave_way_to_another_profiles_cast_leaves_that_one_loading() {
+    let s = setup().await;
+    // Room for one of them: Sam's ends for the other to start.
+    s.conversions_at_most(2, 1).await;
+    let (address, mut sent, _say, knobs) = fake_device().await;
+    let tv = cast_device(address, "Chromecast");
+    s.sees(vec![tv.clone()]);
+    s.casting.cast(SAM, s.cast(&tv)).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    knobs.silent.store(true, Ordering::SeqCst);
+    tokio::select! {
+        _ = s.casting.cast(FRIEND, s.cast(&tv)) => panic!("the device never answers"),
+        () = async {
+            next(&mut sent, "LOAD").await;
+            s.casts_become(0).await;
+            let refused = sends(&s.casting, &tv, SAM, Command::Stop).await;
+            assert!(matches!(refused, Err(TargetError::Said(Refusal::NotNow, _))), "{refused:?}");
+        } => {}
+    }
+    never_closed(&mut sent);
+    assert!(!s.casting.state().pending.is_empty(), "theirs goes on starting");
+    assert_eq!(s.playback.live().len(), 1, "theirs alone");
+}
+
+#[tokio::test]
 async fn a_film_stopped_while_another_cast_starts_there_stops_at_once_and_its_player_closes_if_that_one_fails() {
     let s = setup().await;
     let (address, mut sent, _say, _) = fake_device().await;
@@ -1775,7 +1809,7 @@ async fn play_is_told_apart_as_stopped_by_its_sender() {
 #[tokio::test]
 async fn another_profiles_cast_takes_the_device_over_though_the_one_there_holds_the_only_conversion() {
     let s = setup().await;
-    s.video_conversions_at_most(1).await;
+    s.conversions_at_most(2, 1).await;
     let (address, mut sent, _say, _) = fake_device().await;
     let tv = cast_device(address, "Chromecast");
     s.sees(vec![tv.clone()]);
@@ -1794,7 +1828,7 @@ async fn another_profiles_cast_takes_the_device_over_though_the_one_there_holds_
 #[tokio::test]
 async fn a_cast_takes_no_conversion_from_what_plays_anywhere_else() {
     let s = setup().await;
-    s.video_conversions_at_most(1).await;
+    s.conversions_at_most(4, 1).await;
     let (address, mut sent, _say, _) = fake_device().await;
     let tv = cast_device(address, "Chromecast");
     let (address, mut other_sent, _say, other_knobs) = fake_device().await;
@@ -1819,9 +1853,35 @@ async fn a_cast_takes_no_conversion_from_what_plays_anywhere_else() {
 }
 
 #[tokio::test]
+async fn a_cast_that_made_room_for_a_stream_its_device_refuses_leaves_the_device_stopped() {
+    let s = setup().await;
+    s.conversions_at_most(2, 1).await;
+    let (address, mut sent, _say, _) = fake_device().await;
+    let tv = cast_device(address, "Chromecast");
+    let (address, mut other_sent, _say, other_knobs) = fake_device().await;
+    let other = Found { name: "Kitchen TV".into(), ..cast_device(address, "Chromecast Ultra") };
+    s.sees(vec![tv.clone(), other.clone()]);
+    let converting = s.casting.cast(FRIEND, s.cast(&tv)).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    s.casting.cast(FRIEND, s.cast(&other)).await.unwrap();
+    next(&mut other_sent, "LOAD").await;
+    other_knobs.refuse.store(1, Ordering::SeqCst);
+    // Its first stream, the film's own video, fits only once the device's
+    // old one ends. The device refuses it, and the only video conversion is
+    // the other device's.
+    let refused = s.casting.cast(SAM, s.cast(&other)).await;
+    assert!(matches!(refused, Err(CastError::Failed("casting.failed.streamsInUse"))), "{refused:?}");
+    next(&mut other_sent, "LOAD").await;
+    closed(&mut other_sent).await;
+    let playing: Vec<Uuid> = s.playback.live().iter().map(|p| p.id).collect();
+    assert_eq!(playing, [converting.session], "the other device plays on");
+    never_closed(&mut sent);
+}
+
+#[tokio::test]
 async fn a_cast_that_made_room_and_then_doesnt_play_leaves_nothing_playing() {
     let s = setup().await;
-    s.video_conversions_at_most(1).await;
+    s.conversions_at_most(2, 1).await;
     let (address, mut sent, _say, knobs) = fake_device().await;
     let tv = cast_device(address, "Chromecast");
     s.sees(vec![tv.clone()]);
