@@ -1925,6 +1925,47 @@
     walk(where, []);
     return out;
   }
+  // Leaving with changes not saved asks first, as the client does: a link, the
+  // search and the browser's Back all change the address. Cancel and the way
+  // back don't ask: they say what they do.
+  const madeOf = ({ name, summary, smart, rule, home, libHome, poster, backdrop, keeps }) =>
+    JSON.stringify({ name, summary, smart, rule, home, libHome, poster, backdrop, keeps });
+  const unsaved = () => draft !== null && !!view.querySelector(".cl-editor") && madeOf(draft) !== draft.was;
+  addEventListener("popstate", () => {
+    if (draft === null || location.hash === draft.key) return;
+    if (!unsaved()) {
+      draft = null;
+      return;
+    }
+    // Back on the editor's address before the page is drawn for the new one, it's drawn again as it was left.
+    const to = location.hash,
+      y = scrollY;
+    history.pushState(null, "", draft.key);
+    const [r, id] = draft.key.slice(1).split("/");
+    const was = r === "collection" ? byId(id) : playlists.find((p) => p.id === id);
+    setTimeout(() => {
+      scrollTo(0, y);
+      A.askFirst({
+        title: "Leave without saving?",
+        body: `<p>${was ? `Your changes to ${esc(was.name)} aren’t saved.` : `The new ${r === "collection" ? "collection" : "playlist"} isn’t made yet.`}</p>`,
+        confirm: "Leave without saving",
+        onConfirm: () => {
+          draft = null;
+          location.hash = to;
+        },
+      });
+    }, 50);
+  });
+  document.addEventListener("click", (e) => {
+    // Opened in another tab, the editor stays.
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (e.target.closest?.("a[data-discards]")) draft = null;
+  });
+  addEventListener("beforeunload", (e) => {
+    if (!unsaved()) return;
+    e.preventDefault();
+    e.returnValue = "";
+  });
   function editor({ what, item, library, parts }) {
     const isNew = !item;
     const wantRule = parts.includes("rule");
@@ -1947,6 +1988,7 @@
         keeps: !!item?.unreadable && !wantRule,
         notAList: false,
       };
+      draft.was = madeOf(draft);
       if (item?.unreadable && flagged(parts, "list")) Object.assign(draft, { smart: false, notAList: true });
       if (flagged(parts, "check")) {
         // the server's check, failed: a name it can't find
@@ -2058,12 +2100,12 @@
         <div class="cl-limit"><label class="switch"><input type="checkbox" data-d="limitOn"${d.rule.limit ? " checked" : ""}><span class="track"></span>Only the first</label>${d.rule.limit ? `<div class="field cl-limit-n"><label class="adm-sr" for="cl-limit">How many</label><input id="cl-limit" type="number" inputmode="numeric" min="1" max="1000" data-d="limit" value="${d.rule.limit}"><span>${listWord}s</span></div>` : ""}</div></div>
     </section>`
       : "";
-    view.innerHTML = `<a class="back" href="${isNew ? (what === "collection" ? `#${lib.id}/collections` : "#playlists") : what === "collection" ? `#collection/${item.id}` : `#playlists/${item.id}`}">← ${isNew ? (what === "collection" ? `${poss(lib.name)} collections` : "Playlists") : esc(item.name)}</a>
+    view.innerHTML = `<a class="back" data-discards href="${isNew ? (what === "collection" ? `#${lib.id}/collections` : "#playlists") : what === "collection" ? `#collection/${item.id}` : `#playlists/${item.id}`}">← ${isNew ? (what === "collection" ? `${poss(lib.name)} collections` : "Playlists") : esc(item.name)}</a>
   <form class="adm cl-editor${building ? " has-preview" : ""}" novalidate data-what="${what}">
     <div class="cl-ed-main"><h1>${title}</h1>
     ${fields}${kindChoice}${kept}${builder}${pins}
     ${d.saveError ? `<div class="notice problem" role="alert">${A.svg("alert")}<p>${esc(d.saveError)}</p></div>` : ""}
-    <div class="cl-ed-foot"><button type="submit" class="btn primary">${isNew ? `Make the ${label}` : "Save"}</button><a class="btn quiet" href="${isNew ? (what === "collection" ? `#${lib.id}/collections` : "#playlists") : what === "collection" ? `#collection/${item.id}` : `#playlists/${item.id}`}">Cancel</a>${building ? `<span class="cl-ed-count" aria-hidden="true"><b>${count.length}</b> ${count.length === 1 ? listWord : listWord + "s"}</span>` : ""}</div></div>
+    <div class="cl-ed-foot"><button type="submit" class="btn primary">${isNew ? `Make the ${label}` : "Save"}</button><a class="btn quiet" data-discards href="${isNew ? (what === "collection" ? `#${lib.id}/collections` : "#playlists") : what === "collection" ? `#collection/${item.id}` : `#playlists/${item.id}`}">Cancel</a>${building ? `<span class="cl-ed-count" aria-hidden="true"><b>${count.length}</b> ${count.length === 1 ? listWord : listWord + "s"}</span>` : ""}</div></div>
     ${preview}
   </form>`;
   }
