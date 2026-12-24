@@ -272,16 +272,22 @@ function Row({ account, seen, onAdd }: { account: Account; seen: boolean; onAdd?
     <span key="sign" className="font-mono">
       {account.name}
     </span>,
-    others.length > 0 ? <span key="n">{t("row.profiles", { count: account.profiles.length })}</span> : null,
+    others.length > 0 ? (
+      <span key="n" className="whitespace-nowrap">
+        {t("row.profiles", { count: account.profiles.length })}
+      </span>
+    ) : null,
     account.home && !account.disabled ? <HomeNetwork key="home" /> : null,
     account.disabled ? (
-      <span key="seen">{t("row.disabledSince", { when: when(account.disabled) })}</span>
+      <span key="seen" className="whitespace-nowrap">
+        {t("row.disabledSince", { when: when(account.disabled) })}
+      </span>
     ) : seen && account.watching ? (
-      <span key="seen" className="font-medium text-primary-strong">
+      <span key="seen" className="font-medium whitespace-nowrap text-primary-strong">
         {t("row.watching")}
       </span>
     ) : seen ? (
-      <span key="seen">
+      <span key="seen" className="whitespace-nowrap">
         {account.last_seen ? t("row.seen", { when: when(account.last_seen) }) : t("row.neverSeen")}
       </span>
     ) : null,
@@ -329,11 +335,11 @@ function Row({ account, seen, onAdd }: { account: Account; seen: boolean; onAdd?
               </>
             )}
           </span>
-          {/* One line however narrow, cut short rather than wrapped. */}
-          <span className="truncate text-sm text-muted">
+          {/* One line on the desk; a phone's takes another rather than losing the last facts, each whole, its dot kept at the line's end. */}
+          <span className="text-sm text-muted max-wide:[overflow-wrap:anywhere] wide:truncate">
             {facts.map((fact, n) => (
               <Fragment key={n}>
-                {n > 0 && <span aria-hidden="true"> · </span>}
+                {n > 0 && <span aria-hidden="true">{"\u00a0· "}</span>}
                 {fact}
               </Fragment>
             ))}
