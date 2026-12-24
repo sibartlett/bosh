@@ -471,7 +471,8 @@
   bottom: 4px;
   display: flex;
   align-items: center;
-  gap: 10px;
+  --gap: 10px;
+  gap: var(--gap);
   min-width: 0;
   --pl: 10px;
   --pr: 10px;
@@ -554,10 +555,48 @@
 .lv-cell.is-clash {
   box-shadow: inset 0 0 0 1px var(--color-caution);
 }
-.lv-cell:focus-visible {
-  outline: 3px solid var(--color-focus);
-  outline-offset: -3px;
+.lv-cell:is(:focus-visible, [data-pad-focus] :focus) {
+  --ring: 3px;
+  --out: 0px;
+  outline: var(--ring) solid var(--color-focus);
+  outline-offset: calc(-1 * var(--ring));
   z-index: 1;
+}
+/* A focused program that runs past the guide's edge, or under the channels, has
+   its ring's side there: a bar each end that sticks to what's in view. At the
+   cell's own end it lies where the ring is: inside, or on a TV just outside
+   (--out, so clipped away). Together with their gap they take no room, so
+   nothing in the cell moves. A short program has its dot there instead, and is
+   too narrow to need them. A controller's focus after a click isn't always
+   :focus-visible. */
+.lv-cell:not(.is-short):is(:focus-visible, [data-pad-focus] :focus)::before,
+.lv-cell:not(.is-short):is(:focus-visible, [data-pad-focus] :focus)::after {
+  content: "";
+  position: sticky;
+  z-index: 1;
+  flex: none;
+  align-self: stretch;
+  width: var(--ring);
+  background: var(--color-focus);
+}
+.lv-cell:not(.is-short):is(:focus-visible, [data-pad-focus] :focus)::before {
+  left: var(--chw);
+  margin-inline: calc(-1 * var(--pl) - var(--out)) calc(var(--pl) + var(--out) - var(--ring) - var(--gap));
+}
+.lv-cell:not(.is-short):is(:focus-visible, [data-pad-focus] :focus)::after {
+  right: 0;
+  margin-inline: calc(var(--pr) + var(--out) - var(--ring) - var(--gap)) calc(-1 * var(--pr) - var(--out));
+}
+/* A controller's ring is thicker (tv.css). */
+html[data-pad-focus] .lv-cell:is(:focus-visible, [data-pad-focus] :focus) {
+  --ring: 4px;
+}
+/* A run's words are centered: the bars keep to its ends, and share what's left. */
+.lv-cell.lv-cell-run:is(:focus-visible, [data-pad-focus] :focus)::before {
+  margin-inline-end: auto;
+}
+.lv-cell.lv-cell-run:is(:focus-visible, [data-pad-focus] :focus)::after {
+  margin-inline-start: auto;
 }
 .lv-chan-link:focus-visible {
   outline: 3px solid var(--color-focus);
@@ -997,51 +1036,18 @@ html.tv .lv-times {
 }
 html.tv .lv-cell {
   --gap: 14px;
-  gap: var(--gap);
   --pl: 14px;
   --pr: 14px;
 }
-html.tv .lv-cell:focus-visible {
+html.tv .lv-cell:is(:focus-visible, [data-pad-focus] :focus) {
+  --ring: 4px;
+  --out: 4px;
   outline: 0;
   background: var(--color-tint);
   box-shadow:
-    0 0 0 4px var(--color-focus),
+    0 0 0 var(--ring) var(--color-focus),
     var(--shadow-lg);
   z-index: 2;
-}
-/* A focused program that runs past the guide's edge, or under the channels, has
-   its ring's side there: a bar each end, just outside the cell where its own
-   ring is (so clipped away), that sticks to what's in view. Together with
-   their gap they take no room, so nothing in the cell moves. A short program
-   has its dot there instead, and is too narrow to need them. */
-html.tv .lv-cell:not(.is-short):focus-visible::before,
-html.tv .lv-cell:not(.is-short):focus-visible::after {
-  content: "";
-  position: sticky;
-  z-index: 1;
-  flex: none;
-  align-self: stretch;
-  width: 4px;
-  background: var(--color-focus);
-}
-html.tv .lv-cell:not(.is-short):focus-visible::before {
-  left: var(--chw);
-  margin-inline: calc(-4px - var(--pl)) calc(var(--pl) - var(--gap));
-}
-html.tv .lv-cell:not(.is-short):focus-visible::after {
-  right: 0;
-  margin-inline: calc(var(--pr) - var(--gap)) calc(-4px - var(--pr));
-}
-/* A run's words are centered: the bars keep to its ends, and share what's left. */
-html.tv .lv-cell.lv-cell-run:focus-visible::before {
-  margin-inline-end: auto;
-}
-html.tv .lv-cell.lv-cell-run:focus-visible::after {
-  margin-inline-start: auto;
-}
-html.tv .lv-chan-link:focus-visible {
-  outline: 4px solid var(--color-focus);
-  outline-offset: -4px;
 }
 html.tv .lv-chan {
   --logo-w: 80px;

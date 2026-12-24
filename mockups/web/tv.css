@@ -30,7 +30,16 @@ html:is(.tv, .pad) :where(a, button, input, select, textarea, summary, [tabindex
   outline-offset: 4px;
 }
 /* An inset ring stays inside adjacent rows, including the selected row, and inside a list that scrolls. */
-html:is(.tv, .pad) :is(.rail a, .section-links a, .lf-dir, .lg-row, .flyout :is(a, button, [aria-current])):focus {
+html:is(.tv, .pad)
+  :is(
+    .rail a,
+    .section-links a,
+    .lf-dir,
+    .lg-row,
+    .lv-cell,
+    .lv-chan-link,
+    .flyout :is(a, button, [aria-current])
+  ):focus {
   outline-offset: -4px;
 }
 html:is(.tv, .pad) .player:not(.mini) :is(.p-button, .p-bar):focus,
