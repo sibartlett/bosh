@@ -1235,6 +1235,44 @@ async fn an_app_behind_the_libraries_changes_is_told_of_each() {
     assert_eq!(told[&other.simple().to_string()], json!([other.simple().to_string()]), "{told:?}");
 }
 
+/// A scan of one library tells of the others that hold the same titles
+/// too: each app only of those its profile sees.
+#[tokio::test]
+async fn an_app_hears_of_a_shared_titles_change_only_in_the_libraries_it_sees() {
+    let s = server().await;
+    let connection: Uuid =
+        sqlx::query_scalar("SELECT connection_id FROM locations").fetch_one(s.db.read()).await.unwrap();
+    let root = s._media.path().join("more");
+    std::fs::create_dir_all(&root).unwrap();
+    let new = NewLibrary {
+        name: "More".into(),
+        kind: "movies".into(),
+        language: "en".into(),
+        country: "US".into(),
+        locations: vec![NewLocation { connection, root: root.to_str().unwrap().to_owned() }],
+    };
+    let other = s.catalog.add_library(new).await.unwrap().library.id;
+    let (_, mut sams, _) = moonfin(&s).await;
+    let (token, user) = s.sign_in(MOONFIN, "alex").await;
+    let only = limits::Limits { libraries: Some(vec![other]), ..limits::Limits::default() };
+    s.limits.set(Uuid::parse_str(&user).unwrap(), only).await.unwrap();
+    let mut alexs = app_socket(&s, &token).await;
+    next(&mut alexs).await;
+
+    // As the end of a scan of the first library, which holds one of the
+    // other's titles, does: the other's last.
+    s.jellyfin.library_changed(s.library);
+    s.jellyfin.library_changed(other);
+    let folders = |said: &Value| said["Data"]["CollectionFolders"].clone();
+    let mut told = Vec::new();
+    for _ in 0..2 {
+        told.push(folders(&next_of(&mut sams, "LibraryChanged").await));
+    }
+    assert_eq!(told, [json!([s.library.simple().to_string()]), json!([other.simple().to_string()])]);
+    let first = next_of(&mut alexs, "LibraryChanged").await;
+    assert_eq!(folders(&first), json!([other.simple().to_string()]), "never of the one they don't see");
+}
+
 /// What an app's socket is sent before the answer to a keep-alive it asks
 /// for now.
 async fn until_keep_alive(socket: &mut Socket) -> Vec<Value> {

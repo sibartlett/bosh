@@ -1252,7 +1252,9 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
   updated when none did, or when something left it or a collection of it
   changed, wherever it was changed (a Jellyfin app, the web client, a
   tool), though not when it only moved among Home's or the library's rows; what left the library
-  isn't kept, so `ItemsRemoved` stays empty), its
+  isn't kept, so `ItemsRemoved` stays empty; a scan's end tells of the
+  library scanned and, when it may have changed titles, of the others that
+  hold some of the same), its
   profile's watch state (`UserDataChanged`), commands for it (`Playstate`,
   `GeneralCommand` with `DisplayMessage` among them, `Play`), and, when it
   asks with `SessionsStart` (`"due,period"`, a second to a minute), the

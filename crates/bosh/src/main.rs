@@ -1530,21 +1530,32 @@ async fn tell_jellyfin_library_changes(
 /// Sends each scan's start and end on the event stream, to those who see
 /// its library, and tells Jellyfin apps of its library at its end. One that
 /// may have changed titles also sends one `works_changed`, naming its
-/// library and every other that holds some of the same.
+/// library and every other that holds some of the same, and tells the apps
+/// of those too.
 async fn send_scan_changes(
     mut changes: tokio::sync::mpsc::UnboundedReceiver<scan::ScanChange>,
     hub: api::Hub,
     jellyfin: jellyfin::Jellyfin,
 ) {
     while let Some(change) = changes.recv().await {
-        // A scan's end: Jellyfin apps read the library again.
-        if !change.running {
-            jellyfin.library_changed(change.library);
+        for library in scan_libraries(&change) {
+            jellyfin.library_changed(library);
         }
         for event in scan_events(&change) {
             hub.publish(event);
         }
     }
+}
+
+/// The libraries a scan's end tells Jellyfin apps of: its own, whatever it
+/// found, and the others whose titles it may have changed. One of those
+/// isn't told only what the catalog counted there ([`jellyfin::Jellyfin::library_may_have_changed`]):
+/// a title that lost its copy in the library scanned counts in that one alone.
+fn scan_libraries(change: &scan::ScanChange) -> std::collections::BTreeSet<uuid::Uuid> {
+    if change.running {
+        return std::collections::BTreeSet::new();
+    }
+    change.titles.iter().copied().chain([change.library]).collect()
 }
 
 /// What a scan's start or end is told by.
@@ -1757,11 +1768,12 @@ mod tests {
     #[test]
     fn a_scans_end_tells_of_titles_only_when_it_may_have_changed_some() {
         let (a, b) = (uuid::Uuid::from_u128(1), uuid::Uuid::from_u128(2));
-        let told = |running, titles| {
+        let change = |running, titles| {
             let location = uuid::Uuid::from_u128(9);
-            let change = scan::ScanChange { library: a, location, running, nfos_told: false, titles };
-            scan_events(&change).map(|e| format!("{e:?}")).collect::<Vec<_>>()
+            scan::ScanChange { library: a, location, running, nfos_told: false, titles }
         };
+        let told =
+            |running, titles| scan_events(&change(running, titles)).map(|e| format!("{e:?}")).collect::<Vec<_>>();
         for (running, kind) in [(true, "ScanStarted"), (false, "ScanFinished")] {
             let events = told(running, Vec::new());
             assert!(events.len() == 1 && events[0].contains(kind), "{events:?}");
@@ -1771,6 +1783,12 @@ mod tests {
         assert!(events[0].contains("ScanFinished") && !events[0].contains(&b.to_string()), "{}", events[0]);
         assert!(events[1].contains("WorksChanged") && events[1].contains("everyone: false"), "{}", events[1]);
         assert!(events[1].contains(&a.to_string()) && events[1].contains(&b.to_string()), "{}", events[1]);
+
+        // Jellyfin apps: of the library scanned at every end, and of the others with it.
+        let apps = |running, titles| scan_libraries(&change(running, titles)).into_iter().collect::<Vec<_>>();
+        assert_eq!(apps(true, Vec::new()), []);
+        assert_eq!(apps(false, Vec::new()), [a]);
+        assert_eq!(apps(false, vec![a, b]), [a, b]);
     }
 
     #[test]
