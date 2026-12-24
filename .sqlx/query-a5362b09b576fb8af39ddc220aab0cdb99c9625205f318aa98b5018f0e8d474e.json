@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT COUNT(*) AS \"n!: i64\" FROM collection_works WHERE collection_id = ?1",
+  "query": "SELECT COUNT(*) AS \"n!: i64\" FROM collection_works\n           WHERE collection_id = ?1 AND work_id NOT IN (SELECT unhex(value) FROM json_each(?2))",
   "describe": {
     "columns": [
       {
@@ -11,11 +11,11 @@
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 2
     },
     "nullable": [
       false
     ]
   },
-  "hash": "ebb640349d8a0ade00da2fb1733e2b713bb9987458bc8f1774007f31944255d9"
+  "hash": "a5362b09b576fb8af39ddc220aab0cdb99c9625205f318aa98b5018f0e8d474e"
 }
