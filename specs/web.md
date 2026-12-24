@@ -2667,8 +2667,14 @@ confirmed web-client session:
   area you're in (on the server's bar under it first, while one shows: a
   newer version, or the server out of reach).
 - **Settings and Account** (their list of areas beside the page): the
-  list is a part of its own, as the sidebar is. Choosing an area keeps
-  focus on its link; Up and Down stay in the list; Right goes to the
+  list is a part of its own, as the sidebar is. On a TV it stays put as
+  the page scrolls, reaches from the top bar (or a notice at the page's
+  top) to the screen's foot and scrolls on its own, no further than shows
+  the link with focus and some of the next; a group's first link shows the
+  group's name, and the last one the list's end. Once focus leaves it, it
+  shows the link of the area you're in. It keeps its place from one area
+  to the next. Elsewhere a controller scrolls the page to the link.
+  Choosing an area keeps focus on its link; Up and Down stay in the list; Right goes to the
   control Left came from, else the page's first (the current tab, where
   tabs come first); Left from the page
   lands on the current area, and Left from the list on the sidebar.
@@ -2684,9 +2690,13 @@ confirmed web-client session:
   A page with the list opens on its area's link, not in its first field;
   one that scrolls itself to a section (Appearance) opens on what shows
   there, following the page's scroll until the first key, click, wheel
-  or touch, for 10 s at most. Logs opens on its link too, its newest line
-  in view. Down into the lines lands on the newest while they're
-  followed, and moving up through them stops that.
+  or touch, for 10 s at most (on a TV, once the page's heading is out of
+  sight, as the link stays in it). Logs opens on its link too, its newest
+  line in view. On a small TV (960×540) the lines reach below the
+  screen's foot: the newest rests above it, whole or from its start, until
+  focus is in the lines and the page scrolls to them. Out of them the page
+  goes back to its top. Down into the lines lands on the newest
+  while they're followed, and moving up through them stops that.
   A card whose controls sit at different heights is marked as one row
   (`data-nav-row`); a part with columns of its own (a profile's limits)
   keeps the distance rules (`data-nav-rows="off"`).

@@ -273,6 +273,23 @@ html:is(.tv, .pad) .film-banner .back.on-art {
   display: none;
 }
 
+/* The list of areas beside Settings' and Account's pages stays put as the
+   rail does, and scrolls on its own where it's taller than the screen
+   (tv.js). It reaches from the top bar to the screen's foot, so what's cut
+   is cut at an edge; its padding keeps the links where the page has them. */
+@media (min-width: 681px) {
+  .tv .settings-page:not(.at-index) > .settings-nav {
+    top: calc(60px + var(--server-bar, 0px));
+    max-height: calc(100vh / var(--tv-zoom, 1) - 60px - var(--server-bar, 0px));
+    margin: calc(-1 * var(--space-gutter)) -8px;
+    padding: var(--space-gutter) 8px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-color: var(--color-line-strong) transparent;
+    scrollbar-width: thin;
+  }
+}
+
 /* Libraries that share an icon carry their initial while the rail is closed. */
 @media (min-width: 681px) {
   .tv .rail nav a[data-initial] {

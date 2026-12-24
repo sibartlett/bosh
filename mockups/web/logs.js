@@ -637,8 +637,27 @@
     // Down to the window's foot, less the page's own bottom padding.
     // A TV's zoom: the box's place is measured zoomed, its height set unzoomed.
     const z = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
-    p.style.height = `${Math.max(320, (innerHeight - p.getBoundingClientRect().top - scrollY) / z - 24)}px`;
+    const room = (innerHeight - p.getBoundingClientRect().top - scrollY) / z - 24;
+    // A small TV's lines reach below its foot. Until they're being read, room under the newest keeps it on the screen:
+    // whole, or from its start, under its day. The area is never too short for that start (with the 1px rules under
+    // the line and the area).
+    const el = pane();
+    const newest = [...el.querySelectorAll(".lg-line")].at(-1);
+    const day = newest?.closest(".lg-day")?.querySelector(".lg-day-h");
+    const row = newest?.querySelector(".lg-row");
+    const start = isTv() && row && room < 240 ? row.offsetHeight + (day?.offsetHeight || 0) + 2 : 0;
+    p.style.height = `${Math.max(isTv() ? 240 : 320, room, start)}px`;
+    const least = Math.max(room + 16, (newest?.offsetHeight || 0) + (day?.offsetHeight || 0));
+    const under = isTv() && newest && room < 240 && !el.matches(":focus-within") ? el.clientHeight - least : 0;
+    const was = el.style.paddingBottom;
+    el.style.paddingBottom = under > 0 ? `${under}px` : "";
+    if (el.style.paddingBottom !== was && L.following) toBottom();
   }
+  for (const turn of ["focusin", "focusout"])
+    document.addEventListener(turn, (e) => {
+      const el = isTv() && e.target.closest?.(".lg-scroll");
+      if (el && !el.contains(e.relatedTarget)) size();
+    });
   addEventListener("resize", () => onLogs() && !location.hash.includes("/request/") && size());
 
   function setFollowing(on) {
@@ -656,6 +675,7 @@
     const j = view.querySelector(".lg-jump");
     if (on) j?.remove();
     else if (!j) view.querySelector(".lg-pane")?.insertAdjacentHTML("beforeend", jump());
+    size();
     // Desktop and TV: the button takes a strip under the lines, so it never covers the newest.
     view.querySelector(".lg-pane")?.classList.toggle("is-behind", !on && live());
   }
