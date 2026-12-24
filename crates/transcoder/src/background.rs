@@ -23,7 +23,8 @@
 //! is a seek, and a seek preview's FFmpeg reading a remux beside them makes
 //! each one wait its turn. Probes and reading ahead (`prefetch.rs`) wait only
 //! for starts: they read little, and a new file or the next playback shouldn't
-//! wait for a film to end.
+//! wait for a film to end. FFmpeg reading a whole film for a track to burn in
+//! is background work once its job is given up ([`Background::ended`]).
 //!
 //! A paused run only waits: nothing is lost, and its time limit counts the
 //! time it ran.
@@ -41,7 +42,7 @@ use tokio::sync::watch;
 use tokio::time::Instant;
 
 use crate::error::{ApiError, ApiResult};
-use crate::probe::Unread;
+use crate::probe::{Unread, Waiting, Waits};
 
 /// The longest a playback start holds background work (a process whose
 /// first segments are slow to come, a job creation probing a sleeping disk).
@@ -306,12 +307,33 @@ impl Background {
     /// starts, a transcode runs or a player's subtitles are read; it is
     /// stopped once it has run for `timeout`, paused time not counted.
     pub async fn supervise(&self, child: &mut Child, timeout: Duration) -> ApiResult<ExitStatus> {
+        match self.ended(child, timeout, &Waiting::default()).await {
+            Ok(Some(status)) => Ok(status),
+            Ok(None) => {
+                let _ = child.start_kill();
+                let _ = child.wait().await;
+                Err(ApiError::Timeout("ffmpeg took too long".into()))
+            }
+            Err(err) => Err(ApiError::Internal(err.into())),
+        }
+    }
+
+    /// Wait for a process to end, which is background work while no player is
+    /// `waiting` for it: paused then as [`Background::supervise`] says. `None`
+    /// once it has run for `timeout`, paused time not counted: it runs still.
+    pub async fn ended(
+        &self,
+        child: &mut Child,
+        timeout: Duration,
+        waiting: &Waiting,
+    ) -> std::io::Result<Option<ExitStatus>> {
         let mut changed = self.changed.subscribe();
         changed.mark_unchanged();
+        let mut waits = waiting.changes();
         let mut left = timeout;
         let mut paused = Paused { background: self, on: false };
         loop {
-            let until = self.held_until();
+            let until = self.held_until().filter(|_| waiting.now() == Waits::Background);
             if until.is_some() != paused.on && pause(child, until.is_some()) {
                 paused.set(until.is_some());
                 let what = if paused.on { "paused: playback comes first" } else { "resumed" };
@@ -322,16 +344,12 @@ impl Background {
                 status = child.wait() => {
                     // Not resumed: it is gone.
                     paused.set(false);
-                    return status.map_err(|e| ApiError::Internal(e.into()));
+                    return status.map(Some);
                 }
                 _ = changed.changed() => {}
+                Ok(()) = waits.changed() => {}
                 () = tokio::time::sleep_until(until.unwrap_or(since)), if until.is_some() => {}
-                () = tokio::time::sleep(left), if !paused.on => {
-                    let _ = child.start_kill();
-                    let _ = child.wait().await;
-                    paused.set(false);
-                    return Err(ApiError::Timeout("ffmpeg took too long".into()));
-                }
+                () = tokio::time::sleep(left), if !paused.on => return Ok(None),
             }
             if !paused.on {
                 left = left.saturating_sub(since.elapsed());
@@ -428,7 +446,7 @@ async fn read_all(mut pipe: impl AsyncRead + Unpin) -> Vec<u8> {
 
 /// The last of a pipe, `limit` bytes of it at least: a damaged file may have
 /// FFmpeg say so for hours.
-async fn read_end(mut pipe: impl AsyncRead + Unpin, limit: usize) -> Vec<u8> {
+pub(crate) async fn read_end(mut pipe: impl AsyncRead + Unpin, limit: usize) -> Vec<u8> {
     let mut out = Vec::new();
     while matches!(pipe.read_buf(&mut out).await, Ok(1..)) {
         if out.len() > 2 * limit {
@@ -726,6 +744,29 @@ mod tests {
             assert_eq!(bg.paused(), 0);
             supervised.abort();
         }
+    }
+
+    /// Work a player may wait for is paused only while none does.
+    #[cfg(any(windows, target_os = "linux"))]
+    #[tokio::test]
+    async fn what_a_player_waits_for_goes_on() {
+        let (bg, waiting) = (Background::new(), Waiting::default());
+        let mut child = chatty().spawn().unwrap();
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        let run = tokio::spawn({
+            let (bg, waiting) = (bg.clone(), waiting.clone());
+            async move { bg.ended(&mut child, Duration::from_secs(3600), &waiting).await }
+        });
+        let _transcode = bg.transcode();
+        for _ in 0..2 {
+            crate::testing::eventually(|| bg.paused() == 1).await;
+            while line_within(&mut lines, Duration::from_millis(300)).await {}
+            let player = waiting.joined();
+            crate::testing::eventually(|| bg.paused() == 0).await;
+            assert!(line_within(&mut lines, Duration::from_secs(10)).await, "resumed");
+            drop(player);
+        }
+        run.abort();
     }
 
     #[cfg(any(windows, target_os = "linux"))]

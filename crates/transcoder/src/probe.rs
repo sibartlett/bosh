@@ -126,6 +126,12 @@ impl Waiting {
         }
     }
 
+    /// A player waits for the work too, until what this gives is dropped.
+    pub fn joined(&self) -> Joined {
+        self.join(Waits::Player);
+        Joined(self.clone())
+    }
+
     /// `ask`, which waits in line, for who waits: in the players' line too
     /// once one joins.
     pub async fn first<T, F: Future<Output = T>>(&self, ask: impl Fn(Waits) -> F) -> T {
@@ -148,8 +154,7 @@ impl Waiting {
     pub async fn sharing<T>(&self, shared: &Self, work: impl Future<Output = T>) -> T {
         let joining = async {
             self.player().await;
-            shared.join(Waits::Player);
-            let _joined = Joined(shared);
+            let _joined = shared.joined();
             std::future::pending::<std::convert::Infallible>().await
         };
         tokio::select! {
@@ -163,12 +168,22 @@ impl Waiting {
     async fn player(&self) {
         let _ = self.0.subscribe().wait_for(|players| *players > 0).await;
     }
+
+    /// Until no player waits.
+    pub async fn no_player(&self) {
+        let _ = self.0.subscribe().wait_for(|players| *players == 0).await;
+    }
+
+    /// Changes from now on of who waits.
+    pub fn changes(&self) -> watch::Receiver<usize> {
+        self.0.subscribe()
+    }
 }
 
-/// A player's share in what others wait for too, over with their own work.
-struct Joined<'a>(&'a Waiting);
+/// A player's share in what others wait for too ([`Waiting::joined`]).
+pub struct Joined(Waiting);
 
-impl Drop for Joined<'_> {
+impl Drop for Joined {
     fn drop(&mut self) {
         self.0.0.send_modify(|players| *players -= 1);
     }
@@ -423,6 +438,12 @@ impl Slots {
     pub async fn take(&self, drive: &Drive) -> Result<Slot, AcquireError> {
         let turn = self.each.of(drive).acquire_owned().await?;
         Ok([turn, self.all.clone().acquire_owned().await?])
+    }
+
+    /// [`Slots::take`] where one is free now.
+    pub fn try_take(&self, drive: &Drive) -> Option<Slot> {
+        let turn = self.each.of(drive).try_acquire_owned().ok()?;
+        Some([turn, self.all.clone().try_acquire_owned().ok()?])
     }
 }
 
