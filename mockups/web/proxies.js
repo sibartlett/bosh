@@ -79,6 +79,8 @@
   };
   const isOwner = () => RP.scene !== "admin" && window.boshUsers?.U.owner !== false;
   const canEdit = () => isOwner() && !fromConfig();
+  // On the list, alone or in a network.
+  const listed = (addr) => RP.list.some((e) => inside(parse(addr), parse(e[0])));
 
   /* ---------- Reading what's typed ---------- */
 
@@ -196,7 +198,7 @@
   // How the server sees this browser's own request: proof the list works.
   function you() {
     const { peer, forwarded } = RP.you;
-    const trusted = RP.list.some((e) => inside(parse(peer), parse(e[0])));
+    const trusted = listed(peer);
     const [client, via] = trusted ? [forwarded, peer] : [peer, ""];
     const where = (a) => `<span class="mono">${esc(a)}</span> (${kind(a).toLowerCase()})`;
     // Through a nearby proxy that isn't on the list (it sent forwarded headers), the request counts as away.
@@ -206,7 +208,7 @@
   }
 
   function suggestion() {
-    if (!RP.seen || RP.list.some((e) => e[0] === RP.seen)) return "";
+    if (!RP.seen || listed(RP.seen)) return "";
     const where = kind(RP.seen).toLowerCase();
     const ask = `<strong>Requests from <span class="mono">${esc(RP.seen)}</span> (${where}) look like they come through a proxy.</strong>`;
     // Another administrator is told who can act on it; the config file says where.
@@ -374,13 +376,13 @@
     },
   };
 
-  // Needs attention, for the owner alone: what's wrong is
-  // everyone through the proxy counting as away (decided 2026-12-20, N3), and only the owner can fix it.
-  // For Bosh's address (address.js), whose checks offer the same trust.
-  const listed = (addr) => RP.list.some((e) => inside(parse(addr), parse(e[0])));
+  // Also for Bosh's address (address.js), whose checks offer the same trust.
   window.boshProxies = {
     section,
     listed,
+    // The proxy this browser came through while it isn't trusted, and that or the one seen lately.
+    yours: () => (RP.you.forwarded && !listed(RP.you.peer) ? RP.you.peer : ""),
+    noticed: () => window.boshProxies.yours() || (RP.seen && !listed(RP.seen) ? RP.seen : ""),
     place: (addr) => kind(addr).toLowerCase(),
     onInternet: (addr) => isPublic(parse(addr)),
     // Who can trust one: this person, or where the server's configuration sets the list.
@@ -392,8 +394,10 @@
     follow: (state) => {
       if (!asked) Object.assign(RP, state);
     },
+    // Needs attention, for the owner alone: what's wrong is everyone through the proxy
+    // counting as away (decided 2026-12-20, N3), and only the owner can fix it.
     attention: () =>
-      RP.seen && isOwner() && !RP.list.some((e) => e[0] === RP.seen)
+      RP.seen && isOwner() && !listed(RP.seen)
         ? [
             {
               kind: "trouble",

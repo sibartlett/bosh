@@ -149,7 +149,7 @@
     // Only the owner sets or changes the address, unless the server's environment sets it; other administrators
     // read it and run the checks.
     owner: !["admin", "away-proxy-admin"].includes(scene) && !scene.startsWith("environment"),
-    // The proxy Bosh doesn't trust: the one the phone came through, else this browser's or the one seen lately.
+    // The proxy the phone came through, when Bosh doesn't trust it.
     proxy: PROXY[scene]?.seen ?? "",
     // The proxy was trusted while the code was open: the phone can check again without scanning.
     again: scene === "away-proxy-trusted",
@@ -164,14 +164,21 @@
       scene: as,
       list: list.map((e) => [...e]),
       seen: nearby ? seen : "",
-      you: nearby && !list.length ? { peer: seen, forwarded: "192.168.1.20" } : { peer: "192.168.1.20", forwarded: "" },
+      you: nearby ? { peer: "127.0.0.1", forwarded: "192.168.1.20" } : { peer: "192.168.1.20", forwarded: "" },
     });
   }
-  // The proxy to trust, until it's on the list, wherever it was added.
-  const untrusted = () => (AD.proxy && !window.boshProxies.listed(AD.proxy) ? AD.proxy : "");
-  // Trusted since, a result that only said to trust it is over.
-  const awayNow = () => (["proxy", "old"].includes(AD.away) && !untrusted() ? "none" : AD.away);
-  const homeNow = () => (AD.home === "proxy" && !untrusted() ? "none" : AD.home);
+  // The proxy to trust, until it's on the list, wherever it was added: the one the phone came
+  // through, else this browser's, else the one Reverse proxies suggests.
+  const untrusted = () => (AD.proxy && !window.boshProxies.listed(AD.proxy) ? AD.proxy : window.boshProxies.noticed());
+  // A result that only said to trust a proxy is over for good once it's trusted.
+  function awayNow() {
+    if (AD.away === "proxy" ? window.boshProxies.listed(AD.proxy) : AD.away === "old" && !untrusted()) AD.away = "none";
+    return AD.away;
+  }
+  function homeNow() {
+    if (AD.home === "proxy" && !window.boshProxies.yours()) AD.home = "none";
+    return AD.home;
+  }
   // Whether the check from away applies: not for an address that's at home only.
   const awayApplies = () => AD.way !== "lan";
   const WHEN = "Today at 9:14 AM";
@@ -499,7 +506,7 @@
         [
           "bad",
           "This browser came through a proxy Bosh doesn’t trust",
-          `Through ${mono(AD.proxy)} (${window.boshProxies.place(AD.proxy)}), which says it’s passing on ${mono("192.168.1.20")}`,
+          `Through ${mono(window.boshProxies.yours())} (${window.boshProxies.place(window.boshProxies.yours())}), which says it’s passing on ${mono("192.168.1.20")}`,
         ],
       ];
     if (r === "unreach") return [["bad", `This browser couldn’t open ${n}`, "At home, the name leads nowhere"]];
@@ -524,10 +531,11 @@
         <li><strong>Point the name at the server in your home’s DNS.</strong> In your router’s local DNS, or your own DNS server, send ${n} to ${mono("192.168.1.10")}. Devices at home then go straight to your proxy. ${guide("at-home-with-your-domain", "How to do it")}</li>
         <li><strong>Turn on NAT loopback on your router</strong> (also called hairpin NAT or NAT reflection), if it has it. Devices at home then stay inside your router.</li></ul></div>`;
     // Asked once on the page: trusting it there checks from home again too.
-    if (r === "proxy" && asksAway()) return `<p class="ad-status">Check from away, above, says what to do.</p>`;
+    if (r === "proxy" && asksAway() && untrusted() === window.boshProxies.yours())
+      return `<p class="ad-status">Check from away, above, says what to do.</p>`;
     if (r === "proxy")
       return trustNotice(
-        AD.proxy,
+        window.boshProxies.yours(),
         "Until it’s trusted, everyone who comes through it counts as away, and shares one address for sign-in limits.",
         "data-ad-trust",
       );
@@ -788,6 +796,7 @@
       AD.again = false;
       // A phone through a proxy Bosh doesn't trust stops here: the code isn't used up.
       if (untrusted()) {
+        AD.proxy = untrusted();
         AD.away = "proxy";
         AD.prev = "";
         redraw();
@@ -812,8 +821,13 @@
     redraw(focus);
     after("home", 2200, () => {
       if (AD.home !== "running") return;
-      AD.home = "pass";
       AD.homePrev = "";
+      if (window.boshProxies.yours()) {
+        AD.home = "proxy";
+        redraw();
+        return A.say("The check from home failed.");
+      }
+      AD.home = "pass";
       redraw();
       A.say(
         overTailscale()
@@ -940,6 +954,10 @@
       AD.typed = w === AD.way || (own(w) && own(AD.way)) ? AD.name : own(w) ? "" : NAMES[w];
       redraw("#ad-name");
     });
+    // Kept as it's typed, so a check that finishes meanwhile doesn't put the old name back.
+    body.addEventListener("input", (e) => {
+      if (e.target.id === "ad-name") AD.typed = e.target.value;
+    });
     body.addEventListener("submit", (e) => {
       if (e.target.id !== "ad-form") return;
       e.preventDefault();
@@ -963,21 +981,22 @@
         AD.prev = "";
         return redraw("#ad-away-h");
       }
+      const ip = t.closest("[data-ad-trust]") ? window.boshProxies.yours() : untrusted();
       if (t.closest("[data-ad-trust]"))
-        return window.boshProxies.trust(AD.proxy, () => {
-          A.say(`Trusted ${AD.proxy}. Checking from home again.`);
+        return window.boshProxies.trust(ip, () => {
+          A.say(`Trusted ${ip}. Checking from home again.`);
           startHome();
         });
       // Trusting it goes straight on to the code: the one already open, if a phone tried it.
       if (t.closest("[data-ad-trust-away]"))
-        return window.boshProxies.trust(AD.proxy, () => {
+        return window.boshProxies.trust(ip, () => {
           const tried = AD.away === "proxy";
           // The check from home failed for the same reason, so it runs again too.
           if (AD.home === "proxy") startHome("");
           startAway(
-            `Trusted ${AD.proxy}. ${tried ? "Turn Wi-Fi off on the phone and press Check again there, or scan the code showing." : "A code to scan is showing. Waiting for the phone."}`,
+            `Trusted ${ip}. ${tried ? "Turn Wi-Fi off on the phone and press Check again there, or scan the code showing." : "A code to scan is showing. Waiting for the phone."}`,
             tried,
-            AD.proxy,
+            ip,
           );
         });
       if (t.closest("[data-ad-change]")) {

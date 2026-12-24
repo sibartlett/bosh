@@ -6064,7 +6064,8 @@ a `muted` line and a secondary button:
   one noticed lately.
 - **The list set outside Settings** (`away-proxy-file`,
   `environment-proxy`): in the button's place, "To trust it, add it to
-  trusted_proxies in bosh.toml. Then restart Bosh."
+  trusted_proxies in bosh.toml. Then restart Bosh.", whichever
+  administrator is asking.
 - **Another administrator** (`away-proxy-admin`) isn't asked whose it is:
   "Only Simon, the owner, can trust 127.0.0.1." and what goes wrong until
   then.
@@ -6073,7 +6074,8 @@ a `muted` line and a secondary button:
 "Trusted 127.0.0.1" and a check beside the pill, and focus on the
 section's heading. Before any phone it's a new code. After a phone, it's
 the same code with its 10 minutes started again, under "Turn Wi-Fi off on
-the phone and press Check again there, or scan this." Trusted anywhere
+the phone and press Check again there, or scan this."; if that code has
+run out, it's a new one, as before any phone. Trusted anywhere
 else, the state goes back to "Not checked yet.". Cancel does too.
 
 **The check from home** says "Check from away, above, says what to do." in
