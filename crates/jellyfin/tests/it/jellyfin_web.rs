@@ -94,6 +94,10 @@ async fn genres_and_studios_are_listed_and_open_their_titles() {
         // the Favorites page asks for, are titles only.
         ("IncludeItemTypes=Movie", vec![]),
         ("IncludeItemTypes=MusicAlbum", vec![]),
+        // All but what's left out, unless some are asked for.
+        ("ExcludeItemTypes=Series", vec![]),
+        ("ExcludeItemTypes=Movie,Episode", vec!["Animation", "Comedy", "Drama"]),
+        ("ExcludeItemTypes=Series&IncludeItemTypes=Series", vec!["Animation", "Comedy", "Drama"]),
         ("ParentId=00000000000000000000000000000077", vec![]),
         ("IsFavorite=true", vec![]),
         ("Filters=IsFavorite", vec![]),
@@ -101,6 +105,22 @@ async fn genres_and_studios_are_listed_and_open_their_titles() {
     ] {
         assert_eq!(names(&s.items(&token, &format!("/Genres?{asked}")).await), found, "{asked}");
     }
+    // Films and shows apart, and studios as genres.
+    let matinee = film(&s, 90, "Matinee", 2001).await;
+    for sql in [
+        "INSERT INTO work_tags (work_id, kind, value, position) VALUES (?1, 'genre', 'Musical', 0)",
+        "INSERT INTO work_tags (work_id, kind, value, position) VALUES (?1, 'studio', 'Big Pictures', 0)",
+    ] {
+        run(&s.db, sql, matinee).await;
+    }
+    for (asked, found) in [
+        ("/Genres?ExcludeItemTypes=Series", &["Musical"][..]),
+        ("/Studios?ExcludeItemTypes=Series", &["Big Pictures"]),
+        ("/Studios?ExcludeItemTypes=Movie", &["A Network", "Endeavor"]),
+    ] {
+        assert_eq!(names(&s.items(&token, asked).await), found, "{asked}");
+    }
+    run(&s.db, "DELETE FROM works WHERE id = ?1", matinee).await;
     for uri in ["/Artists?Filters=IsFavorite&Recursive=true", "/Artists/AlbumArtists"] {
         assert!(s.items(&token, uri).await.is_empty(), "{uri}");
     }
@@ -159,7 +179,9 @@ async fn genres_and_studios_are_listed_and_open_their_titles() {
     let severance = work(&s.db, "show", "Severance").await;
     run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')", severance).await;
     limit(&s, &user, hiding("Gore")).await;
-    assert!(!names(&s.items(&token, "/Genres").await).contains(&"Drama"));
+    for asked in ["", "?ExcludeItemTypes=Movie"] {
+        assert!(!names(&s.items(&token, &format!("/Genres{asked}")).await).contains(&"Drama"), "{asked}");
+    }
     assert_eq!(status(&s, &token, &format!("/Users/{user}/Items/{drama}")).await, StatusCode::NOT_FOUND);
 }
 
@@ -455,6 +477,272 @@ async fn lists_keep_the_media_asked_for() {
     let years = async |asked: &str| s.get(&token, &format!("/Items/Filters?{asked}")).await["Years"].clone();
     assert_eq!(years(&format!("ParentId={cinema}&MediaTypes=Video")).await, json!([2001, 2005]));
     assert_eq!(years(&format!("ParentId={cinema}&MediaTypes=Audio")).await, json!([]));
+}
+
+#[tokio::test]
+async fn continue_watching_is_narrowed_before_its_paged() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let cinema = films(&s, 1001, "Cinema").await;
+    let (severance, bluey) = (work(&s.db, "show", "Severance").await, work(&s.db, "show", "Bluey").await);
+    // Two episodes begun, then more films than a row of them holds.
+    for episode in ["Half Loop", "Magic Xylophone"] {
+        s.play(&token, &user, work(&s.db, "episode", episode).await, 330_000).await;
+    }
+    let mut tx = s.db.write().await.unwrap();
+    let profile = Uuid::parse_str(&user).unwrap();
+    for n in 0..60_u128 {
+        let id = Uuid::from_u128(5000 + n);
+        for sql in [
+            "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
+             VALUES (?1, 'movie', ?1, 'en', 'Film ' || ?3, 'film ' || ?3, 'provider', 0)",
+            "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable, added)
+             VALUES (?2, ?1, ?1, 'movie', 1, 1, 0)",
+        ] {
+            sqlx::query(sql).bind(id).bind(cinema).bind(n as i64).execute(&mut *tx).await.unwrap();
+        }
+        let sql = "INSERT INTO progress (profile_id, work_id, position, duration, updated, seq)
+                   VALUES (?1, ?2, 600000, 1500000, ?3, 0)";
+        // Long after the episodes, the last film the latest.
+        let at = 1_900_000_000_000 + n as i64;
+        sqlx::query(sql).bind(profile).bind(id).bind(at).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+
+    let row = async |asked: &str| {
+        let answer = s.get(&token, &format!("/UserItems/Resume?{asked}")).await;
+        let found: Vec<String> = names(answer["Items"].as_array().unwrap()).into_iter().map(str::to_owned).collect();
+        (found, answer["TotalRecordCount"].as_i64().unwrap())
+    };
+    // A row's worth where no length is asked for.
+    let (found, total) = row("").await;
+    assert_eq!((found.len(), total), (50, 62));
+    let shows = hex(s.library);
+    let first = hex(season(&s.db, severance, 1).await);
+    for (asked, found, total) in [
+        ("limit=2".to_owned(), &["Film 59", "Film 58"][..], 62),
+        // As Swiftfin pages it.
+        ("startIndex=59&limit=2".into(), &["Film 0", "Magic Xylophone"], 62),
+        ("startIndex=61&limit=20".into(), &["Half Loop"], 62),
+        ("startIndex=80&limit=20".into(), &[], 62),
+        ("limit=0".into(), &[], 62),
+        ("includeItemTypes=Episode".into(), &["Magic Xylophone", "Half Loop"], 2),
+        ("excludeItemTypes=Movie&limit=1".into(), &["Magic Xylophone"], 2),
+        ("excludeItemTypes=Episode&limit=1".into(), &["Film 59"], 60),
+        (format!("parentId={shows}"), &["Magic Xylophone", "Half Loop"], 2),
+        // A show's own page, and a season's.
+        (format!("parentId={}&limit=1", hex(severance)), &["Half Loop"], 1),
+        (format!("parentId={first}&excludeItemTypes=Book"), &["Half Loop"], 1),
+        (format!("parentId={}&includeItemTypes=Movie", hex(bluey)), &[], 0),
+        (format!("parentId={}&limit=1&startIndex=1", hex(cinema)), &["Film 58"], 60),
+        (format!("parentId={}", hex(Uuid::from_u128(5))), &[], 0),
+    ] {
+        let expected = (found.iter().map(|&name| name.to_owned()).collect::<Vec<_>>(), total);
+        assert_eq!(row(&asked).await, expected, "{asked}");
+    }
+
+    // What its limits hide isn't there, nor counted: by a label, then by
+    // the libraries it's given.
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')", severance).await;
+    limit(&s, &user, hiding("Gore")).await;
+    assert_eq!(row("includeItemTypes=Episode").await, (vec!["Magic Xylophone".to_owned()], 1));
+    assert_eq!(row(&format!("parentId={}", hex(severance))).await, (vec![], 0));
+    limit(&s, &user, limits::Limits { libraries: Some(vec![cinema]), ..limits::Limits::default() }).await;
+    assert_eq!(row("includeItemTypes=Episode").await, (vec![], 0));
+    assert_eq!(row(&format!("parentId={shows}")).await, (vec![], 0));
+    assert_eq!(row("startIndex=59").await, (vec!["Film 0".to_owned()], 60));
+}
+
+#[tokio::test]
+async fn what_collections_and_playlists_hold_is_narrowed_and_their_shows_opened() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let (severance, bluey) = (work(&s.db, "show", "Severance").await, work(&s.db, "show", "Bluey").await);
+    let (loop_, special) = (work(&s.db, "episode", "Half Loop").await, work(&s.db, "episode", "Main Title").await);
+    let pair = [film(&s, 90, "First", 2001).await, film(&s, 91, "Second", 2005).await];
+    box_set_of(&s, 77, &pair).await;
+    let made = async |uri: String| {
+        let made = s.send(Method::POST, &uri, None, Some(&token)).await;
+        assert_eq!(made.status(), StatusCode::OK, "{uri}");
+        json(made).await["Id"].as_str().unwrap().to_owned()
+    };
+    let ids = |works: &[Uuid]| works.iter().map(|w| hex(*w)).collect::<Vec<_>>().join(",");
+    let collection = made(format!("/Collections?name=Mixed&ids={}", ids(&[severance, pair[0], bluey, loop_]))).await;
+    let playlist = made(format!("/Playlists?name=Mine&ids={}", ids(&[pair[0], severance, loop_, pair[0]]))).await;
+    let set = hex(Uuid::from_u128(77));
+    let whole = &["Severance", "First", "Bluey", "Half Loop"][..];
+    // Severance's own run, its special last, Half Loop where the collection
+    // has it, and its file of two episodes once.
+    let plays = &["Good News About Hell", "In Perpetuity", "Main Title", "First", "Magic Xylophone", "Half Loop"][..];
+    let of = |parent: &str, asked: &str| format!("/Items?ParentId={parent}&{asked}");
+    for (uri, found) in [
+        // Its page, and what it shows of each kind there.
+        (of(&collection, ""), whole),
+        (of(&collection, "Recursive=true"), whole),
+        (of(&collection, "MediaTypes=nonsense&Recursive=true"), whole),
+        (of(&collection, "IncludeItemTypes=Series"), &["Severance", "Bluey"]),
+        (of(&collection, "IncludeItemTypes=Episode"), &["Half Loop"]),
+        (of(&collection, "IncludeItemTypes=Person"), &[]),
+        (of(&collection, "ExcludeItemTypes=Movie,Series"), &["Half Loop"]),
+        (of(&collection, "ExcludeItemTypes=Movie&Recursive=true"), &["Severance", "Bluey", "Half Loop"]),
+        (of(&collection, "MediaTypes=Video"), &["First", "Half Loop"]),
+        (of(&collection, "MediaTypes=Unknown"), &["Severance", "Bluey"]),
+        // Played, as jellyfin-web and its Android TV app ask.
+        (of(&collection, "Filters=IsNotFolder&Recursive=true&MediaTypes=Audio,Video&Limit=300"), plays),
+        (of(&collection, "Recursive=true&IncludeItemTypes=Episode,Movie,Video&IsMissing=false"), plays),
+        (of(&collection, "Recursive=true&MediaTypes=Audio"), &[]),
+        (of(&collection, "Recursive=true&MediaTypes=Video&IncludeItemTypes=Movie"), &["First"]),
+        (of(&collection, "Recursive=true&MediaTypes=Video&ExcludeItemTypes=Episode"), &["First"]),
+        (
+            of(&collection, "Recursive=true&IncludeItemTypes=Series,Season"),
+            &["Severance", "Season 1", "Specials", "Bluey", "Season 1"],
+        ),
+        (of(&set, "MediaTypes=Video&Recursive=true"), &["First", "Second"]),
+        (of(&set, "IncludeItemTypes=Series"), &[]),
+        (of(&playlist, "MediaTypes=Video"), &["First", "Half Loop", "First"]),
+        (
+            of(&playlist, "MediaTypes=Video&Recursive=true"),
+            &["First", "Good News About Hell", "In Perpetuity", "Main Title", "Half Loop", "First"],
+        ),
+        // Its own route takes neither, as Jellyfin's doesn't.
+        (format!("/Playlists/{playlist}/Items?MediaTypes=Audio"), &["First", "Severance", "Half Loop", "First"]),
+    ] {
+        let answer = s.get(&token, &uri).await;
+        assert_eq!(names(answer["Items"].as_array().unwrap()), found, "{uri}");
+        assert_eq!(answer["TotalRecordCount"], found.len(), "{uri}");
+    }
+    // Each page is of the whole, and says how many there are.
+    let page = async |start: usize| {
+        s.get(&token, &of(&collection, &format!("Recursive=true&MediaTypes=Video&StartIndex={start}&Limit=2"))).await
+    };
+    for start in [0, 2, 4] {
+        let answer = page(start).await;
+        assert_eq!(names(answer["Items"].as_array().unwrap()), plays[start..start + 2], "{start}");
+        assert_eq!(counts(&answer), (2, 6, start as i64));
+    }
+    assert_eq!(counts(&page(40).await), (0, 6, 40));
+    // An entry's episodes are its entry.
+    let entries = s.items(&token, &of(&playlist, "MediaTypes=Video&Recursive=true")).await;
+    let entry = |n: usize| entries[n]["PlaylistItemId"].as_str().unwrap();
+    assert_eq!(entry(1), entry(3));
+    assert_ne!(entry(0), entry(5), "one held twice");
+
+    // A show held twice is listed twice, but opened once, where it's first:
+    // what a list of one show over and over costs is the show's.
+    let twice = made(format!("/Playlists?name=Twice&ids={}", ids(&[bluey, pair[0], bluey]))).await;
+    for (asked, found) in [
+        ("IncludeItemTypes=Series,Movie&Recursive=true", &["Bluey", "First", "Bluey"][..]),
+        ("MediaTypes=Video&Recursive=true", &["Magic Xylophone", "First"]),
+        ("IncludeItemTypes=Season&Recursive=true", &["Season 1"]),
+    ] {
+        let answer = s.get(&token, &of(&twice, asked)).await;
+        assert_eq!(names(answer["Items"].as_array().unwrap()), found, "{asked}");
+        assert_eq!(answer["TotalRecordCount"], found.len(), "{asked}");
+    }
+
+    // What the profile's limits hide of a show it holds isn't opened: an
+    // episode with a hidden label, one in a library it isn't given, then
+    // the show.
+    let other = films(&s, 1001, "Other").await;
+    let sql = "UPDATE library_works SET library_id = ?1 WHERE work_id IN (SELECT id FROM works WHERE title = 'In Perpetuity')";
+    run(&s.db, sql, other).await;
+    let label = "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')";
+    run(&s.db, label, special).await;
+    let seen = limits::Limits { libraries: Some(vec![s.library]), ..hiding("Gore") };
+    limit(&s, &user, seen).await;
+    let played = "Recursive=true&MediaTypes=Video";
+    for (uri, found) in [
+        (of(&collection, played), &["Good News About Hell", "First", "Magic Xylophone", "Half Loop"][..]),
+        (of(&collection, "Recursive=true&IncludeItemTypes=Season"), &["Season 1", "Season 1"]),
+        (of(&playlist, played), &["First", "Good News About Hell", "Half Loop", "First"]),
+    ] {
+        let answer = s.get(&token, &uri).await;
+        assert_eq!(names(answer["Items"].as_array().unwrap()), found, "{uri}");
+        assert_eq!(answer["TotalRecordCount"], found.len(), "{uri}");
+    }
+    run(&s.db, label, severance).await;
+    for (uri, found) in [
+        (of(&collection, played), &["First", "Magic Xylophone"][..]),
+        (of(&collection, "IncludeItemTypes=Series"), &["Bluey"]),
+        (of(&playlist, played), &["First", "First"]),
+    ] {
+        assert_eq!(names(&s.items(&token, &uri).await), found, "{uri}");
+    }
+}
+
+/// With no parent, a filter makes `/Items` a search of every library, as
+/// Jellyfin 12's `InternalItemsQuery.HasFilters` does.
+#[tokio::test]
+async fn a_filter_with_no_parent_searches_every_library() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let severance = work(&s.db, "show", "Severance").await;
+    let film = film(&s, 90, "First", 2001).await;
+    let kept = s.send(Method::POST, &format!("/UserFavoriteItems/{}", hex(severance)), None, Some(&token)).await;
+    assert_eq!(kept.status(), StatusCode::OK);
+    let all = &["Bluey", "First", "Severance"][..];
+    let table = [
+        ("IsFavorite=true".to_owned(), &["Severance"][..]),
+        ("Filters=IsFavorite".into(), &["Severance"]),
+        ("IsFavorite=false".into(), &["Bluey", "First"]),
+        ("SearchTerm=bluey".into(), &["Bluey"]),
+        ("NameStartsWith=s".into(), &["Severance"]),
+        ("Genres=Animation".into(), &["Bluey"]),
+        ("Years=2001".into(), &["First"]),
+        ("IsPlayed=true".into(), &[]),
+        ("IsMovie=true".into(), &["First"]),
+        ("ExcludeItemTypes=Movie".into(), &["Bluey", "Severance"]),
+        (format!("ExcludeItemIds={}", hex(film)), &["Bluey", "Severance"]),
+        // Nothing here is missing but seasons and episodes.
+        ("IsMissing=true".into(), &[]),
+        ("IsMissing=false".into(), all),
+        ("ExcludeItemTypes=Audio".into(), all),
+        ("IsResumable=true".into(), &[]),
+        // Its first value empty.
+        ("Genres=&Genres=Animation".into(), &["Bluey"]),
+    ];
+    for (asked, found) in &table {
+        for uri in [format!("/Items?{asked}"), format!("/Users/{user}/Items?{asked}&Recursive=false")] {
+            let answer = s.get(&token, &uri).await;
+            assert_eq!(&names(answer["Items"].as_array().unwrap()), found, "{uri}");
+            assert_eq!(answer["TotalRecordCount"], found.len(), "{uri}");
+        }
+    }
+    // What says only how a list is shown asks for the libraries, as an
+    // app's home does.
+    for asked in [
+        "",
+        "SortBy=SortName&SortOrder=Ascending&Fields=PrimaryImageAspectRatio,SortName&StartIndex=0&Limit=50",
+        "EnableImages=true&ImageTypeLimit=1&EnableImageTypes=Primary,Backdrop&EnableUserData=false",
+        "EnableTotalRecordCount=false&CollapseBoxSetItems=false&Recursive=false",
+        "IsHidden=false&MaxOfficialRating=PG",
+        "SearchTerm=&Filters=&IsFavorite=&Genres=&PersonIds=",
+        "SearchTerm=%20",
+        // Filters that aren't applied here don't list everything.
+        "LocationTypes=Virtual",
+        "IsUnaired=true",
+        "MinCommunityRating=9&HasTrailer=true&SeriesStatus=Ended",
+    ] {
+        for uri in [format!("/Items?{asked}"), format!("/Users/{user}/Items?{asked}")] {
+            let listed = s.items(&token, &uri).await;
+            assert_eq!(names(&listed), ["TV Shows"], "{uri}");
+            assert_eq!(listed[0]["Type"], "CollectionFolder", "{uri}");
+        }
+    }
+
+    // Never what the profile's limits hide, by a label or a library.
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')", severance).await;
+    limit(&s, &user, hiding("Gore")).await;
+    let hides = async |hidden: &[&str]| {
+        for (asked, found) in &table {
+            let left: Vec<&str> = found.iter().copied().filter(|name| !hidden.contains(name)).collect();
+            assert_eq!(names(&s.items(&token, &format!("/Items?{asked}")).await), left, "{asked}");
+        }
+    };
+    hides(&["Severance"]).await;
+    let other = films(&s, 1001, "Other").await;
+    limit(&s, &user, limits::Limits { libraries: Some(vec![other]), ..limits::Limits::default() }).await;
+    hides(all).await;
 }
 
 /// Jellyfin's API document says `StartIndex` and `Limit` page these, but no

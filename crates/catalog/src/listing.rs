@@ -179,6 +179,78 @@ impl Catalog {
         .collect())
     }
 
+    /// Of `works`, those of `kinds` that `access` sees, in their order, each
+    /// with its place in `works`; with `opened`, the seasons and episodes
+    /// here of the shows among them too, where the show first stands, in its
+    /// run's order, specials last (jellyfin.md#collections-playlists-and-editing).
+    /// At most `limit` after the first `offset`, and how many in all. An
+    /// episode in `works` itself is listed there alone, and a double file's
+    /// second with its first.
+    pub async fn works_within(
+        &self,
+        access: &Access,
+        works: &[Uuid],
+        kinds: &[&str],
+        opened: bool,
+        offset: u32,
+        limit: u32,
+    ) -> Result<(Vec<(usize, Uuid)>, i64), CatalogError> {
+        let (offset, limit) = (i64::from(offset), i64::from(limit));
+        let works = crate::ids_json(works);
+        let kinds = serde_json::Value::from(kinds).to_string();
+        let (libraries, rules) = (access.libraries_json(), access.rules_json());
+        let rows = sqlx::query!(
+            r#"WITH held AS MATERIALIZED (SELECT CAST(key AS INTEGER) AS place, unhex(value) AS id FROM json_each(?1)),
+               within AS (
+                 SELECT place, id, 1 AS own FROM held
+                 UNION ALL
+                 -- A show held again isn't opened again: a playlist may hold one thousands of times.
+                 SELECT h.place, e.id, 0 FROM (SELECT MIN(place) AS place, id FROM held GROUP BY id) h
+                 CROSS JOIN works sh ON sh.id = h.id AND sh.kind = 'show'
+                 CROSS JOIN works e ON e.root_id = sh.id AND e.kind = 'episode' WHERE ?5),
+               found AS MATERIALIZED (
+                 SELECT x.place, x.own, w.id, w.kind, w.parent_id, s."index" AS season, w."index" AS number, w.date, w.title
+                 FROM within x CROSS JOIN works w ON w.id = x.id LEFT JOIN works s ON s.id = w.parent_id
+                 WHERE (x.own OR (s."index" IS NOT NULL AND EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id
+                                                                    AND c.part_of IS NULL)))
+                   AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id AND (x.own OR v.copies > 0)
+                               AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
+                 AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))),
+               listed AS MATERIALIZED (
+                 SELECT place, own, id, season, 1 AS in_season, number, date, title FROM found
+                 WHERE kind IN (SELECT value FROM json_each(?4)) AND (own OR id NOT IN (SELECT id FROM held))
+                 UNION ALL
+                 SELECT DISTINCT place, 0, parent_id, season, 0, NULL, NULL, NULL FROM found
+                 WHERE NOT own AND 'season' IN (SELECT value FROM json_each(?4))),
+               page AS (
+                 SELECT place, id, ROW_NUMBER() OVER (ORDER BY place, own DESC, season = 0, season, in_season,
+                                                      number IS NULL, number, date, title, id) AS n
+                 FROM listed ORDER BY n LIMIT ?6 OFFSET ?7)
+               -- A row with no work past the end, for the count.
+               SELECT (SELECT COUNT(*) FROM listed) AS "total!: i64", page.place AS "place?: i64", page.id AS "id?: Uuid"
+               FROM (SELECT 1) LEFT JOIN page ORDER BY page.n"#,
+            works,
+            libraries,
+            rules,
+            kinds,
+            opened,
+            limit,
+            offset
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        let total = rows.first().map_or(0, |r| r.total);
+        let page = rows.into_iter().filter_map(|r| Some((usize::try_from(r.place?).ok()?, r.id?))).collect();
+        Ok((page, total))
+    }
+
     /// The shows `access` sees whose episodes `profile` has watched or
     /// played part of, the latest first, with when it last did: where a
     /// show's next episode is looked for (catalog.md#next-up).

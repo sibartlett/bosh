@@ -34,7 +34,7 @@ pub(crate) const TICKS_PER_MS: i64 = 10_000;
 /// The most works a listing reads.
 const WALK_AT_MOST: usize = 100_000;
 /// The most items one answer lists.
-const LIMIT_AT_MOST: usize = 2000;
+pub(crate) const LIMIT_AT_MOST: usize = 2000;
 /// What `/Items` filters on that only works have: channels and programs
 /// named by `Ids` never match it.
 const WORKS_ONLY: &[&str] = &[
@@ -70,8 +70,8 @@ const WORKS_ONLY: &[&str] = &[
     "VideoTypes",
     "SeriesStatus",
 ];
-/// Continue Watching's length.
-const RESUME_AT_MOST: u32 = 50;
+/// Continue Watching's length, unless `Limit` says.
+const RESUME: usize = 50;
 /// Latest's length, unless `Limit` says, and its most.
 const LATEST: usize = 20;
 const LATEST_AT_MOST: usize = 100;
@@ -817,7 +817,7 @@ pub(crate) fn kinds(q: &Q) -> Option<Vec<&'static str>> {
 
 /// The kinds `ExcludeItemTypes` leaves out, which Jellyfin reads only
 /// without `IncludeItemTypes`.
-fn excluded(q: &Q) -> Vec<&'static str> {
+pub(crate) fn excluded(q: &Q) -> Vec<&'static str> {
     if q.list("IncludeItemTypes").is_empty() { catalog_kinds(&q.list("ExcludeItemTypes")) } else { Vec::new() }
 }
 
@@ -869,6 +869,56 @@ pub(crate) fn kinds_of_media(q: &Q) -> Option<Vec<&'static str>> {
     let mut kinds = kinds.unwrap_or_else(|| LISTED_KINDS.to_vec());
     kinds.retain(|kind| wants_media(q, media_of(kind)));
     Some(kinds)
+}
+
+/// The kinds to list for `q`, `whole` when it asks for none: seasons only
+/// where `IncludeItemTypes` names them.
+pub(crate) fn listed_kinds(q: &Q, whole: &[&'static str]) -> Vec<&'static str> {
+    let mut asked = kinds_of_media(q).unwrap_or_else(|| whole.to_vec());
+    if q.list("IncludeItemTypes").is_empty() {
+        let excluded = excluded(q);
+        asked.retain(|k| *k != "season" && !excluded.contains(k));
+    }
+    asked
+}
+
+/// Of the `kinds` a library's works are gathered for, those that can be
+/// what `IsMissing=true` asks for: its seasons with nothing here, as its
+/// episodes are read only where they are. No library is read for the rest.
+fn gathered_kinds<'a>(q: &Q, kinds: &'a [&'static str]) -> &'a [&'static str] {
+    match (q.flag("IsMissing"), kinds.contains(&"season")) {
+        (Some(true), true) => &["season"],
+        (Some(true), false) => &[],
+        _ => kinds,
+    }
+}
+
+/// Whether `/Items` with no `ParentId` looks for titles in every library,
+/// rather than list the libraries (jellyfin.md#browsing): with `Recursive`,
+/// or, as in Jellyfin 12 (`InternalItemsQuery.HasFilters`), with a filter.
+/// Only one that's applied here counts: the rest would list everything.
+fn searches(q: &Q) -> bool {
+    let text = ["SearchTerm", "NameStartsWith", "NameStartsWithOrGreater", "NameLessThan"];
+    let lists = ["Years", "ExcludeItemIds", "ExcludeItemTypes"];
+    let flags = ["IsMovie", "IsSeries", "IsMissing"];
+    q.flag("Recursive") == Some(true)
+        || kinds_of_media(q).is_some()
+        || Traits::of(q).any()
+        || QUERY_ONLY.iter().chain(&lists).any(|name| !q.list(name).is_empty())
+        || text.iter().any(|name| q.get(name).is_some_and(|v| !v.trim().is_empty()))
+        || flags.iter().any(|name| q.flag(name).is_some())
+        // Set false, they keep everything.
+        || browse::KIND_FLAGS.iter().any(|(name, _)| q.flag(name) == Some(true))
+}
+
+/// Live TV's kinds of items as `/Items` names them, `tvchannel` and
+/// `program`, by each name Jellyfin has for them: `None` for other types.
+pub(crate) fn live_kind(item_type: &str) -> Option<&'static str> {
+    match item_type.to_ascii_lowercase().as_str() {
+        "tvchannel" | "livetvchannel" => Some("tvchannel"),
+        "program" | "livetvprogram" | "tvprogram" => Some("program"),
+        _ => None,
+    }
 }
 
 fn wants(kinds: Option<&[&str]>, kind: &str) -> bool {
@@ -1001,10 +1051,10 @@ pub(crate) async fn named(jellyfin: &Jellyfin, caller: &Caller, ids: &[Uuid]) ->
 }
 
 /// `/Items`: what a library holds (`ParentId`), a show's seasons or a
-/// season's episodes (`ParentId` too), every library's (`Recursive`, or
-/// `IncludeItemTypes`), a genre's, a studio's or a person's (`ParentId`,
+/// season's episodes (`ParentId` too), every library's (`Recursive`, or a
+/// filter: [`searches`]), a genre's, a studio's or a person's (`ParentId`,
 /// `GenreIds`, `StudioIds`, `PersonIds`), those named (`Ids`), or Live TV's
-/// channels or programs found by name; the views without any of them.
+/// channels or programs found by name; the libraries without any of them.
 ///
 /// Movies, shows and episodes here go through the catalog's query, with
 /// their filters and sorts there ([`browse::query`]). Seasons, missing
@@ -1028,22 +1078,11 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
     }
     let kinds = kinds_of_media(&q);
     let kinds = kinds.as_deref();
-    // The kinds to list, `whole` when none are asked for. Seasons are listed
-    // only where `IncludeItemTypes` names them.
-    let listed = |whole: &[&'static str]| -> Vec<&'static str> {
-        let mut asked = kinds.unwrap_or(whole).to_vec();
-        if q.list("IncludeItemTypes").is_empty() {
-            let excluded = excluded(&q);
-            asked.retain(|k| *k != "season" && !excluded.contains(k));
-        }
-        asked
-    };
     let recursive = q.flag("Recursive") == Some(true);
     let libraries = libraries(&jellyfin, &caller).await?;
     let mut works: Vec<Listed> = Vec::new();
     let mut ids: Vec<Uuid> = Vec::new();
     let mut live = HashMap::new();
-    let across = ["PersonIds", "StudioIds", "GenreIds"].iter().any(|name| !q.list(name).is_empty());
     if !q.list("Ids").is_empty() {
         let asked = q.list("Ids").into_iter().filter_map(|id| jellyfin.item_named(caller.token.id, &id));
         let asked: Vec<Named> = asked.take(LIMIT_AT_MOST).collect();
@@ -1058,31 +1097,24 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
         // The rest may be Live TV's, if they're the kinds asked for and
         // nothing is asked of them they can't be: favorites, watch state,
         // a search, what only works have.
-        let asked: Vec<String> = q.list("IncludeItemTypes").iter().map(|t| t.to_ascii_lowercase()).collect();
-        let mut excluded: Vec<String> = q.list("ExcludeItemTypes").iter().map(|t| t.to_ascii_lowercase()).collect();
-        if !asked.is_empty() {
-            excluded.clear();
-        }
+        let any = q.list("IncludeItemTypes").is_empty();
+        let types = q.list(if any { "ExcludeItemTypes" } else { "IncludeItemTypes" });
+        let said: Vec<&str> = types.iter().filter_map(|t| live_kind(t)).collect();
+        let asked: Vec<&str> = ["tvchannel", "program"].into_iter().filter(|kind| said.contains(kind) != any).collect();
         // A flag asked false (`IsHd=false`) a channel meets.
         let filtered = WORKS_ONLY.iter().any(|name| q.get(name).is_some_and(|v| !v.eq_ignore_ascii_case("false")))
             || q.flag("IsMissing") == Some(true)
             || !wants_media(&q, "Video");
-        let live_asked = !filtered
-            && (asked.is_empty() || asked.iter().any(|t| t == "tvchannel" || t == "program"))
-            && !(excluded.iter().any(|t| t == "tvchannel") && excluded.iter().any(|t| t == "program"));
         let rest: Vec<Uuid> = ids.iter().filter(|id| !works.iter().any(|w| w.id == **id)).copied().collect();
-        if live_asked && !rest.is_empty() {
+        if !filtered && !asked.is_empty() && !rest.is_empty() {
             live = crate::live_tv::named(&jellyfin, &caller, &rest, Fields::of(&q).sources).await;
-            live.retain(|_, item| {
-                let kind = item.kind().to_ascii_lowercase();
-                (asked.is_empty() || asked.contains(&kind)) && !excluded.contains(&kind)
-            });
+            live.retain(|_, item| live_kind(item.kind()).is_some_and(|kind| asked.contains(&kind)));
         }
     } else if let Some(parent) = q.get("ParentId") {
         let parent = parse(parent).ok_or(JfError::NotFound)?;
         if let Some(library) = libraries.iter().find(|l| l.id == parent) {
             let top = if library.kind == "movies" { "movie" } else { "show" };
-            let mut asked = listed(&[top]);
+            let mut asked = listed_kinds(&q, &[top]);
             // Its own works; with `Recursive`, its shows' episodes too.
             if !recursive {
                 asked.retain(|k| *k == top);
@@ -1091,23 +1123,23 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
                 let answer = browse::query(&jellyfin, &caller, &q, asked, Some(vec![library.id]), None).await?;
                 return Ok(answer.into_response());
             }
-            library_works(&jellyfin, &caller, library, &asked, recursive, &mut works).await?;
+            library_works(&jellyfin, &caller, library, gathered_kinds(&q, &asked), recursive, &mut works).await?;
         } else if let Some(parent) = named(&jellyfin, &caller, &[parent]).await?.pop() {
             children(&jellyfin, &caller, &parent, kinds, recursive, &mut works).await?;
         } else if let Some(found) = browse::parent_of(&jellyfin, &caller, parent).await? {
-            let asked = listed(&["movie", "show"]);
+            let asked = listed_kinds(&q, &["movie", "show"]);
             if !browse::answers(&q, &asked) {
                 return Ok(Json(paged(Vec::<Item>::new(), &q)).into_response());
             }
             return Ok(browse::query(&jellyfin, &caller, &q, asked, None, Some(&found)).await?.into_response());
         }
-    } else if recursive || kinds.is_some() || across {
-        let asked = listed(&["movie", "show"]);
+    } else if searches(&q) {
+        let asked = listed_kinds(&q, &["movie", "show"]);
         if browse::answers(&q, &asked) {
             return Ok(browse::query(&jellyfin, &caller, &q, asked, None, None).await?.into_response());
         }
         for library in &libraries {
-            library_works(&jellyfin, &caller, library, &asked, true, &mut works).await?;
+            library_works(&jellyfin, &caller, library, gathered_kinds(&q, &asked), true, &mut works).await?;
         }
         let mut seen = HashSet::new();
         works.retain(|w| seen.insert(w.id));
@@ -1454,6 +1486,13 @@ pub(crate) fn start_index(q: &Q) -> usize {
     usize::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0)
 }
 
+/// What the catalog's queries page by: the `StartIndex` and the `Limit`
+/// asked for, or `unsaid` without a `Limit`.
+pub(crate) fn offset_and_limit(q: &Q, unsaid: usize) -> (u32, u32) {
+    let limit = if q.number("Limit").is_some() { page_limit(q) } else { unsaid };
+    (u32::try_from(start_index(q)).unwrap_or(u32::MAX), u32::try_from(limit).unwrap_or(u32::MAX))
+}
+
 /// The page of `items` that `StartIndex` and `Limit` ask for.
 pub(crate) fn paged<T>(items: Vec<T>, q: &Q) -> QueryResult<T> {
     let total = items.len();
@@ -1575,42 +1614,22 @@ async fn resume(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfRes
     if let Some(user) = q.get("userId") {
         check_user(&caller, user)?;
     }
-    let kinds = kinds_of_media(&q);
-    let kinds = kinds.as_deref();
     let catalog = &jellyfin.inner.catalog;
     let access = &caller.limits.access;
-    let excluded = excluded(&q);
-    let wanted = |kind: &str| wants(kinds, kind) && !excluded.contains(&kind);
     let parent = q.get("ParentId").map(|parent| parse(parent).ok_or(JfError::NotFound)).transpose()?;
+    let mut kinds = listed_kinds(&q, &["movie", "episode"]);
+    kinds.retain(|kind| matches!(*kind, "movie" | "episode"));
+    let start = start_index(&q);
     // An app's Home asks for each kind of media: nothing's read for those
     // there are none of.
-    if !wanted("movie") && !wanted("episode") {
-        return Ok(Json(QueryResult::new(Vec::new(), 0, start_index(&q))));
+    if kinds.is_empty() {
+        return Ok(Json(QueryResult::new(Vec::new(), 0, start)));
     }
-    let ids = catalog.resumable(access, caller.token.profile, RESUME_AT_MOST).await?;
+    let (offset, limit) = offset_and_limit(&q, RESUME);
+    let (ids, total) = catalog.resumable(access, caller.token.profile, &kinds, parent, offset, limit).await?;
     let mut summaries = catalog.work_summaries(access, &ids).await?;
-    let mut works: Vec<Listed> = ids
-        .iter()
-        .filter_map(|id| summaries.remove(id))
-        .filter(|w| matches!(w.kind.as_str(), "movie" | "episode") && wanted(&w.kind))
-        .map(|w| Listed::of(w, None))
-        .collect();
-    if let Some(parent) = parent {
-        let ids: Vec<Uuid> = works.iter().map(|w| w.id).collect();
-        let parents = catalog.parents(&ids).await?;
-        let mut kept = Vec::with_capacity(works.len());
-        for work in works {
-            let under = parents.get(&work.id).is_some_and(|(season, show)| *season == parent || *show == parent)
-                || catalog.libraries_of(access, work.id).await?.iter().any(|l| l.id == parent);
-            if under {
-                kept.push(work);
-            }
-        }
-        works = kept;
-    }
-    let total = works.len();
-    let start = start_index(&q);
-    let page: Vec<Listed> = works.into_iter().skip(start).take(page_limit(&q)).collect();
+    let page = ids.iter().filter_map(|id| summaries.remove(id)).map(|w| Listed::of(w, None)).collect();
+    let total = usize::try_from(total).unwrap_or(0);
     let items = build(&jellyfin, &caller, page, Fields::of(&q)).await?;
     Ok(Json(QueryResult::new(items, total, start)))
 }

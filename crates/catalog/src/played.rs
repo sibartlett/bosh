@@ -742,24 +742,39 @@ impl Catalog {
         Ok(data)
     }
 
-    /// The works `profile` may resume that `access` sees, the latest
-    /// first, episodes among them (the Jellyfin-compatible API's Resume;
-    /// Home's Continue Watching is [`Catalog::continue_watching`]). A work
+    /// The works of `kinds` that `profile` may resume and `access` sees, the
+    /// latest first, episodes among them (the Jellyfin-compatible API's
+    /// Resume; Home's Continue Watching is [`Catalog::continue_watching`]):
+    /// at most `limit` after the first `offset`, and how many in all.
+    /// `within` keeps those in a library, or of a show or a season. A work
     /// taken off it stays off until it's played again (an episode, its
     /// show), and a place held by marking it watched isn't offered
     /// (catalog.md#next-up).
-    pub async fn resumable(&self, access: &Access, profile: Uuid, limit: u32) -> Result<Vec<Uuid>, CatalogError> {
-        let limit = i64::from(limit);
+    pub async fn resumable(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        kinds: &[&str],
+        within: Option<Uuid>,
+        offset: u32,
+        limit: u32,
+    ) -> Result<(Vec<Uuid>, i64), CatalogError> {
+        let (offset, limit) = (i64::from(offset), i64::from(limit));
+        let kinds = serde_json::Value::from(kinds).to_string();
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
-        Ok(sqlx::query_scalar!(
-            r#"SELECT p.work_id AS "work!: Uuid" FROM progress p JOIN works w ON w.id = p.work_id
+        let rows = sqlx::query!(
+            r#"WITH found AS MATERIALIZED (
+               SELECT p.work_id, MAX(p.updated) AS updated FROM progress p JOIN works w ON w.id = p.work_id
                LEFT JOIN work_states s ON s.profile_id = p.profile_id AND s.work_id = p.work_id
                WHERE p.profile_id = ?1 AND COALESCE(s.hidden, 0) = 0
                  AND NOT (COALESCE(s.watched, 0) = 1 AND p.updated <= COALESCE(s.last_watched, p.updated))
                  AND (w.kind <> 'episode' OR COALESCE((SELECT h.hidden FROM work_states h
                                                        WHERE h.profile_id = p.profile_id AND h.work_id = w.root_id), 0) = 0)
-                 AND (?3 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
-                                            AND v.library_id IN (SELECT unhex(value) FROM json_each(?3))))
+                 AND w.kind IN (SELECT value FROM json_each(?5))
+                 AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
+                             AND (?6 IS NULL OR v.library_id = ?6
+                                  OR (w.kind = 'episode' AND (w.parent_id = ?6 OR w.root_id = ?6)))
+                             AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3))))
                  AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
@@ -768,14 +783,24 @@ impl Catalog {
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
-               GROUP BY p.work_id ORDER BY MAX(p.updated) DESC, p.work_id LIMIT ?2"#,
+               GROUP BY p.work_id),
+               page AS (SELECT work_id, ROW_NUMBER() OVER (ORDER BY updated DESC, work_id) AS n FROM found
+                        ORDER BY n LIMIT ?2 OFFSET ?7)
+               -- A row with no work past the end, for the count.
+               SELECT (SELECT COUNT(*) FROM found) AS "total!: i64", page.work_id AS "work?: Uuid"
+               FROM (SELECT 1) LEFT JOIN page ORDER BY page.n"#,
             profile,
             limit,
             libraries,
-            rules
+            rules,
+            kinds,
+            within,
+            offset
         )
         .fetch_all(self.db.read())
-        .await?)
+        .await?;
+        let total = rows.first().map_or(0, |r| r.total);
+        Ok((rows.into_iter().filter_map(|r| r.work).collect(), total))
     }
 
     /// Of each unavailable title's visible copies, how many are missing

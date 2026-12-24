@@ -389,8 +389,7 @@ async fn works_query(
     }
     let lower = |name: &str| q.list(name).iter().map(|l| l.to_lowercase()).collect::<Vec<_>>();
     let (sort, descending) = sort_of(q);
-    let offset = u32::try_from(items::start_index(q)).unwrap_or(u32::MAX);
-    let limit = u32::try_from(page_limit(q)).unwrap_or(u32::MAX);
+    let (offset, limit) = items::offset_and_limit(q, items::LIMIT_AT_MOST);
     Ok(Some(WorksQuery {
         kinds: kinds.into_iter().map(str::to_owned).collect(),
         libraries,
@@ -488,8 +487,8 @@ pub(crate) async fn query(
     Ok(Json(QueryResult::new(items, total, start)))
 }
 
-/// The kinds a library's or the libraries' filters are of: those asked
-/// for, else what a library holds at its top.
+/// The kinds a library's or the libraries' filters, genres or studios are
+/// of: those asked for, else what a library holds at its top.
 fn filter_kinds(asked: Option<Vec<&'static str>>, library: Option<&Library>) -> Vec<String> {
     let kinds: Vec<&str> = match (asked, library) {
         (Some(kinds), _) => kinds,
@@ -684,13 +683,19 @@ async fn artists(caller: Caller, q: Q) -> JfResult<Json<QueryResult<Item>>> {
     Ok(Json(QueryResult::all(Vec::new())))
 }
 
-/// The genres or studios (`kind`) of the works of `IncludeItemTypes` in
-/// `ParentId`, each once whatever its case, by name, narrowed by
+/// The genres or studios (`kind`) of the works of `IncludeItemTypes`, or of
+/// all but `ExcludeItemTypes`, in `ParentId`, each once whatever its case, by name, narrowed by
 /// `SearchTerm`, `NameStartsWith`, `NameStartsWithOrGreater` and
 /// `NameLessThan`. None are favorites or rated: only titles are.
 async fn names_listed(jellyfin: &Jellyfin, caller: &Caller, q: &Q, kind: &str) -> JfResult<Json<QueryResult<Item>>> {
     let asked = asked_of(jellyfin, caller, q, items::kinds(q)).await?;
-    let Some((kinds, library)) = asked.filter(|_| !items::Traits::of(q).by_my_list_or_rating()) else {
+    let excluded = items::excluded(q);
+    let asked = asked.map(|(mut kinds, library)| {
+        kinds.retain(|kind| !excluded.contains(&kind.as_str()));
+        (kinds, library)
+    });
+    let none = items::Traits::of(q).by_my_list_or_rating();
+    let Some((kinds, library)) = asked.filter(|(kinds, _)| !none && !kinds.is_empty()) else {
         return Ok(Json(items::paged(Vec::new(), q)));
     };
     let names = jellyfin.inner.catalog.tag_names_of(&caller.limits.access, kind, Some(&kinds), library).await?;
@@ -729,24 +734,19 @@ pub(crate) async fn genre_or_studio(jellyfin: &Jellyfin, caller: &Caller, id: Uu
 /// programs on now or later whose name has it, for a profile that watches
 /// Live TV. `None` for any other request.
 pub(crate) async fn live_search(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResult<Option<Response>> {
-    let asked: Vec<String> = q.list("IncludeItemTypes").iter().map(|t| t.to_ascii_lowercase()).collect();
-    let programs = match asked.as_slice() {
-        [one] if one == "tvchannel" => false,
-        [one] if matches!(one.as_str(), "livetvprogram" | "program" | "tvprogram") => true,
-        _ => return Ok(None),
-    };
+    let types = q.list("IncludeItemTypes");
+    let [one] = types.as_slice() else { return Ok(None) };
+    let Some(kind) = items::live_kind(one) else { return Ok(None) };
     // Those named by `Ids` are found as `/Items` finds them.
     if !q.list("Ids").is_empty() {
         return Ok(None);
     }
-    let start = items::start_index(q);
-    let limit = u32::try_from(page_limit(q)).unwrap_or(u32::MAX);
     let term = q.get("SearchTerm").map(|t| catalog::alike(t.trim())).filter(|t| !t.is_empty());
     let Some(term) = term.filter(|_| items::wants_media(q, "Video")) else {
-        return Ok(Some(Json(QueryResult::<Item>::new(Vec::new(), 0, start)).into_response()));
+        return Ok(Some(Json(QueryResult::<Item>::new(Vec::new(), 0, items::start_index(q))).into_response()));
     };
-    let start = u32::try_from(start).unwrap_or(u32::MAX);
-    Ok(Some(crate::live_tv::search(jellyfin, caller, programs, term, start, limit).await?.into_response()))
+    let (start, limit) = items::offset_and_limit(q, items::LIMIT_AT_MOST);
+    Ok(Some(crate::live_tv::search(jellyfin, caller, kind == "program", term, start, limit).await?.into_response()))
 }
 
 #[cfg(test)]

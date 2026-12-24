@@ -459,7 +459,8 @@ same limits as the server's own API: an episode is seen where its show is.
   specials, missing episodes and ones hidden by limits are left out.
 - **Continue Watching** (`/UserItems/Resume`, `/Users/{id}/Items/Resume`)
   has episodes as well as movies, with `ParentId` a library, show or
-  season. All are `Video`, so `MediaTypes=Audio` or `Book` has none:
+  season. They're paged by `StartIndex` and `Limit` (50 without one) once
+  what's asked for is kept, however many there are. All are `Video`, so `MediaTypes=Audio` or `Book` has none:
   jellyfin-web's Home asks for the three apart, as Continue Watching,
   Continue Listening and Continue Reading.
 - **`/Items/Latest`**: with `GroupItems` (the default), a show with more
@@ -508,8 +509,8 @@ Replaced in RQ9, built in RQ10.
 ## Browsing
 
 Browsing movies, shows and episodes (`/Items` across a library, or
-everywhere, with `Recursive` or `IncludeItemTypes`) runs as one catalog
-query (`Catalog::query_works`), its filters, sort and page in it and the
+everywhere, with `Recursive` or a filter) runs as one catalog query
+(`Catalog::query_works`), its filters, sort and page in it and the
 profile's limits in it as everywhere else. Seasons and the children of a
 show or season are listed from the show, as [Shows](#shows) says.
 
@@ -530,18 +531,26 @@ finds none.
 - **With no `ParentId`** and no `Recursive`, `/Items` lists every library
   the profile sees, whatever `StartIndex` and `Limit` ask. Jellyfin's API
   document says they page it, but Jellyfin itself doesn't. `Ids`,
-  `IncludeItemTypes`, `MediaTypes`, `PersonIds`, `GenreIds` or `StudioIds`
-  make it a search of every library.
+  `IncludeItemTypes`, `ExcludeItemTypes`, `MediaTypes`, `IsMissing` (`false`
+  too) or any of the filters below make it a search of every library, as if `Recursive` were asked, as
+  in Jellyfin 12 (Jellyfin 10.11 searches only with `Recursive` or `Ids`). A
+  filter that isn't applied here (`MinCommunityRating`, `LocationTypes`)
+  doesn't, as it would list everything, nor does what says only how a list
+  is shown (`Fields`, `SortBy`, `Limit`, `EnableImageTypes`): an app's home
+  still has its libraries.
 - **`MediaTypes`** keeps what is of those types: movies, episodes, playlists
   and channels are `Video`, and shows, seasons, collections and box sets
   `Unknown`. With `Recursive` and no `IncludeItemTypes`, `Video` lists movies
   and episodes, as jellyfin-web asks to play a genre or a library. Names
-  Jellyfin doesn't have are ignored. What a collection, a box set or a
-  playlist holds isn't narrowed. `/Items/Filters` takes it too; `/Items/Latest`,
+  Jellyfin doesn't have are ignored. It narrows
+  [what a collection, a box set or a playlist holds](#collections-playlists-and-editing)
+  too. `/Items/Filters` takes it; `/Items/Latest`,
   `/Items/Filters2`, `/Genres`, `/Studios` and `/UserViews` don't, as in Jellyfin.
 - **`ExcludeItemTypes`** leaves movies, shows, seasons, episodes, channels and
-  programs out of `/Items` and Continue Watching where `IncludeItemTypes`
-  isn't given.
+  programs out of `/Items` and Continue Watching, and the genres and studios
+  of movies or shows out of `/Genres` and `/Studios`, where
+  `IncludeItemTypes` isn't given. A program is `Program`, `LiveTvProgram` or
+  `TvProgram` in either, and a channel `TvChannel` or `LiveTvChannel`.
 - **`StartIndex`** is answered as asked, past the end too.
 - **Filters**: `Genres`, `GenreIds`, `Studios`, `StudioIds`, `Tags`,
   `Years`, `OfficialRatings` (an episode's, else its show's),
@@ -593,7 +602,7 @@ finds none.
   `CommunityRating`, as `Fields` asks; an item opened by id has them all.
 - **Genres and studios**: `/Genres` and `/Studios` list those of what the
   profile sees within the `ParentId` (a library, or every one) and
-  `IncludeItemTypes`, by name, each once whatever its case, narrowed by
+  `IncludeItemTypes` or `ExcludeItemTypes`, by name, each once whatever its case, narrowed by
   `SearchTerm`, `NameStartsWith`, `NameStartsWithOrGreater` and
   `NameLessThan`. An episode's are its show's. One opens by its id as a
   `Genre` or `Studio` item, as jellyfin-web opens it to name the page of
@@ -1439,7 +1448,13 @@ As Pley does it:
   something. `/Items?ParentId=` a view, a box set or a playlist lists it
   (a box set in its order, a playlist's entries with their
   `PlaylistItemId`), as does `IncludeItemTypes=BoxSet` or `Playlist`
-  alone. A box set's or playlist's `Primary` picture is the one the web
+  alone. `IncludeItemTypes`, `ExcludeItemTypes` and `MediaTypes` narrow what
+  a box set or a playlist lists. With `Recursive` too, item or media types
+  asked for find the seasons and episodes here of the shows it holds, where
+  each show stands, in the show's run's order, specials last: so
+  jellyfin-web, which plays a box set by `Recursive` and `MediaTypes`, plays
+  its shows' episodes. An episode it holds itself comes once, in its own
+  place, and a show a playlist holds twice is opened once, where it's first. `/Playlists/{id}/Items` takes neither types, as in Jellyfin. A box set's or playlist's `Primary` picture is the one the web
   client shows: its chosen poster, else the cover the server composes
   ([catalog.md](catalog.md#a-collections-cover)); an empty one has no
   `Primary` image tag, as on Jellyfin's own server, and the app draws its
