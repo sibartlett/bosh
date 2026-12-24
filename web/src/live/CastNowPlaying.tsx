@@ -18,7 +18,7 @@ import { channelLabel } from "./watch";
 import { timeOfDay } from "../format";
 import "./castMenu.css";
 
-const round = "grid size-9 shrink-0 cursor-pointer place-items-center rounded-full bg-well hover:bg-tint";
+const round = "tap-room grid size-9 shrink-0 cursor-pointer place-items-center rounded-full bg-well hover:bg-tint";
 
 /** Why a cast stopped, in a few words for the menu's row. */
 export function stoppedWhy(

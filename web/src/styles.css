@@ -373,6 +373,22 @@ select hr {
   }
 }
 
+/* A control drawn under 44px that isn't among words (an icon button, a way
+   back), 44px to a finger each way: its target is drawn over what's around
+   it, so nothing moves. Weightless, so one placed by its own class stays put. */
+@utility tap-room {
+  :where(&) {
+    position: relative;
+  }
+  @media (pointer: coarse) {
+    :where(html:not(.tv)) &::after {
+      content: "";
+      position: absolute;
+      inset: min(0px, calc((100% - 44px) / 2));
+    }
+  }
+}
+
 /* A section's tabs on a phone (the mockup's .lib-tabs): one row, scrolled
    sideways if it must. With Larger text (tokens.css, "Text size") a long
    tab takes two lines instead, its count beside them. */

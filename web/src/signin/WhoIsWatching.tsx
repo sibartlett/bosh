@@ -112,7 +112,7 @@ export function WhoIsWatchingPage() {
         <div className="mt-10">
           <button
             type="button"
-            className="cursor-pointer text-base font-medium text-primary-strong underline underline-offset-4 hover:text-accent"
+            className="tap-room cursor-pointer text-base font-medium text-primary-strong underline underline-offset-4 hover:text-accent"
             onClick={() => signOut.mutate()}
             disabled={signOut.isPending}
           >
@@ -163,7 +163,7 @@ function PinScreen({ pick, main }: { pick: Pick; main?: Pick }) {
   const back = (
     <Link
       to="/profiles"
-      className="mt-8 inline-flex items-center gap-1.5 text-base font-medium text-primary-strong no-underline hover:underline"
+      className="tap-room mt-8 inline-flex items-center gap-1.5 text-base font-medium text-primary-strong no-underline hover:underline"
     >
       <Icon name="left" className="size-5" />
       {t("pin.back")}

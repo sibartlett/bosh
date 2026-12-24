@@ -240,7 +240,7 @@ function BackToSignIn({ onClick }: { onClick: () => void }) {
     <button
       type="button"
       onClick={onClick}
-      className="mt-8 inline-flex cursor-pointer items-center gap-1.5 text-base font-medium text-primary-strong hover:underline"
+      className="tap-room mt-8 inline-flex cursor-pointer items-center gap-1.5 text-base font-medium text-primary-strong hover:underline"
     >
       <Icon name="left" className="size-5" />
       {t("twoStep.back")}

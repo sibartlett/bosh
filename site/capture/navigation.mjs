@@ -410,9 +410,71 @@ async function guideUnderPlayer(at) {
   await wholeRows(at, [911, 433], false);
 }
 
+
+/**
+ * On a phone, what a finger can hit of each icon button, tab and link in a note is 44px tall
+ * (DESIGN.md#buttons), however small it's drawn: as the page answers a tap, not as it measures.
+ */
+async function touch(browser) {
+  const scenario = "touch";
+  if (process.env.ONLY && !process.env.ONLY.split(",").includes(scenario)) return;
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+    serviceWorkers: "block",
+    locale: "en-US",
+    timezoneId: "UTC",
+    reducedMotion: "reduce",
+  });
+  try {
+    await context.route("**/*", serve);
+    for (const [path, ready] of [
+      ["settings/libraries", "main li button[title]"],
+      ["settings/live-tv", "main button[title]"],
+      ["settings/live-tv/channels", "main li button[title]"],
+      ["settings/live-tv/groups", "main li button[title]"],
+      ["settings/playback", "main button[title]"],
+      ["settings/server", "main a.tap-line"],
+      ["account/profile", "main li button[title]"],
+    ]) {
+      const page = await context.newPage();
+      page.setDefaultTimeout(8000);
+      await page.clock.setFixedTime(new Date("2026-12-15T08:55:00Z"));
+      await page.addInitScript(setup, { tv: false, scenario });
+      await page.goto(new URL(path, base).href);
+      await page.locator(ready).first().waitFor();
+      await page.locator(".demo-tools-trigger").evaluate((el) => el.remove());
+      const { looked, small } = await page.evaluate(() => {
+        const looked = [];
+        const small = [];
+        for (const el of document.querySelectorAll("main button[title], main .tap-line, main .tap-room")) {
+          if (el.matches(":disabled, [aria-disabled=true]")) continue;
+          el.scrollIntoView({ block: "center", behavior: "instant" });
+          const [box] = el.getClientRects();
+          if (!box) continue;
+          const x = box.left + box.width / 2;
+          const y = box.top + box.height / 2;
+          const name = el.ariaLabel || el.textContent;
+          looked.push(name);
+          if (![-21, 0, 21].every((by) => el.contains(document.elementFromPoint(x, y + by)))) small.push(name);
+        }
+        return { looked, small };
+      });
+      assert.ok(looked.length > 0, path + " has something to look at");
+      assert.deepEqual(small, [], path + ": under 44px to a finger");
+      await page.close();
+    }
+    console.log(browser.browserType().name(), scenario, "passed");
+  } finally {
+    await context.close();
+  }
+}
+
 for (const engine of [chromium, webkit]) {
   const browser = await engine.launch();
   try {
+    await touch(browser);
     for (const tv of [false, true]) {
       const mode = tv ? "TV" : "desktop";
       await journey(browser, mode + " shelf", "", tv, shelf);
