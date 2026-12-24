@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM download_files WHERE id = ?1 RETURNING turn_of AS \"turn?: Uuid\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "turn?: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "turn_of"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "7868e8cc96e7868d11f2ae48b81403a1fd421660f5e41870ce50cfa2bfd7a9f8"
+}

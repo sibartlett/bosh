@@ -407,7 +407,7 @@ impl Downloads {
     /// whose copy can no longer be copied is. Where a file of that kind is
     /// there already, its downloads take that one instead (a failed one
     /// gives way), as a download asked for now would: false then, and
-    /// `file` is gone.
+    /// `file` is gone, its turn gone to the next of whose it was.
     async fn made_at(&self, file: Uuid, size: Size) -> Result<bool, db::DbError> {
         let size = size.as_str();
         let now = self.now();
@@ -441,9 +441,20 @@ impl Downloads {
                 )
                 .fetch_all(&mut *tx)
                 .await?;
-                sqlx::query!("DELETE FROM download_files WHERE id = ?1", file).execute(&mut *tx).await?;
+                let turn = sqlx::query_scalar!(
+                    r#"DELETE FROM download_files WHERE id = ?1 RETURNING turn_of AS "turn?: Uuid""#,
+                    file
+                )
+                .fetch_optional(&mut *tx)
+                .await?
+                .flatten();
                 tx.commit().await?;
+                let whose = moved.iter().map(|r| r.profile).chain(turn).collect();
                 self.tell(moved.into_iter().map(|r| (r.profile, r.id)));
+                // Here, as nothing says afterwards whose it was.
+                if let Err(err) = self.queue_next_of(whose).await {
+                    tracing::warn!(%file, "the next converted downloads can't be queued: {err}");
+                }
                 return Ok(false);
             }
             other => {
@@ -771,6 +782,11 @@ impl Downloads {
         .await?
         .flatten();
         profiles.extend(turn);
+        self.queue_next_of(profiles).await
+    }
+
+    /// Queues the next turn of each of `profiles`.
+    pub(super) async fn queue_next_of(&self, mut profiles: Vec<Uuid>) -> Result<(), db::DbError> {
         profiles.sort();
         profiles.dedup();
         for profile in profiles {
