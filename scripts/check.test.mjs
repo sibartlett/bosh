@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync, mkdirSync, renameSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { groups, changedPaths, runChecks } from "./check.mjs";
-import { checkRules, git, emoji, hasTrailer, migrationErrors, productExample } from "./check-rules.mjs";
+import { asItIsNow, checkRules, git, emoji, hasTrailer, migrationErrors, productExample } from "./check-rules.mjs";
 
 test("path groups include shared inputs and API changes", () => {
   expect(groups(["AGENTS.md"])).toEqual({ server: false, web: false, site: false });
@@ -306,6 +306,7 @@ test("visible pull requests need a complete published comparison in Screenshots"
     const check = (body, site) => screenshotError({ body, labels: [{ name: "visible" }] }, site);
     expect(screenshotError({ body: "", labels: [] })).toBeUndefined();
     expect(check("Waiting for the owner")).toBeTruthy();
+    expect(screenshotError({ body: "", labels: [{ name: "visible" }], draft: true })).toBeUndefined();
     addPair("desktop");
     expect(() => captures(dir, true)).toThrow();
     addPair("phone");
@@ -361,6 +362,30 @@ test("visible pull requests need a complete published comparison in Screenshots"
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("a pull request is checked as it is now, at the commits checked out", () => {
+  const was = { number: 7, body: "", labels: [], draft: true, state: "open", head: { sha: "a" } };
+  const event = { ...was, base: { sha: "b", repo: { full_name: "owner/name" } } };
+  const now = { number: 7, body: "Done", labels: [{ name: "visible" }], draft: false, state: "closed" };
+  const asked = [];
+  const get = (path) => {
+    asked.push(path);
+    return JSON.stringify({ ...now, head: { sha: "newer" } });
+  };
+  expect(asItIsNow(event, get)).toEqual({ ...event, ...now });
+  expect(asked).toEqual(["repos/owner/name/pulls/7"]);
+  // GitHub may not answer at first.
+  let answers = 0;
+  const slow = (path) => {
+    if (++answers < 4) throw Error("502");
+    return get(path);
+  };
+  expect(asItIsNow(event, slow, 0).state).toBe("closed");
+  answers = -9;
+  expect(() => asItIsNow(event, slow, 0)).toThrow("502");
+  expect(answers).toBe(-5);
+  expect(asItIsNow(undefined, get)).toBeUndefined();
 });
 
 test("only the public website leaves out TV", () => {

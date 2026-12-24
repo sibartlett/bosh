@@ -4,16 +4,16 @@ name: Repository rules
 # two PRs that passed alone can break a link between them.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited, labeled, unlabeled, ready_for_review]
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled, ready_for_review, converted_to_draft]
   push:
     branches: [main]
 
 permissions:
   contents: read
+  pull-requests: read
 
-concurrency:
-  group: rules-${{ github.ref }}
-  cancel-in-progress: true
+# No run cancels another: labels and edits come in bursts, a run takes
+# seconds, and each checks the pull request as it is by then.
 
 jobs:
   rules:
@@ -30,3 +30,5 @@ jobs:
           bun-version-file: package.json
       - run: bun test ./scripts
       - run: bun scripts/check-rules.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}

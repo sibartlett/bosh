@@ -17,8 +17,8 @@ Waiting for the owner.
 
 <!--
 Where no approval is needed, the line above says "No approval needed:" and why.
-For visible changes add the visible label. After opening, replace this section with
-bun scripts/pr-screenshots.mjs NUMBER DIRECTORY --publish.
+For visible changes open a draft with the visible label, then replace this section with
+bun scripts/pr-screenshots.mjs NUMBER DIRECTORY --publish, which marks it ready.
 Inspect every image for private data first. See [Screenshots](../AGENTS.md#screenshots).
 The script shows the first pair here and groups the other states by device.
 

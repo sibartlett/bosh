@@ -56,7 +56,7 @@ read its local instructions too: [web client](web/AGENTS.md), [public site](site
   fixed, the issue lines it finished, and what it left: items for a later batch, questions for the owner (each with a
   recommendation), and design problems. Use `Closes #N` only when every line of #N is done; otherwise `Part of #N`.
 - **Labels:** the kind (`bug`, `enhancement`, `documentation`) and every area (`area:…`). Add `visible` for
-  every change that needs [screenshots](#screenshots) and `design-first` for work starting with a design pull request or mockup change.
+  every change that needs [screenshots](#screenshots), opened as a draft until they're published, and `design-first` for work starting with a design pull request or mockup change.
 - **Commits** contain one logical change each. Start commit subjects and pull request titles with the area
   (`server: …`, `web: …`, `docs: …`) and say what changed for the reader. Give the reason in a short commit body.
   Keep tool attribution and trailers such as `Co-Authored-By` and "Generated with" out of commits, pull requests
@@ -81,8 +81,10 @@ with the arrow keys or a remote, and what a screen reader says, are nonvisual to
    `tv`. Use lowercase words and hyphens. Start with the main comparison. Include a pair for the existing
    entry point even for a new page. New states can have just an after image, and a state that only some devices
    have can leave the others out.
-3. Keep the template’s `## Screenshots` heading. With the open pull request’s head checked out and
-   GitHub CLI signed in with push access, run `bun scripts/pr-screenshots.mjs NUMBER DIRECTORY --publish`.
+3. Keep the template’s `## Screenshots` heading, and open the pull request as a draft
+   (`gh pr create --draft`): one that's ready fails its checks until it has them. With its head checked out and
+   GitHub CLI signed in with push access, run `bun scripts/pr-screenshots.mjs NUMBER DIRECTORY --publish`,
+   which also marks it ready.
    Omit `--publish` to preview the Markdown. Use a version of `gh pr edit` with `--attach`. This replaces the
    Screenshots section, so keep other notes outside it.
 4. Check the published comparisons. If publication fails, check for partial uploads, fix the cause and
