@@ -32,6 +32,7 @@ use context::{Context, ManualClock, SeededRandom};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use tokio::runtime::{Handle, RuntimeFlavor};
 use tower::ServiceExt;
 use transcoder_api::{
     API_VERSION, Capabilities, ConversionState, ConversionStatus, JobRequest, Limits, MediaInfo, MediaStream,
@@ -208,7 +209,8 @@ fn roomy() -> playback::downloads::DiskSpace {
 /// accounts, Sam's and Alex's, both allowed downloads; and a fake
 /// transcoder.
 ///
-/// Its tests run on one thread, as [`Server::look`] needs.
+/// A test that waits for conversions runs on one thread, to skip what they
+/// wait ([`Server::look`]); some don't, as the server's own doesn't.
 pub(crate) async fn server() -> Server {
     server_converting(CONVERTED).await
 }
@@ -432,10 +434,12 @@ impl Server {
     /// couple of seconds before it's first asked about: where one in `list`
     /// does, that time goes by at once, on Tokio's clock (which the
     /// server's own, `clock`, isn't). Once for each conversion, as another
-    /// jump would cut short the asking.
+    /// jump would cut short the asking. Tokio's clock only jumps on a
+    /// runtime of one thread: a test on several waits.
     async fn look(&self, list: &Value) {
         let converting = list["downloads"].as_array().unwrap().iter().any(|d| d["state"] == "converting");
-        if converting && !std::mem::take(&mut *self.fake.waiting.lock().unwrap()).is_empty() {
+        let one_thread = Handle::current().runtime_flavor() == RuntimeFlavor::CurrentThread;
+        if one_thread && converting && !std::mem::take(&mut *self.fake.waiting.lock().unwrap()).is_empty() {
             tokio::time::pause();
             tokio::time::advance(LOOK).await;
             tokio::time::resume();
@@ -568,7 +572,7 @@ async fn a_download_keeps_a_newer_probe_when_the_file_changed_during_conversion(
     assert_eq!(media.video().unwrap().sample_aspect_ratio.as_deref(), Some("1:1"));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn two_profiles_share_one_conversion_and_the_file_is_kept_once_both_collected_it() {
     let s = server_converting(THREE_CHUNKS).await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -650,7 +654,7 @@ async fn two_profiles_share_one_conversion_and_the_file_is_kept_once_both_collec
     assert_eq!(cancel.status(), StatusCode::NOT_FOUND);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn subtitles_not_asked_for_are_those_the_profiles_setting_shows() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -763,7 +767,7 @@ async fn a_profile_has_twenty_downloads_waiting_at_most_and_one_cancelled_frees_
     assert!(check_in["downloads"].as_array().unwrap().iter().all(|d| d["action"] == "collect"));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn what_was_played_offline_is_kept_only_where_its_newer() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -960,7 +964,7 @@ async fn a_device_with_no_downloads_is_forgotten_after_30_days() {
     assert_eq!(devices["devices"][0]["name"], "iPhone, Safari");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_device_the_person_named_or_set_is_kept_a_year_with_no_downloads() {
     let s = server().await;
     s.device("sam", SAMS_LAPTOP, "Mac, Safari").await;
@@ -1031,7 +1035,7 @@ async fn a_device_removed_is_told_to_remove_what_it_has_and_comes_back_as_new() 
     assert!(s.list("sam").await["downloads"].as_array().unwrap().is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_device_renamed_keeps_its_name_whatever_it_says_of_itself() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -1097,7 +1101,7 @@ async fn a_device_that_removes_downloads_once_watched_is_told_where_and_to() {
     assert_eq!(s.check_in("sam", SAMS_PHONE).await["downloads"][0]["action"], "remove");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_profiles_offline_limit_says_until_when_its_downloads_play() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -1113,7 +1117,7 @@ async fn a_profiles_offline_limit_says_until_when_its_downloads_play() {
     assert_eq!(check_in["offline_days"], 7, "the days it gives at a time");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn only_a_manager_changes_the_accounts_devices() {
     let s = server().await;
     // Another of Sam's profiles, which doesn't manage by default.
@@ -1169,7 +1173,7 @@ async fn only_a_manager_changes_the_accounts_devices() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_manager_sees_and_cancels_every_profiles_downloads() {
     let s = server().await;
     s.add_kid().await;
@@ -1225,7 +1229,7 @@ async fn a_manager_sees_and_cancels_every_profiles_downloads() {
     assert_eq!(s.list("kid").await["downloads"].as_array().unwrap().len(), 2);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_manager_is_told_of_every_profiles_downloads() {
     let s = server().await;
     s.add_kid().await;
@@ -1308,7 +1312,7 @@ async fn a_device_collects_for_every_profile_of_its_account() {
     assert_eq!(s.check_in("kid", SAMS_PHONE).await["others_bytes"], 0);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_profile_downloads_and_sends_where_its_permissions_say() {
     let s = server().await;
     s.add_kid().await;
@@ -1419,7 +1423,7 @@ async fn a_collection_that_stalled_for_a_week_is_made_again_when_its_device_is_b
     assert_eq!(entry.unwrap()["download"]["state"], "ready");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn an_apps_device_is_listed_as_one_but_never_takes_a_converted_download() {
     let s = server().await;
     s.add_kid().await;
@@ -1600,7 +1604,7 @@ async fn an_apps_device_is_never_removed_with_its_app_left_signed_in() {
 
 /// A device removed is removed, though its downloads' work can't be
 /// ended just after.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_device_is_removed_though_its_downloads_files_cant_go_yet() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -1616,7 +1620,7 @@ async fn a_device_is_removed_though_its_downloads_files_cant_go_yet() {
     assert!(s.downloads.device(SAM.account, SAMS_PHONE).await.unwrap().is_none());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_manager_is_told_who_downloads_only_on_chosen_devices() {
     let s = server().await;
     s.add_kid().await;
@@ -1635,7 +1639,7 @@ async fn a_manager_is_told_who_downloads_only_on_chosen_devices() {
     assert_eq!(devices["chosen"], json!([]));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_profiles_limits_say_whether_its_the_main_one_and_offer_the_accounts_devices() {
     let s = server().await;
     s.add_kid().await;
@@ -2057,7 +2061,7 @@ async fn a_download_being_collected_tells_each_percent_its_device_fetched() {
     assert_eq!(told, [false, true, true]);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn browsers_only_connected_make_room_for_one_that_keeps_downloads() {
     let s = server().await;
     let id = |n: u128| Uuid::from_u128(0x100 + n);
@@ -2125,7 +2129,7 @@ async fn a_browser_with_a_tab_open_keeps_its_record_while_others_make_way() {
     assert!(!recorded(0).await);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_browser_removed_that_connects_again_says_again_it_keeps_downloads() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;

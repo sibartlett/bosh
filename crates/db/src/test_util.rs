@@ -4,8 +4,12 @@ use std::path::{Path, PathBuf};
 
 use crate::Db;
 
-/// The copy's name in the run's folder.
-const COPY: &str = "migrated.db";
+/// The copy in the run's `folder`: one for each schema, as a folder kept
+/// between runs can hold another branch's.
+fn copy_in(folder: &Path) -> PathBuf {
+    let newest = crate::MIGRATOR.iter().map(|m| m.version).max().unwrap_or(0);
+    folder.join(format!("migrated-{newest}.db"))
+}
 
 /// The database at `path`, open and migrated: one of the test's own, that
 /// no other test sees.
@@ -29,19 +33,19 @@ pub async fn migrated(path: &Path) -> Db {
 async fn migrated_from(path: &Path, folder: Option<&Path>) -> Db {
     // One the test opens again keeps what's in it, and isn't shared.
     let to_share = match folder.filter(|_| !path.exists()) {
-        Some(folder) if folder.join(COPY).exists() => {
-            std::fs::copy(folder.join(COPY), path).expect("the empty database is copied");
+        Some(folder) if copy_in(folder).exists() => {
+            std::fs::copy(copy_in(folder), path).expect("the empty database is copied");
             None
         }
         folder => folder,
     };
     let db = Db::open(path).await.expect("the test's database opens");
-    // A folder kept between runs can hold an older schema.
+    // Which does nothing to a copy.
     db.migrate().await.expect("the test's database is migrated");
     if let Some(folder) = to_share {
         // A folder that can't be written to is a mistake in the setup.
         let file = tempfile::NamedTempFile::new_in(folder).expect("the tests' folder is writable").into_temp_path();
-        if let Err(err) = share(&db, file, &folder.join(COPY)).await {
+        if let Err(err) = share(&db, file, &copy_in(folder)).await {
             // The next test makes its own.
             eprintln!("couldn't share the empty database: {err}");
         }
@@ -94,11 +98,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let folder = Some(dir.path());
         let scratch = migrated_from(&dir.path().join("scratch.db"), None).await;
-        assert!(!dir.path().join(COPY).exists(), "none is left without a folder");
+        assert!(!copy_in(dir.path()).exists(), "none is left without a folder");
 
         // The first leaves the copy, empty whatever it writes itself.
         let first = migrated_from(&dir.path().join("first.db"), folder).await;
-        assert!(dir.path().join(COPY).exists());
+        assert!(copy_in(dir.path()).exists());
         add_account(&first).await;
         let second = migrated_from(&dir.path().join("second.db"), folder).await;
         assert_eq!(accounts(&second).await, 0);
@@ -106,10 +110,15 @@ mod tests {
         add_account(&second).await;
         assert_eq!(accounts(&migrated_from(&dir.path().join("third.db"), folder).await).await, 0);
 
+        // They do start from it: what's in it is in theirs.
+        std::fs::remove_file(copy_in(dir.path())).unwrap();
+        second.snapshot_to(&copy_in(dir.path())).await.unwrap();
+        assert_eq!(accounts(&migrated_from(&dir.path().join("fourth.db"), folder).await).await, 1);
+
         // One opened again is the test's as it left it, and is never what
         // others start from.
-        std::fs::remove_file(dir.path().join(COPY)).unwrap();
+        std::fs::remove_file(copy_in(dir.path())).unwrap();
         assert_eq!(accounts(&migrated_from(&dir.path().join("second.db"), folder).await).await, 1);
-        assert!(!dir.path().join(COPY).exists());
+        assert!(!copy_in(dir.path()).exists());
     }
 }

@@ -421,9 +421,12 @@ async fn kept_watch_states_stay_what_they_would_be_worked_out_as() {
         let episode = dice.pick(&all);
         let what = match dice.roll(20) {
             0 | 1 => {
-                let mark = if dice.roll(3) == 0 { Mark::Unwatched } else { Mark::Watched };
+                let (mark, what) = match dice.roll(3) {
+                    0 => (Mark::Unwatched, "an episode marked unwatched"),
+                    _ => (Mark::Watched, "an episode marked watched"),
+                };
                 catalog.mark_watched(profile, episode, mark).await.unwrap();
-                "an episode marked"
+                what
             }
             2 => {
                 // A season, or a show, marked at once.
@@ -438,7 +441,7 @@ async fn kept_watch_states_stay_what_they_would_be_worked_out_as() {
                     .map(|e| (*e, if dice.roll(4) == 0 { Mark::Unwatched } else { Mark::Watched }))
                     .collect();
                 catalog.mark_many(profile, &marks).await.unwrap();
-                "a season or a show marked"
+                if whole { "a show marked" } else { "a season marked" }
             }
             3 => {
                 // A place kept, as a play does.
@@ -511,13 +514,13 @@ async fn kept_watch_states_stay_what_they_would_be_worked_out_as() {
                 "an episode's copies gone"
             }
             9 | 18 => {
-                let date = match dice.roll(3) {
-                    0 => None,
-                    1 => Some(day(gone + i64::try_from(dice.roll(4)).unwrap() + 1)),
-                    _ => Some(day(gone - i64::try_from(dice.roll(10)).unwrap())),
+                let (date, what) = match dice.roll(3) {
+                    0 => (None, "an episode's date taken away"),
+                    1 => (Some(day(gone + i64::try_from(dice.roll(4)).unwrap() + 1)), "an episode dated ahead"),
+                    _ => (Some(day(gone - i64::try_from(dice.roll(10)).unwrap())), "an episode dated"),
                 };
                 run(&db, "UPDATE works SET date = ?1 WHERE id = ?2", &[maybe(date.as_deref()), id(episode)]).await;
-                "an episode dated"
+                what
             }
             10 | 11 => {
                 // A day goes by: episodes air with no write.
@@ -535,10 +538,11 @@ async fn kept_watch_states_stay_what_they_would_be_worked_out_as() {
                         &[id(on)],
                     )
                     .await;
+                    "a label put on"
                 } else {
                     run(&db, "DELETE FROM work_tags WHERE work_id = ?1 AND kind = 'label'", &[id(on)]).await;
+                    "a label taken off"
                 }
-                "a label put on or taken off"
             }
             13 => {
                 let age = dice.pick(&[None, Some("6"), Some("16")]);
@@ -608,7 +612,7 @@ async fn kept_watch_states_stay_what_they_would_be_worked_out_as() {
     }
     // Kept states were read and compared along the way, not only none.
     assert!(compared > 500, "{compared} kept states compared");
-    assert_eq!(kinds.len(), 18, "every kind of change was made: {kinds:?}");
+    assert_eq!(kinds.len(), 23, "every kind of change was made: {kinds:?}");
 }
 
 #[tokio::test]
