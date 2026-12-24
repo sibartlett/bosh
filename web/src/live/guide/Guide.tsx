@@ -996,7 +996,13 @@ const Row = memo(function Row(props: {
             tabIndex={props.stop === key("c") ? 0 : -1}
             aria-label={
               props.castOn
-                ? t("cast.playingOnLabel", { name: label, device: props.castOn })
+                ? // Its words don't say it's offline, and the row shows that instead of the device.
+                  [
+                    t("cast.playingOnLabel", { name: label, device: props.castOn }),
+                    channel.offline && t("guide.offline"),
+                  ]
+                    .filter(Boolean)
+                    .join(", ")
                 : channel.offline
                   ? t("guide.watchOffline", { name: label })
                   : props.watchTo
