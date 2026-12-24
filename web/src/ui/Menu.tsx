@@ -37,17 +37,19 @@ export function useDismiss(open: boolean, inside: RefObject<HTMLElement | null>[
       if (above(target)) return;
       if (target && refs.current.some((ref) => ref.current?.contains(target))) return;
       latest.current(false);
-      // The press only closes the menu: the click it makes does nothing.
+      // The press only closes the menu: the click it makes does nothing, not
+      // even for what hears clicks at the document first (a page asking
+      // before it's left).
       const swallow = (click: MouseEvent) => {
         click.preventDefault();
         click.stopPropagation();
       };
-      document.addEventListener("click", swallow, { capture: true, once: true });
+      window.addEventListener("click", swallow, { capture: true, once: true });
       // The click goes with it (`once`). If none comes: shortly after the
       // press ends (a touch's click comes a little later than a mouse's),
       // at once when a touch turns into a scroll, or else after a second.
       const stop = () => {
-        document.removeEventListener("click", swallow, { capture: true });
+        window.removeEventListener("click", swallow, { capture: true });
         document.removeEventListener("pointerup", ended);
         document.removeEventListener("pointercancel", stop);
       };

@@ -692,6 +692,24 @@ test("switching profile from the editor with changes asks first, before a PIN, a
   expect(switches()).toBe(2);
 });
 
+test("a press on a link outside an open menu only closes the menu: the editor asks nothing", async () => {
+  signedIn({ "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }) });
+  const user = userEvent.setup();
+  start("/playlists/new");
+  const home = within(await screen.findByRole("navigation", { name: "Main navigation" })).getByRole("link", {
+    name: "Home",
+  });
+  await user.type(await screen.findByLabelText("Name"), "Picks");
+  await user.click(screen.getByRole("button", { name: "User menu for Sam" }));
+  await screen.findByRole("dialog", { name: "User menu" });
+  await user.click(home);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(at.current).toBe("/playlists/new");
+  // The next press is the link's.
+  await user.click(home);
+  expect(await screen.findByRole("dialog", { name: "Leave without saving?" })).toBeTruthy();
+});
+
 test("a member's smart playlist has no Label field", async () => {
   signedIn(
     {
