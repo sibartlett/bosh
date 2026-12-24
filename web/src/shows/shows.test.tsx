@@ -1,4 +1,4 @@
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { at, me, serve, settled, start, type Route } from "../testing";
@@ -580,6 +580,53 @@ test("an administrator fixes a show's match among shows", async () => {
   expect(screen.getByRole("option", { name: "TVDB" })).toBeTruthy();
 });
 
+test("a show's own date after its last episode's is a year alone, never a range backward", async () => {
+  signedIn({
+    "GET /api/v1/shows/s1": () => ({
+      status: 200,
+      body: { ...show, first_aired: "2023-01-01", last_aired: "2022-04-29" },
+    }),
+  });
+  start("/works/s1");
+  expect(await screen.findByText("January 1, 2023")).toBeTruthy();
+  expect(screen.getByText("2023")).toBeTruthy();
+  expect(screen.queryByText("2023–2022")).toBeNull();
+});
+
+test("Edit details calls a show's date First aired, and so does what it saved", async () => {
+  const fields = (date: string, source: string) => ({
+    provider: "tmdb",
+    fields: [
+      { field: "title", value: "Slow Horses", source: "provider" },
+      { field: "date", value: date, source },
+      { field: "content_rating", value: "TV-MA", source: "provider" },
+    ],
+  });
+  const sent = signedIn({
+    "GET /api/v1/works/s1/fields": () => ({ status: 200, body: fields("2022-04-01", "provider") }),
+    "PATCH /api/v1/works/s1/fields": () => ({ status: 200, body: fields("2022-03-31", "owner") }),
+  });
+  const user = userEvent.setup();
+  start("/works/s1");
+
+  await user.click(await screen.findByRole("button", { name: "More" }));
+  await user.click(screen.getByRole("button", { name: /Edit details/ }));
+  const dialog = screen.getByRole("dialog", { name: "Edit details" });
+  const aired = (await within(dialog).findByLabelText("First aired")) as HTMLInputElement;
+  expect(aired.value).toBe("2022-04-01");
+  expect(within(dialog).queryByLabelText("Release date")).toBeNull();
+  expect((within(dialog).getByLabelText("Rating") as HTMLInputElement).value).toBe("TV-MA");
+  fireEvent.change(aired, { target: { value: "2022-03-31" } });
+  await user.click(within(dialog).getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(document.getElementById("announce")?.textContent).toBe("Saved: Slow Horses' first aired."),
+  );
+  expect(sent.find((s) => s.route === "PATCH /api/v1/works/s1/fields")?.body).toEqual({
+    set: { date: "2022-03-31" },
+    revert: [],
+  });
+});
+
 test("a show library's cards count the episodes left, and Filters go in the address and the request", async () => {
   const asked: string[] = [];
   signedIn({
@@ -776,36 +823,15 @@ const waitingSeverance = {
   tried: "2026-11-24T09:31:00Z",
   candidates: [],
 };
-const tvLibrary = (roots: string[]) => ({
-  status: 200,
-  body: {
-    ...tv,
-    language: "en",
-    country: "US",
-    language_follows: true,
-    country_follows: true,
-    locations: roots.map((root, i) => ({
-      id: `o${i}`,
-      root,
-      connection: "c",
-      reachable: true,
-      files: 1,
-      watched: true,
-      walk_every_hours: 24,
-      missing: 0,
-      holding: false,
-      last_scanned: null,
-      offline_since: null,
-    })),
-  },
-});
 
 test("to an administrator, a show waiting for its match names its folder and ends in one linked sentence", async () => {
   signedIn({
     "GET /api/v1/works/s1": () => ({ status: 200, body: { ...showWork, origin: "unidentified", title: "Severence" } }),
-    "GET /api/v1/shows/s1": () => ({ status: 200, body: { ...show, origin: "unidentified", title: "Severence" } }),
+    "GET /api/v1/shows/s1": () => ({
+      status: 200,
+      body: { ...show, origin: "unidentified", title: "Severence", folder: "/volume1/media/TV/Severence" },
+    }),
     "GET /api/v1/libraries/needs-match": () => ({ status: 200, body: { total: 1, items: [waitingSeverance] } }),
-    "GET /api/v1/libraries/l2": () => tvLibrary(["/volume1/media/TV"]),
   });
   start("/works/s1");
 
@@ -824,17 +850,19 @@ test("to an administrator, a show waiting for its match names its folder and end
   expect(screen.getByText("Episodes", { selector: "dt" }).nextElementSibling?.textContent).toBe("5 episodes");
 });
 
-test("a show's folder is the scanner's: the first in its location, never a season's", async () => {
-  const { showFolder } = await import("../folders");
-  const at = (root: string) => [{ id: "o", root }] as never;
-  expect(showFolder("/tv/Severence/Season 1/S01E01.mkv", at("/tv"))).toBe("/tv/Severence");
-  expect(showFolder("/tv/Severence/S01E01.mkv", at("/tv/"))).toBe("/tv/Severence");
-  // The location is the show: its files straight in it, or in its season folders.
-  expect(showFolder("/tv/Severence/Season 1/S01E01.mkv", at("/tv/Severence"))).toBe("/tv/Severence");
-  expect(showFolder("/tv/S01E01.mkv", at("/tv"))).toBe("/tv");
-  expect(showFolder("D:\\Season 1\\S01E01.mkv", at("D:\\"))).toBe("D:\\");
-  // Until the file's location is known, none: a guess could name another folder.
-  expect(showFolder("/mnt/s1/Severance/S01E01.mkv", [])).toBeNull();
+test("a show whose details are on their way names its folder to an administrator", async () => {
+  // Not listed in Needs a match: its folder is the show's own answer.
+  signedIn({
+    "GET /api/v1/works/s1": () => ({ status: 200, body: { ...showWork, origin: "unidentified" } }),
+    "GET /api/v1/shows/s1": () => ({
+      status: 200,
+      body: { ...show, origin: "unidentified", folder: "/volume1/media/TV/Slow Horses" },
+    }),
+  });
+  start("/works/s1");
+  expect(await screen.findByText("Waiting for its details.")).toBeTruthy();
+  const folder = screen.getByText("Folder", { selector: "dt" }).nextElementSibling;
+  expect(folder?.textContent).toBe("/volume1/media/TV/Slow Horses");
 });
 
 test("a show that can't be had says why, with Try again", async () => {

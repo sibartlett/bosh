@@ -11,13 +11,13 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 import { Failure, isAdmin, type WorkDetail, workQuery } from "../api";
-import { showFolder, useFolders } from "../folders";
+import { useFolders } from "../folders";
 import { duration, longDate, timeLeft } from "../format";
 import { NothingHere } from "../nothingHere";
 import { FromTheStart, PlayButton } from "../play";
 import { useSetCurrentLibrary } from "../shell";
 import { Icon, Notice, PHONE, Problem, Skeleton, UndoNote, useMediaQuery, usePageTitle, type Note } from "../ui";
-import { needsMatchQuery, useWaiting } from "../waiting";
+import { useWaiting } from "../waiting";
 import { InCollections } from "../collections/WorkItems";
 import {
   ActionRow,
@@ -76,12 +76,12 @@ function counts(show: ShowDetail) {
   };
 }
 
-/** "2022–2025", from the first and last air dates. */
+/** "2022–2025", from the first and last air dates; the first alone where the show's own date is the later. */
 function years(show: ShowDetail): string | null {
   const first = show.first_aired?.slice(0, 4) ?? (show.year != null ? String(show.year) : null);
   const last = show.last_aired?.slice(0, 4);
   if (!first) return null;
-  return last && last !== first ? `${first}–${last}` : first;
+  return last && last > first ? `${first}–${last}` : first;
 }
 
 function Loaded({
@@ -107,11 +107,7 @@ function Loaded({
   const known = useWaiting(admin)(show.id);
   const waiting = unidentified && known === true;
   const count = counts(show);
-  // Its folder, for administrators: the scanner's, from its first file.
   const folders = useFolders(admin);
-  const needsMatch = useQuery({ ...needsMatchQuery, enabled: admin && unidentified });
-  const firstFile = waiting ? needsMatch.data?.items.find((item) => item.id === show.id)?.path : undefined;
-  const folder = admin && firstFile ? showFolder(firstFile, folders) : null;
   const wide = !useMediaQuery(PHONE);
 
   // Next up, as the server has it, and what's coming once the profile is caught up.
@@ -321,7 +317,7 @@ function Loaded({
         bylines={bylines(show, "show")}
         facts={[
           ...facts(
-            !!folder && { term: t("side.folder"), value: <BrokenPath className="side-path" path={folder} /> },
+            !!show.folder && { term: t("side.folder"), value: <BrokenPath className="side-path" path={show.folder} /> },
             !!show.first_aired && { term: t("side.firstAired"), value: longDate(show.first_aired) },
             !!status && { term: t("side.status"), value: t(`side.statuses.${status as "continuing"}`) },
           ),

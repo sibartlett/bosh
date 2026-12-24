@@ -451,7 +451,8 @@ the edit was made, so the field can go back to it; a refresh brings that
 kept value up to date while the edit stays shown. A title edited also
 sorts by it, unless the sort title was edited too; a sort title edited is
 shown as typed and sorts in lower case, as those made from titles do; a
-release date edited sets the year.
+release date edited sets the year. A show's is when it first aired: its
+page shows it, or its first episode's while it has none.
 
 ### Languages
 

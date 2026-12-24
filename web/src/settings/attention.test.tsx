@@ -1,6 +1,6 @@
 // Settings → Libraries for administrators: its tabs, Needs a match, Files
 // with problems, a library's scan on its card, and its folders' rows.
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
@@ -311,6 +311,32 @@ test("a work to be looked up again says so, not when it last was", async () => {
   const item = await screen.findByRole("listitem", { name: /Beast/ });
   expect(item.textContent).toContain("To be looked up again.");
   expect(item.textContent).not.toContain("1970");
+});
+
+test("a work with no metadata provider to look it up says it waits for one, until there is one", async () => {
+  const stream = events();
+  let waits: string | undefined = "provider";
+  signedIn({
+    "GET /api/v1/libraries/needs-match": () =>
+      waiting([{ ...beast, tried: "1970-01-01T00:00:00Z", waiting_for: waits }]),
+  });
+  start("/settings/libraries/match");
+  const item = await screen.findByRole("listitem", { name: /Beast/ });
+  expect(item.textContent).toContain("Waiting for a metadata provider (Settings → Connections).");
+  expect(item.textContent).not.toContain("To be looked up again");
+  // One is connected: said without a reload.
+  waits = undefined;
+  act(() => stream.send("connection_health", { connection: "c1", health: null }));
+  await waitFor(() => expect(item.textContent).toContain("To be looked up again."));
+  expect(item.textContent).not.toContain("Waiting for a metadata provider");
+});
+
+test("a work looked up before the provider went says when it was", async () => {
+  signedIn({ "GET /api/v1/libraries/needs-match": () => waiting([{ ...beast, waiting_for: "provider" }]) });
+  start("/settings/libraries/match");
+  const item = await screen.findByRole("listitem", { name: /Beast/ });
+  expect(item.textContent).toContain("Looked up ");
+  expect(item.textContent).not.toContain("Waiting for a metadata provider");
 });
 
 test("each way a close call was settled is said", async () => {

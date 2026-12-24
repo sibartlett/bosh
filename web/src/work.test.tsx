@@ -1277,6 +1277,28 @@ test("a person's page has who they are, and their works here with their part, na
   expect(within(choice).getByRole("link", { name: "Acting1" }).getAttribute("aria-current")).toBe("page");
 });
 
+test("a guest star's episode says whom they played, and opens the episode", async () => {
+  const episode = {
+    id: "e1",
+    kind: "episode",
+    title: "Fog Signal",
+    year: 2021,
+    copies: 1,
+    available: true,
+    episode: { show: "s1", show_title: "Harbor Lights", season: 1, number: 3, next: false },
+  };
+  const works = [
+    { work: episode, roles: [{ role: "guest", character: "Ines Calloway" }] },
+    { work: { ...episode, id: "e2", title: "Salvage", year: 2022 }, roles: [{ role: "guest" }] },
+  ];
+  signedIn({ "GET /api/v1/people/p8": () => ({ status: 200, body: { id: "p8", name: "Maren Oyelaran", works } }) });
+  start("/people/p8");
+  const guest = await screen.findByRole("link", { name: "Fog Signal, 2021, as Ines Calloway" });
+  expect(guest.getAttribute("href")).toBe("/works/e1");
+  // One whose character isn't known is a guest.
+  expect(screen.getByRole("link", { name: "Salvage, 2022, Guest" })).toBeTruthy();
+});
+
 test("a person without a photo shows their initials, and one not here says so", async () => {
   signedIn({
     "GET /api/v1/people/p4": () => ({ status: 200, body: { id: "p4", name: "Emma Thomas", works: [nolan.works[0]] } }),

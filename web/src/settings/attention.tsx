@@ -554,6 +554,12 @@ function CloseCallRow(props: { item: CloseCall; settled?: Settled; onSettled: (s
   );
 }
 
+/** What a work waiting says of its look-up: when it was, or what the next one waits for. */
+function waitingLine(item: Waiting) {
+  if (new Date(item.tried).getTime() > 0) return "attention.itemLine";
+  return item.waiting_for === "provider" ? "attention.itemLineProvider" : "attention.itemLineAgain";
+}
+
 function WaitingItem(props: { item: Waiting; done?: Done; onDone: (text: ReactNode, words: string) => void }) {
   const { t } = useTranslation("settings");
   const { item, done } = props;
@@ -646,7 +652,7 @@ function WaitingItem(props: { item: Waiting; done?: Done; onDone: (text: ReactNo
           ))}
         </p>
         <p className="text-sm text-ink-soft">
-          {t(new Date(item.tried).getTime() > 0 ? "attention.itemLine" : "attention.itemLineAgain", {
+          {t(waitingLine(item), {
             library: item.library.name,
             files: t("libraries.files", { count: item.files, shown: count(item.files) }),
             when: when(item.tried),

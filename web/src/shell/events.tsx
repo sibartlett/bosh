@@ -460,6 +460,8 @@ export function Events({ profile, children }: { profile: string | undefined; chi
           // Where requests can go, and the connections administrators see.
           void client.invalidateQueries({ queryKey: optionsQuery.queryKey });
           void client.invalidateQueries({ queryKey: ["settings", "connections"] });
+          // A metadata provider added or removed: what Settings' list says the works waiting wait for.
+          void client.invalidateQueries({ queryKey: [...needsMatchKey, "pages"] });
           return;
         case "backups_changed": {
           // The restart can come before the next read, even on the ready event.

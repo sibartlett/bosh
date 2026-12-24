@@ -35767,7 +35767,7 @@
               "string",
               "null"
             ],
-            "description": "Whom they play, for cast."
+            "description": "Whom they play, for cast and guest stars."
           },
           "name": {
             "type": "string"
@@ -35790,7 +35790,7 @@
           },
           "role": {
             "type": "string",
-            "description": "`cast`, `director`, `writer`, `producer` or `composer`; a list that\ngrows."
+            "description": "`cast`, `guest` (an episode's guest star), `director`, `writer`,\n`creator` (a show's), `producer` or `composer`; a list that grows."
           }
         }
       },
@@ -48863,11 +48863,11 @@
               "string",
               "null"
             ],
-            "description": "Whom they play, for cast."
+            "description": "Whom they play, for cast and guest stars."
           },
           "role": {
             "type": "string",
-            "description": "`cast`, `director`, `writer`, `producer` or `composer`."
+            "description": "`cast`, `guest` (an episode's guest star), `director`, `writer`,\n`creator` (a show's), `producer` or `composer`; a list that grows."
           }
         }
       },
@@ -51095,7 +51095,14 @@
                   "string",
                   "null"
                 ],
-                "description": "Its first episode's air date and its last aired so far, specials\naside, `YYYY-MM-DD`."
+                "description": "When it first aired, its own date (what Edit details changes) or else\nits first episode's, and its last aired so far, specials aside,\n`YYYY-MM-DD`."
+              },
+              "folder": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Its folder on the server, while it's `unidentified`: for\nadministrators only. Its location's root, where that's the show's own."
               },
               "following": {
                 "type": [

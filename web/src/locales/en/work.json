@@ -114,7 +114,8 @@
     "writer": "Writer",
     "producer": "Producer",
     "composer": "Music",
-    "creator": "Creator"
+    "creator": "Creator",
+    "guest": "Guest"
   },
   "credits": {
     "cast": "Cast",
