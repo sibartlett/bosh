@@ -1074,8 +1074,12 @@ test("Settings → Users → Sign-in: Tailscale out of reach says how to connect
   expect(await screen.findByText(/Bosh can't reach it now\./)).toBeTruthy();
   expect(screen.queryByRole("switch")).toBeNull();
   await userEvent.click(screen.getByText("How to connect Tailscale"));
+  const askedOfProvider = () => sentTo(sent, "GET /api/v1/sign-in/providers/oidc").length;
+  const before = askedOfProvider();
   await userEvent.click(screen.getByRole("button", { name: "Check again" }));
   await waitFor(() => expect(sentTo(sent, "GET /api/v1/sign-in/providers/tailscale").length).toBeGreaterThan(1));
+  // Who can't sign in without the single sign-on provider follows.
+  await waitFor(() => expect(askedOfProvider()).toBeGreaterThan(before));
   cleanup();
   signedIn(
     {
