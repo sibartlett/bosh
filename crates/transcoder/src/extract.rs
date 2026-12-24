@@ -472,15 +472,23 @@ impl Extractor {
                 // own, which may be around another player, or a pass's before it.
                 let from_ms = extraction.from_ms.saturating_sub(PICTURES_BEFORE_MS);
                 let until_ms = extraction.from_ms.saturating_add(PICTURES_AFTER_MS);
-                let left = match self.window_left(&track, at_ms) {
-                    Some(left) if !(from_ms..until_ms).contains(&at_ms) || !is_there(&window).await => {
-                        read_window(&left.file.path).await.map(|bytes| (bytes, left.until_ms))
-                    }
-                    _ => None,
+                let own = async || read_window(&window).await.map(|bytes| (bytes, until_ms));
+                let left = async || {
+                    let left = self.window_left(&track, at_ms)?;
+                    read_window(&left.file.path).await.map(|bytes| (bytes, left.until_ms))
                 };
-                let around = match left {
-                    Some(left) => Some(left),
-                    None => read_window(&window).await.map(|bytes| (bytes, until_ms)),
+                // Its own first where the player is in it: it is known as left
+                // before it goes there.
+                let around = if (from_ms..until_ms).contains(&at_ms) {
+                    match own().await {
+                        Some(own) => Some(own),
+                        None => left().await,
+                    }
+                } else {
+                    match left().await {
+                        Some(left) => Some(left),
+                        None => own().await,
+                    }
                 };
                 if let Some(so_far) = picture_track_so_far(around, copy).await {
                     return Ok((so_far, false));
@@ -956,7 +964,8 @@ impl Extractor {
     }
 
     /// An embedded text track, whole: see [`Extractor::extract`]. Where a read
-    /// error cut it short, what was read of it, and `false`.
+    /// error cut it short, what was read of it, and `false`: not where the latest
+    /// pass failed otherwise, though one before it left some.
     async fn embedded(self: &Arc<Self>, file: &Found, index: i64, waits: Waits) -> ApiResult<(String, bool)> {
         let track = format!("{}_{index}", file.key);
         if let Some(text) = cached_vtt(&self.subs_dir.join(format!("{track}.vtt"))).await {
@@ -968,6 +977,9 @@ impl Extractor {
         };
         let Some((read, _)) = self.unkept(&track) else { return Err(err) };
         let whole = read.whole;
+        if !whole && err.code() != "unread" {
+            return Err(err);
+        }
         vtt_at(read.path.clone()).await.map(|text| (text, whole)).ok_or(err)
     }
 
@@ -5731,6 +5743,23 @@ Hi
         assert_eq!(extractor.subtitle(&name, Some(4), Waits::Player).await.unwrap(), HALF);
         assert!(extractor.failed_pass(&format!("{key}_2")).is_some());
         assert!(extractor.subtitle(&name, Some(2), Waits::Player).await.unwrap().contains("Hello"));
+        assert_eq!(ffmpeg_runs(dir.path()).len(), 1);
+    }
+
+    /// What a pass cut short left isn't said to be for that once a pass failed
+    /// otherwise: a download goes on without the track.
+    #[tokio::test]
+    async fn a_failure_after_a_pass_cut_short_is_told() {
+        let dir = crate::testing::tempdir();
+        let extractor = Arc::new(extractor_with(dir.path(), cut_ffmpeg(dir.path())));
+        let (name, key) = movie_in(&extractor, dir.path(), &unplaced_movie());
+        std::fs::write(dir.path().join("cut"), b"").unwrap();
+        let ask = || extractor.subtitle_track(&name, 2, Waits::Background);
+        assert_eq!(ask().await.unwrap(), (HALF.into(), false));
+        set_back(&extractor, UNREAD_PASS_KEPT);
+        let failed = Arc::new(ApiError::Failed("damaged".into()));
+        extractor.remember_failed_pass(&format!("{key}_2"), failed, None);
+        assert_eq!(ask().await.unwrap_err().code(), "ffmpeg_failed");
         assert_eq!(ffmpeg_runs(dir.path()).len(), 1);
     }
 

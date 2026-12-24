@@ -500,7 +500,8 @@ seconds (as a rule, when it can be read through the file's Cues). Otherwise it
 is the cues read so far, with `X-Bosh-Complete: 0`, and the extraction goes on
 in the background. Without it, an embedded track's answer waits for all of it:
 `X-Bosh-Complete: 0` then says that a read error
-[cut it short](#ffmpeg-fallback), and `1` that it is whole.
+[cut it short](#ffmpeg-fallback), and `1` that it is whole. Where the pass after
+that one failed for another reason, the answer is that failure.
 
 `POST /v1/subtitles/mks` takes the same fields, `from_ms?` (where the player
 is, in ms of the track's time) and `media?` (the file's media information,
