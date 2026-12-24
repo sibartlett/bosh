@@ -42720,6 +42720,17 @@
             "format": "int64",
             "description": "How long it is, in milliseconds; null when not known."
           },
+          "output": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OutputAnswer",
+                "description": "What the stream that joins the parts sends in this one; null for a\ncopy of one file, or played as it is."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "start_ms": {
             "type": "integer",
             "format": "int64",

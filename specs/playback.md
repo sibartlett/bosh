@@ -208,8 +208,8 @@ The answer is the **decision**:
 ```ts
 {
   session: Id;
-  copy: Id; parts: Part[];        // what plays, in one timeline: { url?, start_ms, duration_ms }; url
-                                  // only for a part played as it is (Streams)
+  copy: Id; parts: Part[];        // what plays, in one timeline: { url?, start_ms, duration_ms, output? }; url
+                                  // only for a part played as it is, output for one joined (Streams)
   method: "direct" | "remux" | "audio" | "transcode";
   url: string;                    // keyed (Streams)
   fallback_url?: string;          // the home server's relay, for a copy elsewhere or at an address
@@ -817,9 +817,10 @@ them:
   its codec, size and bitrate (the largest size's where adaptive) and
   whether HDR was tone mapped to SDR; the audio copied, or its codec and
   channels; and the segments, MPEG-TS or fMP4. A copy of several parts
-  says what the part it starts in sends, which the others are made alike
-  to. Players show
-  it in How it plays ([web.md](web.md#the-player)).
+  says what the part it starts in sends, and each of its `parts` its own
+  `output`: the parts are made alike, but each in its own size and bitrate, and
+  one may have fallen back to converting. Players show
+  the one playing in How it plays ([web.md](web.md#the-player)).
 - **Copies of several parts** (a stack: `cd1`, `cd2`) play as one
   timeline, from the first part's start to the last one's end: positions,
   reports, progress and the resume point are in it, and the decision's
