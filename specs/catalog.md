@@ -1113,9 +1113,9 @@ listed, so its works follow the library:
   one it has as it's saved, should it change at the same moment; a title
   gone by then is left out, and one only just arriving may be too. A
   collection whose rule finds more than 1,000 titles is refused; a
-  playlist keeps the first 5,000. One whose rule this version can't read (it's
-  from a newer one) is refused and stays as it is, as it would be left
-  with nothing.
+  playlist keeps the first 5,000. One whose rule this version can't read
+  (it's from a newer one) is refused and stays as it is, as it would be
+  left with nothing.
 - **Labels** in a rule are for those who see labels: administrators and
   an account's main profile ([accounts.md](accounts.md#limits)). Saving
   a playlist rule with a label condition from any other profile answers
