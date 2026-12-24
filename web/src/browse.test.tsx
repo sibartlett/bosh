@@ -1667,6 +1667,45 @@ describe("Home with nothing on it, though its libraries have titles", () => {
     expect(screen.queryByText(TITLE)).toBeNull();
   });
 
+  test("keeps what it says while that's asked, as a scan ends, and if it can't be read again", async () => {
+    const stream = events();
+    let answer: () => Promise<{ status: number; body: unknown }> = async () => ({
+      status: 200,
+      body: { items: [], total: 2 },
+    });
+    signedIn({
+      "GET /api/v1/libraries": () => ({ status: 200, body: { items: [{ ...movies, works: 2 }] } }),
+      "GET /api/v1/libraries/l1/works": () => answer(),
+    });
+    start("/");
+    expect(await screen.findByRole("heading", { name: TITLE })).toBeTruthy();
+    // An answer that can't be read again is as it was.
+    let asked = 0;
+    answer = async () => ((asked += 1), { status: 500, body: { code: "internal", message: "No." } });
+    stream.send("works_changed", { libraries: ["l1"], library: "l1" });
+    await waitFor(() => expect(asked).toBeGreaterThan(0));
+    await act(async () => {});
+    expect(screen.getByRole("heading", { name: TITLE })).toBeTruthy();
+  });
+
+  test("keeps the button with focus as a scan ends", async () => {
+    const stream = events();
+    signedIn({
+      "GET /api/v1/libraries": () => ({ status: 200, body: { items: [{ ...movies, works: 2 }] } }),
+      "GET /api/v1/libraries/l1/works": () => new Promise(() => {}),
+      "GET /api/v1/libraries/l1/scan": () => scanStatus(),
+    });
+    start("/");
+    await waitFor(() => expect(document.querySelector("[data-start-wait]")).toBeTruthy());
+    stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
+    const add = await screen.findByRole("button", { name: "Add a library" });
+    add.focus();
+    stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
+    await act(async () => {});
+    expect(document.activeElement).toBe(add);
+    expect(add.isConnected).toBe(true);
+  });
+
   test("says what it did in empty libraries", async () => {
     const sent = of({}, [{ ...movies, works: 0 }]);
     start("/");

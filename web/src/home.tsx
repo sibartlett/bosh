@@ -86,10 +86,12 @@ function useAllWatched(empty: boolean, libraries: Libraries = []): boolean | und
       return all.every(Boolean);
     },
     enabled: ask,
+    // An empty Home doesn't wait for it to be tried again.
+    retry: false,
     // As the libraries' counts change, Home says what it did until the next answer.
     placeholderData: keepPreviousData,
   });
-  return ask && !isError ? data : false;
+  return ask ? (data ?? (isError ? false : undefined)) : false;
 }
 
 /** The row kinds this client draws. */
@@ -121,6 +123,8 @@ export function HomePage({ me }: { me: Me }) {
   });
   // A library being added on an empty Home: its form stays as a first scan starts.
   const [adding, setAdding] = useState(false);
+  /** Whether an empty state is drawn. */
+  const saysEmpty = useRef(false);
   const listed = home.data && without(home.data.rows, off);
   const arrived = useArrivals(
     listed?.flatMap((row) => row.items.map((work) => work.id)),
@@ -214,8 +218,10 @@ export function HomePage({ me }: { me: Me }) {
   let emptyState: ReactNode;
   if (!empty) emptyState = adding && nothing(t("shell:addLibrary.title"));
   else if (allWatched) emptyState = nothing(t("empty.allWatched"));
-  else if (allWatched === undefined && !adding) emptyState = <span hidden data-start-wait />;
+  // Not known yet: nothing, unless it says so already (a scan has just ended), with focus in it perhaps.
+  else if (allWatched === undefined && !saysEmpty.current) emptyState = <span hidden data-start-wait />;
   else emptyState = nothing(t("empty.title"), scans ? t("empty.body") : t("empty.unsupported"));
+  saysEmpty.current = (empty || adding) && (allWatched !== undefined || saysEmpty.current);
   return (
     <div className="home" ref={page}>
       <h1 className="sr-only">{t("title")}</h1>
