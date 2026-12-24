@@ -347,10 +347,12 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
       const grown = height() - was;
       if (!grown) return;
       was += grown;
-      size();
-      if (followingRef.current) return toBottom();
       const el = scrollRef.current;
-      if (el) scrollQuietly(el, el.scrollTop + grown);
+      // Before the area grows, which can scroll lines near the end on its own.
+      const top = el?.scrollTop ?? 0;
+      size();
+      if (followingRef.current) toBottom();
+      else if (el) scrollQuietly(el, top + grown);
     });
     for (const bar of bars) observer.observe(bar);
     return () => observer.disconnect();
