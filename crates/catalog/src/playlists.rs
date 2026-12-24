@@ -7,9 +7,11 @@
 //! the list and its count. A whole show is one entry, which plays from
 //! the person's next episode.
 
+use std::collections::HashSet;
+
 use uuid::Uuid;
 
-use crate::rules::{RulePlace, RuleScope, SmartRule};
+use crate::rules::{RulePlace, RuleProblem, RuleScope, SmartRule};
 use crate::{Access, Catalog, CatalogError, MoveTo, invalid};
 
 /// A playlist's title, in characters.
@@ -31,8 +33,36 @@ pub struct Playlist {
     pub title: String,
     /// A smart one's rule.
     pub rule: Option<SmartRule>,
+    /// Why a smart one's rule can't be read, for one that can't.
+    pub unreadable: Option<Box<RuleProblem>>,
     pub created: i64,
     pub updated: i64,
+}
+
+/// A playlist as it's kept.
+struct PlaylistRow {
+    id: Uuid,
+    profile: Uuid,
+    title: String,
+    rule: Option<String>,
+    created: i64,
+    updated: i64,
+}
+
+impl From<PlaylistRow> for Playlist {
+    fn from(row: PlaylistRow) -> Self {
+        let rule = row.rule.map(|r| SmartRule::read_kept(Some(&r))).transpose();
+        let (rule, unreadable) = rule.map_or_else(|problem| (None, Some(Box::new(problem))), |rule| (rule, None));
+        Self {
+            id: row.id,
+            profile: row.profile,
+            title: row.title,
+            rule,
+            unreadable,
+            created: row.created,
+            updated: row.updated,
+        }
+    }
 }
 
 /// An entry of a playlist.
@@ -79,30 +109,22 @@ type Tx = sqlx::Transaction<'static, sqlx::Sqlite>;
 impl Catalog {
     /// `profile`'s playlists, by title.
     pub async fn playlists(&self, profile: Uuid) -> Result<Vec<Playlist>, CatalogError> {
-        let rows = sqlx::query!(
+        let rows = sqlx::query_as!(
+            PlaylistRow,
             r#"SELECT id AS "id!: Uuid", profile_id AS "profile!: Uuid", title, rule, created, updated
                FROM playlists WHERE profile_id = ?1 ORDER BY lower(title), id"#,
             profile
         )
         .fetch_all(self.db.read())
         .await?;
-        Ok(rows
-            .into_iter()
-            .map(|r| Playlist {
-                id: r.id,
-                profile: r.profile,
-                title: r.title,
-                rule: read_rule(r.rule.as_deref()),
-                created: r.created,
-                updated: r.updated,
-            })
-            .collect())
+        Ok(rows.into_iter().map(Playlist::from).collect())
     }
 
     /// `profile`'s playlist `id`: `None` if there's no such playlist, or
     /// it's another profile's.
     pub async fn playlist(&self, profile: Uuid, id: Uuid) -> Result<Option<Playlist>, CatalogError> {
-        let row = sqlx::query!(
+        let row = sqlx::query_as!(
+            PlaylistRow,
             r#"SELECT id AS "id!: Uuid", profile_id AS "profile!: Uuid", title, rule, created, updated
                FROM playlists WHERE id = ?1 AND profile_id = ?2"#,
             id,
@@ -110,14 +132,7 @@ impl Catalog {
         )
         .fetch_optional(self.db.read())
         .await?;
-        Ok(row.map(|r| Playlist {
-            id: r.id,
-            profile: r.profile,
-            title: r.title,
-            rule: read_rule(r.rule.as_deref()),
-            created: r.created,
-            updated: r.updated,
-        }))
+        Ok(row.map(Playlist::from))
     }
 
     /// The profile whose playlist `id` is, if it's there: for its cover,
@@ -177,12 +192,13 @@ impl Catalog {
         .await?;
         append(&mut tx, &self.context, id, &fit).await?;
         tx.commit().await?;
-        Ok(Playlist { id, profile, title, rule: rule.cloned(), created: now, updated: now })
+        Ok(Playlist { id, profile, title, rule: rule.cloned(), unreadable: None, created: now, updated: now })
     }
 
     /// Renames `profile`'s playlist, or gives it a rule (`Some(None)`
-    /// makes a smart one a list again, holding what it found for
-    /// `access`). `None` if there's no such playlist.
+    /// makes a smart one a list again, holding what its rule finds then for
+    /// `access`; one that's a list already isn't changed by it). `None` if
+    /// there's no such playlist.
     pub async fn change_playlist(
         &self,
         access: &Access,
@@ -192,19 +208,36 @@ impl Catalog {
         rule: Option<Option<&SmartRule>>,
     ) -> Result<Option<Playlist>, CatalogError> {
         let title = title.map(clean_title).transpose()?;
-        let Some(before) = self.playlist(profile, id).await? else { return Ok(None) };
-        let kept = match (&before.rule, rule) {
-            (Some(rule), Some(None)) => self
-                .evaluate_rule(access, profile, rule, RuleScope::Everywhere, 0, ENTRIES_AT_MOST as u32)
-                .await?
-                .items
-                .into_iter()
-                .map(|w| w.id)
-                .collect(),
-            _ => Vec::new(),
+        let Some(mut before) = self.playlist(profile, id).await? else { return Ok(None) };
+        let (mut tx, kept) = loop {
+            // Made a list, it would hold nothing, and its rule be lost.
+            if let (Some(problem), Some(None)) = (&before.unreadable, rule) {
+                return Err(CatalogError::Rule(problem.clone()));
+            }
+            let kept: Vec<Uuid> = match (&before.rule, rule) {
+                (Some(rule), Some(None)) => self
+                    .evaluate_rule(access, profile, rule, RuleScope::Everywhere, 0, ENTRIES_AT_MOST as u32)
+                    .await?
+                    .items
+                    .into_iter()
+                    .map(|w| w.id)
+                    .collect(),
+                _ => Vec::new(),
+            };
+            let tx = self.db.write().await?;
+            // As it is now, with the write held: what it found is found
+            // again should its rule have changed meanwhile.
+            let Some(now) = self.playlist(profile, id).await? else { return Ok(None) };
+            let same = (&now.rule, &now.unreadable) == (&before.rule, &before.unreadable);
+            before = now;
+            if same || !matches!(rule, Some(None)) {
+                break (tx, kept);
+            }
         };
+        if title.is_none() && matches!(rule, Some(None)) && before.rule.is_none() {
+            return Ok(Some(before));
+        }
         let now = self.context.now_ms();
-        let mut tx = self.db.write().await?;
         if let Some(title) = &title {
             retitle(&mut tx, profile, id, title).await?;
         }
@@ -216,6 +249,8 @@ impl Catalog {
             }
             Some(None) if before.rule.is_some() => {
                 sqlx::query!("UPDATE playlists SET rule = NULL WHERE id = ?1", id).execute(&mut *tx).await?;
+                // A title gone since it was found is left out.
+                let kept = still_there(&mut tx, &kept).await?;
                 append(&mut tx, &self.context, id, &kept).await?;
             }
             _ => {}
@@ -328,7 +363,7 @@ impl Catalog {
         // The new entries take the replaced ones' places, in order, those
         // over after the last of them: entries the caller doesn't see stay
         // where they were among them.
-        let replaced: std::collections::HashSet<&Uuid> = replaced.iter().collect();
+        let replaced: HashSet<&Uuid> = replaced.iter().collect();
         if let Some(last) = before.iter().rposition(|e| replaced.contains(e)) {
             let mut new = made.iter().map(|e| e.id);
             let mut order = Vec::with_capacity(before.len().max(made.len()));
@@ -575,8 +610,18 @@ impl Catalog {
     }
 }
 
-fn read_rule(rule: Option<&str>) -> Option<SmartRule> {
-    rule.and_then(|r| serde_json::from_str(r).ok()).and_then(|r| SmartRule::parse(&r).ok())
+/// Those of `works` that still have a record, in the order given.
+async fn still_there(tx: &mut Tx, works: &[Uuid]) -> Result<Vec<Uuid>, CatalogError> {
+    let ids = crate::ids_json(works);
+    let there: HashSet<Uuid> = sqlx::query_scalar!(
+        r#"SELECT id AS "id!: Uuid" FROM works WHERE id IN (SELECT unhex(value) FROM json_each(?1))"#,
+        ids
+    )
+    .fetch_all(&mut **tx)
+    .await?
+    .into_iter()
+    .collect();
+    Ok(works.iter().copied().filter(|w| there.contains(w)).collect())
 }
 
 /// Names `profile`'s playlist `title`, unless another of its has that name.
