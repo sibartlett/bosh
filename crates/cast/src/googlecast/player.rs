@@ -64,11 +64,12 @@ impl Player {
         media: &Media,
         launched: &Mutex<Launched>,
     ) -> Result<(Player, mpsc::Receiver<Event>), Failure> {
-        let got = |to: Launched| *launched.lock().unwrap_or_else(PoisonError::into_inner) = to;
+        let got = |to: Launched| std::mem::replace(&mut *launched.lock().unwrap_or_else(PoisonError::into_inner), to);
         if !connection.open(PLATFORM).await {
             return Err(Failure::Lost);
         }
-        got(Launched::Asked);
+        // As an earlier try of the cast's may have left it.
+        let before = got(Launched::Asked);
         let launch = connection
             .request(PLATFORM, NS_RECEIVER, json!({"type": "LAUNCH", "appId": DEFAULT_MEDIA_RECEIVER}))
             .await
@@ -89,7 +90,7 @@ impl Player {
                         }
                     }
                     Some("LAUNCH_ERROR" | "INVALID_REQUEST") if p["requestId"] == launch => {
-                        got(Launched::No);
+                        got(before);
                         return Err(Failure::NotStarted(reason(p)));
                     }
                     _ => {}

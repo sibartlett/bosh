@@ -96,6 +96,8 @@ export default function CastRemote(props: {
   onSwitch: (channel: string, opened: WatchOpened) => void;
   /** Another device, from the panel: the channel moves there from those it plays or starts on (`from`). */
   onMove: (target: Target, from: string[]) => void;
+  /** The channel has moved here: the server stopped it on the others. */
+  onMoved: () => void;
   /** Watch here: the device stopped, the channel plays in this browser. */
   onHere: () => void;
   onGuide: () => void;
@@ -189,13 +191,13 @@ export default function CastRemote(props: {
   /** The devices the channel moves here from, until it plays here: it may play on at each. */
   const leaving = useRef((props.opened?.moveFrom ?? []).filter((from) => from !== on));
   /**
-   * Whether the server lists `device` as playing something else, which this
-   * channel's Stop leaves alone. The channel may be starting there all the
-   * same: the server gives that up with the move.
+   * Whether the server lists `device` as playing something else than a
+   * channel of this profile's (`ours`), which Stop leaves alone. One may be
+   * starting there all the same: the server gives that up with the move.
    */
-  const playsOther = (device: string) => {
+  const playsOther = (device: string, ours: (id: string) => boolean = () => true) => {
     const there = currentRemote().targets.find((d) => d.id === device)?.state;
-    return !!there && there.playing !== "idle" && there.channel?.id !== channel;
+    return !!there && there.playing !== "idle" && !(there.channel && ours(there.channel.id));
   };
   /** Stops the channel on the devices it moves here from. Fails, saying why, while it may play on at one. */
   const stopLeaving = async () => {
@@ -231,9 +233,7 @@ export default function CastRemote(props: {
     if (attempt.n === 0 && phaseRef.current.kind === "playing") return;
     // Moving, the server says whether it plays there still: its answer comes in one step with the other devices' stop.
     const playsThere = target?.state.channel?.id === channel && target.state.playing !== "idle";
-    // On a page reached again it has moved by then: what the others play since isn't this move's.
-    if (attempt.n === 0 && playsThere && (props.opened?.again || !leaving.current.length)) {
-      leaving.current = [];
+    if (attempt.n === 0 && playsThere && !leaving.current.length) {
       setPhase({ kind: "playing" });
       if (props.opened?.replaces) void stopSession(props.opened.replaces, true);
       return;
@@ -257,7 +257,7 @@ export default function CastRemote(props: {
           session.current = answer.session;
           setPhase({ kind: "playing" });
           say(t("cast.said.playing", { name: answer.channel.name, device }));
-          // The server stopped it there.
+          if (leaving.current.length) latest.current.onMoved();
           leaving.current = [];
           return;
         case "busy":
@@ -440,7 +440,7 @@ export default function CastRemote(props: {
     if (uncast) await new Promise<void>((resolve) => (onReady.current = resolve));
     // Those it leaves first: the remote is this device's, should one of them play on.
     const failed = await stopLeaving()
-      .then(() => (uncast && playsOther(on) ? undefined : stopDevice()))
+      .then(() => (uncast && playsOther(on, (id) => id === channel) ? undefined : stopDevice()))
       .then(
         () => null,
         (error: Error) => error,
@@ -448,9 +448,9 @@ export default function CastRemote(props: {
     stopping.current = false;
     const waiting = unshown.current;
     unshown.current = null;
-    if (uncast) endReplaced();
     if (!failed || (!leaving.current.length && (nothingToStop(failed) || waiting?.answer.kind === "stopped"))) {
       stopped.current = true;
+      if (uncast) endReplaced();
       if (waiting) stopAgain(waiting.answer);
       if (mounted.current) next();
       return;

@@ -231,8 +231,6 @@ export interface WatchOpened {
   replaces?: string;
   /** The devices the channel moves from, stopped once it plays on the new one. */
   moveFrom?: string[];
-  /** The page was reached again (loaded, back or forward): where it moved from may play something since. */
-  again?: boolean;
   /** The device plays it already (changed channel there): the remote doesn't ask again. */
   started?: boolean;
   /** The device's name, for its remote while the server hasn't listed it. */

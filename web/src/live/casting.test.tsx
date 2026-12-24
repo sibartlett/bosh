@@ -1416,26 +1416,28 @@ test("Stop as the connection is lost with a channel's move stays, as the first d
   expect(sent.some((s) => s.route === "POST /api/v1/cast/channel")).toBe(true);
 });
 
-/** The remote of the den, on a page loaded again after Seven was moved there from the kitchen. */
-async function movedThenLoaded(targets: object[]) {
+test("a page loaded again after a move that didn't come to be moves the channel still", async () => {
   const sockets = remoteSockets();
   const sent = signedIn({ "POST /api/v1/cast/channel": () => started(seven, "t-den") });
-  start("/live/watch/ch101?on=t-den", { state: { moveFrom: ["t-kitchen"] } });
-  const socket = await connected(sockets, targets);
+  start("/live/watch/ch101?on=t-den", { state: { name: "Seven", moveFrom: ["t-kitchen"] } });
+  await connected(sockets, [playing(kitchen), den]);
   expect(await screen.findByText("Playing on")).toBeTruthy();
-  return { socket, casts: sent.filter((s) => s.route === "POST /api/v1/cast/channel") };
-}
-
-test("a page loaded again after a move that didn't come to be moves the channel still", async () => {
-  const { casts } = await movedThenLoaded([playing(kitchen), den]);
+  const casts = sent.filter((s) => s.route === "POST /api/v1/cast/channel");
   expect(casts.map((c) => c.body)).toEqual([{ device: "t-den", channel: "ch101", moves_from: ["t-kitchen"] }]);
+  // Moved, it's over: loaded again, or gone back to, the page stops nothing there.
+  await waitFor(() => expect(at.state).toEqual({ name: "Seven" }));
+  expect(at.current).toBe("/live/watch/ch101?on=t-den");
+  expect(screen.getByText("Playing on")).toBeTruthy();
 });
 
-test("a page loaded again after a move leaves alone what the first device plays since", async () => {
-  const { socket, casts } = await movedThenLoaded([playing(kitchen), playing(den)]);
-  expect(casts).toHaveLength(0);
-  await userEvent.click(screen.getByRole("button", { name: "Stop Seven on Living Room Apple TV" }));
-  expect(stopped(socket)).toEqual(["t-den"]);
+test("Stop before the devices are listed leaves nothing of a move, whichever channel plays on the first device", async () => {
+  const sockets = remoteSockets();
+  signedIn();
+  // Nine was chosen as Seven moved.
+  start("/live/watch/ch102?on=t-den", { state: { name: "Nine", moveFrom: ["t-kitchen"] } });
+  await userEvent.click(await screen.findByRole("button", { name: /^Stop/ }));
+  const socket = await connected(sockets, [playing(kitchen), den]);
+  await waitFor(() => expect(stopped(socket)).toEqual(["t-kitchen"]));
 });
 
 test("a channel chosen in the guide as another moves stops that one where it moved from", async () => {

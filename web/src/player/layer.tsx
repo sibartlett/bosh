@@ -94,14 +94,12 @@ export function LiveRoute() {
   const { t } = useTranslation(["player"]);
   const { channel } = useParams();
   const location = useLocation();
-  const how = useNavigationType();
   const watching = useWatching();
   const [waiting, setWaiting] = useState(false);
   useEffect(() => {
     if (!channel) return;
     const search = new URLSearchParams(location.search);
-    const state = (location.state as WatchOpened | null) ?? null;
-    const opened = state && how === "POP" ? { ...state, again: true } : state;
+    const opened = (location.state as WatchOpened | null) ?? null;
     const open = () => openLive(channel, opened, whereToWatch(channel, search, watching));
     if (!waitsForList(channel, search, watching)) {
       setWaiting(false);
@@ -332,6 +330,12 @@ function LiveLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
             onMove={(target, from) =>
               moveTo(target, { ...watching.opened, replaces: undefined, started: false, moveFrom: from })
             }
+            // Done: the page, reached again, moves it no more, whatever plays on the first device since.
+            onMoved={() => {
+              if (!full) return;
+              const state = { ...watching.opened, moveFrom: undefined };
+              navigate(`/live/watch/${watching.channel}?on=${on}`, { replace: true, state });
+            }}
             onHere={() => {
               // Watch here makes This browser where Play goes only if Play went to that device.
               if (playsOn(currentRemote())?.id === on) chooseTarget(null);
