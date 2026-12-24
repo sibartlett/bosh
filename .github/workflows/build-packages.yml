@@ -219,6 +219,10 @@ jobs:
         with:
           name: archive-x86_64-unknown-linux-musl
           path: archive
+      # Minutes, so a package is newer to DSM than any made before it,
+      # whichever workflow made them.
+      - name: Number the package
+        run: echo "BOSH_SPK_BUILD=$((($(date +%s) - $(date -ud 2026-01-01 +%s)) / 60))" >> "$GITHUB_ENV"
       - name: Build the package
         env:
           CHECKSUM: ${{ needs.archive.outputs.x86_64-unknown-linux-musl }}
@@ -226,13 +230,13 @@ jobs:
           (cd archive && sha256sum --check --strict <<<"$CHECKSUM")
           mkdir -p release
           tar -xzf archive/bosh-*-linux-x86_64-static.tar.gz -C release
-          BOSH_SPK_BUILD="$GITHUB_RUN_NUMBER" ./scripts/build-spk.sh release/bosh-*-linux-x86_64-static
+          ./scripts/build-spk.sh release/bosh-*-linux-x86_64-static
       - name: Check the package
         run: |
           fail() { echo "::error::$*"; exit 1; }
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
           # Without a pre-release's "-beta.1", which DSM doesn't take.
-          spk_version="${version%%-*}-$GITHUB_RUN_NUMBER"
+          spk_version="${version%%-*}-$BOSH_SPK_BUILD"
           spk="dist/bosh-$version-synology-x86_64.spk"
           test -f "$spk" || fail "no $spk"
           # Read once: grep -q stopping early under pipefail would fail a pipe.

@@ -124,8 +124,8 @@ it covers.
   (or **ffmpeg7**) and **SynoCli Video Driver** installed, and Bosh's
   Docker container (SYN-1) stopped, since both use port 2674. Two
   packages from the Packages workflow (the `synology-package` artifact):
-  an older commit's and the one under test, whose versions end in their
-  runs' numbers (`0.0.0-123`). Install as
+  an older commit's and the one under test, whose versions end in when
+  they were built (`0.0.0-513600`). Install as
   [deploy/synology/README.md](../deploy/synology/README.md) says.
 - Do:
   1. Before FFmpeg is installed, or with it stopped and uninstalled, try

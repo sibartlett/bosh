@@ -19,7 +19,11 @@ on:
   pull_request:
     paths:
       - .github/workflows/release.yml
+      - .github/workflows/build-packages.yml
       - scripts/release.mjs
+      - scripts/build.sh
+      - scripts/build-spk.sh
+      - deploy/docker/Dockerfile
 
 permissions: {}
 
@@ -29,8 +33,10 @@ defaults:
     shell: bash
 
 concurrency:
-  # Releases never overlap. A dry run waits for nothing.
-  group: release-${{ inputs.publish && 'publish' || github.event_name == 'pull_request' && github.ref || github.run_id }}
+  # A new push to a pull request replaces its dry run. Runs by hand wait for
+  # nothing, so one held for approval doesn't hold up another: only their
+  # publish jobs take turns.
+  group: release-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Actions are pinned to commits.
@@ -53,16 +59,19 @@ jobs:
       environment: ${{ steps.plan.outputs.environment }}
     steps:
       # With the tags, and the default branch to compare the workflows with.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - id: plan
+      - &plan
+        id: plan
         env:
           GH_TOKEN: ${{ github.token }}
           PUBLISH: ${{ inputs.publish }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: node scripts/release.mjs plan
+      - run: cat summary.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-notes
@@ -224,15 +233,35 @@ jobs:
           subject-name: ${{ needs.plan.outputs.image }}
           subject-digest: ${{ needs.check.outputs.image }}
 
+  # The approval can come weeks after the plan. Other versions may be out by
+  # now, which decides the image's tags, or the default branch's workflows
+  # changed, which decides whether the next job may make the tag.
+  confirm:
+    name: Plan again, now it's approved
+    needs: attest
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      latest: ${{ steps.plan.outputs.latest }}
+      image-tags: ${{ steps.plan.outputs.image-tags }}
+      other-tags: ${{ steps.plan.outputs.other-tags }}
+    steps:
+      - *history
+      - *plan
+
   # Runs only after `attest`, and so after the approval. Everything that can
   # fail comes before anything is public: the files go into a draft and the
   # image up without a tag. "Re-run failed jobs" goes on from any point.
   publish:
     name: Publish
-    needs: [plan, check, attest]
+    needs: [plan, check, attest, confirm]
     if: inputs.publish
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    concurrency: release-publish
     permissions:
       contents: write # the tag and the release
       packages: write # the Docker image
@@ -261,11 +290,21 @@ jobs:
             gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --source-digest "$GITHUB_SHA" \
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
           done < SHA256SUMS
-      - name: Find the tag, if it was made before
+      # Failed jobs that are run again have the plan of the first time.
+      - name: Look at the tags
         id: tag
+        env:
+          OTHER_TAGS: ${{ needs.confirm.outputs.other-tags }}
         run: |
+          repository="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          others=$(git ls-remote --refs "$repository" 'refs/tags/v*' |
+            awk -v own="refs/tags/$TAG" '$2 != own { print substr($2, 11) }' | LC_ALL=C sort | paste -sd ' ' -)
+          if [ "$others" != "$OTHER_TAGS" ]; then
+            echo "::error::The version tags have changed since this was planned, from '$OTHER_TAGS' to '$others' (docs/RELEASING.md#when-it-fails)"
+            exit 1
+          fi
           # An annotated tag's commit is on a second line, after its own object.
-          on=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "refs/tags/$TAG" "refs/tags/$TAG^{}" | tail -n1 | cut -f1)
+          on=$(git ls-remote "$repository" "refs/tags/$TAG" "refs/tags/$TAG^{}" | tail -n1 | cut -f1)
           if [ -n "$on" ] && [ "$on" != "$GITHUB_SHA" ]; then
             echo "::error::$TAG is already a tag, on $on"
             exit 1
@@ -307,14 +346,14 @@ jobs:
         env:
           EXISTS: ${{ steps.tag.outputs.exists }}
           ID: ${{ steps.draft.outputs.id }}
-          LATEST: ${{ needs.plan.outputs.latest }}
+          LATEST: ${{ needs.confirm.outputs.latest }}
         run: |
           [ -n "$EXISTS" ] || gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" --silent
           url=$(gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$ID" -F draft=false -f make_latest="$LATEST" --jq .html_url)
-          echo "Published [Bosh $VERSION]($url)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Published [Bosh $VERSION]($url) and the image \`$IMAGE@$DIGEST\`, tagged:"$'\n' >> "$GITHUB_STEP_SUMMARY"
       - name: Tag the image
         env:
-          TAGS: ${{ needs.plan.outputs.image-tags }}
+          TAGS: ${{ needs.confirm.outputs.image-tags }}
         run: |
           for tag in $TAGS; do
             skopeo copy --all --preserve-digests "docker://$IMAGE@$DIGEST" "docker://$IMAGE:$tag"

@@ -16,7 +16,9 @@ import {
   environmentErrors,
   imageName,
   moveUnreleased,
+  newestRun,
   notesPage,
+  otherTags,
   parseVersion,
   prepare,
   publishedAs,
@@ -70,6 +72,8 @@ function sample(changelog = "# Changelog\n\n## [Unreleased]\n\n### Added\n\n- A 
     `${JSON.stringify({ openapi: "3.1.0", info: { title: "Bosh", version: "0.0.0" }, version: "0.0.0" }, null, 2)}\n`,
   );
   writeFileSync(join(root, "CHANGELOG.md"), changelog);
+  // As Finder leaves.
+  writeFileSync(join(root, "crates/.DS_Store"), "");
   return root;
 }
 
@@ -224,20 +228,47 @@ test("a dry run away from a release branch is of the next minor version", () => 
 });
 
 test("the environments must be there, limited to release branches, and publishing approved", () => {
-  const branches = { protected_branches: false, custom_branch_policies: true };
+  const custom = { protected_branches: false, custom_branch_policies: true };
+  const branches = (...names) => ({ branch_policies: names.map((name) => ({ name, type: "branch" })) });
   const reviewed = { type: "required_reviewers", reviewers: [{ type: "User" }] };
   expect(environmentErrors("release", null)).toEqual(["There is no environment named release"]);
-  expect(environmentErrors("release", { deployment_branch_policy: null, protection_rules: [] })).toHaveLength(2);
-  expect(environmentErrors("release", { deployment_branch_policy: branches, protection_rules: [reviewed] })).toEqual(
-    [],
-  );
-  expect(environmentErrors("release-build", { deployment_branch_policy: branches, protection_rules: [] })).toEqual([]);
+  expect(
+    environmentErrors("release", { deployment_branch_policy: null, protection_rules: [] }, branches()),
+  ).toHaveLength(2);
+  const keys = (policy, policies) =>
+    environmentErrors("release-build", { deployment_branch_policy: policy, protection_rules: [] }, policies);
+  expect(keys(custom, branches("release/*"))).toEqual([]);
+  expect(keys(custom, branches("release/*", "*"))).toHaveLength(1);
+  expect(keys(custom, branches())).toHaveLength(1);
+  expect(keys(custom, { branch_policies: [{ name: "release/*", type: "tag" }] })).toHaveLength(1);
+  expect(keys({ protected_branches: true, custom_branch_policies: false }, branches("release/*"))).toHaveLength(1);
+  expect(
+    environmentErrors(
+      "release",
+      { deployment_branch_policy: custom, protection_rules: [reviewed] },
+      branches("release/*"),
+    ),
+  ).toEqual([]);
 });
 
 test("the job that waits for approval names the environment that was looked at", () => {
   const workflow = Bun.YAML.parse(readFileSync(join(repository, ".github/workflows/release.yml"), "utf8"));
   expect(workflow.jobs.attest.environment).toBe(APPROVAL);
   expect(workflow.jobs.publish.needs).toContain("attest");
+  expect(workflow.jobs.confirm.needs).toContain("attest");
+});
+
+test("a pull request's run doesn't count, as it tested the branch merged with another", () => {
+  const dispatched = { event: "workflow_dispatch", conclusion: "failure" };
+  expect(newestRun({ workflow_runs: [{ event: "pull_request", conclusion: "success" }, dispatched] })).toBe(dispatched);
+  expect(newestRun({ workflow_runs: [{ event: "pull_request", conclusion: "success" }] })).toBeUndefined();
+  expect(newestRun(null)).toBeUndefined();
+});
+
+test("the other version tags are listed as the publish job lists them", () => {
+  const tags = ["v0.2.0", "v0.1.0", "vnext", "other", "v0.10.0"].map((name) => ({ name }));
+  expect(otherTags(tags, "v0.2.0")).toBe("v0.1.0 v0.10.0 vnext");
+  expect(otherTags([], "v0.1.0")).toBe("");
 });
 
 test("each check that hasn't passed on the commit is named, with how to run it", () => {

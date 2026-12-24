@@ -12,7 +12,7 @@
 //   node scripts/release.mjs files <folder>    checks the built files and writes their SHA256SUMS
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -57,7 +57,9 @@ const lockEntry = (name) => new RegExp(`(\\[\\[package\\]\\]\nname = "${name}"\n
 /** The crates that take the workspace's version. The bench tool has one of its own. */
 export function crates(root) {
   return readdirSync(join(root, "crates"))
-    .map((folder) => readFileSync(join(root, "crates", folder, "Cargo.toml"), "utf8"))
+    .map((folder) => join(root, "crates", folder, "Cargo.toml"))
+    .filter((manifest) => existsSync(manifest))
+    .map((manifest) => readFileSync(manifest, "utf8"))
     .filter((manifest) => /^version\.workspace = true$/m.test(manifest))
     .map((manifest) => manifest.match(/^name = "(.*)"$/m)[1]);
 }
@@ -181,6 +183,12 @@ export function releasedVersions(tags) {
   );
 }
 
+/** The version tags but `own`, as the publish job lists them. */
+export function otherTags(tags, own) {
+  const names = tags.map(({ name }) => name).filter((name) => name.startsWith("v") && name !== own);
+  return names.sort().join(" ");
+}
+
 /** Why `version` can't be released from `branch` at `commit`. */
 export function releaseErrors({ version, branch, commit, released }) {
   const errors = [];
@@ -200,14 +208,17 @@ export const APPROVAL = "release";
 export const KEYS = "release-build";
 
 /**
- * Why an environment isn't ready, from GitHub's answer about it (null when
- * there's none). GitHub makes one a job names and doesn't find, with no
- * protection at all, so they're looked at first.
+ * Why an environment isn't ready, from GitHub's answers about it and the
+ * branches it takes (null when there's none). GitHub makes one a job names
+ * and doesn't find, with no protection at all, so they're looked at first.
  */
-export function environmentErrors(name, found) {
+export function environmentErrors(name, found, policies) {
   if (!found) return [`There is no environment named ${name}`];
   const errors = [];
-  if (!found.deployment_branch_policy) errors.push(`The environment ${name} takes any branch: limit it to release/*`);
+  // "Protected branches only" takes every branch while none is protected.
+  const patterns = found.deployment_branch_policy?.custom_branch_policies ? (policies?.branch_policies ?? []) : [];
+  if (!patterns.length || patterns.some((policy) => policy.type === "tag" || !policy.name.startsWith("release/")))
+    errors.push(`The environment ${name} takes other branches than release/*: limit it to those`);
   const reviewers = found.protection_rules?.find((rule) => rule.type === "required_reviewers")?.reviewers;
   if (name === APPROVAL && !reviewers?.length) errors.push(`The environment ${name} has no required reviewers`);
   return errors;
@@ -215,6 +226,14 @@ export function environmentErrors(name, found) {
 
 /** The workflows that must have passed on the commit a release is made from. */
 export const CHECKS = ["server.yml", "web.yml", "repo.yml"];
+
+/**
+ * The newest run that tested the commit itself. A pull request's is listed
+ * under its branch's commit, but ran on that merged with the base.
+ */
+export function newestRun(answer) {
+  return answer?.workflow_runs.find((run) => run.event !== "pull_request");
+}
 
 /** `runs` is the newest run of each on the commit, if there is one. */
 export function checkErrors(runs, branch) {
@@ -310,13 +329,12 @@ function plan(root, env) {
   const current = currentVersion(root);
   const version = parseVersion(trial ? trialVersion(current) : current);
   const tags = git("for-each-ref", "refs/tags", "--format=%(refname:short) %(objectname) %(*objectname)");
-  const released = releasedVersions(
-    tags
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => line.split(" "))
-      .map(([name, object, commit]) => ({ name, commit: commit || object })),
-  );
+  const tagged = tags
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => line.split(" "))
+    .map(([name, object, commit]) => ({ name, commit: commit || object }));
+  const released = releasedVersions(tagged);
   const errors = versionErrors(root);
   let notes = "";
   try {
@@ -335,12 +353,16 @@ function plan(root, env) {
     const setup = [];
     const repository = `repos/${env.GITHUB_REPOSITORY}`;
     for (const name of [APPROVAL, KEYS]) {
-      const found = github(`${repository}/environments/${name}`);
-      setup.push(...environmentErrors(name, found));
+      const at = `${repository}/environments/${name}`;
+      const found = github(at);
+      setup.push(...environmentErrors(name, found, found && github(`${at}/deployment-branch-policies`)));
       if (name === KEYS && found) environment = name;
     }
     const newest = (file) =>
-      github(`${repository}/actions/workflows/${file}/runs?head_sha=${env.GITHUB_SHA}&per_page=1`)?.workflow_runs[0];
+      newestRun(github(`${repository}/actions/workflows/${file}/runs?head_sha=${env.GITHUB_SHA}&per_page=100`));
+    // GitHub answers for a published release here, never for a draft.
+    if (github(`${repository}/releases/tags/v${version.text}`))
+      setup.push(`${version.text} is already released. If its image has no tags, see docs/RELEASING.md#when-it-fails`);
     setup.push(...checkErrors(Object.fromEntries(CHECKS.map((file) => [file, newest(file)])), branch));
     if (!released.some((other) => other.text === version.text) && workflowsDiffer(env.DEFAULT_BRANCH))
       setup.push(
@@ -364,6 +386,8 @@ function plan(root, env) {
     latest: as.latest,
     image: imageName(env.GITHUB_REPOSITORY),
     "image-tags": as.tags.join(" "),
+    // The publish job stops when there are others by then.
+    "other-tags": otherTags(tagged, `v${version.text}`),
     environment,
   };
   const lines = Object.entries(outputs).map(([key, value]) => `${key}=${value}\n`);
@@ -371,18 +395,17 @@ function plan(root, env) {
   console.log(lines.join(""));
   const page = notesPage(notes, version.text, env.GITHUB_REPOSITORY);
   writeFileSync(join(root, "notes.md"), page);
-  if (env.GITHUB_STEP_SUMMARY)
-    appendFileSync(
-      env.GITHUB_STEP_SUMMARY,
-      `## Bosh ${version.text}${publish ? "" : " (dry run)"}\n\n` +
-        `- Commit \`${env.GITHUB_SHA}\`, tag \`${outputs.tag}\`\n` +
-        `- ${version.pre ? "A pre-release" : as.latest ? "The latest release" : "Not the latest release"}\n` +
-        as.tags.map((tag) => `- \`${outputs.image}:${tag}\`\n`).join("") +
-        releaseFiles(version.text)
-          .map((name) => `- \`${name}\`\n`)
-          .join("") +
-        `\n### Notes\n\n${page}`,
-    );
+  writeFileSync(
+    join(root, "summary.md"),
+    `## Bosh ${version.text}${publish ? "" : " (dry run)"}\n\n` +
+      `- Commit \`${env.GITHUB_SHA}\`, tag \`${outputs.tag}\`\n` +
+      `- ${version.pre ? "A pre-release" : as.latest ? "The latest release" : "Not the latest release"}\n` +
+      as.tags.map((tag) => `- \`${outputs.image}:${tag}\`\n`).join("") +
+      releaseFiles(version.text)
+        .map((name) => `- \`${name}\`\n`)
+        .join("") +
+      `\n### Notes\n\n${page}`,
+  );
 }
 
 function files(folder, env) {
@@ -410,7 +433,7 @@ function main([command, argument, ...rest]) {
   console.log(currentVersion(root));
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   try {
     main(process.argv.slice(2));
   } catch (error) {

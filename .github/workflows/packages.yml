@@ -47,7 +47,10 @@ jobs:
   publish:
     name: Publish the image
     needs: build
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    # The images were both built and checked. The archives don't matter to it.
+    if: >-
+      ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      needs.build.outputs.amd64 && needs.build.outputs.arm64 }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

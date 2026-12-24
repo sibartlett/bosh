@@ -20,7 +20,7 @@ works](#how-it-works)
 
 Set these up once, and again after the repository moves to another owner if
 they didn't move with it. The workflow stops before building anything when one
-of the first three is missing.
+of the first two is missing.
 
 1. **Approval.** Settings → Environments → New environment, named `release`.
    Tick **Required reviewers** and add who approves releases. Leave **Prevent
@@ -91,7 +91,8 @@ This releases 0.1.0. Run the commands from the repository's root.
    `release`. The rest takes a few minutes. To stop instead, reject it.
 7. **Bring the version back to `main`**: a branch from `main` with the
    version's commit (`git cherry-pick`), and a pull request. Where `main` has
-   new entries under Unreleased, keep them there.
+   new entries under Unreleased, keep them there. When `main` is already at a
+   later version, bring only the changelog's section.
 
 ## Pre-releases
 
@@ -117,10 +118,21 @@ with `git cherry-pick`, add its changelog line, and go on from
   uploads everything to where only the project looks (a draft release, and an
   image with no tag), then makes the tag, publishes the draft and tags the
   image. A second try takes up what the first left.
+- **"The version tags have changed"**: another version came out after the
+  plan, so the image's tags may no longer be right. If this version isn't
+  released yet, run the workflow again. If it is, and only its image has no
+  tag, give it its own by the digest in the run's summary, and any other that
+  still belongs to it:
+
+  ```sh
+  docker buildx imagetools create -t ghcr.io/<owner>/bosh:0.1.1 ghcr.io/<owner>/bosh@sha256:…
+  ```
+
 - **"The workflows here aren't main's"**: GitHub refuses a workflow's request
   to tag a commit whose workflow files differ from the default branch's. Push
   the tag yourself with the command the message gives, then run the workflow
-  again. It takes a tag that's already on its commit.
+  again, or after the approval re-run the failed jobs. It takes a tag that's
+  already on its commit.
 - **To give up** after a failed publish, delete the draft under Releases, and
   the tag if there is one (`git push origin :refs/tags/v0.1.0`). The image
   without a tag can be deleted from the package's page.
@@ -174,16 +186,17 @@ it to that workflow, add
 | Build | [Build packages](../.github/workflows/build-packages.yml), as the Packages workflow runs it, with no caches: each job says the SHA-256 of what it made | Read the code; sees the keys |
 | Check what was built | Compares the files with those checksums, writes `SHA256SUMS`, joins the two images into one and tries publishing it to a registry on the runner | Read the code |
 | Approve and attest | Waits for the approval, then signs the checksums and the image's digest | Sign and store attestations |
+| Plan again, now it's approved | The first job's work once more, since the approval may come weeks later | Read the code and the Actions runs |
 | Publish | Compares everything with what was signed, then publishes | Write releases, tags and packages |
 
-- The last two jobs run none of the repository's code.
+- The jobs that sign and publish run none of the repository's code.
 - Any branch can have a dry run. Away from a release branch, the files are
   built as the next minor version's first beta (`0.1.0-beta.1` from 0.0.0). A
-  pull request that changes `release.yml` or `release.mjs` gets one by itself,
-  compiled from the usual caches and with a stand-in for the keys.
+  pull request that changes the release's workflows or scripts gets one by
+  itself, compiled from the usual caches and with a stand-in for the keys, so
+  its files can't reach TMDB.
+- A run that waits for approval holds up no other. If another version is
+  released meanwhile, the tags are worked out again after the approval.
 - The owner's name comes from the repository, so moving it needs no change
   here. A few addresses elsewhere have it written out:
   `git grep -i "github.com.*/bosh"` finds them.
-- The Synology package's [own version](../deploy/synology/README.md) ends in
-  the workflow's run number, which renaming `release.yml` would start again:
-  a newer package would then not upgrade an older one of the same version.

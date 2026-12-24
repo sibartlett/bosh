@@ -7,8 +7,8 @@
 # Output: <out dir>/bosh-<version>-synology-x86_64.spk (default: dist).
 # BOSH_SPK_BUILD=<number> adds a build number to the package's version
 # (<version>-<number>), so packages of one version from different commits
-# upgrade one another in Package Center; CI gives its run number. DSM takes
-# only numbers in a version, so 1.2.0-beta.1 is 1.2.0-<number> to it, and
+# upgrade one another in Package Center; CI gives the minutes since 2026
+# began. DSM takes only numbers in a version, so 1.2.0-beta.1 is 1.2.0-<number> to it, and
 # needs the number to come before the next beta and 1.2.0. The file's name
 # has the version alone.
 # What the package does is in deploy/synology/README.md.
