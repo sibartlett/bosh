@@ -1085,16 +1085,14 @@ mod tests {
 
     async fn kept() -> (tempfile::TempDir, Proxies) {
         let dir = tempfile::tempdir().unwrap();
-        let db = Db::open(&dir.path().join("bosh.db")).await.unwrap();
-        db.migrate().await.unwrap();
+        let db = db::migrated(&dir.path().join("bosh.db")).await;
         (dir, Proxies::kept(Context::system(), db).await.unwrap())
     }
 
     /// As [`kept`], its time moved by the test.
     async fn kept_at(clock: &Arc<ManualClock>) -> (tempfile::TempDir, Proxies) {
         let dir = tempfile::tempdir().unwrap();
-        let db = Db::open(&dir.path().join("bosh.db")).await.unwrap();
-        db.migrate().await.unwrap();
+        let db = db::migrated(&dir.path().join("bosh.db")).await;
         let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(1)));
         (dir, Proxies::kept(context, db).await.unwrap())
     }
@@ -1144,8 +1142,7 @@ mod tests {
     #[tokio::test]
     async fn one_written_by_hand_otherwise_is_removed() {
         let dir = tempfile::tempdir().unwrap();
-        let db = Db::open(&dir.path().join("bosh.db")).await.unwrap();
-        db.migrate().await.unwrap();
+        let db = db::migrated(&dir.path().join("bosh.db")).await;
         let mut tx = db.write().await.unwrap();
         sqlx::query("INSERT INTO proxies_trusted (network, added) VALUES ('127.0.0.1/32', 0)")
             .execute(&mut *tx)

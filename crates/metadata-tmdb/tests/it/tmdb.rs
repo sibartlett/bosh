@@ -20,8 +20,7 @@ struct Setup {
 
 async fn setup(fake: &FakeTmdb) -> Setup {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let mut registry = Registry::new();
     registry.register(Arc::new(Tmdb::at(fake.api()))).unwrap();
     let connections =

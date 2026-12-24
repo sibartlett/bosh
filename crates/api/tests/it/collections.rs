@@ -20,6 +20,8 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::Served;
+
 /// The owner, an administrator.
 const OWNER: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: true };
 /// A member's main profile, with no limits.
@@ -49,7 +51,7 @@ struct Server {
     catalog: catalog::Catalog,
     clock: Arc<ManualClock>,
     blobs: metadata::Blobs,
-    api: Api,
+    api: Served,
 }
 
 const TITLES: [&str; 3] = ["Heat (1995)", "Alien (1979)", "Arrival (2016)"];
@@ -120,7 +122,7 @@ async fn server() -> Server {
     );
     let blobs = metadata::Blobs::new(dir.path().join("blobs"));
     let api = api.with_blobs(blobs.clone());
-    Server { _dir: dir, _media: media, db, catalog, clock, blobs, api }
+    Server { _dir: dir, _media: media, db, catalog, clock, blobs, api: api.into() }
 }
 
 impl Server {

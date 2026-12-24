@@ -1780,8 +1780,7 @@ mod tests {
     #[tokio::test]
     async fn a_use_not_written_yet_keeps_its_sign_in() {
         let dir = tempfile::tempdir().unwrap();
-        let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-        db.migrate().await.unwrap();
+        let db = db::migrated(&dir.path().join("bosh.db")).await;
         let clock = Arc::new(context::ManualClock::at_unix_secs(1_795_000_000));
         let context = Context::new(clock.clone(), Arc::new(context::SeededRandom::new(5)));
         let accounts = Accounts::new(context, db.clone());

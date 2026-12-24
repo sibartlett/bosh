@@ -25,6 +25,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::AppState;
+use crate::activity::SourceView;
 use crate::auth::PeerAddress;
 use crate::error::{ApiError, ErrorCode};
 
@@ -247,6 +248,9 @@ pub(crate) struct HlsBody {
     /// The audio codecs its streams take, by FFprobe's names, the first
     /// choice first; empty, every one it decodes. AAC is always taken.
     audio: Vec<String>,
+    /// The same of its fMP4 streams alone, where they take fewer; empty,
+    /// as `audio`.
+    fmp4_audio: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, ToSchema, Default)]
@@ -305,6 +309,7 @@ impl ProfileBody {
                 variants: h.variants,
                 subtitles: false,
                 audio: h.audio,
+                fmp4_audio: h.fmp4_audio,
             }),
             screen: self.screen.map(|s| Screen { width: s.width, height: s.height }),
             part_lists: self.part_lists,
@@ -547,6 +552,9 @@ pub(crate) struct PartAnswer {
     /// What the stream that joins the parts sends in this one; null for a
     /// copy of one file, or played as it is.
     output: Option<OutputAnswer>,
+    /// Its file as it is, with the audio track of its own that plays; null
+    /// for a copy of one file, or where it wasn't read.
+    source: Option<SourceView>,
 }
 
 /// The subtitles a session shows.
@@ -690,6 +698,7 @@ impl Decision {
                     start_ms: p.start_ms,
                     duration_ms: p.duration_ms,
                     output: p.output.as_ref().map(OutputAnswer::from),
+                    source: p.source.as_ref().map(SourceView::from),
                 })
                 .collect(),
             seekable: true,
@@ -1438,16 +1447,20 @@ mod tests {
 
     #[test]
     fn a_profile_says_the_sound_its_streams_take() {
+        use playback::output::SegmentFormat::{Fmp4, Ts};
         let said = |hls: serde_json::Value| {
             let body: ProfileBody = serde_json::from_value(serde_json::json!({ "hls": hls })).unwrap();
             body.into_profile()
         };
         let older = said(serde_json::json!({ "segments": ["fmp4"], "variants": true, "audio": ["eac3", "aac"] }));
-        assert!(older.streams_audio("eac3") && !older.streams_audio("opus"));
+        assert!(older.streams_audio("eac3", Fmp4) && !older.streams_audio("opus", Fmp4));
         let unknown = said(serde_json::json!({ "segments": ["fmp4"], "audio": ["mp4a.40.2"] }));
-        assert!(unknown.streams_audio("aac") && !unknown.streams_audio("opus"));
+        assert!(unknown.streams_audio("aac", Fmp4) && !unknown.streams_audio("opus", Fmp4));
         // One that doesn't say takes whatever it decodes.
-        assert!(said(serde_json::json!({ "segments": ["fmp4"] })).streams_audio("opus"));
+        assert!(said(serde_json::json!({ "segments": ["fmp4"] })).streams_audio("opus", Fmp4));
+        // MP3 in MPEG-TS alone.
+        let mp3 = said(serde_json::json!({ "audio": ["mp3", "aac"], "fmp4_audio": ["aac"] }));
+        assert!(mp3.streams_audio("mp3", Ts) && !mp3.streams_audio("mp3", Fmp4));
     }
 
     #[test]

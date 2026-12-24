@@ -7,7 +7,7 @@
 
 use std::convert::Infallible;
 
-use api::Api;
+use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, StatusCode};
 use axum::response::Response;
@@ -28,12 +28,12 @@ struct Household {
 }
 
 /// Asks for `uri`, naming `profile` by the header when there's one.
-async fn ask(api: &Api, method: Method, uri: &str, cookie: &str, profile: Option<&str>, body: Body) -> Response {
+async fn ask(routes: Router, method: Method, uri: &str, cookie: &str, profile: Option<&str>, body: Body) -> Response {
     let mut request = web_request(method, uri, &[cookie], Some(Value::Null)).map(|_| body);
     if let Some(profile) = profile {
         request.headers_mut().insert("x-bosh-profile", profile.parse().unwrap());
     }
-    api.router().oneshot(request).await.unwrap()
+    routes.oneshot(request).await.unwrap()
 }
 
 /// An answer's status, and its body without the request's own id.
@@ -59,16 +59,17 @@ impl Household {
     }
 
     async fn get(&self, uri: &str, profile: Option<&str>) -> (StatusCode, Value) {
-        told(ask(&self.server.api, Method::GET, uri, &self.cookie, profile, Body::empty()).await).await
+        told(ask(self.server.api.router(), Method::GET, uri, &self.cookie, profile, Body::empty()).await).await
     }
 
     async fn send(&self, method: Method, uri: &str, profile: Option<&str>, body: Value) -> (StatusCode, Value) {
-        told(ask(&self.server.api, method, uri, &self.cookie, profile, Body::from(body.to_string())).await).await
+        told(ask(self.server.api.router(), method, uri, &self.cookie, profile, Body::from(body.to_string())).await)
+            .await
     }
 
     /// Opens a stream, as an `EventSource` does: with no header of its own.
     async fn open(&self, uri: &str) -> Response {
-        ask(&self.server.api, Method::GET, uri, &self.cookie, None, Body::empty()).await
+        ask(self.server.api.router(), Method::GET, uri, &self.cookie, None, Body::empty()).await
     }
 
     /// Another tab switches the session.
@@ -81,16 +82,17 @@ impl Household {
     /// kid as its body comes in: it's read once the request was let in, and
     /// another tab's request, in a task of its own, switches just then.
     async fn switched_meanwhile(&self, method: Method, uri: &str, change: Value) -> (StatusCode, Option<String>) {
-        let (api, cookie) = (self.server.api.clone(), self.cookie.clone());
+        let (routes, cookie) = (self.server.api.router(), self.cookie.clone());
         let to = json!({ "profile": self.kid }).to_string();
         let body = Body::from_stream(futures_util::stream::once(async move {
             let switched = tokio::spawn(async move {
-                ask(&api, Method::POST, "/api/v1/auth/switch", &cookie, None, Body::from(to)).await.status()
+                ask(routes, Method::POST, "/api/v1/auth/switch", &cookie, None, Body::from(to)).await.status()
             });
             assert_eq!(switched.await.unwrap(), StatusCode::OK);
             Ok::<_, Infallible>(change.to_string())
         }));
-        let (status, body) = told(ask(&self.server.api, method, uri, &self.cookie, Some(&self.sam), body).await).await;
+        let (status, body) =
+            told(ask(self.server.api.router(), method, uri, &self.cookie, Some(&self.sam), body).await).await;
         (status, body["code"].as_str().map(str::to_owned))
     }
 
@@ -156,7 +158,7 @@ async fn a_request_is_held_to_the_profile_it_names() {
 
     // Signed out says so, not that the profile switched.
     let signed_out = |cookie: &'static str| {
-        ask(&house.server.api, Method::GET, "/api/v1/playlists", cookie, Some(sam), Body::empty())
+        ask(house.server.api.router(), Method::GET, "/api/v1/playlists", cookie, Some(sam), Body::empty())
     };
     assert_eq!(signed_out("").await.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(signed_out("bosh_session=0123").await.status(), StatusCode::UNAUTHORIZED);

@@ -70,3 +70,18 @@ test("streams take what their own player does: hls.js or Safari", () => {
   expect(hlsJs.audio_decode).toEqual(expect.arrayContaining(["eac3", "ac3", "mp3"]));
   expect(hlsJs.hls?.audio).toEqual(["mp3", "aac"]);
 });
+
+test("MP3 is copied into fMP4 only where the browser takes it there, and into MPEG-TS as before", () => {
+  const mseHls = 'video/mp4; codecs="avc1.42E01E,mp4a.40.2"';
+  // What browsers say of MP3 in MP4 by its own name, and by the one the server's playlist gives it.
+  const claimed = 'audio/mp4; codecs="mp3"';
+  const taken = 'audio/mp4; codecs="mp4a.40.34"';
+  const sends = (native: boolean, ...types: string[]) => {
+    mse(native ? [] : [mseHls, ...types]);
+    return deviceProfile(element([h264, "audio/mpeg", ...(native ? [hls, ...types] : [])])).hls;
+  };
+  for (const native of [true, false]) {
+    expect(sends(native, "audio/mpeg", claimed)).toMatchObject({ audio: ["mp3", "aac"], fmp4_audio: ["aac"] });
+    expect(sends(native, "audio/mpeg", taken)).toMatchObject({ audio: ["mp3", "aac"], fmp4_audio: ["mp3", "aac"] });
+  }
+});

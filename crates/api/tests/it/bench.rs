@@ -222,8 +222,7 @@ impl Library {
 
 /// The libraries: two of movies, one of shows, each with a folder.
 async fn libraries(dir: &Path) -> Library {
-    let db = db::Db::open(&dir.join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = crate::database(dir).await;
     let clock = Arc::new(ManualClock::at_unix_secs(NOW_SECS));
     let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(7)));
     let mut tx = db.write().await.unwrap();

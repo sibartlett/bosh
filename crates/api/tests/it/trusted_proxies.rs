@@ -16,11 +16,13 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
+use crate::Served;
+
 const PASSWORD: &str = "correct horse battery";
 /// Caddy, on the server's own computer.
 const PROXY: &str = "127.0.0.1";
 
-async fn api() -> (tempfile::TempDir, Api, Accounts) {
+async fn api() -> (tempfile::TempDir, Served, Accounts) {
     let dir = tempfile::tempdir().unwrap();
     let db = crate::database(dir.path()).await;
     let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
@@ -43,13 +45,13 @@ async fn api() -> (tempfile::TempDir, Api, Accounts) {
         Arc::new(SessionAuth::new(accounts.clone())),
     )
     .with_trusted_proxies(proxies::Trusted::parse("127.0.0.1, ::1").unwrap());
-    (dir, api, accounts)
+    (dir, api.into(), accounts)
 }
 
 /// A request as the web client sends it, from `peer`, with
 /// `X-Forwarded-For: forwarded` when there's one.
 async fn send(
-    api: &Api,
+    api: &Served,
     peer: &str,
     forwarded: Option<&str>,
     method: Method,
@@ -88,7 +90,7 @@ fn cookie(response: &Response) -> String {
 }
 
 /// Sam, the owner, set up at home through the proxy: Sam's cookie.
-async fn set_up(api: &Api, accounts: &Accounts) -> String {
+async fn set_up(api: &Served, accounts: &Accounts) -> String {
     let code = accounts.setup_code().await.unwrap().unwrap();
     let body = json!({ "code": code, "name": "Sam", "password": PASSWORD });
     let response = send(api, PROXY, Some("192.168.1.20"), Method::POST, "/api/v1/auth/setup", None, Some(body)).await;
@@ -96,13 +98,13 @@ async fn set_up(api: &Api, accounts: &Accounts) -> String {
     cookie(&response)
 }
 
-async fn sign_in(api: &Api, peer: &str, forwarded: Option<&str>, password: &str) -> Response {
+async fn sign_in(api: &Served, peer: &str, forwarded: Option<&str>, password: &str) -> Response {
     let body = json!({ "name": "Sam", "password": password });
     send(api, peer, forwarded, Method::POST, "/api/v1/auth/sign-in", None, Some(body)).await
 }
 
 /// Each of Sam's sessions' address and whether it's at home, by address.
-async fn sessions(api: &Api, cookie: &str) -> Vec<(String, bool)> {
+async fn sessions(api: &Served, cookie: &str) -> Vec<(String, bool)> {
     let uri = "/api/v1/account/sessions";
     let list = json(send(api, PROXY, Some("192.168.1.20"), Method::GET, uri, Some(cookie), None).await).await;
     let mut list: Vec<_> = list
@@ -177,7 +179,7 @@ async fn wrong_passwords_from_one_client_dont_lock_out_another() {
 }
 
 /// Whether `/me`, asked from `peer` (forwarding `forwarded`), says home.
-async fn home(api: &Api, cookie: &str, peer: &str, forwarded: Option<&str>) -> bool {
+async fn home(api: &Served, cookie: &str, peer: &str, forwarded: Option<&str>) -> bool {
     let me = json(send(api, peer, forwarded, Method::GET, "/api/v1/me", Some(cookie), None).await).await;
     me["server"]["home"].as_bool().unwrap()
 }
@@ -235,7 +237,7 @@ fn server_networks() -> places::Home {
 }
 
 /// [`api`], with places that know the server's networks.
-async fn api_with_places(dir: &tempfile::TempDir, api: Api) -> Api {
+async fn api_with_places(dir: &tempfile::TempDir, api: Served) -> Served {
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
     let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(4)));
     // Nowhere to download from: places stay off, which home doesn't need.
@@ -249,7 +251,7 @@ async fn api_with_places(dir: &tempfile::TempDir, api: Api) -> Api {
     let options = places::Options { home: Some(server_networks()), ..places::Options::new(dir.path().join("places")) };
     let places = places::Places::new(context, db, http, options);
     places.load().await.unwrap();
-    api.with_places(places)
+    api.with(|api| api.with_places(places))
 }
 
 #[tokio::test]
@@ -286,7 +288,7 @@ async fn a_named_proxy_can_forward_a_tailnet_device_at_home() {
     let ip = "fd7a:115c:a1e0::3";
     stub.knows(ip, tailscale::stub::Device::person(42, "sam@example.com"));
     stub.path(ip, "n42", "[2001:db8:1::12]:41641");
-    let api = api_with_places(&dir, api).await.with_tailscale(stub.api());
+    let api = api_with_places(&dir, api).await.with(|api| api.with_tailscale(stub.api()));
     let sam = set_up(&api, &accounts).await;
     assert!(home(&api, &sam, PROXY, Some(ip)).await);
     assert!(home(&api, &sam, ip, None).await);

@@ -35,6 +35,7 @@ zeroize.workspace = true
 [dev-dependencies]
 # For the tests' passkey authenticator (tests/it/soft_passkey.rs).
 base64 = "0.22.1"
+db = { workspace = true, features = ["test-util"] }
 p256 = { version = "0.14.0", default-features = false, features = ["ecdsa", "std"] }
 serde_json.workspace = true
 context = { workspace = true, features = ["test-util"] }

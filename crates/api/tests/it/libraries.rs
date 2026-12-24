@@ -18,6 +18,8 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::Served;
+
 struct Signed(Option<Viewer>);
 
 impl Auth for Signed {
@@ -33,7 +35,7 @@ struct Server {
     _dir: tempfile::TempDir,
     media: tempfile::TempDir,
     db: db::Db,
-    api: Api,
+    api: Served,
     jobs: jobs::Jobs,
     scanner: Arc<scan::Scanner>,
     context: Context,
@@ -88,7 +90,7 @@ async fn server(viewer: Option<Viewer>) -> Server {
     std::fs::write(&film, vec![7; 4096]).unwrap();
     let file = std::fs::File::options().write(true).open(&film).unwrap();
     file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000)).unwrap();
-    Server { _dir: dir, media, db, api, jobs, scanner, context, clock }
+    Server { _dir: dir, media, db, api: api.into(), jobs, scanner, context, clock }
 }
 
 impl Server {

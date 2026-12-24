@@ -14,6 +14,7 @@
 
 #![allow(clippy::unwrap_used)]
 
+use std::collections::HashSet;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
@@ -31,6 +32,7 @@ use context::{Context, ManualClock, SeededRandom};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use tokio::runtime::{Handle, RuntimeFlavor};
 use tower::ServiceExt;
 use transcoder_api::{
     API_VERSION, Capabilities, ConversionState, ConversionStatus, JobRequest, Limits, MediaInfo, MediaStream,
@@ -38,6 +40,7 @@ use transcoder_api::{
 };
 use uuid::Uuid;
 
+use crate::Served;
 use crate::told::told_until;
 
 pub(crate) const SAM: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: false };
@@ -50,8 +53,14 @@ pub(crate) const SAMS_KID: Viewer = Viewer { account: SAM.account, profile: Uuid
 /// An administrator's profile of Sam's account, not the main one.
 const SAMS_ADMIN: Viewer = Viewer { account: SAM.account, profile: Uuid::from_u128(6), admin: true };
 const TOKEN: &str = "fake-token";
-/// The converted file: two whole chunks and a bit.
-const CONVERTED: usize = 2 * 8 * 1024 * 1024 + 1000;
+/// The converted file: one chunk, small enough to make and collect many
+/// times.
+const CONVERTED: usize = 100_000;
+/// One of two whole chunks and a bit, for the tests of collecting them.
+const THREE_CHUNKS: usize = 2 * 8 * 1024 * 1024 + 1000;
+/// More than a conversion waits between two looks at it (`LOOK_EVERY` in
+/// crates/playback/src/downloads/convert.rs).
+const LOOK: Duration = Duration::from_secs(3);
 
 /// Who asks: `x-viewer: alex`, `kid` or `sams-admin`, else Sam.
 struct ByHeader;
@@ -77,17 +86,24 @@ impl Auth for ByHeader {
 /// A transcoder that converts each file at once, and counts them.
 #[derive(Clone, Default)]
 struct Fake {
+    /// How large each converted file is.
+    size: usize,
     conversions: Arc<Mutex<Vec<JobRequest>>>,
     deleted: Arc<Mutex<Vec<String>>>,
     reprobe: Arc<Mutex<Option<db::Db>>>,
     subtitles: Arc<Mutex<Vec<SubtitleRequest>>>,
-}
-
-fn converted() -> Vec<u8> {
-    (0..CONVERTED).map(|n| (n % 253) as u8).collect()
+    /// Conversions whose wait [`Server::look`] hasn't skipped yet.
+    waiting: Arc<Mutex<HashSet<String>>>,
 }
 
 impl Fake {
+    /// A converted file.
+    fn converted(&self) -> Vec<u8> {
+        let mut file = (0..253).collect::<Vec<u8>>().repeat(self.size.div_ceil(253));
+        file.truncate(self.size);
+        file
+    }
+
     async fn serve(self) -> std::net::SocketAddr {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -115,13 +131,13 @@ async fn info() -> Response {
     .into_response()
 }
 
-fn done(id: &str) -> ConversionStatus {
+fn done(id: &str, size: usize) -> ConversionStatus {
     ConversionStatus {
         id: id.into(),
         state: ConversionState::Done,
         progress: 1.0,
         duration_ms: 600_000,
-        size: Some(CONVERTED as u64),
+        size: Some(size as u64),
         ..ConversionStatus::default()
     }
 }
@@ -129,7 +145,10 @@ fn done(id: &str) -> ConversionStatus {
 async fn convert(State(fake): State<Fake>, Json(request): Json<JobRequest>) -> Response {
     let mut conversions = fake.conversions.lock().unwrap();
     conversions.push(request);
-    Json(done(&format!("c{}", conversions.len()))).into_response()
+    let id = format!("c{}", conversions.len());
+    let made = done(&id, fake.size);
+    fake.waiting.lock().unwrap().insert(id);
+    Json(made).into_response()
 }
 
 async fn status(State(fake): State<Fake>, Path(id): Path<String>) -> Response {
@@ -142,7 +161,7 @@ async fn status(State(fake): State<Fake>, Path(id): Path<String>) -> Response {
             .unwrap();
         tx.commit().await.unwrap();
     }
-    let mut status = done(&id);
+    let mut status = done(&id, fake.size);
     status.learned.push(transcoder_api::LearnedVideo {
         index: 0,
         sample_aspect_ratio: Some("4:3".into()),
@@ -156,8 +175,8 @@ async fn delete(State(fake): State<Fake>, Path(id): Path<String>) -> StatusCode 
     StatusCode::NO_CONTENT
 }
 
-async fn file() -> Response {
-    converted().into_response()
+async fn file(State(fake): State<Fake>) -> Response {
+    fake.converted().into_response()
 }
 
 async fn subtitles(State(fake): State<Fake>, Json(request): Json<SubtitleRequest>) -> Response {
@@ -168,7 +187,7 @@ async fn subtitles(State(fake): State<Fake>, Json(request): Json<SubtitleRequest
 pub(crate) struct Server {
     _dir: tempfile::TempDir,
     _media: tempfile::TempDir,
-    pub(crate) api: Api,
+    pub(crate) api: Served,
     pub(crate) db: db::Db,
     pub(crate) context: Context,
     pub(crate) work: Uuid,
@@ -189,7 +208,15 @@ fn roomy() -> playback::downloads::DiskSpace {
 /// French audio and English subtitles in SubRip, scanned and probed; two
 /// accounts, Sam's and Alex's, both allowed downloads; and a fake
 /// transcoder.
+///
+/// A test that waits for conversions runs on one thread, to skip what they
+/// wait ([`Server::look`]); some don't, as the server's own doesn't.
 pub(crate) async fn server() -> Server {
+    server_converting(CONVERTED).await
+}
+
+/// [`server`], whose converted files are `size` bytes.
+async fn server_converting(size: usize) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = crate::database(dir.path()).await;
     let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
@@ -266,7 +293,7 @@ pub(crate) async fn server() -> Server {
     }
     let work: Uuid = sqlx::query_scalar("SELECT id FROM works").fetch_one(db.read()).await.unwrap();
     let copy: Uuid = sqlx::query_scalar("SELECT id FROM copies").fetch_one(db.read()).await.unwrap();
-    let fake = Fake::default();
+    let fake = Fake { size, ..Fake::default() };
     let addr = fake.clone().serve().await;
     let transcoder = playback::Transcoder::connect(format!("http://{addr}/").parse().unwrap(), TOKEN).await.unwrap();
     let playback = playback::Playback::new(
@@ -296,7 +323,20 @@ pub(crate) async fn server() -> Server {
         let limits = limits::Limits { downloads: true, ..limits::Limits::default() };
         api.seer().limits().set(viewer.profile, limits).await.unwrap();
     }
-    Server { _dir: dir, _media: media, api, db, context, work, copy, fake, conversions, clock, playback, downloads }
+    Server {
+        _dir: dir,
+        _media: media,
+        api: api.into(),
+        db,
+        context,
+        work,
+        copy,
+        fake,
+        conversions,
+        clock,
+        playback,
+        downloads,
+    }
 }
 
 impl Server {
@@ -390,14 +430,32 @@ impl Server {
         json(answer).await["downloads"][0].clone()
     }
 
+    /// Lets the server's work go on for a moment. A conversion waits a
+    /// couple of seconds before it's first asked about: where one in `list`
+    /// does, that time goes by at once, on Tokio's clock (which the
+    /// server's own, `clock`, isn't). Once for each conversion, as another
+    /// jump would cut short the asking; if that comes too early it waits
+    /// them out. Tokio's clock only jumps on a
+    /// runtime of one thread: a test on several waits.
+    async fn look(&self, list: &Value) {
+        let converting = list["downloads"].as_array().unwrap().iter().any(|d| d["state"] == "converting");
+        let one_thread = Handle::current().runtime_flavor() == RuntimeFlavor::CurrentThread;
+        if one_thread && converting && !std::mem::take(&mut *self.fake.waiting.lock().unwrap()).is_empty() {
+            tokio::time::pause();
+            tokio::time::advance(LOOK).await;
+            tokio::time::resume();
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
     /// Waits for one of Sam's downloads to be in `state`: the list.
     async fn until(&self, download: &str, state: &str) -> Value {
-        for _ in 0..200 {
+        for _ in 0..2_000 {
             let list = self.list("sam").await;
             if self.state_of(&list, download) == state {
                 return list;
             }
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            self.look(&list).await;
         }
         panic!("never {state}: {}", self.list("sam").await);
     }
@@ -438,13 +496,13 @@ impl Server {
 
     /// Waits for `who`'s downloads all to be ready.
     pub(crate) async fn ready(&self, who: &str) -> Value {
-        for _ in 0..200 {
+        for _ in 0..2_000 {
             let list = self.list(who).await;
             let downloads = list["downloads"].as_array().unwrap();
             if !downloads.is_empty() && downloads.iter().all(|d| d["state"] == "ready") {
                 return list;
             }
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            self.look(&list).await;
         }
         panic!("never ready: {}", self.list(who).await);
     }
@@ -503,7 +561,7 @@ fn files_in(folder: &std::path::Path) -> Vec<String> {
     names
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_download_keeps_a_newer_probe_when_the_file_changed_during_conversion() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "Phone").await;
@@ -517,7 +575,7 @@ async fn a_download_keeps_a_newer_probe_when_the_file_changed_during_conversion(
 
 #[tokio::test(flavor = "multi_thread")]
 async fn two_profiles_share_one_conversion_and_the_file_is_kept_once_both_collected_it() {
-    let s = server().await;
+    let s = server_converting(THREE_CHUNKS).await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
     s.device("alex", ALEXS_TABLET, "iPad, Safari").await;
     let devices = json(s.send("sam", Method::GET, "/api/v1/devices", None, None).await).await;
@@ -557,7 +615,7 @@ async fn two_profiles_share_one_conversion_and_the_file_is_kept_once_both_collec
     assert_eq!(entry["about"]["duration_ms"], 600_000);
     assert_eq!(entry["about"]["resume_ms"], Value::Null);
     let file = &entry["file"];
-    assert_eq!(file["bytes"], CONVERTED);
+    assert_eq!(file["bytes"], THREE_CHUNKS);
     assert_eq!(file["chunks"].as_array().unwrap().len(), 3);
     assert_eq!(file["subtitles"][0]["track"], 3);
     assert_eq!(file["subtitles"][0]["language"], "eng", "as the rest of playback names languages");
@@ -565,7 +623,7 @@ async fn two_profiles_share_one_conversion_and_the_file_is_kept_once_both_collec
     assert!(!asked.is_empty() && asked.iter().all(|asked| !asked.urgent), "nobody waits: {asked:?}");
     let vtt = s.send("nobody", Method::GET, file["subtitles"][0]["url"].as_str().unwrap(), None, None).await;
     assert_eq!(vtt.status(), StatusCode::OK);
-    assert_eq!(s.collect(file).await, converted());
+    assert_eq!(s.collect(file).await, s.fake.converted());
     let collecting = s.list("sam").await;
     assert_eq!(collecting["downloads"][0]["state"], "collecting", "from its first chunk");
     assert_eq!(s.report("sam", SAMS_PHONE, &sams_download, "on_device").await, StatusCode::NO_CONTENT);
@@ -584,7 +642,7 @@ async fn two_profiles_share_one_conversion_and_the_file_is_kept_once_both_collec
     // kept, its subtitles with it.
     let alexs = s.check_in("alex", ALEXS_TABLET).await;
     let alexs_download = alexs["downloads"][0]["download"]["id"].as_str().unwrap().to_owned();
-    assert_eq!(s.collect(&alexs["downloads"][0]["file"]).await, converted());
+    assert_eq!(s.collect(&alexs["downloads"][0]["file"]).await, s.fake.converted());
     assert_eq!(s.report("alex", ALEXS_TABLET, &alexs_download, "on_device").await, StatusCode::NO_CONTENT);
     assert_eq!(files_in(&s.conversions).len(), 2, "kept: {:?}", files_in(&s.conversions));
 
@@ -622,7 +680,7 @@ async fn subtitles_not_asked_for_are_those_the_profiles_setting_shows() {
     assert_eq!(asked, [(2, "[3]"), (1, "[]"), (2, "[]")]);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_profile_that_loses_its_downloads_limit_is_refused_the_next_chunk_and_told_to_remove_it() {
     let s = server().await;
     s.add_kid().await;
@@ -660,7 +718,7 @@ async fn a_profile_that_loses_its_downloads_limit_is_refused_the_next_chunk_and_
     assert_eq!(s.ask("sam", SAMS_PHONE).await.status(), StatusCode::NOT_FOUND);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_profile_that_loses_the_work_is_told_to_remove_what_its_device_has() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -680,7 +738,7 @@ async fn a_profile_that_loses_the_work_is_told_to_remove_what_its_device_has() {
     assert_eq!(check_in["downloads"][0]["action"], "none", "listed, failed, with nothing left to do");
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_profile_has_twenty_downloads_waiting_at_most_and_one_cancelled_frees_its_place() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -741,7 +799,7 @@ async fn what_was_played_offline_is_kept_only_where_its_newer() {
 
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_file_nobody_collects_goes_after_the_grace_period_and_its_download_waits_for_its_device() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -770,7 +828,7 @@ async fn a_file_nobody_collects_goes_after_the_grace_period_and_its_download_wai
     s.until(&download, "ready").await;
     assert_eq!(s.fake.conversions.lock().unwrap().len(), 2, "converted again");
     let check_in = s.check_in("sam", SAMS_PHONE).await;
-    assert_eq!(s.collect(&check_in["downloads"][0]["file"]).await, converted());
+    assert_eq!(s.collect(&check_in["downloads"][0]["file"]).await, s.fake.converted());
     assert_eq!(s.report("sam", SAMS_PHONE, &download, "on_device").await, StatusCode::NO_CONTENT);
     assert_eq!(kept(&s).await, 1, "collected: it's kept");
 
@@ -785,7 +843,7 @@ async fn a_file_nobody_collects_goes_after_the_grace_period_and_its_download_wai
     assert_eq!(s.list("sam").await["downloads"].as_array().unwrap().len(), 0);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn the_budget_evicts_the_oldest_file_no_device_is_collecting() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -839,7 +897,7 @@ async fn the_budget_evicts_the_oldest_file_no_device_is_collecting() {
     assert!(s.downloads.queue(&[ALEX.profile]).await.unwrap().is_empty(), "only the profiles the caller sees");
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_file_a_new_download_joined_has_its_own_grace_period() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -861,7 +919,7 @@ async fn a_file_a_new_download_joined_has_its_own_grace_period() {
     assert_eq!((s.state_of(&list, &first), s.state_of(&list, &second)), ("waiting".into(), "waiting".into()));
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn downloads_stay_on_a_quiet_device_until_it_is_forgotten_after_a_year() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -890,7 +948,7 @@ async fn downloads_stay_on_a_quiet_device_until_it_is_forgotten_after_a_year() {
     assert!(devices["devices"].as_array().unwrap().is_empty());
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_device_with_no_downloads_is_forgotten_after_30_days() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -924,7 +982,7 @@ async fn a_device_the_person_named_or_set_is_kept_a_year_with_no_downloads() {
     assert_eq!(s.downloads.clear_up().await.unwrap().devices, 2);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_download_the_browser_lost_is_failed_for_the_person_to_ask_again() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -938,7 +996,7 @@ async fn a_download_the_browser_lost_is_failed_for_the_person_to_ask_again() {
     assert_eq!(s.report("sam", SAMS_PHONE, &download, "expired").await, StatusCode::BAD_REQUEST, "no such report");
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_device_removed_is_told_to_remove_what_it_has_and_comes_back_as_new() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -1015,7 +1073,7 @@ async fn a_device_renamed_keeps_its_name_whatever_it_says_of_itself() {
     assert_eq!(theirs.status(), StatusCode::NOT_FOUND, "another account's device");
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_device_that_removes_downloads_once_watched_is_told_where_and_to() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -1202,7 +1260,7 @@ async fn a_manager_is_told_of_every_profiles_downloads() {
     assert!(!heard.contains(&sams_download), "{heard}");
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_device_collects_for_every_profile_of_its_account() {
     let s = server().await;
     s.add_kid().await;
@@ -1334,7 +1392,7 @@ async fn a_profile_downloads_and_sends_where_its_permissions_say() {
     assert_eq!(read["limits"]["download_devices"], json!([]), "{read}");
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_collection_that_stalled_for_a_week_is_made_again_when_its_device_is_back() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -1600,7 +1658,7 @@ async fn a_profiles_limits_say_whether_its_the_main_one_and_offer_the_accounts_d
     assert_eq!(sams["main"], true);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn the_playback_settings_say_what_converted_downloads_take_now() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -1628,7 +1686,7 @@ async fn files_held(s: &Server) -> Vec<(String, i64, bool)> {
     rows
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_file_kept_once_collected_goes_to_another_device_without_a_second_conversion() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -1655,7 +1713,7 @@ async fn a_file_kept_once_collected_goes_to_another_device_without_a_second_conv
     assert_eq!(kept(&s).await, 0, "needed again");
     let check_in = s.check_in("sam", SAMS_LAPTOP).await;
     assert_eq!(check_in["downloads"][0]["action"], "collect");
-    assert_eq!(s.collect(&check_in["downloads"][0]["file"]).await, converted());
+    assert_eq!(s.collect(&check_in["downloads"][0]["file"]).await, s.fake.converted());
 
     // Another kind is converted as ever.
     let smaller = s.ask_size_for(SAMS_LAPTOP, "360p").await;
@@ -1685,7 +1743,7 @@ async fn a_file_kept_once_collected_goes_to_another_device_without_a_second_conv
     assert_eq!(files_held(&s).await, [("360p".into(), 1, false)]);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn kept_files_go_first_to_keep_to_the_budget_oldest_kept_first_and_never_one_being_fetched() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -1753,7 +1811,7 @@ async fn kept_files_go_first_to_keep_to_the_budget_oldest_kept_first_and_never_o
     assert_eq!(held, 100_000_000 + CONVERTED as u64);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_kept_file_goes_after_30_days_or_once_its_copy_is_gone() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -1784,7 +1842,7 @@ async fn a_kept_file_goes_after_30_days_or_once_its_copy_is_gone() {
     assert_eq!(kept(&s).await, 0);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn kept_files_go_before_a_conversion_waits_for_disk_space() {
     use std::sync::atomic::{AtomicI64, Ordering};
     let s = server().await;
@@ -1830,7 +1888,7 @@ async fn kept_files_go_before_a_conversion_waits_for_disk_space() {
         .await
         .unwrap();
     let mut waited = false;
-    for _ in 0..200 {
+    for _ in 0..2_000 {
         // Its conversion held, to look again later: not running, not before
         // then.
         let waits: i64 = sqlx::query_scalar(
@@ -1845,7 +1903,7 @@ async fn kept_files_go_before_a_conversion_waits_for_disk_space() {
             waited = true;
             break;
         }
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert!(waited, "it waits for disk space");
     let list = s.list("sam").await;
@@ -1854,7 +1912,7 @@ async fn kept_files_go_before_a_conversion_waits_for_disk_space() {
     assert_eq!(s.fake.conversions.lock().unwrap().len(), 3);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn an_original_copies_the_video_and_is_kept_and_shared_like_any_size() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -1946,7 +2004,7 @@ async fn original_cut_short(s: &Server) -> (Uuid, Uuid) {
     (file, download)
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn an_original_whose_copy_changed_before_its_turn_is_made_and_recorded_at_the_ladder() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -1960,7 +2018,7 @@ async fn an_original_whose_copy_changed_before_its_turn_is_made_and_recorded_at_
     assert_eq!(files_held(&s).await, [("1080p".into(), 1, false)]);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn an_original_whose_copy_changed_takes_the_file_made_at_that_size_already() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -1984,9 +2042,9 @@ async fn an_original_whose_copy_changed_takes_the_file_made_at_that_size_already
     assert_eq!(gone, 0);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_download_being_collected_tells_each_percent_its_device_fetched() {
-    let s = server().await;
+    let s = server_converting(THREE_CHUNKS).await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
     let made = s.ask_size("720p").await;
     s.until(&made, "ready").await;

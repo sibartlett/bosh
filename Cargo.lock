@@ -1349,6 +1349,7 @@ dependencies = [
 name = "db"
 version = "0.0.0"
 dependencies = [
+ "db",
  "sqlx",
  "tempfile",
  "thiserror 2.0.21",

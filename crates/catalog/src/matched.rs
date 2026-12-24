@@ -1652,8 +1652,7 @@ mod tests {
     #[tokio::test]
     async fn a_merge_keeps_the_marks_of_the_work_merged_away() {
         let dir = tempfile::tempdir().unwrap();
-        let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-        db.migrate().await.unwrap();
+        let db = db::migrated(&dir.path().join("bosh.db")).await;
         let (sam, from, into) = (Uuid::from_u128(1), Uuid::from_u128(20), Uuid::from_u128(30));
         let mut tx = db.write().await.unwrap();
         for work in [from, into] {
@@ -1700,8 +1699,7 @@ mod tests {
     #[tokio::test]
     async fn a_merge_keeps_the_earlier_date_added() {
         let dir = tempfile::tempdir().unwrap();
-        let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-        db.migrate().await.unwrap();
+        let db = db::migrated(&dir.path().join("bosh.db")).await;
         let (library, location, from, into) =
             (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(20), Uuid::from_u128(30));
         let mut tx = db.write().await.unwrap();
@@ -1746,8 +1744,7 @@ mod tests {
 
     async fn merge_episode(across_seasons: bool) {
         let dir = tempfile::tempdir().unwrap();
-        let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-        db.migrate().await.unwrap();
+        let db = db::migrated(&dir.path().join("bosh.db")).await;
         let (library, location, show, season, from, into) = (
             Uuid::from_u128(1),
             Uuid::from_u128(2),

@@ -30,6 +30,8 @@ use tower::ServiceExt;
 use transcoder_api::{MediaInfo, MediaStream, StreamKind};
 use uuid::Uuid;
 
+use crate::Served;
+
 const KEY: &str = "0123456789abcdef0123456789abcdef";
 /// The owner, an administrator.
 const OWNER: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: true };
@@ -61,7 +63,7 @@ struct Server {
     _media: tempfile::TempDir,
     db: db::Db,
     catalog: Catalog,
-    api: Api,
+    api: Served,
     clock: Arc<ManualClock>,
     library: Uuid,
     show: Uuid,
@@ -226,7 +228,7 @@ async fn server() -> Server {
     );
     let api = Api::new(context, db.clone(), accounts, catalog.clone(), connections, jobs, Arc::new(As))
         .with_playback(playback);
-    Server { _dir: dir, _media: media, db, catalog, api, clock, library: added.library.id, show }
+    Server { _dir: dir, _media: media, db, catalog, api: api.into(), clock, library: added.library.id, show }
 }
 
 fn browser() -> Value {

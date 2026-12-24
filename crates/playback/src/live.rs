@@ -96,7 +96,8 @@ pub struct Live {
     /// What it sends, in kbps: its stream's bitrate while it plays, 0
     /// paused; `None` where it isn't known.
     pub kbps: Option<u32>,
-    /// The copy's file as it is, where it was read.
+    /// The copy's file as it is, where it was read: of several parts, the
+    /// one playing, as `output` and `kbps` are its.
     pub source: Option<Source>,
 }
 
@@ -130,7 +131,7 @@ pub struct SourceAudio {
 }
 
 impl Source {
-    /// From a copy's first file's probe, and its audio track chosen.
+    /// From a file's probe, and its audio track that plays.
     pub(crate) fn of(media: &transcoder_api::MediaInfo, audio: Option<i64>) -> Self {
         let video = media.video().map(|v| SourceVideo {
             codec: v.codec.clone(),

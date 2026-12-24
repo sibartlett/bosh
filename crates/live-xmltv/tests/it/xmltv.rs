@@ -47,8 +47,7 @@ async fn serve() -> String {
 }
 
 async fn connections(dir: &tempfile::TempDir) -> Connections {
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let mut registry = Registry::new();
     registry.register(Arc::new(Xmltv)).unwrap();
     Connections::new(Context::system(), db, registry, SecretKey::derive(&[3; 32]), dir.path().join("cache"))

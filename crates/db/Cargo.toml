@@ -9,9 +9,12 @@ publish.workspace = true
 
 [dependencies]
 sqlx.workspace = true
+# For test-util alone.
+tempfile = { workspace = true, optional = true }
 thiserror.workspace = true
 
 [dev-dependencies]
+db = { path = ".", features = ["test-util"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
@@ -19,6 +22,7 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 workspace = true
 
 [features]
-# `Db::waiting_to_write`, for tests of changes made at once, this crate's
-# and others' (as a dev-dependency feature); never in the server.
-test-util = []
+# `migrated`, an empty database for tests, this crate's and others' (as a
+# dev-dependency feature); never in the server.
+# `Db::waiting_to_write`, for tests of changes made at once, likewise.
+test-util = ["dep:tempfile"]

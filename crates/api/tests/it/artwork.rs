@@ -19,6 +19,8 @@ use serde_json::Value;
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::Served;
+
 struct Signed(Option<Viewer>);
 
 impl Auth for Signed {
@@ -34,7 +36,7 @@ struct Server {
     accounts: accounts::Accounts,
     db: db::Db,
     limits: limits::ProfileLimits,
-    api: Api,
+    api: Served,
     catalog: Catalog,
     blobs: Blobs,
     jobs: jobs::Jobs,
@@ -94,7 +96,7 @@ async fn server(viewer: Option<Viewer>) -> Server {
         accounts,
         db,
         limits,
-        api,
+        api: api.into(),
         catalog,
         blobs,
         jobs,

@@ -15,8 +15,7 @@ fn context() -> Context {
 #[tokio::test]
 async fn libraries_come_in_the_shared_order() {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let catalog = Catalog::new(context(), db.clone());
     assert!(catalog.libraries().await.unwrap().is_empty(), "a new server has none");
 
@@ -43,8 +42,7 @@ async fn libraries_come_in_the_shared_order() {
 
 async fn catalog() -> (tempfile::TempDir, Catalog) {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     (dir, Catalog::new(context(), db))
 }
 
@@ -197,8 +195,7 @@ async fn a_profile_orders_and_hides_libraries_for_itself() {
 async fn each_librarys_works_are_counted_as_the_profile_sees_them() {
     use catalog::{Access, Rule};
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let catalog = Catalog::new(context(), db.clone());
     let (movies, kids, empty) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
     let mut tx = db.write().await.unwrap();
@@ -308,8 +305,7 @@ async fn each_librarys_works_are_counted_as_the_profile_sees_them() {
 async fn home_looks_past_new_arrivals_in_several_libraries_it_cant_feature() {
     use catalog::Access;
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let catalog = Catalog::new(context(), db.clone());
     let (tv, tv_4k) = (Uuid::from_u128(1), Uuid::from_u128(2));
     let mut tx = db.write().await.unwrap();
@@ -399,8 +395,7 @@ async fn home_looks_past_new_arrivals_in_several_libraries_it_cant_feature() {
 async fn home_features_what_the_profile_may_play_past_newer_arrivals_it_may_not() {
     use catalog::{Access, Rule};
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let catalog = Catalog::new(context(), db.clone());
     let library = Uuid::from_u128(1);
     let mut tx = db.write().await.unwrap();

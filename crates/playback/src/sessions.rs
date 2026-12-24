@@ -416,8 +416,8 @@ struct Shown {
     reasons: Vec<Reason>,
     output: Option<StreamOut>,
     playing: Option<QualityId>,
-    kbps: Option<u32>,
-    source: Option<crate::live::Source>,
+    /// The copy's own bitrate.
+    original_kbps: Option<u32>,
 }
 
 /// A part of the copy a session plays.
@@ -443,6 +443,19 @@ struct SessionPart {
     texts: Vec<PartText>,
     /// What its stream sends, joined with the others'.
     output: Option<StreamOut>,
+    /// Its file as it is, where it was read.
+    source: Option<crate::live::Source>,
+}
+
+impl Session {
+    /// The part at `position` in the copy. Where one after a part of
+    /// unknown length starts isn't known, so none of those is taken to be
+    /// there.
+    fn part_at(&self, position: i64) -> Option<&SessionPart> {
+        let known = parts::known(self.parts.iter().map(|p| p.length));
+        let starts: Vec<i64> = self.parts.iter().take(known).map(|p| p.start).collect();
+        self.parts.get(parts::at(&starts, position).0)
+    }
 }
 
 /// A text track a part sends beside the stream when asked.
@@ -715,6 +728,8 @@ pub struct PlayedPart {
     /// are made alike, but each in its own size and bitrate, and one may
     /// have fallen back to converting. `None` otherwise.
     pub output: Option<StreamOut>,
+    /// Its file as it is, of several, where it was read.
+    pub source: Option<crate::live::Source>,
 }
 
 /// The subtitles a session shows.
@@ -1722,8 +1737,7 @@ impl Playback {
                         .as_ref()
                         .map(|m| subtitles::tracks(m).map(SubtitleTrack::of).collect())
                         .unwrap_or_default();
-                    let source = candidate.media.as_ref().map(|m| crate::live::Source::of(m, played.audio));
-                    self.shown(who, &request, &played, candidate.original_kbps, source);
+                    self.shown(who, &request, &played, candidate.original_kbps);
                     return Ok(played);
                 }
                 Err(NotStarted::NextCopy(reason)) => {
@@ -2332,6 +2346,7 @@ impl Playback {
                 subtitle_track: track,
                 texts: part_texts,
                 output: None,
+                source: media.map(|m| crate::live::Source::of(m, plan.audio)),
             });
         }
         let several = copy.parts.len() > 1;
@@ -2446,8 +2461,8 @@ impl Playback {
             if several { lengths.iter().copied().sum::<Option<i64>>() } else { lengths[0] }.filter(|d| *d > 0);
         // Where a part starts is known only while every part before it has
         // a length.
-        let known = lengths.iter().position(Option::is_none).map_or(starts.len(), |i| i + 1);
-        let timeline = match self.inner.catalog.timeline_of(copy.id, Some(&starts[..known.min(starts.len())])).await {
+        let known = parts::known(lengths.iter().copied()).min(starts.len());
+        let timeline = match self.inner.catalog.timeline_of(copy.id, Some(&starts[..known])).await {
             Ok(timeline) => timeline,
             Err(err) => {
                 tracing::warn!(copy = %copy.id, "a copy's markers can't be read: {err}");
@@ -2652,6 +2667,7 @@ impl Playback {
                     start_ms: part.start,
                     duration_ms: part.length,
                     output: part.output.clone(),
+                    source: part.source.clone().filter(|_| session.parts.len() > 1),
                 })
                 .collect(),
             start_ms: session.position,
@@ -3853,6 +3869,12 @@ impl Playback {
                     None => moved.max(0),
                 };
                 let sending = matches!(s.state, PlayState::Playing | PlayState::Buffering);
+                let part = s.part_at(position_ms);
+                let output = part.and_then(|p| p.output.as_ref()).or(s.shown.output.as_ref());
+                let source = part.and_then(|p| p.source.as_ref());
+                let converted = output.and_then(|o| o.video.as_ref()).filter(|v| !v.copied).and_then(|v| v.kbps);
+                let original = source.filter(|_| s.parts.len() > 1).and_then(|s| s.kbps).or(s.shown.original_kbps);
+                let kbps = s.shown.playing.map(QualityId::kbps).or(converted).or(original);
                 Live {
                     id: s.id,
                     profile: s.profile,
@@ -3866,11 +3888,11 @@ impl Playback {
                     address: s.shown.address,
                     method: s.method,
                     reasons: s.shown.reasons.clone(),
-                    output: s.shown.output.clone(),
+                    output: output.cloned(),
                     chosen: s.chosen,
                     playing: s.shown.playing,
-                    kbps: if sending { s.shown.kbps } else { s.shown.kbps.map(|_| 0) },
-                    source: s.shown.source.clone(),
+                    kbps: if sending { kbps } else { kbps.map(|_| 0) },
+                    source: source.cloned(),
                 }
             })
             .collect();
@@ -3932,17 +3954,7 @@ impl Playback {
 
     /// Notes what Activity shows of a session just started, and says it
     /// started.
-    fn shown(
-        &self,
-        who: Who,
-        request: &PlayRequest,
-        played: &Played,
-        original_kbps: Option<u32>,
-        source: Option<crate::live::Source>,
-    ) {
-        let converted =
-            played.output.as_ref().and_then(|o| o.video.as_ref()).filter(|v| !v.copied).and_then(|v| v.kbps);
-        let kbps = played.quality.playing.map(QualityId::kbps).or(converted).or(original_kbps);
+    fn shown(&self, who: Who, request: &PlayRequest, played: &Played, original_kbps: Option<u32>) {
         let started_ms = self.inner.context.now_ms();
         let shown = Shown {
             ready: true,
@@ -3952,8 +3964,7 @@ impl Playback {
             reasons: played.reasons.clone(),
             output: played.output.clone(),
             playing: played.quality.playing,
-            kbps,
-            source,
+            original_kbps,
         };
         if let Some(session) = self.state().sessions.get_mut(&played.session) {
             session.shown = shown;
@@ -4676,13 +4687,15 @@ fn plan_parts(
             let converted: Vec<AudioRequest> = parts
                 .iter()
                 .filter_map(|(media, decision)| {
-                    let request = decision.stream.as_ref()?.audio.as_ref()?;
+                    let stream = decision.stream.as_ref()?;
+                    let request = stream.audio.as_ref()?;
                     match request.mode {
                         AudioMode::Transcode => Some(request.clone()),
                         AudioMode::Copy => {
                             let index = request.stream_index.or(decision.audio)?;
                             let source = (*media)?.streams.iter().find(|s| s.index == index)?;
-                            Some(crate::decide::convert_audio(source, input.profile, input.no_copy.audio))
+                            let not_its_own = input.no_copy.audio;
+                            Some(crate::decide::convert_audio(source, input.profile, stream.segments, not_its_own))
                         }
                     }
                 })

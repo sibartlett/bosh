@@ -18,6 +18,8 @@ use serde_json::Value;
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::Served;
+
 struct Signed(Option<Viewer>);
 
 impl Auth for Signed {
@@ -30,7 +32,7 @@ const MEMBER: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from
 
 struct Server {
     _dir: tempfile::TempDir,
-    api: Api,
+    api: Served,
     catalog: Catalog,
     blobs: Blobs,
     library: Uuid,
@@ -64,7 +66,7 @@ async fn server(viewer: Option<Viewer>) -> Server {
         })
         .await
         .unwrap();
-    Server { _dir: dir, api, catalog, blobs, library: added.library.id, location: added.locations[0].id }
+    Server { _dir: dir, api: api.into(), catalog, blobs, library: added.library.id, location: added.locations[0].id }
 }
 
 impl Server {

@@ -25,6 +25,8 @@ use sqlx::{ConnectOptions, Connection, Sqlite, Transaction};
 
 #[cfg(any(test, feature = "test-util"))]
 mod test_util;
+#[cfg(any(test, feature = "test-util"))]
+pub use test_util::migrated;
 
 /// The schema, brought up to date by [`Db::migrate`].
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
@@ -956,8 +958,7 @@ mod tests {
     #[tokio::test]
     async fn hidden_copies_are_found_from_the_missing_files_without_statistics() {
         let dir = tempfile::tempdir().unwrap();
-        let db = Db::open(&dir.path().join("bosh.db")).await.unwrap();
-        db.migrate().await.unwrap();
+        let db = migrated(&dir.path().join("bosh.db")).await;
         for sql in ["SELECT copy_id FROM hidden_copies", "SELECT id FROM visible_copies WHERE work_id = x'01'"] {
             let plan = plan(&db, sql).await.join("; ");
             assert!(plan.contains("SEARCH f USING COVERING INDEX files_hidden"), "{sql}: {plan}");
@@ -971,8 +972,7 @@ mod tests {
     #[tokio::test]
     async fn a_places_copy_is_read_only_for_the_rows_kept() {
         let dir = tempfile::tempdir().unwrap();
-        let db = Db::open(&dir.path().join("bosh.db")).await.unwrap();
-        db.migrate().await.unwrap();
+        let db = migrated(&dir.path().join("bosh.db")).await;
         let sql = "SELECT p.position, p.duration FROM resume_places p JOIN works w ON w.id = p.work_id
                    WHERE p.profile_id = x'01' AND w.root_id = x'02' ORDER BY p.updated";
         let plan = plan(&db, sql).await;

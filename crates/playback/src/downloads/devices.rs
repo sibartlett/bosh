@@ -769,8 +769,7 @@ mod tests {
     /// Downloads with Sam's laptop, a browser unseen for a month.
     async fn unseen_a_month() -> (tempfile::TempDir, Downloads) {
         let dir = tempfile::tempdir().unwrap();
-        let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-        db.migrate().await.unwrap();
+        let db = db::migrated(&dir.path().join("bosh.db")).await;
         let mut tx = db.write().await.unwrap();
         sqlx::query("INSERT INTO accounts (id, name, created) VALUES (?1, 'sam', 0)")
             .bind(SAM)

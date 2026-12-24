@@ -1172,7 +1172,15 @@ test("the quality menu lists what the copy offers, and a pick takes over once it
 });
 
 test("How it plays, drawn afresh for a new stream, leaves focus on a control in use", () => {
-  const props = { copy: undefined, audio: null, subtitles: null, lastStep: null, loadedAhead: null, frames: null };
+  const props = {
+    copy: undefined,
+    picture: undefined,
+    audio: null,
+    subtitles: null,
+    lastStep: null,
+    loadedAhead: null,
+    frames: null,
+  };
   const player = (drawn: number) => (
     <section className="player">
       <button type="button">Pause</button>
@@ -2795,6 +2803,272 @@ test("of several parts joined into one stream, How it plays says what the one pl
   element.currentTime = 10;
   act(() => void element.dispatchEvent(new Event("timeupdate")));
   expect(within(panel).getByRole("row", { name: /^Video/ }).textContent).toMatch(/SDRDirect Stream$/);
+});
+
+/** A file's own video and sound, as the server says them of a part. */
+const file = (codec: string, height: number, audio: string, channels: number) => ({
+  container: "mkv",
+  kbps: 8_000,
+  video: { codec, width: (height * 16) / 9, height, dynamic_range: "sdr", dv_profile: null },
+  audio: { codec: audio, channels, language: "eng" },
+});
+
+test("of several parts, How it plays' In is the file of the one playing, joined or played one after the other", async () => {
+  const sources = [
+    file("h264", 1080, "ac3", 6),
+    file("hevc", 2160, "mp3", 2),
+    { ...file("h264", 480, "", 0), audio: null },
+  ];
+  for (const joined of [true, false]) {
+    asSafari("ac-3");
+    const parts = sources.map((source, i) => ({
+      url: joined ? null : `/api/v1/streams/k3y/part${i + 1}.mkv`,
+      start_ms: i * 3_000_000,
+      duration_ms: 3_000_000,
+      source,
+    }));
+    signedIn({
+      "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+      "POST /api/v1/play": () => ({ status: 200, body: { ...(joined ? decision : direct), start_ms: 0, parts } }),
+    });
+    start("/play/w1", { state: { title: "Heat", resume: true } });
+    const element = await streaming();
+    await userEvent.click(await screen.findByRole("button", { name: /^How it plays/ }));
+    const panel = screen.getByRole("complementary", { name: "How it plays" });
+    const into = (row: RegExp) => within(panel).getByRole("row", { name: row }).querySelector("td")!.textContent;
+    await vi.waitFor(() => expect(into(/^Audio/)).toBe("English 5.1"));
+    expect(into(/^Video/)).toBe("1920×1080 · SDR");
+    act(() => void element.dispatchEvent(new Event("playing")));
+    if (joined) element.currentTime = 3_100;
+    act(() => void element.dispatchEvent(new Event(joined ? "timeupdate" : "ended")));
+    await vi.waitFor(() => expect(into(/^Video/)).toBe("3840×2160 · SDR"));
+    expect(into(/^Audio/)).toBe("English Stereo");
+    // One without sound says none, not the first's.
+    if (joined) element.currentTime = 6_100;
+    act(() => void element.dispatchEvent(new Event(joined ? "timeupdate" : "ended")));
+    await vi.waitFor(() => expect(into(/^Audio/)).toBe("—"));
+    act(() => closePlayer());
+    cleanup();
+  }
+});
+
+/** What the browser has read of `element`'s stream, from its start to `end`, in seconds. */
+function readTo(element: HTMLVideoElement, end: number) {
+  Object.defineProperty(element, "buffered", {
+    configurable: true,
+    value: { length: 1, start: () => 0, end: () => end },
+  });
+}
+
+/** What two parts joined into one stream send, half an hour each. */
+const joinedParts = (...codecs: { video: string; audio: string }[]) =>
+  codecs.map(({ video, audio }, i) => ({
+    url: null,
+    start_ms: i * 1_800_000,
+    duration_ms: 1_800_000,
+    output: {
+      segments: "fmp4",
+      video: { codec: video, copied: true, tone_mapped: false },
+      audio: { codec: audio, copied: true, channels: 2 },
+    },
+  }));
+
+type Takes = { profile: { audio_decode: string[]; video: { codec: string }[] } };
+
+test("a codec refused in the next part, read while this one plays, is the one left out", async () => {
+  asSafari("ac-3", "flac");
+  const parts = joinedParts({ video: "h264", audio: "aac" }, { video: "hevc", audio: "flac" });
+  let n = 0;
+  const sent = signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "POST /api/v1/play": () => ({
+      status: 200,
+      body: { ...decision, session: `s${++n}`, start_ms: 0, output: parts[0]!.output, parts },
+    }),
+  });
+  const takes = () => {
+    const { profile } = plays(sent).at(-1) as Takes;
+    return [profile.audio_decode.includes("flac"), profile.video.some((v) => v.codec === "hevc")];
+  };
+  start("/play/w1", { state: { title: "Heat", resume: true } });
+  let element = await streaming();
+  expect(takes()).toEqual([true, true]);
+  // Playing the first, with the second still far off: neither codec was read, so nothing's left out.
+  element.dispatchEvent(new Event("playing"));
+  readTo(element, 60);
+  decodeError(element);
+  await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
+  expect(takes()).toEqual([true, true]);
+  // Read up to the join: what failed is the second's sound, then its video.
+  const says = "CHUNK_DEMUXER_ERROR_APPEND_FAILED";
+  for (const left of [
+    [false, true],
+    [true, false],
+  ]) {
+    element = await streaming(element);
+    element.currentTime = 1_790;
+    element.dispatchEvent(new Event("playing"));
+    readTo(element, 1_800);
+    decodeError(element, says);
+    await vi.waitFor(() => expect(takes()).toEqual(left));
+    // From where it was, not from the join.
+    expect(plays(sent).at(-1)).toMatchObject({ start_ms: 1_790_000 });
+  }
+  // Left out already, the same failures again count until the player says so.
+  for (let i = 0; i < 4 && !screen.queryByText(/The stream keeps failing/); i += 1) {
+    element = await streaming(element);
+    readTo(element, 1_800);
+    decodeError(element, says);
+    await act(async () => {});
+  }
+  expect(screen.getByText(/The stream keeps failing/)).toBeTruthy();
+});
+
+test("sound the part playing sends too isn't guessed at, and a guess at the next part's holds until it's reached", async () => {
+  asSafari("ac-3", "flac");
+  const saysNo = "CHUNK_DEMUXER_ERROR_APPEND_FAILED";
+  for (const [first, left] of [
+    // Part one plays FLAC, so it's the video.
+    ["flac", ["flac"]],
+    // It might be the FLAC; played on, but not as far as part two, that isn't known yet.
+    ["aac", ["flac"]],
+  ] as const) {
+    const parts = joinedParts({ video: "h264", audio: first }, { video: "hevc", audio: "flac" });
+    let n = 0;
+    const sent = signedIn({
+      "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+      "POST /api/v1/play": () => ({
+        status: 200,
+        body: { ...decision, session: `s${++n}`, start_ms: 0, output: parts[0]!.output, parts },
+      }),
+    });
+    start("/play/w1", { state: { title: "Heat", resume: true } });
+    let element: HTMLVideoElement | null = null;
+    const hevc = () => (plays(sent).at(-1) as Takes).profile.video.some((v) => v.codec === "hevc");
+    for (let tries = 0; tries < 3 && (n === 0 || hevc()); tries += 1) {
+      element = await streaming(element);
+      element.dispatchEvent(new Event("playing"));
+      element.currentTime = 40;
+      element.dispatchEvent(new Event("timeupdate"));
+      readTo(element, 1_800);
+      const asked = plays(sent).length;
+      decodeError(element, saysNo);
+      await vi.waitFor(() => expect(plays(sent)).toHaveLength(asked + 1));
+    }
+    expect(hevc()).toBe(false);
+    expect((plays(sent).at(-1) as Takes).profile.audio_decode).toEqual(expect.arrayContaining([...left]));
+    expect(plays(sent)).toHaveLength(first === "flac" ? 2 : 3);
+    act(() => closePlayer());
+    cleanup();
+  }
+});
+
+test("a guess at the next part's sound holds once that part has played without it", async () => {
+  asSafari("flac");
+  const parts = joinedParts(
+    { video: "h264", audio: "aac" },
+    { video: "h264", audio: "flac" },
+    { video: "hevc", audio: "aac" },
+  );
+  let n = 0;
+  const sent = signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "POST /api/v1/play": () => ({
+      status: 200,
+      body: { ...decision, session: `s${++n}`, start_ms: 0, output: parts[0]!.output, parts },
+    }),
+  });
+  start("/play/w1", { state: { title: "Heat", resume: true } });
+  const flac = () => (plays(sent).at(-1) as Takes).profile.audio_decode.includes("flac");
+  let element = await streaming();
+  element.dispatchEvent(new Event("playing"));
+  readTo(element, 1_800);
+  decodeError(element);
+  await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
+  expect(flac()).toBe(false);
+  // Played on through the first part and well into the second, then the third's video is refused.
+  element = await streaming(element);
+  element.dispatchEvent(new Event("playing"));
+  for (const at of [40, 1_840, 3_590]) {
+    element.currentTime = at;
+    element.dispatchEvent(new Event("timeupdate"));
+  }
+  readTo(element, 3_600);
+  decodeError(element);
+  await vi.waitFor(() => expect(plays(sent)).toHaveLength(3));
+  expect((plays(sent)[2] as Takes).profile.video.map((v) => v.codec)).toEqual(["h264"]);
+  expect(flac()).toBe(false);
+});
+
+test("after a seek, what had loaded since still says the next part was read", async () => {
+  asSafari();
+  const parts = joinedParts({ video: "h264", audio: "aac" }, { video: "hevc", audio: "aac" });
+  const sent = signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "POST /api/v1/play": () => ({ status: 200, body: { ...decision, start_ms: 0, output: parts[0]!.output, parts } }),
+  });
+  start("/play/w1", { state: { title: "Heat", resume: true } });
+  const element = await streaming();
+  element.dispatchEvent(new Event("playing"));
+  element.currentTime = 1_700;
+  element.dispatchEvent(new Event("seeking"));
+  readTo(element, 1_800);
+  element.dispatchEvent(new Event("progress"));
+  // The error leaves the browser saying nothing of what it had.
+  Object.defineProperty(element, "buffered", { configurable: true, value: { length: 0 } });
+  decodeError(element);
+  await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
+  expect((plays(sent)[1] as Takes).profile.video.map((v) => v.codec)).toEqual(["h264"]);
+});
+
+test("under hls.js, what's refused is the part's whose segment it was adding", async () => {
+  claims(['video/mp4; codecs="avc1', 'video/mp4; codecs="hvc1', 'audio/mp4; codecs="mp4a']);
+  const parts = joinedParts({ video: "h264", audio: "aac" }, { video: "hevc", audio: "aac" });
+  const sent = signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "POST /api/v1/play": () => ({ status: 200, body: { ...decision, start_ms: 0, output: parts[0]!.output, parts } }),
+  });
+  hlsErrors.length = 0;
+  start("/play/w1", { state: { title: "Heat", resume: true } });
+  await vi.waitFor(() => expect(hlsErrors.length).toBeGreaterThan(0));
+  Object.defineProperty(video(), "error", { configurable: true, value: { code: 3, message: "" } });
+  act(() =>
+    hlsErrors.at(-1)!("hlsError", {
+      fatal: true,
+      details: "bufferAppendError",
+      sourceBufferName: "audiovideo",
+      frag: { start: 1_800 },
+    }),
+  );
+  await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
+  expect((plays(sent)[1] as Takes).profile.video.map((v) => v.codec)).toEqual(["h264"]);
+});
+
+test("of files played one after the other, a codec refused is the one playing's", async () => {
+  claims([
+    'video/mp4; codecs="avc1',
+    'audio/mp4; codecs="mp4a',
+    'audio/mp4; codecs="ac-3"',
+    'audio/mp4; codecs="flac"',
+  ]);
+  const parts = [file("h264", 1080, "ac3", 6), file("h264", 1080, "flac", 2)].map((source, i) => ({
+    url: `/api/v1/streams/k3y/part${i + 1}.mkv`,
+    start_ms: i * 3_000_000,
+    duration_ms: 3_000_000,
+    source,
+  }));
+  const sent = signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "POST /api/v1/play": () => ({ status: 200, body: { ...direct, start_ms: 3_500_000, parts } }),
+  });
+  start("/play/w1", { state: { title: "Heat", resume: true } });
+  const element = await streaming();
+  expect(await screen.findByText("Part 2 of 2")).toBeTruthy();
+  decodeError(element);
+  await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
+  const { audio_decode } = (plays(sent)[1] as Takes).profile;
+  expect(audio_decode).toContain("ac3");
+  expect(audio_decode).not.toContain("flac");
 });
 
 test("audio picked whose stream didn't get ready is asked for again, and kept once it plays", async () => {

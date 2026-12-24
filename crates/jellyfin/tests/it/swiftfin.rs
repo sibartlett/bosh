@@ -188,8 +188,7 @@ async fn choose(db: &db::Db, blobs: &metadata::Blobs, work: Uuid, kind: &str, by
 /// Severance, its first season and its first episode.
 pub(crate) async fn server() -> Server {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
     let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(3)));
     let tmdb = FakeTmdb::start(KEY, Vec::new()).await;

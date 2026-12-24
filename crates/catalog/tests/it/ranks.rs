@@ -175,8 +175,7 @@ impl Setup {
 /// (as the old order went newest first).
 async fn setup() -> Setup {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
     let catalog = Catalog::new(Context::new(clock.clone(), Arc::new(SeededRandom::new(7))), db.clone());
     let mut tx = db.write().await.unwrap();
@@ -453,8 +452,7 @@ async fn ranking_every_file_goes_on_from_where_it_stopped() {
 #[tokio::test]
 async fn a_pass_that_ranks_nothing_is_counted_as_a_check() {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(7)));
     let catalog = Catalog::new(context.clone(), db.clone());
     let jobs = jobs::Jobs::builder(context, db)

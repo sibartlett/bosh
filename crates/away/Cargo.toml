@@ -28,6 +28,7 @@ uuid = { workspace = true, features = ["serde"] }
 
 [dev-dependencies]
 context = { workspace = true, features = ["test-util"] }
+db = { workspace = true, features = ["test-util"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt"] }
 

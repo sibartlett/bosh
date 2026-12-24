@@ -1964,7 +1964,7 @@ pub(crate) mod tests {
         let context = Context::new(clock.clone(), Arc::new(context::SeededRandom::new(1)));
         let cache = dir.path().join("pictures");
         // Room for five of the variants.
-        let one = Resizer::uncached().bytes(jpeg_of(1000, 1500), &ask(400)).await.unwrap().bytes.len() as u64;
+        let one = Resizer::uncached().bytes(jpeg_of(400, 600), &ask(200)).await.unwrap().bytes.len() as u64;
         let limit = one * 5;
         let resizer = Resizer::new(context, &cache, CpuPool::new(1)).with_limit(limit);
         let files = || {
@@ -1976,8 +1976,8 @@ pub(crate) mod tests {
                 .collect::<Vec<_>>()
         };
         for n in 0..6 {
-            let poster = jpeg_of(1000 + n, 1500);
-            resizer.bytes(poster, &ask(400)).await.unwrap();
+            let poster = jpeg_of(400 + n, 600);
+            resizer.bytes(poster, &ask(200)).await.unwrap();
             // Pruning runs beside the requests.
             tokio::task::yield_now().await;
             for _ in 0..1000 {

@@ -22,6 +22,8 @@ use serde_json::{Value, json};
 use tailscale::stub::{self, Device, Stub};
 use tower::ServiceExt;
 
+use crate::Served;
+
 const PASSWORD: &str = "correct horse battery";
 const NOW: u64 = 1_795_000_000;
 /// This server's tailnet origin, as a browser on the tailnet opens it.
@@ -35,7 +37,7 @@ const UNKNOWN: &str = "100.100.1.9";
 
 struct Setup {
     _dir: tempfile::TempDir,
-    api: Api,
+    api: Served,
     accounts: Accounts,
     stub: Stub,
 }
@@ -71,7 +73,7 @@ async fn setup() -> Setup {
         Arc::new(api::SessionAuth::new(accounts.clone())),
     )
     .with_tailscale(stub.api());
-    Setup { _dir: dir, api, accounts, stub }
+    Setup { _dir: dir, api: api.into(), accounts, stub }
 }
 
 /// Where a request comes from, and how.

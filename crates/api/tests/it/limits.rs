@@ -23,6 +23,7 @@ use tower::ServiceExt;
 use transcoder_api::{MediaInfo, MediaStream, StreamKind};
 use uuid::Uuid;
 
+use crate::Served;
 use crate::told::told_until;
 
 /// The owner, an administrator.
@@ -52,7 +53,7 @@ struct Server {
     _dir: tempfile::TempDir,
     _kids_media: tempfile::TempDir,
     _movies_media: tempfile::TempDir,
-    api: Api,
+    api: Served,
     db: db::Db,
     context: Context,
     clock: Arc<ManualClock>,
@@ -235,7 +236,7 @@ async fn server() -> Server {
         _dir: dir,
         _kids_media: kids_media,
         _movies_media: movies_media,
-        api,
+        api: api.into(),
         db,
         context,
         clock,

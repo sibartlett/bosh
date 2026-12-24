@@ -20,8 +20,7 @@ const TRAILER: Uuid = Uuid::from_u128(21);
 
 async fn setup() -> (tempfile::TempDir, db::Db, Catalog) {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
     let catalog = Catalog::new(Context::new(clock, Arc::new(SeededRandom::new(7))), db.clone());
     let mut tx = db.write().await.unwrap();

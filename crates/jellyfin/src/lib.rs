@@ -829,8 +829,7 @@ mod tests {
     /// A server with Sam's account, and Sam's app signed in to it.
     async fn signed_in() -> (tempfile::TempDir, db::Db, Jellyfin, TokenViewer) {
         let dir = tempfile::tempdir().unwrap();
-        let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-        db.migrate().await.unwrap();
+        let db = db::migrated(&dir.path().join("bosh.db")).await;
         let clock = Arc::new(context::ManualClock::at_unix_secs(1_795_000_000));
         let context = Context::new(clock, Arc::new(context::SeededRandom::new(3)));
         let accounts = Accounts::new(context.clone(), db.clone());

@@ -19,6 +19,8 @@ use places::{Home, Options, Places, Subnet};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
+use crate::Served;
+
 const PASSWORD: &str = "correct horse battery";
 /// 2026-12-03, noon UTC.
 const DEC_3: u64 = 1_796_299_200;
@@ -27,7 +29,7 @@ const NOV_2: u64 = 1_793_577_600;
 
 struct Server {
     dir: tempfile::TempDir,
-    api: Api,
+    api: Served,
     accounts: Accounts,
 }
 
@@ -71,7 +73,7 @@ async fn server() -> Server {
         Arc::new(SessionAuth::new(accounts.clone())),
     )
     .with_places(places);
-    Server { dir, api, accounts }
+    Server { dir, api: api.into(), accounts }
 }
 
 /// A request from `peer`, as the web client sends it.

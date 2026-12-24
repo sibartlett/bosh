@@ -14,9 +14,11 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
+use crate::Served;
+
 const PASSWORD: &str = "correct horse battery";
 
-async fn api() -> (tempfile::TempDir, Api, Accounts) {
+async fn api() -> (tempfile::TempDir, Served, Accounts) {
     let dir = tempfile::tempdir().unwrap();
     let db = crate::database(dir.path()).await;
     let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
@@ -32,7 +34,7 @@ async fn api() -> (tempfile::TempDir, Api, Accounts) {
         jobs,
         Arc::new(SessionAuth::new(accounts.clone())),
     );
-    (dir, api, accounts)
+    (dir, api.into(), accounts)
 }
 
 /// The server's connections, with this computer's integration.
@@ -49,7 +51,7 @@ fn connections(context: &Context, db: &db::Db, dir: &tempfile::TempDir) -> integ
 }
 
 /// A request as the web client sends it: JSON, with `X-Requested-With`.
-async fn send(api: &Api, method: Method, uri: &str, cookie: Option<&str>, body: Option<Value>) -> Response {
+async fn send(api: &Served, method: Method, uri: &str, cookie: Option<&str>, body: Option<Value>) -> Response {
     let mut request = Request::builder().method(method).uri(uri).header("x-requested-with", "web");
     if let Some(cookie) = cookie {
         request = request.header(header::COOKIE, cookie);
@@ -75,7 +77,7 @@ fn cookie(response: &Response) -> String {
     set.split(';').next().unwrap().to_owned()
 }
 
-async fn set_up(api: &Api, accounts: &Accounts) -> String {
+async fn set_up(api: &Served, accounts: &Accounts) -> String {
     let code = accounts.setup_code().await.unwrap().unwrap();
     let body = json!({ "code": code, "name": "Sam", "password": PASSWORD });
     let response = send(api, Method::POST, "/api/v1/auth/setup", None, Some(body)).await;

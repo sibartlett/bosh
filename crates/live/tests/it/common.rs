@@ -33,8 +33,7 @@ pub struct Home {
 impl Home {
     pub async fn new(context: Context, integrations: Vec<Arc<dyn Integration>>) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-        db.migrate().await.unwrap();
+        let db = db::migrated(&dir.path().join("bosh.db")).await;
         let mut registry = Registry::new();
         for integration in integrations {
             registry.register(integration).unwrap();
