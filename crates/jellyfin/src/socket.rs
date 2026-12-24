@@ -615,9 +615,10 @@ impl Socket {
     /// movies, shows, seasons and episodes it sees there that changed
     /// since it was last told of the library (or since it opened), new
     /// ones as added, at most [`CHANGED_AT_MOST`]. With none found, more
-    /// than that, any that left it, or a collection of it changed, the
-    /// library itself is updated too, so apps read it again; with
-    /// `only_changed`, nothing when nothing changed.
+    /// than that, any that left it, one there its profile doesn't see
+    /// changed (as an edit may have just hidden it), or a collection of it
+    /// changed, the library itself is updated too, so apps read it again;
+    /// with `only_changed`, nothing when nothing changed.
     async fn library_changed(&mut self, library: Uuid, only_changed: bool) -> Next {
         match self.jellyfin.inner.catalog.libraries_seen(&self.limits.access).await {
             Ok(seen) if seen.iter().any(|l| l.id == library) => {
@@ -635,8 +636,8 @@ impl Socket {
 
     /// [`Socket::library_changed`]'s message for a library the profile
     /// sees; with `only_changed`, none when nothing changed in it (a work
-    /// left it, or a collection changed, counts) since it was last told of
-    /// it.
+    /// left it, one its profile doesn't see changed, or a collection
+    /// changed, counts) since it was last told of it.
     async fn tell_library(&mut self, library: Uuid, only_changed: bool) -> Option<String> {
         let catalog = &self.jellyfin.inner.catalog;
         let since = self.told.get(&library).copied().unwrap_or(self.opened);
@@ -664,8 +665,8 @@ impl Socket {
         }
         let changes = changes.unwrap_or_default();
         let id = hex(library);
-        // More than are listed, or what isn't listed (some left it, a
-        // collection changed): the library too, so apps read it again.
+        // More than are listed, or what isn't listed (some left it, one
+        // not seen or a collection changed): the library too, so apps read it again.
         let added: Vec<String> = changes.added.iter().map(|w| hex(*w)).collect();
         let mut updated: Vec<String> = changes.updated.iter().map(|w| hex(*w)).collect();
         if changes.more || changes.unlisted || (added.is_empty() && updated.is_empty()) {

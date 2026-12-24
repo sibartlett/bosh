@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT (l.removed_seq > ?2\n                       OR EXISTS (SELECT 1 FROM collections c WHERE c.library_id = l.id AND c.seq > ?2)\n                       OR (?3 IS NOT NULL AND EXISTS (\n                           SELECT 1 FROM works w INDEXED BY works_by_seq\n                           CROSS JOIN library_works v ON v.work_id = w.id\n                           WHERE v.library_id = l.id AND w.kind IN ('movie', 'show', 'season', 'episode')\n                             AND w.seq > ?2\n                             AND NOT (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (\n    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'\n                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))\n    AND ((json_extract(r.value, '$.only') = 0\n          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')\n               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))\n         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'\n                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))))\n                      AS \"unlisted!: bool\"\n               FROM libraries l WHERE l.id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "unlisted!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "2e3dea3ec2e3ee326a5c9f8a2a1cdbb078606235840667bc2ed45511fe844a94"
+}
