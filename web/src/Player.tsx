@@ -452,6 +452,8 @@ export function PlayerPage(props: {
   const [replaced, setReplaced] = useState(false);
   // The session the queue played on its own (the next episode), if one did.
   const [autoplayed, setAutoplayed] = useState<string | null>(null);
+  // The session of the stream playing, which has the queue.
+  const holds = useRef<string | null>(null);
   // A change of stream under way: others wait for it, and the menus show it.
   const changing = useRef(false);
   const [busy, setBusyState] = useState(false);
@@ -712,6 +714,7 @@ export function PlayerPage(props: {
     if (!next) return;
     setHandoff(position.current());
     setDecision(next);
+    holds.current = next.session;
     setNext(null);
     setBusy(false);
   };
@@ -814,6 +817,7 @@ export function PlayerPage(props: {
 
   // ---- The work's timeline: its intro, credits and chapters, and the seek bar's pictures once made ----
   const session = decision?.session ?? null;
+  holds.current = session;
   // Seek previews made while it plays, by the session they came for: shown
   // from the seek bar's next look, unannounced.
   const [madeSince, setMadeSince] = useState<{ session: string; previews: Previews } | null>(null);
@@ -839,16 +843,27 @@ export function PlayerPage(props: {
   // ---- The queue (specs/playback.md#the-queue): the session's, on the server ----
   // A list shuffled, or in another order than its own: the rest of it in Up
   // next, once, in its order. While another stream is made ready the queue
-  // is that one's already, so it waits for it to take over.
+  // is that one's already, so it waits for it to take over; sent just before
+  // one was asked for, it can find the queue gone on, and follows it there.
   const starts = list ?? opened;
+  const [wentOn, setWentOn] = useState(0);
   useEffect(() => {
     if (!session || !live || busy || !starts?.then || followed.current === starts) return;
     followed.current = starts;
     queueChange.follow(session, starts.then).then(
       () => void client.invalidateQueries({ queryKey: queueKey(session) }),
-      (failed: Error) => setNotice(asSaid(failed.message)),
+      (failed: Error) => {
+        const moved = changing.current || holds.current !== session;
+        // A session without its queue any more: an administrator is told they can't add to it.
+        if (moved && failed instanceof Failure && [403, 404].includes(failed.status)) {
+          // Unless another list has started since.
+          if (followed.current !== starts) return;
+          followed.current = null;
+          setWentOn((n) => n + 1);
+        } else setNotice(asSaid(failed.message));
+      },
     );
-  }, [session, live, busy, starts]);
+  }, [session, live, busy, starts, wentOn]);
   // A title's More adds to this session's queue while it plays.
   useEffect(() => {
     if (!session) return;
