@@ -485,10 +485,19 @@ impl Catalog {
                 return Ok(kept.picks.clone());
             }
         }
+        let picks = Arc::new(self.make_picks(library, None).await?);
+        let mut kept = self.cover_picks.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.insert(library, KeptPicks { at: now, mark, picks: picks.clone() });
+        Ok(picks)
+    }
+
+    /// The picks of `library`'s collections without a chosen poster, and of
+    /// `also` as if it had none.
+    async fn make_picks(&self, library: Uuid, also: Option<Uuid>) -> Result<HashMap<Uuid, Vec<Uuid>>, CatalogError> {
         let mut collections = self.library_collections(library).await?;
         let ids: Vec<Uuid> = collections.iter().map(|c| c.id).collect();
         let art = self.collection_art(&ids).await?;
-        collections.retain(|c| art.get(&c.id).is_none_or(|a| a.poster == ArtChoice::Automatic));
+        collections.retain(|c| Some(c.id) == also || art.get(&c.id).is_none_or(|a| a.poster == ArtChoice::Automatic));
         collections.sort_by_key(|c| (c.created, c.id));
         let counts = self.collection_counts(&Access::everything(), Uuid::nil(), &collections, FIRST_READ).await?;
         let mut all: Vec<Uuid> = counts.values().flat_map(|(_, works)| works.iter().copied()).collect();
@@ -502,10 +511,7 @@ impl Catalog {
                 (c.id, first.iter().filter(|w| posters.contains_key(w)).copied().collect())
             })
             .collect();
-        let picks = Arc::new(pick(&firsts));
-        let mut kept = self.cover_picks.lock().unwrap_or_else(PoisonError::into_inner);
-        kept.insert(library, KeptPicks { at: now, mark, picks: picks.clone() });
-        Ok(picks)
+        Ok(pick(&firsts))
     }
 
     /// `collections` as a profile with `access` sees them: how many works
@@ -608,7 +614,8 @@ impl Catalog {
     }
 
     /// `collection`'s automatic cover as a profile with `access` sees it,
-    /// whatever was chosen: what Choose artwork's Automatic shows.
+    /// whatever was chosen: what Choose artwork's Automatic shows, and its
+    /// cover once Automatic is saved.
     pub async fn automatic_cover(
         &self,
         access: &Access,
@@ -617,7 +624,11 @@ impl Catalog {
     ) -> Result<Option<ComposedCover>, CatalogError> {
         let counts = self.collection_counts(access, profile, std::slice::from_ref(collection), FIRST_READ).await?;
         let first = counts.get(&collection.id).map(|(_, works)| works.clone()).unwrap_or_default();
-        let picks = self.cover_picks(collection.library).await?;
+        // With a poster chosen it has no picks: those it would get.
+        let mut picks = self.cover_picks(collection.library).await?;
+        if !picks.contains_key(&collection.id) {
+            picks = Arc::new(self.make_picks(collection.library, Some(collection.id)).await?);
+        }
         let posters = self.chosen_pictures(&first, "poster").await?;
         let picked = picks.get(&collection.id).map_or(&[][..], Vec::as_slice);
         let works = cover_works(picked, &first, |w| posters.contains_key(w));

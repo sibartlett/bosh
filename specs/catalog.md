@@ -1054,7 +1054,9 @@ client still draws the same one itself, from the posters its listing gives.
   `POST /api/v1/artwork/pictures/link` (http or https, public addresses
   only, as metadata fetches are), and seen before it's chosen at
   `/api/v1/artwork/pictures/{hash}`. Choosing Automatic is kept as a
-  choice, so a later move from Plex doesn't put Plex's back over it.
+  choice, so a later move from Plex doesn't put Plex's back over it. While
+  another poster is chosen, the choices show Automatic as the cover the
+  collection would have if it were chosen now.
   Viewers load the pictures at `/api/v1/collections/{id}/artwork/{kind}`,
   as they see the collection.
 

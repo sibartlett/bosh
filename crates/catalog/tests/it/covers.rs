@@ -209,6 +209,31 @@ async fn a_chosen_poster_and_backdrop_come_before_the_automatic_ones() {
     assert!(matches!(f.look(&all, &brought).await.poster, Some(Cover::Own(ref p)) if p.hash == "px"));
 }
 
+/// Choose artwork's Automatic shows the cover a collection gets once it's
+/// saved, while another poster is chosen: with the films its library's
+/// older collections show left out where they can be.
+#[tokio::test]
+async fn automatic_shows_the_cover_that_saving_it_gives() {
+    let f = fixture().await;
+    let mut films = Vec::new();
+    for n in 1..=8 {
+        films.push(f.film(n, 0, MOVIES, false).await);
+    }
+    f.collection("Older", films[..4].to_vec()).await;
+    let chosen = f.collection("Chosen", films.clone()).await;
+    let newer = f.collection("Newer", films.clone()).await;
+    let all = Access::everything();
+    f.catalog.set_collection_art(chosen.id, Some(ArtSet::Work(films[7])), None).await.unwrap();
+    let others = posters(f.look(&all, &newer).await.poster.as_ref());
+
+    let offered = f.catalog.automatic_cover(&all, Uuid::nil(), &chosen).await.unwrap().unwrap();
+    assert_eq!(offered.posters, ["p5", "p6", "p7", "p8"]);
+    // Only looked at: the others' covers are as they were.
+    assert_eq!(posters(f.look(&all, &newer).await.poster.as_ref()), others);
+    f.catalog.set_collection_art(chosen.id, Some(ArtSet::Automatic), None).await.unwrap();
+    assert_eq!(f.look(&all, &chosen).await.poster, Some(Cover::Composed(offered)));
+}
+
 #[tokio::test]
 async fn a_composed_cover_is_kept_by_its_key_until_made() {
     let f = fixture().await;
