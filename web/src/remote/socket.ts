@@ -281,14 +281,20 @@ function worded(target: Target): Target {
   return target.browser || target.system ? { ...target, name: wordedName(target) } : target;
 }
 
-/** A command the server refused, with its error code (`pairing_needed`, say). */
+/** A command the server refused, with its error code (`pairing_needed`, say) and, where it gives one, the reason. */
 export class Refused extends Error {
   constructor(
     message: string,
     readonly code: string,
+    readonly reason?: string,
   ) {
     super(message);
   }
+}
+
+/** Whether a Play failed only as this profile stopped it before it played. */
+export function stoppedFirst(failed: unknown): boolean {
+  return failed instanceof Refused && failed.code === "cast_failed" && failed.reason === "stopped";
 }
 
 function settle(id: number, error?: Error) {
@@ -391,7 +397,8 @@ function receive(message: ServerMessage) {
         });
         break;
       }
-      if (typeof message.id === "number") settle(message.id, new Refused(message.message, message.code));
+      if (typeof message.id === "number")
+        settle(message.id, new Refused(message.message, message.code, message.reason ?? undefined));
       break;
   }
 }

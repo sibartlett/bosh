@@ -31,7 +31,7 @@ use serde_json::json;
 use targets::{Command, Refusal, TargetError};
 use uuid::Uuid;
 
-use super::cast_device::{Sent, closed, fake_device, never_closed, next, status};
+use super::cast_device::{Sent, closed, fake_device, left_open, never_closed, next, status};
 use super::{FakeLook, SAM, Seen, cast_device, here};
 use crate::casts::Noted;
 use crate::channels::{ChannelCast, ChannelCaster, ChannelError, LiveLimit, LiveRules, StopReason};
@@ -1009,6 +1009,79 @@ async fn a_channel_moving_to_another_device_stops_at_the_first_once_it_plays_at_
 }
 
 #[tokio::test]
+async fn stop_while_a_channel_moves_stops_it_at_the_first_device_too() {
+    let s = setup().await;
+    s.provider("Antenna", &["Seven"], 1).await;
+    let seven = s.channel("Seven").await;
+    let (kitchen, mut kitchen_sent, _k) = s.device().await;
+    let (den, mut den_sent, _d, knobs) = s.device_and_knobs().await;
+    let sam = sam();
+    s.cast(&sam, &kitchen, seven).await.unwrap();
+    next(&mut kitchen_sent, "LOAD").await;
+    knobs.silent.store(true, Ordering::SeqCst);
+    let (got, ()) = tokio::join!(s.casting.cast_channel(sam.clone(), moving(seven, &kitchen, &den)), async {
+        next(&mut den_sent, "LOAD").await;
+        s.stop(&sam, &den).await.unwrap();
+    });
+    was_stopped(&got);
+    closed(&mut kitchen_sent).await;
+    closed(&mut den_sent).await;
+    s.nothing_left("Seven").await;
+}
+
+#[tokio::test]
+async fn a_channel_moved_back_before_it_has_moved_plays_on_and_the_second_device_is_given_up() {
+    let s = setup().await;
+    s.provider("Antenna", &["Seven"], 1).await;
+    let seven = s.channel("Seven").await;
+    let (kitchen, mut kitchen_sent, _k) = s.device().await;
+    let (den, mut den_sent, _d, knobs) = s.device_and_knobs().await;
+    let sam = sam();
+    let first = s.cast(&sam, &kitchen, seven).await.unwrap();
+    next(&mut kitchen_sent, "LOAD").await;
+    knobs.silent.store(true, Ordering::SeqCst);
+    let (got, back) = tokio::join!(s.casting.cast_channel(sam.clone(), moving(seven, &kitchen, &den)), async {
+        next(&mut den_sent, "LOAD").await;
+        s.casting.cast_channel(sam.clone(), moving(seven, &den, &kitchen)).await
+    });
+    was_stopped(&got);
+    assert_eq!(back.unwrap().session, first.session, "it played on");
+    closed(&mut den_sent).await;
+    s.casts_become(1).await;
+    never_sent(&mut kitchen_sent, "LOAD");
+
+    // Moved, it's cast again, and the second device stops.
+    knobs.silent.store(false, Ordering::SeqCst);
+    s.casting.cast_channel(sam.clone(), moving(seven, &kitchen, &den)).await.unwrap();
+    s.casting.cast_channel(sam.clone(), moving(seven, &den, &kitchen)).await.unwrap();
+    next(&mut kitchen_sent, "LOAD").await;
+    closed(&mut den_sent).await;
+    s.casts_become(1).await;
+    assert!(s.casting.channel_on(&kitchen.key(), SAM.profile).is_some());
+}
+
+#[tokio::test]
+async fn at_the_streams_limit_a_channel_still_starting_at_one_device_moves_to_another() {
+    let s = setup().await;
+    s.provider("Antenna", &["Seven"], 1).await;
+    let seven = s.channel("Seven").await;
+    let (kitchen, mut kitchen_sent, _k, knobs) = s.device_and_knobs().await;
+    let (den, mut den_sent, _d) = s.device().await;
+    s.rules.0.lock().unwrap().insert(ALEX.profile, LiveLimit { streams: 1, ..LiveLimit::none() });
+    knobs.silent.store(true, Ordering::SeqCst);
+    let alex = alex();
+    let (first, moved) = tokio::join!(s.cast(&alex, &kitchen, seven), async {
+        next(&mut kitchen_sent, "LOAD").await;
+        s.casting.cast_channel(alex.clone(), moving(seven, &kitchen, &den)).await
+    });
+    was_stopped(&first);
+    let moved = moved.unwrap();
+    closed(&mut kitchen_sent).await;
+    assert_eq!(s.tuning.sessions_of(ALEX.profile), [moved.session]);
+    never_closed(&mut den_sent);
+}
+
+#[tokio::test]
 async fn a_move_at_the_streams_limit_stops_the_device_it_moves_from_and_no_other() {
     let s = setup().await;
     s.provider("Antenna", &["Seven"], 1).await;
@@ -1123,5 +1196,5 @@ async fn stop_as_the_player_is_joined_leaves_what_it_plays() {
     });
     was_stopped(&got);
     s.nothing_left("Seven").await;
-    never_sent(&mut sent, "STOP");
+    left_open(&mut sent).await;
 }

@@ -187,11 +187,10 @@ pub(crate) fn target_error(err: CastError) -> TargetError {
         CastError::NotFound => TargetError::Said(Refusal::NotFound, said(&err)),
         CastError::TooMany(wait) => TargetError::Said(Refusal::TooMany(wait), said(&err)),
         CastError::Store(_) => TargetError::Said(Refusal::Broken, said(&err)),
-        CastError::Failed(_)
-        | CastError::Superseded
-        | CastError::Stopped
-        | CastError::WrongPin
-        | CastError::Invalid(_) => TargetError::Said(Refusal::Failed, said(&err)),
+        CastError::Stopped => TargetError::Said(Refusal::Stopped, said(&err)),
+        CastError::Failed(_) | CastError::Superseded | CastError::WrongPin | CastError::Invalid(_) => {
+            TargetError::Said(Refusal::Failed, said(&err))
+        }
     }
 }
 

@@ -18,7 +18,8 @@ use tokio_rustls::rustls;
 
 use crate::googlecast::frame::{self, Message};
 
-/// What the fake device was sent: (destination, payload).
+/// What the fake device was sent: (destination, payload), and a GONE to no
+/// one as each connection ends.
 pub type Sent = mpsc::UnboundedReceiver<(String, Value)>;
 /// What the test makes it say, as Google's player: a MEDIA_STATUS.
 pub type Say = mpsc::UnboundedSender<Value>;
@@ -73,7 +74,8 @@ pub async fn fake_device() -> (SocketAddr, Sent, Say, Arc<Knobs>) {
             let (acceptor, sent_tx, said, fake) = (acceptor.clone(), sent_tx.clone(), said.clone(), fake.clone());
             tokio::spawn(async move {
                 if let Ok(stream) = acceptor.accept(tcp).await {
-                    serve(stream, sent_tx, said, fake).await;
+                    serve(stream, sent_tx.clone(), said, fake).await;
+                    let _ = sent_tx.send((String::new(), json!({"type": "GONE"})));
                 }
             });
         }
@@ -222,6 +224,18 @@ pub async fn next(sent: &mut Sent, kind: &str) -> (String, Value) {
 /// The next STOP that closes the device's player, not one of a stream alone.
 pub async fn closed(sent: &mut Sent) {
     while next(sent, "STOP").await.0 != "receiver-0" {}
+}
+
+/// The server asks what the player it launched plays, and leaves it be.
+pub async fn left_open(sent: &mut Sent) {
+    while next(sent, "GET_STATUS").await.0 != "web-5" {}
+    loop {
+        let (to, payload) = sent.recv().await.unwrap();
+        assert!(payload["type"] != "STOP", "{to} was stopped");
+        if payload["type"] == "GONE" {
+            return;
+        }
+    }
 }
 
 /// The device was sent no STOP that closes its player since what was read of

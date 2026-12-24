@@ -393,6 +393,10 @@ pub(crate) async fn stream(
     }
 }
 
+/// The devices a channel moves from at most: a remote names those it was on
+/// and hasn't left.
+const MOVES_FROM_AT_MOST: usize = 16;
+
 /// A Live TV channel to cast, and where (casting.md#live-tv).
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -410,7 +414,8 @@ pub(crate) struct CastChannelBody {
     replaces: Option<Uuid>,
     /// The devices the channel moves from, by their ids or their ids as
     /// targets of the device menu: once this one plays it, the channel the
-    /// caller's profile had cast there stops, or is given up while it starts.
+    /// caller's profile had cast there stops, or is given up while it
+    /// starts. At most 16.
     #[serde(default)]
     moves_from: Vec<String>,
 }
@@ -541,6 +546,9 @@ pub(crate) async fn cast_channel(
     };
     if body.device.len() > 200 {
         return ApiError::not_found().into_response();
+    }
+    if body.moves_from.len() > MOVES_FROM_AT_MOST || body.moves_from.iter().any(|from| from.len() > 200) {
+        return ApiError::new(ErrorCode::BadRequest, "casting.notAChannelCast").into_response();
     }
     let request = cast::ChannelCast {
         device: casting.device_key(&body.device),

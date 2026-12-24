@@ -157,8 +157,9 @@ home video, track, album, artist, playlist, show or season), or a channel:
 - Stop, from the caster's profile, gives up a cast still starting on the
   device, from the moment it's asked for, and stops what the profile plays
   there meanwhile. The cast answers `cast_failed` with `reason` `stopped`,
-  and the device's player is closed if it was opened for the cast, also
-  where it opens only after Stop. Another profile's cast, starting or
+  over the remote socket too, so no remote of the profile's calls it a
+  failure. The device's player is closed if it was opened for the cast,
+  also where it opens only after Stop. Another profile's cast, starting or
   playing there, is left alone: where one starts as this one stops, the
   player they may share stays open for it.
 
@@ -313,13 +314,15 @@ As built (`crates/cast/src/channels.rs`; `POST /cast/channel` and
   had cast to each before the move stops there, or is given up if it was
   still starting. What the profile casts there since plays on, as do its
   films and other profiles' casts. A move that doesn't start leaves them as
-  they were.
+  they were. Moved back to a device it hasn't stopped on, the channel plays
+  on there in the same session, and the other device gives it up.
 - A channel's address opened in the web client without `?on=` or `?here`
   waits for the devices to be listed (5 s at most, once a page) before
   it chooses: to the device Play goes to, or one that plays the channel
   already, else here.
 - The streams limit doesn't count what the cast takes the place of: the
-  session it replaces and a film cast to the same device. It's counted
+  session it replaces, a film cast to the same device and, at the limit, a
+  channel on the devices it moves from, starting there or playing. It's counted
   again as the channel starts, in the count playback shares, so a film
   started meanwhile is counted too. At the limit,
   the same channel cast to another device moves: it stops once this plays,
@@ -343,10 +346,10 @@ As built (`crates/cast/src/channels.rs`; `POST /cast/channel` and
   device as it does [a title](#casting-a-title): while it's tuned, while the
   device loads it, or as a change of channel, when what played there stops
   too. Its connection is let go (one still being tuned, once the feed
-  answers) and Activity no longer lists it. No remote of the profile's
-  calls it a failure, and `cast_stopped` says nothing. Another profile's
-  cast is left alone, also when Stop is pressed again before the one given
-  up has gone.
+  answers), Activity no longer lists it, and `cast_stopped` says nothing.
+  Another profile's cast is left alone, also when Stop is pressed again
+  before the one given up has gone. A channel moving there stops on the
+  devices it moves from too.
 - Only the caster's profile sees the channel in the cast menu's targets,
   with the live session it plays as (`state.channel.session`), and only it
   can change channel or volume there. Its caster ending that session (`DELETE

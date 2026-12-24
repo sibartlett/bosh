@@ -517,6 +517,9 @@ pub enum Refusal {
     NotAllowed,
     /// It took the command and failed: the device didn't play it.
     Failed,
+    /// It took the command, and the sender's profile stopped it before it
+    /// was carried out: nothing went wrong.
+    Stopped,
     /// Too many tries: the next may come after this long.
     TooMany(std::time::Duration),
     /// Something failed in the server: what it keeps couldn't be read.

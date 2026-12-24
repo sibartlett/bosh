@@ -79,6 +79,10 @@ pub(crate) struct AskedFor {
     profile: Uuid,
     /// A channel, or a change of one.
     channel: bool,
+    /// The keys of the devices the channel moves from.
+    pub moves_from: Vec<String>,
+    /// The channel's live session, once it's tuned.
+    session: Option<Uuid>,
     given_up: CancellationToken,
 }
 
@@ -94,20 +98,29 @@ pub(crate) struct Noted {
 
 impl Noted {
     pub fn title(casting: &Casting, key: &str, profile: Uuid) -> Self {
-        Self::note(casting, key, profile, false)
+        Self::note(casting, key, profile, false, Vec::new())
     }
 
-    pub fn channel(casting: &Casting, key: &str, profile: Uuid) -> Self {
-        Self::note(casting, key, profile, true)
+    pub fn channel(casting: &Casting, key: &str, profile: Uuid, moves_from: Vec<String>) -> Self {
+        Self::note(casting, key, profile, true, moves_from)
     }
 
-    fn note(casting: &Casting, key: &str, profile: Uuid, channel: bool) -> Self {
+    fn note(casting: &Casting, key: &str, profile: Uuid, channel: bool, moves_from: Vec<String>) -> Self {
         let given_up = CancellationToken::new();
         let mut state = casting.state();
         state.next_cast += 1;
         let id = state.next_cast;
-        state.asked_for.insert(id, AskedFor { key: key.to_owned(), profile, channel, given_up: given_up.clone() });
+        let key = key.to_owned();
+        let asked = AskedFor { key, profile, channel, moves_from, session: None, given_up: given_up.clone() };
+        state.asked_for.insert(id, asked);
         Self { casting: casting.clone(), id, given_up }
+    }
+
+    /// Its channel is tuned, as the live session `session`.
+    pub fn tuned(&self, session: Uuid) {
+        if let Some(asked) = self.casting.state().asked_for.get_mut(&self.id) {
+            asked.session = Some(session);
+        }
     }
 }
 
@@ -279,25 +292,54 @@ impl Casting {
     /// Stop, from `profile`, where casts of its own to the device of `key`
     /// haven't started: they're given up, however far they got, and what
     /// the profile plays there meanwhile stops, as the channel one of them
-    /// was changing from. Whether there were any, given up before even: Stop
+    /// was changing from. So does a channel on the devices one of them moves
+    /// it from. Whether there were any, given up before even: Stop
     /// pressed again is no Stop of what another profile plays there. Another
     /// profile's casts, starting or playing, are left alone.
     pub(crate) fn stop_asked(&self, key: &str, profile: Uuid) -> bool {
         // In one look: none of them starts to play meanwhile.
         let state = self.state();
-        let theirs = || state.asked_for.values().filter(|a| a.key == key && a.profile == profile);
+        let theirs = || state.asked_for.iter().filter(|(_, a)| a.key == key && a.profile == profile);
         if theirs().next().is_none() {
             return false;
         }
         give_up(&state, key, profile, |_, _| true);
+        for (id, asked) in theirs() {
+            moved_away(&state, &asked.moves_from, profile, *id);
+        }
         true
     }
 
-    /// A channel of `profile`'s that was on the device of `key` plays on
-    /// another now: the channel the profile had asked for there before the
-    /// move, numbered `moved`, stops, or is given up.
-    pub(crate) fn moved_away(&self, key: &str, profile: Uuid, moved: u64) {
-        give_up(&self.state(), key, profile, |asked, channel| channel && asked < moved);
+    /// The channel `channel` that `profile` moves back to the device of
+    /// `key`, by the cast `asked`, before it has gone from there: its session.
+    /// It plays on, and what it was moving to is given up in the same look.
+    /// `None` where it's to be cast again: it stopped, or is about to.
+    pub(crate) fn moved_back(&self, key: &str, channel: Uuid, profile: Uuid, asked: &Noted) -> Option<Uuid> {
+        let state = self.state();
+        let moves_from = &state.asked_for.get(&asked.id)?.moves_from;
+        if moves_from.is_empty() || asked.given_up.is_cancelled() || state.pending.contains_key(key) {
+            return None;
+        }
+        let (session, _) = state.sessions.iter().find(|(_, live)| {
+            live.device.key() == key
+                && live.caster.profile == profile
+                && live.channel.as_ref().is_some_and(|c| c.id == channel)
+                && !live.stop.is_cancelled()
+        })?;
+        moved_away(&state, moves_from, profile, asked.id);
+        Some(*session)
+    }
+
+    /// The sessions of `profile`'s channels on the devices of `keys`, still
+    /// starting there by a cast asked for before the one numbered `moved`.
+    pub(crate) fn starting_on<'a>(
+        state: &'a State,
+        keys: &'a [String],
+        profile: Uuid,
+        moved: u64,
+    ) -> impl Iterator<Item = (Uuid, String)> + 'a {
+        let asked = state.asked_for.iter().filter(move |(id, a)| **id < moved && a.profile == profile);
+        asked.filter(|(_, a)| keys.contains(&a.key)).filter_map(|(_, a)| Some((a.session?, a.key.clone())))
     }
 
     /// Whether a newer cast than `cast_id` is starting on the device, but
@@ -322,31 +364,29 @@ impl Casting {
         }
         let left_open = player.stop_stream().await.map(|session| Launched::Loaded(session.to_owned()));
         player.leave();
-        let Some(launched) = left_open else { return };
-        let (casting, device) = (self.clone(), device.clone());
+        if let Some(launched) = left_open {
+            self.close_left_open(device, launched, cast_id, true);
+        }
+    }
+
+    /// Closes Google's player, however long it takes to open, where the cast
+    /// `cast_id`, which ended, left it open on `device`, unless a cast plays
+    /// there: a newer one starting is waited for, which may never reach the
+    /// player. One that was `given_up` closes it though an older cast played
+    /// there, whose place its stream may have taken. One that had only asked
+    /// for the player closes it if it opens to stay empty.
+    pub(crate) fn close_left_open(&self, device: &Found, launched: Launched, cast_id: u64, given_up: bool) {
+        if launched == Launched::No {
+            return;
+        }
+        let loaded = matches!(launched, Launched::Loaded(_));
+        let (casting, key, address) = (self.clone(), device.key(), device.address);
         tokio::spawn(async move {
             let mut settle = tokio::time::interval(SETTLE_EVERY);
             // Also one stopped already: it leaves the player to this.
             while casting.state().pending.contains_key(&key) {
                 settle.tick().await;
             }
-            casting.close_left_open(&device, launched, cast_id, true);
-        });
-    }
-
-    /// Closes Google's player, however long it takes to open, where the cast
-    /// `cast_id`, which didn't play, left it open on `device`, unless a cast
-    /// plays there or a newer one comes. One that was `given_up` closes it
-    /// though an older cast played there, whose place its stream may have
-    /// taken; and also where it had only asked for the player, which opens
-    /// to stay empty.
-    pub(crate) fn close_left_open(&self, device: &Found, launched: Launched, cast_id: u64, given_up: bool) {
-        let loaded = matches!(launched, Launched::Loaded(_));
-        if !loaded && !given_up {
-            return;
-        }
-        let (casting, key, address) = (self.clone(), device.key(), device.address);
-        tokio::spawn(async move {
             let free = || {
                 let state = casting.state();
                 let plays = state.playing.get(&key).is_some_and(|(id, _)| !(given_up && loaded) || *id > cast_id);
@@ -493,8 +533,6 @@ impl Casting {
                 self.end_session(caster.profile, session, start_ms).await;
                 self.state().subtitled.remove(&stream);
             }
-        }
-        if given_up || matches!(tried, Err(Tried::Refused | Tried::Failed)) {
             let launched = launched.lock().unwrap_or_else(PoisonError::into_inner).clone();
             self.close_left_open(&device, launched, cast_id, given_up);
         }
@@ -803,16 +841,19 @@ impl Casting {
         {
             return false;
         }
-        // The device stops what it played: should the new cast not play, no
-        // one could stop it there any more.
-        stop.cancel();
+        // The device stops what it played (`stop`): should the new cast not
+        // play, no one could stop it there any more.
         match tuning {
             // A channel's viewer, ended now so the limit has room.
-            Some(tuning) if channel => tuning.replaced(profile, session),
+            Some(tuning) if channel => {
+                stop.cancel();
+                tuning.replaced(profile, session);
+            }
             // The try that makes room carries its play on, when it's of
-            // the same title.
+            // the same title: said before its follower ends it.
             _ => {
                 self.inner.playback.gives_way(profile, session);
+                stop.cancel();
                 self.end_session(profile, session, position_ms).await;
             }
         }
@@ -835,6 +876,15 @@ fn give_up(state: &State, key: &str, profile: Uuid, which: impl Fn(u64, bool) ->
         if asked.key == key && asked.profile == profile && which(*id, asked.channel) {
             asked.given_up.cancel();
         }
+    }
+}
+
+/// A channel of `profile`'s that was on the devices of `keys` isn't to play
+/// there any more: the channels the profile had asked for there before the
+/// cast that moves it, numbered `moved`, stop, or are given up.
+pub(crate) fn moved_away(state: &State, keys: &[String], profile: Uuid, moved: u64) {
+    for key in keys {
+        give_up(state, key, profile, |asked, channel| channel && asked < moved);
     }
 }
 
@@ -1002,6 +1052,8 @@ impl Attempt<'_> {
             tracing::warn!("a cast device can't be named for History: {err}");
         }
         let played = match playback.play(who, request.clone()).await {
+            // Nothing ends for one given up meanwhile.
+            Err(PlayError::LimitReached { .. }) if self.ours.is_cancelled() => return Err(Tried::Superseded),
             Err(PlayError::LimitReached { limit, sessions })
                 if self.casting.make_room(&self.device.key(), limit, &sessions).await =>
             {

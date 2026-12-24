@@ -1,8 +1,8 @@
 // The live player as a device's remote (DESIGN.md#live-tv, "Casting a
 // channel"): the channel plays on a Google Cast or AirPlay device, as a
-// viewer of this profile's, and nothing plays here. The picture stands
-// back and the middle says where it plays; where the pause buffer's bar
-// was, one line says the device has no pause or rewind, with Watch here.
+// viewer of this profile's, and nothing plays here. The middle says where
+// it plays; where the pause buffer's bar was, one line says the device has
+// no pause or rewind, with Watch here.
 // Channel up and down are the server's (round at the ends), Stop frees
 // the connection, the guide's channels play on the device, and Google
 // Cast devices take their volume from here. A card says why nothing
@@ -188,7 +188,11 @@ export default function CastRemote(props: {
 
   /** The devices the channel moves here from, until it plays here: it may play on at each. */
   const leaving = useRef((props.opened?.moveFrom ?? []).filter((from) => from !== on));
-  /** Whether the server lists `device` as playing something else, which this channel's Stop leaves alone. */
+  /**
+   * Whether the server lists `device` as playing something else, which this
+   * channel's Stop leaves alone. The channel may be starting there all the
+   * same: the server gives that up with the move.
+   */
   const playsOther = (device: string) => {
     const there = currentRemote().targets.find((d) => d.id === device)?.state;
     return !!there && there.playing !== "idle" && there.channel?.id !== channel;
@@ -225,11 +229,11 @@ export default function CastRemote(props: {
       return;
     }
     if (attempt.n === 0 && phaseRef.current.kind === "playing") return;
-    if (attempt.n === 0 && target?.state.channel?.id === channel && target.state.playing !== "idle") {
-      // It plays there already: what it was moving from goes, as once it starts.
+    // Moving, the server says whether it plays there still: its answer comes in one step with the other devices' stop.
+    const playsThere = target?.state.channel?.id === channel && target.state.playing !== "idle";
+    if (attempt.n === 0 && playsThere && !leaving.current.length) {
       setPhase({ kind: "playing" });
       if (props.opened?.replaces) void stopSession(props.opened.replaces, true);
-      void stopLeaving().catch((failed: Error) => mounted.current && tellWhy(failed.message));
       return;
     }
     let cancelled = false;
@@ -465,7 +469,7 @@ export default function CastRemote(props: {
     if (refocus) document.querySelector<HTMLElement>("main")?.focus({ preventScroll: true });
   };
   const stopHere = () => {
-    if (phase.kind !== "listing") return void stopThen(closeStopped);
+    if (phase.kind !== "listing" || leaving.current.length) return void stopThen(closeStopped);
     // Nothing is cast yet, and closed, nothing will be.
     void stopDevice().catch(() => undefined);
     closeStopped();

@@ -25,11 +25,11 @@ use tokio::sync::{broadcast, mpsc};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::casts::{Control, Live, Noted, SETTLE_EVERY, Starting};
+use crate::casts::{Control, Live, Noted, SETTLE_EVERY, Starting, moved_away};
 use crate::devices::{Found, Protocol};
 use crate::googlecast::player::Launched;
 use crate::player::{Event, Failure, Media, Player, State as Playing};
-use crate::{CastError, Caster, Casting, menu};
+use crate::{CastError, Caster, Casting, State, menu};
 
 /// How often the device is asked where it is, and its viewer kept.
 const ASK_EVERY: Duration = Duration::from_secs(5);
@@ -269,7 +269,8 @@ impl Casting {
     /// it until it ends. Should it not start, what played on the device
     /// goes on.
     pub async fn cast_channel(&self, who: ChannelCaster, cast: ChannelCast) -> Result<ChannelStarted, ChannelError> {
-        let asked = Noted::channel(self, &cast.device, who.caster.profile);
+        let moves_from = cast.moves_from.iter().filter(|from| **from != cast.device).cloned().collect();
+        let asked = Noted::channel(self, &cast.device, who.caster.profile, moves_from);
         self.cast_asked(who, cast, asked).await
     }
 
@@ -317,7 +318,7 @@ impl Casting {
     ) -> Result<ChannelStarted, ChannelError> {
         let tuning = self.tuning()?;
         let (_, on) = self.channel_on(key, who.caster.profile).ok_or(CastError::NotFound)?;
-        let asked = Noted::channel(self, key, who.caster.profile);
+        let asked = Noted::channel(self, key, who.caster.profile, Vec::new());
         let limit = self.inner.live_rules.live_limit(who.caster.profile, who.admin).await;
         if !limit.watch {
             return Err(ChannelError::NotAllowed);
@@ -363,6 +364,9 @@ impl Casting {
         let channel = OnChannel::of(&row);
         let base = self.inner.listening.base_url(device.address).ok_or(CastError::Unreachable)?;
         let key = device.key();
+        if let Some(session) = self.moved_back(&key, row.id, caster.profile, asked) {
+            return Ok(ChannelStarted { session, device, channel });
+        }
         // What the profile casts on the device now gives way to this: its
         // viewer, unless the caller's own moves here.
         let replaces = cast.replaces.or_else(|| self.channel_on(&key, caster.profile).map(|(session, _)| session));
@@ -370,15 +374,19 @@ impl Casting {
         // ones this one takes the place of: the session it replaces and a
         // film cast to this device. Over the limit, the same channel cast
         // to another device counts as moving here: it stops once this plays.
+        // So does what's on the devices it moves from, starting there even.
         let (same_channel, on_device): (HashMap<Uuid, String>, HashSet<Uuid>) = {
             let state = self.state();
             let mine = state.sessions.iter().filter(|(_, live)| live.caster.profile == caster.profile);
+            let moves = |live: &Live| {
+                let on = live.device.key();
+                on != key && live.channel.as_ref().is_some_and(|c| c.id == row.id || cast.moves_from.contains(&on))
+            };
             (
                 mine.clone()
-                    .filter(|(_, live)| {
-                        live.device.key() != key && live.channel.as_ref().is_some_and(|c| c.id == row.id)
-                    })
+                    .filter(|(_, live)| moves(live))
                     .map(|(s, live)| (*s, live.device.key()))
+                    .chain(Self::starting_on(&state, &cast.moves_from, caster.profile, asked.id))
                     .collect(),
                 mine.filter(|(_, live)| live.device.key() == key).map(|(s, _)| *s).collect(),
             )
@@ -463,6 +471,7 @@ impl Casting {
             Err(err) => return Err(ChannelError::Tune(err)),
         };
         let session = watching.session;
+        asked.tuned(session);
         // Converting a channel is converting.
         if !limit.conversion && !watching.h264_aac {
             let _ = tuning.leave(caster.profile, session, true);
@@ -556,7 +565,25 @@ impl Casting {
                 (Err(err), None) => Err(err),
                 (Ok(loaded), None) => {
                     // It plays: Stop is its follower's from here.
-                    state.asked_for.remove(&asked.id);
+                    let moves_from = state.asked_for.remove(&asked.id).map(|a| a.moves_from).unwrap_or_default();
+                    // Its caster is told the channel moved, as a connection
+                    // taken over by them on this device is told.
+                    let moved = StopReason::TakenOver {
+                        by: who.name.clone(),
+                        you: true,
+                        channel: channel.name.clone(),
+                        on: Some(device.name.clone()),
+                        limited: None,
+                    };
+                    let State { sessions, moved: told, .. } = &mut *state;
+                    for from in &moved_from {
+                        if let Some(live) = sessions.get(from) {
+                            live.stop.cancel();
+                            told.insert(*from, moved.clone());
+                        }
+                    }
+                    // Where it moved from it plays no more, or is given up.
+                    moved_away(&state, &moves_from, caster.profile, asked.id);
                     if let Some((_, before)) = state.playing.insert(key.clone(), (cast_id, ours.clone())) {
                         before.cancel();
                     }
@@ -605,27 +632,6 @@ impl Casting {
         // What this takes the place of goes, now that it plays.
         if let Some(old) = replaces {
             tuning.replaced(caster.profile, old);
-        }
-        if !moved_from.is_empty() {
-            // Its caster is told it moved, as a connection taken over by
-            // them on this device is told.
-            let moved = StopReason::TakenOver {
-                by: who.name.clone(),
-                you: true,
-                channel: channel.name.clone(),
-                on: Some(device.name.clone()),
-                limited: None,
-            };
-            let mut state = self.state();
-            for session in &moved_from {
-                if let Some(live) = state.sessions.get(session) {
-                    live.stop.cancel();
-                    state.moved.insert(*session, moved.clone());
-                }
-            }
-        }
-        for from in cast.moves_from.iter().filter(|from| **from != key) {
-            self.moved_away(from, caster.profile, asked.id);
         }
         tracing::info!("a channel is cast to a device ({:?})", device.protocol);
         let following = ChannelFollowing {

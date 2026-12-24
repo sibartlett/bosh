@@ -423,6 +423,13 @@ test("the menu lists the account's players, and Play goes to the one chosen", as
   expect(at.current).toBe("/works/w1");
   socket.say({ type: "done", id: commands(socket).at(-1)!.id as number });
   expect(await screen.findByText("Playing Heat on Firefox on Linux.")).toBeTruthy();
+  // Stopped before it played: no word that it failed.
+  await user.click(screen.getByRole("button", { name: "Play on Firefox on Linux" }));
+  expect(await screen.findByText("Starting Heat on Firefox on Linux…")).toBeTruthy();
+  const { id } = commands(socket).at(-1)!;
+  socket.say({ type: "error", id: id as number, code: "cast_failed", reason: "stopped", message: "It stopped." });
+  await vi.waitFor(() => expect(screen.queryByText(/Starting Heat/)).toBeNull());
+  expect(screen.queryByText(/Can't play on/)).toBeNull();
 
   // Gone (closed, or reconnecting): Play doesn't quietly play here instead.
   socket.say({ type: "target_gone", id: "t-laptop" });

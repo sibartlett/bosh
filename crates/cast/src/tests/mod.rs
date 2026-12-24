@@ -1739,6 +1739,40 @@ async fn a_film_stopped_while_another_cast_starts_there_stops_at_once_and_its_pl
 }
 
 #[tokio::test]
+async fn a_film_loaded_for_nothing_as_another_cast_took_its_place_closes_its_player_if_that_one_never_reached_it() {
+    let s = setup().await;
+    let (address, mut sent, _say, knobs) = fake_device().await;
+    let tv = cast_device(address, "Chromecast");
+    s.sees(vec![tv.clone()]);
+    knobs.silent.store(true, Ordering::SeqCst);
+    let (got, ()) = tokio::join!(s.casting.cast(SAM, s.cast(&tv)), async {
+        next(&mut sent, "LOAD").await;
+        // Another of theirs, whose stream is still being made.
+        let mut state = s.casting.state();
+        let newer = (u64::MAX, CancellationToken::new());
+        state.pending.insert(tv.key(), newer).unwrap().1.cancel();
+    });
+    assert!(matches!(got, Err(CastError::Superseded)), "{got:?}");
+    never_closed(&mut sent);
+    s.casting.state().pending.clear();
+    closed(&mut sent).await;
+}
+
+#[tokio::test]
+async fn play_is_told_apart_as_stopped_by_its_sender() {
+    let s = setup().await;
+    let (address, mut sent, _say, knobs) = fake_device().await;
+    let tv = cast_device(address, "Chromecast");
+    s.sees(vec![tv.clone()]);
+    knobs.silent.store(true, Ordering::SeqCst);
+    let (got, ()) = tokio::join!(sends(&s.casting, &tv, SAM, play(s.work)), async {
+        next(&mut sent, "LOAD").await;
+        sends(&s.casting, &tv, SAM, Command::Stop).await.unwrap();
+    });
+    assert!(matches!(got, Err(TargetError::Said(targets::Refusal::Stopped, _))), "{got:?}");
+}
+
+#[tokio::test]
 async fn another_profiles_cast_takes_the_device_over_though_the_one_there_holds_the_only_conversion() {
     let s = setup().await;
     s.video_conversions_at_most(1).await;
