@@ -228,6 +228,22 @@ test("a touch's menu that comes only once it's let go takes the first press in i
   await screen.findByRole("dialog", { name: "Manage Tenet" });
 });
 
+test("a long-press that opened the card's menu keeps the browser's own away, even once it's let go", async () => {
+  signedIn(home([card("w1", "Tenet")]));
+  start("/");
+  const poster = await screen.findByRole("link", { name: /Tenet/ });
+  // The browser's own menu, asked for with no word of a touch: prevented or not.
+  const browsers = () => !fireEvent.contextMenu(poster);
+  expect(browsers()).toBe(false);
+  fireEvent.pointerDown(poster, { pointerType: "touch" });
+  await screen.findByRole("dialog", { name: "Tenet" });
+  fireEvent.pointerUp(poster, { pointerType: "touch" });
+  expect(browsers()).toBe(true);
+  // The click of letting go, which goes nowhere.
+  fireEvent.click(poster);
+  expect(at.current).toBe("/");
+});
+
 test("a person's page has a ⋯ on each film credit", async () => {
   signedIn({
     "GET /api/v1/people/p1": () => ({

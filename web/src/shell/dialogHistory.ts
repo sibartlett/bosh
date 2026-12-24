@@ -106,8 +106,13 @@ function overHistory() {
   let onward = 0;
   /** The tab began here: nothing is before the first page. */
   const began = history.length === 1;
-  /** What to do if the step a page agreed to goes nowhere. */
+  /** What to do if the step a page agreed to goes nowhere: only while it may, and nothing else has happened. */
   let nowhere: (() => void) | null = null;
+  const forgetNowhere = () => {
+    nowhere = null;
+    window.removeEventListener("beforeunload", forgetNowhere);
+    window.removeEventListener("pagehide", forgetNowhere);
+  };
   const listeners = new Set<Pop>();
 
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -126,8 +131,11 @@ function overHistory() {
         // Never landed: the entry shown is the page's from here on.
         stale = true;
         arrive();
-      } else nowhere?.();
-      nowhere = null;
+      } else {
+        const instead = nowhere;
+        forgetNowhere();
+        instead?.();
+      }
       // A dialog still open is covered again.
       settleSoon();
     }, LOST_MS);
@@ -188,7 +196,7 @@ function overHistory() {
     pages = [here()];
     stale = used = false;
     onward = 0;
-    nowhere = null;
+    forgetNowhere();
     listeners.forEach((listener) => listener(event));
     settleSoon(DRAWN_MS);
   }
@@ -204,6 +212,9 @@ function overHistory() {
   function leave(by: number, otherwise: () => void) {
     if (began && now().state?.idx === 0) return otherwise();
     nowhere = otherwise;
+    // Gone to another site: it went somewhere, however long that takes.
+    window.addEventListener("beforeunload", forgetNowhere);
+    window.addEventListener("pagehide", forgetNowhere);
     go(by);
   }
 
@@ -242,8 +253,12 @@ function overHistory() {
   // Opened (or the page changed), at once, while the press or key that did
   // it still counts as the person's. Closed, in a moment: another may open, or the page be left,
   // in the same breath.
-  guarded = (began) => (began ? settle() : settleSoon());
-  onModals(guarded);
+  const changed = (more: boolean) => (more ? settle() : settleSoon());
+  guarded = (more) => {
+    forgetNowhere();
+    changed(more);
+  };
+  onModals(changed);
   // Loaded again with a dialog open, or come back to: none is now. The
   // app may start after the page has shown.
   window.addEventListener("pageshow", () => settleSoon());
@@ -261,6 +276,7 @@ function overHistory() {
       },
       pushState(state: State, _: string, url?: string | URL | null) {
         const next = entry(state, url);
+        forgetNowhere();
         if (!used) {
           write("pushState", next);
           pages = [next];
@@ -272,6 +288,7 @@ function overHistory() {
       },
       replaceState(state: State, _: string, url?: string | URL | null) {
         const next = entry(state, url);
+        forgetNowhere();
         pages[pages.length - 1] = next;
         if (!used) return write("replaceState", next);
         if (pages.length > 1) return;

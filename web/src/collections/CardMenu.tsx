@@ -195,7 +195,7 @@ export function CardWithMenu({
   const [open, setOpen] = useState(false);
   const link = useRef<HTMLAnchorElement>(null);
   const more = useRef<HTMLButtonElement>(null);
-  const held = useRef<{ timer: number; opened: boolean } | null>(null);
+  const held = useRef<{ timer: number; down: boolean; opened: boolean } | null>(null);
   const viaKey = useRef(false);
   const tv = onTv();
   useEffect(() => () => window.clearTimeout(held.current?.timer), []);
@@ -207,11 +207,11 @@ export function CardWithMenu({
     setOpen(true);
     // Letting go doesn't open the page too, nor press what the menu has put
     // under the finger. Some browsers ask for the menu only once it's let go.
-    if (held.current) swallowClick();
+    if (held.current?.down) swallowClick();
   };
   const letGo = () => {
     window.clearTimeout(held.current?.timer);
-    held.current = null;
+    if (held.current) held.current.down = false;
   };
   const handlers: CardHandlers = {
     ref: link,
@@ -236,7 +236,7 @@ export function CardWithMenu({
     onPointerDown: (event) => {
       window.clearTimeout(held.current?.timer);
       held.current =
-        event.pointerType === "touch" ? { timer: window.setTimeout(openHeld, LONG_PRESS_MS), opened: false } : null;
+        event.pointerType === "touch" ? { timer: window.setTimeout(openHeld, LONG_PRESS_MS), down: true, opened: false } : null;
     },
     onPointerUp: letGo,
     onPointerCancel: letGo,

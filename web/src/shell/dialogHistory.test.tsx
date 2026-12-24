@@ -368,6 +368,22 @@ test("leaving by a Back that goes nowhere takes the page's own way back", async 
   await settled("/page");
 }, 10_000);
 
+test("a Back that goes nowhere takes nobody off the page they went on to", async () => {
+  await editing();
+  await waitFor(() => expect(onDialogs()).toBe(true));
+  await back();
+  await settled("/editor", leaving);
+  const go = history.go.bind(history);
+  const steps = vi.spyOn(history, "go").mockImplementation((by) => void (steps.mock.calls.length === 1 && go(by)));
+  await press("Leave without saving");
+  await waitFor(() => expect(steps).toHaveBeenCalledTimes(2));
+  steps.mockRestore();
+  await press("Save");
+  await settled("/saved");
+  // Past when the step is taken as lost.
+  await expect(waitFor(() => expect(at()).not.toBe("/saved"), { timeout: 3500 })).rejects.toThrow();
+}, 10_000);
+
 test("two quick Backs never leave a page with changes", async () => {
   await editing();
   await waitFor(() => expect(onDialogs()).toBe(true));
