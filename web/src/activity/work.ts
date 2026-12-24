@@ -344,14 +344,16 @@ export function nightKey(at: Date, zone: string | undefined): string {
 
 /**
  * Runs several requests, all of them whatever any answers: how many there were; the first
- * failure if any failed. A 404 isn't one: what it was for finished or went meanwhile.
+ * failure if any failed, `onSome` told first when others were accepted. A 404 isn't a failure:
+ * what it was for finished or went meanwhile.
  */
-export async function settle(requests: Promise<unknown>[]): Promise<number> {
+export async function settle(requests: Promise<unknown>[], onSome?: () => void): Promise<number> {
   const results = await Promise.allSettled(requests);
   const failed = results.find(
     (r): r is PromiseRejectedResult =>
       r.status === "rejected" && !(r.reason instanceof Failure && r.reason.status === 404),
   );
-  if (failed) throw failed.reason;
-  return results.length;
+  if (!failed) return results.length;
+  if (results.some((r) => r.status === "fulfilled")) onSome?.();
+  throw failed.reason;
 }

@@ -167,8 +167,12 @@ test("several requests all go, and any failure shows", async () => {
       if (!ok) throw new Error(name);
     });
   await expect(settle([go("a", true), go("b", true)])).resolves.toBe(2);
-  await expect(settle([go("c", false), go("d", true)])).rejects.toThrow("c");
-  expect(asked).toEqual(["a", "b", "c", "d"]);
+  const onSome = vi.fn();
+  await expect(settle([go("c", false), go("d", true)], onSome)).rejects.toThrow("c");
+  expect(onSome).toHaveBeenCalledTimes(1);
+  await expect(settle([go("f", false)], onSome)).rejects.toThrow("f");
+  expect(onSome).toHaveBeenCalledTimes(1);
+  expect(asked).toEqual(["a", "b", "c", "d", "f"]);
   await expect(settle([])).resolves.toBe(0);
   // What finished or went meanwhile isn't a failure.
   await expect(settle([Promise.reject(new Failure(404, "gone")), go("e", true)])).resolves.toBe(2);
@@ -1000,6 +1004,26 @@ test("Past runs: nothing isn't said to have failed when the earlier ones can't b
   expect(screen.queryByText("Nothing failed.")).toBeNull();
 }, 15_000);
 
+/**
+ * A button pressed by keyboard, whose request is held until focus has gone, if it's to: a browser
+ * lets go of a button's focus as it's disabled, and the tests' own doesn't.
+ */
+function held() {
+  let gone = Promise.resolve();
+  return {
+    pressed: () => gone,
+    press: async (button: HTMLButtonElement, meanwhile?: () => void) => {
+      let go = () => {};
+      gone = new Promise((resolve) => (go = resolve));
+      button.focus();
+      await userEvent.keyboard("{Enter}");
+      if (button.disabled) button.blur();
+      meanwhile?.();
+      go();
+    },
+  };
+}
+
 test("Past runs: a night's Which lists the videos its row counts, not one a later run made again", async () => {
   const first = run("playback.previews", { id: "first", done: 2, done_again: 1, failed: 1 });
   signedIn({
@@ -1122,6 +1146,131 @@ test("Past runs: Show earlier reads on past pages that add no row, and stops at 
   await userEvent.click(await screen.findByRole("button", { name: "Show earlier" }));
   await waitFor(() => expect(screen.queryByRole("button", { name: /^(Show earlier|Loading…)$/ })).toBeNull());
   expect(asked() - before).toBe(5);
+});
+
+test("Try them again with only some accepted keeps its place: See which, or the button when none were", async () => {
+  let answer = previews({ state: "done", to_go: 0, done: 7162, failed: 2 });
+  const refused = { status: 503, body: { code: "unavailable", message: "The transcoder isn't answering." } };
+  let takes = false;
+  const busy = held();
+  signedIn({
+    "GET /api/v1/libraries/background": () => ({ status: 200, body: { quiet_hours: hours, kinds: [answer] } }),
+    "GET /api/v1/libraries/background/previews/failed": () => ({
+      status: 200,
+      body: { total: 2, items: [failure("a"), failure("b")] },
+    }),
+    "POST /api/v1/libraries/background/previews/failed/a/retry": async () => {
+      await busy.pressed();
+      if (!takes) return refused;
+      answer = { ...answer, failed: 1, retrying: [{ file: "a", making: false, title: "Heat" }] };
+      return { status: 204 };
+    },
+    "POST /api/v1/libraries/background/previews/failed/b/retry": () => refused,
+  });
+  start("/activity/tasks");
+  const again = async () =>
+    within(await card("Seek previews")).findByRole<HTMLButtonElement>("button", {
+      name: "Seek previews: try the failures again",
+    });
+  const press = async () => busy.press(await again());
+  await press();
+  await screen.findByText("The transcoder isn't answering.");
+  await waitFor(async () => expect(document.activeElement).toBe(await again()));
+
+  takes = true;
+  await press();
+  await screen.findByText(/^Trying it again|^Trying 1 video again|^Trying the video again/);
+  const which = within(await card("Seek previews")).getByRole("button", { name: "Seek previews: see which failed" });
+  await waitFor(() => expect(document.activeElement).toBe(which));
+});
+
+test("Try them again goes to See which though its button went before every answer came", async () => {
+  let answer = previews({ state: "done", to_go: 0, done: 7162, failed: 2 });
+  let last = () => {};
+  const held = new Promise<void>((resolve) => (last = resolve));
+  signedIn({
+    "GET /api/v1/libraries/background": () => ({ status: 200, body: { quiet_hours: hours, kinds: [answer] } }),
+    "GET /api/v1/libraries/background/previews/failed": () => ({
+      status: 200,
+      body: { total: 2, items: [failure("a"), failure("b")] },
+    }),
+    "POST /api/v1/libraries/background/previews/failed/a/retry": () => {
+      answer = { ...answer, failed: 1, retrying: [{ file: "a", making: false, title: "Heat" }] };
+      return { status: 204 };
+    },
+    "POST /api/v1/libraries/background/previews/failed/b/retry": async () => {
+      await held;
+      return { status: 204 };
+    },
+  });
+  start("/activity/tasks");
+  const seek = await card("Seek previews");
+  const again = await within(seek).findByRole("button", { name: "Seek previews: try the failures again" });
+  again.focus();
+  await userEvent.keyboard("{Enter}");
+  // The page is read again meanwhile, as it is every few seconds.
+  await waitFor(() => expect(again.isConnected).toBe(false), { timeout: 8_000 });
+  last();
+  const which = within(await card("Seek previews")).getByRole("button", { name: "Seek previews: see which failed" });
+  await waitFor(() => expect(document.activeElement).toBe(which));
+}, 15_000);
+
+test("Try them again leaves focus where it was moved to meanwhile", async () => {
+  let answer = previews({ state: "done", to_go: 0, done: 7162, failed: 1 });
+  const busy = held();
+  signedIn({
+    "GET /api/v1/libraries/background": () => ({ status: 200, body: { quiet_hours: hours, kinds: [answer] } }),
+    "GET /api/v1/libraries/background/previews/failed": () => ({
+      status: 200,
+      body: { total: 1, items: [failure("a")] },
+    }),
+    "POST /api/v1/libraries/background/previews/failed/a/retry": async () => {
+      await busy.pressed();
+      answer = { ...answer, failed: 0, retrying: [{ file: "a", making: false, title: "Heat" }] };
+      return { status: 204 };
+    },
+  });
+  start("/activity/tasks");
+  const again = await within(await card("Seek previews")).findByRole<HTMLButtonElement>("button", {
+    name: "Seek previews: try the failures again",
+  });
+  const kind = screen.getByRole("combobox", { name: "Kind" });
+  await busy.press(again, () => kind.focus());
+  await waitFor(() => expect(again.isConnected).toBe(false));
+  expect(document.activeElement).toBe(kind);
+});
+
+test("Past runs: Try them again keeps its place in the row, whether it goes or stays", async () => {
+  let refuse = true;
+  let retried = false;
+  const busy = held();
+  const read = run("playback.probe", { id: "r", done: 40, failed: 2 });
+  const item = (id: string) => ({ item: id, title: id, path: `/m/${id}.mkv`, error: "ffprobe", retried, again: false });
+  signedIn({
+    "GET /api/v1/jobs/runs": () => ({ status: 200, body: { items: [read] } }),
+    "GET /api/v1/jobs/runs/r/items": () => ({
+      status: 200,
+      body: { run: read, retries: true, items: [item("Heat"), item("Ronin")] },
+    }),
+    "POST /api/v1/jobs/runs/r/retry": async () => {
+      await busy.pressed();
+      if (refuse) return { status: 503, body: { code: "unavailable", message: "Try again soon." } };
+      // One was done since: only the other is tried, and neither is offered again.
+      retried = true;
+      return { status: 202, body: { retried: 1 } };
+    },
+  });
+  start("/activity/tasks");
+  const which = await screen.findByRole("button", { name: "Which" });
+  await userEvent.click(which);
+  const name = "Try the files that failed again: Reading files";
+  const press = async () => busy.press(await screen.findByRole<HTMLButtonElement>("button", { name }));
+  await press();
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name })));
+  refuse = false;
+  await press();
+  await waitFor(() => expect(screen.queryByRole("button", { name })).toBeNull());
+  expect(document.activeElement).toBe(which);
 });
 
 test("a row that moves group stays busy, keeps focus, and says what went wrong in its new place", async () => {

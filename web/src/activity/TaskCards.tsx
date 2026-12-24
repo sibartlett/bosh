@@ -775,8 +775,23 @@ function Fails({
   const changed = useChanged();
   const client = useQueryClient();
   const fails = card.fails!;
+  // The box becomes the one trying them, See which kept in both: focus goes there from the button, unless it was
+  // moved on meanwhile.
+  const moveOn = () => {
+    const at = document.activeElement;
+    // The row's name has it when the button went first.
+    const name = document.getElementById(`wl-${card.id}`);
+    const button = name?.closest("li")?.querySelector('[data-action="retryFails"]');
+    if (at === document.body || at === button || at === name) focusAfter(card.id, "which");
+  };
+  // Whether any was accepted, when one wasn't.
+  const some = useRef(false);
   const retry = useAsked(visit, card.id, "retry", {
     mutationFn: async () => {
+      some.current = false;
+      const onSome = () => {
+        some.current = true;
+      };
       if (card.id === "previews") {
         const list = await client.fetchQuery({ ...previewFailuresQuery, staleTime: 0 });
         // Those failed, not those being tried or made when tried again.
@@ -789,18 +804,24 @@ function Fails({
               }),
             ),
           ),
+          onSome,
         );
       }
       const jobs = await client.fetchQuery(jobsQuery);
       const mine = jobs.retrying.filter((j) => jobsOf(card.id).includes(j.kind));
-      return settle(mine.map((j) => call(api.POST("/api/v1/jobs/{id}/run-now", { params: { path: { id: j.id } } }))));
+      return settle(
+        mine.map((j) => call(api.POST("/api/v1/jobs/{id}/run-now", { params: { path: { id: j.id } } }))),
+        onSome,
+      );
     },
-    // Some may have gone through when one didn't.
-    onError: () => changed(),
+    onError: () => {
+      // Some may have gone through when one didn't: as when all did. With none, the button stays, focus on it.
+      if (some.current) moveOn();
+      changed();
+    },
     onSuccess: (n) => {
       say(t("tasks.fails.tryingSaid", { count: n, shown: count(n) }));
-      // The box becomes the one trying them, See which kept in both.
-      focusAfter(card.id, "which");
+      moveOn();
       changed();
     },
   });
@@ -814,12 +835,16 @@ function Fails({
           className="act-small"
           data-action="retryFails"
           busy={retry.isPending && t("tasks.fails.trying")}
+          // Not disabled, which would let focus go.
+          aria-disabled={retry.isPending || undefined}
           aria-label={
             retry.isPending
               ? t("tasks.actLabel", { kind: name, action: t("tasks.fails.trying") })
               : t("tasks.fails.retryLabel", { kind: name })
           }
-          onClick={() => retry.mutate()}
+          onClick={() => {
+            if (!retry.isPending) retry.mutate();
+          }}
         >
           {fails.count === 1 ? t("tasks.fails.retryOne") : t("tasks.fails.retry")}
         </Button>

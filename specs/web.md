@@ -2387,7 +2387,9 @@ as an unknown one does.
     again back. Checks that found nothing, and runs that only waited,
     fold into a line at the foot of each day shown ("And 118 checks that
     found nothing new."), a day with nothing else too, but not with
-    Failed. A run listed as waiting says
+    Failed. Try them again keeps focus in its row: on See which (Which, in
+    Past runs) once any are tried, else on itself. A run listed as waiting
+    says
     what for, with a clock: "waiting for Plex to answer", "waiting for
     files to be scanned", or just "waiting". Times and days are on the server's clock, as quiet hours and
     nights are, here and on the cards and in Coming up. With one kind chosen, its last week's

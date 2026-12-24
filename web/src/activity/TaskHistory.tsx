@@ -384,6 +384,7 @@ type Tried = {
 function HistoryRow({ row, retryable, tried, zone }: { row: Row; retryable: boolean; tried: Tried; zone?: string }) {
   const { t } = useTranslation("activity");
   const [open, setOpen] = useState(false);
+  const whichButton = useRef<HTMLButtonElement>(null);
   if (row.type === "file") return <FileRow row={row} zone={zone} />;
   if (row.type === "night") {
     const { done, fails } = nightCounts(row.runs);
@@ -467,6 +468,7 @@ function HistoryRow({ row, retryable, tried, zone }: { row: Row; retryable: bool
           {failed && <RetryJob job={run.job} run={run.id} what={runKindName(run.kind)} tried={tried} />}
           {which && (
             <Button
+              ref={whichButton}
               kind="quiet"
               className="act-small"
               aria-expanded={open}
@@ -481,7 +483,7 @@ function HistoryRow({ row, retryable, tried, zone }: { row: Row; retryable: bool
       )}
       {which && (
         <div className="tk-which" id={listId} hidden={!open}>
-          {open && <ItemsList runs={[run]} done={run.failed} failures />}
+          {open && <ItemsList runs={[run]} done={run.failed} failures onTried={() => whichButton.current?.focus()} />}
         </div>
       )}
     </li>
@@ -498,13 +500,25 @@ function itemName(item: RunItems["items"][number]): string {
 
 /**
  * The files some runs named: the videos a night made, or the files a run
- * couldn't do, with why and Try them again. Only so many are kept; the
+ * couldn't do, with why and Try them again, which goes once they're asked
+ * for (`onTried` gives focus its next place). Only so many are kept; the
  * rest are counted.
  */
-function ItemsList({ runs, done, failures }: { runs: Run[]; done: number; failures: boolean }) {
+function ItemsList({
+  runs,
+  done,
+  failures,
+  onTried,
+}: {
+  runs: Run[];
+  done: number;
+  failures: boolean;
+  onTried?: () => void;
+}) {
   const { t } = useTranslation("activity");
   const say = useSay();
   const client = useQueryClient();
+  const again = useRef<HTMLButtonElement>(null);
   const answers = useQueries({
     queries: runs
       .slice()
@@ -534,6 +548,8 @@ function ItemsList({ runs, done, failures }: { runs: Run[]; done: number; failur
     onSuccess: (n) => {
       // Done since, or gone: nothing was left to try.
       say(n ? t("tasks.history.tryingItemsSaid", { count: n, shown: count(n) }) : t("tasks.history.nothingToTry"));
+      // The button goes.
+      if (document.activeElement === again.current) onTried?.();
       void client.invalidateQueries({ queryKey: ["activity"] });
     },
     onError: (error) => say(error.message),
@@ -568,11 +584,16 @@ function ItemsList({ runs, done, failures }: { runs: Run[]; done: number; failur
       </ul>
       {canRetry && (
         <Button
+          ref={again}
           kind="quiet"
           className="act-small tk-items-act"
           aria-label={t("tasks.history.tryThemAgainLabel", { what: runKindName(runs[0]!.kind) })}
           busy={retry.isPending && t("tasks.history.trying")}
-          onClick={() => retry.mutate()}
+          // Not disabled, which would let focus go.
+          aria-disabled={retry.isPending || undefined}
+          onClick={() => {
+            if (!retry.isPending) retry.mutate();
+          }}
         >
           {t("tasks.history.tryThemAgain")}
         </Button>
