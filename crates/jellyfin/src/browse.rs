@@ -29,7 +29,7 @@ use uuid::Uuid;
 
 use crate::client::Q;
 use crate::ids::{hex, parse};
-use crate::items::{self, Fields, Item, Listed, QueryResult, check_user, page_limit};
+use crate::items::{self, Fields, Item, Listed, Listing, QueryResult, check_user, page_limit};
 use crate::live_tv::{self, Asks};
 use crate::{Caller, Jellyfin, JfError, JfResult};
 
@@ -677,11 +677,11 @@ pub(crate) async fn query(
     kinds: Vec<&'static str>,
     libraries: Option<Vec<Uuid>>,
     parent: Option<&Parent>,
-) -> JfResult<Json<QueryResult<Item>>> {
+) -> JfResult<QueryResult<Listing>> {
     let start = items::start_index(q);
     let query = works_query(jellyfin, caller, q, kinds, libraries, parent).await?;
     let Some((mut query, having)) = query.zip(having_of(q)) else {
-        return Ok(Json(QueryResult::new(Vec::new(), 0, start)));
+        return Ok(QueryResult::new(Vec::new(), 0, start));
     };
     let traits = items::Traits::of(q);
     // What the query found is looked at again here, whole, then paged.
@@ -707,7 +707,7 @@ pub(crate) async fn query(
     if !narrowed && !random {
         let total = usize::try_from(page.total).unwrap_or(0);
         let items = items::build(jellyfin, caller, page.items.into_iter().map(listed).collect(), fields).await?;
-        return Ok(Json(QueryResult::new(items, total, start)));
+        return Ok(QueryResult::new(items, total, start).map(Listing::work));
     }
     let shuffled_in = random && !sorts.is_empty();
     let first = if shuffled_in { page.items.iter().map(|w| (w.id, w.key.clone())).collect() } else { HashMap::new() };
@@ -725,7 +725,7 @@ pub(crate) async fn query(
     }
     let (page, total) = page_of(works, &except, start, page_limit(q), |w| w.id);
     let items = items::build(jellyfin, caller, page, fields).await?;
-    Ok(Json(QueryResult::new(items, total, start)))
+    Ok(QueryResult::new(items, total, start).map(Listing::work))
 }
 
 /// The keys of `works` by each of `sorts`, of which the catalog's query

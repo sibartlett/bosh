@@ -350,18 +350,6 @@ async fn languages_and_subtitles_set_in_an_app_are_the_profiles_own() {
             .await
             .unwrap()
     };
-    let set = async |audio: Option<&str>, subtitle: Option<&str>, subtitles: &str| {
-        let mut tx = s.db.write().await.unwrap();
-        sqlx::query("UPDATE profiles SET audio_language = ?2, subtitle_language = ?3, subtitles = ?4 WHERE id = ?1")
-            .bind(profile)
-            .bind(audio)
-            .bind(subtitle)
-            .bind(subtitles)
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-        tx.commit().await.unwrap();
-    };
     let save = async |changed: Value| {
         let mut configuration = read().await;
         configuration.as_object_mut().unwrap().extend(changed.as_object().unwrap().clone());
@@ -419,21 +407,23 @@ async fn languages_and_subtitles_set_in_an_app_are_the_profiles_own() {
 
     // A language with a region, chosen in Bosh, is told without it, and
     // isn't lost when it's sent back so.
-    set(Some("pt-BR"), Some("zh-Hant"), "always").await;
+    let region = "UPDATE profiles SET audio_language = 'pt-BR', subtitle_language = 'zh-Hant', subtitles = 'always'
+                  WHERE id = ?1";
+    run(&s.db, region, profile).await;
     assert_eq!(shown().await, ["por", "chi", "Always"]);
     save(json!({ "SubtitleMode": "Smart" })).await;
     assert_eq!(kept().await, row(Some("pt-BR"), Some("zh-Hant"), "foreign"));
     // Nor is following its own language made a choice of that language.
-    set(None, None, "always").await;
+    run(&s.db, "UPDATE profiles SET audio_language = NULL, subtitle_language = NULL WHERE id = ?1", profile).await;
     save(json!({ "AudioLanguagePreference": "eng", "SubtitleLanguagePreference": "eng" })).await;
-    assert_eq!(kept().await, row(None, None, "always"));
+    assert_eq!(kept().await, row(None, None, "foreign"));
 
     // Only the profile's own, whatever its limits; and by the token alone.
     limit(&s, &user, hiding("Gore")).await;
     save(json!({ "SubtitleLanguagePreference": "spa" })).await;
-    assert_eq!(kept().await, row(None, Some("es"), "always"));
+    assert_eq!(kept().await, row(None, Some("es"), "foreign"));
     let sent =
-        json!({ "AudioLanguagePreference": "jpn", "SubtitleLanguagePreference": "jpn", "SubtitleMode": "Smart" });
+        json!({ "AudioLanguagePreference": "jpn", "SubtitleLanguagePreference": "jpn", "SubtitleMode": "Always" });
     let other = hex(Uuid::from_u128(5));
     for uri in [format!("/Users/{other}/Configuration"), format!("/Users/Configuration?userId={other}")] {
         let answer = s.send(Method::POST, &uri, Some(sent.clone()), Some(&token)).await;
@@ -441,7 +431,7 @@ async fn languages_and_subtitles_set_in_an_app_are_the_profiles_own() {
     }
     let unsigned = s.send(Method::POST, "/Users/Configuration", Some(sent), None).await;
     assert_eq!(unsigned.status(), StatusCode::UNAUTHORIZED);
-    assert_eq!(kept().await, row(None, Some("es"), "always"));
+    assert_eq!(kept().await, row(None, Some("es"), "foreign"));
 }
 
 #[tokio::test]

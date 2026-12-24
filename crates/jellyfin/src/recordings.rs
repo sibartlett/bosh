@@ -995,7 +995,7 @@ async fn recordings(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> J
     }
     let start = crate::items::start_index(&q);
     // `Limit=0` gives none and the total.
-    let limit = q.number("Limit").and_then(|n| usize::try_from(n).ok()).unwrap_or(PAGE_AT_MOST).min(PAGE_AT_MOST);
+    let limit = crate::items::page_limit(&q).min(PAGE_AT_MOST);
     let Some(recorder) = recorder(&jellyfin, &caller) else {
         return Ok(Json(QueryResult::<Item>::new(Vec::new(), 0, start)).into_response());
     };
@@ -1027,7 +1027,7 @@ async fn recordings(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> J
             })
             .collect();
         let total = all.len();
-        // Of these, Jellyfin gives all, whatever the `Limit`: a 0 too.
+        // A 0 gives all of these, as in Jellyfin, which reads no `Limit` here.
         let limit = if limit == 0 { PAGE_AT_MOST } else { limit };
         let page: Vec<LiveItem> = all.into_iter().skip(start).take(limit).collect();
         return Ok(Json(QueryResult::new(page, total, start)).into_response());

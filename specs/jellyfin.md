@@ -334,12 +334,11 @@ its settings. These are saved, as the profile's own:
   | `OnlyForced` | Subtitles off, which still shows forced ones |
 
   They're read back as Bosh has them, a language by its bibliographic code
-  (`fre`) with no region, and "Your language" as the language it is. What
-  has no equal changes nothing, and the app reads what's there: no language
-  ("Any language"), and the modes `Default` (by the file's flags) and `None`
-  (not even forced ones). Nor does a value sent back as it was read, so
-  saving another setting keeps a language's region, and doesn't turn
-  "Your language" into a choice of one.
+  (`fre`) with no region, and "Your language" as the language it is. These
+  change nothing: no language ("Any language"), the modes `Default` (by the
+  file's flags) and `None` (not even forced ones), which Bosh doesn't have,
+  and any value sent back as it was read. So saving another setting keeps a
+  language's region, and doesn't turn "Your language" into a choice of one.
 
 The rest is accepted and not kept. `PlayDefaultAudioTrack`, the default track
 "regardless of language", always reads false, as Bosh looks for the profile's

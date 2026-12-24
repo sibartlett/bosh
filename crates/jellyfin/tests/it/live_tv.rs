@@ -1578,6 +1578,8 @@ async fn a_search_for_titles_and_channels_finds_both() {
     let s = server().await;
     let movies = Uuid::from_u128(9000);
     let mut tx = s.db.write().await.unwrap();
+    // A member: an administrator's limits cap nothing.
+    sqlx::query("UPDATE profiles SET role = 3").execute(&mut *tx).await.unwrap();
     sqlx::query(
         "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
          VALUES (?1, 'Movies', 'movies', 1, 'en', 'US', 0, 0)",
@@ -1587,25 +1589,14 @@ async fn a_search_for_titles_and_channels_finds_both() {
     .await
     .unwrap();
     for (n, title) in [(9001, "Anchorman"), (9002, "Network"), (9003, "Newsies")] {
-        let id = Uuid::from_u128(n);
-        sqlx::query(
+        for sql in [
             "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
-             VALUES (?1, 'movie', ?1, 'en', ?2, ?2, 'provider', 0)",
-        )
-        .bind(id)
-        .bind(title)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-        sqlx::query(
+             VALUES (?2, 'movie', ?2, 'en', ?3, ?3, 'provider', 0)",
             "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable, added)
              VALUES (?1, ?2, ?2, 'movie', 1, 1, 0)",
-        )
-        .bind(movies)
-        .bind(id)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+        ] {
+            sqlx::query(sql).bind(movies).bind(Uuid::from_u128(n)).bind(title).execute(&mut *tx).await.unwrap();
+        }
     }
     tx.commit().await.unwrap();
     let (token, user) = s.sign_in(WEB).await;

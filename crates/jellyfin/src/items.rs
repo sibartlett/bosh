@@ -1225,8 +1225,7 @@ async fn found(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResult<QueryRes
                 asked.retain(|k| *k == top);
             }
             if browse::answers(q, &asked) {
-                let answer = browse::query(jellyfin, caller, q, asked, Some(vec![library.id]), None).await?;
-                return Ok(answer.0.map(Listing::work));
+                return browse::query(jellyfin, caller, q, asked, Some(vec![library.id]), None).await;
             }
             library_works(jellyfin, caller, library, gathered_kinds(q, &asked), recursive, &mut works).await?;
         } else if let Some(parent) = named(jellyfin, caller, &[parent]).await?.pop() {
@@ -1236,12 +1235,12 @@ async fn found(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResult<QueryRes
             if !browse::answers(q, &asked) {
                 return Ok(paged(Vec::new(), q));
             }
-            return Ok(browse::query(jellyfin, caller, q, asked, None, Some(&found)).await?.0.map(Listing::work));
+            return browse::query(jellyfin, caller, q, asked, None, Some(&found)).await;
         }
     } else if searches(q) {
         let asked = listed_kinds(q, &["movie", "show"]);
         if browse::answers(q, &asked) {
-            return Ok(browse::query(jellyfin, caller, q, asked, None, None).await?.0.map(Listing::work));
+            return browse::query(jellyfin, caller, q, asked, None, None).await;
         }
         for library in &libraries {
             library_works(jellyfin, caller, library, gathered_kinds(q, &asked), true, &mut works).await?;
@@ -1399,7 +1398,7 @@ async fn gathered(
         let built = build(jellyfin, caller, works, Fields::of(q)).await?;
         let mut listed: Vec<(Uuid, Listing)> = built
             .into_iter()
-            .filter_map(|item| parse(&item.id).map(|id| (id, Listing::Work(Box::new(item)))))
+            .filter_map(|item| parse(&item.id).map(|id| (id, Listing::work(item))))
             .chain(live.into_iter().map(|(id, item)| (id, Listing::Live(Box::new(item)))))
             .collect();
         // In the order asked, unless a sort is: the works' then, Live TV's
@@ -1421,8 +1420,7 @@ async fn gathered(
     let start = start_index(q);
     // What's excluded is out already, but for a shuffle.
     let (page, total) = browse::page_of(works, &except, start, page_limit(q), |w| w.id);
-    let items =
-        build(jellyfin, caller, page, Fields::of(q)).await?.into_iter().map(|i| Listing::Work(Box::new(i))).collect();
+    let items = build(jellyfin, caller, page, Fields::of(q)).await?.into_iter().map(Listing::work).collect();
     Ok(QueryResult::new(items, total, start))
 }
 
@@ -1530,7 +1528,7 @@ pub(crate) enum Listing {
 }
 
 impl Listing {
-    fn work(item: Item) -> Self {
+    pub(crate) fn work(item: Item) -> Self {
         Self::Work(Box::new(item))
     }
 }

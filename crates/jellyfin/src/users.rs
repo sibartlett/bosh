@@ -271,9 +271,8 @@ struct UserConfiguration {
 /// `AudioLanguagePreference` for a work's original language.
 const ORIGINAL_LANGUAGE: &str = "OriginalLanguage";
 
-/// Jellyfin's subtitle modes that mean one of Bosh's settings: forced ones
-/// alone, those for audio in another language, and always. It has two more:
-/// `Default`, by the file's flags, and `None`, not even forced ones.
+/// Jellyfin's subtitle modes that mean one of Bosh's settings
+/// (jellyfin.md#settings-apps-save).
 const SUBTITLE_MODES: [(&str, SubtitlesShow, Subtitles); 3] = [
     ("OnlyForced", SubtitlesShow::Off, Subtitles::Off),
     ("Smart", SubtitlesShow::Foreign, Subtitles::Foreign),
@@ -321,15 +320,15 @@ impl TrackSettings {
             let tag = languages::tag_of(code).filter(|_| languages::code_told(code) != told);
             tag.map(str::to_owned)
         };
-        let audio = said("AudioLanguagePreference").filter(|code| *code != self.audio_language_preference);
-        let subtitles = said("SubtitleLanguagePreference");
         let mode = said("SubtitleMode").filter(|mode| !mode.eq_ignore_ascii_case(self.subtitle_mode));
         TracksChange {
-            audio_language: audio.and_then(|code| match code {
-                ORIGINAL_LANGUAGE => Some(accounts::household::ORIGINAL_LANGUAGE.to_owned()),
+            audio_language: said("AudioLanguagePreference").and_then(|code| match code {
+                ORIGINAL_LANGUAGE => (self.audio_language_preference != ORIGINAL_LANGUAGE)
+                    .then(|| accounts::household::ORIGINAL_LANGUAGE.to_owned()),
                 _ => language(code, &self.audio_language_preference),
             }),
-            subtitle_language: subtitles.and_then(|code| language(code, &self.subtitle_language_preference)),
+            subtitle_language: said("SubtitleLanguagePreference")
+                .and_then(|code| language(code, &self.subtitle_language_preference)),
             subtitles: mode
                 .and_then(|mode| SUBTITLE_MODES.iter().find(|(name, ..)| name.eq_ignore_ascii_case(mode)))
                 .map(|(.., subtitles)| *subtitles),
@@ -694,11 +693,8 @@ async fn configure(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q, body:
     if let Some(user) = q.get("userId") {
         crate::items::check_user(&caller, user)?;
     }
-    let wanted = jellyfin.inner.catalog.tracks_wanted(caller.token.profile).await;
-    // Settings that couldn't be read (logged there) aren't written over.
-    if wanted.subtitles.is_none() {
-        return Err(JfError::Internal);
-    }
+    // Settings that can't be read aren't written over.
+    let wanted = jellyfin.inner.catalog.read_tracks_wanted(caller.token.profile).await?;
     let change = TrackSettings::of(&wanted).changed(&body);
     if change != TracksChange::default() {
         jellyfin.inner.accounts.jellyfin_change_tracks(&caller.token, change).await?;
