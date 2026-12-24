@@ -399,7 +399,8 @@ so every rule that reads it compares ages.
     country's youngest is past the age (Portugal's M/3, for a limit of 0 to
     2), none is chosen ("Choose…") and the age stays in force until one is
     picked (an invitation or a provider's accounts are given it as an age);
-    so too when a limit set another way becomes a rating;
+    so too when a limit set another way becomes a rating. A country whose
+    youngest is past the main profile's own limit isn't offered;
   - **A plain age** ("12"), for anyone who doesn't think in ratings; a
     limit no rating of the chosen system has (8 in the US) shows as an
     age;

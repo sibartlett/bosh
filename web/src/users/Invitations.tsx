@@ -23,7 +23,7 @@ import {
   ratedAt,
   ratingAge,
   ratingsQuery,
-  sameLabel,
+  sameRating,
   startingCountry,
   useRatingChange,
   useServerCountry,
@@ -802,8 +802,8 @@ function InviteRating(props: {
   const { draft, systems } = props;
   const change = useRatingChange(systems, draft, draft.age);
   const ratings = systems.find((s) => s.country === draft.country)?.ratings ?? [];
-  // The table's own spelling of it, as the server matches: in any case.
-  const listed = ratings.find((r) => sameLabel(r.rating, draft.rating))?.rating;
+  // The table's own spelling of it, as the server matches them.
+  const listed = ratings.find((r) => sameRating(r.rating, draft.rating))?.rating;
   return (
     <div className="flex flex-wrap gap-4">
       <Choose
