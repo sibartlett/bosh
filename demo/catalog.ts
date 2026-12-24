@@ -241,7 +241,7 @@ export function catalog(
       ],
       subtitle_tracks: [],
       download_subtitles: [],
-      download_burns: false,
+      download_usual: [],
     };
     if (id === sampleEpisode) addSampleTracks(copy, sampleChoicesOf(state));
     // As the server sums the copy up.

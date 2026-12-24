@@ -8,7 +8,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNod
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call, Failure, workQuery, type CopyInfo, type WorkDetail } from "../api";
-import { movedOnFrom, profileNow } from "../askedAs";
+import { movedOnFrom, noteIfMovedOn, profileNow } from "../askedAs";
 import { size as bytesWords, resolution } from "../format";
 import { t } from "../i18n";
 import { languageName } from "../names";
@@ -42,6 +42,8 @@ import {
   whereElse,
   type Download,
   type AccountDevice,
+  usualOfSeveralQuery,
+  usualSubtitles,
   type Seen,
 } from "./data";
 import { deviceName, apple, type CantKeep } from "./device";
@@ -397,13 +399,13 @@ export function downloadable(episodes: EpisodeInfo[]): EpisodeInfo[] {
   return episodes.filter((e) => !seconds.has(e.id) && e.available && e.state !== "missing" && e.state !== "to_air");
 }
 
-/** A device's share of a season: its downloads of the season's episodes, one each, none failed. */
+/** A device's share of a season: its downloads of the season's episodes, one each, none failed; or, with none of those, its failed ones. */
 export interface SeasonShare {
   device: string;
   /** For this device. */
   mine: boolean;
   downloads: Download[];
-  /** Its failed ones, and those the browser cleared, of episodes with none under way or done there: replaced by Download the other N. */
+  /** Its failed ones, and those the browser cleared, of episodes with none under way or done there, in the season's order. */
   failed: Download[];
   /** How many are on the device, and how many still coming. */
   done: number;
@@ -418,9 +420,12 @@ const isGone = (here: Here) => (s: Seen) =>
 export const goneOf = (list: Download[] | undefined, works: string[], here: Here): Download[] =>
   (list ?? []).filter((d) => works.includes(d.work) && isGone(here)(seen(d, here)));
 
-/** Each device's share of a season, this device's first where it keeps them, then as the server lists them. */
+/**
+ * Each device's share of a season, this device's first where it keeps
+ * them, then as the server lists them, those where every one failed last.
+ */
 export function seasonShares(eps: EpisodeInfo[], list: Download[] | undefined, here: Here, keeps: boolean) {
-  const works = new Set(eps.map((e) => e.id));
+  const works = new Map(eps.map((e, at) => [e.id, at]));
   // Each episode's best on each device, as a title's menu has it.
   const best = bestOf(
     (list ?? []).filter((d) => works.has(d.work)),
@@ -429,39 +434,35 @@ export function seasonShares(eps: EpisodeInfo[], list: Download[] | undefined, h
   );
   const gone = isGone(here);
   const shares = new Map<string, SeasonShare>();
+  const shareOf = ({ download: { device }, mine }: Seen) => {
+    const share = shares.get(device) ?? { device, mine, downloads: [], failed: [], done: 0, coming: 0 };
+    shares.set(device, share);
+    return share;
+  };
   for (const s of best) {
-    const d = s.download;
     if (gone(s)) continue;
-    const share = shares.get(d.device) ?? {
-      device: d.device,
-      mine: s.mine,
-      downloads: [],
-      failed: [],
-      done: 0,
-      coming: 0,
-    };
-    share.downloads.push(d);
+    const share = shareOf(s);
+    share.downloads.push(s.download);
     if (s.shown === "on_device") share.done++;
     else share.coming++;
-    shares.set(d.device, share);
   }
-  // A failed one with none better on its device goes when the rest are asked for there; with nothing
-  // else of the season there, when the season is (Chooser).
-  for (const s of best) if (gone(s)) shares.get(s.download.device)?.failed.push(s.download);
+  // Those with none better on their device. Only what the browser cleared there: as if never asked for.
+  const ended = best.filter(gone).sort((a, b) => works.get(a.download.work)! - works.get(b.download.work)!);
+  for (const s of ended) if (s.shown === "failed") shareOf(s);
+  for (const s of ended) shares.get(s.download.device)?.failed.push(s.download);
   return hereFirst([...shares.values()], (x) => x.mine, keeps);
 }
+
+/** Whether some of the season is on a share's device or coming to it, rather than all of it failed. */
+const isLive = (share: SeasonShare) => share.downloads.length > 0;
 
 /**
  * What a season's control says, this device first, as a title's: its own
  * share ("3 of 6 downloaded"); else one other device's ("3 of 6 on iPad",
- * "On iPad"), or how many; else Download season 5.
+ * "On iPad"), or how many; else Download season 5, though some failed.
  */
-export function seasonWords(
-  shares: SeasonShare[],
-  count: number,
-  number: number,
-  devices: AccountDevice[] | undefined,
-) {
+export function seasonWords(every: SeasonShare[], count: number, number: number, devices: AccountDevice[] | undefined) {
+  const shares = every.filter(isLive);
   // This device's share wherever the server lists it, else the one other device's.
   const first = shares.find((x) => x.mine) ?? (shares.length === 1 ? shares[0] : undefined);
   if (!shares.length)
@@ -520,7 +521,7 @@ export function SeasonDownload(props: { show: string; showId: string; season: nu
         aria-haspopup="dialog"
         aria-expanded={menu.open}
         aria-label={
-          shares.length
+          shares.some(isLive)
             ? `${said.text}${said.coming ? t("season.comingToo", { count: said.coming }) : ""}: ${t("season.name", { number: props.season })}`
             : said.text
         }
@@ -703,6 +704,9 @@ export const whyIcon = (why: CantKeep | null) =>
 const trackName = (language: string | null | undefined, title: string | null | undefined) =>
   language ? languageName(language) : (title ?? "");
 
+/** The usual subtitles, in the menu, where they have no language of the copy's to be picked by. */
+const USUAL = "usual";
+
 /** Choosing a download: the size, who it's for, audio and subtitles, then Download. */
 function Chooser(props: {
   subject: Subject;
@@ -774,26 +778,34 @@ function Chooser(props: {
   const [pickedSubs, setSubs] = useState<string | null>(null);
   const subsOn = (copy: CopyInfo | null) =>
     pickedSubs ? spokenAs(pickedSubs, copy?.download_subtitles ?? []) : pickedSubs;
+  const audioOn = (copy: CopyInfo | null) => pickedAudio && spokenAs(pickedAudio, copy?.audio_tracks ?? []);
   // The copy's own video first, where it can be copied as it is: never suggested. Not while the subtitles
-  // picked are pictures in it: those of a size chosen since, whose copy has none of them, count for nothing.
+  // it would have are pictures in it: what was picked of a size chosen since, whose copy has none of it, counts for nothing.
   const originalCopy = copyFor("original");
-  const pickHolds = pickedSize === "original" || subsOn(copyFor(pickedSize ?? suggested)) !== null;
-  const original = originalCopy !== null && !burnsIn(originalCopy, pickHolds ? subsOn(originalCopy) : null);
+  const picked = (on: (copy: CopyInfo | null) => string | null) =>
+    pickedSize === "original" || on(copyFor(pickedSize ?? suggested)) !== null ? on(originalCopy) : null;
+  const original = originalCopy !== null && !burnsIn(originalCopy, picked(subsOn), picked(audioOn));
   const offered = original ? sizes : sizes.filter(({ size }) => size !== "original");
   const chosen = pickedSize && offered.some(({ size }) => size === pickedSize) ? pickedSize : suggested;
   // The tracks are those of the copy the size chosen is made of.
   const best = copyFor(chosen);
-  const audio = pickedAudio && spokenAs(pickedAudio, best?.audio_tracks ?? []);
+  const audio = audioOn(best);
   const subs = subsOn(best);
-  // The usual audio and subtitles: the copy's default audio's language, and the subtitles that show unless others are asked for.
+  // The usual audio: the copy's default audio's language.
   const audios = [
     ...new Map((best?.audio_tracks ?? []).filter((a) => a.language).map((a) => [a.language!, a])).values(),
   ];
   const usualAudio = best?.audio_tracks.find((a) => a.id === best.audio)?.language ?? audios[0]?.language ?? "";
-  const usualTrack = best?.subtitle_tracks.find((s) => s.id === best.subtitles);
-  // One beside the file doesn't come with a download.
-  const usualSubs =
-    (!usualTrack?.external && spokenAs(usualTrack?.language ?? "", best?.download_subtitles ?? [])) || "";
+  // The usual subtitles over the audio chosen, as the server says; for a season whose first episode has none,
+  // another episode's, so the menu says Off only where none of them comes with any.
+  const firstSubs = best && usualSubtitles(best, audio);
+  const others = useQuery({
+    ...usualOfSeveralQuery(subject.works, chosen, audio),
+    enabled: subject.works.length > 1 && best !== null && !firstSubs,
+    retry: false,
+  });
+  const usualSubs = firstSubs ?? others.data?.subtitles ?? null;
+  const usualNamed = usualSubs?.language ? spokenAs(usualSubs.language, best?.download_subtitles ?? []) : null;
   const [problem, setProblem] = useState<Error | null>(null);
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState<string | null>(null);
@@ -1043,29 +1055,41 @@ function Chooser(props: {
             audios.length
               ? audios.map((a) => ({ value: a.language!, label: trackName(a.language, a.title) }))
               : [{ value: "", label: t("usualAudio") }],
-            setAudio,
+            (language) => {
+              setAudio(language);
+              // Its usual subtitles are pictures: as when they're picked, below.
+              if (chosen === "original" && best && burnsIn(best, subs, language)) setPicked(null);
+            },
           )}
           {select(
             `${heading}-subtitles`,
             t("subtitles"),
-            subs ?? usualSubs,
+            subs ?? usualNamed ?? (usualSubs ? USUAL : ""),
             [
               { value: "", label: t("off") },
               ...(best?.download_subtitles ?? []).map((s) => ({
                 value: s.language,
                 label: trackName(s.language, null),
               })),
+              ...(usualSubs && !usualNamed
+                ? [{ value: USUAL, label: trackName(usualSubs.language, t("unknown")) }]
+                : []),
             ],
-            (language) => {
+            (value) => {
+              const language = value === USUAL ? null : value;
               setSubs(language);
               // Pictures, so no longer the original: a size chosen after it, not it again.
-              if (chosen === "original" && best && burnsIn(best, language)) setPicked(null);
+              if (chosen === "original" && best && burnsIn(best, language, audio)) setPicked(null);
             },
           )}
         </div>
         {free && <p className="dl-free">{free}</p>}
         {problem && <Problem error={problem} />}
-        <button type="submit" className="dl-go" disabled={busy || detail.isPending}>
+        <button
+          type="submit"
+          className="dl-go"
+          disabled={busy || detail.isPending || (subs === null && others.isLoading)}
+        >
           <Icon name="download" />
           {subject.kind === "season" ? t("downloadEpisodes", { count }) : t("download")}
         </button>
@@ -1298,6 +1322,10 @@ export function EndButton(props: {
   );
 }
 
+/** Cancels a download, or clears a failed one. */
+const cancelDownload = (d: Download) =>
+  call(api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: d.id } } }));
+
 /** Acting on a row: busy meanwhile, the menu closed and what happened said once done, the problem kept if not. */
 function useAct(onClose: () => void) {
   const client = useQueryClient();
@@ -1338,7 +1366,7 @@ function Entry(props: {
   const d = s.download;
   const w = wordsOf(s, props.devices, props.here.free);
   const { problem, busy, act } = useAct(props.onClose);
-  const cancel = () => call(api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: d.id } } }));
+  const cancel = () => cancelDownload(d);
   const title = props.subject.kind === "episode" ? props.subject.title.split(" · ").pop()! : props.subject.title;
   const device = s.mine ? t("menu.thisDevice") : longName(d.device, props.devices);
   const bytes = d.bytes ?? s.kept?.bytes ?? null;
@@ -1442,7 +1470,7 @@ function SeasonStatus(props: {
     <StatusFrame
       {...props}
       title={props.subject.title}
-      live={props.shares.map((x) => ({ device: x.device, mine: x.mine, done: x.done === total }))}
+      live={props.shares.filter(isLive).map((x) => ({ device: x.device, mine: x.mine, done: x.done === total }))}
       taken={props.shares.map((x) => x.device)}
     >
       {(row) =>
@@ -1460,15 +1488,14 @@ function SeasonStatus(props: {
   );
 }
 
-/** The profile's failed downloads that new ones were just asked for in place of: they go, as Try again's do. */
-const clearReplaced = (failed: Download[]) =>
-  Promise.all(
-    failed.map((d) =>
-      call(api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: d.id } } })).catch(() => undefined),
-    ),
-  );
+/** The profile's failed downloads, and those the browser cleared, that new ones were just asked for in place of: they go, as Try again's do. */
+const clearReplaced = (failed: Download[]) => Promise.all(failed.map((d) => cancelDownload(d).catch(() => undefined)));
 
-/** One device's share of a season: how much is there, the rest offered under it, and this device's removed. */
+/**
+ * One device's share of a season: how much is there, the rest offered
+ * under it, and this device's removed; or, where every one failed, how
+ * many, with Try again and × as a title's failed one has.
+ */
 function SeasonEntry(props: {
   subject: Subject;
   eps: EpisodeInfo[];
@@ -1483,15 +1510,19 @@ function SeasonEntry(props: {
   const { t } = useTranslation("downloads");
   const { subject, share } = props;
   const { problem, busy, act } = useAct(props.onClose);
+  const client = useQueryClient();
   const total = props.eps.length;
+  // Nothing of it there nor coming: what failed is asked for again by itself, apart from the rest.
+  const failed = isLive(share) ? [] : share.failed.filter((d) => d.state === "failed");
   const here = share.downloads.flatMap((d) => seen(d, props.here).kept ?? []).filter((k) => k.state === "on_device");
   const bytes = share.mine
     ? here.reduce((sum, k) => sum + k.bytes, 0)
     : share.downloads.reduce((sum, d) => sum + (d.state === "on_device" ? (d.bytes ?? 0) : 0), 0);
   // An original season, some of whose episodes fell back to the ladder, keeps asking for the original.
-  const size = share.downloads.some((d) => d.size === "original") ? "original" : (share.downloads[0]?.size ?? "720p");
+  const asked = failed.length ? failed : share.downloads;
+  const size = asked.some((d) => d.size === "original") ? "original" : (asked[0]?.size ?? "720p");
   // The episodes not on this device nor coming to it.
-  const rest = props.eps.filter((e) => !share.downloads.some((d) => d.work === e.id));
+  const rest = props.eps.filter((e) => !asked.some((d) => d.work === e.id));
   const canRest = rest.length > 0 && props.askable;
   const canRemove = here.length > 0 && share.mine;
   const restMs = rest.reduce((sum, e) => sum + msOf(e), 0);
@@ -1518,8 +1549,24 @@ function SeasonEntry(props: {
         body: { works: rest.map((e) => e.id), size, device: share.device, from: deviceId() },
       }),
     );
-    await clearReplaced(share.failed);
+    await clearReplaced(share.failed.filter((d) => rest.some((e) => e.id === d.work)));
     if (share.device === deviceId()) void checkIn();
+  };
+  // Each by itself, as on the Downloads page: one refused stays as it was, and why is said, the others going on.
+  const eachFailed = async (what: (d: Download) => Promise<unknown>) => {
+    const by = profileNow();
+    const refused: unknown[] = [];
+    for (const d of failed) {
+      if (movedOnFrom(by)) return noteIfMovedOn(by);
+      await what(d).catch((error: unknown) => refused.push(error));
+    }
+    if (!refused.length) return;
+    await client.invalidateQueries({ queryKey: ["downloads"] });
+    throw refused[0];
+  };
+  const named = {
+    title: subject.title,
+    device: share.mine ? t("menu.thisDevice") : longName(share.device, props.devices),
   };
   return (
     <>
@@ -1527,16 +1574,22 @@ function SeasonEntry(props: {
         device={share.device}
         mine={share.mine}
         devices={props.devices}
+        state={failed.length ? "failed" : undefined}
         line={
-          <>
-            {bytes > 0
-              ? t("season.doneLine", { done: share.done, count: total, size: bytesWords(bytes) })
-              : t("season.downloadedLine", { done: share.done, count: total })}
-            {share.coming > 0 && `. ${t("season.moreComing", { count: share.coming })}`}
-          </>
+          failed.length ? (
+            t("season.failed", { count: failed.length })
+          ) : (
+            <>
+              {bytes > 0
+                ? t("season.doneLine", { done: share.done, count: total, size: bytesWords(bytes) })
+                : t("season.downloadedLine", { done: share.done, count: total })}
+              {share.coming > 0 && ` · ${t("season.moreComing", { count: share.coming })}`}
+            </>
+          )
         }
         bar={
           // While some are still to come: a share all there says so in its line.
+          !failed.length &&
           share.done < total && (
             <progress
               className="dl-bar"
@@ -1551,14 +1604,42 @@ function SeasonEntry(props: {
           )
         }
         end={
-          canRemove && (
-            <EndButton
-              icon="trash"
-              title={t("row.remove")}
-              label={t("season.remove", { number: subject.season })}
-              busy={busy}
-              onClick={() => props.onRemove(here)}
-            />
+          failed.length ? (
+            <>
+              {props.askable && (
+                <button
+                  type="button"
+                  className="dl-small-button"
+                  aria-label={t("end.againFor", named)}
+                  disabled={busy}
+                  onClick={() =>
+                    void act(
+                      () => eachFailed((d) => askAgain(d, seen(d, props.here).kept)),
+                      t("said.again", { title: subject.title }),
+                    )
+                  }
+                >
+                  {t("tryAgain")}
+                </button>
+              )}
+              <EndButton
+                icon="close"
+                title={t("row.clear")}
+                label={t("end.clearFor", named)}
+                busy={busy}
+                onClick={() => void act(() => eachFailed(cancelDownload), t("said.cleared", { title: subject.title }))}
+              />
+            </>
+          ) : (
+            canRemove && (
+              <EndButton
+                icon="trash"
+                title={t("row.remove")}
+                label={t("season.remove", { number: subject.season })}
+                busy={busy}
+                onClick={() => props.onRemove(here)}
+              />
+            )
           )
         }
         under={

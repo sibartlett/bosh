@@ -261,7 +261,7 @@ const tenet = {
       subtitle_tracks: [],
       subtitles: null,
       download_subtitles: [] as { language: string; burned: boolean }[],
-      download_burns: false,
+      download_usual: [] as { audio?: string | null; subtitles: { language?: string | null; burned: boolean } }[],
       files: [],
     },
   ],
@@ -507,7 +507,9 @@ describe("a film's Size list", () => {
   test("leaves it out while the usual subtitles are pictures, which are burned in", async () => {
     const usualPictures = {
       ...withOriginal,
-      copies: [{ ...withOriginal.copies[0]!, subtitles: 3, download_burns: true }],
+      copies: [
+        { ...withOriginal.copies[0]!, download_usual: [{ audio: null, subtitles: { language: "fr", burned: true } }] },
+      ],
     };
     signedIn([download("x1", MAC, "on_device")], {
       "GET /api/v1/works/w1": () => ({ status: 200, body: usualPictures }),
@@ -604,6 +606,33 @@ describe("a film's Size list", () => {
     expect(subtitles().value).toBe("");
   });
 
+  test("leaves it out while the usual subtitles over the audio picked are pictures", async () => {
+    const dubbed = {
+      ...withOriginal,
+      copies: [
+        {
+          ...withOriginal.copies[0]!,
+          audio_tracks: [copy.audio_tracks[0]!, { ...copy.audio_tracks[0]!, id: 2, language: "ja", default: false }],
+          download_usual: [{ audio: "ja", subtitles: { language: "fr", burned: true } }],
+        },
+      ],
+    };
+    signedIn([download("x1", MAC, "on_device")], { "GET /api/v1/works/w1": () => ({ status: 200, body: dubbed }) });
+    const user = userEvent.setup();
+    start("/works/w1");
+    await user.click(await screen.findByRole("button", { name: "On Mac: Tenet" }));
+    await user.click(await screen.findByRole("button", { name: "Download to another device" }));
+    const choose = await screen.findByRole("group", { name: "Download Tenet" });
+    const original = () => within(choose).queryByRole<HTMLInputElement>("radio", { name: /^Original/ });
+    await within(choose).findByRole("radio", { name: /^Original/ });
+    await user.click(original()!);
+    await user.selectOptions(within(choose).getByLabelText("Audio"), "ja");
+    expect(original()).toBeNull();
+    // Without them it's back, not chosen by itself.
+    await user.selectOptions(within(choose).getByLabelText("Subtitles"), "Off");
+    expect(original()!.checked).toBe(false);
+  });
+
   test("leaves it out where the server says the video can't be copied", async () => {
     signedIn([download("x1", MAC, "on_device")]);
     const user = userEvent.setup();
@@ -613,6 +642,81 @@ describe("a film's Size list", () => {
     const choose = await screen.findByRole("group", { name: "Download Tenet" });
     await within(choose).findByRole("radio", { name: /^1080p/ });
     expect(within(choose).queryByRole("radio", { name: /^Original/ })).toBeNull();
+  });
+});
+
+describe("the Download menu's Subtitles", () => {
+  beforeEach(() => vi.stubGlobal("isSecureContext", true));
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    forgetShellShown();
+  });
+
+  const copy = tenet.copies[0]!;
+  const audio = copy.audio_tracks[0]!;
+
+  /** The chooser of Tenet, whose copy has `more`; `asked`, what Download then sends. */
+  async function choosing(more: Partial<typeof copy>) {
+    const sent = signedIn([download("x1", MAC, "on_device")], {
+      "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, copies: [{ ...copy, ...more }] } }),
+      "POST /api/v1/conversions": () => ({ status: 200, body: { downloads: [] } }),
+    });
+    const user = userEvent.setup();
+    start("/works/w1");
+    await user.click(await screen.findByRole("button", { name: "On Mac: Tenet" }));
+    await user.click(await screen.findByRole("button", { name: "Download to another device" }));
+    const choose = await screen.findByRole("group", { name: "Download Tenet" });
+    await within(choose).findByRole("radio", { name: /^1080p/ });
+    const asked = async () => {
+      await user.click(within(choose).getByRole("button", { name: "Download" }));
+      await vi.waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/conversions")).toBe(true));
+      return sent.find((s) => s.route === "POST /api/v1/conversions")!.body as Record<string, unknown>;
+    };
+    return { user, choose, asked, subtitles: within(choose).getByLabelText<HTMLSelectElement>("Subtitles") };
+  }
+  const shown = (select: HTMLSelectElement) => select.selectedOptions[0]!.textContent;
+
+  const dubbed = {
+    audio_tracks: [audio, { ...audio, id: 2, language: "ja", default: false }],
+    download_subtitles: [{ language: "eng", burned: false }],
+    download_usual: [{ audio: "ja", subtitles: { language: "eng", burned: false } }],
+  };
+
+  test("shows those that come with the audio picked, left to the server", async () => {
+    const { user, choose, asked, subtitles } = await choosing(dubbed);
+    expect(shown(subtitles)).toBe("Off");
+    await user.selectOptions(within(choose).getByLabelText("Audio"), "ja");
+    expect(shown(subtitles)).toBe("English");
+    const body = await asked();
+    expect(body.audio).toBe("ja");
+    expect("subtitles" in body).toBe(false);
+  });
+
+  test("turns those that come with the audio picked off", async () => {
+    const { user, choose, asked, subtitles } = await choosing(dubbed);
+    await user.selectOptions(within(choose).getByLabelText("Audio"), "ja");
+    await user.selectOptions(subtitles, "Off");
+    expect(shown(subtitles)).toBe("Off");
+    expect(await asked()).toMatchObject({ audio: "ja", subtitles: [] });
+  });
+
+  test("calls the usual ones with no language Unknown, which Off turns off and Unknown brings back", async () => {
+    const unnamed = { download_usual: [{ subtitles: { burned: true } }] };
+    const { user, asked, subtitles } = await choosing(unnamed);
+    expect(shown(subtitles)).toBe("Unknown");
+    await user.selectOptions(subtitles, "Off");
+    expect(shown(subtitles)).toBe("Off");
+    await user.selectOptions(subtitles, "Unknown");
+    expect(shown(subtitles)).toBe("Unknown");
+    // They've no language to be asked for by: the usual ones, as with none picked.
+    expect("subtitles" in (await asked())).toBe(false);
+  });
+
+  test("sends none for Unknown turned off", async () => {
+    const { user, asked, subtitles } = await choosing({ download_usual: [{ subtitles: { burned: true } }] });
+    await user.selectOptions(subtitles, "Off");
+    expect((await asked()).subtitles).toEqual([]);
   });
 });
 
@@ -701,50 +805,173 @@ describe("a season's Download menu", () => {
     expect(within(ipad).queryByRole("button", { name: /^Remove/ })).toBeNull();
   });
 
-  test("asking for the season again clears this profile's failed ones of it on that device, and only those", async () => {
-    const failed = (id: string, on: string, work: string) => download(id, on, "failed", { work, error: "Failed." });
-    let there = [failed("x1", IPAD, "e1"), failed("x2", IPAD, "e2"), failed("x3", IPHONE, "e1")];
+  const failed = (id: string, on: string, work: string) =>
+    download(id, on, "failed", { work, copy: `c-${work}`, error: "conversion" });
+  const refusal = { status: 409, body: { code: "full", message: "There's no room." } };
+
+  test("lists a device where every one failed, whose Try again asks for each again and clears it", async () => {
+    let there = [failed("x2", IPAD, "e2"), failed("x1", IPAD, "e1"), failed("x3", IPHONE, "e1")];
     there.push(failed("x4", IPAD, "other"));
     const others = [{ ...failed("x5", IPAD, "e1"), profile: { id: "p2", name: "Sam" } }];
+    const cleared = (id: string) => () => {
+      there = there.filter((d) => d.id !== id);
+      return { status: 204 };
+    };
     const sent = signedIn([], {
       ...seasonRoutes,
       "GET /api/v1/conversions": () => ({ status: 200, body: { downloads: there, others } }),
-      "POST /api/v1/conversions": () => {
-        there = [...there, download("n1", IPAD, "queued", { work: "e1" })];
+      "POST /api/v1/conversions": () => ({ status: 200, body: { downloads: [] } }),
+      "DELETE /api/v1/conversions/x1": cleared("x1"),
+      "DELETE /api/v1/conversions/x2": cleared("x2"),
+    });
+    const user = userEvent.setup();
+    start("/works/s1/season-1");
+    await user.click(await screen.findByRole("button", { name: "Download season 1" }));
+    // Every one failed: the title alone, as a title's.
+    expect(await screen.findByRole("heading", { name: "Season 1" })).toBeTruthy();
+    const iphone = screen.getByRole("group", { name: "iPhone · Bosh app" });
+    expect(within(iphone).getByText("1 failed")).toBeTruthy();
+    // The episode never asked for there is still offered, apart from the failed one.
+    expect(within(iphone).getByRole("button", { name: /^Download the other 1, 720p/ })).toBeTruthy();
+    const ipad = screen.getByRole("group", { name: "iPad · Bosh app" });
+    expect(within(ipad).getByText("2 failed")).toBeTruthy();
+    expect(within(ipad).queryByRole("button", { name: /^Download the other/ })).toBeNull();
+    await user.click(within(ipad).getByRole("button", { name: "Try again: Season 1 for iPad · Bosh app" }));
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const changes = sent.filter((s) => /^(POST|DELETE)/.test(s.route));
+    // In the season's order, each cleared only once it's asked for; no one else's, nor another title's.
+    expect(changes.map((s) => s.route)).toEqual([
+      "POST /api/v1/conversions",
+      "DELETE /api/v1/conversions/x1",
+      "POST /api/v1/conversions",
+      "DELETE /api/v1/conversions/x2",
+    ]);
+    expect(changes[0]!.body).toMatchObject({ works: ["e1"], copy: "c-e1", size: "720p", device: IPAD });
+  });
+
+  test("Try again leaves one the server refuses as it was, saying why, and asks for the rest", async () => {
+    let there = [failed("x1", IPAD, "e1"), failed("x2", IPAD, "e2")];
+    const sent = signedIn([], {
+      ...seasonRoutes,
+      "GET /api/v1/conversions": () => ({ status: 200, body: { downloads: there, others: [] } }),
+      "POST /api/v1/conversions": (body) => {
+        if ((body as { works: string[] }).works[0] === "e1") return refusal;
+        there = [...there, download("n2", IPAD, "queued", { work: "e2" })];
         return { status: 200, body: { downloads: [] } };
       },
-      "DELETE /api/v1/conversions/x1": () => ({ status: 204 }),
+      "DELETE /api/v1/conversions/x2": () => {
+        there = there.filter((d) => d.id !== "x2");
+        return { status: 204 };
+      },
+    });
+    const user = userEvent.setup();
+    start("/works/s1/season-1");
+    await user.click(await screen.findByRole("button", { name: "Download season 1" }));
+    await user.click(await screen.findByRole("button", { name: /^Try again/ }));
+    const ipad = screen.getByRole("group", { name: "iPad · Bosh app" });
+    expect(await within(ipad).findByText("There's no room.")).toBeTruthy();
+    expect(within(ipad).getByText("0 of 2 episodes downloaded · 1 more coming")).toBeTruthy();
+    expect(sent.filter((s) => s.route.startsWith("DELETE")).map((s) => s.route)).toEqual([
+      "DELETE /api/v1/conversions/x2",
+    ]);
+  });
+
+  test("a device's failed ones clear with ×, and the season can be asked for there again", async () => {
+    let there = [failed("x1", IPAD, "e1"), failed("x2", IPAD, "e2")];
+    const cleared = (id: string) => () => {
+      there = there.filter((d) => d.id !== id);
+      return { status: 204 };
+    };
+    signedIn([], {
+      ...seasonRoutes,
+      "GET /api/v1/conversions": () => ({ status: 200, body: { downloads: there, others: [] } }),
+      "DELETE /api/v1/conversions/x1": cleared("x1"),
+      "DELETE /api/v1/conversions/x2": cleared("x2"),
+    });
+    const user = userEvent.setup();
+    start("/works/s1/season-1");
+    await user.click(await screen.findByRole("button", { name: "Download season 1" }));
+    // It has Try again, so it isn't among those the season can be sent to.
+    await user.click(await screen.findByRole("button", { name: "Download to another device" }));
+    const choose = await screen.findByRole("group", { name: /^Download/ });
+    expect(within(choose).queryByRole("option", { name: "iPad · Bosh app" })).toBeNull();
+    await user.click(within(choose).getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Download season 1" }));
+    await user.click(await screen.findByRole("button", { name: "Clear Season 1 for iPad · Bosh app" }));
+    await vi.waitFor(() => expect(there).toEqual([]));
+    await vi.waitFor(async () => {
+      if (!screen.queryByRole("dialog")) await user.click(screen.getByRole("button", { name: "Download season 1" }));
+      expect(screen.getByRole("option", { name: "iPad · Bosh app" })).toBeTruthy();
+    });
+  });
+
+  test("Download the other N clears this profile's failed ones it replaces, once the server has taken them", async () => {
+    const there = [download("x1", IPAD, "on_device", { work: "e1" }), failed("x2", IPAD, "e2")];
+    let answer = refusal as { status: number; body: unknown };
+    const sent = signedIn(there, {
+      ...seasonRoutes,
+      "POST /api/v1/conversions": () => answer,
       "DELETE /api/v1/conversions/x2": () => ({ status: 204 }),
     });
     const user = userEvent.setup();
     start("/works/s1/season-1");
-    await user.click(await screen.findByRole("button", { name: /^Download season/i }));
-    const choose = await screen.findByRole("group", { name: /^Download/ });
-    await user.selectOptions(await within(choose).findByLabelText("For"), IPAD);
-    await user.click(within(choose).getByRole("button", { name: /^Download/ }));
-    await vi.waitFor(() => expect(sent.filter((s) => s.route.startsWith("DELETE"))).toHaveLength(2));
-    const routes = sent.map((s) => s.route);
-    expect(routes.filter((r) => r.startsWith("DELETE")).sort()).toEqual([
-      "DELETE /api/v1/conversions/x1",
-      "DELETE /api/v1/conversions/x2",
-    ]);
-    // Never before the new ones are there.
-    expect(routes.indexOf("POST /api/v1/conversions")).toBeLessThan(routes.findIndex((r) => r.startsWith("DELETE")));
+    await user.click(await screen.findByRole("button", { name: /^1 of 2 on iPad/ }));
+    const other = () => screen.getByRole("button", { name: /^Download the other 1/ });
+    await user.click(other());
+    await screen.findByText("There's no room.");
+    expect(sent.some((s) => s.route.startsWith("DELETE"))).toBe(false);
+    answer = { status: 200, body: { downloads: [] } };
+    await user.click(other());
+    await vi.waitFor(() =>
+      expect(sent.filter((s) => s.route.startsWith("DELETE")).map((s) => s.route)).toEqual([
+        "DELETE /api/v1/conversions/x2",
+      ]),
+    );
   });
 
-  test("a season asked for again that the server refuses keeps its failed ones", async () => {
-    const sent = signedIn([download("x1", IPAD, "failed", { work: "e1" })], {
+  test("says Off only where no episode's download would have subtitles, and Off turns them all off", async () => {
+    let usual: unknown = { language: "eng", burned: false };
+    const sent = signedIn([], {
       ...seasonRoutes,
-      "POST /api/v1/conversions": () => ({ status: 409, body: { code: "full", message: "There's no room." } }),
+      "GET /api/v1/works/e1": () => ({
+        status: 200,
+        body: { ...tenet, id: "e1", kind: "episode", title: "Episode 1" },
+      }),
+      "GET /api/v1/conversions/usual": () => ({ status: 200, body: { subtitles: usual } }),
+      "POST /api/v1/conversions": () => ({ status: 200, body: { downloads: [] } }),
     });
     const user = userEvent.setup();
     start("/works/s1/season-1");
-    await user.click(await screen.findByRole("button", { name: /^Download season/i }));
-    const choose = await screen.findByRole("group", { name: /^Download/ });
-    await user.selectOptions(await within(choose).findByLabelText("For"), IPAD);
-    await user.click(within(choose).getByRole("button", { name: /^Download/ }));
-    await screen.findByText("There's no room.");
-    expect(sent.some((s) => s.route.startsWith("DELETE"))).toBe(false);
+    await user.click(await screen.findByRole("button", { name: "Download season 1" }));
+    const choose = await screen.findByRole("group", { name: "Download season 1" });
+    const subtitles = within(choose).getByLabelText<HTMLSelectElement>("Subtitles");
+    // The first episode has none; the second's download would.
+    await vi.waitFor(() => expect(subtitles.selectedOptions[0]!.textContent).toBe("English"));
+    await user.selectOptions(subtitles, "Off");
+    await user.click(within(choose).getByRole("button", { name: /^Download 2 episodes/ }));
+    await vi.waitFor(() =>
+      expect(sent.find((s) => s.route === "POST /api/v1/conversions")?.body).toMatchObject({
+        works: ["e1", "e2"],
+        subtitles: [],
+      }),
+    );
+    cleanup();
+    usual = null;
+    signedIn([], {
+      ...seasonRoutes,
+      "GET /api/v1/works/e1": () => ({
+        status: 200,
+        body: { ...tenet, id: "e1", kind: "episode", title: "Episode 1" },
+      }),
+      "GET /api/v1/conversions/usual": () => ({ status: 200, body: { subtitles: usual } }),
+    });
+    start("/works/s1/season-1");
+    await user.click(await screen.findByRole("button", { name: "Download season 1" }));
+    const none = await screen.findByLabelText<HTMLSelectElement>("Subtitles");
+    await vi.waitFor(() =>
+      expect(screen.getByRole("button", { name: /^Download 2 episodes/ }).hasAttribute("disabled")).toBe(false),
+    );
+    expect(none.selectedOptions[0]!.textContent).toBe("Off");
   });
 
   test("removing a season here never shows the chooser on the way", async () => {

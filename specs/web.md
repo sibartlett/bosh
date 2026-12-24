@@ -497,6 +497,16 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   downloads there (`may_download`), and the others it downloads to only
   where it sends downloads (`may_send`); each ask says the device it
   comes from (`from`).
+- **The Download menu's Subtitles** shows what the download will have
+  over the audio chosen, as the server says (`download_usual`; for a
+  season whose first episode has none, `GET /api/v1/conversions/usual`),
+  and "Unknown" for those with no language named. Only what's picked is
+  sent: left alone, the server chooses for each episode; Off sends none
+  (`subtitles: []`).
+- **A season's menu** lists every device with some of it, one where every
+  download failed too ("2 failed"): Try again asks for each again, one by
+  one, as the Downloads page's does, and × clears them. One the server
+  refuses stays as it was, with why, and the others go on.
 - **Where this device can't keep downloads**: a TV's browser, which
   keeps nothing; Safari on an iPhone or iPad outside the Home Screen app,
   which clears a site's storage; a browser without the private storage,

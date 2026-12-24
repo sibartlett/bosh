@@ -39,6 +39,21 @@ export const devicesQuery = {
 } as const;
 
 /**
+ * The subtitles that come with a season's downloads asked for at once with
+ * none named: those of the first episode that has any, as the server says.
+ */
+export const usualOfSeveralQuery = (works: string[], size: Size, audio: string | null) => ({
+  // Not among the downloads' own, asked again at each percent of one.
+  queryKey: ["usual-subtitles", works, size, audio] as const,
+  queryFn: () =>
+    call(
+      api.GET("/api/v1/conversions/usual", {
+        params: { query: { works: works.join(","), size, ...(audio ? { audio } : {}) } },
+      }),
+    ),
+});
+
+/**
  * This browser's record among the account's devices, with the name given it:
  * null until the server has it (it's recorded as the browser connects), and
  * asked again meanwhile.
@@ -114,13 +129,17 @@ export function spokenAs(language: string, tracks: { language?: string | null }[
   return track?.language ?? null;
 }
 
-/** A copy as a download takes it: whether the subtitles asked for are burned in, as the server says. */
-type Burning = Pick<components["schemas"]["CopyInfo"], "download_subtitles" | "download_burns">;
+/** A copy as a download takes it: the subtitles it can have, and whether they're burned in, as the server says. */
+type Subtitled = Pick<components["schemas"]["CopyInfo"], "download_subtitles" | "download_usual">;
 
-/** Whether subtitles in `language` (none for ""; null for the usual ones) are pictures burned into a copy's download: it can't be the original then. */
-export const burnsIn = (copy: Burning, language: string | null): boolean =>
+/** The subtitles a copy's download has with none asked for, over the audio asked for (null: the usual); null where it has none. */
+export const usualSubtitles = (copy: Subtitled, audio: string | null) =>
+  copy.download_usual.find((usual) => (usual.audio ?? null) === audio)?.subtitles ?? null;
+
+/** Whether subtitles in `language` (none for ""; null for the usual ones over `audio`) are pictures burned into a copy's download: it can't be the original then. */
+export const burnsIn = (copy: Subtitled, language: string | null, audio: string | null): boolean =>
   language === null
-    ? copy.download_burns
+    ? (usualSubtitles(copy, audio)?.burned ?? false)
     : copy.download_subtitles.some((subtitles) => subtitles.language === language && subtitles.burned);
 
 /** The sizes a copy offers: none bigger than its picture (its lines as a 16:9 picture's), the smallest at least. */

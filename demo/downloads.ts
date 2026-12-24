@@ -261,6 +261,9 @@ export function createDownloads(
           : [],
       } satisfies Schema["DownloadListView"]);
     }
+    // None of the sample files has subtitles in it.
+    if (method === "GET" && path === "/api/v1/conversions/usual")
+      return json({ subtitles: null } satisfies Schema["DownloadsUsualView"]);
     if (method === "POST" && path === "/api/v1/conversions") {
       const body = (await request.json()) as Schema["DownloadAskBody"];
       const r = rights[viewer];

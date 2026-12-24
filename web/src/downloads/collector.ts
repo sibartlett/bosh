@@ -799,8 +799,8 @@ export async function askAgain(d: components["schemas"]["DownloadView"], kept: K
           size: d.size,
           device: d.device,
           from: deviceId(),
-          // Those kept with it here; else, as nothing says what was asked, the profile's usual ones.
-          ...(kept ? { subtitles } : {}),
+          // Those kept with it here; else, as nothing says what was asked, or they've no language to ask by, the profile's usual ones.
+          ...(kept?.subtitles.every((s) => s.language) ? { subtitles } : {}),
         },
       }),
     );
