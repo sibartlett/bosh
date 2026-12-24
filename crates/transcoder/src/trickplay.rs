@@ -27,7 +27,8 @@
 //!
 //! Up to `--max-previews` sets are made at once ([`default_runs`]): a title
 //! someone opened beside the libraries' backlog, which the server
-//! spreads over disks. Where runs can't be paused (macOS), one at a time: a
+//! spreads over disks. Files on one drive take half of those, rounded up, so
+//! that a share that hangs leaves others the rest. Where runs can't be paused (macOS), one at a time: a
 //! second would keep reading through every playback start and transcode.
 
 use std::collections::{HashMap, HashSet};
@@ -54,7 +55,7 @@ use crate::ffmpeg::Ffmpeg;
 use crate::plan::{
     PLACEBO_CURVE, PLACEBO_FALLBACK_PEAK, PLACEBO_STATIC_PEAK, ZSCALE_TONEMAP, placebo_still_options, untagged_hdr_fix,
 };
-use crate::probe::{Prober, Unread, Waits, probe_error};
+use crate::probe::{Prober, Slots, Unread, Waits, probe_error};
 use crate::util::{MEDIA_INPUT_OPTIONS, background_priority, input_arg, touch};
 
 const COLUMNS: u32 = 10;
@@ -111,8 +112,10 @@ pub struct Trickplay {
     background: Arc<Background>,
     dir: PathBuf,
     /// `runs` generations at once: the server sends no more, and asks
-    /// for what it wants first. Further requests wait their turn.
-    limiter: Semaphore,
+    /// for what it wants first. Further requests wait their turn. Files on
+    /// one drive take half of those, rounded up: one that hangs leaves
+    /// others the rest (where there is more than one).
+    limiter: Slots,
     runs: usize,
     /// One generation per set, the lock forgotten however it ends.
     locks: Locks,
@@ -404,7 +407,7 @@ impl Trickplay {
             prober,
             background,
             dir,
-            limiter: Semaphore::new(runs),
+            limiter: Slots::new(runs, runs.div_ceil(2)),
             runs,
             locks: Mutex::default(),
             served: Mutex::default(),
@@ -431,7 +434,7 @@ impl Trickplay {
     /// Sets being made now, those paused or waiting for a playback's start
     /// or a transcode included.
     pub fn running(&self) -> usize {
-        self.runs.saturating_sub(self.limiter.available_permits())
+        self.limiter.taken(self.runs)
     }
 
     pub fn sheet_path(&self, id: &str, n: u32) -> Option<PathBuf> {
@@ -544,7 +547,7 @@ impl Trickplay {
             touch(&dir.join("index.json"));
             return Ok(info);
         }
-        let _permit = self.limiter.acquire().await.map_err(|e| ApiError::Internal(e.into()))?;
+        let _slot = self.limiter.take(&file.drive).await.map_err(|e| ApiError::Internal(e.into()))?;
         // The run this one waited for may have met a read error.
         self.readable(key)?;
 
@@ -1255,6 +1258,34 @@ mod tests {
         let asked = tokio::time::Instant::now();
         assert!(matches!(trickplay.generate(&req).await, Err(ApiError::NotFound(_))));
         assert!(asked.elapsed() >= FILE_LOOK);
+    }
+
+    /// A drive that hangs holds its own turns: sets of files on another are
+    /// made meanwhile.
+    #[tokio::test]
+    async fn sets_of_one_drive_hold_up_none_of_another() {
+        let dir = crate::testing::tempdir();
+        let (first, background, req) = with_ffmpeg(dir.path(), crate::testing::hanging(dir.path()));
+        let (ff, prober) = (first.ff.clone(), first.prober.clone());
+        let sets = Trickplay::new(ff, prober.clone(), background, dir.path().join("sets"), 5, Arc::default());
+        let sets = Arc::new(sets);
+        std::fs::create_dir(dir.path().join("hung")).unwrap();
+        let stuck: Vec<_> = (0..5)
+            .map(|n| {
+                let movie = dir.path().join("hung").join(format!("{n}.mkv"));
+                std::fs::write(&movie, b"not really a movie").unwrap();
+                probed(&prober, &movie);
+                let req = TrickplayRequest { path: movie.to_string_lossy().into_owned(), ..Default::default() };
+                let sets = sets.clone();
+                tokio::spawn(async move { sets.generate(&req).await })
+            })
+            .collect();
+        crate::testing::eventually(|| sets.running() == 3 && sets.locks.lock().len() == 5).await;
+        // FFmpeg fails at once on this one: it had its turn.
+        let other = tokio::time::timeout(Duration::from_secs(8), sets.generate(&req)).await;
+        assert!(matches!(other.expect("not held up"), Err(ApiError::Failed(_))));
+        assert_eq!(sets.running(), 3, "no more of the drive that hangs");
+        stuck.iter().for_each(|set| set.abort());
     }
 
     #[tokio::test]

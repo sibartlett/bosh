@@ -400,8 +400,14 @@ impl Slots {
         Self::new(2 * each, each)
     }
 
-    fn new(all: usize, each: usize) -> Self {
+    /// `all` at once at most, and `each` for one drive.
+    pub fn new(all: usize, each: usize) -> Self {
         Self { all: Arc::new(Semaphore::new(all)), each: Turns::new(each) }
+    }
+
+    /// How many of `all` are taken.
+    pub fn taken(&self, all: usize) -> usize {
+        all.saturating_sub(self.all.available_permits())
     }
 
     /// The drive's turn comes first: one waiting for it holds no slot, and

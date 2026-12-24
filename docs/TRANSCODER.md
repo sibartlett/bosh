@@ -47,7 +47,7 @@ bosh-transcoder [OPTIONS]
 | `--max-hw-jobs <N>` | `BOSH_TRANSCODER_MAX_HW_JOBS` | 8 | Concurrent hardware encoder sessions. Extra jobs encode in software. |
 | `--cpu-decode <auto\|never>` | `BOSH_TRANSCODER_CPU_DECODE` | `auto` | Whether the CPU may decode jobs the GPU can't keep ahead ([Sharing the GPU](#sharing-the-gpu)). |
 | `--probe-concurrency <N>` | – | 8 | Concurrent probes, half of them at most for files on one drive. Subtitle extractions and other quick FFmpeg runs take half as many for each drive, and as many again for players ([Drives that don't answer](#drives-that-dont-answer)). |
-| `--max-previews <N>` | `BOSH_TRANSCODER_MAX_PREVIEWS` | 5 (1 where runs can't be paused: macOS) | Seek-preview sets made at once, 1 to 16 ([Media](#media)). Pley's server sent no more: one for a title someone opens, four for the libraries. 1 makes them one at a time. |
+| `--max-previews <N>` | `BOSH_TRANSCODER_MAX_PREVIEWS` | 5 (1 where runs can't be paused: macOS) | Seek-preview sets made at once, 1 to 16, half of them at most for files on one drive ([Media](#media)). Pley's server sent no more: one for a title someone opens, four for the libraries. 1 makes them one at a time. |
 | `--announce` | – | off | Print `{"event":"listening","addr":"…"}` on stdout once ready. |
 | `--exit-with-parent` | – | off | Exit when stdin closes (managed mode). |
 | `--redetect` | – | off | Ignore the cached capability detection. |
@@ -309,6 +309,8 @@ transcoder does at once, and files on the others go on:
 | Reading ahead | 1 |
 | FFmpeg over a whole file for its subtitles | 1, and 2 that someone waits for |
 | FFmpeg's quick runs (thumbnails, cover art, subtitle files) | half of `--probe-concurrency`, rounded up (4), and as many that someone waits for |
+| Seek-preview sets | half of `--max-previews`, rounded up (3; 1 on macOS) |
+| Fingerprints and the key frames of credits, together | 1 |
 
 - The first three each hold a thread until the drive answers, never one that
   answers requests: 26 at most for each drive by default. A subtitle track or
@@ -319,6 +321,11 @@ transcoder does at once, and files on the others go on:
   drive alone loses nothing, and one that hangs leaves the others as much.
   Two that hang can hold all of a row. Subtitle files, fonts and a file's own
   index have no limit for all drives.
+- Seek previews, fingerprints and the key frames of credits take the
+  processor, so all drives together have no more of them than one kind is
+  allowed: `--max-previews` sets, and 2 of the others. Where sets are made one
+  at a time (macOS, or `--max-previews 1`), one that hangs holds up the others
+  until its time limit.
 - Two shares count apart, on one NAS too.
 - An extraction that a player joins has a player's turns from then on, and so
   has a pass over the file that a player's track waits for.
@@ -342,9 +349,6 @@ transcoder does at once, and files on the others go on:
   Linux, the folder in `/Volumes` on macOS, the drive's letter or the share on
   Windows. A path through a symbolic link counts where the link is. Once it
   is found, the system says which drive it is on.
-- Seek previews, fingerprints and the key frames of credits have no limit for
-  each drive, only those of their kind, which are the processor's: a share that
-  hangs in the middle of one holds its turn until its time limit.
 
 #### Remote inputs
 
@@ -413,8 +417,10 @@ each sheet holds `columns × rows` of them, left to right, top to bottom.
   file's failure; where software makes it, or the GPU took too long, that
   codec's sets are made in software until a restart.
   The log's line for each set says which it took.
-- Up to `trickplay_runs` sets are made at once (`--max-previews`); further
-  requests wait their turn. Like other background work, sets wait for and
+- Up to `trickplay_runs` sets are made at once (`--max-previews`), half of
+  them, rounded up, for files on one drive
+  ([Drives that don't answer](#drives-that-dont-answer)); further requests
+  wait their turn. Like other background work, sets wait for and
   pause through playback starts, transcodes and reads of a player's
   subtitles ([Background work and playback](#background-work-and-playback)).
 - A set may run for an hour, or 1 s per 10 MB of its file when that is
@@ -2267,7 +2273,7 @@ episodes' fingerprints to find shared intros and credits.
 - Runs FFmpeg's `chromaprint` muxer (`-f chromaprint -fp_format raw`) on the
   audio downmixed to mono 11025 Hz. Each value covers 1365 samples (0.124 s,
   `item_seconds`).
-- Two requests run at a time, at below-normal priority, paused while a
+- Two requests run at a time, one for files on each drive, at below-normal priority, paused while a
   playback starts, a transcode runs or a player's subtitles are read
   ([Background work and playback](#background-work-and-playback)).
 - A part that can't be read to its end (a share drops, a bad sector) answers
