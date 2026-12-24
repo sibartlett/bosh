@@ -185,7 +185,10 @@
   function awayNow() {
     if (AD.away === "proxy" ? window.boshProxies.listed(AD.proxy) : AD.away === "old" && !untrusted()) AD.away = "none";
     // Off the list, one that sends no forwarded header can't be told from a device, so isn't asked about.
-    if (AD.away === "silent" && !window.boshProxies.listed(AD.proxy)) AD.away = "none";
+    if (AD.away === "silent" && !window.boshProxies.listed(AD.proxy)) {
+      AD.away = "none";
+      AD.proxy = "";
+    }
     return AD.away;
   }
   function homeNow() {
@@ -378,7 +381,7 @@
   }
 
   // The check from away asks about the proxy: before any phone, or once a phone came through it.
-  const asksAway = () => awayApplies() && untrusted() && ["none", "old", "proxy"].includes(awayNow());
+  const asksAway = () => awayApplies() && ["none", "old", "proxy"].includes(awayNow()) && untrusted();
   function proxyBody() {
     const r = awayNow(),
       ip = untrusted(),
