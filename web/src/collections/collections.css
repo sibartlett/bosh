@@ -187,8 +187,11 @@
   font-size: var(--text-sm);
   color: var(--color-ink-soft);
 }
+/* Empty, a note takes no room; it stays in the page, as a live region must,
+   to be heard when it speaks. */
 .cl-note:empty {
-  display: none;
+  position: absolute;
+  margin: 0;
 }
 .more-menu .cl-danger,
 .more-menu .cl-danger > svg {
@@ -1134,7 +1137,8 @@
   color: var(--color-primary-strong);
 }
 .pick-said:empty {
-  display: none;
+  position: absolute;
+  margin: 0;
 }
 /* Opened from the player: on night, like its menus. */
 .pl-pick.on-night {
@@ -1341,7 +1345,8 @@
   color: var(--color-ink-soft);
 }
 .card-note:empty {
-  display: none;
+  position: absolute;
+  margin: 0;
 }
 .card-note .link-button {
   margin-left: 6px;
