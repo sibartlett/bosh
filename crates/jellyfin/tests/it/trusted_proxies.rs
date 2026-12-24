@@ -30,8 +30,7 @@ struct Server {
 /// A server with one account, Sam's, and Caddy named as its proxy.
 async fn server() -> Server {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
     let connections = integrations::Connections::new(
         context.clone(),

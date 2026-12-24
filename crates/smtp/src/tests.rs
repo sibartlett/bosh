@@ -156,8 +156,7 @@ async fn listener(starttls: bool, replies: Vec<Reply>) -> (Value, tokio::task::J
 
 async fn mail() -> (Mail, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let mut registry = Registry::new();
     registry.register(Arc::new(Smtp)).unwrap();
     let context = Context::system();

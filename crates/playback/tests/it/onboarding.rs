@@ -228,8 +228,7 @@ async fn onboarding() {
     let total = shows * episodes;
     let first = FIRST.min(shows) * episodes;
 
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let context = Context::system();
     let mut registry = integrations::Registry::new();
     registry.register(Arc::new(Slow(disk.clone()))).unwrap();

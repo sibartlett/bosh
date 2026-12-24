@@ -292,9 +292,10 @@ Checked by hand, in two tiers:
   them. Windows keeps builds and temporary files on a Dev
   Drive, which the virus scanner doesn't hold up; on Linux the tests'
   temporary files are kept in memory.
-- CI and `bun scripts/check.mjs` give the API tests a new temporary
-  folder for each run (`BOSH_TEST_DB_DIR`, a full path). Each test can
-  copy an empty migrated database from there. Without the folder each makes its own from scratch.
+- CI and `bun scripts/check.mjs` give the tests a new temporary
+  folder for each run (`BOSH_TEST_DB_DIR`, a full path). A test that needs an
+  empty, migrated database takes it from `db::migrated` (the `db` crate's
+  `test-util` feature), which copies one kept in that folder. Without the folder each makes its own from scratch.
   Migration and restore tests still start from their own databases.
 - Clippy, the sign-in provider tests and the Linux and macOS server
   tests use mr boxington (`mbx`) to cache Cargo's `target/` and registry.

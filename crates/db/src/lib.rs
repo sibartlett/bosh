@@ -23,6 +23,11 @@ use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteSynchronous};
 use sqlx::{ConnectOptions, Connection, Sqlite, Transaction};
 
+#[cfg(any(test, feature = "test-util"))]
+mod test_util;
+#[cfg(any(test, feature = "test-util"))]
+pub use test_util::migrated;
+
 /// The schema, brought up to date by [`Db::migrate`].
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 

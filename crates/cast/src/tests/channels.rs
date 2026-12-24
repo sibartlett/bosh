@@ -161,8 +161,7 @@ async fn setup() -> Setup {
     tokio::spawn(async move { axum::serve(transcoder, app).await });
 
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let clock = Arc::new(ManualClock::at_unix_secs(1_800_000_000));
     let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(9)));
     let mut registry = Registry::new();

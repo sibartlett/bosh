@@ -55,8 +55,7 @@ fn movies() -> Vec<FakeMovie> {
 
 async fn setup() -> Setup {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(7)));
     let fake = FakeTmdb::start(KEY, movies()).await;
     fake.add_person(FakePerson {

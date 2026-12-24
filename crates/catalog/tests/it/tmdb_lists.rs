@@ -32,8 +32,7 @@ pub(crate) struct Fixture {
 
 pub(crate) async fn fixture() -> Fixture {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let clock = Arc::new(ManualClock::at_unix_secs(NOW_SECS));
     let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(7)));
     let catalog = Catalog::new(context.clone(), db.clone());

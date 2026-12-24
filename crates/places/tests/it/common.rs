@@ -92,8 +92,7 @@ pub async fn setup_with(config_file: Option<std::path::PathBuf>) -> Setup {
     let clock = Arc::new(ManualClock::new(UNIX_EPOCH + Duration::from_secs(DEC_3)));
     let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(7)));
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let places = places_on(&context, &db, &dir, addr, config_file).await;
     Setup { places, clock, served, dir, db, context, addr }
 }

@@ -58,43 +58,7 @@ mod two_step;
 mod watched;
 mod works;
 
-/// Each test writes its own database. Nextest runs tests in separate
-/// processes, so share the empty schema through the run's temporary folder.
-#[allow(clippy::unwrap_used)]
+/// The empty database of a test's own server, in its folder.
 async fn database(dir: &std::path::Path) -> db::Db {
-    let path = dir.join("bosh.db");
-    let template = std::env::var_os("BOSH_TEST_DB_DIR")
-        .filter(|dir| !dir.is_empty())
-        .map(|dir| std::path::PathBuf::from(dir).join("api.db"));
-    let ready = template.as_ref().is_some_and(|file| file.exists());
-    if let Some(file) = template.as_ref().filter(|_| ready) {
-        std::fs::copy(file, &path).unwrap();
-    }
-    // A folder kept between runs can hold an older schema.
-    let db = db::Db::open(&path).await.unwrap();
-    db.migrate().await.unwrap();
-    if !ready
-        && let Some(template) = template
-        // A folder that can't be written to is a mistake in the setup.
-        && let file = tempfile::NamedTempFile::new_in(template.parent().unwrap()).unwrap().into_temp_path()
-        && let Err(err) = share(&db, file, &template).await
-    {
-        // The next test makes its own.
-        eprintln!("couldn't share the empty database: {err}");
-    }
-    db
-}
-
-/// Publishes only a complete file, keeping the first if several tests start together.
-async fn share(
-    db: &db::Db,
-    file: tempfile::TempPath,
-    template: &std::path::Path,
-) -> Result<(), Box<dyn std::error::Error>> {
-    // A snapshot includes changes still in the WAL.
-    db.snapshot_to(&file).await?;
-    match file.persist_noclobber(template) {
-        Err(err) if err.error.kind() != std::io::ErrorKind::AlreadyExists => Err(err.error.into()),
-        _ => Ok(()),
-    }
+    db::migrated(&dir.join("bosh.db")).await
 }

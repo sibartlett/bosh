@@ -120,8 +120,7 @@ mod tests {
         use limits::ProfileLimits;
 
         let dir = tempfile::tempdir().unwrap();
-        let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-        db.migrate().await.unwrap();
+        let db = db::migrated(&dir.path().join("bosh.db")).await;
         let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(5)));
         let accounts = Accounts::new(context.clone(), db.clone());
         let seer = Seer::new(ProfileLimits::new(context, db.clone()), Arc::new(accounts.clone()));

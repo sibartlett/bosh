@@ -29,8 +29,7 @@ fn keys() -> KeyPair {
 
 async fn server_with(keys: Option<KeyPair>, uploads: Vec<Upload>) -> Server {
     let dir = tempfile::tempdir().unwrap();
-    let db = Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
     let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(3)));
     let listed = Arc::new(move || {

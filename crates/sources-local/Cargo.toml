@@ -26,7 +26,7 @@ rustix.workspace = true
 
 [dev-dependencies]
 context = { workspace = true, features = ["test-util"] }
-db.workspace = true
+db = { workspace = true, features = ["test-util"] }
 sources-api = { workspace = true, features = ["conformance"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "rt-multi-thread", "time"] }

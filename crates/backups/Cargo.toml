@@ -26,6 +26,7 @@ zeroize.workspace = true
 
 [dev-dependencies]
 context = { workspace = true, features = ["test-util"] }
+db = { workspace = true, features = ["test-util"] }
 sha2.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
