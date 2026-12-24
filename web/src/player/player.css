@@ -160,22 +160,29 @@
 .player [data-color="Spring"] {
   --p-cue-color: var(--color-spring);
 }
+/* A TV's page is zoomed (tv.css), and Safari zooms its text-track box twice, which puts subtitles off the
+   picture. The video fills its frame at any zoom, so its own is undone, and what's set in px here is drawn as
+   much larger instead. */
+.player video {
+  --p-cue-zoom: var(--tv-zoom, 1);
+  zoom: calc(1 / var(--p-cue-zoom));
+}
 /* The text-track box rises clear of the controls (cueLift.ts), in browsers that have one (Chrome, Safari) */
 .player video::-webkit-media-text-track-container {
   transform: translateY(calc(-1 * var(--p-cue-lift, 0px)));
   transition: transform 0.25s;
 }
 .player video::cue {
-  font: 600 var(--p-cue-size)/1.3 var(--font-sans);
+  font: 600 calc(var(--p-cue-size) * var(--p-cue-zoom)) / 1.3 var(--font-sans);
   color: var(--p-cue-color);
   background-color: transparent;
 }
 .player[data-sub-back="Shadow"] video::cue,
 .p-cue-look[data-back="Shadow"] {
   text-shadow:
-    0 1px 3px var(--color-night),
-    0 0 2px var(--color-night),
-    0 0 8px var(--color-night);
+    0 calc(1px * var(--p-cue-zoom, 1)) calc(3px * var(--p-cue-zoom, 1)) var(--color-night),
+    0 0 calc(2px * var(--p-cue-zoom, 1)) var(--color-night),
+    0 0 calc(8px * var(--p-cue-zoom, 1)) var(--color-night);
 }
 .player[data-sub-back="Box"] video::cue {
   background-color: color-mix(in srgb, var(--color-night) 85%, transparent);
@@ -200,8 +207,8 @@
   border-radius: var(--radius-xs);
   background: color-mix(in srgb, var(--color-night) 85%, transparent);
 }
-.player.mini:not(.p-in-pip) video::cue {
-  font-size: var(--text-sm);
+.player.mini:not(.p-in-pip) {
+  --p-cue-size: var(--text-sm);
 }
 .p-swatch {
   background: var(--p-cue-color);

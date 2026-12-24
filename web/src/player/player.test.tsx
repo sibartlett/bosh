@@ -1493,7 +1493,7 @@ test("the subtitles menu lists the copy's tracks, and text chosen comes beside t
     },
     "GET /api/v1/streams/n3w/subtitles.vtt": () => ({
       status: 200,
-      raw: "WEBVTT\n\n00:00:01.000 --> 00:00:02.500\nHello\n\n00:03.000 --> 00:04.000 align:start\n<i>there</i>\n",
+      raw: "WEBVTT\n\n00:00:01.000 --> 00:00:02.500\nHello\n\n00:03.000 --> 00:04.000 align:start\n<i>there</i>\n\n00:03.000 --> 00:04.000\nHARBOR\n",
       headers: { "Content-Type": "text/vtt", "X-Bosh-Complete": "1" },
     }),
     "POST /api/v1/playback/s3/report": () => ({ status: 200, body: {} }),
@@ -1517,7 +1517,7 @@ test("the subtitles menu lists the copy's tracks, and text chosen comes beside t
   await vi.waitFor(() => expect(document.querySelectorAll("video").length).toBe(2));
   expect(plays(sent)[1]).toMatchObject({ subtitles: 2, replaces: "s1", keep_previous: true, copy: "c1" });
   await takeOver();
-  await vi.waitFor(() => expect(cues.map((c) => c.text)).toEqual(["Hello", "<i>there</i>"]));
+  await vi.waitFor(() => expect(cues.map((c) => c.text)).toEqual(["Hello", "<i>there</i>", "HARBOR"]));
   expect(track.mode).toBe("showing");
   expect((screen.getByRole("radio", { name: "English · SDH" }) as HTMLInputElement).checked).toBe(true);
 
@@ -1528,6 +1528,7 @@ test("the subtitles menu lists the copy's tracks, and text chosen comes beside t
   expect(screen.getByText("+1.0 s")).toBeTruthy();
   expect(cues.map((c) => [c.startTime, c.endTime])).toEqual([
     [2, 3.5],
+    [4, 5],
     [4, 5],
   ]);
   await user.click(screen.getByRole("button", { name: "Reset to the file's timing" }));

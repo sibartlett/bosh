@@ -2092,10 +2092,12 @@ function useBesideSubtitles(
   }, [video, url, ready, partStart, partLength]);
   // The timing moved: every cue shown moves with it, from its time in the file.
   useEffect(() => {
-    for (const [key, { cue }] of showing.current ?? []) {
+    for (const [key, together] of showing.current ?? []) {
       const [start = 0, end = 0] = key.split(" ").map(Number);
-      cue.startTime = Math.max(0, start + offset);
-      cue.endTime = Math.max(0, end + offset);
+      for (const { cue } of together) {
+        cue.startTime = Math.max(0, start + offset);
+        cue.endTime = Math.max(0, end + offset);
+      }
     }
     video.current?.dispatchEvent(new Event(CUES_CHANGED));
   }, [video, offset]);
