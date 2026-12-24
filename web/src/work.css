@@ -428,11 +428,6 @@
   border-radius: var(--radius-xs);
   font-size: var(--text-sm);
 }
-/* The rating is boxed: no dot before it, nor after it. */
-.sheet-facts .sheet-rating::before,
-.sheet-facts .sheet-rating + span::before {
-  content: none;
-}
 .byline-link {
   color: inherit;
   text-decoration: underline;

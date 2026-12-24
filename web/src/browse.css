@@ -640,9 +640,26 @@ progress::-moz-progress-bar {
   color: var(--color-media-meta);
   font-size: var(--text-base);
 }
-.sheet-facts span + span::before {
+/* A dot sits in the gap between two facts, so one that wraps leaves none at
+   either line's end: before the first of a line it's outside the box, past
+   the room a focus ring needs, and clipped. The rating is boxed: no dot
+   before it, nor after it. */
+.sheet-facts {
+  --dot-gap: 24px;
+  clip-path: inset(-8px);
+}
+.sheet-facts > span:not(.sheet-rating):has(+ span:not(.sheet-rating)) {
+  margin-inline-end: calc(var(--dot-gap) - 10px);
+}
+.sheet-facts > span:not(.sheet-rating) + span:not(.sheet-rating) {
+  position: relative;
+}
+.sheet-facts > span:not(.sheet-rating) + span:not(.sheet-rating)::before {
   content: "·";
-  margin-right: 10px;
+  position: absolute;
+  inset-inline-start: calc(-1 * var(--dot-gap));
+  width: var(--dot-gap);
+  text-align: center;
   color: var(--color-faint);
 }
 .watched-mark {
