@@ -183,10 +183,27 @@ test("a dialog still open after a step that never lands keeps Back", async () =>
 }, 10_000);
 
 test("a state that can't be kept is the caller's error", () => {
-  vi.spyOn(history, "pushState").mockImplementationOnce(() => {
-    throw new DOMException("It can't be cloned.", "DataCloneError");
-  });
-  expect(() => routerWindow().history.pushState({}, "", "/before")).toThrow("It can't be cloned.");
+  expect(() => routerWindow().history.pushState({ f: () => undefined }, "", "/elsewhere")).toThrow(/clone/);
+  expect(routerWindow().location.pathname).toBe("/before");
+});
+
+test("a Back that overtakes the app's own leaves nothing behind for the next dialog", async () => {
+  await opened();
+  // The person's Back lands with the step off the dialog's entry, as one move.
+  const go = history.go.bind(history);
+  const spy = vi.spyOn(history, "go").mockImplementationOnce(() => go(-2));
+  act(() => routerWindow().history.go(-1));
+  await settled("/before");
+  spy.mockRestore();
+  await userEvent.click(screen.getByRole("link", { name: "The page" }));
+  await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+  await settled("/page", "Edit it");
+  const moves = vi.spyOn(history, "go");
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await settled("/page");
+  // Only off the dialog's entry.
+  expect(moves.mock.calls).toEqual([[-1]]);
+  moves.mockRestore();
 });
 
 test("of a dialog over a dialog, each Back closes one", async () => {

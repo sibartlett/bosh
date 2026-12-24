@@ -60,9 +60,7 @@ const samePage = (a: Entry, b: Entry) => a.state?.idx === b.state?.idx;
 function write(how: "pushState" | "replaceState", { state, url }: Entry) {
   try {
     history[how](state, "", url);
-  } catch (error) {
-    // A state that can't be kept is the caller's mistake, not the browser's refusal.
-    if (error instanceof DOMException && error.name === "DataCloneError") throw error;
+  } catch {
     if (url !== location.href) location.assign(url);
   }
 }
@@ -160,11 +158,12 @@ function overHistory() {
   function heard(event: PopStateEvent) {
     pages = [here()];
     stale = used = false;
+    onward = 0;
     listeners.forEach((listener) => listener(event));
     settleSoon(DRAWN_MS);
   }
 
-  addEventListener("popstate", (event) => {
+  window.addEventListener("popstate", (event) => {
     clearTimeout(lost);
     const ours = moving;
     moving = null;
@@ -196,18 +195,21 @@ function overHistory() {
   onModals((opened) => (opened ? settle() : settleSoon()));
   // Loaded again with a dialog open, or come back to: none is now. The
   // app may start after the page has shown.
-  addEventListener("pageshow", () => settleSoon());
+  window.addEventListener("pageshow", () => settleSoon());
   if (document.readyState === "complete") settleSoon();
 
-  /** An address as the router writes it, in full. */
-  const full = (url?: string | URL | null) => (url == null ? now().url : new URL(url, now().url).href);
+  /** An entry as the router writes it, its address in full. A state the history can't keep throws here, to whoever asked. */
+  const entry = (state: State, url?: string | URL | null): Entry => ({
+    state: structuredClone(state),
+    url: url == null ? now().url : new URL(url, now().url).href,
+  });
   return {
     history: {
       get state() {
         return now().state;
       },
       pushState(state: State, _: string, url?: string | URL | null) {
-        const next = { state, url: full(url) };
+        const next = entry(state, url);
         if (!used) {
           write("pushState", next);
           pages = [next];
@@ -218,7 +220,7 @@ function overHistory() {
         }
       },
       replaceState(state: State, _: string, url?: string | URL | null) {
-        const next = { state, url: full(url) };
+        const next = entry(state, url);
         pages[pages.length - 1] = next;
         if (!used) return write("replaceState", next);
         if (pages.length > 1) return;
