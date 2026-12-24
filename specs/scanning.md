@@ -1093,13 +1093,14 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
   new library, and turning one off stops its work there and keeps what
   was made, so turning it on again shows it at once. Removing what was
   made is a separate choice, which says how much space it frees.
-- **Copies that get no seek previews**: `.strm` copies, and copies whose
+- **Copies that get no seek previews**: `.strm` copies, copies in
+  several files ([playback.md](playback.md)), and copies whose
   locations aren't folders the transcoder reads by path (network servers'
   and buckets'), whatever their library's switches: the transcoder reads
-  local paths only (decided in #467). Their locations are never queued,
-  they're left out of the backlog's numbers, and the copy says so
-  ("None: …"). The library's `strm` switch is kept in the API but not
-  offered.
+  local paths only (decided in #467). The locations it can't read are
+  never queued, and `.strm` copies and theirs are left out of the
+  backlog's numbers. Each such copy says so ("None: …"). The library's
+  `strm` switch is kept in the API but not offered.
 - **Quiet hours** are learned (above), or the administrator's own: from
   and to, on the server's clock. One choice for the whole server.
 - **Make them now**: an administrator can start a kind's backlog at once,

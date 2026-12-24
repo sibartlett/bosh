@@ -37,8 +37,8 @@ written together on Save) and
 Scan its folder, and Copies and files folded at the foot (each copy's
 files, and its seek previews: made, being made and how far, in line,
 not made yet (in the backlog), couldn't be made with Try again and then what came of it, off for its
-library with Change, waiting for its folder, or none for a `.strm` copy
-or one not in a folder on this server); a person's
+library with Change, waiting for its folder, or none for a `.strm` copy,
+one in several files or one not in a folder on this server); a person's
 page (photo or initials, what they're known for, born, a biography
 clamped to three lines, and their works here with their part, narrowed
 by job with counts in the address); and search as it's typed, titles,
