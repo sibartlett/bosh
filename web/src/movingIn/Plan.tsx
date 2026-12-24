@@ -24,6 +24,7 @@ import {
   Switch,
   type IconName,
   NamesIn,
+  useErrorFocus,
 } from "../ui";
 import {
   aboutOf,
@@ -887,6 +888,7 @@ function PinRow({
       requestAnimationFrame(() => change.current?.focus());
     },
   });
+  const [form, toError] = useErrorFocus(check);
   if (checked[person.plex_user]) {
     const line = becomes === "account" ? "pin.checkedAccount" : becomes === "join" ? "pin.checkedJoin" : "pin.checked";
     return (
@@ -910,13 +912,14 @@ function PinRow({
   }
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!/^\d{4}$/.test(pin)) return setWrongShape(true);
-    setWrongShape(false);
+    const wrong = !/^\d{4}$/.test(pin);
+    setWrongShape(wrong);
+    if (wrong) return toError();
     check.mutate(pin);
   };
   const fieldError = check.error instanceof Failure ? check.error.fields.pin : undefined;
   return (
-    <form className="flex flex-col gap-2" noValidate onSubmit={submit}>
+    <form ref={form} className="flex flex-col gap-2" noValidate onSubmit={submit}>
       <div className="flex items-end gap-2 max-wide:flex-col max-wide:items-stretch">
         <Field
           ref={input}

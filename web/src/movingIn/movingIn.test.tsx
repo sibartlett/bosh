@@ -1,9 +1,10 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { forgetDoorShown } from "../signin/Door";
-import { at, DROPPED, me, serve, settled, start, twoTabs, type Handler } from "../testing";
+import { describedAs, focused, held, press, refused, type } from "../forms/testing";
+import { at, DROPPED, me, serve, settled, start, twoTabs, type Route } from "../testing";
 import { choicesFor, chooseLibrary, forgetChoices } from "./data";
 import { forgetSignInPage } from "./SignIn";
 import { libraryProblem, notFoundWhy, notKeptLines, personNotKept, pinOutcome, stepName } from "./words";
@@ -171,7 +172,7 @@ function move(more: object = {}) {
   return { state: "none", signed_in: false, report: false, run: null, undo: null, ...more };
 }
 
-function signedIn(routes: Record<string, Handler> = {}, who: object = me) {
+function signedIn(routes: Record<string, Route> = {}, who: object = me) {
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false, keys_needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: who }),
@@ -257,7 +258,7 @@ test("signing in with an address and a token, then choosing the server, opens th
   expect(sentTo(sent, "POST /api/v1/moving-in/plex/server")[0]?.body).toEqual({ id: "m1" });
 });
 
-function choosing(routes: Record<string, Handler> = {}) {
+function choosing(routes: Record<string, Route> = {}) {
   sessionStorage.setItem(
     "bosh-moving-in",
     JSON.stringify({
@@ -1193,6 +1194,137 @@ test("only a profile shows the limits it will receive", async () => {
   }
   await user.selectOptions(choice, "profile");
   expect(within(card).getByRole("list", { name: "Robin's limits from Plex" })).toBeTruthy();
+});
+
+describe("a PIN that's wrong takes focus to its field, read with what's wrong", () => {
+  const kids = () => screen.getByLabelText("Kids' Plex PIN");
+  const wrong = refused({ pin: "Plex says that isn't Kids' PIN." });
+
+  test("checked while choosing: by its shape, and by Plex as often as it's refused", async () => {
+    const it = held();
+    choosing({ "POST /api/v1/moving-in/plex/pin": it.route });
+    const { client } = start("/settings/moving-in/plan/people");
+    await screen.findByLabelText("Kids' Plex PIN");
+    await type("Kids' Plex PIN", "12");
+    await press("Check with Plex");
+    await waitFor(() => expect(focused()).toBe(kids()));
+    expect(describedAs()).toMatch(/4 digits/);
+    await type("Kids' Plex PIN", "99");
+    // Someone who has gone on to something else isn't taken back.
+    await press("Check with Plex");
+    await it.sent();
+    const elsewhere = screen.getByRole("link", { name: "Skip to content" });
+    act(() => elsewhere.focus());
+    await it.answer(wrong);
+    await settled(client);
+    expect(focused()).toBe(elsewhere);
+    for (let time = 0; time < 2; time++) {
+      await press("Check with Plex");
+      await it.answer(wrong);
+      await settled(client);
+      expect(focused()).toBe(kids());
+      expect(describedAs()).toMatch(/Plex says that isn't Kids' PIN/);
+    }
+  });
+
+  test("typed to move in again: by its shape, and by Plex as often as it's refused", async () => {
+    const it = held();
+    const left = { plex_user: "u-kid", name: "Kids", state: "incomplete", becomes: "profile", profile: "p3" };
+    signedIn({
+      "GET /api/v1/moving-in/plex": () => ({
+        status: 200,
+        body: move({
+          state: "finished",
+          signed_in: true,
+          run: run({
+            step: "report",
+            ended: minutes(40),
+            progress: progress({ people: [{ ...left, pin: "not_typed", why: "needs_pin" }] }),
+          }),
+        }),
+      }),
+      "GET /api/v1/moving-in/plex/sign-in": () => ({ status: 200, body: { signed_in: true, server } }),
+      "GET /api/v1/moving-in/plex/plan": () => ({ status: 200, body: plan() }),
+      "POST /api/v1/moving-in/plex/start": it.route,
+    });
+    const { client } = start("/settings/moving-in/again");
+    await type("Kids' Plex PIN", "12");
+    await press("Move in again");
+    await waitFor(() => expect(focused()).toBe(kids()));
+    expect(describedAs()).toMatch(/4 digits/);
+    await type("Kids' Plex PIN", "99");
+    for (let time = 0; time < 2; time++) {
+      await press("Move in again");
+      await it.answer({
+        status: 422,
+        body: { code: "invalid", message: "No.", details: { fields: { people: "That isn't it." }, about: "u-kid" } },
+      });
+      await settled(client);
+      expect(focused()).toBe(kids());
+      expect(describedAs()).toMatch(/That isn't it\./);
+    }
+  });
+});
+
+describe("choosing the server", () => {
+  const away = { id: "m1", name: "DS920", owned: true, reachable: false };
+  const attic = { id: "m2", name: "Attic", owned: true, reachable: false };
+  const page = () => {
+    const it = held();
+    let state: object = { signed_in: true, account: "sam@plex" };
+    signedIn({
+      "GET /api/v1/moving-in/plex/sign-in": () => ({ status: 200, body: state }),
+      "GET /api/v1/moving-in/plex/servers": () => ({ status: 200, body: [away, attic] }),
+      "POST /api/v1/moving-in/plex/server": it.route,
+    });
+    const { client } = start("/settings/moving-in/server");
+    return { ...it, client, end: () => (state = { signed_in: false }) };
+  };
+  const pick = async (name: RegExp) => userEvent.click(await screen.findByRole("radio", { name }));
+  const refusedAddress = refused({ address: "Nothing answers there." });
+
+  test("another picked isn't said to have no address, nor to be the one refused", async () => {
+    const { answer, client } = page();
+    await press("Continue with DS920");
+    expect(await screen.findByText(/Enter DS920's address/)).toBeTruthy();
+    await pick(/Attic/);
+    expect(screen.queryByText(/Enter Attic's address/)).toBeNull();
+    expect(screen.getByLabelText("Attic's address").getAttribute("aria-invalid")).toBeNull();
+    await type("Attic's address", "192.168.1.21:32400");
+    await press("Continue with Attic");
+    await answer(refusedAddress);
+    await settled(client);
+    expect(focused()).toBe(screen.getByLabelText("Attic's address"));
+    await pick(/DS920/);
+    const picked = focused();
+    expect(screen.queryByText("Nothing answers there.")).toBeNull();
+    // Nor the first again, until it's sent again.
+    await pick(/Attic/);
+    expect(screen.queryByText("Nothing answers there.")).toBeNull();
+    expect(focused()).not.toBe(screen.getByLabelText("Attic's address"));
+    expect(picked).toBe(screen.getByRole("radio", { name: /DS920/ }));
+  });
+
+  test("nor, refused once another is picked, the one picked by then", async () => {
+    const { answer, sent, client } = page();
+    await type("DS920's address", "192.168.1.20:32400");
+    await press("Continue with DS920");
+    await sent();
+    await pick(/Attic/);
+    await answer({ status: 502, body: { code: "plex_unreachable", message: "Plex isn't answering." } });
+    await settled(client);
+    expect(screen.queryByText(/isn't answering$/)).toBeNull();
+    expect(focused()).toBe(screen.getByRole("radio", { name: /Attic/ }));
+  });
+
+  test("the sign-in ended while it's open goes back to signing in", async () => {
+    const { end, client } = page();
+    await screen.findByRole("radio", { name: /DS920/ });
+    end();
+    await act(() => client.invalidateQueries({ queryKey: ["moving-in", "sign-in"] }));
+    expect(await screen.findByRole("button", { name: "Sign in with Plex" })).toBeTruthy();
+    expect(at.current).toBe("/settings/moving-in");
+  });
 });
 
 describe("the Plex server chosen again as another tab switches profile", () => {

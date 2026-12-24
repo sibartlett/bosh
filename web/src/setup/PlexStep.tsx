@@ -22,15 +22,14 @@ export function PlexStep(props: StepProps) {
   const client = useQueryClient();
   const sign = useQuery(signInQuery);
   const [mode, setMode] = useState<Mode>("start");
-  const signIn = useMutation({ mutationFn: startPlexSignIn, onSuccess: () => setMode("waiting") });
-  const signedIn = (state: SignInState) => {
-    client.setQueryData(signInQuery.queryKey, state);
-    // An address and a token choose the server as they sign in.
-    if (state.server) {
-      choicesFor(state.server.id);
-      setMode("start");
-    } else setMode("server");
-  };
+  const signIn = useMutation({
+    mutationFn: startPlexSignIn,
+    // Someone who went on to the token's form meanwhile stays there.
+    onSuccess: () => setMode((was) => (was === "token" ? was : "waiting")),
+  });
+  // An address and a token choose the server as they sign in.
+  const keepChoices = ({ server }: SignInState) => server && choicesFor(server.id);
+  const signedIn = (state: SignInState) => setMode(state.server ? "start" : "server");
   const state = sign.data;
   const chosen = state?.signed_in ? state.server : null;
   const tokenLink = (
@@ -46,7 +45,16 @@ export function PlexStep(props: StepProps) {
   if (sign.isPending) body = <Skeleton className="mt-8 h-40 w-full" />;
   else if (mode === "waiting") {
     body = (
-      <PlexWaiting className="mt-8" onSignedIn={signedIn} onCancel={() => setMode("start")} tokenLink={tokenLink} />
+      <PlexWaiting
+        className="mt-8"
+        onSignedIn={(state) => {
+          client.setQueryData(signInQuery.queryKey, state);
+          keepChoices(state);
+          signedIn(state);
+        }}
+        onCancel={() => setMode("start")}
+        tokenLink={tokenLink}
+      />
     );
   } else if (chosen && mode !== "server" && mode !== "token") {
     body = (
@@ -75,11 +83,7 @@ export function PlexStep(props: StepProps) {
       <div className="mt-8">
         <ServerChoice
           account={state.account}
-          onChosen={(server) => {
-            choicesFor(server.id);
-            void client.invalidateQueries({ queryKey: signInQuery.queryKey });
-            props.next();
-          }}
+          onChosen={props.next}
           anotherAccount={() => signIn.mutate()}
           cancel={null}
         />
@@ -89,6 +93,7 @@ export function PlexStep(props: StepProps) {
     body = (
       <div className="mt-8">
         <TokenForm
+          onAnswered={keepChoices}
           onSignedIn={signedIn}
           cancel={
             <Button kind="quiet" onClick={() => setMode("start")}>
