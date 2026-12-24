@@ -44,19 +44,9 @@ pub(crate) fn local_address(state: &AppState) -> Option<String> {
     let ip = match listening.ip() {
         ip if !ip.is_unspecified() && !ip.is_loopback() => ip,
         ip if ip.is_loopback() => return None,
-        _ => own_address(&crate::places::home(state))?,
+        _ => crate::places::home(state).at_home().find(IpAddr::is_ipv4)?,
     };
     Some(format!("http://{}", SocketAddr::new(ip, listening.port())))
-}
-
-/// The server's own IPv4 address on the home network.
-fn own_address(home: &places::Home) -> Option<IpAddr> {
-    home.own.iter().copied().find(|ip| {
-        ip.is_ipv4()
-            && home.reached_at(*ip)
-            && home.subnets.iter().any(|s| s.contains(*ip))
-            && !home.bridges.iter().any(|b| b.contains(*ip))
-    })
 }
 
 /// Bosh's address, with its scheme, once it's set.
@@ -736,18 +726,6 @@ pub(crate) fn on_lan(state: &AppState, ip: IpAddr) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_address_on_this_network_is_told_where_the_server_is_on_it() {
-        // A container's on a bridge and on macvlan: both read as a bridge's.
-        let own: Vec<IpAddr> = vec!["172.18.0.2".parse().unwrap(), "192.168.0.2".parse().unwrap()];
-        let subnets = own.iter().zip([16, 20]).map(|(ip, prefix)| places::Subnet { address: *ip, prefix }).collect();
-        let behind = vec![own[0]];
-        let home = places::Home { subnets, own, bridged: true, behind, ..places::Home::default() };
-        assert_eq!(own_address(&home), Some(home.own[1]));
-        let bridge = places::Home { behind: home.own.clone(), cut_off: true, ..home };
-        assert_eq!(own_address(&bridge), None);
-    }
 
     #[test]
     fn a_jellyfin_apps_device_is_read_from_its_header() {

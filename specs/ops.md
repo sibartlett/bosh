@@ -1152,7 +1152,7 @@ client's own address's ([remote.md](remote.md#named-proxies), RP1).
     (its own network, which takes no multicasts), `tun` (rootless
     Podman's), and a kind that's unknown or can't be read, as most
     containers are on a bridge. The server is cut off when every IPv4
-    address of its own is behind; on a bridge and macvlan both, the
+    address of its own but a tunnel's is behind; on a bridge and macvlan both, the
     bridge's address, and its interface's IPv6 ones, are never given.
     - So a home network that is a 192.168 /20, or a /16 in 172.17 to
       172.31, is known on macvlan, and on the host's network in Podman

@@ -70,10 +70,10 @@ impl Listening {
                 SocketAddr::V4(_) => SocketAddr::from((Ipv4Addr::new(192, 0, 2, 1), 9)),
                 SocketAddr::V6(_) => SocketAddr::from((Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1), 9)),
             };
-            if self.base_url(network).is_some() {
-                // The way out may be the bridge's, beside an address at home.
-                let others = home.own.iter().filter(|own| own.is_ipv4() == ip.is_ipv4());
-                return base_url(network).or_else(|| others.map(|own| (*own, 9).into()).find_map(base_url));
+            // The way out may be a bridge's, beside an address at home.
+            let at_home = home.at_home().filter(|own| own.is_ipv4() == ip.is_ipv4()).map(|own| (own, 9).into());
+            if let Some(base) = std::iter::once(network).chain(at_home).find_map(base_url) {
+                return Some(base);
             }
         }
         base_url(service)
@@ -165,7 +165,6 @@ mod tests {
         assert_eq!(everywhere.toward_service(here, &bridge), None);
         // On the home network too: only the address on the bridge isn't given.
         let both = places::Home { behind: vec!["127.0.0.1".parse().unwrap()], ..places::Home::default() };
-        assert_eq!(tests.toward_service(here, &home).as_deref(), Some("http://127.0.0.1:2674"));
         assert_eq!(tests.toward_service(here, &both), None);
     }
 

@@ -65,7 +65,8 @@ pub struct Home {
     /// connections from outside may come from.
     pub bridged: bool,
     /// Devices at home can't reach the server at an address of its own, nor
-    /// does what they broadcast reach it: every IPv4 one is among `behind`.
+    /// does what they broadcast reach it: every IPv4 one but a
+    /// tunnel's is among `behind`.
     pub cut_off: bool,
     /// Those of `own` that are a container's on a bridge network: none on
     /// the host's network, nor one whose link is on the home network itself
@@ -95,6 +96,12 @@ impl Home {
     /// `ip` reach it there, for as long as it has it.
     pub fn reached_at(&self, ip: IpAddr) -> bool {
         !self.cut_off && !self.behind.contains(&ip)
+    }
+
+    /// The server's own addresses on the home network: none in a tunnel or
+    /// on a bridge.
+    pub fn at_home(&self) -> impl Iterator<Item = IpAddr> {
+        self.subnets.iter().filter(|s| !self.bridges.contains(s)).map(|s| s.address).filter(|ip| self.reached_at(*ip))
     }
 
     /// This computer's, as its network interfaces say now.
@@ -691,7 +698,7 @@ mod tests {
             let v6 = (home.0, "fd00:2::2", 64, kind("macvlan"));
             let home = read(Container::Docker, &[on_bridge.as_slice(), &[home, v6]].concat());
             assert!(!home.cut_off && home.reached_at(at_home), "{at_home}");
-            assert!(home.reached_at(ip("fd00:2::2")), "{at_home}");
+            assert_eq!(home.at_home().collect::<Vec<_>>(), [at_home, ip("fd00:2::2")]);
             assert!(!home.reached_at(ip("172.18.0.2")) && !home.reached_at(ip("fd00:1::2")), "{at_home}");
         }
     }
@@ -739,6 +746,17 @@ mod tests {
         // A veth on the host's network, the host a container itself, can't
         // be told from one on a bridge.
         assert!(cut_off(Container::Podman, &[("eth0", "192.168.0.6", 20, kind("veth"))]));
+    }
+
+    #[test]
+    fn a_tunnels_and_a_bridges_addresses_arent_the_servers_at_home() {
+        let interfaces = [
+            seen("wg0", "10.2.0.2", 24, true),
+            seen("docker0", "172.17.0.1", 16, false),
+            seen("eth0", "192.168.1.10", 24, false),
+        ];
+        let home = Home::of(&interfaces, &[], None, HashMap::new);
+        assert_eq!(home.at_home().collect::<Vec<_>>(), [ip("192.168.1.10")]);
     }
 
     #[test]
