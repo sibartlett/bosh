@@ -47,7 +47,7 @@ bosh-transcoder [OPTIONS]
 | `--max-hw-jobs <N>` | `BOSH_TRANSCODER_MAX_HW_JOBS` | 8 | Concurrent hardware encoder sessions. Extra jobs encode in software. |
 | `--cpu-decode <auto\|never>` | `BOSH_TRANSCODER_CPU_DECODE` | `auto` | Whether the CPU may decode jobs the GPU can't keep ahead ([Sharing the GPU](#sharing-the-gpu)). |
 | `--probe-concurrency <N>` | – | 8 | Concurrent probes, half of them at most for files on one drive. Subtitle extractions and other quick FFmpeg runs take half as many for each drive, and as many again for players ([Drives that don't answer](#drives-that-dont-answer)). |
-| `--max-previews <N>` | `BOSH_TRANSCODER_MAX_PREVIEWS` | 5 (1 where runs can't be paused: macOS) | Seek-preview sets made at once, 1 to 16, half of them at most for files on one drive ([Media](#media)). Pley's server sent no more: one for a title someone opens, four for the libraries. 1 makes them one at a time. |
+| `--max-previews <N>` | `BOSH_TRANSCODER_MAX_PREVIEWS` | 5 (1 where runs can't be paused: macOS) | Seek-preview sets made at once, 1 to 16; files on one drive have half of them, rounded up, and both of two ([Media](#media)). Pley's server sent no more: one for a title someone opens, four for the libraries. 1 makes them one at a time. |
 | `--announce` | – | off | Print `{"event":"listening","addr":"…"}` on stdout once ready. |
 | `--exit-with-parent` | – | off | Exit when stdin closes (managed mode). |
 | `--redetect` | – | off | Ignore the cached capability detection. |
@@ -309,7 +309,7 @@ transcoder does at once, and files on the others go on:
 | Reading ahead | 1 |
 | FFmpeg over a whole file for its subtitles | 1, and 2 that someone waits for |
 | FFmpeg's quick runs (thumbnails, cover art, subtitle files) | half of `--probe-concurrency`, rounded up (4), and as many that someone waits for |
-| Seek-preview sets | half of `--max-previews`, rounded up (3; 1 on macOS) |
+| Seek-preview sets | half of `--max-previews`, rounded up (3), and both of two; 1 on macOS |
 | Fingerprints and the key frames of credits, together | 1 |
 
 - The first three each hold a thread until the drive answers, never one that
@@ -323,9 +323,9 @@ transcoder does at once, and files on the others go on:
   index have no limit for all drives.
 - Seek previews, fingerprints and the key frames of credits take the
   processor, so all drives together have no more of them than one kind is
-  allowed: `--max-previews` sets, and 2 of the others. Where sets are made one
-  at a time (macOS, or `--max-previews 1`), one that hangs holds up the others
-  until its time limit.
+  allowed: `--max-previews` sets, and 2 of the others. With `--max-previews`
+  at 1 (macOS's default) or 2, a drive that hangs can hold every set's turn
+  until their time limit.
 - Two shares count apart, on one NAS too.
 - An extraction that a player joins has a player's turns from then on, and so
   has a pass over the file that a player's track waits for.
@@ -418,7 +418,7 @@ each sheet holds `columns × rows` of them, left to right, top to bottom.
   codec's sets are made in software until a restart.
   The log's line for each set says which it took.
 - Up to `trickplay_runs` sets are made at once (`--max-previews`), half of
-  them, rounded up, for files on one drive
+  them, rounded up (both of two), for files on one drive
   ([Drives that don't answer](#drives-that-dont-answer)); further requests
   wait their turn. Like other background work, sets wait for and
   pause through playback starts, transcodes and reads of a player's
@@ -1998,11 +1998,13 @@ that went away, say), the frame is grabbed as it is.
   - An embedded track of a Matroska file is read through the file's Cues, as
     [for players](#subtitle-extraction), into a small `.mks` in `subtitles/`
     that FFmpeg converts and later jobs use. A read that outlasts the job's
-    request goes on, and a job that asks again joins it. It may take a minute,
-    or 1 s per 100 MB of the file when that is longer (10 minutes for an
-    address).
+    request goes on, for two minutes in all, and a job that asks again joins
+    it.
+  - After 20 seconds of that, FFmpeg reads the whole file beside it, and the
+    first to be done counts: each block is a seek, which a cloud's drive or an
+    address may take longer over than the file.
   - Where the Cues can't give it ([FFmpeg fallback](#ffmpeg-fallback)),
-    FFmpeg reads the whole file. That ends with the job's request, so
+    FFmpeg reads the whole file at once. That ends with the job's request, so
     the job fails where it takes more than the minute: a big file on a slow
     share.
 - NVIDIA's GPU and the Mac's lay text on frames they decoded, where their
@@ -2026,7 +2028,7 @@ that went away, say), the frame is grabbed as it is.
   - A read that takes over 30 seconds, or fails because the file can't be
     read now, leaves this job without them, and the next one tries again.
   - A font on a damaged part of the disk is left out, with a warning in the
-    log, and the others are used. It is tried again after a day, or when the
+    log, and the others are used. It is tried again after an hour, or when the
     file changes, without a job waiting for it. To tell damage from a share
     that dropped, the transcoder looks at the rest of the file and reads the
     fonts once more. What it could read is in

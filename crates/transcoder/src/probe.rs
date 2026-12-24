@@ -408,7 +408,8 @@ impl Slots {
         Self::new(all, all.div_ceil(2))
     }
 
-    fn new(all: usize, each: usize) -> Self {
+    /// `all` at once at most, and `each` for one drive.
+    pub fn new(all: usize, each: usize) -> Self {
         Self { most: all, all: Arc::new(Semaphore::new(all)), each: Turns::new(each) }
     }
 

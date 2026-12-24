@@ -85,6 +85,8 @@ pub struct Extractor {
     keep_fresh: Duration,
     /// How long reading a text track through the Cues may take.
     cue_read_time: Duration,
+    /// [`ALONE_WAIT`], but in tests.
+    alone_wait: Duration,
     /// How long a pass over a file of so many bytes may take.
     pass_time: fn(u64) -> Duration,
     /// How long a first answer for a picture track waits for FFmpeg to have
@@ -114,7 +116,13 @@ const FONTS_WAIT: Duration = Duration::from_secs(30);
 /// How long the fonts read of a file some of whose couldn't be are used
 /// before those are tried again: a disk may take half a minute to give up on a
 /// damaged spot, which each job would wait for.
-const FONTS_KEPT: Duration = Duration::from_secs(24 * 3600);
+const FONTS_KEPT: Duration = Duration::from_secs(3600);
+/// How long a track to burn in is read through a file's Cues before FFmpeg
+/// reads the whole file beside that ([`Extractor::extract_ass`]).
+const ALONE_WAIT: Duration = Duration::from_secs(20);
+/// How long that read may take: longer than its job is waited for, as one that
+/// asks again joins it, but it keeps a player's turn.
+const ALONE_READ_TIME: Duration = Duration::from_secs(2 * 60);
 /// How long FFmpeg may take to convert a track copied out of its film.
 const ALONE_TIME: Duration = Duration::from_secs(30);
 /// How long a track whose pass failed answers with that failure.
@@ -172,6 +180,7 @@ impl Extractor {
             failed_passes: Mutex::default(),
             keep_fresh: KEEP_FRESH,
             cue_read_time: CUE_READ_TIME,
+            alone_wait: ALONE_WAIT,
             pass_time: pass_timeout,
             header_wait: HEADER_WAIT,
             seek_wait: SEEK_WAIT,
@@ -1162,8 +1171,10 @@ impl Extractor {
     /// as ASS into a job directory for libass burn-in. This runs while the job
     /// is made, which the server waits a minute for
     /// ([`transcoder_api::ANSWER_WAIT`]) and gives up after. So an embedded
-    /// track is read through the file's Cues where they list its blocks, and
-    /// only else by FFmpeg, which reads the whole file and ends with the
+    /// track is read through the file's Cues where they list its blocks. FFmpeg
+    /// reads the whole file only where that can't be done, or takes longer than
+    /// [`Self::alone_wait`]: beside it then, as each block is a seek, which
+    /// some places take longer over than the file. That one ends with the
     /// request.
     pub async fn extract_ass(
         self: &Arc<Self>,
@@ -1172,21 +1183,49 @@ impl Extractor {
         source: &TextSource,
         out: &Path,
     ) -> ApiResult<()> {
-        if let TextSource::Embedded(index) = source
-            && let Some(track) = self.text_track_alone(input, media, *index).await?
-        {
+        let TextSource::Embedded(index) = source else { return self.whole_ass(input, source, out).await };
+        // Not `out`: a run that is stopped may still write for a moment.
+        let part = out.with_extension("whole");
+        let whole = async {
+            self.whole_ass(input, source, &part).await?;
+            Ok(tokio::fs::rename(&part, out).await?)
+        };
+        let alone = self.text_track_alone(input, media, *index);
+        tokio::pin!(whole, alone);
+        let mut failed = None;
+        let track = match tokio::time::timeout(self.alone_wait, &mut alone).await {
+            Ok(track) => track?,
+            Err(_) => tokio::select! {
+                biased;
+                track = &mut alone => track?,
+                read = &mut whole => match read {
+                    Ok(()) => return Ok(()),
+                    Err(err) => {
+                        failed = Some(err);
+                        alone.await?
+                    }
+                },
+            },
+        };
+        if let Some(track) = track {
             let mut cmd = self.ff.command();
             // Its times are from the start of the film, as they are to be.
-            cmd.args(["-loglevel", "error", "-y", "-copyts"])
-                .args(MEDIA_INPUT_OPTIONS)
-                .arg("-i")
-                .arg(input_arg(&track));
-            cmd.args(["-map", "0:0", "-c:s", "ass", "-f", "ass"]).arg(out);
+            cmd.args(["-loglevel", "error", "-y", "-copyts"]).args(MEDIA_INPUT_OPTIONS);
+            cmd.arg("-i").arg(input_arg(&track)).args(["-map", "0:0", "-c:s", "ass", "-f", "ass"]).arg(out);
             match run_capture(cmd, ALONE_TIME).await {
                 Ok(_) => return Ok(()),
                 Err(err) => tracing::debug!("subtitles of {} read whole: {err:?}", input.path.display()),
             }
         }
+        match failed {
+            Some(err) => Err(err),
+            None => whole.await,
+        }
+    }
+
+    /// The subtitle track `source` of `input` written as ASS to `out` by
+    /// FFmpeg, which reads the whole file the track is in.
+    async fn whole_ass(&self, input: &Found, source: &TextSource, out: &Path) -> ApiResult<()> {
         let beside = match source {
             TextSource::Embedded(_) => None,
             TextSource::File(path) => {
@@ -1232,13 +1271,6 @@ impl Extractor {
         }
         let (this, file, media) = (self.clone(), file.clone(), media.clone());
         let reading = tokio::spawn(async move {
-            let track = format!("{}_{index}.text", file.key);
-            let target = this.subs_dir.join(format!("{track}.mks"));
-            let entry = Lock::acquire(&this.file_locks, &track);
-            let _guard = entry.held.lock.lock().await;
-            if cached_mks(&target).await.is_some() {
-                return Ok(Some(target));
-            }
             // The times are told from the file's start, which the server may
             // not have said.
             let media = match media.start_ms {
@@ -1248,9 +1280,17 @@ impl Extractor {
                     Err(_) => return Ok(None),
                 },
             };
+            // The server may have been wrong about it: the next it says has a
+            // file of its own.
+            let track = format!("{}_{index}_{}.text", file.key, media.start_ms.unwrap_or(0));
+            let target = this.subs_dir.join(format!("{track}.mks"));
+            let entry = Lock::acquire(&this.file_locks, &track);
+            let _guard = entry.held.lock.lock().await;
+            if cached_mks(&target).await.is_some() {
+                return Ok(Some(target));
+            }
             let (player, alone) = (Waiting::new(Waits::Player), target.clone());
-            let time = picture_read_timeout(&file);
-            let written = this.read_text(&file, &media, track, &player, time, move |path, media, budget| {
+            let written = this.read_text(&file, &media, track, &player, ALONE_READ_TIME, move |path, media, budget| {
                 let found = matroska::text_tracks(path, media, &[index], budget)?;
                 let Stretch { codec, header, mut blocks, .. } = stretch_of(found, media, index)?;
                 for block in &mut blocks {
@@ -1289,7 +1329,13 @@ impl Extractor {
         if again {
             let (turns, path, read) =
                 (self.small_reads.of(&input.drive, Waits::Background), input.path.clone(), read(dirs.clone()));
-            tokio::spawn(bounded(turns, FONTS_WAIT, move || read(&path)));
+            tokio::spawn(async move {
+                match bounded(turns, FONTS_WAIT, move || (read(&path), path)).await {
+                    Ok(Some((Err(err), path))) => tracing::debug!("fonts of {} not read again: {err}", path.display()),
+                    Ok(None) => tracing::debug!("a file's fonts not read again within {} s", FONTS_WAIT.as_secs()),
+                    _ => {}
+                }
+            });
         }
         if let Some(fonts) = kept {
             return fonts;
@@ -1359,6 +1405,7 @@ impl FontDirs {
 fn fonts_of(input: &Path) -> std::io::Result<(Vec<matroska::Font>, bool)> {
     let mut fonts = Vec::new();
     for _ in 0..2 {
+        fonts.clear();
         let whole;
         (fonts, whole) = matroska::attached_fonts(input, MAX_FONT_BYTES);
         if whole {
@@ -1382,7 +1429,7 @@ fn read_fonts(input: &Path, dirs: &FontDirs) -> std::io::Result<Option<PathBuf>>
     let dir = if whole { &dirs.whole } else { &dirs.some };
     if !whole {
         tracing::warn!(
-            "{}: some of its fonts are on a damaged part of the disk: subtitles are drawn with the other {}",
+            "{}: a part of it that can't be read may hold fonts: burned-in subtitles are drawn with the {} read",
             input.display(),
             fonts.len()
         );
@@ -1404,6 +1451,10 @@ fn read_fonts(input: &Path, dirs: &FontDirs) -> std::io::Result<Option<PathBuf>>
         std::fs::write(part.join("index.json"), serde_json::to_vec(&names).unwrap_or_default())?;
         if !whole {
             std::fs::write(part.join("tried"), b"")?;
+            // More than the last time.
+            if std::fs::read_dir(dir.join("fonts")).is_ok_and(|kept| kept.count() < fonts.len()) {
+                std::fs::remove_dir_all(dir)?;
+            }
         }
         std::fs::rename(&part, dir)
     })();
@@ -4259,9 +4310,9 @@ Hi
     }
 
     /// A font on a damaged spot is left out and the others are used, read
-    /// again after a day rather than for each job.
+    /// again after an hour rather than for each job.
     #[tokio::test]
-    async fn fonts_on_a_damaged_spot_are_left_out_for_a_day() {
+    async fn fonts_on_a_damaged_spot_are_left_out_for_an_hour() {
         let dir = crate::testing::tempdir();
         let extractor = extractor_without_ffmpeg(dir.path());
         let filler = vec![7; 200_000];
@@ -4283,7 +4334,7 @@ Hi
         };
         let turns = extractor.small_reads.of(&file.drive, Waits::Background);
         let idle = || turns.available_permits() == ASKED_AT_ONCE;
-        let a_day_later = || crate::testing::set_age(&dirs.some.join("tried"), FONTS_KEPT);
+        let an_hour_later = || crate::testing::set_age(&dirs.some.join("tried"), FONTS_KEPT);
 
         assert_eq!(extractor.attached_fonts(&file).await, some);
         assert_eq!(names(&some), ["0.otf", "1.ttf"]);
@@ -4293,15 +4344,22 @@ Hi
         assert!(idle());
         assert_eq!(spot.hits(), 2);
 
-        // A day later they are, once, and one is still damaged. No job waits.
-        a_day_later();
+        // An hour later they are, once, and one is still damaged. No job waits.
+        an_hour_later();
         assert_eq!(extractor.attached_fonts(&file).await, some);
         assert_eq!(extractor.attached_fonts(&file).await, some);
         eventually(|| spot.hits() == 4 && idle()).await;
         assert_eq!(names(&some), ["0.otf", "1.ttf"]);
 
+        // More than one was, and the disk reads some of them.
+        std::fs::remove_file(dirs.some.join("fonts").join("1.ttf")).unwrap();
+        an_hour_later();
+        assert_eq!(extractor.attached_fonts(&file).await, some);
+        eventually(|| spot.hits() == 6 && idle()).await;
+        assert_eq!(names(&some), ["0.otf", "1.ttf"]);
+
         // The disk reads it after all.
-        a_day_later();
+        an_hour_later();
         drop(spot);
         assert_eq!(extractor.attached_fonts(&file).await, some);
         eventually(|| dirs.whole.exists()).await;
@@ -4340,22 +4398,31 @@ Hi
         Arc::new(MediaInfo { start_ms: Some(start_ms), ..matroska::tests::movie_media() })
     }
 
+    /// A stand-in for FFmpeg in `dir` that logs as [`stand_in_ffmpeg`]'s does,
+    /// and writes a word to its output.
+    fn writing_ffmpeg(dir: &Path) -> PathBuf {
+        let log = dir.join("ffmpeg.log").display().to_string();
+        program(
+            dir,
+            &format!("echo \"$@\" >> '{log}'\nfor last; do :; done\necho whole > \"$last\""),
+            &format!("echo %* >> \"{log}\"\nfor %%a in (%*) do set \"last=%%~a\"\necho whole> \"%last%\""),
+        )
+    }
+
     /// FFmpeg is given a track to burn in alone, read through the film's Cues:
     /// reading the film whole takes longer than the server waits. The next job
     /// has it from the cache.
     #[tokio::test]
     async fn a_track_to_burn_in_is_read_through_the_cues() {
         let dir = crate::testing::tempdir();
-        let log = dir.path().join("ffmpeg.log").display().to_string();
-        let ffmpeg = program(dir.path(), &format!("echo \"$@\" >> '{log}'"), &format!("echo %* >> \"{log}\""));
-        let extractor = Arc::new(extractor_with(dir.path(), ffmpeg));
+        let extractor = Arc::new(extractor_with(dir.path(), writing_ffmpeg(dir.path())));
         let media = starts_at(0);
         let (name, key) = movie_in(&extractor, dir.path(), &matroska::tests::movie());
         let (file, ass) = (Found::now(Path::new(&name)), dir.path().join("burn.ass"));
         for index in [2, 4, 2] {
             extractor.extract_ass(&file, &media, &TextSource::Embedded(index), &ass).await.unwrap();
         }
-        let log = std::fs::read_to_string(log).unwrap();
+        let log = std::fs::read_to_string(dir.path().join("ffmpeg.log")).unwrap();
         assert_eq!(log.lines().count(), 3, "{log}");
         assert!(!log.contains("subs.mkv"), "the film isn't read: {log}");
         assert!(log.lines().all(|run| run.contains(&key) && run.contains(".text.mks") && run.contains("-map 0:0")));
@@ -4367,7 +4434,7 @@ Hi
         extractor.extract_ass(&file, &media, &TextSource::Embedded(2), &ass).await.unwrap();
         let log = std::fs::read_to_string(dir.path().join("ffmpeg.log")).unwrap();
         assert!(log.lines().last().is_some_and(|run| run.contains("subs.mkv") && run.contains("-map 0:2")), "{log}");
-        assert!(extractor.left_to_ffmpeg(&format!("{key}_2.text")) && !extractor.left_to_ffmpeg(&format!("{key}_2")));
+        assert!(extractor.left_to_ffmpeg(&format!("{key}_2_0.text")) && !extractor.left_to_ffmpeg(&format!("{key}_2")));
     }
 
     /// A job given up while its track is read leaves the read under way, and
@@ -4387,7 +4454,7 @@ Hi
         eventually(|| share.held() == 1).await;
         given_up.abort();
         assert!(given_up.await.unwrap_err().is_cancelled());
-        let track = format!("{key}_2.text");
+        let track = format!("{key}_2_0.text");
         let waiting = || extractor.file_locks.lock().get(&track).map_or(0, Arc::strong_count);
         let alone = waiting();
         let again = ask();
@@ -4396,6 +4463,28 @@ Hi
         share.answers(true);
         assert_eq!(again.await.unwrap().unwrap(), Some(dir.path().join("subtitles").join(format!("{track}.mks"))));
         assert_eq!(share.most(), 1, "read once");
+    }
+
+    /// Where a seek takes long (a cloud's drive), reading the film whole may
+    /// be sooner than its track alone, which goes on for the next job.
+    #[tokio::test]
+    async fn a_track_slow_to_read_alone_is_read_with_the_film_too() {
+        let dir = crate::testing::tempdir();
+        let (share, _) = crate::probe::HungShare::reads(dir.path());
+        let mut extractor = extractor_with(dir.path(), writing_ffmpeg(dir.path()));
+        extractor.alone_wait = Duration::from_millis(100);
+        let extractor = Arc::new(extractor);
+        let (name, key) = movie_at(&extractor, dir.path(), "hung", &matroska::tests::movie());
+        let (file, ass) = (Found::now(Path::new(&name)), dir.path().join("burn.ass"));
+        let (media, track) = (starts_at(0), TextSource::Embedded(2));
+        let burned = extractor.extract_ass(&file, &media, &track, &ass);
+        tokio::time::timeout(Duration::from_secs(20), burned).await.expect("FFmpeg's was sooner").unwrap();
+        assert_eq!(std::fs::read_to_string(&ass).unwrap().trim(), "whole");
+        assert!(!ass.with_extension("whole").exists());
+        eventually(|| share.held() == 1).await;
+        share.answers(true);
+        let alone = dir.path().join("subtitles").join(format!("{key}_2_0.text.mks"));
+        eventually(|| alone.exists()).await;
     }
 
     /// The film's start isn't guessed: where neither the server nor a probe
@@ -4415,7 +4504,6 @@ Hi
         for media in [media, starts_at(1_000), starts_at(0)] {
             let track = extractor.text_track_alone(&file, &media, 4).await.unwrap().unwrap();
             made.push(std::fs::read(&track).unwrap());
-            std::fs::remove_file(track).unwrap();
         }
         assert!(made[0] == made[1] && made[0] != made[2]);
     }

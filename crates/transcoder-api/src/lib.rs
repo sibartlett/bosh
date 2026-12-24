@@ -986,7 +986,8 @@ pub struct Capabilities {
     /// ([`TrickplayInfo::version`]).
     pub trickplay_version: u32,
     /// Seek-preview sets it makes at once (`POST /v1/trickplay`): a client
-    /// sends no more, and further requests wait their turn. A set's time
+    /// sends no more, and further requests wait their turn. Files on one drive
+    /// have half of them, rounded up, and both of two. A set's time
     /// limit grows with its file, and a set paused through a long transcode
     /// keeps its work.
     pub trickplay_runs: u32,
@@ -2158,8 +2159,8 @@ pub struct FrameStats {
 /// JPEG sprite sheets fetched with `GET /v1/trickplay/{id}/{n}`. Cached until
 /// every sheet has been fetched (callers keep their own copy), or for a day:
 /// asking again for the same file version meanwhile returns at once.
-/// Transcoders with [`Capabilities::trickplay_runs`] make that many at once;
-/// further requests wait their turn.
+/// Transcoders with [`Capabilities::trickplay_runs`] make that many at once,
+/// fewer for files on one drive; further requests wait their turn.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct TrickplayRequest {
     pub path: String,

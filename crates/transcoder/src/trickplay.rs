@@ -27,8 +27,8 @@
 //!
 //! Up to `--max-previews` sets are made at once ([`default_runs`]): a title
 //! someone opened beside the libraries' backlog, which the server
-//! spreads over disks. Files on one drive take half of those, rounded up, so
-//! that a share that hangs leaves others the rest. Where runs can't be paused (macOS), one at a time: a
+//! spreads over disks. Files on one drive take half of those, rounded up (two
+//! of two), so that a share that hangs leaves others the rest. Where runs can't be paused (macOS), one at a time: a
 //! second would keep reading through every playback start and transcode.
 
 use std::collections::{HashMap, HashSet};
@@ -113,7 +113,8 @@ pub struct Trickplay {
     dir: PathBuf,
     /// `runs` generations at once: the server sends no more, and asks
     /// for what it wants first. Further requests wait their turn. Files on
-    /// one drive take half of those.
+    /// one drive take half of those, rounded up, and two where there are two:
+    /// a title someone opens is made beside its library's others.
     limiter: Slots,
     /// One generation per set, the lock forgotten however it ends.
     locks: Locks,
@@ -405,7 +406,7 @@ impl Trickplay {
             prober,
             background,
             dir,
-            limiter: Slots::half_for_each_drive(runs),
+            limiter: Slots::new(runs, runs.div_ceil(2).max(2).min(runs)),
             locks: Mutex::default(),
             served: Mutex::default(),
             read_errors: Mutex::default(),
