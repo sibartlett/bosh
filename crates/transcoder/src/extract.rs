@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use futures::future::{BoxFuture, FutureExt, Shared};
 use parking_lot::Mutex;
@@ -31,7 +31,7 @@ use crate::plan::{
 };
 use crate::probe::{ASKED_AT_ONCE, Asks, Drive, Found, Prober, Reads, Unread, Waiting, Waits, probe_error};
 use crate::source::Source;
-use crate::trickplay::{FILE_LOOK, bounded};
+use crate::trickplay::{FILE_LOOK, bounded, read_anywhere};
 use crate::util::{MEDIA_INPUT_OPTIONS, input_arg, input_options, secs, touch, write_atomically};
 use crate::webvtt::{self, Event};
 
@@ -85,6 +85,8 @@ pub struct Extractor {
     keep_fresh: Duration,
     /// How long reading a text track through the Cues may take.
     cue_read_time: Duration,
+    /// [`ALONE_WAIT`], but in tests.
+    alone_wait: Duration,
     /// How long a pass over a file of so many bytes may take.
     pass_time: fn(u64) -> Duration,
     /// How long a first answer for a picture track waits for FFmpeg to have
@@ -111,6 +113,19 @@ const UNREADABLE_KEPT: usize = 1_000;
 const OUT_OF_TIME_KEPT: Duration = Duration::from_secs(10 * 60);
 /// How long a job waits for the fonts attached to its file.
 const FONTS_WAIT: Duration = Duration::from_secs(30);
+/// How long the fonts read of a file some of whose couldn't be are used
+/// before those are tried again: a disk may take half a minute to give up on a
+/// damaged spot, which each job would wait for.
+const FONTS_KEPT: Duration = Duration::from_secs(3600);
+/// How long a track to burn in is read through a file's Cues before FFmpeg
+/// reads the whole file beside that ([`Extractor::extract_ass`]); a quarter of
+/// it for an address.
+const ALONE_WAIT: Duration = Duration::from_secs(12);
+/// How long that read may take: longer than its job is waited for, as one that
+/// asks again joins it, but it keeps a player's turn.
+const ALONE_READ_TIME: Duration = Duration::from_secs(2 * 60);
+/// How long FFmpeg may take to convert a track copied out of its film.
+const ALONE_TIME: Duration = Duration::from_secs(30);
 /// How long a track whose pass failed answers with that failure.
 const FAILED_PASS_KEPT: Duration = Duration::from_secs(30 * 60);
 /// The same where the file couldn't be read, which may pass: long enough that
@@ -166,6 +181,7 @@ impl Extractor {
             failed_passes: Mutex::default(),
             keep_fresh: KEEP_FRESH,
             cue_read_time: CUE_READ_TIME,
+            alone_wait: ALONE_WAIT,
             pass_time: pass_timeout,
             header_wait: HEADER_WAIT,
             seek_wait: SEEK_WAIT,
@@ -977,7 +993,30 @@ impl Extractor {
         index: i64,
         waiting: &Waiting,
     ) -> ApiResult<Option<String>> {
-        let track = format!("{}_{index}", file.key);
+        let target = self.subs_dir.join(format!("{}_{index}.vtt", file.key));
+        self.read_text(
+            file,
+            media,
+            format!("{}_{index}", file.key),
+            waiting,
+            self.cue_read_time,
+            move |path, media, budget| read_through_cues(path, media, index, &target, budget),
+        )
+        .await
+    }
+
+    /// What `read` makes of a text track of a file, reading it through its
+    /// Cues within a budget, for `time` at most: `None` when the file doesn't
+    /// allow that, which is remembered of `track`.
+    async fn read_text<T: Send + 'static>(
+        &self,
+        file: &Found,
+        media: &Arc<MediaInfo>,
+        track: String,
+        waiting: &Waiting,
+        time: Duration,
+        read: impl FnOnce(&Path, &MediaInfo, &matroska::Budget) -> Result<T, String> + Send + 'static,
+    ) -> ApiResult<Option<T>> {
         // Only Matroska files have Cues, and a track they couldn't give isn't
         // tried again: no read waits for its turn for those.
         if !is_matroska(media) || self.left_to_ffmpeg(&track) {
@@ -986,18 +1025,17 @@ impl Extractor {
         let turn = waiting.first(|waits| self.cue_reads.take(&file.drive, waits)).await.map_err(closed)?;
         // A player waits for these: background work makes way.
         let reading = self.background.as_ref().map(|background| background.subtitles());
-        let (path, media, target) = (file.path.clone(), media.clone(), self.subs_dir.join(format!("{track}.vtt")));
-        let cue_read_time = self.cue_read_time;
+        let (path, media) = (file.path.clone(), media.clone());
         let (read, read_failed) = tokio::task::spawn_blocking(move || {
             let _turn = turn;
-            let budget = matroska::Budget::new(CUE_READ_BYTES, cue_read_time);
-            (read_through_cues(&path, &media, index, &target, &budget), budget.read_failed())
+            let budget = matroska::Budget::new(CUE_READ_BYTES, time);
+            (read(&path, &media, &budget), budget.read_failed())
         })
         .await
         .unwrap_or_else(|e| (Err(format!("the read through the cues failed: {e}")), false));
         drop(reading);
         match read {
-            Ok(text) => Ok(Some(text)),
+            Ok(read) => Ok(Some(read)),
             Err(reason) => {
                 tracing::debug!("subtitles of {} extracted by ffmpeg: {reason}", file.path.display());
                 if !read_failed {
@@ -1130,11 +1168,84 @@ impl Extractor {
         result.map(|_| ())
     }
 
-    /// Write a subtitle track as ASS into a job directory for libass burn-in.
-    /// This runs while the job is made, which the server waits a minute for
-    /// ([`transcoder_api::ANSWER_WAIT`]) and gives up after: the extraction
-    /// ends with it.
-    pub async fn extract_ass(&self, input: &Found, source: &TextSource, out: &Path) -> ApiResult<()> {
+    /// Write a subtitle track of `input` (`media` is what a probe says of it)
+    /// as ASS into a job directory for libass burn-in. This runs while the job
+    /// is made, which the server waits a minute for
+    /// ([`transcoder_api::ANSWER_WAIT`]) and gives up after. So an embedded
+    /// track is read through the file's Cues where they list its blocks. FFmpeg
+    /// reads the whole file only where that can't be done, or takes longer than
+    /// [`Self::alone_wait`]: beside it then, as each block is a seek, which
+    /// some places take longer over than the file. That one ends with the
+    /// request.
+    pub async fn extract_ass(
+        self: &Arc<Self>,
+        input: &Found,
+        media: &Arc<MediaInfo>,
+        source: &TextSource,
+        out: &Path,
+    ) -> ApiResult<()> {
+        let TextSource::Embedded(index) = *source else {
+            return self.whole_ass(input, source, out).await.map(|_| ());
+        };
+        // Not `out`: a run that is stopped may still write for a moment.
+        let part = out.with_extension("whole");
+        let whole = self.whole_ass(input, source, &part);
+        let made = match self.sooner_ass(input, self.text_track_alone(input, media, index), whole, out).await {
+            Ok(true) => tokio::fs::rename(&part, out).await.map_err(ApiError::from),
+            made => made.map(|_| ()),
+        };
+        let _ = tokio::fs::remove_file(&part).await;
+        made
+    }
+
+    /// Whichever is there first ([`Self::extract_ass`]): the ASS of the track
+    /// `alone`, written to `out`, or the one `whole` writes ([`Self::whole_ass`];
+    /// `true`). One a read error cut short is used only where there is no other.
+    async fn sooner_ass(
+        &self,
+        input: &Found,
+        alone: impl Future<Output = ApiResult<Option<PathBuf>>>,
+        whole: impl Future<Output = ApiResult<bool>>,
+        out: &Path,
+    ) -> ApiResult<bool> {
+        tokio::pin!(whole, alone);
+        let mut over = None;
+        // Its blocks are asked for one at a time there.
+        let wait = if crate::source::is_remote(&input.path) { self.alone_wait / 4 } else { self.alone_wait };
+        let track = match tokio::time::timeout(wait, &mut alone).await {
+            Ok(track) => track?,
+            Err(_) => tokio::select! {
+                biased;
+                track = &mut alone => track?,
+                read = &mut whole => match read {
+                    Ok(true) => return Ok(true),
+                    read => {
+                        over = Some(read);
+                        alone.await?
+                    }
+                },
+            },
+        };
+        if let Some(track) = track {
+            let mut cmd = self.ff.command();
+            // Its times are from the start of the film, as they are to be.
+            cmd.args(["-loglevel", "error", "-y", "-copyts"]).args(MEDIA_INPUT_OPTIONS);
+            cmd.arg("-i").arg(input_arg(&track)).args(["-map", "0:0", "-c:s", "ass", "-f", "ass"]).arg(out);
+            match run_capture(cmd, ALONE_TIME).await {
+                Ok(_) => return Ok(false),
+                Err(err) => tracing::debug!("subtitles of {} read whole: {err:?}", input.path.display()),
+            }
+        }
+        match over {
+            Some(read) => read.map(|_| true),
+            None => whole.await.map(|_| true),
+        }
+    }
+
+    /// The subtitle track `source` of `input` written as ASS to `out` by
+    /// FFmpeg, which reads the whole file the track is in: whether it read it to
+    /// its end (it exits as if all were well where a read error cuts it short).
+    async fn whole_ass(&self, input: &Found, source: &TextSource, out: &Path) -> ApiResult<bool> {
         let beside = match source {
             TextSource::Embedded(_) => None,
             TextSource::File(path) => {
@@ -1162,7 +1273,70 @@ impl Extractor {
         }
         cmd.args(["-c:s", "ass", "-f", "ass"]).arg(out);
         let run = run_capture(cmd, Duration::from_secs(20 * 60));
-        self.prober.unless_unread(beside.as_ref().unwrap_or(input), &Waiting::new(Waits::Player), run).await.map(|_| ())
+        let ran = self.prober.unless_unread(beside.as_ref().unwrap_or(input), &Waiting::new(Waits::Player), run).await;
+        ran.map(|(_, log)| Unread::in_log(&log).is_none())
+    }
+
+    /// Text track `index` of a Matroska file, read through its Cues and copied
+    /// as it is into a Matroska file of its own in the cache, its times from
+    /// the start of the film; `None` when the file doesn't allow that. The read
+    /// goes on when the job is given up, and one that asks again joins it.
+    async fn text_track_alone(
+        self: &Arc<Self>,
+        file: &Found,
+        media: &Arc<MediaInfo>,
+        index: i64,
+    ) -> ApiResult<Option<PathBuf>> {
+        if !is_matroska(media) {
+            return Ok(None);
+        }
+        let (this, file, media) = (self.clone(), file.clone(), media.clone());
+        let asked = Arc::new(());
+        let asking = Arc::downgrade(&asked);
+        let reading = tokio::spawn(async move {
+            // The times are told from the file's start, which the server may
+            // not have said.
+            let media = match media.start_ms {
+                Some(_) => media,
+                None => match this.prober.probe_found(&file, Waits::Player).await {
+                    Ok(media) => media,
+                    Err(_) => return Ok(None),
+                },
+            };
+            // The server may have been wrong about it: the next it says has a
+            // file of its own.
+            let track = format!("{}_{index}_{}.text", file.key, media.start_ms.unwrap_or(0));
+            let target = this.subs_dir.join(format!("{track}.mks"));
+            let entry = Lock::acquire(&this.file_locks, &track);
+            let _guard = entry.held.lock.lock().await;
+            if cached_mks(&target).await.is_some() {
+                return Ok(Some(target));
+            }
+            // Given up while another read it, which came to nothing.
+            if asking.strong_count() == 0 {
+                return Ok(None);
+            }
+            let (player, alone) = (Waiting::new(Waits::Player), target.clone());
+            let written = this.read_text(&file, &media, track, &player, ALONE_READ_TIME, move |path, media, budget| {
+                let found = matroska::text_tracks(path, media, &[index], budget)?;
+                let Stretch { codec, header, mut blocks, .. } = stretch_of(found, media, index)?;
+                for block in &mut blocks {
+                    block.data = matroska::text_block(codec, std::mem::take(&mut block.data));
+                }
+                Ok(write_mks(&alone, matroska::text_codec_id(codec), &header, &blocks))
+            });
+            Ok(match written.await? {
+                Some(Ok(())) => Some(target),
+                Some(Err(err)) => {
+                    tracing::debug!("subtitles of {} not cached: {err}", file.path.display());
+                    None
+                }
+                None => None,
+            })
+        });
+        let read = reading.await.unwrap_or(Ok(None));
+        drop(asked);
+        read
     }
 
     /// The folder of the fonts attached to `input` (a Matroska file), for
@@ -1170,18 +1344,32 @@ impl Extractor {
     /// `None` when it has none. Read once per file version, from the
     /// Attachments element alone (the seek head says where), into the
     /// subtitle cache; whatever goes wrong only means the system's fonts, for
-    /// this job alone when it's that the file can't be read now. Waited for
-    /// [`FONTS_WAIT`] at most: a read that takes longer is for the next.
+    /// this job alone when it's that the file can't be read now. Those on a
+    /// damaged spot are left out, and tried again after [`FONTS_KEPT`], for
+    /// later jobs. Waited for [`FONTS_WAIT`] at most: a read that takes longer
+    /// is for the next.
     pub async fn attached_fonts(&self, input: &Found) -> Option<PathBuf> {
-        let dir = self.subs_dir.join(format!("{}.fonts", input.key));
-        let kept = {
-            let dir = dir.clone();
-            tokio::task::spawn_blocking(move || kept_fonts(&dir)).await.ok()?
+        let dirs = FontDirs::of(&self.subs_dir, &input.key);
+        let read = |dirs: FontDirs| move |path: &Path| read_fonts(path, &dirs);
+        let (kept, again) = {
+            let dirs = dirs.clone();
+            tokio::task::spawn_blocking(move || dirs.kept()).await.ok()?
         };
+        if again {
+            let (turns, path, read) =
+                (self.small_reads.of(&input.drive, Waits::Background), input.path.clone(), read(dirs.clone()));
+            tokio::spawn(async move {
+                match bounded(turns, FONTS_WAIT, move || (read(&path), path)).await {
+                    Ok(Some((Err(err), path))) => tracing::debug!("fonts of {} not read again: {err}", path.display()),
+                    Ok(None) => tracing::debug!("a file's fonts not read again within {} s", FONTS_WAIT.as_secs()),
+                    _ => {}
+                }
+            });
+        }
         if let Some(fonts) = kept {
             return fonts;
         }
-        match self.small_read(input, Waits::Player, FONTS_WAIT, move |path| read_fonts(path, &dir)).await {
+        match self.small_read(input, Waits::Player, FONTS_WAIT, read(dirs)).await {
             Ok(fonts) => fonts,
             Err(err) => {
                 tracing::debug!("the fonts attached to {} not read: {err:?}", input.path.display());
@@ -1208,11 +1396,79 @@ fn kept_fonts(dir: &Path) -> Option<Option<PathBuf>> {
     Some((!names.is_empty()).then(|| dir.join("fonts")))
 }
 
-/// Reads the fonts attached to `input` into `dir` ([`kept_fonts`]). Not when
-/// reading the file fails, which says nothing of its fonts: that is the error,
-/// and the next job tries again. Blocking.
-fn read_fonts(input: &Path, dir: &Path) -> std::io::Result<Option<PathBuf>> {
-    let fonts = matroska::attached_fonts(input, MAX_FONT_BYTES)?;
+/// Where a file's fonts are kept ([`kept_fonts`]).
+#[derive(Clone)]
+struct FontDirs {
+    /// All of them.
+    whole: PathBuf,
+    /// Those that could be read, where some are on a damaged spot. Its file
+    /// `tried` says by its time when they were tried last.
+    some: PathBuf,
+}
+
+impl FontDirs {
+    fn of(subs_dir: &Path, key: &str) -> Self {
+        let [whole, some] = ["fonts", "some.fonts"].map(|kind| subs_dir.join(format!("{key}.{kind}")));
+        Self { whole, some }
+    }
+
+    /// The fonts kept, if any are, and whether the others are to be tried
+    /// again now: said once, as of when they are tried. Blocking.
+    fn kept(&self) -> (Option<Option<PathBuf>>, bool) {
+        if let Some(whole) = kept_fonts(&self.whole) {
+            return (Some(whole), false);
+        }
+        let (some, tried) = (kept_fonts(&self.some), self.some.join("tried"));
+        // One job at a time: of those that start together, one tries again.
+        static TRYING: Mutex<()> = Mutex::new(());
+        let _trying = TRYING.lock();
+        let last = std::fs::metadata(&tried).and_then(|tried| tried.modified());
+        // Tried later than now, the clock was wrong then.
+        let again = some.is_some() && last.is_ok_and(|at| at.elapsed().map_or(true, |since| since >= FONTS_KEPT));
+        // A file that isn't this account's can be written, but its time not set.
+        let marked = || crate::util::mark_written(&tried).or_else(|_| std::fs::write(&tried, b"tried"));
+        (some, again && marked().is_ok())
+    }
+}
+
+/// The fonts attached to `input`, and whether they are all it has: those a
+/// damaged spot of the disk is in are left out. An error when the file can't
+/// be read now, which says nothing of its fonts. A share that drops fails a
+/// read as a damaged spot does, but the rest of the file then too, and one
+/// that reconnects fails only the reads under way: so the rest is looked at,
+/// and the fonts read once more. Blocking.
+fn fonts_of(input: &Path) -> std::io::Result<(Vec<matroska::Font>, bool)> {
+    let mut fonts = Vec::new();
+    for _ in 0..2 {
+        fonts.clear();
+        let whole;
+        (fonts, whole) = matroska::attached_fonts(input, MAX_FONT_BYTES);
+        if whole {
+            return Ok((fonts, true));
+        }
+        // An address isn't looked at: it is tried again for the next job.
+        if crate::source::is_remote(input) {
+            return Err(std::io::Error::other("a read of the address failed"));
+        }
+        let mut file = crate::source::open_file(input)?;
+        let size = file.metadata()?.len();
+        read_anywhere(&mut file, size)?;
+    }
+    Ok((fonts, false))
+}
+
+/// Reads the fonts attached to `input` into `dirs`. Not when the file can't be
+/// read now: that is the error, and the next job tries again. Blocking.
+fn read_fonts(input: &Path, dirs: &FontDirs) -> std::io::Result<Option<PathBuf>> {
+    let (fonts, whole) = fonts_of(input)?;
+    let dir = if whole { &dirs.whole } else { &dirs.some };
+    if !whole {
+        tracing::warn!(
+            "{}: a part of it that can't be read may hold fonts: burned-in subtitles are drawn with the {} read",
+            input.display(),
+            fonts.len()
+        );
+    }
     // Made whole beside it, then renamed into place: a reader never sees
     // half of it, and of two made at once, one stays.
     let part = dir.with_file_name(format!(".{}.fonts.tmp", uuid::Uuid::new_v4().simple()));
@@ -1228,15 +1484,46 @@ fn read_fonts(input: &Path, dir: &Path) -> std::io::Result<Option<PathBuf>> {
             names.push(name);
         }
         std::fs::write(part.join("index.json"), serde_json::to_vec(&names).unwrap_or_default())?;
+        if !whole {
+            std::fs::write(part.join("tried"), b"")?;
+        }
         std::fs::rename(&part, dir)
     })();
     if made.is_err() {
+        // There from the last time: more may have been read now.
+        if !whole && let Err(err) = add_fonts(&part, dir) {
+            tracing::debug!("fonts of {} not added: {err}", input.display());
+        }
         let _ = std::fs::remove_dir_all(&part);
         if !dir.join("index.json").exists() {
             made?;
         }
     }
     Ok((!fonts.is_empty()).then(|| dir.join("fonts")))
+}
+
+/// Moves the fonts in `part` that `dir` hasn't yet into it, each at once: jobs
+/// may be using those there. Blocking.
+fn add_fonts(part: &Path, dir: &Path) -> std::io::Result<()> {
+    let fonts = |dir: &Path| -> std::io::Result<Vec<PathBuf>> {
+        std::fs::read_dir(dir.join("fonts"))?.map(|font| Ok(font?.path())).collect()
+    };
+    let kept = fonts(dir)?;
+    let mut names: Vec<_> =
+        kept.iter().filter_map(|font| Some(font.file_name()?.to_string_lossy().into_owned())).collect();
+    for font in fonts(part)? {
+        let (size, data) = (std::fs::metadata(&font)?.len(), std::fs::read(&font)?);
+        let same = |kept: &PathBuf| {
+            std::fs::metadata(kept).is_ok_and(|kept| kept.len() == size) && std::fs::read(kept).is_ok_and(|k| k == data)
+        };
+        if !kept.iter().any(same) {
+            let name = format!("{}.{}", names.len(), font_extension(&font.to_string_lossy()));
+            std::fs::rename(&font, dir.join("fonts").join(&name))?;
+            names.push(name);
+        }
+    }
+    // Even if none is new: the last time may have ended before this.
+    write_atomically(&dir.join("index.json"), &serde_json::to_vec(&names).unwrap_or_default())
 }
 
 /// The extension a font is saved with: its own when it's a font's.
@@ -1670,21 +1957,20 @@ fn write_through_cues(
     Ok(())
 }
 
-/// A stretch of a picture track read through the Cues: the track's codec
+/// A stretch of a track read through the Cues: the track's codec
 /// and header, the stretch's blocks as FFmpeg times them, in order, and the
 /// span of the track's time (ms, from and until) whose blocks they are all
 /// of.
-struct Stretch {
-    codec: &'static str,
+struct Stretch<C = &'static str> {
+    codec: C,
     header: Vec<u8>,
     blocks: Vec<mks::Block>,
     /// `None` when it can't be told.
     span: Option<(i64, i64)>,
 }
 
-/// The stretch of picture track `index` (the one asked for) read through
-/// the Cues.
-fn stretch_of(found: matroska::PictureTracks, media: &MediaInfo, index: i64) -> Result<Stretch, String> {
+/// The stretch of track `index` (the one asked for) read through the Cues.
+fn stretch_of<C>(found: matroska::SubtitleTracks<C>, media: &MediaInfo, index: i64) -> Result<Stretch<C>, String> {
     let out_of_range = || format!("stream {index} has a block at a time out of range");
     let (tick_ns, whole_ms) = (found.tick_ns, found.whole_ms);
     let ms = |ticks: u64| match i64::try_from(ticks) {
@@ -1745,7 +2031,7 @@ fn window_through_cues(path: &Path, media: &MediaInfo, index: i64, at_ms: i64) -
     }
 }
 
-/// A picture track (`codec`, its `header`, its `blocks` in order of time)
+/// A subtitle track (`codec`, its `header`, its `blocks` in order of time)
 /// written whole to `target`: to a temporary file beside it, then renamed.
 fn write_mks(target: &Path, codec: &str, header: &[u8], blocks: &[mks::Block]) -> Result<(), String> {
     let tmp = target.with_file_name(format!(".{}.mks.tmp", uuid::Uuid::new_v4().simple()));
@@ -1841,9 +2127,7 @@ pub(crate) async fn kept_fresh<T>(work: impl Future<Output = T>, every: Duration
 /// Marks the files `parts` as being written.
 fn mark_written(parts: &[&Path]) {
     for part in parts {
-        if let Ok(file) = std::fs::File::options().write(true).open(part) {
-            let _ = file.set_modified(SystemTime::now());
-        }
+        let _ = crate::util::mark_written(part);
     }
 }
 
@@ -2229,6 +2513,8 @@ impl Drop for Lock<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::SystemTime;
+
     use super::*;
     use crate::testing::{eventually, program};
     use crate::util::file_key;
@@ -2862,10 +3148,11 @@ Hi
         std::fs::write(&drops, b"").unwrap();
         let (track, ass) = (TextSource::Embedded(4), dir.path().join("burned.ass"));
         for asked in ["text", "pictures", "burned in"] {
+            let media = Arc::new(matroska::tests::movie_media());
             let failed = match asked {
                 "text" => extractor.subtitle(&name, Some(2), Waits::Player).await.map(|_| ()),
                 "pictures" => extractor.subtitle_matroska(&name, None, Waits::Player).await.map(|_| ()),
-                _ => extractor.extract_ass(&file, &track, &ass).await,
+                _ => extractor.extract_ass(&file, &media, &track, &ass).await,
             };
             assert!(matches!(&failed, Err(ApiError::Internal(_))), "{asked}: {failed:?}");
             std::fs::rename(&away, &movie).unwrap();
@@ -2878,7 +3165,7 @@ Hi
         std::fs::remove_file(&drops).unwrap();
         for failed in [
             extractor.subtitle(&name, Some(2), Waits::Player).await.map(|_| ()),
-            extractor.extract_ass(&file, &track, &ass).await,
+            extractor.extract_ass(&file, &Arc::new(matroska::tests::movie_media()), &track, &ass).await,
             extractor.subtitle(&srt.to_string_lossy(), None, Waits::Player).await.map(|_| ()),
         ] {
             assert!(matches!(failed, Err(ApiError::Failed(_))), "{failed:?}");
@@ -3686,9 +3973,7 @@ Hi
         let (name, key) = movie_in(&extractor, dir.path(), &unplaced_movie());
         let part = dir.path().join("subtitles").join(format!("{key}_4.vtt.part"));
         std::fs::write(&part, "WEBVTT\n").unwrap();
-        let file = std::fs::File::options().write(true).open(&part).unwrap();
-        file.set_modified(SystemTime::now() - Duration::from_secs(4 * 3600)).unwrap();
-        drop(file);
+        crate::testing::set_age(&part, Duration::from_secs(4 * 3600));
         // A track with no cue for hours, its pass still running, is marked as
         // being written...
         let pass = extractor.extraction(&Found::now(Path::new(&name)), 2, Waits::Player);
@@ -4081,6 +4366,365 @@ Hi
         let kept = dir.path().join("subtitles").join(format!("{}.fonts", found.key));
         eventually(|| kept.exists()).await;
         assert_eq!(extractor.attached_fonts(&found).await, Some(kept.join("fonts")));
+    }
+
+    /// A font on a damaged spot is left out and the others are used, read
+    /// again after an hour rather than for each job.
+    #[tokio::test]
+    async fn fonts_on_a_damaged_spot_are_left_out_for_an_hour() {
+        let dir = crate::testing::tempdir();
+        let extractor = extractor_without_ffmpeg(dir.path());
+        let [first, last] = [vec![7; 200_000], vec![8; 200_000]];
+        let fonts: [(&str, &str, &[u8]); 3] =
+            [("a.otf", "font/otf", &first), ("b.otf", "font/otf", b"on the spot"), ("c.ttf", "font/ttf", &last)];
+        let film = matroska::tests::with_attachments(&fonts);
+        let movie = dir.path().join("a.mkv");
+        std::fs::write(&movie, &film).unwrap();
+        let at = film.windows(11).position(|bytes| bytes == b"on the spot").unwrap() as u64;
+        let spot = crate::source::Spot::at(&movie, at..at + 4, None);
+        let file = Found::now(&movie);
+        let dirs = FontDirs::of(&dir.path().join("subtitles"), &file.key);
+        let (some, whole) = (Some(dirs.some.join("fonts")), Some(dirs.whole.join("fonts")));
+        let names = |fonts: &Option<PathBuf>| {
+            let fonts = std::fs::read_dir(fonts.as_ref().unwrap()).unwrap();
+            let mut names: Vec<_> = fonts.map(|font| font.unwrap().file_name()).collect();
+            names.sort();
+            names
+        };
+        let turns = extractor.small_reads.of(&file.drive, Waits::Background);
+        let idle = || turns.available_permits() == ASKED_AT_ONCE;
+        let an_hour_later = || crate::testing::set_age(&dirs.some.join("tried"), FONTS_KEPT);
+
+        assert_eq!(extractor.attached_fonts(&file).await, some);
+        assert_eq!(names(&some), ["0.otf", "1.ttf"]);
+        assert_eq!(spot.hits(), 2, "read once more, as a share that reconnects needs");
+        // Not for the next job.
+        assert_eq!(extractor.attached_fonts(&file).await, some);
+        assert!(idle());
+        assert_eq!(spot.hits(), 2);
+
+        // An hour later they are, once, and one is still damaged. No job waits.
+        an_hour_later();
+        assert_eq!(extractor.attached_fonts(&file).await, some);
+        assert_eq!(extractor.attached_fonts(&file).await, some);
+        eventually(|| spot.hits() >= 4 && idle()).await;
+        assert_eq!(spot.hits(), 4, "tried again by one job alone");
+        assert_eq!(names(&some), ["0.otf", "1.ttf"]);
+
+        // More than one was, and the disk reads some of them: those are added,
+        // to the folder jobs are using.
+        std::fs::remove_file(dirs.some.join("fonts").join("1.ttf")).unwrap();
+        let in_use = dirs.some.join("in use");
+        std::fs::write(&in_use, b"").unwrap();
+        an_hour_later();
+        assert_eq!(extractor.attached_fonts(&file).await, some);
+        eventually(|| spot.hits() >= 6 && idle()).await;
+        assert_eq!(spot.hits(), 6);
+        assert_eq!(names(&some), ["0.otf", "1.ttf"]);
+        assert!(in_use.exists());
+
+        // The disk reads it after all.
+        an_hour_later();
+        drop(spot);
+        assert_eq!(extractor.attached_fonts(&file).await, some);
+        eventually(|| dirs.whole.exists()).await;
+        assert_eq!(extractor.attached_fonts(&file).await, whole);
+        assert_eq!(names(&whole), ["0.otf", "1.otf", "2.ttf"]);
+    }
+
+    /// Of jobs that start together, one tries the fonts again; and a time still
+    /// to come, from a clock that was wrong, doesn't put that off.
+    #[test]
+    fn one_job_at_a_time_tries_damaged_fonts_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = FontDirs::of(dir.path(), "film");
+        std::fs::create_dir_all(&dirs.some).unwrap();
+        std::fs::write(dirs.some.join("index.json"), b"[]").unwrap();
+        let tried = dirs.some.join("tried");
+        std::fs::write(&tried, b"").unwrap();
+        assert_eq!(dirs.kept(), (Some(None), false), "just now");
+        let ahead = std::fs::File::options().write(true).open(&tried).unwrap();
+        ahead.set_modified(SystemTime::now() + 24 * FONTS_KEPT).unwrap();
+        drop(ahead);
+        assert_eq!(dirs.kept(), (Some(None), true));
+        for _ in 0..50 {
+            crate::testing::set_age(&tried, FONTS_KEPT);
+            let start = std::sync::Barrier::new(8);
+            let again = std::thread::scope(|scope| {
+                let ask = || {
+                    start.wait();
+                    dirs.kept().1
+                };
+                let jobs: Vec<_> = (0..8).map(|_| scope.spawn(ask)).collect();
+                jobs.into_iter().map(|job| job.join().unwrap()).filter(|again| *again).count()
+            });
+            assert_eq!(again, 1);
+        }
+    }
+
+    /// A share that goes away as a font is read isn't a damaged spot: nothing
+    /// is kept, and the next job has the fonts. Nor is one that reconnects.
+    #[tokio::test]
+    async fn fonts_a_share_that_drops_cut_short_are_not_taken_for_damaged() {
+        let dir = crate::testing::tempdir();
+        let extractor = extractor_without_ffmpeg(dir.path());
+        let film = matroska::tests::with_attachments(&[("a.otf", "font/otf", b"on the spot".as_slice())]);
+        let [movie, away] = ["a.mkv", "away.mkv"].map(|name| dir.path().join(name));
+        std::fs::write(&movie, &film).unwrap();
+        let (file, end) = (Found::now(&movie), film.len() as u64);
+        let dirs = FontDirs::of(&dir.path().join("subtitles"), &file.key);
+
+        let spot = crate::source::Spot::at(&movie, end - 4..end, Some(&away));
+        assert_eq!(extractor.attached_fonts(&file).await, None);
+        assert_eq!(spot.hits(), 1, "it went away in the read");
+        assert!(!dirs.whole.exists() && !dirs.some.exists());
+        drop(spot);
+        std::fs::rename(&away, &movie).unwrap();
+
+        // Back at once, under the same name: only the read under way failed.
+        let spot = crate::source::Spot::at(&movie, end - 4..end, Some(&movie));
+        assert_eq!(extractor.attached_fonts(&file).await, Some(dirs.whole.join("fonts")));
+        assert_eq!(spot.hits(), 1);
+        assert!(dirs.whole.join("fonts").join("0.otf").exists() && !dirs.some.exists());
+    }
+
+    /// What a probe says of the synthetic film, were it to start at `start_ms`.
+    fn starts_at(start_ms: i64) -> Arc<MediaInfo> {
+        Arc::new(MediaInfo { start_ms: Some(start_ms), ..matroska::tests::movie_media() })
+    }
+
+    /// A stand-in for FFmpeg in `dir` that logs as [`stand_in_ffmpeg`]'s does,
+    /// and writes to its output whether it read a track `alone` or the film
+    /// `whole`. Once there is a file `cut` in `dir`, it says of the film that it
+    /// couldn't read it on.
+    fn writing_ffmpeg(dir: &Path) -> PathBuf {
+        let [log, cut] = ["ffmpeg.log", "cut"].map(|name| dir.join(name).display().to_string());
+        let error = "[in#0/matroska,webm @ 0x5580] Error during demuxing: Input/output error";
+        program(
+            dir,
+            &format!(
+                "echo \"$@\" >> '{log}'\nfor last; do :; done\n\
+                 case \"$*\" in *.text.mks*) echo alone > \"$last\"; exit 0;; esac\n\
+                 echo whole > \"$last\"\nif [ -e '{cut}' ]; then echo '{error}' >&2; fi"
+            ),
+            &format!(
+                "echo %* >> \"{log}\"\nfor %%a in (%*) do set \"last=%%~a\"\n\
+                 echo %*| findstr .text.mks >nul && (echo alone> \"%last%\"& exit /b 0)\n\
+                 echo whole> \"%last%\"\nif exist \"{cut}\" echo {error}>&2\nexit /b 0"
+            ),
+        )
+    }
+
+    /// FFmpeg is given a track to burn in alone, read through the film's Cues:
+    /// reading the film whole takes longer than the server waits. The next job
+    /// has it from the cache.
+    #[tokio::test]
+    async fn a_track_to_burn_in_is_read_through_the_cues() {
+        let dir = crate::testing::tempdir();
+        let extractor = Arc::new(extractor_with(dir.path(), writing_ffmpeg(dir.path())));
+        let media = starts_at(0);
+        let (name, key) = movie_in(&extractor, dir.path(), &matroska::tests::movie());
+        let (file, ass) = (Found::now(Path::new(&name)), dir.path().join("burn.ass"));
+        for index in [2, 4, 2] {
+            extractor.extract_ass(&file, &media, &TextSource::Embedded(index), &ass).await.unwrap();
+        }
+        let log = std::fs::read_to_string(dir.path().join("ffmpeg.log")).unwrap();
+        assert_eq!(log.lines().count(), 3, "{log}");
+        assert!(!log.contains("subs.mkv"), "the film isn't read: {log}");
+        assert!(log.lines().all(|run| run.contains(&key) && run.contains(".text.mks") && run.contains("-map 0:0")));
+
+        // One whose Cues don't give it is read whole, and WebVTT's own read of
+        // it isn't given up for that.
+        let (name, key) = movie_at(&extractor, dir.path(), "unplaced", &unplaced_movie());
+        let file = Found::now(Path::new(&name));
+        extractor.extract_ass(&file, &media, &TextSource::Embedded(2), &ass).await.unwrap();
+        let log = std::fs::read_to_string(dir.path().join("ffmpeg.log")).unwrap();
+        assert!(log.lines().last().is_some_and(|run| run.contains("subs.mkv") && run.contains("-map 0:2")), "{log}");
+        assert!(extractor.left_to_ffmpeg(&format!("{key}_2_0.text")) && !extractor.left_to_ffmpeg(&format!("{key}_2")));
+    }
+
+    /// A job given up while its track is read leaves the read under way, and
+    /// one that asks again joins it.
+    #[tokio::test]
+    async fn a_track_to_burn_in_is_read_once_for_a_job_that_asks_again() {
+        let dir = crate::testing::tempdir();
+        let (share, _) = crate::probe::HungShare::reads(dir.path());
+        let extractor = extractor_without_ffmpeg(dir.path());
+        let (name, key) = movie_at(&extractor, dir.path(), "hung", &matroska::tests::movie());
+        let file = Found::now(Path::new(&name));
+        let ask = || {
+            let (extractor, file) = (extractor.clone(), file.clone());
+            tokio::spawn(async move { extractor.text_track_alone(&file, &starts_at(0), 2).await })
+        };
+        let given_up = ask();
+        eventually(|| share.held() == 1).await;
+        given_up.abort();
+        assert!(given_up.await.unwrap_err().is_cancelled());
+        let track = format!("{key}_2_0.text");
+        let waiting = || extractor.file_locks.lock().get(&track).map_or(0, Arc::strong_count);
+        let alone = waiting();
+        let again = ask();
+        eventually(|| waiting() > alone).await;
+        assert_eq!(share.held(), 1);
+        share.answers(true);
+        assert_eq!(again.await.unwrap().unwrap(), Some(dir.path().join("subtitles").join(format!("{track}.mks"))));
+        assert_eq!(share.most(), 1, "read once");
+    }
+
+    /// Jobs given up while they wait for another's read don't each read the
+    /// track again where that one failed.
+    #[tokio::test]
+    async fn a_track_that_could_not_be_read_is_not_read_for_jobs_given_up() {
+        let dir = crate::testing::tempdir();
+        let (share, _) = crate::probe::HungShare::reads(dir.path());
+        let extractor = extractor_without_ffmpeg(dir.path());
+        let (name, key) = movie_at(&extractor, dir.path(), "hung", &matroska::tests::movie());
+        let (path, bytes) = (Path::new(&name), std::fs::read(&name).unwrap());
+        let at = bytes.windows(5).position(|bytes| bytes == b"Hello").unwrap() as u64;
+        let spot = crate::source::Spot::at(path, at..at + 1, None);
+        let file = Found::now(path);
+        let track = format!("{key}_2_0.text");
+        let waiting = || extractor.file_locks.lock().get(&track).map_or(0, Arc::strong_count);
+        for n in 1..4 {
+            let (extractor, file, before) = (extractor.clone(), file.clone(), waiting());
+            let asked = tokio::spawn(async move { extractor.text_track_alone(&file, &starts_at(0), 2).await });
+            eventually(|| share.held() == 1 && waiting() > before).await;
+            asked.abort();
+            assert!(asked.await.unwrap_err().is_cancelled(), "job {n}");
+        }
+        share.answers(true);
+        eventually(|| waiting() == 0).await;
+        assert_eq!(spot.hits(), 2, "one read's: it asks for the block twice");
+    }
+
+    /// Where a seek takes long (a cloud's drive), reading the film whole may
+    /// be sooner than its track alone, which goes on for the next job.
+    #[tokio::test]
+    async fn a_track_slow_to_read_alone_is_read_with_the_film_too() {
+        let dir = crate::testing::tempdir();
+        let (share, _) = crate::probe::HungShare::reads(dir.path());
+        let mut extractor = extractor_with(dir.path(), writing_ffmpeg(dir.path()));
+        extractor.alone_wait = Duration::from_millis(100);
+        let extractor = Arc::new(extractor);
+        let (name, key) = movie_at(&extractor, dir.path(), "hung", &matroska::tests::movie());
+        let (file, ass) = (Found::now(Path::new(&name)), dir.path().join("burn.ass"));
+        let (media, track) = (starts_at(0), TextSource::Embedded(2));
+        let burned = extractor.extract_ass(&file, &media, &track, &ass);
+        tokio::time::timeout(Duration::from_secs(20), burned).await.expect("FFmpeg's was sooner").unwrap();
+        assert_eq!(std::fs::read_to_string(&ass).unwrap().trim(), "whole");
+        assert!(!ass.with_extension("whole").exists());
+        eventually(|| share.held() == 1).await;
+        share.answers(true);
+        let alone = dir.path().join("subtitles").join(format!("{key}_2_0.text.mks"));
+        eventually(|| alone.exists()).await;
+
+        // One a read error cuts short isn't taken for the whole track.
+        std::fs::write(dir.path().join("cut"), b"").unwrap();
+        share.answers(false);
+        let burned = {
+            let (extractor, file, ass) = (extractor.clone(), file.clone(), ass.clone());
+            let track = TextSource::Embedded(4);
+            tokio::spawn(async move { extractor.extract_ass(&file, &starts_at(0), &track, &ass).await })
+        };
+        let part = ass.with_extension("whole");
+        eventually(|| burned.is_finished() || std::fs::read(&part).is_ok_and(|ass| !ass.is_empty())).await;
+        share.answers(true);
+        burned.await.unwrap().unwrap();
+        assert_eq!(std::fs::read_to_string(&ass).unwrap().trim(), "alone");
+        // Where there is no other, it is better than none.
+        let (name, _) = movie_at(&extractor, dir.path(), "unplaced", &unplaced_movie());
+        extractor.extract_ass(&Found::now(Path::new(&name)), &media, &track, &ass).await.unwrap();
+        assert_eq!(std::fs::read_to_string(&ass).unwrap().trim(), "whole");
+    }
+
+    /// The film's start isn't guessed: where neither the server nor a probe
+    /// says it, FFmpeg reads the film.
+    #[tokio::test]
+    async fn a_track_to_burn_in_has_the_films_times_or_ffmpegs() {
+        let dir = crate::testing::tempdir();
+        let extractor = Arc::new(extractor_with(dir.path(), stand_in_ffmpeg(dir.path(), false)));
+        let movie = matroska::tests::movie().write(dir.path());
+        let (file, media) = (Found::now(&movie), Arc::new(matroska::tests::movie_media()));
+        let ass = dir.path().join("burn.ass");
+        assert!(extractor.extract_ass(&file, &media, &TextSource::Embedded(2), &ass).await.is_err());
+        assert_eq!(ffmpeg_runs(dir.path()), [[2]]);
+        // Probed here, with a start: that one is used.
+        extractor.prober.remember(&movie, (*starts_at(1_000)).clone());
+        let mut made = Vec::new();
+        for media in [media, starts_at(1_000), starts_at(0)] {
+            let track = extractor.text_track_alone(&file, &media, 4).await.unwrap().unwrap();
+            made.push(std::fs::read(&track).unwrap());
+        }
+        assert!(made[0] == made[1] && made[0] != made[2]);
+    }
+
+    /// The burned-in track is the one FFmpeg makes of the whole film, whatever
+    /// its codec and wherever the film starts.
+    #[tokio::test]
+    async fn a_track_read_through_the_cues_burns_in_as_ffmpeg_reads_it() {
+        if !crate::testing::has_ffmpeg() {
+            return;
+        }
+        let ffmpeg = |args: &[&str]| {
+            let made = std::process::Command::new("ffmpeg").args(["-loglevel", "error", "-y"]).args(args).status();
+            assert!(made.unwrap().success(), "{args:?}");
+        };
+        let dir = crate::testing::tempdir();
+        let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+        let extractor = Arc::new(extractor_with(dir.path(), "ffmpeg".into()));
+        let (srt, ass) = (at("a.srt"), at("a.ass"));
+        std::fs::write(
+            &srt,
+            "1\n00:00:01,500 --> 00:00:03,000\n<i>Hello</i>\nthere\n\n2\n00:00:02,120 --> 00:00:04,000\n\
+             At the same time\n\n3\n00:00:07,001 --> 00:00:09,999\nBye, {braces}\n",
+        )
+        .unwrap();
+        ffmpeg(&["-i", &srt, &ass]);
+        let styled = std::fs::read_to_string(&ass).unwrap().replace("Arial", "Attached Font");
+        std::fs::write(&ass, styled.replace("Bye", "{\\\\an8}Bye")).unwrap();
+        for (codec, start_ms) in [("srt", 0), ("srt", 3_210), ("webvtt", 0)] {
+            let film = at(&format!("{codec} {start_ms}.mkv"));
+            let (codecs, start) = (format!("-c:v mpeg4 -c:s:0 {codec} -c:s:1 ass"), secs(start_ms));
+            let inputs = ["-f", "lavfi", "-i", "testsrc=duration=12:size=64x64:rate=5", "-i", &srt, "-i", &ass];
+            let args = inputs.into_iter().chain("-map 0 -map 1 -map 2".split(' ')).chain(codecs.split(' '));
+            ffmpeg(&args.chain(["-output_ts_offset", &start, &film]).collect::<Vec<_>>());
+            let (.., media) = tools(Path::new(&film)).await;
+            assert_eq!(media.start_ms, Some(start_ms), "as made");
+            let file = Found::now(Path::new(&film));
+            for index in [1, 2] {
+                let (ours, whole) = (at("ours.ass"), at("whole.ass"));
+                assert!(extractor.text_track_alone(&file, &media, index).await.unwrap().is_some(), "{codec}");
+                extractor.extract_ass(&file, &media, &TextSource::Embedded(index), Path::new(&ours)).await.unwrap();
+                ffmpeg(&["-i", &film, "-map", &format!("0:{index}"), "-c:s", "ass", &whole]);
+                let [ours, whole] = [ours, whole].map(|file| std::fs::read_to_string(file).unwrap());
+                assert_eq!(whole.matches("Dialogue:").count(), 3, "{whole}");
+                assert_eq!(ours, whole, "stream {index} ({codec}) of a film that starts at {start_ms} ms");
+            }
+        }
+    }
+
+    /// On a share that gives so many bytes a second, what is read is what is
+    /// waited for: a track to burn in takes a small part of the film.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_track_to_burn_in_takes_little_of_a_big_film() {
+        if !crate::testing::has_ffmpeg() {
+            return;
+        }
+        let dir = crate::testing::tempdir();
+        let extractor = Arc::new(extractor_with(dir.path(), "ffmpeg".into()));
+        let mut film = matroska::tests::movie();
+        for (_, blocks) in &mut film.clusters {
+            blocks.push((1, 20, None, vec![0; 8_000_000]));
+        }
+        let movie = film.write(dir.path());
+        let whole = std::fs::metadata(&movie).unwrap().len();
+        let served = crate::source::tests::serve(&movie).await;
+        let file = extractor.prober.look_up(&served.path(), Waits::Player).await.unwrap();
+        let ass = dir.path().join("burn.ass");
+        extractor.extract_ass(&file, &starts_at(0), &TextSource::Embedded(2), &ass).await.unwrap();
+        let read = served.sent();
+        assert!(std::fs::read_to_string(&ass).unwrap().contains("Hello"));
+        assert!(read > 0 && read < whole / 8, "{read} of {whole} bytes");
     }
 
     /// A player who asks for a track, or for another of the same file, that

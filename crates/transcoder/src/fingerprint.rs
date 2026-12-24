@@ -5,7 +5,7 @@
 //! muxer. The server compares them across the episodes of a season to find
 //! the intro and credits they share. And how dark the key frames of part of
 //! a video are, for credits with no audio in common (text on black).
-//! Background work: few at a time, at low process priority, and paused
+//! Background work: few at a time, fewer for files on one drive, at low process priority, and paused
 //! while a playback starts or a transcode runs (see [`crate::background`]),
 //! so playback never waits for it.
 
@@ -13,13 +13,12 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::sync::Semaphore;
 use transcoder_api::{Cue, CuesSource, Fingerprint, FingerprintRequest, FrameStats, Frames, FramesRequest};
 
 use crate::background::Background;
 use crate::error::{ApiError, ApiResult};
 use crate::ffmpeg::Ffmpeg;
-use crate::probe::{Prober, Waiting, Waits};
+use crate::probe::{Prober, Slots, Waiting, Waits};
 use crate::util::{MEDIA_INPUT_OPTIONS, background_priority, input_arg, secs};
 
 /// Chromaprint's default algorithm works on 11025 Hz audio in frames that
@@ -32,12 +31,13 @@ pub struct Fingerprinter {
     ff: Arc<Ffmpeg>,
     prober: Arc<Prober>,
     background: Arc<Background>,
-    limiter: Semaphore,
+    /// Files read at once, half of them on one drive.
+    limiter: Slots,
 }
 
 impl Fingerprinter {
     pub fn new(ff: Arc<Ffmpeg>, prober: Arc<Prober>, background: Arc<Background>, concurrency: usize) -> Self {
-        Self { ff, prober, background, limiter: Semaphore::new(concurrency.max(1)) }
+        Self { ff, prober, background, limiter: Slots::half_for_each_drive(concurrency.max(1)) }
     }
 
     pub async fn fingerprint(&self, req: &FingerprintRequest) -> ApiResult<Fingerprint> {
@@ -65,7 +65,7 @@ impl Fingerprinter {
         cmd.args(["-f", "chromaprint", "-fp_format", "raw", "-"]);
         background_priority(&mut cmd);
 
-        let _permit = self.limiter.acquire().await.map_err(|e| ApiError::Internal(e.into()))?;
+        let _slot = self.limiter.take(&file.drive).await.map_err(|e| ApiError::Internal(e.into()))?;
         let ran = self.background.run(cmd, TIMEOUT);
         let (raw, _) = self.prober.unless_unread(&file, &Waiting::default(), ran).await?;
         Ok(Fingerprint { start_ms, item_seconds: ITEM_SECONDS, data: parse_raw(&raw) })
@@ -98,7 +98,7 @@ impl Fingerprinter {
             cmd
         };
 
-        let _permit = self.limiter.acquire().await.map_err(|e| ApiError::Internal(e.into()))?;
+        let _slot = self.limiter.take(&file.drive).await.map_err(|e| ApiError::Internal(e.into()))?;
         let ran = self.background.run_limited(command(picture.is_some()), TIMEOUT, MAX_CUES_BYTES);
         let (out, log, read_picture) = match self.prober.unless_unread(&file, &Waiting::default(), ran).await {
             Ok((out, log)) => (out, log, picture.is_some()),
@@ -357,21 +357,60 @@ mod tests {
         )
     }
 
+    /// A fingerprinter whose FFmpeg is `ffmpeg`, for files not probed.
+    fn fingerprinter_with(dir: &Path, ffmpeg: std::path::PathBuf, concurrency: usize) -> Fingerprinter {
+        let caps = transcoder_api::Capabilities { chromaprint: true, ..Default::default() };
+        let ff = Arc::new(Ffmpeg { ffmpeg, ffprobe: dir.join("no-ffprobe"), caps, segment_times_relative: true });
+        let prober = Arc::new(Prober::new(ff.clone(), Arc::default(), 1));
+        Fingerprinter::new(ff, prober, Background::new(), concurrency)
+    }
+
+    /// A drive that hangs holds one turn, of fingerprints and credits' key
+    /// frames together: those of files on another are read meanwhile.
+    #[tokio::test]
+    async fn a_drive_that_hangs_holds_up_none_of_another() {
+        let dir = crate::testing::tempdir();
+        let fingerprinter = Arc::new(fingerprinter_with(dir.path(), crate::testing::hanging(dir.path()), 2));
+        std::fs::create_dir(dir.path().join("hung")).unwrap();
+        let file = |name: &str| {
+            // The system's own separators: the stand-in looks for the folder.
+            let film = name.split('/').fold(dir.path().to_owned(), |path, part| path.join(part));
+            std::fs::write(&film, b"not really a film").unwrap();
+            film.to_string_lossy().into_owned()
+        };
+        let audio = |name| FingerprintRequest { path: file(name), duration_ms: 60_000, ..Default::default() };
+        let video = |name| FramesRequest { path: file(name), duration_ms: 60_000, ..Default::default() };
+
+        let (first, second) = (audio("hung/a.mkv"), video("hung/b.mkv"));
+        let stuck = [
+            tokio::spawn({
+                let fingerprinter = fingerprinter.clone();
+                async move { fingerprinter.fingerprint(&first).await.map(|_| ()) }
+            }),
+            tokio::spawn({
+                let fingerprinter = fingerprinter.clone();
+                async move { fingerprinter.frames(&second).await.map(|_| ()) }
+            }),
+        ];
+        crate::testing::eventually(|| fingerprinter.limiter.taken() == 1).await;
+        // FFmpeg fails at once on these: they had their turns.
+        let soon = Duration::from_secs(8);
+        let (audio, video) = (audio("a.mkv"), video("b.mkv"));
+        let read = tokio::time::timeout(soon, fingerprinter.fingerprint(&audio)).await.expect("not held up");
+        assert!(matches!(read, Err(ApiError::Failed(_))));
+        let read = tokio::time::timeout(soon, fingerprinter.frames(&video)).await.expect("not held up");
+        assert!(matches!(read, Err(ApiError::Failed(_))));
+        assert_eq!(fingerprinter.limiter.taken(), 1, "one of the drive that hangs at a time");
+        stuck.iter().for_each(|read| read.abort());
+    }
+
     /// FFmpeg exits as if all were well where a read error cuts its input
     /// short: what it made of it isn't the whole part's. Nor is a file that
     /// can't be read a damaged one.
     #[tokio::test]
     async fn what_a_read_error_cuts_short_is_not_taken_for_whole() {
         let dir = crate::testing::tempdir();
-        let caps = transcoder_api::Capabilities { chromaprint: true, ..Default::default() };
-        let ff = Arc::new(Ffmpeg {
-            ffmpeg: ffmpeg(dir.path()),
-            ffprobe: dir.path().join("no-ffprobe"),
-            caps,
-            segment_times_relative: true,
-        });
-        let prober = Arc::new(Prober::new(ff.clone(), Arc::default(), 1));
-        let fingerprinter = Fingerprinter::new(ff, prober, Background::new(), 1);
+        let fingerprinter = fingerprinter_with(dir.path(), ffmpeg(dir.path()), 1);
         let film = dir.path().join("film.mkv");
         std::fs::write(&film, b"not really a film").unwrap();
         let path = film.to_string_lossy().into_owned();

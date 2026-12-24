@@ -42,9 +42,62 @@ pub fn open_file(path: &Path) -> std::io::Result<File> {
     File::open(path)
 }
 
+/// A damaged spot of a disk, for tests: reading the bytes `at` of the file
+/// `path` fails for as long as this is kept.
+#[cfg(test)]
+pub struct Spot {
+    path: std::path::PathBuf,
+    at: std::ops::Range<u64>,
+    /// The share drops rather: the first read there renames the file to this,
+    /// and later ones don't fail.
+    drops: Option<std::path::PathBuf>,
+    hits: std::sync::atomic::AtomicUsize,
+}
+
+#[cfg(test)]
+static SPOTS: parking_lot::Mutex<Vec<std::sync::Weak<Spot>>> = parking_lot::Mutex::new(Vec::new());
+
+#[cfg(test)]
+impl Spot {
+    pub fn at(path: &Path, at: std::ops::Range<u64>, drops: Option<&Path>) -> std::sync::Arc<Self> {
+        let (path, drops) = (path.to_owned(), drops.map(Path::to_owned));
+        let spot = std::sync::Arc::new(Self { path, at, drops, hits: Default::default() });
+        SPOTS.lock().push(std::sync::Arc::downgrade(&spot));
+        spot
+    }
+
+    /// The reads that failed.
+    pub fn hits(&self) -> usize {
+        self.hits.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn of(path: &Path) -> Option<std::sync::Arc<Self>> {
+        SPOTS.lock().iter().filter_map(|spot| spot.upgrade()).find(|spot| spot.path == path)
+    }
+
+    /// Reads up to the spot, as a disk does, and fails on it.
+    fn read(&self, file: &mut File, buf: &mut [u8]) -> std::io::Result<usize> {
+        let pos = file.stream_position()?;
+        let gone = self.drops.is_some() && self.hits() > 0;
+        if gone || pos >= self.at.end || pos + buf.len() as u64 <= self.at.start {
+            return file.read(buf);
+        }
+        if pos < self.at.start {
+            return file.read(&mut buf[..(self.at.start - pos) as usize]);
+        }
+        self.hits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if let Some(away) = &self.drops {
+            std::fs::rename(&self.path, away)?;
+        }
+        Err(std::io::Error::other("Input/output error"))
+    }
+}
+
 /// A file or an address, read and sought alike.
 pub enum Source {
     File(File),
+    #[cfg(test)]
+    Damaged(File, std::sync::Arc<Spot>),
     Remote(Remote),
 }
 
@@ -52,6 +105,8 @@ impl Source {
     pub fn open(path: &Path) -> std::io::Result<Self> {
         match address(path) {
             Some(address) => Remote::open(address).map(Source::Remote),
+            #[cfg(test)]
+            None if let Some(spot) = Spot::of(path) => open_file(path).map(|file| Source::Damaged(file, spot)),
             None => open_file(path).map(Source::File),
         }
     }
@@ -59,6 +114,8 @@ impl Source {
     pub fn len(&self) -> std::io::Result<u64> {
         match self {
             Source::File(file) => file.metadata().map(|m| m.len()),
+            #[cfg(test)]
+            Source::Damaged(file, _) => file.metadata().map(|m| m.len()),
             Source::Remote(remote) => Ok(remote.len),
         }
     }
@@ -68,6 +125,8 @@ impl Read for Source {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         match self {
             Source::File(file) => file.read(buf),
+            #[cfg(test)]
+            Source::Damaged(file, spot) => spot.read(file, buf),
             Source::Remote(remote) => remote.read(buf),
         }
     }
@@ -77,6 +136,8 @@ impl Seek for Source {
     fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
         match self {
             Source::File(file) => file.seek(to),
+            #[cfg(test)]
+            Source::Damaged(file, _) => file.seek(to),
             Source::Remote(remote) => remote.seek(to),
         }
     }
@@ -320,6 +381,7 @@ pub mod tests {
         pub url: String,
         /// Requests answered so far.
         pub requests: Arc<AtomicUsize>,
+        sent: Arc<AtomicUsize>,
         _stop: tokio::sync::oneshot::Sender<()>,
     }
 
@@ -327,12 +389,18 @@ pub mod tests {
         pub fn path(&self) -> PathBuf {
             PathBuf::from(&self.url)
         }
+
+        /// The bytes asked of it so far.
+        pub fn sent(&self) -> u64 {
+            self.sent.load(Ordering::Relaxed) as u64
+        }
     }
 
     #[derive(Clone)]
     struct Serving {
         file: Arc<PathBuf>,
         requests: Arc<AtomicUsize>,
+        sent: Arc<AtomicUsize>,
         ranges: bool,
     }
 
@@ -347,6 +415,9 @@ pub mod tests {
             let last = last.parse::<u64>().ok().map_or(len.saturating_sub(1), |last| last.min(len.saturating_sub(1)));
             Some((first, last))
         });
+        serving
+            .sent
+            .fetch_add(range.map_or(len, |(first, last)| (last + 1).saturating_sub(first)) as usize, Ordering::Relaxed);
         match range {
             Some((first, _)) if first >= len => {
                 (StatusCode::RANGE_NOT_SATISFIABLE, [(header::CONTENT_RANGE, format!("bytes */{len}"))]).into_response()
@@ -371,7 +442,9 @@ pub mod tests {
 
     async fn serve_with(file: &Path, ranges: bool) -> Served {
         let requests = Arc::new(AtomicUsize::new(0));
-        let serving = Serving { file: Arc::new(file.to_owned()), requests: requests.clone(), ranges };
+        let sent = Arc::new(AtomicUsize::new(0));
+        let serving =
+            Serving { file: Arc::new(file.to_owned()), requests: requests.clone(), sent: sent.clone(), ranges };
         let app = axum::Router::new().fallback(serve_range).with_state(serving);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/media/film.mkv?key=1", listener.local_addr().unwrap());
@@ -383,7 +456,7 @@ pub mod tests {
                 })
                 .await;
         });
-        Served { url, requests, _stop: stop }
+        Served { url, requests, sent, _stop: stop }
     }
 
     fn numbered(len: usize) -> Vec<u8> {
