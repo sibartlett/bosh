@@ -302,6 +302,7 @@ function Card(props: {
         }}
       >
         <Unseen first>{watch}</Unseen>
+        <Unseen first>{castOn && channel.offline && t("guide.offline")}</Unseen>
         <span className="lv-card-art">
           <ProgramPicture
             work={on?.work}

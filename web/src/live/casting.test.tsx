@@ -405,6 +405,26 @@ test.each([
   await waitFor(() => expect(document.activeElement?.textContent).toContain(first));
 });
 
+test("in the channel grid, an offline channel's card says so once, playing on a device or not", async () => {
+  const sockets = remoteSockets();
+  signedIn({
+    "GET /api/v1/live/guide": (_, url) => {
+      const body = rows(url);
+      for (const row of body.rows) row.channel.offline = row.channel.id !== "ch103";
+      return { status: 200, body };
+    },
+  });
+  start("/live/channels");
+  await connected(sockets, [playing(kitchen)]);
+  // Its Offline isn't drawn beside where it plays, so the name says it, and only once.
+  await screen.findByRole("link", {
+    name: /^101 Seven, playing on Kitchen TV: open its remote Offline Show 101 (?!.*offline)/i,
+  });
+  // Not playing on a device, its Watch says it.
+  screen.getByRole("link", { name: /^Watch 102 Nine, offline Show 102 (?!.*offline)/i });
+  screen.getByRole("link", { name: /^Watch 103 Channel 103 Show 103 (?!.*offline)/i });
+});
+
 test("the guide marks the channel playing on a device, and its Watch opens the remote", async () => {
   const sockets = remoteSockets();
   const sent = signedIn();
