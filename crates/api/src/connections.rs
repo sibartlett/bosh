@@ -47,6 +47,9 @@ pub(crate) struct ConnectionView {
     /// What sets it outside Settings, which then can't change or remove
     /// it; none when Settings does.
     set_by: Option<SetBy>,
+    /// When its name or settings were last saved, though as they were:
+    /// milliseconds since 1970. The same as before, nobody saved it since.
+    updated: i64,
 }
 
 /// How a connection is.
@@ -135,6 +138,7 @@ async fn view(state: &AppState, language: Lang, info: ConnectionInfo) -> Connect
         config: info.config,
         secrets_set: info.secrets_set,
         set_by: info.configured.then_some(SetBy::Environment),
+        updated: info.updated,
     }
 }
 

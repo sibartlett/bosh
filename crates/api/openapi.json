@@ -35337,7 +35337,8 @@
           "roles",
           "config",
           "secrets_set",
-          "secret_endings"
+          "secret_endings",
+          "updated"
         ],
         "properties": {
           "config": {
@@ -35399,6 +35400,11 @@
                 "type": "null"
               }
             ]
+          },
+          "updated": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When its name or settings were last saved, though as they were:\nmilliseconds since 1970. The same as before, nobody saved it since."
           }
         }
       },

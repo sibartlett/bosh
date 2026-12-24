@@ -186,6 +186,27 @@ async fn a_webhook_by_its_key_prompts_a_read_and_nothing_else_does() {
     assert_eq!(s.hook(&renewed).await, StatusCode::NOT_FOUND);
 }
 
+/// What tells a connection only tested from one somebody saved since.
+#[tokio::test]
+async fn a_connection_says_when_it_was_last_saved() {
+    let s = server(Some(OWNER)).await;
+    let id = s.add().await;
+    let updated = async || {
+        let list = json(s.send(Method::GET, "/api/v1/connections", None).await).await;
+        list["items"].as_array().unwrap().iter().find(|c| c["id"] == id.as_str()).unwrap()["updated"].as_i64().unwrap()
+    };
+    let tested = updated().await;
+    // The clock must have moved on for a save to show.
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    assert_eq!(updated().await, tested, "reading it saves nothing");
+    let as_it_was = Some(json!({ "name": "radarr", "settings": {} }));
+    let saved = s.send(Method::PATCH, &format!("/api/v1/connections/{id}"), as_it_was).await;
+    assert_eq!(saved.status(), StatusCode::OK);
+    let saved = json(saved).await["connection"]["updated"].as_i64().unwrap();
+    assert!(saved > tested, "saved as it was, it's still saved");
+    assert_eq!(updated().await, saved);
+}
+
 #[tokio::test]
 async fn an_administrator_sees_where_titles_can_go() {
     let s = server(Some(OWNER)).await;
