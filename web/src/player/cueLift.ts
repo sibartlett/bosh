@@ -69,6 +69,8 @@ export function liftCue(cue: Liftable, top: number | null) {
 
 /** How long before a cue shows it's placed, in seconds: several times what passes between two looks, at any speed. */
 const AHEAD_S = 10;
+/** The most cues placed at a time, the first to show: more fill the picture, and a file can have thousands at once. */
+const AT_ONCE = 50;
 /** How long ago a cue that still shows may have started; one longer is placed as the browser says it shows. */
 const BEHIND_S = 30;
 
@@ -231,7 +233,7 @@ export function keepCuesClear(
     const before = event?.type === "seeking" ? new Map<object, Place>() : places;
     places = new Map();
     for (let i = 0; i < (tracks?.length ?? 0); i++) {
-      const near = tracks![i] ? cuesNear(tracks![i]!, now).filter(browserPlaces) : [];
+      const near = tracks![i] ? cuesNear(tracks![i]!, now).filter(browserPlaces).slice(0, AT_ONCE) : [];
       for (const cue of near) {
         const place = before.get(cue);
         if (place && cue.startTime <= now && cue.endTime > now) places.set(cue, place);

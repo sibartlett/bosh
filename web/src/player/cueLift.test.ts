@@ -104,6 +104,18 @@ describe("subtitles clear of the controls (#97)", () => {
     vi.restoreAllMocks();
   });
 
+  it("places only so many cues at once, of a file with thousands", () => {
+    const { video, controls } = stage(1000, 880);
+    const cues = Array.from({ length: 3000 }, () => ({ ...cue(), startTime: 0, endTime: 9 }));
+    const track = Object.assign(new EventTarget(), { cues, activeCues: cues, mode: "showing" });
+    Object.defineProperty(video, "textTracks", { value: Object.assign(new EventTarget(), { 0: track, length: 1 }) });
+    const undo = keepCuesClear(video, controls, true, true);
+    expect(cues.filter((c) => c.line !== "auto")).toHaveLength(50);
+    undo();
+    keepCuesClear(video, controls, false, true)();
+    expect(cues.every((c) => c.line === "auto")).toBe(true);
+  });
+
   it("where there's a text-track box, moves it up whole by the controls' height, in px", () => {
     const { video, controls } = stage(1000, 880);
     const undo = keepCuesClear(video, controls, true, false);
