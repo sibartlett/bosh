@@ -97,9 +97,10 @@ function write(how: "pushState" | "replaceState", { state, url }: Entry) {
 
 /** The tab's history as the router is to see it. One for the page's life. */
 function overHistory() {
-  /** The page as the router has it, then any it went on to that the history doesn't have yet. */
+  // The tab's first page: marked, so it's still known as that after a reload.
   if (history.length === 1)
     write("replaceState", { state: { ...(history.state as State), [FIRST]: true }, url: location.href });
+  /** The page as the router has it, then any it went on to that the history doesn't have yet. */
   let pages: Entry[] = [here()];
   const now = () => pages.at(-1)!;
   /** The page changed its state or address where the entry under the dialog's doesn't have it. */
@@ -279,7 +280,7 @@ function overHistory() {
         if (!used) return write("replaceState", next);
         if (pages.length > 1) return;
         stale = true;
-        if (onTop() && moving === null) write("replaceState", { ...next, state: marked(state) });
+        if (onTop() && moving === null) write("replaceState", { ...next, state: marked(next.state) });
       },
       go,
     },

@@ -361,6 +361,21 @@ test("the page a tab begins at is marked, for a load after it", () => {
   expect(began).toEqual({ first: true });
 });
 
+test("the mark stays when a page changes its address with a dialog open, for a load just then", async () => {
+  routerWindow().history.pushState({ first: true }, "", "/page");
+  render(
+    <BrowserRouter window={routerWindow()}>
+      <At />
+    </BrowserRouter>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+  await waitFor(() => expect(onDialogs()).toBe(true));
+  await userEvent.click(screen.getByRole("button", { name: "Keep in the address" }));
+  await waitFor(() => expect(location.search).toBe("?kept=1"));
+  expect(onDialogs()).toBe(true);
+  expect(history.state).toMatchObject({ first: true });
+});
+
 test("in a tab that began at the page, leaving by Back takes the page's own way back", async () => {
   routerWindow().history.pushState({ first: true }, "", "/editor");
   render(
