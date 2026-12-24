@@ -77,6 +77,36 @@ impl Household {
         assert_eq!(status, StatusCode::OK, "{body}");
     }
 
+    /// What a change begun as Sam is told, with the session switched to the
+    /// kid as its body comes in: it's read once the request was let in, and
+    /// another tab's request, in a task of its own, switches just then.
+    async fn switched_meanwhile(&self, method: Method, uri: &str, change: Value) -> (StatusCode, Option<String>) {
+        let (api, cookie) = (self.server.api.clone(), self.cookie.clone());
+        let to = json!({ "profile": self.kid }).to_string();
+        let body = Body::from_stream(futures_util::stream::once(async move {
+            let switched = tokio::spawn(async move {
+                ask(&api, Method::POST, "/api/v1/auth/switch", &cookie, None, Body::from(to)).await.status()
+            });
+            assert_eq!(switched.await.unwrap(), StatusCode::OK);
+            Ok::<_, Infallible>(change.to_string())
+        }));
+        let (status, body) = told(ask(&self.server.api, method, uri, &self.cookie, Some(&self.sam), body).await).await;
+        (status, body["code"].as_str().map(str::to_owned))
+    }
+
+    async fn make_the_kid_an_administrator(&self) {
+        let role = format!("/api/v1/profiles/{}/role", self.kid);
+        let (status, body) = self.send(Method::PUT, &role, None, json!({ "role": "administrator" })).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+
+    /// The session's profile confirms for administration.
+    async fn confirm(&self) {
+        let (status, body) =
+            self.send(Method::POST, "/api/v1/auth/confirm", None, json!({ "password": PASSWORD })).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    }
+
     async fn playlists(&self) -> Vec<Value> {
         let (status, body) = self.get("/api/v1/playlists", None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
@@ -135,32 +165,28 @@ async fn a_request_is_held_to_the_profile_it_names() {
 #[tokio::test]
 async fn a_switch_while_a_changes_body_comes_in_is_seen_too() {
     let house = Household::new().await;
-    // The body is read once the request was let in: the session switches
-    // just then, in a task of its own, as another tab's request would.
-    let (api, cookie) = (house.server.api.clone(), house.cookie.clone());
-    let to = json!({ "profile": house.kid }).to_string();
-    let body = Body::from_stream(futures_util::stream::once(async move {
-        let switched = tokio::spawn(async move {
-            ask(&api, Method::POST, "/api/v1/auth/switch", &cookie, None, Body::from(to)).await.status()
-        });
-        assert_eq!(switched.await.unwrap(), StatusCode::OK);
-        Ok::<_, Infallible>(a_playlist().to_string())
-    }));
-    let answer = ask(&house.server.api, Method::POST, "/api/v1/playlists", &house.cookie, Some(&house.sam), body).await;
-    let (status, body) = told(answer).await;
-    assert_eq!((status, body["code"].as_str()), (StatusCode::CONFLICT, Some("profile_switched")));
+    let refused = (StatusCode::CONFLICT, Some("profile_switched".to_owned()));
+    assert_eq!(house.switched_meanwhile(Method::POST, "/api/v1/playlists", a_playlist()).await, refused);
     assert_eq!(house.playlists().await, Vec::<Value>::new());
     house.switch(&house.sam).await;
     assert_eq!(house.playlists().await, Vec::<Value>::new());
+
+    // Nor by a change carried on in a task of its own, to a profile that
+    // could make it too.
+    house.make_the_kid_an_administrator().await;
+    house.switch(&house.kid).await;
+    house.confirm().await;
+    house.switch(&house.sam).await;
+    let off = json!({ "service": "email", "audience": "off" });
+    assert_eq!(house.switched_meanwhile(Method::PUT, "/api/v1/server/notifications", off.clone()).await, refused);
+    assert_eq!(house.send(Method::PUT, "/api/v1/server/notifications", None, off).await.0, StatusCode::NO_CONTENT);
 }
 
 #[tokio::test]
 async fn a_stream_is_the_profiles_that_began_it() {
     let house = Household::new().await;
     let (sam, kid) = (house.sam.as_str(), house.kid.as_str());
-    let to_admin = json!({ "role": "administrator" });
-    let role = format!("/api/v1/profiles/{kid}/role");
-    assert_eq!(house.send(Method::PUT, &role, None, to_admin).await.0, StatusCode::OK);
+    house.make_the_kid_an_administrator().await;
 
     let events = |profile: &str| format!("/api/v1/events?for_profile={profile}");
     let follow = |profile: &str| format!("/api/v1/server/logs/follow?log=server&for_profile={profile}");
@@ -174,8 +200,7 @@ async fn a_stream_is_the_profiles_that_began_it() {
     assert_eq!(house.open(&events(sam)).await.status(), StatusCode::CONFLICT);
     assert_eq!(house.open(&follow(sam)).await.status(), StatusCode::CONFLICT);
     assert_eq!(house.open(&events(kid)).await.status(), StatusCode::OK);
-    let confirmed = house.send(Method::POST, "/api/v1/auth/confirm", Some(kid), json!({ "password": PASSWORD })).await;
-    assert_eq!(confirmed.0, StatusCode::NO_CONTENT);
+    house.confirm().await;
     house.server.clock.advance(std::time::Duration::from_secs(30));
     let ended = tokio::time::timeout(std::time::Duration::from_secs(20), following.into_body().collect()).await;
     assert!(ended.is_ok(), "Sam's stream goes on for another profile");

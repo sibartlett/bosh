@@ -16,6 +16,7 @@
 // shown last: each tab says when it's focused or shown (`focus`), which
 // is when the browser was last used, kept in its record on the server.
 import { useSyncExternalStore } from "react";
+import { profileNow } from "../askedAs";
 import { locale, t } from "../i18n";
 import { deviceId, newUuid } from "../profile";
 import type { components } from "../schema";
@@ -474,7 +475,7 @@ export function sendCommand(target: string, command: Command): Promise<void> {
   if (localCommand) return localCommand(target, command);
   const id = nextId++;
   return new Promise((resolve, reject) => {
-    if (!send({ type: "command", id, target, command })) {
+    if (!send({ type: "command", id, target, command, profile: profileNow() ?? undefined })) {
       reject(new Error(t("server.unreachable")));
       return;
     }

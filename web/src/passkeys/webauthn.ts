@@ -3,6 +3,8 @@
 // and the browser's answer turned back into JSON for the server. Binary
 // fields go both ways as base64url.
 
+import { movedOnFrom, profileNow } from "../askedAs";
+
 type Json = Record<string, unknown>;
 
 /** base64url (or base64) text as bytes. */
@@ -51,6 +53,18 @@ export async function autofillOffered(): Promise<boolean> {
 }
 
 /**
+ * What the browser's own window gives, for the profile that opened it: with
+ * another on the page by then (switched in another tab), as if it was
+ * closed, so nothing's sent with it as the next profile's.
+ */
+async function stillTheirs<T>(ask: () => Promise<T>): Promise<T> {
+  const profile = profileNow();
+  const given = await ask();
+  if (profile && movedOnFrom(profile)) throw new DOMException("", "AbortError");
+  return given;
+}
+
+/**
  * Makes a passkey, as `navigator.credentials.create` with the server's
  * options (`POST /account/passkeys/options`): the browser's answer, as JSON.
  */
@@ -63,7 +77,7 @@ export async function makePasskey(options: unknown): Promise<Json> {
     user: { ...user, id: bytes(String(user.id)) },
     excludeCredentials: credentials(key.excludeCredentials),
   } as unknown as PublicKeyCredentialCreationOptions;
-  const made = (await navigator.credentials.create({ publicKey })) as PublicKeyCredential | null;
+  const made = (await stillTheirs(() => navigator.credentials.create({ publicKey }))) as PublicKeyCredential | null;
   if (!made) throw new DOMException("", "NotAllowedError");
   const response = made.response as AuthenticatorAttestationResponse;
   return {
@@ -91,11 +105,13 @@ export async function askPasskey(options: unknown, how: { conditional?: boolean;
     challenge: bytes(String(key.challenge)),
     allowCredentials: credentials(key.allowCredentials),
   } as unknown as PublicKeyCredentialRequestOptions;
-  const used = (await navigator.credentials.get({
-    publicKey,
-    signal: how.signal,
-    ...(how.conditional ? { mediation: "conditional" as CredentialMediationRequirement } : {}),
-  })) as PublicKeyCredential | null;
+  const used = (await stillTheirs(() =>
+    navigator.credentials.get({
+      publicKey,
+      signal: how.signal,
+      ...(how.conditional ? { mediation: "conditional" as CredentialMediationRequirement } : {}),
+    }),
+  )) as PublicKeyCredential | null;
   if (!used) throw new DOMException("", "NotAllowedError");
   const response = used.response as AuthenticatorAssertionResponse;
   return {

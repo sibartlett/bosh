@@ -348,7 +348,13 @@ test("the menu lists the account's players, and Play goes to the one chosen", as
   expect(within(menu).getByText("Now playing")).toBeTruthy();
   expect(menu.querySelector("#remote")?.textContent).toContain("Paused Heat · 1:01 of 1:40:00");
   await user.click(within(menu).getByRole("button", { name: "Resume Heat on Firefox on Linux" }));
-  expect(commands(socket).at(-1)).toMatchObject({ type: "command", target: "t-laptop", command: { type: "resume" } });
+  expect(commands(socket).at(-1)).toMatchObject({
+    type: "command",
+    target: "t-laptop",
+    command: { type: "resume" },
+    // Whose it is: refused, should the session be on another by the time it comes.
+    profile: me.profile.id,
+  });
   socket.say({ type: "done", id: commands(socket).at(-1)!.id as number });
   // Its state moves on as it reports.
   socket.say({ type: "target", target: { ...laptop, state: { ...laptop.state, playing: "playing" } } });

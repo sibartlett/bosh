@@ -59,16 +59,33 @@ struct AskedAs {
 /// Runs `request`, which says it's for `profile`
 /// (api.md#the-profile-a-request-is-for): each time its session is read,
 /// it opens nothing unless it's on that profile ([`find`]). Found on
-/// another, the answer is `profile_switched`, whatever the handler made of
-/// having no session.
+/// another, a refusal is `profile_switched`, whatever the handler made of
+/// having no session. What was done as that profile, the session switched
+/// just after, is answered as it is.
 pub(crate) async fn asked_as<F: Future<Output = Response>>(profile: Uuid, request: F) -> Response {
     let asked = AskedAs { profile, switched: Cell::new(false) };
     ASKED_AS
         .scope(asked, async {
             let response = request.await;
-            if switched_since() { ApiError::profile_switched().into_response() } else { response }
+            if switched_since() && !response.status().is_success() {
+                ApiError::profile_switched().into_response()
+            } else {
+                response
+            }
         })
         .await
+}
+
+/// `request`, still for the profile the request it's of names, for a task
+/// of its own, which starts without it.
+pub(crate) fn still_as_asked<F: Future<Output = Response>>(request: F) -> impl Future<Output = Response> {
+    let profile = ASKED_AS.try_with(|asked| asked.profile).ok();
+    async move {
+        match profile {
+            Some(profile) => asked_as(profile, request).await,
+            None => request.await,
+        }
+    }
 }
 
 /// Whether the request names a profile it's for.
@@ -82,11 +99,11 @@ pub(crate) fn switched_since() -> bool {
     ASKED_AS.try_with(|asked| asked.switched.get()).unwrap_or(false)
 }
 
-/// Whether `viewer` is on the profile the request names, or it names none.
-fn as_asked(viewer: &SessionViewer) -> bool {
+/// Whether `profile`, its session's, is the one the request names, or it names none.
+fn as_asked(profile: Uuid) -> bool {
     ASKED_AS
         .try_with(|asked| {
-            let same = asked.profile == viewer.profile;
+            let same = asked.profile == profile;
             if !same {
                 asked.switched.set(true);
             }
@@ -121,7 +138,7 @@ pub(crate) async fn find(accounts: &Accounts, token: &str) -> Result<Option<Sess
         Ok(Some(found)) => found,
         _ => accounts.session(token).await?,
     };
-    Ok(found.filter(as_asked))
+    Ok(found.filter(|viewer| as_asked(viewer.profile)))
 }
 
 /// Counts what the request is sent for the profile its session opened, in
@@ -1261,6 +1278,27 @@ pub(crate) async fn switch(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_request_is_refused_once_its_session_is_on_another_profile_but_not_what_it_did() {
+        let (sam, kid) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let found = |profile, status: StatusCode| async move {
+            as_asked(profile);
+            status.into_response()
+        };
+        assert_eq!(asked_as(sam, found(sam, StatusCode::UNAUTHORIZED)).await.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(asked_as(sam, found(kid, StatusCode::UNAUTHORIZED)).await.status(), StatusCode::CONFLICT);
+        // Done as Sam, and the session read again after, for its use of
+        // administration (queue.rs): the change stands, and says so.
+        assert_eq!(asked_as(sam, found(kid, StatusCode::OK)).await.status(), StatusCode::OK);
+        // In a task of its own too.
+        let apart =
+            asked_as(
+                sam,
+                async move { tokio::spawn(still_as_asked(found(kid, StatusCode::FORBIDDEN))).await.unwrap() },
+            );
+        assert_eq!(apart.await.status(), StatusCode::CONFLICT);
+    }
 
     #[test]
     fn the_session_token_is_found_among_cookies() {

@@ -455,8 +455,14 @@ async fn a_command_that_finds_its_session_switched_is_the_one_befores() {
     say(&mut laptop, pause(1)).await;
     let refused = next_of(&mut laptop, "error").await;
     assert_eq!((refused["id"].as_u64(), refused["code"].as_str()), (Some(1), Some("profile_switched")));
-    // Told of the switch, what it sends next is the child's.
-    say(&mut laptop, pause(2)).await;
+    // Told of the switch, what it sends next is the child's; not what it
+    // sent as Sam before it heard.
+    let mut late = pause(2);
+    late["profile"] = json!(SAM.profile);
+    say(&mut laptop, late).await;
+    let refused = next_of(&mut laptop, "error").await;
+    assert_eq!((refused["id"].as_u64(), refused["code"].as_str()), (Some(2), Some("profile_switched")));
+    say(&mut laptop, pause(3)).await;
     assert_eq!(next_of(&mut kitchen, "command").await["command"]["type"], "pause");
 }
 

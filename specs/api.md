@@ -1198,6 +1198,8 @@ profile it's for:
 - **No gap**: the profile is compared on the session's own record each
   time the request reads it. A switch that comes while a change's body is
   still arriving is seen by the read the route goes by, and refused too.
+  One that comes just after a change was made leaves it made, and its
+  answer says so.
 - **A check, never a choice**: the session's profile decides what a
   request may see and do, whatever it names.
 - **Naming none** works as it did before: other clients, older web
@@ -1206,9 +1208,11 @@ profile it's for:
   ignores the name.
 - **Streams** (the events, the logs being followed) are refused as they're
   opened, and one already open ends within 30 seconds of the switch.
-- The remote control's socket names none: it
-  [switches in place](#remote-control). A command that is itself what
-  finds the switch is refused with `profile_switched`.
+- The remote control's socket names none as it opens: it
+  [switches in place](#remote-control). Each command it's sent can name
+  one (`profile`), refused with `profile_switched` the same way. One that
+  names none is refused only where the command is itself what finds the
+  switch.
 
 What the web client names, and what it does when it's refused, is in
 [web.md](web.md#two-tabs-one-session).

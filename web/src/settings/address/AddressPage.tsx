@@ -12,6 +12,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call } from "../../api";
+import { forNow } from "../../askedAs";
 import { andList, when } from "../../format";
 import { t as translate } from "../../i18n";
 import { AreaHead, asError, fieldError, LockedLine, SavedMark, Section, useSay } from "../common";
@@ -975,6 +976,12 @@ function HomeSection({ view, changed }: { view: AddressView; changed: boolean })
       if (changed) throw new Error(t("address.home.reload"));
       checking.current = null;
       setBlocked(false);
+      // Whose check it is, however long the page takes to be reached.
+      const tell = forNow((nonce: string, reached: boolean) =>
+        call(
+          api.POST("/api/v1/network/address/home-check/{nonce}", { params: { path: { nonce } }, body: { reached } }),
+        ),
+      );
       const started = await call(api.POST("/api/v1/network/address/home-check"));
       checking.current = new URL(started.url).origin;
       let reached = false;
@@ -991,12 +998,7 @@ function HomeSection({ view, changed }: { view: AddressView; changed: boolean })
           });
         if (!checking.current) throw new Error(t("address.home.reload"));
       }
-      return call(
-        api.POST("/api/v1/network/address/home-check/{nonce}", {
-          params: { path: { nonce: started.nonce } },
-          body: { reached },
-        }),
-      );
+      return tell(started.nonce, reached);
     },
     onSuccess: (answer) => {
       client.setQueryData(addressQuery.queryKey, answer);

@@ -33,17 +33,13 @@ export function useAutoplay(): { on: boolean; set: (on: boolean) => Promise<void
       client.setQueryData<Me>(["me"], (was) =>
         was ? { ...was, profile: { ...was.profile, playing: { ...was.profile.playing, autoplay: on } } } : was,
       );
-      return profile;
     },
     onSuccess: (answer) => {
       client.setQueryData(["profile", answer.id], answer);
     },
-    onError: (_error, on, whose) => {
-      // Put back for whoever changed it, not a profile switched to since.
+    onError: (_error, on) => {
       client.setQueryData<Me>(["me"], (was) =>
-        was && was.profile.id === whose
-          ? { ...was, profile: { ...was.profile, playing: { ...was.profile.playing, autoplay: !on } } }
-          : was,
+        was ? { ...was, profile: { ...was.profile, playing: { ...was.profile.playing, autoplay: !on } } } : was,
       );
     },
     onSettled: () => {

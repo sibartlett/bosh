@@ -1,16 +1,18 @@
 // Two tabs of one browser, one session: a switch of profile in one, while
 // the other shows, or is still sending, what's the profile before's
 // (specs/web.md#two-tabs-one-session).
-import { MutationObserver as ChangeObserver, QueryClient } from "@tanstack/react-query";
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { MutationObserver as ChangeObserver, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, call, Failure, type Me } from "./api";
 import { forNow, forgetTakenUp, onSwitchedElsewhere, PROFILE, profileTakenUp, SWITCHED, takeUp } from "./askedAs";
 import { pageShown, promptMounted, settleConfirmation } from "./confirm/confirmation";
+import { useGone } from "./downloads/gone";
+import { askPasskey, canceled } from "./passkeys/webauthn";
 import { Changes } from "./queries";
 import { uploadBackup } from "./settings/backups";
-import { askWho, nowWatching } from "./signin/session";
+import { askWho, nowWatching, useSwitchProfile } from "./signin/session";
 import { fetchSubtitles } from "./subtitles";
 import { me, serve, settled, start, type Route } from "./testing";
 
@@ -270,6 +272,30 @@ describe("a change made before a switch", () => {
     client.unmount();
   });
 
+  test("refused after it, doesn't put back what it drew ahead", async () => {
+    const { session } = household(routes);
+    takeUp("p");
+    const client = new QueryClient({ mutationCache: new Changes() });
+    const onError = vi.fn();
+    const change = new ChangeObserver(client, { mutationFn: pins, onError });
+    session.who = kid;
+    const stop = onSwitchedElsewhere(async () => takeUp("kid"));
+    await expect(change.mutate(["news"])).rejects.toMatchObject({ code: SWITCHED });
+    expect(onError).not.toHaveBeenCalled();
+    stop();
+  });
+
+  test("nor with a passkey used once the page is another's", async () => {
+    const get = async () => {
+      takeUp("kid");
+      return {};
+    };
+    vi.stubGlobal("navigator", { credentials: { get } });
+    takeUp("p");
+    const refused = await askPasskey({ publicKey: { challenge: "AAAA" } }).catch((error: unknown) => error);
+    expect(canceled(refused)).toBe(true);
+  });
+
   test("Undo on Home, behind the × it undoes", async () => {
     const slow = held();
     const resume = { position_ms: 120_000, duration_ms: 600_000 };
@@ -326,5 +352,53 @@ describe("a change made before a switch", () => {
     expect(done).toEqual(["Sam: POST /api/v1/server/backups/uploads"]);
     unmount();
     pageShown("/");
+  });
+});
+
+describe("a switch here", () => {
+  /** What switches profile, and removes downloads, on a page of `client`'s. */
+  const page = (client: QueryClient) =>
+    renderHook(() => ({ switching: useSwitchProfile(), gone: useGone() }), {
+      wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+    }).result;
+
+  test("carries out first what was removed on Downloads, Undo still offered", async () => {
+    const { session, done } = household({
+      "DELETE /api/v1/conversions/d1": () => ({ status: 204 }),
+      "POST /api/v1/auth/switch": () => ({ status: 200, body: (session.who = kid) }),
+    });
+    takeUp("p");
+    const here = page(new QueryClient());
+    act(() => here.current.gone[1]("d1", true));
+    act(() => here.current.gone[1]("d2", true));
+    act(() => here.current.gone[1]("d2", false));
+    await act(() => here.current.switching.mutateAsync({ profile: "kid" }));
+    expect(done).toEqual(["Sam: DELETE /api/v1/conversions/d1", "Sam: POST /api/v1/auth/switch"]);
+    expect(here.current.gone[0].size).toBe(0);
+  });
+
+  test("is taken up once, heard of from a request refused before it was answered", async () => {
+    const slow = held();
+    const { session } = household({
+      "GET /api/v1/my-list": () => ({ status: 200, body: { items: [] } }),
+      "POST /api/v1/auth/switch": async () => {
+        session.who = kid;
+        await slow.promise;
+        return { status: 200, body: kid };
+      },
+    });
+    takeUp("p");
+    const client = new QueryClient();
+    const stop = onSwitchedElsewhere(() => askWho(client));
+    const here = page(client);
+    const switched = here.current.switching.mutateAsync({ profile: "kid" });
+    await waitFor(() => expect(session.who).toBe(kid));
+    await expect(call(api.GET("/api/v1/my-list"))).rejects.toMatchObject({ code: SWITCHED });
+    expect(profileTakenUp()).toBe("kid");
+    client.setQueryData(["home"], "the kid's");
+    slow.settle();
+    await act(() => switched);
+    expect(client.getQueryData(["home"])).toBe("the kid's");
+    stop();
   });
 });

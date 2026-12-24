@@ -15,7 +15,7 @@ import {
   type QueryKey,
 } from "@tanstack/react-query";
 import { retry } from "./api";
-import { begunFor, profileNow } from "./askedAs";
+import { begunFor, movedOnFrom, profileNow } from "./askedAs";
 
 /** How long an answer is current. */
 export const FRESH_FOR = 60_000;
@@ -49,8 +49,9 @@ const LIVE = [
 /**
  * Changes, each its profile's as it was made (askedAs.ts), though it waits
  * its turn (a `scope`) or for the network, and the page has another profile
- * by then. A page drawn again meanwhile gives the change its new options,
- * which stay that profile's as well.
+ * by then. Failed once the page has another, what it drew ahead isn't put
+ * back: that was forgotten with the profile. A page drawn again meanwhile
+ * gives the change its new options, which are held to the same.
  */
 export class Changes extends MutationCache {
   override build<TData, TError, TVariables, TOnMutateResult>(
@@ -60,9 +61,15 @@ export class Changes extends MutationCache {
   ): Mutation<TData, TError, TVariables, TOnMutateResult> {
     const profile = profileNow();
     const named = (given: typeof options): typeof options => {
-      const { mutationFn } = given;
-      if (!mutationFn) return given;
-      return { ...given, mutationFn: (variables, context) => begunFor(profile, () => mutationFn(variables, context)) };
+      const { mutationFn, onError } = given;
+      if (!profile) return given;
+      return {
+        ...given,
+        ...(mutationFn && {
+          mutationFn: (variables, context) => begunFor(profile, () => mutationFn(variables, context)),
+        }),
+        ...(onError && { onError: (...failed) => (movedOnFrom(profile) ? undefined : onError(...failed)) }),
+      };
     };
     const change = super.build(client, named(options), state);
     const setOptions = change.setOptions.bind(change);

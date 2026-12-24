@@ -47701,6 +47701,14 @@
                 "description": "The client's own number for the command, sent back with its\nanswer.",
                 "minimum": 0
               },
+              "profile": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "The profile it's sent as: refused with `profile_switched` once\nthe session is on another. Left out, it's the socket's."
+              },
               "target": {
                 "type": "string",
                 "format": "uuid"

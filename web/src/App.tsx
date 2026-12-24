@@ -170,7 +170,7 @@ function Pages() {
       <Route path="/live/watch/:channel" element={<SignedIn>{() => <LiveRoute />}</SignedIn>} />
       {/* One shell for every page in it, kept as pages change. */}
       <Route element={<InShell />}>
-        <Route path="/" element={<WithMe>{(me) => <HomePage key={me.profile.id} me={me} />}</WithMe>} />
+        <Route path="/" element={<WithMe>{(me) => <HomePage me={me} />}</WithMe>} />
         <Route path="/notifications/:filter?" element={<WithMe>{(me) => <Notifications me={me} />}</WithMe>} />
         <Route path="/my-list" element={<MyListPage />} />
         <Route path="/downloads/*" element={<DownloadsPage />} />

@@ -2875,10 +2875,17 @@ switch in all of them ([accounts.md](accounts.md#switching-profile)).
   - **A change** is dropped, never sent as the next profile's: a list's
     edits, the next episode, a profile's settings, Home's Undo, a backup
     being uploaded. The rest of a change made of several requests isn't
-    sent either.
+    sent either, though the browser asked the person something meanwhile (a
+    passkey, whether to allow notifications). What the page showed ahead of
+    the answer isn't put back over the next profile's.
   - Where the session turns out to be on the page's own profile after all
     (switched there and back), what was read is asked for again, three
     times at most, and a change is refused.
+- **A page starts afresh** for the new profile: what it said to the one
+  before, or offered to undo, goes with them.
+- **Switched here**, downloads removed on Other devices with Undo still
+  offered are removed first, as the profile that removed them. Switched in
+  another tab, they aren't removed.
 - **Played offline** stays with the profile that watched it: refused, it's
   kept here and sent at that profile's next check-in
   ([Offline downloads](#offline-downloads)). A download removed here is

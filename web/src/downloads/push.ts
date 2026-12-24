@@ -87,6 +87,8 @@ const HEARD_WITHIN = 4_000;
  * person's at once, while a worker may still be installing.
  */
 export async function allowPush(): Promise<"on" | "off" | "refused"> {
+  // For the profile that asked, however long the prompt stays open.
+  const ask = forNow(subscribe);
   let permission: NotificationPermission = "denied";
   try {
     permission = await Notification.requestPermission();
@@ -98,7 +100,7 @@ export async function allowPush(): Promise<"on" | "off" | "refused"> {
   if (!on) return "off";
   setRefusal(null);
   const heard = await Promise.race([
-    subscribe(true),
+    ask(true),
     new Promise<null>((resolve) => setTimeout(() => resolve(null), HEARD_WITHIN)),
   ]);
   return heard === "full" || heard === "unknown" ? "refused" : "on";

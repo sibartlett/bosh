@@ -8,7 +8,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Failure } from "../api";
-import { forNow } from "../askedAs";
+import { forNow, SWITCHED } from "../askedAs";
 import { change as lists, refreshPlaylists } from "../collections/data";
 import { PlaylistPicker } from "../collections/PlaylistPicker";
 import { duration } from "../format";
@@ -51,6 +51,9 @@ class PartlyUndone extends Error {
     super(why instanceof Error ? why.message : String(why));
   }
 }
+
+/** Whether a change was refused as the queue had changed, not as the session had switched profile. */
+const changed = (error: unknown) => error instanceof Failure && error.status === 409 && error.code !== SWITCHED;
 
 /** An entry's still, the other picture failing that, else the empty frame. */
 function Art({ entry }: { entry: Entry }) {
@@ -145,10 +148,10 @@ export function QueueView(props: {
       // Changed elsewhere meanwhile (an entry gone): shown as it is now.
       if (error instanceof PartlyUndone)
         setNote({
-          text: error.why instanceof Failure && error.why.status === 409 ? t("changedElsewhere") : error.message,
+          text: changed(error.why) ? t("changedElsewhere") : error.message,
           undo: error.rest,
         });
-      else if (error instanceof Failure && error.status === 409) setNote({ text: t("changedElsewhere") });
+      else if (changed(error)) setNote({ text: t("changedElsewhere") });
       else setNote({ text: error instanceof Error ? error.message : String(error) });
       void client.invalidateQueries({ queryKey: queueKey(queue.session) });
     } finally {

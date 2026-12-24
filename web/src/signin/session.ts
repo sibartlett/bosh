@@ -3,6 +3,7 @@
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api, call, Failure, type Me } from "../api";
 import { profileTakenUp, takeUp, takingUp } from "../askedAs";
+import { settleRemovals } from "../downloads/gone";
 import { settleWatching } from "../live/watch";
 import { deviceId } from "../profile";
 import { closeLive, closePlayer, lastPosition } from "../player/store";
@@ -128,19 +129,22 @@ export function usedHere(profile: string) {
 export function useSwitchProfile(done?: (me: Me) => void) {
   const client = useQueryClient();
   return useMutation({
+    onMutate: takingUp,
     mutationFn: async ({ profile, pin }: { profile: string; pin?: string }) => {
       // The server stops this device's channel once switched, as the
       // profile that watched it; refused (a wrong PIN), it plays on.
-      await settleWatching();
+      // What was removed on Downloads goes first, as the one who removed it.
+      await Promise.all([settleWatching(), settleRemovals()]);
       return call(
         api.POST("/api/v1/auth/switch", {
           body: { profile, pin: pin || null, playback: lastPosition(), device: deviceId() },
         }),
       );
     },
-    onSuccess: (me) => {
+    onSuccess: (me, _, round) => {
       usedHere(me.profile.id);
-      nowWatching(client, me);
+      // Taken up already where another request was refused before this was answered.
+      if (round === takingUp() || profileTakenUp() !== me.profile.id) nowWatching(client, me);
       done?.(me);
     },
   });
