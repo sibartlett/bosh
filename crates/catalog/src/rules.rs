@@ -1437,7 +1437,7 @@ impl<'a> Evaluation<'a> {
             }
             Values::Language => {
                 let track = if spec.name == "audio_language" { "audio" } else { "subtitle" };
-                let values = serde_json::Value::from(strings).to_string();
+                let values = serde_json::Value::from(crate::language::every_code(&strings)).to_string();
                 let (libraries, rules) = (self.access.libraries_json(), self.access.rules_json());
                 sqlx::query_scalar!(
                     r#"SELECT w.id AS "id!: Uuid" FROM works w
@@ -1457,7 +1457,11 @@ impl<'a> Evaluation<'a> {
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))
-                             AND ft.kind = ?2 AND lower(ft.language) IN (SELECT value FROM json_each(?3)))"#,
+                             -- As `WorksQuery`'s filters: `pt` finds `pt-BR` (or `pt_BR`).
+                             AND ft.kind = ?2
+                             AND (lower(replace(ft.language, '_', '-')) IN (SELECT value FROM json_each(?3))
+                                  OR lower(substr(ft.language, 1, instr(replace(ft.language, '_', '-') || '-', '-') - 1))
+                                      IN (SELECT value FROM json_each(?3))))"#,
                     kind,
                     track,
                     values,

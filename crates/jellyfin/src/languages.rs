@@ -3,10 +3,10 @@
 //! ISO 639-1 code that apps offer for audio and subtitles, each with its
 //! English name and its ISO 639-2 codes, bibliographic first, as
 //! Jellyfin's own list has them. Which codes are one language's is
-//! [`playback::language`]'s to say, of every language it knows.
+//! [`catalog::language`]'s to say, of every language it knows.
 
 use axum::Json;
-use playback::language::{codes, hyphened};
+use catalog::language::{BRAZILIAN, codes, hyphened};
 use serde::Serialize;
 
 use crate::Caller;
@@ -136,12 +136,13 @@ const LANGUAGES: &[Language] = &[
 /// The English name of a language, by any of its codes, in any case;
 /// `None` for one not in the list.
 pub(crate) fn name_of(code: &str) -> Option<&'static str> {
-    let codes = codes(code);
-    LANGUAGES.iter().find(|(.., terminology)| codes.contains(terminology)).map(|(name, ..)| *name)
+    listed(code).map(|(name, ..)| *name)
 }
 
-/// Downloaders' codes for Brazilian Portuguese, which name its region too.
-const BRAZILIAN: [&str; 2] = ["pob", "pb"];
+fn listed(code: &str) -> Option<&'static Language> {
+    let codes = codes(code);
+    LANGUAGES.iter().find(|(.., terminology)| codes.contains(terminology))
+}
 
 /// The one code a language is listed by, of those it has: ISO 639-2's
 /// bibliographic, as files' own tracks mostly have it; one that isn't
@@ -151,30 +152,17 @@ pub(crate) fn code_of(code: &str) -> String {
     (*codes(code).get(1).unwrap_or(&code)).to_owned()
 }
 
-/// Every code of each language asked for, as files' tracks and subtitle
-/// files' names may have it, in lower case, each with the region asked
-/// (`pt-BR` is `por-br` too); one that isn't known, as it is.
-pub(crate) fn every_code(asked: &[String]) -> Vec<String> {
-    asked.iter().flat_map(|code| codes_of(code)).collect()
+/// The code apps are told a language set in Bosh (`pt-BR`, `zh-Hant`) by:
+/// [`code_of`] its language, as [`cultures`] lists none with a region.
+pub(crate) fn code_told(tag: &str) -> String {
+    let tag = hyphened(tag);
+    code_of(tag.split('-').next().unwrap_or_default())
 }
 
-/// Every code of the language `code` is one of, in lower case, each with
-/// `code`'s region (`pt-BR` is `por-br` too); `code` alone where it isn't
-/// known.
-fn codes_of(code: &str) -> Vec<String> {
-    let mut code = hyphened(code);
-    if BRAZILIAN.contains(&&*code) {
-        "por-br".clone_into(&mut code);
-    }
-    let (base, region) = code.split_at(code.find('-').unwrap_or(code.len()));
-    let codes = codes(base);
-    let mut every: Vec<String> = codes.iter().map(|c| format!("{c}{region}")).collect();
-    if codes.is_empty() {
-        every.push(code);
-    } else if codes.contains(&"por") && matches!(region, "" | "-br") {
-        every.extend(BRAZILIAN.map(str::to_owned));
-    }
-    every
+/// The language an app chose, by any of its codes, as Bosh keeps one set:
+/// by its two letters. `None` for one that isn't in the list.
+pub(crate) fn tag_of(code: &str) -> Option<&'static str> {
+    listed(code).map(|(_, two, ..)| *two)
 }
 
 /// A language as Jellyfin's `CultureDto` has it.
@@ -228,5 +216,13 @@ mod tests {
         assert_eq!((name_of("ab"), code_of("ab")), (None, "abk".to_owned()), "one the list doesn't have");
         assert_eq!(code_of("tlh"), "tlh", "one not known");
         assert_eq!(code_of("POB"), "por", "Brazil's, as downloaders have it");
+        for (tag, told) in
+            [("pt-BR", "por"), ("zh_Hant", "chi"), ("nb", "nob"), ("en", "eng"), ("yue", "yue"), ("", "")]
+        {
+            assert_eq!(code_told(tag), told, "{tag}");
+        }
+        for (code, tag) in [("fre", Some("fr")), ("FRA", Some("fr")), ("pt", Some("pt")), ("pt-BR", None), ("", None)] {
+            assert_eq!(tag_of(code), tag, "{code}");
+        }
     }
 }

@@ -20,7 +20,6 @@ mod choices;
 pub mod decide;
 pub mod downloads;
 pub mod history;
-pub mod language;
 mod limits_changes;
 pub mod live;
 pub mod machine;
@@ -44,6 +43,7 @@ pub mod traffic;
 pub mod transcoder;
 
 pub use automatic::{Downloaded, Lowered, Measures, Wait};
+pub use catalog::language;
 pub use decide::{Asked, Delivery, Method, NoCopy, Reason};
 pub use downloads::Downloads;
 pub use history::{DeviceAbout, DeviceKind, HistoryChoices, HistoryFilter, HistoryPage, Keep, KeptOut, Play, Pruned};

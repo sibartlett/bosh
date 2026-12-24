@@ -1085,7 +1085,11 @@ listed, so its works follow the library:
   audience's, the person's own), duration, resolution, HDR, edition, audio
   and subtitle languages; with is, is not, contains, before, after,
   between. Days are the server's time zone's, as Coming soon counts them:
-  "today" and a date's day begin at its midnight.
+  "today" and a date's day begin at its midnight. A language is found by any
+  of its codes, whichever a file's tracks have (`fr`, `fre`, `fra`), and in
+  every region (`pt-BR` and `pt_BR` are Portuguese), as Jellyfin apps'
+  filters find it ([jellyfin.md](jellyfin.md#browsing)); "is not" leaves the
+  same titles out. A rule names no region.
 - **The viewer's own data**: unwatched, in progress, watched, times
   watched, last watched, rated, in My List. These are evaluated for the
   profile looking, so one collection shows each person their own; a
