@@ -9951,7 +9951,7 @@
           {
             "name": "failures",
             "in": "query",
-            "description": "Only runs that failed (once or for good), or had items that failed.",
+            "description": "Only runs that failed (once or for good), or had items that failed,\nbut not seek previews' whose failed items were all named again by a\nlater run of the same job the same night (`failed_again`).",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -49174,9 +49174,14 @@
         "description": "An item a run named.",
         "required": [
           "item",
-          "retried"
+          "retried",
+          "again"
         ],
         "properties": {
+          "again": {
+            "type": "boolean",
+            "description": "For seek previews: a later run of the same job named it again the\nsame night, so it's one of its run's `done_again` or `failed_again`."
+          },
           "error": {
             "type": [
               "string",
@@ -49435,7 +49440,7 @@
               "string",
               "null"
             ],
-            "description": "Passed as `after`, the next page; none at the end."
+            "description": "Passed as `after`, the next page; none at the end. With `failures`,\na page can come short, even empty, with a next one, where a great\nmany runs were left out."
           }
         }
       },

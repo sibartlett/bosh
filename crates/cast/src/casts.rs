@@ -321,7 +321,6 @@ impl Casting {
                             channel: None,
                         },
                     );
-                    menu::changed(&state, &key);
                     (Ok(loaded), false)
                 }
                 Err(tried) => {
@@ -368,6 +367,9 @@ impl Casting {
                 return Err(CastError::Failed("casting.failed.didntPlay"));
             }
         };
+        self.inner.playback.queue_taken(played.session);
+        // Said once it has its queue, to be shown with it.
+        menu::changed(&self.state(), &key);
         tracing::info!("a work is cast to a device ({:?})", device.protocol);
         let following = Following {
             casting: self.clone(),
@@ -396,6 +398,18 @@ impl Casting {
             others.into_iter().zip(seen).filter(|(_, sees)| *sees).map(|(p, _)| p).collect();
         shown_to.insert(caster.profile);
         shown_to
+    }
+
+    /// The session `profile` casts to the device now, a title not a channel.
+    fn title_on(&self, device: &Found, profile: Uuid) -> Option<Uuid> {
+        let state = self.state();
+        state
+            .sessions
+            .iter()
+            .find(|(_, live)| {
+                live.device.key() == device.key() && live.caster.profile == profile && live.channel.is_none()
+            })
+            .map(|(session, _)| *session)
     }
 
     /// Tries the device's own profile, then its kind's basic one should it
@@ -430,21 +444,9 @@ impl Casting {
         let basic = Model::basic(device.protocol);
         let refused = identity.as_ref().is_some_and(|i| self.state().refused.contains(i));
         let first = if refused { basic } else { model };
-        let mut attempt = Attempt {
-            casting: self,
-            caster,
-            cast,
-            device,
-            title,
-            base,
-            ours,
-            started,
-            launched,
-            carries: None,
-            tried: Mutex::default(),
-        };
         // Before the first try, which may end it to make room.
-        attempt.carries = attempt.on_device();
+        let carries = self.title_on(device, caster.profile);
+        let attempt = Attempt { casting: self, caster, cast, device, title, base, ours, started, launched, carries };
         match attempt.play(first).await {
             Err(Tried::Refused) if first != basic => {
                 tracing::info!("a device refused its stream: it is sent the basic one");
@@ -651,11 +653,10 @@ struct Attempt<'a> {
     ours: &'a CancellationToken,
     started: &'a StartedSession,
     launched: &'a Mutex<Option<String>>,
-    /// The session whose play every try carries on: what the caster's
+    /// The session whose play every try carries on, and whose queue the one
+    /// that plays takes over, unless one was moved here: what the caster's
     /// profile played on the device as the cast was asked for.
     carries: Option<Uuid>,
-    /// The last try's session.
-    tried: Mutex<Option<Uuid>>,
 }
 
 impl Attempt<'_> {
@@ -718,29 +719,6 @@ impl Attempt<'_> {
         self.ask_at(model, asked, subtitles, self.cast.start_ms).await
     }
 
-    /// The session whose queue the next try takes over: this cast's last
-    /// try's, which took it and may have ended since, else the one moved to
-    /// it, else what the caster's profile plays on the device now.
-    fn queue_from(&self) -> Option<Uuid> {
-        let tried = *self.tried.lock().unwrap_or_else(PoisonError::into_inner);
-        tried.or(self.cast.queue_from).or_else(|| self.on_device())
-    }
-
-    /// The session the caster's profile casts to the device now, a title
-    /// not a channel.
-    fn on_device(&self) -> Option<Uuid> {
-        let state = self.casting.state();
-        state
-            .sessions
-            .iter()
-            .find(|(_, live)| {
-                live.device.key() == self.device.key()
-                    && live.caster.profile == self.caster.profile
-                    && live.channel.is_none()
-            })
-            .map(|(session, _)| *session)
-    }
-
     async fn ask_at(
         &self,
         model: Model,
@@ -782,10 +760,12 @@ impl Attempt<'_> {
                 cast_by: Some(self.caster.profile),
             },
             // The queue moved here, else the one of what the caster's
-            // profile plays on the device now: each try is a device of its
-            // own to playback, and the queue goes with what plays.
+            // profile plays on the device: each try is a device of its own
+            // to playback, and the queue goes with the one that plays. A
+            // cast refused in every stream leaves it where it was.
             queued: playback::Queued {
-                queue_from: self.queue_from(),
+                queue_from: self.cast.queue_from.or(self.carries),
+                once_plays: true,
                 from: self.cast.from,
                 ..playback::Queued::default()
             },
@@ -821,7 +801,6 @@ impl Attempt<'_> {
             played => played,
         };
         let played = played.map_err(|err| Tried::Error(play_error(err)))?;
-        *self.tried.lock().unwrap_or_else(PoisonError::into_inner) = Some(played.session);
         // Known at once, to be ended should the cast be given up.
         *self.started.lock().unwrap_or_else(PoisonError::into_inner) =
             Some((played.session, played.start_ms, played.key.clone()));

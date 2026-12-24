@@ -167,8 +167,12 @@ test("several requests all go, and any failure shows", async () => {
       if (!ok) throw new Error(name);
     });
   await expect(settle([go("a", true), go("b", true)])).resolves.toBe(2);
-  await expect(settle([go("c", false), go("d", true)])).rejects.toThrow("c");
-  expect(asked).toEqual(["a", "b", "c", "d"]);
+  const onSome = vi.fn();
+  await expect(settle([go("c", false), go("d", true)], onSome)).rejects.toThrow("c");
+  expect(onSome).toHaveBeenCalledTimes(1);
+  await expect(settle([go("f", false)], onSome)).rejects.toThrow("f");
+  expect(onSome).toHaveBeenCalledTimes(1);
+  expect(asked).toEqual(["a", "b", "c", "d", "f"]);
   await expect(settle([])).resolves.toBe(0);
   // What finished or went meanwhile isn't a failure.
   await expect(settle([Promise.reject(new Failure(404, "gone")), go("e", true)])).resolves.toBe(2);
@@ -709,12 +713,13 @@ test("History: a row per run by day, a night of seek previews as one row, failur
     error,
     retried: false,
   });
+  const again = (n: number, error?: string) => ({ ...item(n, error), again: true });
   const items = (id: string, list: ReturnType<typeof item>[]) => () => ({
     status: 200,
     body: { run: run("playback.previews", { id }), retries: true, items: list },
   });
   signedIn({
-    "GET /api/v1/jobs/runs/n1/items": items("n1", [item(1), item(2), item(4), item(5, "unreadable")]),
+    "GET /api/v1/jobs/runs/n1/items": items("n1", [item(1), again(2), again(4), again(5, "unreadable")]),
     // Video 2 given way to, and made again by the night's second run; which couldn't make 4, and made 5.
     "GET /api/v1/jobs/runs/n2/items": items("n2", [item(2), item(3), item(4, "unreadable"), item(5)]),
     "GET /api/v1/jobs/runs": (_, url) => {
@@ -754,7 +759,7 @@ test("History: a row per run by day, a night of seek previews as one row, failur
     within(list)
       .getAllByRole("listitem")
       .map((li) => li.textContent),
-  ).toEqual(["Video 1", "Video 2", "Video 5", "Video 3", "And 126 more"]);
+  ).toEqual(["Video 1", "Video 2", "Video 3", "Video 5", "And 126 more"]);
   expect(within(history).getByText("The disk reported an error while reading it.")).toBeTruthy();
   expect(within(history).getByText("/media/Movies/Fall 2.mkv")).toBeTruthy();
 
@@ -968,13 +973,12 @@ test("Past runs: a kind that has only checked shows its days of checks", async (
   expect(screen.queryByText("Nothing here yet.")).toBeNull();
 });
 
-test("Past runs: with failures only, a page of nights whose failures were made since goes on to the next", async () => {
-  const made = run("playback.previews", { id: "made", done: 3, failed: 1, failed_again: 1 });
+test("Past runs: with failures only, a first page with nothing to list goes on to the next", async () => {
   let earlier: Run[] = [run("playback.probe", { id: "bad", outcome: "gave_up", error: "It isn't a video." })];
   signedIn({
     "GET /api/v1/jobs/runs": (_, url) => ({
       status: 200,
-      body: url.searchParams.get("after") ? { items: earlier } : { items: [made], next: "more" },
+      body: url.searchParams.get("after") ? { items: earlier } : { items: [], next: "more" },
     }),
   });
   start("/activity/tasks?show=failed");
@@ -988,18 +992,286 @@ test("Past runs: with failures only, a page of nights whose failures were made s
 });
 
 test("Past runs: nothing isn't said to have failed when the earlier ones can't be read", async () => {
-  const made = run("playback.previews", { done: 3, failed: 1, failed_again: 1 });
   signedIn({
     "GET /api/v1/jobs/runs": (_, url) =>
       url.searchParams.get("after")
         ? { status: 400, body: { code: "bad_request", message: "That page is gone." } }
-        : { status: 200, body: { items: [made], next: "more" } },
+        : { status: 200, body: { items: [], next: "more" } },
   });
   start("/activity/tasks?show=failed");
   expect(await screen.findByText("That page is gone.", {}, { timeout: 8_000 })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Show earlier" })).toBeTruthy();
   expect(screen.queryByText("Nothing failed.")).toBeNull();
 }, 15_000);
+
+/**
+ * A button pressed by keyboard, whose request is held until focus has gone, if it's to: a browser
+ * lets go of a button's focus as it's disabled, and the tests' own doesn't.
+ */
+function held() {
+  let gone = Promise.resolve();
+  return {
+    pressed: () => gone,
+    press: async (button: HTMLButtonElement, meanwhile?: () => void) => {
+      let go = () => {};
+      gone = new Promise((resolve) => (go = resolve));
+      button.focus();
+      await userEvent.keyboard("{Enter}");
+      if (button.disabled) button.blur();
+      meanwhile?.();
+      go();
+    },
+  };
+}
+
+test("Past runs: a night's Which lists the videos its row counts, not one a later run made again", async () => {
+  const first = run("playback.previews", { id: "first", done: 2, done_again: 1, failed: 1 });
+  signedIn({
+    // With failures only, the later run, which made everything, isn't among them.
+    "GET /api/v1/jobs/runs": () => ({ status: 200, body: { items: [first] } }),
+    "GET /api/v1/jobs/runs/first/items": () => ({
+      status: 200,
+      body: {
+        run: first,
+        retries: false,
+        items: [
+          { item: "a", title: "Heat (1995)", path: "/m/Heat.mkv", error: null, retried: false, again: false },
+          { item: "b", title: "Ronin (1998)", path: "/m/Ronin.mkv", error: null, retried: false, again: true },
+          { item: "c", title: "Tenet (2020)", path: "/m/Tenet.mkv", error: "unreadable", retried: false, again: false },
+        ],
+      },
+    }),
+  });
+  start("/activity/tasks?show=failed");
+  expect(await screen.findByText("1 video")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Which" }));
+  expect(await screen.findByText("Heat (1995)")).toBeTruthy();
+  expect(screen.queryByText("Ronin (1998)")).toBeNull();
+});
+
+test("Past runs: a night's open Which stays shown while a later run changes what it counts", async () => {
+  let first = run("playback.previews", { id: "first", done: 2 });
+  const stopped = run("playback.probe", { id: "stopped", job: "j", outcome: "failed", error: "The disk was away." });
+  let answer = () => {};
+  const later = new Promise<void>((resolve) => (answer = resolve));
+  const item = (id: string, again: boolean) => ({
+    item: id,
+    title: id,
+    path: `/m/${id}.mkv`,
+    error: null,
+    retried: false,
+    again,
+  });
+  signedIn({
+    "GET /api/v1/jobs/runs": () => ({ status: 200, body: { items: [stopped, first] } }),
+    "GET /api/v1/jobs/runs/first/items": async () => {
+      const again = first.done_again === 1;
+      if (again) await later;
+      return { status: 200, body: { run: first, retries: false, items: [item("Heat", false), item("Ronin", again)] } };
+    },
+    "POST /api/v1/jobs/j/run-now": () => {
+      first = { ...first, done_again: 1 };
+      return { status: 202, body: {} };
+    },
+    "GET /api/v1/jobs": () => ({
+      status: 200,
+      body: {
+        ...queue,
+        retrying: [
+          {
+            id: "j",
+            kind: "playback.probe",
+            class: "new",
+            queued: ago(HOUR),
+            attempts: 1,
+            next: soon(HOUR),
+            error: "x",
+          },
+        ],
+      },
+    }),
+  });
+  start("/activity/tasks");
+  await userEvent.click(await screen.findByRole("button", { name: "Which" }));
+  expect(await screen.findByText("Ronin")).toBeTruthy();
+  // The page is read again, and the night's row says one fewer.
+  await userEvent.click(screen.getByRole("button", { name: "Try again: Reading files" }));
+  expect(await screen.findByText("1 video")).toBeTruthy();
+  expect(screen.getByText("Heat")).toBeTruthy();
+  answer();
+  await waitFor(() => expect(screen.queryByText("Ronin")).toBeNull());
+  expect(screen.getByText("Heat")).toBeTruthy();
+});
+
+test("Past runs: a video two runs of a night made is listed once, though only one's answer says so yet", async () => {
+  const [first, second] = ["first", "second"].map((id) => run("playback.previews", { id, done: 1 }));
+  const items = (of: Run) => ({
+    run: of,
+    retries: false,
+    items: [{ item: "a", title: "Heat", path: "/m/Heat.mkv", error: null, retried: false, again: false }],
+  });
+  signedIn({
+    "GET /api/v1/jobs/runs": () => ({ status: 200, body: { items: [second, first] } }),
+    "GET /api/v1/jobs/runs/first/items": () => ({ status: 200, body: items(first!) }),
+    "GET /api/v1/jobs/runs/second/items": () => ({ status: 200, body: items(second!) }),
+  });
+  start("/activity/tasks");
+  await userEvent.click(await screen.findByRole("button", { name: "Which" }));
+  expect(await screen.findAllByText("Heat")).toHaveLength(1);
+});
+
+test("Past runs: Show earlier reads on past pages that add no row, and stops at the last", async () => {
+  const failed = (id: string, hours: number) =>
+    run("playback.probe", { id, outcome: "gave_up", error: `${id} isn't a video.`, ended: ago(hours * HOUR) });
+  const pages: Record<string, { items: Run[]; next?: string }> = {
+    "": { items: [failed("A", 1)], next: "2" },
+    // The most the server reads at once had nothing to list.
+    "2": { items: [], next: "3" },
+    "3": { items: [], next: "4" },
+    "4": { items: [failed("B", 2)], next: "5" },
+    "5": { items: [], next: "6" },
+    "6": { items: [] },
+  };
+  const sent = signedIn({
+    "GET /api/v1/jobs/runs": (_, url) => ({ status: 200, body: pages[url.searchParams.get("after") ?? ""] }),
+  });
+  const asked = () => sent.filter((s) => s.route === "GET /api/v1/jobs/runs").length;
+  start("/activity/tasks?show=failed");
+  expect(await screen.findByText("A isn't a video.")).toBeTruthy();
+  const before = asked();
+  await userEvent.click(screen.getByRole("button", { name: "Show earlier" }));
+  expect(await screen.findByText("B isn't a video.")).toBeTruthy();
+  expect(asked() - before).toBe(3);
+  // It doesn't go on by itself once it has brought something.
+  await userEvent.click(await screen.findByRole("button", { name: "Show earlier" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: /^(Show earlier|Loading…)$/ })).toBeNull());
+  expect(asked() - before).toBe(5);
+});
+
+test("Try them again with only some accepted keeps its place: See which, or the button when none were", async () => {
+  let answer = previews({ state: "done", to_go: 0, done: 7162, failed: 2 });
+  const refused = { status: 503, body: { code: "unavailable", message: "The transcoder isn't answering." } };
+  let takes = false;
+  const busy = held();
+  signedIn({
+    "GET /api/v1/libraries/background": () => ({ status: 200, body: { quiet_hours: hours, kinds: [answer] } }),
+    "GET /api/v1/libraries/background/previews/failed": () => ({
+      status: 200,
+      body: { total: 2, items: [failure("a"), failure("b")] },
+    }),
+    "POST /api/v1/libraries/background/previews/failed/a/retry": async () => {
+      await busy.pressed();
+      if (!takes) return refused;
+      answer = { ...answer, failed: 1, retrying: [{ file: "a", making: false, title: "Heat" }] };
+      return { status: 204 };
+    },
+    "POST /api/v1/libraries/background/previews/failed/b/retry": () => refused,
+  });
+  start("/activity/tasks");
+  const again = async () =>
+    within(await card("Seek previews")).findByRole<HTMLButtonElement>("button", {
+      name: "Seek previews: try the failures again",
+    });
+  const press = async () => busy.press(await again());
+  await press();
+  await screen.findByText("The transcoder isn't answering.");
+  await waitFor(async () => expect(document.activeElement).toBe(await again()));
+
+  takes = true;
+  await press();
+  await screen.findByText(/^Trying it again|^Trying 1 video again|^Trying the video again/);
+  const which = within(await card("Seek previews")).getByRole("button", { name: "Seek previews: see which failed" });
+  await waitFor(() => expect(document.activeElement).toBe(which));
+});
+
+test("Try them again goes to See which though its button went before every answer came", async () => {
+  let answer = previews({ state: "done", to_go: 0, done: 7162, failed: 2 });
+  let last = () => {};
+  const held = new Promise<void>((resolve) => (last = resolve));
+  signedIn({
+    "GET /api/v1/libraries/background": () => ({ status: 200, body: { quiet_hours: hours, kinds: [answer] } }),
+    "GET /api/v1/libraries/background/previews/failed": () => ({
+      status: 200,
+      body: { total: 2, items: [failure("a"), failure("b")] },
+    }),
+    "POST /api/v1/libraries/background/previews/failed/a/retry": () => {
+      answer = { ...answer, failed: 1, retrying: [{ file: "a", making: false, title: "Heat" }] };
+      return { status: 204 };
+    },
+    "POST /api/v1/libraries/background/previews/failed/b/retry": async () => {
+      await held;
+      return { status: 204 };
+    },
+  });
+  start("/activity/tasks");
+  const seek = await card("Seek previews");
+  const again = await within(seek).findByRole("button", { name: "Seek previews: try the failures again" });
+  again.focus();
+  await userEvent.keyboard("{Enter}");
+  // The page is read again meanwhile, as it is every few seconds.
+  await waitFor(() => expect(again.isConnected).toBe(false), { timeout: 8_000 });
+  last();
+  const which = within(await card("Seek previews")).getByRole("button", { name: "Seek previews: see which failed" });
+  await waitFor(() => expect(document.activeElement).toBe(which));
+}, 15_000);
+
+test("Try them again leaves focus where it was moved to meanwhile", async () => {
+  let answer = previews({ state: "done", to_go: 0, done: 7162, failed: 1 });
+  const busy = held();
+  signedIn({
+    "GET /api/v1/libraries/background": () => ({ status: 200, body: { quiet_hours: hours, kinds: [answer] } }),
+    "GET /api/v1/libraries/background/previews/failed": () => ({
+      status: 200,
+      body: { total: 1, items: [failure("a")] },
+    }),
+    "POST /api/v1/libraries/background/previews/failed/a/retry": async () => {
+      await busy.pressed();
+      answer = { ...answer, failed: 0, retrying: [{ file: "a", making: false, title: "Heat" }] };
+      return { status: 204 };
+    },
+  });
+  start("/activity/tasks");
+  const again = await within(await card("Seek previews")).findByRole<HTMLButtonElement>("button", {
+    name: "Seek previews: try the failures again",
+  });
+  const kind = screen.getByRole("combobox", { name: "Kind" });
+  await busy.press(again, () => kind.focus());
+  await waitFor(() => expect(again.isConnected).toBe(false));
+  expect(document.activeElement).toBe(kind);
+});
+
+test("Past runs: Try them again keeps its place in the row, whether it goes or stays", async () => {
+  let refuse = true;
+  let retried = false;
+  const busy = held();
+  const read = run("playback.probe", { id: "r", done: 40, failed: 2 });
+  const item = (id: string) => ({ item: id, title: id, path: `/m/${id}.mkv`, error: "ffprobe", retried, again: false });
+  signedIn({
+    "GET /api/v1/jobs/runs": () => ({ status: 200, body: { items: [read] } }),
+    "GET /api/v1/jobs/runs/r/items": () => ({
+      status: 200,
+      body: { run: read, retries: true, items: [item("Heat"), item("Ronin")] },
+    }),
+    "POST /api/v1/jobs/runs/r/retry": async () => {
+      await busy.pressed();
+      if (refuse) return { status: 503, body: { code: "unavailable", message: "Try again soon." } };
+      // One was done since: only the other is tried, and neither is offered again.
+      retried = true;
+      return { status: 202, body: { retried: 1 } };
+    },
+  });
+  start("/activity/tasks");
+  const which = await screen.findByRole("button", { name: "Which" });
+  await userEvent.click(which);
+  const name = "Try the files that failed again: Reading files";
+  const press = async () => busy.press(await screen.findByRole<HTMLButtonElement>("button", { name }));
+  await press();
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name })));
+  refuse = false;
+  await press();
+  await waitFor(() => expect(screen.queryByRole("button", { name })).toBeNull());
+  expect(document.activeElement).toBe(which);
+});
 
 test("a row that moves group stays busy, keeps focus, and says what went wrong in its new place", async () => {
   let answer = previews();
