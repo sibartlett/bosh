@@ -7,7 +7,8 @@
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { api, BACKGROUND, call } from "../api";
-import { begunFor, forNow, movedOnFrom, noteIfMovedOn, profileNow } from "../askedAs";
+import { begunFor, movedOnFrom, noteIfMovedOn, profileNow } from "../askedAs";
+import { librariesQuery } from "../shell";
 import { connectionsQuery, type Connection } from "./tmdb";
 
 /** A connection as Test left it: saved since, `updated` is another. */
@@ -60,6 +61,18 @@ export async function takeBack(client: QueryClient, by: string | null, { id, upd
   void client.invalidateQueries({ queryKey: connectionsQuery.queryKey });
 }
 
+/** A library's import target, as the server has it. */
+type Target = { connection: string; root_folder?: string | null } | null;
+
+export function targetQuery(library: string) {
+  return {
+    queryKey: ["settings", "import-target", library],
+    queryFn: async (): Promise<Target> =>
+      (await call(api.GET("/api/v1/libraries/{id}/import-target", { params: { path: { id: library } } })))
+        .import_target ?? null,
+  };
+}
+
 /** Takes back what this profile's Tests left here earlier, as `takeBack` couldn't. */
 export function useTakeBackLeft() {
   const client = useQueryClient();
@@ -73,17 +86,20 @@ async function takeBackLeft(client: QueryClient) {
   const by = profileNow();
   const left = readLeft().filter((l) => l.by === by);
   if (!left.length) return;
-  const ask = forNow(<T>(send: () => Promise<T>) => send());
-  const { items } = await ask(() => call(api.GET("/api/v1/connections")));
-  const libraries = await ask(() => call(api.GET("/api/v1/libraries")));
+  // Asked afresh, as somebody may have just saved it, and all as the one who left it.
+  const ask = <T>(send: () => Promise<T>) => begunFor(by, send);
+  const { items } = await ask(connectionsQuery.queryFn);
+  const untouched = left.filter(({ id, updated }) => items.some((c) => c.id === id && c.updated === updated));
+  left.filter((l) => !untouched.includes(l)).forEach(({ id }) => forget(id));
+  if (!untouched.length) return;
+  const libraries = await ask(librariesQuery.queryFn);
   const targets = await Promise.all(
     libraries.items
       .filter((l) => l.kind === "movies" || l.kind === "shows")
-      .map(({ id }) => ask(() => call(api.GET("/api/v1/libraries/{id}/import-target", { params: { path: { id } } })))),
+      .map(({ id }) => ask(targetQuery(id).queryFn)),
   );
-  for (const { id, updated } of left) {
-    const untouched = items.some((c) => c.id === id && c.updated === updated);
-    if (untouched && !targets.some((t) => t.import_target?.connection === id)) await ask(() => remove(id));
+  for (const { id } of untouched) {
+    if (!targets.some((target) => target?.connection === id)) await ask(() => remove(id));
     forget(id);
   }
   void client.invalidateQueries({ queryKey: connectionsQuery.queryKey });

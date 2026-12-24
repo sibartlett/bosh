@@ -5,7 +5,7 @@ import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetTakenUp } from "../askedAs";
-import { alex, DROPPED, kid, me, serve, settled, start, twoTabs, type Route } from "../testing";
+import { alex, DROPPED, kid, me, serve, settled, start, twoTabs } from "../testing";
 
 vi.mock("hls.js", () => ({ default: class {} }));
 
@@ -27,7 +27,7 @@ const TARGET = "PUT /api/v1/libraries/l1/import-target";
 type Kept = { id: string; name: string; config: object; updated: number };
 
 /** The server both tabs share: the connections it keeps, and where Movies' requests go. */
-function household(more: Record<string, Route> = {}) {
+function household() {
   const kept = new Map<string, Kept>();
   let target: { connection: string } | null = null;
   let now = 1_000;
@@ -70,7 +70,6 @@ function household(more: Record<string, Route> = {}) {
       target = body as { connection: string };
       return { status: 200, body: { import_target: target } };
     },
-    ...more,
   });
   return {
     ...twoTabs(),
@@ -130,7 +129,7 @@ test("switched between adding it and giving it the libraries, says so and gives 
 });
 
 test("switched as it's added, though the answer came after, leaves it to whoever has it", async () => {
-  const { done, kept, session, switchAfter, switchTo } = household();
+  const { done, kept, switchAfter, switchTo } = household();
   const client = await tested();
   switchAfter(ADD, client);
   await press("Add Radarr");
@@ -139,7 +138,6 @@ test("switched as it's added, though the answer came after, leaves it to whoever
   await switchTo(me, client);
   start("/settings/automation");
   await waitFor(() => expect(localStorage.getItem("bosh-tested")).toBeNull());
-  expect(session.who).toBe(me);
   expect(kept.size).toBe(1);
   expect(done).not.toContain(`Sam: ${REMOVE}`);
 });

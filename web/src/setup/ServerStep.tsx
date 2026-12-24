@@ -121,14 +121,15 @@ function ServerForm(
     setSaving(true);
     setFailure(null);
     saveKey.reset();
-    let kept = false;
     const settings = async () => {
       const answer = await call(
         api.PATCH("/api/v1/server/settings", {
           body: { name: trimmed, language, country, time_zone: zoneFromHost ? null : zone },
         }),
-      );
-      kept = true;
+      ).catch((error: unknown) => {
+        setFailure(error);
+        throw error;
+      });
       client.setQueryData(serverSettingsQuery.queryKey, answer.settings);
       void client.invalidateQueries({ queryKey: serverQuery.queryKey });
       // Who's signed in carries the server's country, where ratings start.
@@ -137,9 +138,8 @@ function ServerForm(
     const typedKey = asksKey && key.trim();
     try {
       await inTurn([settings, ...(typedKey ? [() => saveKey.mutateAsync(typedKey)] : [])]);
-    } catch (error) {
+    } catch {
       // The key's failure is the mutation's, said beside the key.
-      if (!kept) setFailure(error);
       setSaving(false);
       return requestAnimationFrame(() => focusFirst(form));
     }

@@ -32,7 +32,7 @@ import {
   useErrorFocus,
 } from "../ui";
 import { AreaHead, fieldError, Section, useFlash, useSay } from "./common";
-import { takeBack, useTakeBackLeft, type Tested } from "./tested";
+import { takeBack, targetQuery, useTakeBackLeft, type Tested } from "./tested";
 import { connectionsQuery, type Connection } from "./tmdb";
 
 /** The services, by their integrations' ids. */
@@ -224,18 +224,6 @@ function ConnectionRow({ connection: c }: { connection: Connection }) {
       </Link>
     </li>
   );
-}
-
-/** A library's import target, as the server has it. */
-type Target = { connection: string; root_folder?: string | null } | null;
-
-function targetQuery(library: string) {
-  return {
-    queryKey: ["settings", "import-target", library],
-    queryFn: async (): Promise<Target> =>
-      (await call(api.GET("/api/v1/libraries/{id}/import-target", { params: { path: { id: library } } })))
-        .import_target ?? null,
-  };
 }
 
 /** Where requests go: each movies and shows library, its connection and root folder, and Change. */
@@ -637,21 +625,22 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
   });
   const [form] = useErrorFocus({ error: nameRefused, isPending: test.isPending || save.isPending });
   const drop = useMutation({
-    mutationFn: async (made: Tested | void) => {
-      if (made) await takeBack(client, by, made);
-      else await call(api.DELETE("/api/v1/connections/{id}", { params: { path: { id } } }));
-    },
+    mutationFn: () => call(api.DELETE("/api/v1/connections/{id}", { params: { path: { id } } })),
     onSuccess: () => {
       afterChange();
       void client.invalidateQueries({ queryKey: ["settings", "import-target"] });
     },
+  });
+  const undo = useMutation({
+    mutationFn: (made: Tested) => takeBack(client, by, made),
+    onSuccess: afterChange,
   });
   const cancel = async () => {
     // A new one kept by Test goes again.
     const made = unfinished.current;
     if (made) {
       unfinished.current = null;
-      await drop.mutateAsync(made).catch(() => undefined);
+      await undo.mutateAsync(made);
       // The page is another's by now, or was left for another.
       if (left.current) return;
     }
@@ -776,7 +765,11 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
           >
             {saved ? t("automation.save") : t("automation.add", { name })}
           </Button>
-          <Button kind="quiet" onClick={() => void cancel()} disabled={drop.isPending || save.isPending}>
+          <Button
+            kind="quiet"
+            onClick={() => void cancel()}
+            disabled={undo.isPending || drop.isPending || save.isPending}
+          >
             {t("automation.cancel")}
           </Button>
           {saved && (
@@ -883,19 +876,18 @@ function freeName(name: string, taken: Connection[]): string {
 
 /** Each library of the service's kind with nowhere to send requests sends them to `connection`. */
 function adoptLibraries(client: ReturnType<typeof useQueryClient>, connection: string, service: Service) {
-  const adopt = ({ id }: Library) => {
-    const params = { path: { id } };
-    return [
-      () => call(api.GET("/api/v1/libraries/{id}/import-target", { params })),
-      async (now: unknown) => {
-        if ((now as { import_target?: Target }).import_target) return;
-        await call(api.PUT("/api/v1/libraries/{id}/import-target", { params, body: { connection } }));
-        void client.invalidateQueries({ queryKey: ["settings", "import-target", id] });
+  // Asked for directly: what the page keeps may be the next profile's by then.
+  const adopt = ({ id }: Library) =>
+    inTurn([
+      () => targetQuery(id).queryFn(),
+      async (target) => {
+        if (target) return;
+        await call(api.PUT("/api/v1/libraries/{id}/import-target", { params: { path: { id } }, body: { connection } }));
+        void client.invalidateQueries({ queryKey: targetQuery(id).queryKey });
       },
-    ];
-  };
+    ]);
   return inTurn([
-    () => call(api.GET("/api/v1/libraries")),
-    ({ items }) => inTurn(items.filter((l) => l.kind === LIBRARY_KIND[service]).flatMap(adopt)),
+    () => librariesQuery.queryFn(),
+    ({ items }) => inTurn(items.filter((l) => l.kind === LIBRARY_KIND[service]).map((l) => () => adopt(l))),
   ]);
 }
