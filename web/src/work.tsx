@@ -58,6 +58,7 @@ import {
   size,
   timeLeft,
 } from "./format";
+import { useFocusNearby } from "./focusNearby";
 import { ForgetFiles, useUnplayable } from "./forgetFiles";
 import { Announcer, useSay } from "./settings/common";
 import { i18n, locale, t } from "./i18n";
@@ -1360,6 +1361,7 @@ export function MoreMenu(props: {
   const unplayable = useUnplayable(work.id, props.admin && open);
   const cantPlay = unplayable.missing + unplayable.offline;
   const [forgetting, setForgetting] = useState(false);
+  useFocusNearby(forgetting, trigger);
   return (
     <div className="more-group">
       <MenuButton
@@ -1472,10 +1474,7 @@ export function MoreMenu(props: {
         <ForgetFiles
           work={work.id}
           title={work.title}
-          onClose={() => {
-            setForgetting(false);
-            setTimeout(() => trigger.current?.focus(), 0);
-          }}
+          onClose={() => setForgetting(false)}
           onDone={(said) => {
             setForgetting(false);
             onDone({ tone: "good", title: said });

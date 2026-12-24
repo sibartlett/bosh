@@ -2675,6 +2675,8 @@ confirmed web-client session:
   sidebar link, then a top bar control if the sidebar is hidden. Left can
   reach the sidebar during loading. A late response leaves a choice the
   viewer has already made alone. An open dialog keeps focus inside it.
+  Where a question's button goes once its yes has been acted on (Forget,
+  Take away), focus moves to the control nearest it, with a keyboard too.
   A menu opened by its trigger (How it plays, More) is brought into sight
   whole, below the top bar and clear of search, no taller than the room
   there; its choices scroll within it, and moving focus among them

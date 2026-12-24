@@ -4,7 +4,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
-import { at, events, me, serve, settled, start, type Route } from "../testing";
+import { at, events, me, nextFrame, serve, settled, start, type Route } from "../testing";
 import { Icon, type IconName } from "../ui";
 
 /** The path an icon draws, to tell which icon a page shows. */
@@ -997,6 +997,60 @@ test.each([
   expect(screen.queryByRole("button", { name: "Forget files…" })).toBeNull();
   // The button that asked went too: focus is on the nearest left, its library's.
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("link", { name: "Edit Movies" })));
+});
+
+test("a folder's Forget confirmed leaves focus nearby once the folder is read again", async () => {
+  let gone = false;
+  let answer = () => {};
+  const again = new Promise<void>((resolve) => (answer = resolve));
+  signedIn({
+    "GET /api/v1/libraries/l1": async () => {
+      if (gone) await again;
+      return { status: 200, body: detail({ files: 6655, ...(gone ? {} : { missing: 120, holding: true }) }) };
+    },
+    "POST /api/v1/libraries/l1/locations/f1/forget-missing": () => {
+      gone = true;
+      return { status: 200, body: { files: 120 } };
+    },
+  });
+  start("/settings/libraries");
+  const ask = await screen.findByRole("button", { name: "Forget files…" });
+  await userEvent.click(ask);
+  await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Forget 120 files" }));
+  await waitFor(() => expect(document.activeElement).toBe(ask));
+  await nextFrame();
+  answer();
+  await waitFor(() => expect(ask.isConnected).toBe(false));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("link", { name: "Edit Movies" })));
+});
+
+test.each([["a keyboard"], ["a TV's remote"]])("a folder taken away leaves focus nearby, with %s", async (what) => {
+  if (what === "a TV's remote") localStorage.setItem("bosh-tv", "1");
+  let folders = [folder, { ...folder, id: "f2", root: "/media/More Movies" }];
+  let answer = () => {};
+  const again = new Promise<void>((resolve) => (answer = resolve));
+  signedIn({
+    "GET /api/v1/libraries/l1": async () => {
+      if (folders.length === 1) await again;
+      return { status: 200, body: { ...detail(), locations: folders } };
+    },
+    "DELETE /api/v1/libraries/l1/locations/f2": () => {
+      folders = [folder];
+      return { status: 204 };
+    },
+  });
+  start("/settings/libraries/l1");
+  const ask = await screen.findByRole("button", { name: "Take /media/More Movies away…" });
+  await userEvent.click(ask);
+  await userEvent.click(
+    within(await screen.findByRole("dialog")).getByRole("button", { name: "Take the folder away" }),
+  );
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(ask));
+  await nextFrame();
+  answer();
+  await waitFor(() => expect(ask.isConnected).toBe(false));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add a folder" })));
 });
 
 test("a folder's Forget backed out of gives focus back to what asked", async () => {

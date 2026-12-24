@@ -119,6 +119,9 @@ export async function settled(client: QueryClient) {
   } while (asking() > 0);
 }
 
+/** The next frame drawn: what waited for one, as focus after a dialog does, is done. */
+export const nextFrame = () => act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
+
 export const me = { account: { id: "a", name: "Sam" }, profile: { id: "p", name: "Sam", role: "owner" } };
 
 /**

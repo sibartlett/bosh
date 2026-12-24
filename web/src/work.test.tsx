@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetReads } from "./player/ahead";
-import { at, events, me, serve, settled, start, type Handler, type Route } from "./testing";
+import { at, events, me, nextFrame, serve, settled, start, type Handler, type Route } from "./testing";
 
 // The player isn't tested here.
 vi.mock("hls.js", () => ({ default: class {} }));
@@ -1637,6 +1637,39 @@ test("a work whose files are missing says so, not that a folder is out of reach,
   expect(client.getQueryState(["season", "s1", 1])?.isInvalidated).toBe(true);
 });
 
+test("Forget confirmed leaves focus on the control nearest the button, which goes once the page is read again", async () => {
+  let forgotten = false;
+  let answer = () => {};
+  const again = new Promise<void>((resolve) => (answer = resolve));
+  signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: missingTenet }),
+    "GET /api/v1/libraries/l1": () => libraryWith([location("o1", "/media/Movies", { missing: 1, holding: true })]),
+    "GET /api/v1/works/w1/unplayable": async () => {
+      if (!forgotten) return { status: 200, body: { missing: 1, offline: 0, playable: 0 } };
+      await again;
+      return { status: 200, body: { missing: 0, offline: 0, playable: 0 } };
+    },
+    "POST /api/v1/works/w1/forget": () => {
+      forgotten = true;
+      return { status: 200, body: { files: 1 } };
+    },
+  });
+  const user = userEvent.setup();
+  start("/works/w1");
+  const ask = await screen.findByRole("button", { name: "Forget files…" });
+  await user.click(ask);
+  await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Forget 1 file" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  // Still there until the page is read again: it has focus back.
+  await waitFor(() => expect(document.activeElement).toBe(ask));
+  await nextFrame();
+  answer();
+  await waitFor(() => expect(ask.isConnected).toBe(false));
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole("link", { name: "See the location in Settings" })),
+  );
+});
+
 test("a watcher is told a work's files are missing, with no Forget", async () => {
   const sent = signedIn(
     {
@@ -1720,6 +1753,8 @@ test("More offers an administrator Forget for a work that plays with a copy miss
   await user.click(within(dialog).getByRole("button", { name: "Forget 1 file" }));
   expect(await screen.findByText("Forgot 1 file.")).toBeTruthy();
   expect(sent.filter((s) => s.route === "POST /api/v1/works/w1/forget")).toHaveLength(1);
+  // Its item went with the menu: focus is on More.
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "More" })));
 });
 
 test("a member's More has no Forget, and nothing is asked of what can't play", async () => {

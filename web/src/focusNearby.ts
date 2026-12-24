@@ -1,0 +1,74 @@
+// Where focus goes when the button that asked a question goes, whether the
+// question was answered or closed by itself (DESIGN.md#focus-and-keyboard,
+// "Recovering focus").
+import { useLayoutEffect, type RefObject } from "react";
+import { putThere } from "./shell/tv";
+import { focusable } from "./ui/focusable";
+
+/** Whether nobody chose where focus is: nowhere, or where a TV's page put it when what had it went. */
+function lost(): boolean {
+  const at = document.activeElement;
+  return !at || at === document.body || putThere(at);
+}
+
+/**
+ * While `asking` a question, remembers what's around the button that asked
+ * it: `from`, for one opened from a menu that has closed, else what has
+ * focus. Once the question closes, focus is that button's again. If it goes,
+ * then or later (what it asked about went, here or on another screen), focus
+ * goes to the control that was nearest it (its row's, then its section's,
+ * then the page's) rather than nowhere, unless it was moved on meanwhile.
+ */
+export function useFocusNearby(asking: boolean, from?: RefObject<HTMLElement | null>) {
+  useLayoutEffect(() => {
+    if (!asking) return;
+    // The dialog, opened after this, takes focus from it.
+    const opener = from?.current ?? document.activeElement;
+    const main = opener?.closest("main");
+    if (!(opener instanceof HTMLElement) || !main) return;
+    const controls = [...main.querySelectorAll<HTMLElement>(focusable)];
+    const at = controls.indexOf(opener);
+    const nearest = [...controls.slice(at + 1), ...controls.slice(0, at).reverse()];
+    const around: Element[] = [];
+    for (let el = opener.parentElement; el && main.contains(el); el = el.parentElement) around.push(el);
+    const moveOn = () => {
+      const left = around
+        .filter((part) => part.isConnected)
+        // What's there now last, for a page drawn anew.
+        .flatMap((part) => [
+          ...nearest.filter((el) => part.contains(el)),
+          ...part.querySelectorAll<HTMLElement>(focusable),
+        ]);
+      for (const el of left) {
+        el.focus();
+        if (document.activeElement === el) return;
+      }
+    };
+    return () => {
+      requestAnimationFrame(() => {
+        // The browser gave it back, unless the button was in a menu.
+        if (opener.isConnected && lost()) opener.focus();
+        if (opener.isConnected && document.activeElement !== opener) return;
+        // What it asked about may go only once the page has been read again.
+        // A new page puts focus where it starts itself.
+        const page = location.pathname;
+        const gone = () => {
+          if (opener.isConnected) return;
+          stop();
+          if (lost() && location.pathname === page) moveOn();
+        };
+        const moved = () => {
+          if (opener.isConnected && document.activeElement !== opener) stop();
+        };
+        const watch = new MutationObserver(gone);
+        const stop = () => {
+          watch.disconnect();
+          document.removeEventListener("focusin", moved);
+        };
+        watch.observe(document.body, { childList: true, subtree: true });
+        document.addEventListener("focusin", moved);
+        gone();
+      });
+    };
+  }, [asking, from]);
+}
