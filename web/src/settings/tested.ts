@@ -2,13 +2,12 @@
 // (specs/web.md#two-tabs-one-session): its form takes it back as it's left.
 // Where that can't be, as the session is on another profile by then, this
 // browser remembers it, and it goes when the profile that tested it opens
-// Settings → Automation here again: never as another's, nor once anyone
-// saved it or sends a library's requests to it.
+// Settings → Automation here again: never as another's. The server leaves
+// one that anyone saved since, or that a library sends its requests to.
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { api, BACKGROUND, call } from "../api";
-import { begunFor, movedOnFrom, noteIfMovedOn, profileNow } from "../askedAs";
-import { librariesQuery } from "../shell";
+import { api, BACKGROUND, call, Failure } from "../api";
+import { begunFor, noteIfMovedOn, profileNow, SWITCHED } from "../askedAs";
 import { connectionsQuery, type Connection } from "./tmdb";
 
 /** A connection as Test left it: saved since, `updated` is another. */
@@ -36,29 +35,49 @@ function writeLeft(left: Left[]) {
 }
 
 const forget = (id: string) => writeLeft(readLeft().filter((l) => l.id !== id));
+const remember = (left: Left) => writeLeft([...readLeft().filter((l) => l.id !== left.id), left]);
 
-/** Removes one as the profile the page has as it's called; not a change of the person's, so not said if it's dropped. */
-const remove = (id: string, keepalive = false) =>
-  call(
-    api.DELETE("/api/v1/connections/{id}", {
-      params: { path: { id } },
-      headers: { [BACKGROUND]: "1" },
-      keepalive,
-    }),
-  );
+/** Gone already, or not to be removed: saved since, or used. */
+const isSettled = (error: unknown) =>
+  error instanceof Failure && (error.status === 404 || (error.status === 409 && error.code !== SWITCHED));
+
+/** Removes one as `by`, or remembers it. Not a change of the person's, so not said if it's dropped. */
+async function remove(by: string | null, { id, updated }: Tested, keepalive = false) {
+  const left = () => by && remember({ by, id, updated });
+  // The page may be gone before the answer.
+  if (keepalive) left();
+  try {
+    await begunFor(by, () =>
+      call(
+        api.DELETE("/api/v1/connections/{id}", {
+          params: { path: { id }, query: { updated } },
+          headers: { [BACKGROUND]: "1" },
+          keepalive,
+        }),
+      ),
+    );
+    forget(id);
+  } catch (error) {
+    if (isSettled(error)) forget(id);
+    else left();
+  }
+}
+
+async function refresh(client: QueryClient) {
+  const { queryKey } = connectionsQuery;
+  // A first read on its way would be waited for, and may still have it.
+  await client.cancelQueries({ queryKey });
+  await client.invalidateQueries({ queryKey });
+}
 
 /**
  * Takes back what `by`'s Test kept, its form left without adding it; later,
  * if it can't be now. Dropped by a switch in another tab, that's said.
  */
-export async function takeBack(client: QueryClient, by: string | null, { id, updated }: Tested, keepalive = false) {
-  const later = () => by && writeLeft([...readLeft().filter((l) => l.id !== id), { by, id, updated }]);
-  if (movedOnFrom(by)) {
-    later();
-    return noteIfMovedOn(by);
-  }
-  await begunFor(by, () => remove(id, keepalive)).catch(later);
-  void client.invalidateQueries({ queryKey: connectionsQuery.queryKey });
+export async function takeBack(client: QueryClient, by: string | null, made: Tested, keepalive = false) {
+  noteIfMovedOn(by);
+  await remove(by, made, keepalive);
+  void refresh(client);
 }
 
 /** A library's import target, as the server has it. */
@@ -77,30 +96,9 @@ export function targetQuery(library: string) {
 export function useTakeBackLeft() {
   const client = useQueryClient();
   useEffect(() => {
-    // Tried again at the next visit.
-    void takeBackLeft(client).catch(() => undefined);
+    const by = profileNow();
+    const left = readLeft().filter((l) => l.by === by);
+    // Those it can't are tried again at the next visit.
+    if (left.length) void Promise.all(left.map((l) => remove(by, l))).then(() => refresh(client));
   }, [client]);
-}
-
-async function takeBackLeft(client: QueryClient) {
-  const by = profileNow();
-  const left = readLeft().filter((l) => l.by === by);
-  if (!left.length) return;
-  // Asked afresh, as somebody may have just saved it, and all as the one who left it.
-  const ask = <T>(send: () => Promise<T>) => begunFor(by, send);
-  const { items } = await ask(connectionsQuery.queryFn);
-  const untouched = left.filter(({ id, updated }) => items.some((c) => c.id === id && c.updated === updated));
-  left.filter((l) => !untouched.includes(l)).forEach(({ id }) => forget(id));
-  if (!untouched.length) return;
-  const libraries = await ask(librariesQuery.queryFn);
-  const targets = await Promise.all(
-    libraries.items
-      .filter((l) => l.kind === "movies" || l.kind === "shows")
-      .map(({ id }) => ask(targetQuery(id).queryFn)),
-  );
-  for (const { id } of untouched) {
-    if (!targets.some((target) => target?.connection === id)) await ask(() => remove(id));
-    forget(id);
-  }
-  void client.invalidateQueries({ queryKey: connectionsQuery.queryKey });
 }

@@ -641,10 +641,12 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
     if (made) {
       unfinished.current = null;
       await undo.mutateAsync(made);
-      // The page is another's by now, or was left for another.
-      if (left.current) return;
+    } else if (!saved && id !== "") {
+      // Added, though it couldn't be given the libraries: gone too.
+      await drop.mutateAsync().catch(() => undefined);
     }
-    navigate(back);
+    // The page is another's by now, or was left for another.
+    if (!left.current) navigate(back);
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();

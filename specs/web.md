@@ -3021,9 +3021,10 @@ switch in all of them ([accounts.md](accounts.md#switching-profile)).
   - **A Radarr or Sonarr tested and not added** when the profile switches,
     here or in another tab, can't be removed as the profile that tested it
     any more. This browser remembers it (`web/src/settings/tested.ts`), and
-    it goes once that profile opens Settings → Automation here again. It
-    stays if anyone has saved it since (its `updated` is another), or sends
-    a library's requests to it.
+    it goes once that profile opens Settings → Automation, or its page to
+    add one, here again. The server leaves it if anyone has saved it since,
+    or a library sends its requests to it
+    ([integrations.md](integrations.md#settings-and-secrets)).
 - **A page starts afresh** for the new profile: what it said to the one
   before, or offered to undo, goes with them. So does what a
   device answered the last one's command: the cast menu closes. The

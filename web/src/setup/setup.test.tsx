@@ -530,6 +530,17 @@ describe("Your server, as another tab switches profile between its settings and 
     expect(await screen.findByRole("heading", { name: "How do you want to start?" })).toBeTruthy();
     expect(screen.queryByText(DROPPED)).toBeNull();
   });
+
+  test("and doesn't say it again once setup's left for Home", async () => {
+    const { client, switchAfter } = await typeKey();
+    switchAfter(SETTINGS, client, alex);
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText(DROPPED)).toBeTruthy();
+    await userEvent.click(screen.getByRole("link", { name: "Finish setup later" }));
+    await waitFor(() => expect(at.current).toBe("/"));
+    await settled(client);
+    expect(screen.queryByText(DROPPED)).toBeNull();
+  });
 });
 
 test("a step skipped is marked, and the next step says where it's found", async () => {
