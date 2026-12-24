@@ -902,7 +902,8 @@ planned.
   first past a size where one is set. Resized pictures
   (`cache/pictures/`) are kept to 1 GiB, the least recently served going
   first, by the server as it makes them
-  ([jellyfin.md](jellyfin.md#pictures)).
+  ([jellyfin.md](jellyfin.md#pictures)). An original's size, kept beside
+  its resized copies, goes when the last of them does.
 - `transcode/` is the transcoder's to prune
   ([playback.md](playback.md#the-transcoder)).
 
