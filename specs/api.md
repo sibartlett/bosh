@@ -496,9 +496,10 @@ GET /api/v1/libraries/{id}/works?sort=added&descending=true&genre=Drama&watch=no
   `400` `paging.badAfter`.
 - `next` is opaque; passing it as `after` gives the next page. No `next`
   means the end. A page stays correct while things change: nothing is
-  skipped or shown twice. A place is the last item's id and its sort keys,
-  nothing more: every page is read with the asker's own access, so a made-up
-  place shows nothing a profile can't already see.
+  skipped or shown twice. A place is the last item's id and its sort keys
+  (the last read's, where some read aren't listed), nothing more: every
+  page is read with the asker's own access, so a made-up place shows
+  nothing a profile can't already see.
 - **Lists in their own order** (a playlist's entries, a collection's works
   in its order) carry on from where the place's item now stands, so a move
   or a removal above it doesn't skip or repeat; a place whose item has gone

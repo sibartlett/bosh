@@ -709,12 +709,13 @@ test("History: a row per run by day, a night of seek previews as one row, failur
     error,
     retried: false,
   });
+  const again = (n: number, error?: string) => ({ ...item(n, error), again: true });
   const items = (id: string, list: ReturnType<typeof item>[]) => () => ({
     status: 200,
     body: { run: run("playback.previews", { id }), retries: true, items: list },
   });
   signedIn({
-    "GET /api/v1/jobs/runs/n1/items": items("n1", [item(1), item(2), item(4), item(5, "unreadable")]),
+    "GET /api/v1/jobs/runs/n1/items": items("n1", [item(1), again(2), again(4), again(5, "unreadable")]),
     // Video 2 given way to, and made again by the night's second run; which couldn't make 4, and made 5.
     "GET /api/v1/jobs/runs/n2/items": items("n2", [item(2), item(3), item(4, "unreadable"), item(5)]),
     "GET /api/v1/jobs/runs": (_, url) => {
@@ -754,7 +755,7 @@ test("History: a row per run by day, a night of seek previews as one row, failur
     within(list)
       .getAllByRole("listitem")
       .map((li) => li.textContent),
-  ).toEqual(["Video 1", "Video 2", "Video 5", "Video 3", "And 126 more"]);
+  ).toEqual(["Video 1", "Video 2", "Video 3", "Video 5", "And 126 more"]);
   expect(within(history).getByText("The disk reported an error while reading it.")).toBeTruthy();
   expect(within(history).getByText("/media/Movies/Fall 2.mkv")).toBeTruthy();
 
@@ -968,13 +969,12 @@ test("Past runs: a kind that has only checked shows its days of checks", async (
   expect(screen.queryByText("Nothing here yet.")).toBeNull();
 });
 
-test("Past runs: with failures only, a page of nights whose failures were made since goes on to the next", async () => {
-  const made = run("playback.previews", { id: "made", done: 3, failed: 1, failed_again: 1 });
+test("Past runs: with failures only, a first page with nothing to list goes on to the next", async () => {
   let earlier: Run[] = [run("playback.probe", { id: "bad", outcome: "gave_up", error: "It isn't a video." })];
   signedIn({
     "GET /api/v1/jobs/runs": (_, url) => ({
       status: 200,
-      body: url.searchParams.get("after") ? { items: earlier } : { items: [made], next: "more" },
+      body: url.searchParams.get("after") ? { items: earlier } : { items: [], next: "more" },
     }),
   });
   start("/activity/tasks?show=failed");
@@ -988,18 +988,141 @@ test("Past runs: with failures only, a page of nights whose failures were made s
 });
 
 test("Past runs: nothing isn't said to have failed when the earlier ones can't be read", async () => {
-  const made = run("playback.previews", { done: 3, failed: 1, failed_again: 1 });
   signedIn({
     "GET /api/v1/jobs/runs": (_, url) =>
       url.searchParams.get("after")
         ? { status: 400, body: { code: "bad_request", message: "That page is gone." } }
-        : { status: 200, body: { items: [made], next: "more" } },
+        : { status: 200, body: { items: [], next: "more" } },
   });
   start("/activity/tasks?show=failed");
   expect(await screen.findByText("That page is gone.", {}, { timeout: 8_000 })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Show earlier" })).toBeTruthy();
   expect(screen.queryByText("Nothing failed.")).toBeNull();
 }, 15_000);
+
+test("Past runs: a night's Which lists the videos its row counts, not one a later run made again", async () => {
+  const first = run("playback.previews", { id: "first", done: 2, done_again: 1, failed: 1 });
+  signedIn({
+    // With failures only, the later run, which made everything, isn't among them.
+    "GET /api/v1/jobs/runs": () => ({ status: 200, body: { items: [first] } }),
+    "GET /api/v1/jobs/runs/first/items": () => ({
+      status: 200,
+      body: {
+        run: first,
+        retries: false,
+        items: [
+          { item: "a", title: "Heat (1995)", path: "/m/Heat.mkv", error: null, retried: false, again: false },
+          { item: "b", title: "Ronin (1998)", path: "/m/Ronin.mkv", error: null, retried: false, again: true },
+          { item: "c", title: "Tenet (2020)", path: "/m/Tenet.mkv", error: "unreadable", retried: false, again: false },
+        ],
+      },
+    }),
+  });
+  start("/activity/tasks?show=failed");
+  expect(await screen.findByText("1 video")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Which" }));
+  expect(await screen.findByText("Heat (1995)")).toBeTruthy();
+  expect(screen.queryByText("Ronin (1998)")).toBeNull();
+});
+
+test("Past runs: a night's open Which stays shown while a later run changes what it counts", async () => {
+  let first = run("playback.previews", { id: "first", done: 2 });
+  const stopped = run("playback.probe", { id: "stopped", job: "j", outcome: "failed", error: "The disk was away." });
+  let answer = () => {};
+  const later = new Promise<void>((resolve) => (answer = resolve));
+  const item = (id: string, again: boolean) => ({
+    item: id,
+    title: id,
+    path: `/m/${id}.mkv`,
+    error: null,
+    retried: false,
+    again,
+  });
+  signedIn({
+    "GET /api/v1/jobs/runs": () => ({ status: 200, body: { items: [stopped, first] } }),
+    "GET /api/v1/jobs/runs/first/items": async () => {
+      const again = first.done_again === 1;
+      if (again) await later;
+      return { status: 200, body: { run: first, retries: false, items: [item("Heat", false), item("Ronin", again)] } };
+    },
+    "POST /api/v1/jobs/j/run-now": () => {
+      first = { ...first, done_again: 1 };
+      return { status: 202, body: {} };
+    },
+    "GET /api/v1/jobs": () => ({
+      status: 200,
+      body: {
+        ...queue,
+        retrying: [
+          {
+            id: "j",
+            kind: "playback.probe",
+            class: "new",
+            queued: ago(HOUR),
+            attempts: 1,
+            next: soon(HOUR),
+            error: "x",
+          },
+        ],
+      },
+    }),
+  });
+  start("/activity/tasks");
+  await userEvent.click(await screen.findByRole("button", { name: "Which" }));
+  expect(await screen.findByText("Ronin")).toBeTruthy();
+  // The page is read again, and the night's row says one fewer.
+  await userEvent.click(screen.getByRole("button", { name: "Try again: Reading files" }));
+  expect(await screen.findByText("1 video")).toBeTruthy();
+  expect(screen.getByText("Heat")).toBeTruthy();
+  answer();
+  await waitFor(() => expect(screen.queryByText("Ronin")).toBeNull());
+  expect(screen.getByText("Heat")).toBeTruthy();
+});
+
+test("Past runs: a video two runs of a night made is listed once, though only one's answer says so yet", async () => {
+  const [first, second] = ["first", "second"].map((id) => run("playback.previews", { id, done: 1 }));
+  const items = (of: Run) => ({
+    run: of,
+    retries: false,
+    items: [{ item: "a", title: "Heat", path: "/m/Heat.mkv", error: null, retried: false, again: false }],
+  });
+  signedIn({
+    "GET /api/v1/jobs/runs": () => ({ status: 200, body: { items: [second, first] } }),
+    "GET /api/v1/jobs/runs/first/items": () => ({ status: 200, body: items(first!) }),
+    "GET /api/v1/jobs/runs/second/items": () => ({ status: 200, body: items(second!) }),
+  });
+  start("/activity/tasks");
+  await userEvent.click(await screen.findByRole("button", { name: "Which" }));
+  expect(await screen.findAllByText("Heat")).toHaveLength(1);
+});
+
+test("Past runs: Show earlier reads on past pages that add no row, and stops at the last", async () => {
+  const failed = (id: string, hours: number) =>
+    run("playback.probe", { id, outcome: "gave_up", error: `${id} isn't a video.`, ended: ago(hours * HOUR) });
+  const pages: Record<string, { items: Run[]; next?: string }> = {
+    "": { items: [failed("A", 1)], next: "2" },
+    // The most the server reads at once had nothing to list.
+    "2": { items: [], next: "3" },
+    "3": { items: [], next: "4" },
+    "4": { items: [failed("B", 2)], next: "5" },
+    "5": { items: [], next: "6" },
+    "6": { items: [] },
+  };
+  const sent = signedIn({
+    "GET /api/v1/jobs/runs": (_, url) => ({ status: 200, body: pages[url.searchParams.get("after") ?? ""] }),
+  });
+  const asked = () => sent.filter((s) => s.route === "GET /api/v1/jobs/runs").length;
+  start("/activity/tasks?show=failed");
+  expect(await screen.findByText("A isn't a video.")).toBeTruthy();
+  const before = asked();
+  await userEvent.click(screen.getByRole("button", { name: "Show earlier" }));
+  expect(await screen.findByText("B isn't a video.")).toBeTruthy();
+  expect(asked() - before).toBe(3);
+  // It doesn't go on by itself once it has brought something.
+  await userEvent.click(await screen.findByRole("button", { name: "Show earlier" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: /^(Show earlier|Loading…)$/ })).toBeNull());
+  expect(asked() - before).toBe(5);
+});
 
 test("a row that moves group stays busy, keeps focus, and says what went wrong in its new place", async () => {
   let answer = previews();

@@ -11,7 +11,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use context::time::rfc3339;
-use jobs::{Bucket, KindState, KindStats, Outcome, RetryError, Run, RunFilter, StopWhy};
+use jobs::{Again, Bucket, KindState, KindStats, Outcome, RetryError, Run, RunFilter, StopWhy};
 use playback::previews::PREVIEWS;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -26,6 +26,12 @@ use crate::tasks::{ClassName, KIND_NAME_AT_MOST, SubjectView, Subjects, admin, i
 const STATS_DAYS: u32 = 7;
 /// The most days the stats cover: as long as runs are kept.
 const STATS_DAYS_AT_MOST: u32 = 30;
+/// Reads of the runs kept a page of failures makes at most, passing over
+/// those whose failures were all named again.
+const READS_AT_MOST: usize = 10;
+
+/// Where a page of runs starts: when the run before it ended, and its id.
+type Before = Option<(i64, Uuid)>;
 
 /// How a run ended.
 #[derive(Serialize, ToSchema, Clone, Copy, PartialEq, Eq, Debug)]
@@ -242,7 +248,9 @@ pub(crate) async fn kinds(State(state): State<AppState>, headers: HeaderMap) -> 
 pub(crate) struct RunsQuery {
     /// Only this kind's runs.
     kind: Option<String>,
-    /// Only runs that failed (once or for good), or had items that failed.
+    /// Only runs that failed (once or for good), or had items that failed,
+    /// but not seek previews' whose failed items were all named again by a
+    /// later run of the same job the same night (`failed_again`).
     failures: Option<bool>,
     /// 1 to 200; 50 unless asked.
     limit: Option<i64>,
@@ -255,7 +263,9 @@ pub(crate) struct RunsQuery {
 pub(crate) struct RunsView {
     /// The newest first, by when they ended.
     items: Vec<RunView>,
-    /// Passed as `after`, the next page; none at the end.
+    /// Passed as `after`, the next page; none at the end. With `failures`,
+    /// a page can come short, even empty, with a next one, where a great
+    /// many runs were left out.
     #[serde(skip_serializing_if = "Option::is_none")]
     next: Option<String>,
 }
@@ -299,32 +309,59 @@ pub(crate) async fn runs(
         kind => kind,
     };
     let filter = RunFilter { kind, failures: query.failures.unwrap_or(false), before };
-    // One more than the page, to know whether there's another.
-    let mut runs = match state.jobs.runs(&filter, limit + 1).await {
-        Ok(runs) => runs,
-        Err(err) => return internal(err),
-    };
-    let more = runs.len() > usize::try_from(limit).unwrap_or(usize::MAX);
-    runs.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
-    let next = runs.last().filter(|_| more).map(|r| paging::write_keys(r.id, &r.ended));
-    // Only seek previews' runs are shown by the night.
-    let again = match state.jobs.named_again(runs.iter().filter(|r| r.kind == PREVIEWS)).await {
-        Ok(again) => again,
+    let (runs, next) = match listed(&state, filter, limit).await {
+        Ok(listed) => listed,
         Err(err) => return internal(err),
     };
     let subjects = Subjects::read(&state).await;
     let items = runs
         .into_iter()
-        .map(|run| {
-            let again = again.get(&run.id).copied().unwrap_or_default();
-            RunView {
-                done_again: Some(again.done).filter(|&n| n > 0),
-                failed_again: Some(again.failed).filter(|&n| n > 0),
-                ..run_view(run, &subjects)
-            }
+        .map(|(run, again)| RunView {
+            done_again: Some(again.done).filter(|&n| n > 0),
+            failed_again: Some(again.failed).filter(|&n| n > 0),
+            ..run_view(run, &subjects)
         })
         .collect();
+    let next = next.map(|(ended, id)| paging::write_keys(id, &ended));
     Json(RunsView { items, next }).into_response()
+}
+
+/// A page of runs, each with what of it was named again, and where the next
+/// page starts, if there's anything on it. With failures only, runs whose
+/// failures were all named again are passed over, as the stats' count of
+/// failures leaves them out, reading on to fill the page.
+async fn listed(
+    state: &AppState,
+    mut filter: RunFilter,
+    limit: u32,
+) -> Result<(Vec<(Run, Again)>, Before), db::DbError> {
+    let page = usize::try_from(limit).unwrap_or(usize::MAX);
+    let mut listed: Vec<(Run, Again)> = Vec::new();
+    for _ in 0..READS_AT_MOST {
+        // One more than the page, to know whether there's another.
+        let runs = state.jobs.runs(&filter, limit + 1).await?;
+        let last = runs.len() <= page;
+        filter.before = runs.last().map(|r| (r.ended, r.id));
+        // Only seek previews' runs are shown by the night.
+        let mut again = state.jobs.named_again(runs.iter().filter(|r| r.kind == PREVIEWS)).await?;
+        listed.extend(
+            runs.into_iter()
+                .map(|run| {
+                    let again = again.remove(&run.id).unwrap_or_default();
+                    (run, again)
+                })
+                .filter(|(run, again)| !filter.failures || !again.has_every_failure_of(run)),
+        );
+        if listed.len() > page {
+            listed.truncate(page);
+            let next = listed.last().map(|(r, _)| (r.ended, r.id));
+            return Ok((listed, next));
+        }
+        if last {
+            return Ok((listed, None));
+        }
+    }
+    Ok((listed, filter.before))
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -553,6 +590,9 @@ pub(crate) struct RunItemView {
     error: Option<String>,
     /// It was asked to be tried again since.
     retried: bool,
+    /// For seek previews: a later run of the same job named it again the
+    /// same night, so it's one of its run's `done_again` or `failed_again`.
+    again: bool,
 }
 
 /// A run's items.
@@ -597,6 +637,11 @@ pub(crate) async fn items(
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(err),
     };
+    // As the runs' list counts them.
+    let again = match state.jobs.named_again(Some(&run).filter(|r| r.kind == PREVIEWS)).await {
+        Ok(mut again) => again.remove(&run.id).unwrap_or_default(),
+        Err(err) => return internal(err),
+    };
     let ids: Vec<Uuid> = items.iter().map(|i| i.id).collect();
     let named = match state.catalog.files_named(&ids).await {
         Ok(named) => named,
@@ -618,6 +663,7 @@ pub(crate) async fn items(
                 path: file.map(|f| f.path.clone()),
                 error: i.error,
                 retried: i.retried,
+                again: again.items.contains(&i.id),
             }
         })
         .collect();
