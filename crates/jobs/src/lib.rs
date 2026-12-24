@@ -150,7 +150,8 @@ pub enum Done {
     After(Duration),
     /// It can't go on for now, as what it needs isn't there (a provider
     /// to ask), and goes on from its checkpoint after this long, as
-    /// upkeep: [`Done::After`], keeping the checkpoint.
+    /// upkeep: [`Done::After`], keeping the checkpoint. As after that, its
+    /// failures are counted afresh: it did what it could.
     Held(Duration),
     /// [`Done::Held`], keeping its class: what it was queued for still
     /// waits as much as it did (a download someone asked for, waiting for
@@ -160,7 +161,8 @@ pub enum Done {
     HeldInClass(Duration),
     /// It stopped to let work it was holding up go first (a scan of the
     /// disk it reads), and goes on after this long, keeping its class:
-    /// what it was queued for still waits as much as it did.
+    /// what it was queued for still waits as much as it did. Its failures
+    /// before that count on.
     GaveWay(Duration),
 }
 
@@ -756,7 +758,7 @@ impl Jobs {
 
     /// A kind's jobs waiting, in the order they'll run, at most `limit`, and
     /// how many there are. A paused kind's jobs waiting out a failure are
-    /// among them, after those ready (`attempts` and `last_error` say so).
+    /// among them, after those ready (`last_error` says so).
     /// With `class`, only that class's jobs of the kind.
     pub async fn of_kind(&self, kind: &str, class: Option<Class>, limit: u32) -> Result<(Vec<JobInfo>, u64), DbError> {
         store::of_kind(&self.inner.db, kind, class, self.now(), i64::from(limit)).await

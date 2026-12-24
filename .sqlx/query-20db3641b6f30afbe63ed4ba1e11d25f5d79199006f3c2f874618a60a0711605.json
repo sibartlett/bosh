@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT kind AS \"kind!: String\", max(not_before > ?1) AS \"delayed!: i64\" FROM jobs\n           WHERE running = 0 AND attempts > 0 GROUP BY kind ORDER BY kind",
+  "query": "SELECT kind AS \"kind!: String\", max(not_before > ?1) AS \"delayed!: i64\" FROM jobs\n           WHERE running = 0 AND last_error IS NOT NULL GROUP BY kind ORDER BY kind",
   "describe": {
     "columns": [
       {
@@ -29,5 +29,5 @@
       false
     ]
   },
-  "hash": "6ad4b5c5bc6fccc453b99e3f30566cb0118ad05693df22880b7114d58fee50ef"
+  "hash": "20db3641b6f30afbe63ed4ba1e11d25f5d79199006f3c2f874618a60a0711605"
 }

@@ -377,7 +377,7 @@ async fn opening_a_title_probes_its_file_and_matches_it_next() {
     for (failed, waits) in [(own.clone(), true), (movies.to_string(), true), (format!("{movies}/{file}"), false)] {
         sql("DELETE FROM jobs WHERE kind = ?1", metadata::MATCH).await;
         s.jobs.queue(metadata::MATCH, &failed, jobs::Class::Upkeep, false).await.unwrap();
-        sql("UPDATE jobs SET attempts = 1 WHERE kind = ?1", metadata::MATCH).await;
+        sql("UPDATE jobs SET attempts = 1, last_error = 'down' WHERE kind = ?1", metadata::MATCH).await;
         assert_eq!(s.send(Method::GET, &format!("/api/v1/works/{work}"), None).await.status(), StatusCode::OK);
         let asked = async || {
             let queued = s.jobs.list(100).await.unwrap();
