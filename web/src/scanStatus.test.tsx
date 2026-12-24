@@ -98,7 +98,7 @@ test("a first scan shows above Home's rows: the files ready, the time left once 
     within(panel).getByText("120 of 400 files ready. About 5 minutes left. What's found so far can be played."),
   ).toBeTruthy();
   expect(
-    (within(panel).getByRole("progressbar", { name: "Movies's first scan, files ready" }) as HTMLProgressElement).value,
+    (within(panel).getByRole("progressbar", { name: "Movies' first scan, files ready" }) as HTMLProgressElement).value,
   ).toBe(0.3);
 
   await userEvent.click(within(panel).getByRole("link", { name: "See the scan" }));

@@ -185,7 +185,7 @@
     "watching_one": "One person is watching now: their playback stops.",
     "watching_other": "{{count, number}} people are watching now: their playback stops.",
     "safe": "First, Bosh backs up the server as it is now, so you can come back to today. Your media isn't touched.",
-    "confirm": "Replace everything with {{day}}'s backup",
+    "confirm": "Replace everything with {{day, possessive}} backup",
     "withoutTitle": "Restore without the keys?",
     "withoutMore": "Everything else comes back from {{when}}. This server keeps its present identity and secrets, which the backup's data won't match: connections' secrets must be entered again, everyone sets up two-step sign-in again, and AirPlay devices pair again.",
     "backsUpFirst": "Bosh backs up the server as it is now first.",

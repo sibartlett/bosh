@@ -105,7 +105,7 @@
   function optionMore(v, chosen, owner) {
     if (v !== chosen) return "";
     if (v === "anyone" && SO.autoPick === "anyone")
-      return `<div class="notice trouble so-more so-anyone-ask" role="group" aria-labelledby="so-anyone-q">${svg("alert")}<div><p id="so-anyone-q">Turn this on only if ${esc(SO.name)}'s access rules already limit who reaches Bosh. With open sign-up there, anyone could make themselves an account here.</p>
+      return `<div class="notice trouble so-more so-anyone-ask" role="group" aria-labelledby="so-anyone-q">${svg("alert")}<div><p id="so-anyone-q">Turn this on only if ${esc(possessive(SO.name))} access rules already limit who reaches Bosh. With open sign-up there, anyone could make themselves an account here.</p>
           <div class="row-actions"><button type="button" class="btn primary" data-so-anyone>Make accounts for anyone</button><button type="button" class="btn quiet" data-so-anyone-cancel>Cancel</button></div></div></div>`;
     if (v === "group")
       return `<div class="field so-more so-group"><label for="so-group">Group</label><input id="so-group" class="mono" value="${esc(SO.group)}" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="so-group-hint"${owner ? "" : " readonly"}><p class="hint" id="so-group-hint">As ${esc(SO.name)} names it in the groups it sends. Try a sign-in to see them.</p></div>`;
@@ -128,11 +128,11 @@
         ${owner ? `<a class="btn primary" href="#settings/users/sign-in/provider">${svg("plus")}Set up single sign-on…</a>` : `<p class="hint">Only ${esc(ownerName())}, the owner, sets it up.</p>`}</section>`;
     const stuck = onlyThrough();
     const trouble = {
-      unreachable: `<div class="notice problem so-trouble">${svg("alert")}<div><p><strong>Bosh couldn't reach ${esc(SO.name)}</strong> 3 minutes ago: the connection to auth.example.com timed out. Until it can, ${esc(SO.name)}'s button doesn't sign anyone in.</p>
+      unreachable: `<div class="notice problem so-trouble">${svg("alert")}<div><p><strong>Bosh couldn't reach ${esc(SO.name)}</strong> 3 minutes ago: the connection to auth.example.com timed out. Until it can, ${esc(possessive(SO.name))} button doesn't sign anyone in.</p>
           <p>Check that:</p><ul><li>the issuer address opens from the server's computer (in Docker, from inside the container);</li><li>${esc(SO.name)} is running;</li><li>its certificate is valid for that address.</li></ul>
           ${owner ? '<button type="button" class="btn secondary" data-so-check>Check again</button>' : ""}</div></div>`,
       refused: `<div class="notice problem so-trouble">${svg("alert")}<div><p><strong>${esc(SO.name)} turned down Bosh's client id or secret</strong> at a sign-in 20 minutes ago, so nobody could sign in with it.</p>
-          <p>Check that:</p><ul><li>the client id and secret are the ones ${esc(SO.name)} gives for Bosh${SO.env ? "" : " (Change… to enter them again)"};</li><li>${esc(SO.name)}'s application for Bosh has the redirect address below.</li></ul>
+          <p>Check that:</p><ul><li>the client id and secret are the ones ${esc(SO.name)} gives for Bosh${SO.env ? "" : " (Change… to enter them again)"};</li><li>${esc(possessive(SO.name))} application for Bosh has the redirect address below.</li></ul>
           ${owner && !SO.env ? '<a class="btn secondary" href="#settings/users/sign-in/provider">Change…</a>' : ""}</div></div>`,
       unsuitable: `<div class="notice problem so-trouble">${svg("alert")}<div><p><strong>${esc(SO.name)} doesn't offer what Bosh needs</strong>, so nobody can sign in with it (3 minutes ago).</p>
           <p>Its application for Bosh must allow the authorization code flow with PKCE (S256). The server's log says what's missing.</p>
@@ -177,7 +177,11 @@
         <fieldset class="choice so-who"><legend>Make an account at a first sign-in for</legend>
           ${[
             ["off", "Nobody", "People join by invitation, and link their account themselves."],
-            ["anyone", `Anyone ${esc(SO.name)} signs in`, `${esc(SO.name)}'s access rules decide who reaches Bosh.`],
+            [
+              "anyone",
+              `Anyone ${esc(SO.name)} signs in`,
+              `${esc(possessive(SO.name))} access rules decide who reaches Bosh.`,
+            ],
             ["group", "People in a group", "Others join by invitation."],
           ]
             .map(
@@ -230,7 +234,7 @@
           <div><dt>Name</dt><dd>simon</dd></div>
           <div><dt>Groups</dt><dd class="so-groups"><span class="mono">bosh-users</span><span class="mono">bosh-admins</span><span class="mono">family</span></dd></div>
           <div><dt>Second factor</dt><dd>Used</dd></div>
-          <div><dt>Here</dt><dd>Linked to ${esc(ownerName())}'s account. In <span class="mono">${esc(SO.admins)}</span>, so an administrator; the owner either way.</dd></div>
+          <div><dt>Here</dt><dd>Linked to ${esc(possessive(ownerName()))} account. In <span class="mono">${esc(SO.admins)}</span>, so an administrator; the owner either way.</dd></div>
         </dl>
         <p class="hint">A try signs nobody in, and links and makes nothing.</p>
         <button type="button" class="btn secondary" data-so-tried-done>Done</button></div>`;
@@ -304,7 +308,7 @@
     const unlink = (k, what) =>
       a.disabled || last(k)
         ? ""
-        : `<button type="button" class="btn quiet small" data-admin-unlink="${a.id}:${k}" aria-label="Unlink ${esc(what)} from ${esc(mainOf(a).name)}'s account">Unlink…</button>`;
+        : `<button type="button" class="btn quiet small" data-admin-unlink="${a.id}:${k}" aria-label="Unlink ${esc(what)} from ${esc(possessive(mainOf(a).name))} account">Unlink…</button>`;
     return `${live() ? `<div><dt>${esc(SO.name)}</dt><dd>${l.sso && SO.env !== "issuer" ? `Linked as <span class="mono">${esc(l.sso)}</span>${unlink("sso", SO.name)}` : "Not linked"}</dd></div>` : ""}
       ${SO.ts === "on" ? `<div><dt>Tailscale</dt><dd>${l.ts ? `Linked to <span class="mono">${esc(l.ts)}</span>${unlink("ts", l.ts)}` : "Not linked"}</dd></div>` : ""}`;
   }
@@ -326,7 +330,7 @@
         ${SO.linkOutcome === "taken" && !l.sso ? `<div class="notice problem">${svg("alert")}<p>That ${esc(SO.name)} account, <span class="mono">sam</span>, is already linked to another account here, so it wasn't linked to yours.</p></div>` : ""}
         ${
           l.sso
-            ? `<p class="area-sub">Linked as <span class="mono">${esc(l.sso)}</span> ${A.when(l.ssoSince)}. Sign in with ${esc(SO.name)}'s button on the sign-in page.</p>
+            ? `<p class="area-sub">Linked as <span class="mono">${esc(l.sso)}</span> ${A.when(l.ssoSince)}. Sign in with ${esc(possessive(SO.name))} button on the sign-in page.</p>
           <button type="button" class="btn secondary" data-sso-unlink${only ? ' aria-disabled="true" aria-describedby="si-sso-only"' : ""}>Unlink…</button>
           ${only ? `<p class="hint" id="si-sso-only">It's your only way to sign in. Set a password before unlinking it.</p>` : ""}`
             : SO.away
@@ -662,13 +666,13 @@
         l = linksOf(id);
       return A.askFirst({
         title: `Unlink ${esc(k === "sso" ? SO.name : "Tailscale")}?`,
-        body: `<p>${esc(who)} can't sign in with it any more, and can link it again from their Account.</p>${endSessions(id === (H.profiles[mock.profile.id]?.account || "simon") ? "your" : `${esc(who)}'s`)}`,
+        body: `<p>${esc(who)} can't sign in with it any more, and can link it again from their Account.</p>${endSessions(id === (H.profiles[mock.profile.id]?.account || "simon") ? "your" : esc(possessive(who)))}`,
         confirm: "Unlink",
         danger: false,
         onConfirm: () => {
           const out = A.dialogEl().querySelector("#unlink-out")?.checked;
           l[k] = "";
-          A.say(`Unlinked from ${who}'s account.${out ? " Those 2 browsers are signed out." : ""}`);
+          A.say(`Unlinked from ${possessive(who)} account.${out ? " Those 2 browsers are signed out." : ""}`);
           rerender("h1");
         },
       });
@@ -703,7 +707,7 @@
       if (t.closest("[aria-disabled=true]")) return;
       return ask(
         `Unlink ${esc(SO.name)}?`,
-        `${esc(SO.name)}'s button won't sign you in any more.`,
+        `${esc(possessive(SO.name))} button won't sign you in any more.`,
         "Unlink",
         () => {
           l.sso = "";

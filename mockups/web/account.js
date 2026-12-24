@@ -8,7 +8,7 @@
     H = window.boshHousehold;
   const { svg } = A,
     esc = escapeText;
-  const { profiles, accountOf, mainOf, possessive } = H;
+  const { profiles, accountOf, mainOf } = H;
   const view = document.querySelector("main");
   const me = () => H.profiles[mock.profile.id] || H.profiles.simon;
   const myAccount = () => accountOf(me().account);

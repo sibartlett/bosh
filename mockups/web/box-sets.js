@@ -24,7 +24,6 @@
   const ic = (name, cls = "cl-icon") =>
     `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${P[name]}"/></svg>`;
   const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
-  const poss = (name) => (/s$/i.test(name) ? `${esc(name)}’` : `${esc(name)}’s`);
   const film = (id) => films.find((f) => f[0] === id);
   const runtime = (mins) => {
     const h = Math.floor(mins / 60),
@@ -243,7 +242,7 @@
         ? `<div class="cl-source">${ic("hidden")}<p><span class="cl-source-name">Hidden</span> Nobody else sees it. <a href="#box-set/${b.id}/edit">Show it again</a></p></div>`
         : "";
     // Its backdrop behind the head, as a title page's; with none, the plain back link.
-    const back = `<a class="back" href="#${lib.id}/box-sets">← ${poss(lib.name)} box sets</a>`;
+    const back = `<a class="back" href="#${lib.id}/box-sets">← ${esc(possessive(lib.name, "’"))} box sets</a>`;
     const backdrop = backdropOf(b);
     return `<div class="film-banner bs-banner${backdrop ? "" : " poster-only"}">${backdrop ? `<img src="${backdrop}" alt="">` : ""}${back}</div>
   <div class="cl-head">${cover(b, "cl-head-art")}<div class="cl-head-text">

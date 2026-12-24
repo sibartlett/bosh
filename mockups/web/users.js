@@ -7,7 +7,7 @@
     H = window.boshHousehold;
   const { svg } = A,
     esc = escapeText;
-  const { accounts, profiles, accountOf, mainOf, possessive } = H;
+  const { accounts, profiles, accountOf, mainOf } = H;
   const view = document.querySelector("main");
   const U = {
     owner: true, // whether the person signed in is the owner (Simon), or another administrator (the mock's switch)
@@ -303,10 +303,7 @@
     const pinBlock = `<section class="pb-section" aria-labelledby="pp-h"><div class="pb-head"><h2 id="pp-h">PIN</h2></div>
       <p class="area-sub">${p.pin ? `${esc(p.name)} has a PIN, asked when someone switches to this profile from one that sees less${p.main ? "" : `, never from ${esc(m.name)}, the main profile`}.` : `No PIN. Anyone signed in to ${esc(possessive(m.name))} account can switch to ${esc(p.name)}.`}${p.main ? "" : ` Only ${esc(p.name)} or ${esc(m.name)} sets it.`}</p>
       ${p.pin ? `<button type="button" class="btn secondary" data-clear-pin="${pid}">Remove the PIN…</button>` : ""}</section>`;
-    const back = [
-      "#settings/users/a/" + aid,
-      esc(m.name === p.name ? `${p.name}'s account` : `${possessive(m.name)} account`),
-    ];
+    const back = ["#settings/users/a/" + aid, esc(`${possessive(m.name)} account`)];
     const guide = p.role !== "member" || tab === "profile" ? "users" : tab === "can-do" ? "can-do" : "sees";
     const head = A.areaHead("users", { title: p.name, back, guide });
     const sub = `<p class="acct-sub"><span class="pill role-${p.role}">${roleName[p.role]}</span> ${p.main ? "Main profile" : "A profile"} of <a href="#settings/users/a/${aid}">${esc(possessive(m.name))} account</a> (<span class="mono">${esc(a.sign)}</span>)</p>`;
@@ -612,10 +609,10 @@
         p.role = "member";
         p.limits ||= H.limits({}, !!p.main);
         U.flash = `${esc(p.name)} is a member again, with the limits below.`;
-        // Its limits are on Sees, the profile's own address.
+        // Its limits are on Sees, the profile's own address, where focus goes.
         const at = location.hash.split("/").slice(0, 5).join("/");
         if (location.hash !== at) location.hash = at;
-        else rerender("h1");
+        else rerender(".lim-tabs [aria-current]");
       }
       return;
     }

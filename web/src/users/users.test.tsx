@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { limitsServer } from "../limits/testing";
 import { forgetShellShown } from "../shell/Shell";
+import { setTvMode, stopTv } from "../shell/tv";
 import { at, events, serve, settled, start, type Handler } from "../testing";
 import { forgetLabelsOpened } from "../limits/Labels";
 import { i18n } from "../i18n";
@@ -862,6 +863,104 @@ test("an administrator's profile is one page, its tabs' addresses leading to it;
   const tabs = await screen.findByRole("navigation", { name: "Mila's limits" });
   expect(within(tabs).getByRole("link", { name: "Sees" }).getAttribute("aria-current")).toBe("page");
   expect(await screen.findByRole("heading", { name: "Libraries" })).toBeTruthy();
+});
+
+/** Mila's page, an administrator's until the server takes a change of role; `refuse` says no to the first. */
+async function milaAdministrator(options: { refuse?: boolean; main?: boolean } = {}) {
+  let refuse = options.refuse;
+  const mila = profile(MILA, PRIYA_A, "Mila", { role: "administrator", main: options.main });
+  const other = profile(PRIYA, PRIYA_A, "Priya", { role: "administrator", main: !options.main });
+  const theirs = account(PRIYA_A, "priya.n", options.main ? [mila, other] : [other, mila]);
+  const limits: { role: string } = { role: "administrator" };
+  signedIn(
+    {
+      ...limitsServer(MILA, {}, limits).routes,
+      [`PUT /api/v1/profiles/${MILA}/role`]: (body) => {
+        if (refuse) {
+          refuse = false;
+          return { status: 409, body: { code: "conflict", message: "Try that again in a moment." } };
+        }
+        mila.role = limits.role = (body as { role: string }).role;
+        return { status: 204 };
+      },
+    },
+    ownerMe,
+    [simonA, theirs],
+  );
+  const { client } = start(`/settings/users/a/${PRIYA_A}/${MILA}`);
+  const role = await screen.findByRole("group", { name: "Mila is" });
+  await settled(client);
+  return { client, member: within(role).getByLabelText("Member"), admin: within(role).getByLabelText("Administrator") };
+}
+const seesTab = async () =>
+  within(await screen.findByRole("navigation", { name: "Mila's limits" })).getByRole("link", { name: "Sees" });
+
+test("made a member with the pointer, focus goes to the Sees tab (#491)", async () => {
+  const { member } = await milaAdministrator();
+  await userEvent.click(member);
+  expect(document.activeElement).toBe(await seesTab());
+});
+
+test("made a member with the keyboard, focus goes to the Sees tab (#491)", async () => {
+  const { admin } = await milaAdministrator();
+  admin.focus();
+  await userEvent.keyboard("{ArrowLeft}");
+  expect(document.activeElement).toBe(await seesTab());
+});
+
+test("made a member with a TV's remote, focus goes to the Sees tab (#491)", async () => {
+  setTvMode(true);
+  try {
+    const { client, member } = await milaAdministrator();
+    member.focus();
+    // OK chooses it.
+    await userEvent.keyboard("{Enter}");
+    const sees = await seesTab();
+    expect(document.activeElement).toBe(sees);
+    // And stays there, once the remote has looked for lost focus.
+    await settled(client);
+    expect(document.activeElement).toBe(sees);
+  } finally {
+    stopTv();
+    localStorage.clear();
+  }
+});
+
+test("made a member after asking, as its account's other administrators go too, focus goes to the Sees tab (#491)", async () => {
+  const { client, member } = await milaAdministrator({ main: true });
+  await userEvent.click(member);
+  await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: /members/ }));
+  const sees = await seesTab();
+  await settled(client);
+  expect(document.activeElement).toBe(sees);
+});
+
+test("a refused change of role keeps focus on the choice; the next one takes it to the Sees tab (#491)", async () => {
+  const { member } = await milaAdministrator({ refuse: true });
+  await userEvent.click(member);
+  expect(await screen.findByText("Try that again in a moment.")).toBeTruthy();
+  expect(document.activeElement).toBe(member);
+  expect(screen.queryByRole("navigation", { name: "Mila's limits" })).toBeNull();
+  await userEvent.click(member);
+  expect(document.activeElement).toBe(await seesTab());
+});
+
+test("focus moved on while a change of role saves stays where it went (#491)", async () => {
+  const { client, member } = await milaAdministrator();
+  let saved = () => {};
+  const waiting = new Promise<void>((done) => (saved = done));
+  const send = globalThis.fetch;
+  vi.stubGlobal("fetch", async (...asked: Parameters<typeof fetch>) => {
+    if (asked[0] instanceof Request && asked[0].method === "PUT") await waiting;
+    return send(...asked);
+  });
+  await userEvent.click(member);
+  const search = screen.getByRole("searchbox");
+  search.focus();
+  saved();
+  await seesTab();
+  await settled(client);
+  expect(document.activeElement).toBe(search);
 });
 
 const tailscaleOn = {

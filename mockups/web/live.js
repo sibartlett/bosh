@@ -2235,7 +2235,7 @@
     dlg.innerHTML = `<form class="lv-rule" method="dialog" novalidate>
       <div class="lv-rule-head"><h2 id="lv-dlg-title">${isNew ? "Record" : "Recording rule"}</h2><button type="button" class="lv-dlg-x on-paper" data-lv-close aria-label="Close">${icon("close")}</button></div>
       <p class="lv-rule-what">${c ? logo(c) : ""}<span><strong>${esc(r.title)}</strong><small>${p ? `${esc(progLine(p) || "")}${progLine(p) ? " · " : ""}${whenOn(p.day, p.at)} on ${esc(chLabel(c))}` : r.channel === "any" ? "On any channel" : `On ${esc(chLabel(chById(r.channel)))}`}</small></span></p>
-      ${owner ? `<p class="lv-rule-owner">${icon("lock")}${esc(owner)}’s rule. ${mock.admin ? "As an administrator, you can change it; they’re told." : ""}</p>` : ""}
+      ${owner ? `<p class="lv-rule-owner">${icon("lock")}${esc(possessive(owner, "’"))} rule. ${mock.admin ? "As an administrator, you can change it; they’re told." : ""}</p>` : ""}
       ${kinds.length > 1 ? `<fieldset class="seg lv-seg"><legend>Record</legend><div class="seg-track">${kinds.map(([v, t]) => `<label><input type="radio" name="lv-kind" value="${v}"${r.kind === v ? " checked" : ""}><span>${t}</span></label>`).join("")}</div></fieldset>` : ""}
       <div class="lv-rule-series"${r.kind === "series" ? "" : " hidden"}>
         <fieldset class="choice"><legend>Episodes</legend>
@@ -2293,7 +2293,7 @@
       return `<li class="lv-srow${x.now ? " is-now" : ""}${missed ? " is-missed" : ""}">
         <span class="lv-stime"><strong>${clock(p.at - r.before)}</strong><small>to ${clock(p.at + p.len + r.after)}</small></span>
         <span class="lv-sart">${wk ? `<img src="${esc(wk.art)}" alt="" loading="lazy" onerror="this.remove()">` : logo(c, "is-plate")}</span>
-        <span class="lv-swhat"><strong>${esc(p.title)}</strong><small>${[progLine(p) ? esc(progLine(p)) : "", esc(chLabel(c)), mock.admin && !mine(r) ? `${esc(nameOf(r.by))}’s rule` : r.kind === "series" ? "Series rule" : ""].filter(Boolean).join(" · ")}</small></span>
+        <span class="lv-swhat"><strong>${esc(p.title)}</strong><small>${[progLine(p) ? esc(progLine(p)) : "", esc(chLabel(c)), mock.admin && !mine(r) ? `${esc(possessive(nameOf(r.by), "’"))} rule` : r.kind === "series" ? "Series rule" : ""].filter(Boolean).join(" · ")}</small></span>
         <span class="lv-sstate">${state}</span>
         <button type="button" class="lv-icon-btn" data-lv-program="${p.id}" aria-label="Details: ${esc(p.title)}, ${whenOn(x.d, p.at)}">${icon("right")}</button></li>`;
     };
@@ -2320,7 +2320,7 @@
     const later = airings(missed.p).find((o) => o.day >= k.day && o.id !== missed.p.id);
     const canFix = seesRule(missed.r);
     const who = (x) =>
-      seesRule(x.r) ? (mock.admin && !mine(x.r) ? `${esc(nameOf(x.r.by))}’s` : "Your") : "Another profile’s";
+      seesRule(x.r) ? (mock.admin && !mine(x.r) ? esc(possessive(nameOf(x.r.by), "’")) : "Your") : "Another profile’s";
     const title = seesRule(missed.r) ? esc(missed.p.title) : "Another recording";
     return `<details class="lv-clash">
       <summary>${icon("alert")}<span><strong>${title} will be missed</strong><small>${dayLabel(k.day)} at ${clock(k.at)} · 3 recordings, 2 connections</small></span></summary>
@@ -2338,7 +2338,7 @@
         canFix
           ? `<div class="lv-clash-fixes"><p class="lv-clash-label">Ways to fix it</p>
         ${later && !S.fixed ? `<button type="button" class="lv-fix" data-lv-fix="airing"><strong>Record another airing</strong><small>${dayLabel(later.day)} at ${clock(later.at)} on ${esc(chLabel(chById(later.ch)))}. Nothing else needs Northwind IPTV then.</small></button>` : ""}
-        ${S.fixed ? "" : `<button type="button" class="lv-fix" data-lv-fix="priority"><strong>Raise ${esc(missed.p.title)}’s priority</strong><small>Then ${seesRule(k.list[1].r) ? esc(k.list[1].p.title) : "another recording"} is missed instead.</small></button>`}
+        ${S.fixed ? "" : `<button type="button" class="lv-fix" data-lv-fix="priority"><strong>Raise ${esc(possessive(missed.p.title, "’"))} priority</strong><small>Then ${seesRule(k.list[1].r) ? esc(k.list[1].p.title) : "another recording"} is missed instead.</small></button>`}
         <a class="lv-fix" href="#settings/live-tv"><strong>${mock.admin ? "Add a connection" : "Ask for another connection"}</strong><small>${mock.admin ? "A second provider for these channels, or a bigger plan with Northwind." : "An administrator can add a provider."}</small></a>
       </div>`
           : `<p class="lv-clash-label">${mock.admin ? "" : "It isn’t yours to change: ask whoever made the rule."}</p>`
@@ -2369,7 +2369,7 @@
       return `<li class="lv-srow${x.state === "recorded" ? "" : " is-missed"}">
         <span class="lv-stime"><strong>${clock(x.at)}</strong><small>to ${clock(x.at + x.len)}</small></span>
         <span class="lv-sart">${logo(c, "is-plate")}</span>
-        <span class="lv-swhat">${x.state === "recorded" && x.href ? `<a href="${x.href}">${title}</a>` : title}<small>${[esc(x.line), esc(chLabel(c)), mock.admin && x.by !== mock.profile.id ? `${esc(nameOf(x.by))}’s` : ""].filter(Boolean).join(" · ")}</small></span>
+        <span class="lv-swhat">${x.state === "recorded" && x.href ? `<a href="${x.href}">${title}</a>` : title}<small>${[esc(x.line), esc(chLabel(c)), mock.admin && x.by !== mock.profile.id ? esc(possessive(nameOf(x.by), "’")) : ""].filter(Boolean).join(" · ")}</small></span>
         <span class="lv-sstate">${state}</span>
         <span class="lv-srow-acts">${x.state === "recorded" && x.key ? (window.downloadControl?.(x.key, x.title) || "").replace("sheet-secondary", "lv-btn secondary") : ""}<button type="button" class="lv-btn quiet" data-lv-delete-rec="${x.id}">Delete<span class="sr-only">: ${esc(x.title)}</span></button></span></li>`;
     };
@@ -2398,7 +2398,7 @@
             return `<li class="lv-rrow"><a class="lv-rmain" href="#live/rule/${r.id}">
         <span class="lv-sart">${wk ? `<img src="${esc(wk.poster)}" alt="" class="is-poster" onerror="this.remove()">` : f ? `<img src="${f[0]}.jpg" alt="" class="is-poster" onerror="this.remove()">` : logo(chById(r.channel === "any" ? "drama" : r.channel), "is-plate")}</span>
         <span class="lv-swhat"><strong>${esc(r.title)}</strong><small>${r.kind === "series" ? (r.episodes === "new" ? "New episodes" : "Every episode") : r.kind === "movie" ? "The movie, at any airing" : "One program"} · ${r.channel === "any" ? "Any channel" : esc(chLabel(chById(r.channel)))}</small>
-          <small>${[r.before || r.after ? `${r.before} min early, ${r.after} late` : "On time", keepText(r), mock.admin && !mine(r) ? esc(nameOf(r.by)) + "’s" : ""].filter(Boolean).join(" · ")}</small></span>
+          <small>${[r.before || r.after ? `${r.before} min early, ${r.after} late` : "On time", keepText(r), mock.admin && !mine(r) ? esc(possessive(nameOf(r.by), "’")) : ""].filter(Boolean).join(" · ")}</small></span>
         <span class="lv-rpri pri-${r.priority}">${r.priority === "normal" ? "" : icon("priority")}${PRI[r.priority]}</span>
         <span class="lv-rnext">${n ? (n.d === 0 && n.p.at <= NOW && NOW < n.p.at + n.p.len ? `<small>Now</small>${recMark("Recording")}` : `<small>Next</small>${dayLabel(n.d)}, ${clock(n.p.at)}`) : "<small>Next</small>Not in the guide yet"}</span>${icon("right", "lv-go")}</a></li>`;
           })
@@ -2798,7 +2798,7 @@
     const on = castOf(c.id),
       to = playsTo();
     if (on !== null)
-      return `<a class="lv-btn primary" href="#live/watch/${c.id}" data-lv-go>${icon("cast")}Open ${esc(devName(on))}’s remote</a>`;
+      return `<a class="lv-btn primary" href="#live/watch/${c.id}" data-lv-go>${icon("cast")}Open ${esc(possessive(devName(on), "’"))} remote</a>`;
     const main = `<a class="lv-btn primary" href="#live/watch/${c.id}${to !== null ? "/on-" + to : ""}" data-lv-go>${icon(to !== null ? "cast" : "play")}Watch${to !== null ? ` on ${esc(devName(to))}` : ""}</a>`;
     if (!devices.some((_, i) => !ownPlayer(i))) return main;
     return `<span class="lv-split">${main}<button type="button" class="lv-btn primary lv-split-more" popovertarget="lv-watch-where" aria-label="More ways to watch" title="More ways to watch">${icon("down")}</button></span>
@@ -3000,7 +3000,7 @@
           <div class="p-group">
             <button class="p-button" data-lv-p="ch-up" aria-label="Channel up on ${d}: ${esc(chLabel(up))}" title="Channel up: ${esc(chLabel(up))} (Page Up)">${icon("chUp")}</button>
             <button class="p-button" data-lv-p="ch-down" aria-label="Channel down on ${d}: ${esc(chLabel(down))}" title="Channel down: ${esc(chLabel(down))} (Page Down)">${icon("chDown")}</button>
-            ${hasVolume(i) ? `<span class="lv-sep" aria-hidden="true"></span><div class="p-volume lv-castvol"><button class="p-button" data-lv-p="mute" aria-label="Mute ${d}" aria-pressed="${!!dv.muted}" title="Mute ${d} (M)">${icon("volume")}</button><input type="range" min="0" max="100" value="${dv.muted ? 0 : dv.vol}" aria-label="${d}’s volume" aria-valuetext="${dv.muted ? "Muted" : dv.vol + "%"}"></div>` : ""}
+            ${hasVolume(i) ? `<span class="lv-sep" aria-hidden="true"></span><div class="p-volume lv-castvol"><button class="p-button" data-lv-p="mute" aria-label="Mute ${d}" aria-pressed="${!!dv.muted}" title="Mute ${d} (M)">${icon("volume")}</button><input type="range" min="0" max="100" value="${dv.muted ? 0 : dv.vol}" aria-label="${possessive(d, "’")} volume" aria-valuetext="${dv.muted ? "Muted" : dv.vol + "%"}"></div>` : ""}
           </div>
           <div class="p-group">
             ${limits().record ? `<button class="p-button lv-recbtn${rec ? " is-on" : ""}" data-lv-p="record" aria-label="${rec ? "Recording: options" : "Record"}" title="Record (R)" aria-expanded="${LP.panel === "record"}" aria-controls="lv-record">${icon("rec")}</button>` : ""}
@@ -3077,7 +3077,7 @@
     if (s === "cast-change-failed")
       return `<div class="p-card" role="alert">${icon("offline", "lv-card-icon")}<h3>Nine didn’t start on ${d}</h3><p>${esc(c.name)} stopped on ${d}: its connection went to Nine, which didn’t start, so the device was stopped.</p><div class="p-card-actions"><a class="p-action" href="#live/watch/${c.id}/on-${LP.cast}">${icon("cast")}Watch ${esc(chLabel(c))} on ${d}</a><a class="p-quiet" href="#live">The guide</a></div></div>`;
     if (s === "cast-offline")
-      return `<div class="p-card" role="alert">${icon("offline", "lv-card-icon")}<h3>${esc(c.name)} went off air</h3><p>${d} stopped, as none of ${esc(c.name)}’s feeds is playing. Bosh tries them again in the background, and it’s back in the guide when one plays.</p><div class="p-card-actions"><button class="p-action" data-lv-p="ch-up">${icon("chUp")}Next channel on ${d}</button><a class="p-quiet" href="#live">The guide</a></div></div>`;
+      return `<div class="p-card" role="alert">${icon("offline", "lv-card-icon")}<h3>${esc(c.name)} went off air</h3><p>${d} stopped, as none of ${esc(possessive(c.name, "’"))} feeds is playing. Bosh tries them again in the background, and it’s back in the guide when one plays.</p><div class="p-card-actions"><button class="p-action" data-lv-p="ch-up">${icon("chUp")}Next channel on ${d}</button><a class="p-quiet" href="#live">The guide</a></div></div>`;
     return `<div class="p-card" role="alert">${icon("cast", "lv-card-icon")}<h3>${d} stopped playing</h3><p>Bosh lost touch with it: it may have been turned off, or another app took over its screen. ${esc(c.name)} is still on.</p><div class="p-card-actions"><button class="p-action" data-lv-p="recast">${icon("cast")}Play on ${d} again</button><button class="p-quiet" data-lv-p="here">Watch here</button><a class="p-quiet" href="#live">The guide</a></div></div>`;
   }
   // The remote's own actions; false hands the action to the player's.
@@ -3108,7 +3108,7 @@
           vol.setAttribute("aria-valuetext", v.muted ? "Muted" : `${v.vol}%`);
         }
         lp.querySelector('.lv-castvol [data-lv-p="mute"]')?.setAttribute("aria-pressed", v.muted);
-        say(v.muted ? `${d} muted.` : `${d}’s sound on.`);
+        say(v.muted ? `${d} muted.` : `${possessive(d, "’")} sound on.`);
         return true;
       }
       case "here":

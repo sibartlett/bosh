@@ -23,6 +23,7 @@ import {
   hasLabel,
   sameLabel,
   clampTo,
+  countryInWords,
   labelsQuery,
   limitsQuery,
   qualityRank,
@@ -810,7 +811,7 @@ function Held(props: { age: number | null; limit: AgeLimit; name: string; system
       props.systems.find((s) => s.country === country),
       age,
     );
-    if (rating) more = t("age.heldAbout", { rating, country: countryName(country) });
+    if (rating) more = t("age.heldAbout", { rating, country: countryInWords(country) });
   }
   if (age === null) {
     return (

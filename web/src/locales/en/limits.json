@@ -3,13 +3,13 @@
   "adminHasNone": "{{name}} is an administrator: administrators see every library and every rating, so limits don't apply.",
   "lockedOff": "Off for {{main}}, so off here too.",
   "tabs": {
-    "label": "{{name}}'s limits",
+    "label": "{{name, possessive}} limits",
     "sees": "Sees",
     "canDo": "Can do",
     "profile": "Profile"
   },
   "ceiling": {
-    "title": "{{main}}'s own limits are as far as {{name}} can go.",
+    "title": "{{main, possessive}} own limits are as far as {{name}} can go.",
     "theirs": "{{main}}: {{limits}}.",
     "everyLibrary": "every library",
     "libraries": "{{libraries}} only",
@@ -24,7 +24,7 @@
     "every": "Every library",
     "everyLine": "And new ones as they're added",
     "some": "Only these",
-    "notMain": "Not one of {{main}}'s libraries",
+    "notMain": "Not one of {{main, possessive}} libraries",
     "keepOne": "Keep at least one library. To stop someone watching, disable their account.",
     "works": {
       "movies_one": "{{shown}} movie",
@@ -63,7 +63,7 @@
     "month": "Month",
     "year": "Year",
     "yearAbove": "{{year}} (above {{main}})",
-    "yearMoved": "Saved, with the year moved to {{year}} to stay within {{main}}'s limits.",
+    "yearMoved": "Saved, with the year moved to {{year}} to stay within {{main, possessive}} limits.",
     "yearMovedFuture": "Saved, with the year moved to {{year}}, since {{month}} hasn't come yet this year.",
     "held": "{{name}} is held to age {{age}}.",
     "heldRating": "Works rated {{rating}} and under.",
@@ -105,7 +105,7 @@
     "idle": "These were set to show works past an age limit, and there's none now, so they change nothing until one is set.",
     "idleOnly": "Show only these works instead",
     "bothHide": "If a work has labels in both lists, it stays hidden.",
-    "cantPastMain": "A label here can't show {{who}} anything {{main}}'s own limits keep out.",
+    "cantPastMain": "A label here can't show {{who}} anything {{main, possessive}} own limits keep out.",
     "setByMain": ", set by the main profile",
     "stopHiding": "Stop hiding {{label}}",
     "stopShowing": "Stop showing {{label}}",
@@ -134,7 +134,7 @@
   "sees": {
     "title": "What {{name}} sees",
     "canDo": "What {{name}} can do",
-    "label": "{{name}}'s limits, in short",
+    "label": "{{name, possessive}} limits, in short",
     "more": "More",
     "less": "Less",
     "changeIn": ". Change it in {{section}}",
@@ -149,7 +149,7 @@
     },
     "of_one": "of {{of}} work",
     "of_other": "of {{of}} works",
-    "within": "{{main}}'s own limits come first:"
+    "within": "{{main, possessive}} own limits come first:"
   },
   "check": {
     "title": "Check a title",
@@ -181,11 +181,11 @@
     "notWithLimits": "Not with viewing limits.",
     "ownLimits": "Off while its own limits narrow what it sees.",
     "main": "{{name}} is the account’s main profile, so has all three.",
-    "account": "Downloads for {{name}}’s account",
+    "account": "Downloads for {{name, possessive(mark: ’)}} account",
     "accountOn": "On: {{name}}, its main profile, has all three, and chooses for its other profiles.",
     "accountOffLine": "Off for every profile on it: no downloads of any kind.",
-    "accountOff": "Off for {{name}}’s account.",
-    "accountLocked": "Downloads are off for {{name}}’s account, so for all its profiles.",
+    "accountOff": "Off for {{name, possessive(mark: ’)}} account.",
+    "accountLocked": "Downloads are off for {{name, possessive(mark: ’)}} account, so for all its profiles.",
     "offline": "Play offline for",
     "kept": "As long as they’re kept",
     "days_one": "{{count, number}} day",

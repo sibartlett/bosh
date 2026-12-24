@@ -28,6 +28,8 @@ COPY web/package.json web/bun.lock web/
 RUN cd web && bun install --frozen-lockfile
 # Its API client is generated from the server's OpenAPI document.
 COPY crates/api/openapi.json crates/api/
+# The words it shares with the server (web/src/limits/data.ts).
+COPY crates/i18n/locales crates/i18n/locales
 COPY web web
 RUN cd web && bun run build
 

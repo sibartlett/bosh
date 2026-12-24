@@ -5,9 +5,10 @@
 // profile ever reach these: a child's profile never reads labels, limits
 // or a birthday.
 import { useQuery } from "@tanstack/react-query";
+import { limits } from "../../../crates/i18n/locales/en.json";
 import { api, call } from "../api";
 import { date } from "../format";
-import { locale, t } from "../i18n";
+import { currentLanguage, locale, t, type Language } from "../i18n";
 import type { components } from "../schema";
 
 export { labelsQuery } from "./labelData";
@@ -119,6 +120,14 @@ export function ratingFor(system: RatingSystem | undefined, age: number): string
 /** Whether a rating's name carries `age` as a number of its own ("12A", "FSK 16"; not "R"). */
 function namesAge(rating: string, age: number): boolean {
   return rating.split(/\D+/).includes(String(age));
+}
+
+/** Countries as the server's words for limits name them, which What … sees is written in: each language's (crates/i18n/locales). */
+const COUNTRIES: Record<Language, Readonly<Record<string, string>>> = { en: limits.sees.in };
+
+/** A country as What … sees names it within a sentence ("the UK"); its code where the server has no words for it. */
+export function countryInWords(code: string): string {
+  return (COUNTRIES[currentLanguage()] ?? COUNTRIES.en)[code.toUpperCase()] ?? code;
 }
 
 /** When a birthday's limit next goes up, in words: "10 on March 1, 2027, and the limit ends at 21." */

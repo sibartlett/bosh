@@ -812,7 +812,7 @@
           return `<li class="lva-group${hidden ? " is-hidden" : ""}">
           <span class="grip" aria-hidden="true">${svg("grip")}</span>
           <label class="lva-pick"><input type="checkbox" data-lva-gpick="${esc(g)}"${T.gPicked?.has(g) ? " checked" : ""}><span class="adm-sr">Choose ${esc(g)}</span></label>
-          <span class="lva-g-name"><strong>${esc(g)}</strong><small>${chs(g)} ${chs(g) === 1 ? "channel" : "channels"} ${from.length ? ` · from ${from.map(([p, n]) => `${esc(prov(p).name)}’s <span class="mono">${esc(n)}</span>`).join(" and ")}${from.length > 1 ? " (merged)" : ""}` : ""}</small></span>
+          <span class="lva-g-name"><strong>${esc(g)}</strong><small>${chs(g)} ${chs(g) === 1 ? "channel" : "channels"} ${from.length ? ` · from ${from.map(([p, n]) => `${esc(possessive(prov(p).name, "’"))} <span class="mono">${esc(n)}</span>`).join(" and ")}${from.length > 1 ? " (merged)" : ""}` : ""}</small></span>
           <button type="button" class="btn quiet small" data-lva-rename="${esc(g)}">${svg("pencil")}Rename</button>
           <div class="switch-row lva-gshow"><label class="switch" for="lva-g-${i}"><input type="checkbox" role="switch" id="lva-g-${i}" data-lva-gshow="${esc(g)}"${hidden ? "" : " checked"}><span class="track" aria-hidden="true"></span><span class="switch-label">Shown</span></label></div>
           <div class="lib-order" role="group" aria-label="Order"><button type="button" class="icon-btn" data-lva-gmove="${esc(g)}" data-by="-1" aria-label="Move ${esc(g)} up"${i === 0 ? ' aria-disabled="true"' : ""}>${svg("up")}</button><button type="button" class="icon-btn" data-lva-gmove="${esc(g)}" data-by="1" aria-label="Move ${esc(g)} down"${i === order.length - 1 ? ' aria-disabled="true"' : ""}>${svg("down")}</button></div>
@@ -823,7 +823,7 @@
       <section class="pb-section lva-sec" aria-labelledby="lva-az-h">
         <div class="pb-head"><h2 id="lva-az-h">Providers’ order</h2></div>
         <p class="area-sub">Many providers order their groups on purpose: their own country first, then sports, news, movies. For one that lists them in no sensible order, sort its groups A to Z, in the places its groups take.</p>
-        ${T.providers.map((p) => A.sw(`lva-az-${p.id}`, `Sort ${esc(p.name)}’s groups A to Z`, T.sortAZ[p.id], `${p.groups} ${p.groups === 1 ? "group" : "groups"}`)).join("")}
+        ${T.providers.map((p) => A.sw(`lva-az-${p.id}`, `Sort ${esc(possessive(p.name, "’"))} groups A to Z`, T.sortAZ[p.id], `${p.groups} ${p.groups === 1 ? "group" : "groups"}`)).join("")}
       </section>`;
   }
 

@@ -60,7 +60,7 @@
   },
   "unmatched": {
     "onTheWay": "Waiting for its details.",
-    "fetching": "Bosh is fetching this {{what}}'s poster and summary.",
+    "fetching": "Bosh is fetching this {{what, possessive}} poster and summary.",
     "playsAlready": "It plays already.",
     "notMatched": "Not matched yet.",
     "seeIt": "See it in Needs a match",
@@ -237,17 +237,17 @@
     "yourEdit": "Your edit.",
     "replaced": "It replaced the value from {{from}}: “{{value}}”.",
     "nothing": "nothing",
-    "useProvider": "Use {{provider}}'s",
+    "useProvider": "Use {{provider, possessive}}",
     "goBack": "Go back to it",
     "from": "From {{source}}",
     "notSet": "Not set",
-    "goesBackProvider": "{{provider}}'s: “{{value}}”. It goes back on Save.",
+    "goesBackProvider": "{{provider, possessive}}: “{{value}}”. It goes back on Save.",
     "goesBack": "The value from {{from}}: “{{value}}”. It goes back on Save.",
     "keepMine": "Keep mine",
     "needsTitle": "Give it a title.",
-    "needsTitleFrom": "Give it a title. To use {{provider}}'s, choose Use {{provider}}'s.",
-    "savedFields": "Saved: {{title}}'s {{fields}}.",
-    "discard": "Your changes to {{title}}'s details aren't saved."
+    "needsTitleFrom": "Give it a title. To use {{provider, possessive}}, choose Use {{provider, possessive}}.",
+    "savedFields": "Saved: {{title, possessive}} {{fields}}.",
+    "discard": "Your changes to {{title, possessive}} details aren't saved."
   },
   "art": {
     "title": "Choose artwork",
@@ -278,7 +278,7 @@
     "shows_other": "This {{pictures}} show for everyone.",
     "auto": "Bosh chooses the {{pictures}} again.",
     "asText": "The title shows as text for everyone.",
-    "discard": "Your changes to {{title}}'s artwork aren't saved."
+    "discard": "Your changes to {{title, possessive}} artwork aren't saved."
   },
   "fix": {
     "local": "Search the sample library for another match. Your own edits stay.",
