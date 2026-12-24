@@ -254,11 +254,53 @@ test("a Play on the same device keeps Up next and says so once", async () => {
   const play = async (body: object) => (await send("/play", { device: "laptop", ...body })).json();
   const first = await play({ work: "sintel" });
   await send(`/playback/${first.session}/queue`, { works: ["charge", "spring"] });
+  const report = (session: string, state: string) => send(`/playback/${session}/report`, { state, position_ms: 1000 });
+  const next = async ({ session }: { session: string }) =>
+    (await (await fetch(url(`/playback/${session}/queue`))).json()).next.map(({ work }) => work);
+  // The first hasn't ended: its queue is handed on, which isn't said.
   const second = await play({ work: "coffee-run" });
-  expect(second.queue_kept).toBe(2);
-  const queue = await (await fetch(url(`/playback/${second.session}/queue`))).json();
-  expect(queue.next.map(({ work }) => work)).toEqual(["charge", "spring"]);
+  expect(second.queue_kept).toBeUndefined();
+  expect(await next(second)).toEqual(["charge", "spring"]);
+  // Nor has one that plays on after it said it stopped.
+  await report(second.session, "stopped");
+  await report(second.session, "playing");
+  const third = await play({ work: "wing-it" });
+  expect(third.queue_kept).toBeUndefined();
+  await report(third.session, "stopped");
   expect((await play({ work: "wing-it", device: "tv" })).queue_kept).toBeUndefined();
+  const fourth = await play({ work: "sintel" });
+  expect(fourth.queue_kept).toBe(2);
+  expect(await next(fourth)).toEqual(["charge", "spring"]);
+  // One of its own entries knows the queue.
+  await report(fourth.session, "stopped");
+  const entry = (await (await fetch(url(`/playback/${fourth.session}/queue`))).json()).next[0];
+  const fifth = await play({ work: entry.work, entry: entry.id });
+  expect(fifth.queue_kept).toBeUndefined();
+  expect(await next(fifth)).toEqual(["spring"]);
+  // Left while another quality of it gets ready: only the one heard says it stopped.
+  await play({ work: entry.work, replaces: fifth.session, keep_previous: true });
+  await report(fifth.session, "stopped");
+  expect((await play({ work: "sintel" })).queue_kept).toBe(1);
+});
+
+test("a device's Up next is let go 15 minutes after its session ended", async () => {
+  await timed(async (later) => {
+    const { change, get } = libraryVisit();
+    const leave = async () => {
+      const { session } = await change("/play", "POST", { work: "sintel", device: "laptop" });
+      await change(`/playback/${session}/queue`, "DELETE");
+      await change(`/playback/${session}/queue`, "POST", { works: ["charge"] });
+      await change(`/playback/${session}/report`, "POST", { state: "stopped", position_ms: 1000 });
+    };
+    await leave();
+    later(14 * 60_000);
+    expect((await change("/play", "POST", { work: "spring", device: "laptop" })).queue_kept).toBe(1);
+    await leave();
+    later(29 * 60_000);
+    const { session, queue_kept } = await change("/play", "POST", { work: "spring", device: "laptop" });
+    expect(queue_kept).toBeUndefined();
+    expect((await get(`/playback/${session}/queue`)).next).toEqual([]);
+  });
 });
 
 test("Alex can change Maya's age limit, which immediately changes what Maya can browse and play", async () => {
@@ -1010,7 +1052,7 @@ function libraryVisit(clock?: DemoClock) {
     return response.status === 204 ? null : response.json();
   };
   const switchTo = (profile: string) => change("/auth/switch", "POST", { profile });
-  return { send, get, change, switchTo };
+  return { send, get, change, switchTo, moving: fetch.moving };
 }
 
 test("manual collection order, membership and pinned rows stay together", async () => {
@@ -1769,7 +1811,7 @@ test("the page is told once a requested title arrives, whenever it asks", async 
     const body = JSON.stringify({ work: requestable });
     expect(demo.moving().arrived).toBe(0);
     await demo(url("/requests"), { method: "POST", body });
-    expect(demo.moving()).toEqual({ any: true, arrived: 0 });
+    expect(demo.moving()).toEqual({ any: true, arrived: 0, recorded: 0 });
     later(60_000);
     expect(demo.moving().arrived).toBeGreaterThan(0);
   });
@@ -2021,8 +2063,8 @@ test("changing a series' channels replans its airings and clears skips on exclud
 
 /** Caminandes Marathon's next airing on one channel. */
 const nextMarathon = { channel: "blender-classics", start: Date.parse("2026-12-22T12:30:00Z") };
-function recorderVisit() {
-  const visit = libraryVisit();
+function recorderVisit(clock?: DemoClock) {
+  const visit = libraryVisit(clock);
   const { get, change } = visit;
   const record = (kind: string, at: { channel: string; start: number }, only_this_channel = false) =>
     change("/live/rules", "POST", { kind, channel: at.channel, start: at.start, library: "shows", only_this_channel });
@@ -2030,6 +2072,151 @@ function recorderVisit() {
     (await get("/live/schedule")).items.filter((item: { rule: string }) => item.rule === rule);
   return { ...visit, record, scheduled };
 }
+
+test("a recording that ends joins the recordings and plays, and one without the connection is missed", async () => {
+  await timed(async (later) => {
+    const { send, get, change, switchTo, record, scheduled, moving } = recorderVisit(createDemoClock());
+    const sample = "demo-recording-rule";
+    const before = await get("/live/recordings");
+    const [first] = (await get("/live/schedule")).items;
+    expect(first).toMatchObject({ rule: sample, title: "Caminandes Marathon" });
+    // It runs on over a program on another channel, with the one connection taken.
+    const { rows } = await get(`/live/guide?from=${first.stop}&to=${first.stop + 1}`);
+    const within = (p) => p.start === first.stop && p.stop <= first.stop + 3_600_000;
+    const { channel, programs } = rows.find((row) => row.channel.id !== first.channel && row.programs.some(within));
+    const { start } = programs.find(within);
+    await change("/live/rules/" + sample, "PATCH", { padding_after: 3600 });
+    const { id } = await record("program", { channel: channel.id, start });
+    const [clash] = await scheduled(id);
+    expect(clash).toMatchObject({ state: "conflict" });
+    expect(moving().recorded).toBe(0);
+
+    // Nobody asked for anything as it recorded.
+    later(first.stop + 3_600_000 - atFive);
+    // Told of it whether or not another request comes first.
+    const { recorded: count } = moving();
+    expect(count).toBeGreaterThan(0);
+    const after = await get("/live/recordings");
+    expect(moving().recorded).toBeGreaterThanOrEqual(count);
+    expect(ids((await get("/live/schedule")).items)).not.toContain(first.id);
+    const recorded = after.items.find((r) => r.id === first.id);
+    expect(recorded).toMatchObject({
+      state: "recorded",
+      title: "Caminandes Marathon",
+      rule: sample,
+      work: "llama-drama",
+      copy: "llama-drama-copy",
+      incomplete: false,
+    });
+    const starts = after.items.map((r) => r.start);
+    expect(starts).toEqual(starts.toSorted((a, b) => b - a));
+    expect(after.total).toBe(after.items.length);
+    expect(after.items.find((r) => r.id === clash.id)).toMatchObject({
+      state: "missed",
+      reason: "conflict",
+      conflicts: [{ recording: first.id }],
+    });
+    expect(after.total).toBe(before.total + 2);
+    expect(await (await send("/play", "POST", { work: recorded.work, copy: recorded.copy })).json()).toMatchObject({
+      copy: recorded.copy,
+      url: "/demo/media/llama-drama-720p.mp4",
+    });
+
+    await change("/live/recordings/" + first.id, "DELETE");
+    expect(ids((await get("/live/recordings")).items)).not.toContain(first.id);
+    await switchTo("demo-riley");
+    expect(await get("/live/recordings")).toEqual({ items: [], total: 0 });
+  }, atFive);
+});
+
+test("a recording that starts late is missing its beginning", async () => {
+  await timed(async (later) => {
+    const { get, change, record, scheduled } = recorderVisit();
+    const { rows } = await get(`/live/guide?from=${Date.now()}&to=${Date.now() + 1}`);
+    // Two already on, while the connection is free.
+    const on = rows.filter(({ programs }) => Date.now() - programs[0].start > 60_000).slice(1);
+    const [first, second] = await Promise.all(
+      on.slice(0, 2).map(({ channel, programs: [{ start }] }) => record("program", { channel: channel.id, start })),
+    );
+    const [stopped] = await scheduled(first.id);
+    expect(stopped).toMatchObject({ state: "recording", incomplete: true });
+    expect((await scheduled(second.id))[0]).toMatchObject({ state: "conflict", incomplete: false });
+    // Stopping the first gives the second what's left of its program.
+    later(60_000);
+    await change("/live/recordings/" + stopped.id, "DELETE");
+    expect((await scheduled(second.id))[0]).toMatchObject({ state: "recording", incomplete: true });
+  }, atFive);
+});
+
+test("a recording that waits for the connection gets the rest, whether or not a page asked meanwhile", async () => {
+  await timed(async (later) => {
+    const { get, change, record, scheduled } = recorderVisit(createDemoClock());
+    await change("/live/rules/demo-recording-rule", "DELETE");
+    const { rows } = await get(`/live/guide?from=${Date.now()}&to=${Date.now() + 4 * hour}`);
+    const airings = rows.flatMap(({ channel, programs }) =>
+      programs.filter((p) => p.start > Date.now()).map((p) => ({ ...p, channel: channel.id })),
+    );
+    const [early, late] = airings
+      .flatMap((a) => airings.map((b) => [a, b]))
+      .find(([a, b]) => a.channel !== b.channel && a.start < b.start && b.start + 60_000 < a.stop && a.stop < b.stop);
+    await record("program", early);
+    const [waiting] = await scheduled((await record("program", late)).id);
+    expect(waiting.state).toBe("conflict");
+    later(late.stop - atFive);
+    const { items } = await get("/live/recordings");
+    expect(items.find((r: { id: string }) => r.id === waiting.id)).toMatchObject({
+      state: "recorded",
+      incomplete: true,
+    });
+  }, atFive);
+});
+
+test("a recording that never had the connection is missed, even with nothing in its way at the end", async () => {
+  await timed(async (later) => {
+    const { get, change, record, scheduled } = recorderVisit(createDemoClock());
+    await change("/live/rules/demo-recording-rule", "DELETE");
+    const { rows } = await get(`/live/guide?from=${Date.now()}&to=${Date.now() + 4 * hour}`);
+    const airings = rows.flatMap(({ channel, programs }) =>
+      programs.filter((p) => p.start > Date.now()).map((p) => ({ ...p, channel: channel.id })),
+    );
+    // One runs on into another that comes first.
+    const [waits, wins] = airings
+      .flatMap((a) => airings.map((b) => [a, b]))
+      .find(([a, b]) => a.channel !== b.channel && a.stop < b.start && b.start < a.stop + 1_800_000);
+    const rule = await record("program", waits);
+    await change("/live/rules/" + rule.id, "PATCH", { padding_after: 3600, priority: "low" });
+    await record("program", wins);
+    const [waiting] = await scheduled(rule.id);
+    expect(waiting.state).toBe("conflict");
+    later((waits.stop + wins.start) / 2 - atFive);
+    await change("/live/rules/" + rule.id, "PATCH", { padding_after: 0 });
+    const { items } = await get("/live/recordings");
+    expect(items.find((r: { id: string }) => r.id === waiting.id)).toMatchObject({
+      state: "missed",
+      reason: "not_started",
+    });
+  }, atFive);
+});
+
+test("nothing records before the page opened, though its tab started the demo long ago", async () => {
+  await timed(async () => {
+    const { get } = libraryVisit({ ...createDemoClock(), startedAt: atFive - 7 * 24 * hour });
+    expect((await get("/live/recordings")).total).toBe(3);
+  }, atFive);
+});
+
+test("a rule keeps only its latest recordings where it says so", async () => {
+  await timed(async (later) => {
+    const { get, change } = libraryVisit(createDemoClock());
+    const id = "demo-recording-rule";
+    const own = async () => (await get("/live/recordings")).items.filter((r: { rule: string }) => r.rule === id);
+    const [first, second] = (await get("/live/schedule")).items;
+    later(second.stop - atFive);
+    expect(ids(await own())).toEqual([second.id, first.id, "demo-recording"]);
+    await change("/live/rules/" + id, "PATCH", { keep: "latest", keep_latest: 2 });
+    expect(ids(await own())).toEqual([second.id, first.id]);
+  }, atFive);
+});
 
 test("a series on any channel never needs two connections of its own", async () => {
   await timed(async () => {

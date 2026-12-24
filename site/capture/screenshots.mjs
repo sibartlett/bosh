@@ -248,7 +248,7 @@ for (const capture of captures) {
   if (!/\.(?:jpg|webp)$/.test(outputFile(capture))) throw new Error(`Unsupported capture file: ${outputFile(capture)}`);
 }
 
-async function serveCapture(useBuiltDemo, media, offline) {
+async function serveCapture(useBuiltDemo, offline) {
   const demoRoot = fileURLToPath(new URL("../../demo/dist/", import.meta.url));
   const demoIndex = Bun.file(resolve(demoRoot, "index.html"));
   if (useBuiltDemo && !(await demoIndex.exists())) {
@@ -288,7 +288,6 @@ async function serveCapture(useBuiltDemo, media, offline) {
       if (path === "/downloads" && offlineHtml)
         return new Response(offlineHtml, { headers: { "Content-Type": "text/html" } });
       if (path.startsWith("/api/")) return new Response(null, { status: 503 });
-      if (media.has(path)) return new Response(media.get(path));
       const inDemo = path.startsWith("/demo/");
       const root = inDemo ? demoRoot : webRoot;
       const filePath = resolve(root, decodeURIComponent(path.slice(inDemo ? "/demo/".length : 1)));
@@ -381,7 +380,10 @@ async function takeScreenshot(browser, capture, fixture, directory, encoder) {
           const { seedDownloads } = await import("/capture-setup.js");
           await seedDownloads(episodes, artwork);
         },
-        { episodes: trainEpisodes, artwork: artUrls },
+        {
+          episodes: trainEpisodes.map((episode, index) => ({ ...episode, bytes: fixture.downloadSizes[index] })),
+          artwork: artUrls,
+        },
       );
     } else if (fixture.artwork) {
       const options = {
@@ -510,19 +512,19 @@ async function main(args) {
   await mkdir(assets, { recursive: true });
   const directory = await mkdtemp(resolve(assets, ".capture-"));
   try {
-    const media = new Map();
-    server = await serveCapture(!values.url, media, !!artwork);
+    server = await serveCapture(!values.url, !!artwork);
     const demo = new URL(values.url ?? "/demo/", server.url);
     if (!demo.pathname.endsWith("/")) demo.pathname += "/";
     const downloadSizes = await Promise.all(
       (artwork ? trainEpisodes : []).map(async ({ work }) => {
         const url = new URL(`media/${work}-720p.mp4`, demo);
-        const response = await fetch(url);
-        if (!response.ok) throw new Error(`Could not load screenshot media at ${url}: ${response.status}`);
-        const file = await response.blob();
-        if (!file.size || !file.type.startsWith("video/")) throw new Error(`Expected a video at ${url}`);
-        media.set(`/capture-media/${work}.mp4`, file);
-        return file.size;
+        // Only its headers, for how big it is: the Downloads shots play nothing.
+        const { ok, status, headers, body } = await fetch(url);
+        await body?.cancel();
+        if (!ok) throw new Error(`Could not load screenshot media at ${url}: ${status}`);
+        const size = Number(headers.get("content-length"));
+        if (!size || !headers.get("content-type")?.startsWith("video/")) throw new Error(`Expected a video at ${url}`);
+        return size;
       }),
     );
     const fixture = { artwork, demo, downloadSizes, origin: server.url };

@@ -87,7 +87,8 @@ Spring’s logo is dark, so the client shows its title as text over artwork.
 The media script prepares portrait posters and widescreen
 stills, with WebP copies of each at the widths the client asks for
 ([pictures.ts](../web/src/pictures.ts)) narrower than the picture, creates seekable 720p MP4s with seek previews (thumbnail sheets made as the server makes them) and packages the shorts the live channels play as 720p
-HLS segments. Widescreen films keep their original framing in the 1280 × 720
+HLS segments. When a video changes, the next run makes its previews and segments again.
+It goes by the files' dates, so keep them when copying the folder (`cp -Rp`). Widescreen films keep their original framing in the 1280 × 720
 video. *Agent 327: Operation Barbershop* uses Blender's published 720p video and
 artwork as supplied, with on-demand playback only. These generated files stay
 out of Git. Each encode and its derived images carry the source license, including
@@ -116,8 +117,11 @@ As Alex, choose Record series in the guide. Coming up keeps the next
 three airings per series, including skips. Every third cycle of the guide
 counts as new. Schedule overlapping programs on different channels to
 try a conflict over the single connection. Skip one airing or change a
-rule’s priority. The schedule lasts for the visit. Recorded has three
-playable samples. Scheduling a program doesn’t create a video.
+rule’s priority. Recorded has three playable samples. When a recording
+ends it joins them, and plays the first short in its program. One that
+lost the connection is listed as missed. Recording a program doesn’t
+create a video, and the schedule and new recordings last until the page
+reloads. A rule set to keep recordings until watched keeps them all.
 
 The demo opens as Alex, the server owner. The profile picker can switch to
 Riley or Maya, each with its own browser-local watch progress, My List,
