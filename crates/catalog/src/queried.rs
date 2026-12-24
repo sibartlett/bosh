@@ -619,10 +619,11 @@ season_watch AS MATERIALIZED (
                                             OR EXISTS (
                                                 SELECT 1 FROM json_each(f.sidecars) b
                                                 WHERE json_extract(b.value, '$.kind') = 'subtitle'
-                                                  AND EXISTS (
-                                                      SELECT 1 FROM json_each(?12) a
-                                                      WHERE substr(lower(json_extract(b.value, '$.language')) || '-', 1,
-                                                                   length(a.value) + 1) = a.value || '-')))
+                                                  AND (lower(json_extract(b.value, '$.language'))
+                                                           IN (SELECT value FROM json_each(?12))
+                                                       OR lower(substr(json_extract(b.value, '$.language'), 1,
+                                                              instr(json_extract(b.value, '$.language') || '-', '-') - 1))
+                                                           IN (SELECT value FROM json_each(?12)))))
                                        AND (?3 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?3)))
                                        AND (?2 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?2))))
                           OR (w.kind = 'show' AND EXISTS (
@@ -637,10 +638,11 @@ season_watch AS MATERIALIZED (
                                             OR EXISTS (
                                                 SELECT 1 FROM json_each(f.sidecars) b
                                                 WHERE json_extract(b.value, '$.kind') = 'subtitle'
-                                                  AND EXISTS (
-                                                      SELECT 1 FROM json_each(?12) a
-                                                      WHERE substr(lower(json_extract(b.value, '$.language')) || '-', 1,
-                                                                   length(a.value) + 1) = a.value || '-')))
+                                                  AND (lower(json_extract(b.value, '$.language'))
+                                                           IN (SELECT value FROM json_each(?12))
+                                                       OR lower(substr(json_extract(b.value, '$.language'), 1,
+                                                              instr(json_extract(b.value, '$.language') || '-', '-') - 1))
+                                                           IN (SELECT value FROM json_each(?12)))))
                                        AND -- The episode, as `w` here for the rules' text, hiding the outer `w`.
     EXISTS (SELECT 1 FROM works w WHERE w.id = cw.id
     AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
