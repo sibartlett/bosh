@@ -180,6 +180,10 @@
   :focus:not(:focus-visible) {
     outline: none;
   }
+  /* In a list that scrolls, which would cut a ring drawn round its rows. */
+  .ring-inside:focus-visible {
+    outline-offset: -3px;
+  }
 
   /* Under "reduce motion" nothing moves; changes happen at once. */
   @media (prefers-reduced-motion: reduce) {

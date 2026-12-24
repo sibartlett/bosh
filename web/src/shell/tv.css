@@ -52,9 +52,16 @@ html:is(.tv, [data-pad-focus])
   outline: 4px solid var(--color-focus);
   outline-offset: 4px;
 }
-/* An inset ring stays inside adjacent rows, including the selected row. */
+/* An inset ring stays inside adjacent rows, including the selected row, and inside a list that scrolls. */
 html:is(.tv, [data-pad-focus])
-  :is(.rail a, .section-links a, nav.tabs a, [data-tv="panel"] :is(a, button, [aria-current])):focus {
+  :is(
+    .rail a,
+    .section-links a,
+    nav.tabs a,
+    .ring-inside,
+    .lg-row,
+    [data-tv="panel"] :is(a, button, [aria-current])
+  ):focus {
   outline-offset: -4px;
 }
 html:is(.tv, [data-pad-focus]) .player:not(.mini) :is(.p-button, .p-bar):focus,
@@ -86,6 +93,14 @@ html:is(.tv, [data-pad-focus]) .face:focus .face-photo {
 }
 html:is(.tv, [data-pad-focus]) .face:focus strong {
   color: var(--color-primary-strong);
+}
+/* While a controller moves focus, the card under the resting pointer isn't
+   marked as well. Moving the pointer brings that back. */
+html[data-pad-focus] :is(a, button):hover:not(:focus) strong {
+  text-decoration: none;
+}
+html[data-pad-focus] .entry:hover:not(:focus) .cover img {
+  transform: none;
 }
 @media (prefers-reduced-motion: no-preference) {
   html:is(.tv, [data-pad-focus]) .entry:focus .cover img {

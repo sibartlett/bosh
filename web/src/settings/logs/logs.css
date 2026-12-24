@@ -243,10 +243,10 @@
 .lg-line.is-open .lg-row {
   background: var(--color-well);
 }
-.lg-row:focus-visible,
-html.tv .lg-row:focus {
+/* Inside, as the lines' area would cut one drawn round the row; a remote's is shell/tv.css's. */
+.lg-row:focus-visible {
   outline: 3px solid var(--color-focus);
-  outline-offset: -1px;
+  outline-offset: -3px;
 }
 .lg-row time {
   color: var(--color-muted);

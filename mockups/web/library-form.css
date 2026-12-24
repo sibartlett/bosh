@@ -381,6 +381,10 @@
 .lf-dir:hover {
   background: var(--color-well);
 }
+/* Inside: the list scrolls, and would cut a ring drawn round its rows. */
+.lf-dir:focus-visible {
+  outline-offset: -3px;
+}
 .lf-dir > .lf-icon:first-child {
   color: var(--color-primary-soft);
 }
