@@ -311,8 +311,9 @@ Checked by hand, in two tiers:
 - The Web workflow keeps the navigation tests' browsers, by Playwright's
   version and the Ubuntu release, and the system packages they need, by the
   runner image's version too. With none kept for the image, or if they don't
-  install, it downloads the packages from the runner's Ubuntu mirror. A pull request saves these for itself alone, and
-  can restore `main`'s.
+  install, it downloads the packages from the runner's Ubuntu mirror. A pull
+  request or a release branch saves these for itself alone, and can restore
+  `main`'s.
 - The caches share a limit of 65 GB, set in the repository's Actions
   settings. After a push to `main`, the Server workflow deletes the
   replaced mbx caches of the jobs that keep incremental state (the server
@@ -329,9 +330,12 @@ Checked by hand, in two tiers:
   only on the release workflow, never reachable from a pull request's
   build: they're in a GitHub environment that only release branches can use.
 - **When checks run**: on pull requests and on pushes to `main`, each
-  workflow for the paths it covers, macOS included, except for the pull request rules above. A new push
+  workflow for the paths it covers, macOS included, except for the pull request rules above. The Server, Web
+  and Repository workflows, which a release needs, also run on pushes to
+  `release/**`, for the same paths as on `main`. Repository runs the scripts'
+  tests there, as Repository rules does elsewhere. A new push
   to a pull request cancels its running checks; runs on pushes to `main`
-  are never canceled. See [Merging](../AGENTS.md#merging) for when to update a branch.
+  and release branches are never canceled. See [Merging](../AGENTS.md#merging) for when to update a branch.
   Pull requests
   from forks run with `pull_request` (never `pull_request_target`), a
   read-only token and no secrets.

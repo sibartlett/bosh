@@ -33,6 +33,7 @@ import {
 
 const repository = fileURLToPath(new URL("..", import.meta.url));
 const versions = (...texts) => texts.map(parseVersion);
+const readWorkflow = (file) => Bun.YAML.parse(readFileSync(join(repository, ".github/workflows", file), "utf8"));
 
 const folders = [];
 function folder() {
@@ -252,14 +253,14 @@ test("the environments must be there, limited to release branches, and publishin
 });
 
 test("the job that waits for approval names the environment that was looked at", () => {
-  const workflow = Bun.YAML.parse(readFileSync(join(repository, ".github/workflows/release.yml"), "utf8"));
+  const workflow = readWorkflow("release.yml");
   expect(workflow.jobs.attest.environment).toBe(APPROVAL);
   expect(workflow.jobs.publish.needs).toEqual(expect.arrayContaining(["attest", "confirm"]));
   expect(workflow.jobs.confirm.needs).toContain("attest");
 });
 
 test("what is published as the latest is decided after the approval", () => {
-  const workflow = Bun.YAML.parse(readFileSync(join(repository, ".github/workflows/release.yml"), "utf8"));
+  const workflow = readWorkflow("release.yml");
   expect(Object.keys(workflow.jobs.plan.outputs)).not.toContain("latest");
   const env = Object.assign({}, ...workflow.jobs.publish.steps.map((step) => step.env ?? {}));
   expect(env.LATEST).toContain("needs.confirm.outputs.latest");
@@ -291,6 +292,16 @@ test("each check that hasn't passed on the commit is named, with how to run it",
     "server.yml hasn't passed on this commit (not run): gh workflow run server.yml --ref release/0.1",
     "web.yml hasn't passed on this commit (in_progress): gh workflow run web.yml --ref release/0.1",
   ]);
+});
+
+test("setting a version starts each of those checks when it's pushed to a release branch", () => {
+  // What setVersion writes. A pre-release leaves the changelog as it is.
+  const changed = ["Cargo.toml", "Cargo.lock", "crates/api/openapi.json"];
+  for (const file of CHECKS) {
+    const { push } = readWorkflow(file).on;
+    expect(push.branches).toEqual(["main", "release/**"]);
+    expect(changed.some((path) => push.paths.some((pattern) => new Bun.Glob(pattern).match(path)))).toBe(true);
+  }
 });
 
 test("the files are the release's, each as its build job made it", () => {

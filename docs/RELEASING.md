@@ -88,10 +88,20 @@ This releases 0.1.0. Run the commands from the repository's root.
    git push -u origin release/0.1
    ```
 
-4. **Run the checks on that commit**, and wait for them to pass:
+4. **Wait for the checks on that commit** to pass. Pushing the version starts
+   the Server, Web and Repository workflows:
 
    ```sh
-   for checks in server web repo; do gh workflow run $checks.yml --ref release/0.1; done
+   gh run list --commit "$(git rev-parse HEAD)"
+   ```
+
+   All three must pass on the branch's last commit. As on `main`, a push
+   starts only those whose files it changes, so a later push without the
+   version in it can start fewer. Start a missing one by hand, `server`,
+   `web` or `repo`:
+
+   ```sh
+   gh workflow run server.yml --ref release/0.1
    ```
 
 5. **Build it.** Actions → Release → Run workflow, with **Use workflow from**
