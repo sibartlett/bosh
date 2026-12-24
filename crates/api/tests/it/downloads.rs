@@ -732,7 +732,7 @@ async fn usual(s: &Server, who: &str, works: &str, audio: &str) -> (StatusCode, 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_usual_subtitles_are_said_before_a_download_is_asked_for() {
     let s = server().await;
-    let english = json!({ "language": "eng", "burned": false });
+    let english = json!({ "language": "eng", "forced": false, "burned": false });
     // Sam's own is English: subtitles only over the French dub.
     let film = json(s.send("sam", Method::GET, &format!("/api/v1/works/{}", s.work), None, None).await).await;
     assert_eq!(film["copies"][0]["download_usual"], json!([{ "audio": "fre", "subtitles": english }]));

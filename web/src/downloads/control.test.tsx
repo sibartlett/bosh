@@ -261,7 +261,10 @@ const tenet = {
       subtitle_tracks: [],
       subtitles: null,
       download_subtitles: [] as { language: string; burned: boolean }[],
-      download_usual: [] as { audio?: string | null; subtitles: { language?: string | null; burned: boolean } }[],
+      download_usual: [] as {
+        audio?: string | null;
+        subtitles: { language?: string | null; forced: boolean; burned: boolean };
+      }[],
       files: [],
     },
   ],
@@ -455,7 +458,7 @@ describe("a film's Size list", () => {
       {
         ...copy,
         original_kbps: 9_500,
-        download_subtitles: [{ language: "fr", burned: true }],
+        download_subtitles: [{ language: "fr", forced: false, burned: true }],
         subtitle_tracks: [
           {
             id: 3,
@@ -508,7 +511,10 @@ describe("a film's Size list", () => {
     const usualPictures = {
       ...withOriginal,
       copies: [
-        { ...withOriginal.copies[0]!, download_usual: [{ audio: null, subtitles: { language: "fr", burned: true } }] },
+        {
+          ...withOriginal.copies[0]!,
+          download_usual: [{ audio: null, subtitles: { language: "fr", forced: false, burned: true } }],
+        },
       ],
     };
     signedIn([download("x1", MAC, "on_device")], {
@@ -613,7 +619,7 @@ describe("a film's Size list", () => {
         {
           ...withOriginal.copies[0]!,
           audio_tracks: [copy.audio_tracks[0]!, { ...copy.audio_tracks[0]!, id: 2, language: "ja", default: false }],
-          download_usual: [{ audio: "ja", subtitles: { language: "fr", burned: true } }],
+          download_usual: [{ audio: "ja", subtitles: { language: "fr", forced: false, burned: true } }],
         },
       ],
     };
@@ -680,7 +686,7 @@ describe("the Download menu's Subtitles", () => {
   const dubbed = {
     audio_tracks: [audio, { ...audio, id: 2, language: "ja", default: false }],
     download_subtitles: [{ language: "eng", burned: false }],
-    download_usual: [{ audio: "ja", subtitles: { language: "eng", burned: false } }],
+    download_usual: [{ audio: "ja", subtitles: { language: "eng", forced: false, burned: false } }],
   };
 
   test("shows those that come with the audio picked, left to the server", async () => {
@@ -702,7 +708,7 @@ describe("the Download menu's Subtitles", () => {
   });
 
   test("calls the usual ones with no language Unknown, which Off turns off and Unknown brings back", async () => {
-    const unnamed = { download_usual: [{ subtitles: { burned: true } }] };
+    const unnamed = { download_usual: [{ subtitles: { forced: false, burned: true } }] };
     const { user, asked, subtitles } = await choosing(unnamed);
     expect(shown(subtitles)).toBe("Unknown");
     await user.selectOptions(subtitles, "Off");
@@ -713,8 +719,18 @@ describe("the Download menu's Subtitles", () => {
     expect("subtitles" in (await asked())).toBe(false);
   });
 
+  test("says forced ones aren't all of a language's, which can still be picked", async () => {
+    const forced = { subtitles: { language: "eng", forced: true, burned: false } };
+    const { user, asked, subtitles } = await choosing({ ...dubbed, download_usual: [forced] });
+    expect(shown(subtitles)).toBe("English · Forced");
+    await user.selectOptions(subtitles, "English");
+    expect((await asked()).subtitles).toEqual(["eng"]);
+  });
+
   test("sends none for Unknown turned off", async () => {
-    const { user, asked, subtitles } = await choosing({ download_usual: [{ subtitles: { burned: true } }] });
+    const { user, asked, subtitles } = await choosing({
+      download_usual: [{ subtitles: { forced: false, burned: true } }],
+    });
     await user.selectOptions(subtitles, "Off");
     expect((await asked()).subtitles).toEqual([]);
   });
@@ -888,6 +904,8 @@ describe("a season's Download menu", () => {
     const ipad = screen.getByRole("group", { name: "iPad · Bosh app" });
     expect(await within(ipad).findByText("There's no room.")).toBeTruthy();
     expect(within(ipad).getByText("0 of 2 episodes downloaded · 1 more coming")).toBeTruthy();
+    // Its button went with the row it was in: focus isn't lost.
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: /^Season 1/ }));
     expect(sent.filter((s) => s.route.startsWith("DELETE")).map((s) => s.route)).toEqual([
       "DELETE /api/v1/conversions/x2",
     ]);
@@ -903,7 +921,11 @@ describe("a season's Download menu", () => {
       ...seasonRoutes,
       "GET /api/v1/conversions": () => ({ status: 200, body: { downloads: there, others: [] } }),
       "DELETE /api/v1/conversions/x1": cleared("x1"),
-      "DELETE /api/v1/conversions/x2": cleared("x2"),
+      // Cleared in another tab already.
+      "DELETE /api/v1/conversions/x2": () => {
+        there = there.filter((d) => d.id !== "x2");
+        return { status: 404, body: { code: "not_found", message: "There's nothing here." } };
+      },
     });
     const user = userEvent.setup();
     start("/works/s1/season-1");
@@ -946,15 +968,23 @@ describe("a season's Download menu", () => {
     );
   });
 
+  type Usual = { language: string; forced: boolean; burned: boolean };
   /** The season's chooser, whose first episode has no usual subtitles; `usual`, the others' as the server says. */
-  async function choosingSeason(usual: { language: string; burned: boolean } | null) {
+  async function choosingSeason(usual: Usual | null | "failed", copy = {}) {
+    const first = {
+      ...tenet,
+      id: "e1",
+      kind: "episode",
+      title: "Episode 1",
+      copies: [{ ...tenet.copies[0]!, ...copy }],
+    };
     const sent = signedIn([], {
       ...seasonRoutes,
-      "GET /api/v1/works/e1": () => ({
-        status: 200,
-        body: { ...tenet, id: "e1", kind: "episode", title: "Episode 1" },
-      }),
-      "GET /api/v1/conversions/usual": () => ({ status: 200, body: { subtitles: usual } }),
+      "GET /api/v1/works/e1": () => ({ status: 200, body: first }),
+      "GET /api/v1/conversions/usual": () =>
+        usual === "failed"
+          ? { status: 422, body: { code: "invalid", message: "No." } }
+          : { status: 200, body: { subtitles: usual } },
       "POST /api/v1/conversions": () => ({ status: 200, body: { downloads: [] } }),
     });
     const user = userEvent.setup();
@@ -968,7 +998,11 @@ describe("a season's Download menu", () => {
   }
 
   test("shows a later episode's usual subtitles where the first has none, and Off turns them all off", async () => {
-    const { user, sent, subtitles, go, shown } = await choosingSeason({ language: "eng", burned: false });
+    const { user, sent, subtitles, go, shown } = await choosingSeason({
+      language: "eng",
+      forced: false,
+      burned: false,
+    });
     expect(shown()).toBe("English");
     const asked = sent.find((s) => s.route === "GET /api/v1/conversions/usual")!;
     expect(Object.fromEntries(asked.url.searchParams)).toEqual({ works: "e1,e2", size: "1080p" });
@@ -980,6 +1014,20 @@ describe("a season's Download menu", () => {
         subtitles: [],
       }),
     );
+  });
+
+  test("names a later episode's own subtitles, not others of its language the first has", async () => {
+    const simplified = { download_subtitles: [{ language: "zh-Hans", burned: false }] };
+    const { shown } = await choosingSeason({ language: "zh-Hant", forced: false, burned: false }, simplified);
+    expect(shown()).toBe("Traditional Chinese");
+  });
+
+  test("means Off where it says so because the server couldn't say", async () => {
+    const { user, sent, go, shown } = await choosingSeason("failed");
+    expect(shown()).toBe("Off");
+    await user.click(go);
+    const asked = () => sent.find((s) => s.route === "POST /api/v1/conversions");
+    await vi.waitFor(() => expect(asked()?.body).toMatchObject({ subtitles: [] }));
   });
 
   test("says Off where no episode's download would have subtitles", async () => {

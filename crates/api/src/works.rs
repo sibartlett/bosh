@@ -781,6 +781,8 @@ impl From<playback::offered::DownloadUsual> for DownloadUsualInfo {
 pub(crate) struct UsualSubtitlesInfo {
     /// As the file names it (`eng`, `fre`…); null when undetermined.
     language: Option<String>,
+    /// Forced ones: only the lines in another language than the audio's.
+    forced: bool,
     /// Pictures, drawn into the download's own: it can't be the `original`
     /// size with them.
     burned: bool,
@@ -788,7 +790,7 @@ pub(crate) struct UsualSubtitlesInfo {
 
 impl From<playback::offered::UsualSubtitles> for UsualSubtitlesInfo {
     fn from(usual: playback::offered::UsualSubtitles) -> Self {
-        Self { language: usual.language, burned: usual.burned }
+        Self { language: usual.language, forced: usual.forced, burned: usual.burned }
     }
 }
 

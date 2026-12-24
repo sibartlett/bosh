@@ -70,6 +70,8 @@ pub struct DownloadUsual {
 pub struct UsualSubtitles {
     /// As the file names it; `None` when undetermined.
     pub language: Option<String>,
+    /// Only the lines in another language than the audio's, not all of them.
+    pub forced: bool,
     /// Whether they're pictures, burned in, rather than text beside it.
     pub burned: bool,
 }
@@ -86,7 +88,8 @@ pub(crate) fn usual_subtitles(
 ) -> Option<UsualSubtitles> {
     let (_, shown) = defaults_over(media, wanted, audio_languages, asked);
     let shown = shown.map(|chosen| chosen.track).filter(|track| !track.external)?;
-    Some(UsualSubtitles { language: SubtitleTrack::of(shown).language, burned: !subtitles::is_text(shown) })
+    let SubtitleTrack { language, forced, .. } = SubtitleTrack::of(shown);
+    Some(UsualSubtitles { language, forced, burned: !subtitles::is_text(shown) })
 }
 
 /// [`usual_subtitles`] with no audio asked for, then for each language of
@@ -407,6 +410,12 @@ mod tests {
         let offered = |sidecars| offer(&copy(Some(&media), sidecars, 1), &Wanted::Setting(setting.clone()), &[], None);
         // English is the profile's own: none, unless the audio picked is Japanese.
         assert_eq!(usual(&offered(Vec::new())), [(Some("jpn"), Some("eng"), true)]);
+        // Forced ones, over the audio they go with.
+        let mut forced = media.clone();
+        forced.streams.push(MediaStream { forced: true, ..stream(6, StreamKind::Subtitle, "subrip", "eng") });
+        let offer = offer(&copy(Some(&forced), Vec::new(), 1), &Wanted::Setting(setting.clone()), &[], None);
+        assert_eq!(usual(&offer)[0], (None, Some("eng"), false));
+        assert!(offer.download_usual[0].subtitles.forced);
         // Text beside the file shows as it plays, and doesn't come with a download.
         let beside =
             SubtitleSidecar { codec: "subrip".into(), language: Some("eng".into()), ..SubtitleSidecar::default() };

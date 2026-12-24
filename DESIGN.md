@@ -2697,7 +2697,8 @@ Downloads**, its states by `?dl=…`).
   - **Audio** and **Subtitles**, side by side, the profile's usual
     choices chosen. Subtitles shows those the download will have, which
     can change with the audio picked, and Off turns them off. Those with
-    no language named read "Unknown".
+    no language named read "Unknown", and forced ones say so, as in the
+    player ("English · Forced").
   - One `muted` line on room: "41 GB free on this device." or "iPad keeps
     them where it has room."
   - **Download**, a full-width primary button. Done, the menu closes, the
@@ -2768,7 +2769,7 @@ Downloads**, its states by `?dl=…`).
   with the download icon right under the line, "720p · about 2.1 GB"
   `muted` beside it; for this device, the trash can at the row's end
   ("Remove season 5 from this device", asked first). A device where every
-  one asked for failed comes after the rest: "2 failed" in `danger`, no
+  one asked for failed has a row too: "2 failed" in `danger`, no
   bar, and at the row's end **Try again**, for each of them, and ×, as a
   title's failed one has (`?dl=season-failed`); Download the other 4, for
   the episodes that didn't fail there, stays under the line. Then

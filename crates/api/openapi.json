@@ -53719,12 +53719,17 @@
         "type": "object",
         "description": "Subtitles a download has with none asked for.",
         "required": [
+          "forced",
           "burned"
         ],
         "properties": {
           "burned": {
             "type": "boolean",
             "description": "Pictures, drawn into the download's own: it can't be the `original`\nsize with them."
+          },
+          "forced": {
+            "type": "boolean",
+            "description": "Forced ones: only the lines in another language than the audio's."
           },
           "language": {
             "type": [

@@ -51,6 +51,9 @@ export const usualOfSeveralQuery = (works: string[], size: Size, audio: string |
         params: { query: { works: works.join(","), size, ...(audio ? { audio } : {}) } },
       }),
     ),
+  // As the profile's choices and the files are now: what's downloaded follows it.
+  staleTime: 0,
+  refetchOnWindowFocus: false,
 });
 
 /** Cancels a download, asks its device to remove it, or clears a failed one. */

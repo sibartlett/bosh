@@ -1610,7 +1610,7 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
   can have subtitles in, with whether they'd be burned in
   (`download_subtitles`), and the subtitles it has when none are asked
   for (`download_usual`): their language, null where the file names
-  none, and whether they'd be burned in, over the usual audio (`audio`
+  none, whether they're forced ones and whether they'd be burned in, over the usual audio (`audio`
   null) and over each language of audio that can be asked for, those
   with none left out. For several works asked for at once, `GET
   /conversions/usual` (`works`, `size`, `audio`) gives the usual

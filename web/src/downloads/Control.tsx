@@ -4,7 +4,7 @@
 // its menu: the size, who it's for, audio and subtitles, then Download; or,
 // once asked for, where it is and what can be done.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call, Failure, workQuery, type CopyInfo, type WorkDetail } from "../api";
@@ -12,6 +12,7 @@ import { movedOnFrom, noteIfMovedOn, profileNow } from "../askedAs";
 import { size as bytesWords, resolution } from "../format";
 import { t } from "../i18n";
 import { languageName } from "../names";
+import { useHeadingFocus } from "../settings/common";
 import { usePreferences } from "../notices";
 import { deviceId } from "../profile";
 import type { EpisodeInfo } from "../shows/episodes";
@@ -424,7 +425,7 @@ export const goneOf = (list: Download[] | undefined, works: string[], here: Here
 
 /**
  * Each device's share of a season, this device's first where it keeps
- * them, then as the server lists them, those where every one failed last.
+ * them, then as the server lists them, those where every one failed after.
  */
 export function seasonShares(eps: EpisodeInfo[], list: Download[] | undefined, here: Here, keeps: boolean) {
   const works = new Set(eps.map((e) => e.id));
@@ -659,6 +660,7 @@ function MenuTop({
   onClose,
   done,
   first,
+  heading,
 }: {
   id: string;
   children: ReactNode;
@@ -666,11 +668,12 @@ function MenuTop({
   done?: boolean;
   /** Focus starts on the heading, not on a row's trash can a second press would act on. */
   first?: boolean;
+  heading?: RefObject<HTMLHeadingElement | null>;
 }) {
   const { t } = useTranslation("downloads");
   return (
     <div className="menu-top">
-      <h2 id={id} {...(first && { tabIndex: -1, "data-autofocus": true })}>
+      <h2 id={id} ref={heading} {...(first && { tabIndex: -1, "data-autofocus": true })}>
         {children}
       </h2>
       {onClose && (
@@ -803,10 +806,16 @@ function Chooser(props: {
   const others = useQuery({
     ...usualOfSeveralQuery(subject.works, chosen, audio),
     enabled: subject.works.length > 1 && best !== null && !firstSubs,
-    retry: false,
   });
   const usualSubs = firstSubs ?? others.data?.subtitles ?? null;
-  const usualNamed = usualSubs?.language ? spokenAs(usualSubs.language, best?.download_subtitles ?? []) : null;
+  // Shown as the copy's own of that name, where it has them; forced ones aren't all of a language's.
+  const usualName =
+    usualSubs &&
+    [
+      usualSubs.language ? languageName(usualSubs.language) : t("unknown"),
+      ...(usualSubs.forced ? [t("common:subtitles.forced")] : []),
+    ].join(" · ");
+  const usualNamed = best?.download_subtitles.find((s) => languageName(s.language) === usualName)?.language;
   // Pictures come with what's picked, so no longer the original: a size chosen after it, not it again.
   const leaveOriginal = (language: string | null, over: string | null) => {
     if (chosen === "original" && best && burnsIn(best, language, over)) setPicked(null);
@@ -837,7 +846,8 @@ function Chooser(props: {
             // Those picked; else left to the server, which follows the
             // profile work by work, as the first's usual are for it.
             audio: audio || null,
-            ...(subs === null ? {} : { subtitles: subs ? [subs] : [] }),
+            // Off shown because the server couldn't say is Off too.
+            ...(subs === null && !others.isError ? {} : { subtitles: subs ? [subs] : [] }),
             device,
             from: me,
           },
@@ -1075,9 +1085,7 @@ function Chooser(props: {
                 value: s.language,
                 label: trackName(s.language, null),
               })),
-              ...(usualSubs && !usualNamed
-                ? [{ value: USUAL, label: trackName(usualSubs.language, t("unknown")) }]
-                : []),
+              ...(usualSubs && !usualNamed ? [{ value: USUAL, label: usualName! }] : []),
             ],
             (value) => {
               const language = value === USUAL ? null : value;
@@ -1091,7 +1099,7 @@ function Chooser(props: {
         <button
           type="submit"
           className="dl-go"
-          disabled={busy || detail.isPending || (subs === null && others.isLoading)}
+          disabled={busy || detail.isPending || (subs === null && others.isFetching)}
         >
           <Icon name="download" />
           {subject.kind === "season" ? t("downloadEpisodes", { count }) : t("download")}
@@ -1189,9 +1197,11 @@ function StatusFrame(props: {
   const heading = useId();
   const targets = useTargets(props.devices);
   const onRename = useRenaming(props.onRename);
+  // A row's button goes with what it was for: some of a season asked for again, say.
+  const { heading: top, ...focus } = useHeadingFocus();
   return (
-    <div role="group" aria-labelledby={heading}>
-      <MenuTop id={heading} onClose={props.onClose} done first>
+    <div role="group" aria-labelledby={heading} {...focus}>
+      <MenuTop id={heading} heading={top} onClose={props.onClose} done first>
         {menuTitle(props.title, props.live, props.devices)}
       </MenuTop>
       {props.children({ askable: (device) => targets.some((x) => x.id === device), onRename })}
@@ -1372,12 +1382,12 @@ function useAct(onClose: () => void) {
       // Closed first: the list refreshed under an open menu would draw the chooser for a moment.
       onClose();
       if (!movedOnFrom(by)) announce(said);
+      await client.invalidateQueries({ queryKey: ["downloads"] });
     } catch (error) {
       setProblem(error as Error);
+    } finally {
+      setBusy(false);
     }
-    // Refused too: of a season's, some may have gone through.
-    await client.invalidateQueries({ queryKey: ["downloads"] });
-    setBusy(false);
   };
   return { problem, busy, act };
 }
@@ -1529,6 +1539,7 @@ function SeasonEntry(props: {
   const { t } = useTranslation("downloads");
   const { subject, share } = props;
   const { problem, busy, act } = useAct(props.onClose);
+  const client = useQueryClient();
   const total = props.eps.length;
   // Nothing of it there nor coming: what failed is asked for again by itself, apart from the rest.
   const failed = isLive(share) ? [] : props.eps.flatMap((e) => share.failed.filter((d) => d.work === e.id));
@@ -1578,8 +1589,16 @@ function SeasonEntry(props: {
       if (movedOnFrom(by)) return noteIfMovedOn(by);
       await what(d).catch((error: unknown) => refused.push(error));
     }
-    if (refused.length) throw refused[0];
+    if (!refused.length) return;
+    // Those that went through show.
+    await client.invalidateQueries({ queryKey: ["downloads"] });
+    throw refused[0];
   };
+  // One gone already, cleared in another tab, is cleared.
+  const clear = (d: Download) =>
+    cancelDownload(d).catch((error: unknown) => {
+      if (!(error instanceof Failure && error.status === 404)) throw error;
+    });
   const named = {
     title: subject.title,
     device: share.mine ? t("menu.thisDevice") : longName(share.device, props.devices),
@@ -1621,31 +1640,18 @@ function SeasonEntry(props: {
         }
         end={
           failed.length ? (
-            <>
-              {props.askable && (
-                <button
-                  type="button"
-                  className="dl-small-button"
-                  aria-label={t("end.againFor", named)}
-                  disabled={busy}
-                  onClick={() =>
-                    void act(
-                      () => eachFailed((d) => askAgain(d, seen(d, props.here).kept)),
-                      t("said.again", { title: subject.title }),
-                    )
-                  }
-                >
-                  {t("tryAgain")}
-                </button>
-              )}
-              <EndButton
-                icon="close"
-                title={t("row.clear")}
-                label={t("end.clearFor", named)}
-                busy={busy}
-                onClick={() => void act(() => eachFailed(cancelDownload), t("said.cleared", { title: subject.title }))}
-              />
-            </>
+            <FailedEnd
+              named={named}
+              askable={props.askable}
+              busy={busy}
+              onAgain={() =>
+                void act(
+                  () => eachFailed((d) => askAgain(d, seen(d, props.here).kept)),
+                  t("said.again", { title: subject.title }),
+                )
+              }
+              onClear={() => void act(() => eachFailed(clear), t("said.cleared", { title: subject.title }))}
+            />
           ) : (
             canRemove && (
               <EndButton
