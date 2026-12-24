@@ -3730,11 +3730,11 @@ Portugal), `/590317/check` (a private network that isn't the home's),
   from outside your home."; the last check, "Is this code on a screen in
   front of you right now?", stays a neutral **trouble** notice.
 - **The profile choice**: "Sign it in as", radios in a `fieldset` whose
-  rows are a face, the name and a quiet line ("You", or "Asks for Kids's
+  rows are a face, the name and a quiet line ("You", or "Asks for Kids'
   PIN" with a lock), 56px tall; the chosen row `tint` with a 1.5px
   `primary-strong` inset edge, so it shows without color alone. This
   session's profile is chosen first. Where the server says switching to
-  the chosen profile would ask for its PIN, a PIN field ("Kids's PIN")
+  the chosen profile would ask for its PIN, a PIN field ("Kids' PIN")
   follows; its errors (wrong, stopped working, resting) are drawn on it.
   Approving never asks to confirm administration: a Jellyfin token
   administers nothing.
