@@ -1290,6 +1290,41 @@ test("a smart playlist's rows are numbered on across pages", async () => {
   expect([...list.querySelectorAll(".ord-n")].map((n) => n.textContent)).toEqual(["1", "2", "3", "4"]);
 });
 
+test("a tick in the collection picker gives way to the server's answer", async () => {
+  let held: { id: string; title: string }[] = [];
+  const others = { ...lateNight, id: "c3", title: "Rainy Days" };
+  const add = (to: { id: string; title: string }) => () => {
+    held = [...held, { id: to.id, title: to.title }];
+    return { status: 204 };
+  };
+  signedIn({
+    "GET /api/v1/works/w1": () => ({
+      status: 200,
+      body: { ...card("w1", "Tenet"), genres: [], library: movies, credits: [], copies: [], rating: null },
+    }),
+    "GET /api/v1/works/w1/collections": () => ({ status: 200, body: held }),
+    "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { items: [lateNight, others] } }),
+    "POST /api/v1/collections/c1/works": add(lateNight),
+    "POST /api/v1/collections/c3/works": add(others),
+  });
+  const user = userEvent.setup();
+  const { client } = start("/works/w1");
+  await user.click(await screen.findByRole("button", { name: "More" }));
+  await user.click(await screen.findByRole("button", { name: /Add to a collection/ }));
+  const box = async (name: RegExp) => (await screen.findByRole("checkbox", { name })) as HTMLInputElement;
+  await user.click(await box(/Late Night/));
+  expect(await screen.findByText("Added to Late Night.")).toBeTruthy();
+  await settled(client);
+  expect((await box(/Late Night/)).checked).toBe(true);
+  // Taken out elsewhere meanwhile: seen once the server is next asked.
+  held = [];
+  await user.click(await box(/Rainy Days/));
+  expect(await screen.findByText("Added to Rainy Days.")).toBeTruthy();
+  await settled(client);
+  await waitFor(async () => expect((await box(/Late Night/)).checked).toBe(false));
+  expect((await box(/Rainy Days/)).checked).toBe(true);
+});
+
 test("unticking a playlist in the picker finds the title's entry on any page", async () => {
   let held = ["p1"];
   const entries = [

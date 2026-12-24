@@ -134,9 +134,9 @@ function CollectionPicker(props: {
     change: async (collection, to) => {
       if (to) await change.addWorks(collection.id, [props.work]);
       else await change.removeWork(collection.id, props.work);
-      void refreshCollections(client);
       return to ? t("work.addedTo", { name: collection.title }) : t("work.takenOut", { name: collection.title });
     },
+    settle: () => refreshCollections(client),
   });
   return (
     <PickerMenu
