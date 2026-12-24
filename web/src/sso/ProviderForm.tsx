@@ -98,8 +98,8 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
   });
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    // A new issuer with accounts linked to the old one: asked first.
-    if (changedIssuer && saved.linked > 0) {
+    // A new issuer with accounts linked to the old one: asked first. The server refuses an empty one.
+    if (changedIssuer && draft.issuer.trim() && saved.linked > 0) {
       setAsking({ linked: saved.linked, without: saved.without_password });
       return;
     }
@@ -231,7 +231,6 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
           title={t("signIn.form.issuerTitle")}
           confirm={t("signIn.form.issuerConfirm")}
           busy={save.isPending && t("signIn.checking")}
-          error={save.error && reasonOf(save.error) !== "issuer_change" ? save.error : undefined}
           onConfirm={() => save.mutate(true)}
           onCancel={() => setAsking(null)}
         >
