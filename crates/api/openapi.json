@@ -7313,6 +7313,16 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "updated",
+            "in": "query",
+            "description": "The connection's `updated`, to remove it only if nobody saved it\nsince and no library sends its requests to it.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
           }
         ],
         "responses": {
@@ -7350,7 +7360,7 @@
             }
           },
           "409": {
-            "description": "It's this computer's, which stays, or the server's environment sets it",
+            "description": "It's this computer's, which stays, the server's environment sets it, or it was saved since `updated` or a library sends its requests to it",
             "content": {
               "application/json": {
                 "schema": {
@@ -35404,7 +35414,7 @@
           "updated": {
             "type": "integer",
             "format": "int64",
-            "description": "When its name or settings were last saved, though as they were:\nmilliseconds since 1970. The same as before, nobody saved it since."
+            "description": "When its name or settings were last saved, though as they were:\nmilliseconds since 1970. The same as before, nobody saved it since.\n0 for one the server's environment sets."
           }
         }
       },
