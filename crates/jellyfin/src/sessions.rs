@@ -796,18 +796,15 @@ async fn command_messages(
         }
     };
     let messages = match command {
-        Command::Play { work, start_ms, copy, audio, subtitles, from: played_from, .. } => {
-            let play = Play {
-                work,
-                start_ms,
-                copy,
-                audio,
-                subtitles,
-                by,
-                then: Vec::new(),
-                from: played_from,
-                command: PlayCommand::Now,
+        Command::Play { work, start_ms, copy, audio, subtitles, from: played_from, then, .. } => {
+            // An app keeps its own queue: it's sent what would go in Up
+            // next here, a whole show as its next episode.
+            let then = match then.is_empty() {
+                true => then,
+                false => titles_after(jellyfin, app, &then).await,
             };
+            let play =
+                Play { work, start_ms, copy, audio, subtitles, by, then, from: played_from, command: PlayCommand::Now };
             vec![play_message(jellyfin, app, play).await?]
         }
         Command::Pause => vec![playstate_message(inner, "Pause", None, by)],
@@ -846,6 +843,18 @@ async fn command_messages(
         return Err(TargetError::NotSupported(needs));
     }
     Ok(messages)
+}
+
+/// `works` as `app`'s own queue takes them, within its profile's limits;
+/// none where they can't be: the title they follow plays all the same.
+async fn titles_after(jellyfin: &Jellyfin, app: &AppTarget, works: &[Uuid]) -> Vec<Uuid> {
+    let inner = &jellyfin.inner;
+    let profile = app.who.profile;
+    let Ok(limits) = inner.seer.effective(profile, app.admin.load(Ordering::Relaxed)).await else { return Vec::new() };
+    inner.playback.queue_titles(profile, limits.access, works).await.unwrap_or_else(|err| {
+        tracing::debug!("titles after the one played aren't sent to a Jellyfin app: {err}");
+        Vec::new()
+    })
 }
 
 fn index(index: i64) -> serde_json::Map<String, Value> {
@@ -1949,8 +1958,8 @@ async fn play(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
     }
     // The rest go first in Up next before the first plays: the session
     // that plays it takes the queue of the one it replaces, or the one of
-    // its kind kept for its device. A cast device, idle, has neither: its are added once
-    // it plays.
+    // its kind kept for its device. A cast device, idle, has neither: its
+    // are added once it plays.
     let queued = !rest.is_empty() && (session.is_some() || device.is_some());
     if queued {
         let staged = match (session, device) {
@@ -1976,8 +1985,9 @@ async fn play(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
     };
     if let Err(err) = send_to(&jellyfin, &caller, id, command).await {
         // A player that didn't answer in time, or went or switched profile
-        // after it was given it, may have played it: what's queued stays for it, said when
-        // it's picked up. One that went before it was given it didn't.
+        // after it was given it, may have played it: what's queued stays
+        // for it, said when it's picked up. One that went before it was
+        // given it didn't.
         if err.maybe_done() {
             undo.into_iter().for_each(|u| playback.queue_unanswered(u));
         } else {
@@ -2023,6 +2033,8 @@ async fn play_command(
         subtitles: q.number("SubtitleStreamIndex").filter(|_| now).map(|i| (i >= 0).then_some(i)),
         queue_from: None,
         from: None,
+        // Queued by the caller, as added by the app that asked.
+        then: Vec::new(),
     };
     Ok(command)
 }

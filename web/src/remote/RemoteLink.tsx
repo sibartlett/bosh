@@ -70,6 +70,8 @@ export function RemoteLink() {
                 },
               }
             : {}),
+          // A list shuffled, or in another order: the rest go in Up next.
+          ...(command.then?.length ? { then: command.then } : {}),
         };
         go.current(`/play/${command.work}`, { state: opened });
       },

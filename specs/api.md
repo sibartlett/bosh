@@ -941,7 +941,8 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   idle, starting, playing, paused or buffering; the work and its title,
   `position_ms`, `duration_ms`, `volume`, the audio and subtitles and the
   tracks to choose from). Every target takes the same commands: `play` (a
-  work, from `start_ms` or the place, with the copy and tracks chosen),
+  work, from `start_ms` or the place, with the copy and tracks chosen, and
+  what follows it, `from` a list or as titles, `then`),
   `pause`, `resume`, `seek`, `next`, `previous`, `tracks`, `stop`,
   `volume`.
 - **The interface** (`targets::Target`): a target describes itself, gives

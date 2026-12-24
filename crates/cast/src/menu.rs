@@ -124,7 +124,7 @@ impl Target for CastTarget {
             let casting = self.casting().ok_or(TargetError::Gone)?;
             let caster = Caster { account: from.account, profile: from.profile };
             match command {
-                Command::Play { work, start_ms, copy, audio, subtitles, queue_from, from, .. } => {
+                Command::Play { work, start_ms, copy, audio, subtitles, queue_from, from, then, .. } => {
                     let subtitles = match subtitles {
                         None => SubtitlesAsked::Unasked,
                         Some(None) => SubtitlesAsked::Off,
@@ -140,8 +140,17 @@ impl Target for CastTarget {
                         id: f.id,
                         at: f.at.and_then(|at| usize::try_from(at).ok()),
                     });
-                    let cast =
-                        Cast { device: self.key.clone(), work, start_ms, copy, audio, subtitles, queue_from, from };
+                    let cast = Cast {
+                        device: self.key.clone(),
+                        work,
+                        start_ms,
+                        copy,
+                        audio,
+                        subtitles,
+                        queue_from,
+                        from,
+                        then,
+                    };
                     casting.play_on(caster, cast).await
                 }
                 Command::Pause => casting.control_device(&self.key, Control::Pause, from).await,

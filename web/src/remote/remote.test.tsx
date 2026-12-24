@@ -604,6 +604,21 @@ test("a remote's Play from a list plays here from that list, so the queue follow
   );
 });
 
+test("a remote's Play of a list shuffled plays here, with the titles that follow in Up next", async () => {
+  const sockets = remoteSockets();
+  const sent = signedIn();
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
+  start("/");
+  const socket = await connected(sockets);
+  const command = { type: "play", work: "w1", title: "Heat", start_ms: 0, then: ["w3", "w2"] };
+  socket.say({ type: "command", id: 1, command });
+  await vi.waitFor(() => expect(at.current).toBe("/play/w1"));
+  await vi.waitFor(() =>
+    expect(sent.find((s) => /^POST .*\/queue$/.test(s.route))?.body).toMatchObject({ works: ["w3", "w2"], at: "last" }),
+  );
+});
+
 test("a Jellyfin app is listed by its device, with its app's name, and paused from the menu", async () => {
   const sockets = remoteSockets();
   signedIn({});

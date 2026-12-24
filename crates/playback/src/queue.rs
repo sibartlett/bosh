@@ -1389,6 +1389,66 @@ impl Playback {
         Ok(QueueUndo(change.into_iter().collect()))
     }
 
+    /// The titles sent to follow one played (a list shuffled), as a queue
+    /// of `profile`'s takes them within `access`: a whole show as its next
+    /// episode, and what can't be queued left out, as nobody picked it by
+    /// hand.
+    async fn titles_then(
+        &self,
+        profile: Uuid,
+        access: &Access,
+        group: &[Uuid],
+        works: &[Uuid],
+    ) -> Result<Vec<QueueTitle>, QueueError> {
+        let today = today(self.inner_context());
+        let found = self.inner_catalog().queue_titles(access, works).await?;
+        let holds = |work: &Uuid| {
+            found
+                .iter()
+                .any(|t| t.id == *work && (matches!(t.kind.as_str(), "show" | "season") || queueable(t, &today)))
+        };
+        let works: Vec<Uuid> = works.iter().copied().filter(holds).collect();
+        match self.titles_to_add(profile, access, group, &works).await {
+            // A show alone, with nothing to play.
+            Err(QueueError::NotQueueable) => Ok(Vec::new()),
+            titles => titles,
+        }
+    }
+
+    /// [`Playback::titles_then`]'s titles, for a player that keeps its own
+    /// queue.
+    pub async fn queue_titles(&self, profile: Uuid, access: Access, works: &[Uuid]) -> Result<Vec<Uuid>, QueueError> {
+        Ok(self.titles_then(profile, &access, &[], works).await?.iter().map(|t| t.id).collect())
+    }
+
+    /// Puts `works`, sent to follow the title `session` plays, last in its
+    /// queue, as [`Playback::titles_then`] takes them, as many as it has
+    /// room for. They're what it's played from now: a source it kept (the
+    /// same title played again) goes.
+    pub async fn queue_then(&self, session: Uuid, changer: &Changer, works: &[Uuid]) -> Result<(), QueueError> {
+        let Changer::Own { device: name } = changer else { return Err(QueueError::NotAllowed) };
+        let (profile, access, group) = self.queue_change_start(session, changer, true)?;
+        let access = self.queue_access(profile, access).await?;
+        let mut titles = self.titles_then(profile, &access, &group, works).await?;
+        let now = self.now_elapsed();
+        {
+            let mut state = self.queues();
+            let queue = state.queues.changeable(session, changer, true)?;
+            let (device, access, kind) = (queue.device, queue.access.clone(), queue.kind);
+            titles.truncate(QUEUE_AT_MOST.saturating_sub(queue.next.len()));
+            let added = self.entries_of(&titles, profile, name);
+            let at = Some(At::Last);
+            drop(state.queues.put_by_kind(profile, Some(session), device, &access, now, kind, added, at)?);
+            if let Some(queue) = state.queues.of_mut(session)
+                && queue.source.take().is_some()
+            {
+                queue.changed();
+            }
+        }
+        self.queue_changed(session);
+        Ok(())
+    }
+
     /// Entries for `titles`, added by `profile` from `device`.
     fn entries_of(&self, titles: &[QueueTitle], profile: Uuid, device: &str) -> Vec<Entry> {
         titles

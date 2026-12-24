@@ -34999,6 +34999,15 @@
                 "format": "int64",
                 "description": "The subtitles chosen, by stream index, or null for none; left\nout, the profile's choice."
               },
+              "then": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "description": "The titles that follow it, in order, put in Up next once it\nplays: a list shuffled, or in another order than its own. 100 at\nmost; more are left out. A player that doesn't know this plays\nthe work alone.",
+                "maxItems": 100
+              },
               "title": {
                 "type": [
                   "string",

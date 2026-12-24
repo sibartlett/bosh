@@ -1304,6 +1304,31 @@ test("a playlist's Play while casting goes to the player chosen, with the playli
   expect(commands().length).toBe(1);
 });
 
+test("Shuffle while casting plays on the player chosen, with the rest to follow, and says a refusal", async () => {
+  const sockets = remoteSockets();
+  const { routes } = fivePlaylist();
+  signedIn(routes);
+  const user = userEvent.setup();
+  start("/playlists/p1");
+  const tv = { id: "t-tv", name: "Kitchen TV", kind: "google_cast", can: ["play"], reachable: true, state: {} };
+  await waitFor(() => expect(sockets.length).toBeGreaterThan(0));
+  const socket = sockets.at(-1)!;
+  socket.accept();
+  socket.say({ type: "targets", targets: [tv] });
+  act(() => chooseTarget(tv as unknown as Parameters<typeof chooseTarget>[0]));
+  await screen.findByRole("list", { name: "Titles in Family Night" });
+  await user.click(screen.getByRole("button", { name: "Shuffle" }));
+  const commands = () => socket.sent.filter((m) => m.type === "command");
+  await waitFor(() => expect(commands().length).toBe(1));
+  const command = commands()[0]!.command as { work: string; start_ms: number; then: string[]; from?: unknown };
+  expect(command.start_ms).toBe(0);
+  expect(command.from).toBeUndefined();
+  expect([command.work, ...command.then].sort()).toEqual(["w1", "w2", "w3", "w4", "w5"]);
+  expect(at.current).toBe("/playlists/p1");
+  socket.say({ type: "error", id: commands()[0]!.id as number, code: "unavailable", message: "It's busy." });
+  expect(await screen.findByText("Can't play on Kitchen TV: It's busy.")).toBeTruthy();
+});
+
 test("a smart playlist's rows are numbered on across pages", async () => {
   const items = Array.from({ length: 4 }, (_, i) => ({ id: `w${i + 1}`, work: card(`w${i + 1}`, `Film ${i + 1}`) }));
   signedIn({

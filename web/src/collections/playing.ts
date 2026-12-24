@@ -6,7 +6,8 @@
 // the list's other titles: one with none left is passed by.
 // Play goes where the casting and remote control menu says
 // (specs/web.md#casting-and-remote-control), carrying the list with it, so
-// the queue there follows it as it would here.
+// the queue there follows it as it would here; or, in an order that isn't
+// the list's own, the titles that follow.
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import type { WorkInfo } from "../api";
@@ -19,6 +20,9 @@ export interface Source {
   kind: "collection" | "playlist" | "box_set";
   id: string;
 }
+
+/** The most titles a Play sent to another player carries to follow it: the server takes no more. */
+const THEN_AT_MOST = 100;
 
 /** A random order of `items` (Fisher–Yates). */
 export function shuffled<T>(items: readonly T[], random: () => number = Math.random): T[] {
@@ -55,13 +59,32 @@ export function usePlayList() {
       return null;
     }
   };
-  const open = (id: string, state: Opened) => void navigate(`/play/${id}`, { state });
+  /**
+   * Plays `id` on the player chosen in the cast menu, else here. Throws why,
+   * when the player chosen isn't open (it waits for it, as Play does) or
+   * didn't play it.
+   */
+  const start = async (id: string, title: string, opened: Pick<Opened, "start_ms" | "from" | "then">) => {
+    const remote = currentRemote();
+    const why = away(remote);
+    if (why) throw new Error(why);
+    const target = playsOn(remote);
+    if (!target) {
+      const state: Opened = { title, ...(opened.start_ms === undefined ? { resume: true } : {}), ...opened };
+      void navigate(`/play/${id}`, { state });
+      return;
+    }
+    const then = opened.then?.slice(0, THEN_AT_MOST);
+    try {
+      await sendCommand(target.id, { type: "play", work: id, title, ...opened, ...(then ? { then } : {}) });
+    } catch (failed) {
+      throw new Error(t("player:play.cantPlayOn", { name: target.name, why: (failed as Error).message }));
+    }
+  };
   return {
     /**
-     * Plays from the title at `at`, the source's queue carrying on after it:
-     * on the player chosen in the cast menu, else here. Throws why, when the
-     * player chosen isn't open (it waits for it, as Play does) or didn't
-     * play it.
+     * Plays from the title at `at`, the source's queue carrying on after it.
+     * Throws why it can't, as `start` does.
      */
     async play(source: Source, works: WorkInfo[], at = 0, ownOrder = true): Promise<boolean> {
       for (let i = at; i < works.length; i++) {
@@ -71,19 +94,10 @@ export function usePlayList() {
         if (!plays) continue;
         // In its own order the server carries on through the source; in
         // another (a page sorted by title), the rest go in Up next as shown.
-        const from = { kind: source.kind, id: source.id, at: i };
-        const remote = currentRemote();
-        const why = ownOrder ? away(remote) : null;
-        if (why) throw new Error(why);
-        const target = ownOrder ? playsOn(remote) : null;
-        if (target) {
-          try {
-            await sendCommand(target.id, { type: "play", work: plays.id, title: plays.title, from });
-          } catch (failed) {
-            throw new Error(t("player:play.cantPlayOn", { name: target.name, why: (failed as Error).message }));
-          }
-        } else if (ownOrder) open(plays.id, { title: plays.title, resume: true, from });
-        else open(plays.id, { title: plays.title, resume: true, then: queueable(works.slice(i + 1)) });
+        const follows = ownOrder
+          ? { from: { kind: source.kind, id: source.id, at: i } }
+          : { then: queueable(works.slice(i + 1)) };
+        await start(plays.id, plays.title, follows);
         return true;
       }
       return false;
@@ -96,7 +110,7 @@ export function usePlayList() {
         if (!work) continue;
         const plays = await step(work);
         if (!plays) continue;
-        open(plays.id, { title: plays.title, start_ms: 0, then: queueable(order.slice(i + 1)) });
+        await start(plays.id, plays.title, { start_ms: 0, then: queueable(order.slice(i + 1)) });
         return true;
       }
       return false;

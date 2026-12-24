@@ -830,6 +830,18 @@ async fn the_web_client_controls_an_app_with_its_socket_open() {
         until(&mut web, |m| m["type"] == "done" && m["id"] == n).await;
     }
 
+    // From a list shuffled: the titles that follow are sent as they come,
+    // 100 at most; one that can't be queued is left out alone.
+    for (n, then, after) in
+        [(64, vec![s.work; 2], 2), (65, vec![s.work; 150], 100), (66, vec![Uuid::from_u128(77), s.work], 1)]
+    {
+        let command = json!({ "type": "play", "work": s.work, "start_ms": 0, "then": then });
+        say(&mut web, json!({ "type": "command", "id": n, "target": id, "command": command })).await;
+        let play = next_of(&mut moonfin, "Play").await;
+        assert_eq!(play["Data"]["ItemIds"], json!(vec![s.id(); 1 + after]));
+        until(&mut web, |m| m["type"] == "done" && m["id"] == n).await;
+    }
+
     // Swiftfin takes no volume.
     let (swift, _) = s.sign_in(SWIFTFIN, "sam").await;
     assert_eq!(

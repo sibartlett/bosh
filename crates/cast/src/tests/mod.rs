@@ -215,6 +215,7 @@ impl Setup {
             subtitles: SubtitlesAsked::Unasked,
             queue_from: None,
             from: None,
+            then: Vec::new(),
         }
     }
 
@@ -1034,6 +1035,7 @@ async fn an_account_marked_home_casts_within_its_profiles_limits() {
         subtitles: None,
         queue_from: None,
         from: None,
+        then: Vec::new(),
     };
     let mark = async |home: i64, disabled: i64| {
         let mut tx = s.casting.inner.db.write().await.unwrap();
@@ -1113,6 +1115,7 @@ async fn play_from_a_list_sent_to_a_cast_carries_on_through_the_list() {
         subtitles: None,
         queue_from: None,
         from: Some(targets::PlayedFrom { kind: targets::FromKind::Playlist, id: list.id, at: Some(0) }),
+        then: Vec::new(),
     };
     s.targets.send(&who(SAM), id, play).await.unwrap();
     next(&mut sent, "LOAD").await;
@@ -1122,6 +1125,44 @@ async fn play_from_a_list_sent_to_a_cast_carries_on_through_the_list() {
     assert_eq!((source.kind, source.id), (playback::SourceKind::Playlist, list.id));
     // Played from its first place: its second comes next.
     assert_eq!(source.next.iter().map(|e| e.work).collect::<Vec<_>>(), [s.work]);
+}
+
+/// A list shuffled, or played in another order than its own, sent from a
+/// remote: what follows goes in the cast's Up next, within the limits of who
+/// cast it (#482).
+#[tokio::test]
+async fn titles_sent_to_follow_a_cast_go_in_its_up_next() {
+    assert_eq!(targets::THEN_AT_MOST, playback::ADD_AT_MOST);
+    let gone = Uuid::from_u128(77);
+    // In order; as many as a queue takes at once; one that's gone left out
+    // alone.
+    for (sent_after, gone_first, follow) in [(2, false, 2), (150, false, targets::THEN_AT_MOST), (1, true, 1)] {
+        let s = setup().await;
+        let (address, mut sent, _say, _) = fake_device().await;
+        let tv = cast_device(address, "Chromecast");
+        s.sees(vec![tv.clone()]);
+        s.casting.devices().await.unwrap();
+        let mut then = vec![s.work; sent_after];
+        if gone_first {
+            then.insert(0, gone);
+        }
+        let play = targets::Command::Play {
+            work: s.work,
+            start_ms: Some(0),
+            title: None,
+            copy: None,
+            audio: None,
+            subtitles: None,
+            queue_from: None,
+            from: None,
+            then,
+        };
+        s.targets.send(&who(SAM), crate::menu::target_id(&tv.key()), play).await.unwrap();
+        next(&mut sent, "LOAD").await;
+        let session = s.casting.sessions(SAM.account)[0].session;
+        let queue = s.playback.queue(session).await.unwrap();
+        assert_eq!(queue.next.iter().map(|e| e.work).collect::<Vec<_>>(), vec![s.work; follow]);
+    }
 }
 
 /// The basic one takes the queue, once the device refuses the first try.
@@ -1147,6 +1188,7 @@ async fn a_queue_moved_to_a_cast_stays_with_it_when_the_first_stream_is_refused(
         subtitles: None,
         queue_from,
         from,
+        then: Vec::new(),
     };
     let id = crate::menu::target_id(&tv.key());
     s.targets.send(&who(SAM), id, play(None, Some(from))).await.unwrap();
@@ -1245,6 +1287,7 @@ async fn play_from_the_menu_casts_as_the_sender_and_shows_the_work_only_to_who_m
         subtitles: None,
         queue_from: None,
         from: None,
+        then: Vec::new(),
     };
     s.targets.send(&who(SAM), id, play).await.unwrap();
     let (_, load) = next(&mut sent, "LOAD").await;
@@ -1272,6 +1315,7 @@ async fn play_from_the_menu_casts_as_the_sender_and_shows_the_work_only_to_who_m
         subtitles: None,
         queue_from: None,
         from: None,
+        then: Vec::new(),
     };
     // As one the profile may not see: not found, as over HTTP.
     assert!(matches!(
@@ -1337,6 +1381,7 @@ async fn a_device_playing_and_added_by_address_too_is_listed_once() {
         subtitles: None,
         queue_from: None,
         from: None,
+        then: Vec::new(),
     };
     s.targets.send(&who(SAM), id, play).await.unwrap();
     next(&mut sent, "LOAD").await;
@@ -1364,6 +1409,7 @@ async fn an_airplay_device_wanting_a_pin_says_so_to_the_menu() {
         subtitles: None,
         queue_from: None,
         from: None,
+        then: Vec::new(),
     };
     assert_eq!(s.targets.send(&who(SAM), id, play).await, Err(targets::TargetError::PairingNeeded));
     // The PIN routes know it by its target id too.

@@ -848,6 +848,30 @@ async fn playlist(s: &Server, works: &[Uuid]) -> Uuid {
     playlist
 }
 
+/// Titles sent to follow a play (a list shuffled, cast) take the place of
+/// the list it was played from, as many as Up next has room for, one that
+/// can't be queued left out.
+#[tokio::test]
+async fn titles_to_follow_a_play_take_its_lists_place() {
+    let s = server().await;
+    let [alien, brazil, fargo, ..] = s.films[..] else { unreachable!() };
+    let list = playlist(&s, &[alien, brazil, fargo]).await;
+    let from = json!({ "from": { "kind": "playlist", "id": list, "at": 0 } });
+    let session = s.play(alien, from).await["session"].as_str().unwrap().to_owned();
+    let changer = playback::Changer::Own { device: "Pixel".into() };
+    let follow = async |works: &[Uuid]| {
+        s.playback.queue_then(session.parse().unwrap(), &changer, works).await.unwrap();
+        s.queue(&session).await
+    };
+    let queue = follow(&[fargo, Uuid::from_u128(77), brazil]).await;
+    assert_eq!(next(&queue), [fargo, brazil]);
+    assert_eq!(queue["source"], json!(null), "{queue}");
+    for _ in 0..5 {
+        follow(&[brazil; 100]).await;
+    }
+    assert_eq!(next(&s.queue(&session).await).len(), 500);
+}
+
 #[tokio::test]
 async fn a_playlist_added_keeps_its_repeated_titles_and_starts_from_the_copy_played() {
     let s = server().await;

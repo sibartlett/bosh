@@ -1349,7 +1349,12 @@ DELETE /api/v1/playback/{session}/queue                  → Queue   // clears U
   `queue_from` with the session whose queue it takes when what plays
   moves to another player (a cast: `POST /api/v1/cast` takes it too). A
   remote's Play command takes `from` too, for a player or a cast device
-  it's sent to (Play from a playlist while casting). Its
+  it's sent to (Play from a playlist while casting), and `then`, up to
+  100 titles that go in Up next once it plays (a list shuffled, or in
+  another order than its own, while casting): the player adds them, a cast
+  device's are added by the server within the caster's limits (what can't
+  be queued left out), and a Jellyfin app is sent them for its own queue. A
+  player that doesn't know `then` plays the title alone. Its
   decision says `queue_kept` when it picked up its device's queue from
   earlier, for the player to say so once; a play of one of that queue's
   entries knows it, and isn't told.

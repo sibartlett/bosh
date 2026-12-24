@@ -257,6 +257,7 @@ pub(crate) async fn cast(
         },
         queue_from: body.queue_from,
         from: None,
+        then: Vec::new(),
     };
     let caster = Caster { account: viewer.account, profile: viewer.profile };
     match casting.cast(caster, request).await {
