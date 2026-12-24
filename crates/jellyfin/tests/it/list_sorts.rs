@@ -1,7 +1,7 @@
 //! The orders `/Items` lists in, as Jellyfin 12 sorts: each of `SortBy`'s
 //! sorts in turn, then by name, whether it lists a library, titles by
-//! `Ids`, or collections, box sets and playlists themselves; and subtitle
-//! files found by their language (specs/jellyfin.md#browsing).
+//! `Ids`, or collections, box sets and playlists themselves; and tracks and
+//! subtitle files found by their language (specs/jellyfin.md#browsing).
 
 #![allow(clippy::unwrap_used)]
 
@@ -9,7 +9,7 @@ use axum::http::Method;
 use uuid::Uuid;
 
 use crate::list_queries::{films, finds, ids, made};
-use crate::swiftfin::{box_set_of, film, hex, hiding, limit, names, run, season, server, work};
+use crate::swiftfin::{Server, box_set_of, film, hex, hiding, limit, names, run, season, server, work};
 
 #[tokio::test]
 async fn collections_box_sets_and_playlists_are_sorted_as_asked() {
@@ -359,4 +359,61 @@ async fn subtitle_files_are_found_by_their_language() {
     finds(&s, &token, &[(of("Series", "SubtitleLanguages=fre"), &[])]).await;
     let filters = s.get(&token, "/Items/Filters2?IncludeItemTypes=Series").await;
     assert_eq!(filters["SubtitleLanguages"].as_array().unwrap().len(), 1);
+}
+
+/// Gives `work`'s file one more track, of `kind` and `language`, in place of
+/// the last given.
+async fn tag_track(s: &Server, work: Uuid, kind: &str, language: &str) {
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("DELETE FROM file_tracks WHERE stream = 9").execute(&mut *tx).await.unwrap();
+    let sql = "INSERT INTO file_tracks (file_id, stream, kind, language)
+               SELECT cp.file_id, 9, ?2, ?3 FROM copy_parts cp JOIN copies c ON c.id = cp.copy_id WHERE c.work_id = ?1";
+    sqlx::query(sql).bind(work).bind(kind).bind(language).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn tracks_are_found_by_any_code_of_their_language() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let first = work(&s.db, "episode", "Good News About Hell").await;
+    // No files beside the videos: what's found is in them.
+    run(&s.db, "UPDATE files SET sidecars = '[]' WHERE ?1 IS NOT NULL", first).await;
+    run(&s.db, "DELETE FROM file_tracks WHERE language IN ('fre', 'fra') AND ?1 IS NOT NULL", first).await;
+    let of = |types: &str, asked: &str| format!("/Items?Recursive=true&IncludeItemTypes={types}&{asked}");
+    for (kind, parameter) in [("audio", "AudioLanguages"), ("subtitle", "SubtitleLanguages")] {
+        // As the track is tagged, how the language is listed, and whether it's found.
+        for (tag, listed, asked) in [
+            ("fre", "fre", [("fr", true), ("fre", true), ("FRA", true), ("fr-CA", false), ("ger", false)]),
+            ("fr", "fre", [("fr", true), ("fre", true), ("fra", true), ("fr-CA", false), ("ger", false)]),
+            ("pt-BR", "por", [("por", true), ("pt", true), ("pt-BR", true), ("por-br", true), ("pt-PT", false)]),
+            ("por-BR", "por", [("por", true), ("pt", true), ("pt-BR", true), ("por-br", true), ("p", false)]),
+            // One Jellyfin's list doesn't have, as it is.
+            (
+                "yue-Hant",
+                "yue",
+                [("yue", true), ("yue-Hant", true), ("YUE", true), ("yue-Hans", false), ("zho", false)],
+            ),
+        ] {
+            tag_track(&s, first, kind, tag).await;
+            for (code, is) in asked {
+                for (types, title) in [("Series", "Severance"), ("Episode", "Good News About Hell")] {
+                    let found: &[&str] = if is { &[title] } else { &[] };
+                    finds(&s, &token, &[(of(types, &format!("{parameter}={code}")), found)]).await;
+                }
+            }
+            // Listed once, however its tracks have it, by a code that finds it.
+            let filters = s.get(&token, "/Items/Filters2?IncludeItemTypes=Series").await;
+            let values: Vec<&str> =
+                filters[parameter].as_array().unwrap().iter().map(|l| l["Value"].as_str().unwrap()).collect();
+            assert_eq!(values, ["eng", listed], "{kind}: {tag}");
+        }
+    }
+
+    // Not by one in an episode the profile doesn't see.
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')", first).await;
+    limit(&s, &user, hiding("Gore")).await;
+    finds(&s, &token, &[(of("Series", "SubtitleLanguages=yue"), &[])]).await;
+    let filters = s.get(&token, "/Items/Filters2?IncludeItemTypes=Series").await;
+    assert_eq!(names(filters["SubtitleLanguages"].as_array().unwrap()), ["English"]);
 }

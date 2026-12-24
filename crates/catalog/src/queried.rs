@@ -204,9 +204,11 @@ pub struct WorksQuery {
     pub years: Vec<i64>,
     /// Age ratings as written (`PG-13`): an episode's own, else its show's.
     pub ratings: Vec<String>,
-    /// Languages of its tracks, as probes write them (`eng`), in a copy in
-    /// a library seen: a show's, any episode's. Of its subtitle files too,
-    /// as their names give them (`en`; `pt` finds `pt-BR` too).
+    /// Languages of its tracks, as its files tag them, in a copy in a
+    /// library seen: a show's, any episode's. Of its subtitle files too, as
+    /// their names give them. Compared as written (`en` isn't `eng`), in
+    /// lower case; one without a region finds every region's (`pt`,
+    /// `pt-BR`).
     pub audio_languages: Vec<String>,
     pub subtitle_languages: Vec<String>,
     /// By sort title, in lower case: starting with, before, and from.
@@ -587,7 +589,10 @@ season_watch AS MATERIALIZED (
                                      JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id
                                      JOIN file_tracks ft ON ft.file_id = f.id
                                      WHERE c.work_id = w.id AND ft.kind = 'audio'
-                                       AND lower(ft.language) IN (SELECT value FROM json_each(?11))
+                                       -- `pt` finds `pt-BR`, which finds no other region's.
+                                       AND (lower(ft.language) IN (SELECT value FROM json_each(?11))
+                                            OR lower(substr(ft.language, 1, instr(ft.language || '-', '-') - 1))
+                                                IN (SELECT value FROM json_each(?11)))
                                        AND (?3 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?3)))
                                        AND (?2 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?2))))
                           OR (w.kind = 'show' AND EXISTS (
@@ -595,7 +600,10 @@ season_watch AS MATERIALIZED (
                                      JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
                                      JOIN locations l ON l.id = f.location_id JOIN file_tracks ft ON ft.file_id = f.id
                                      WHERE cw.root_id = w.id AND cw.kind = 'episode' AND ft.kind = 'audio'
-                                       AND lower(ft.language) IN (SELECT value FROM json_each(?11))
+                                       -- `pt` finds `pt-BR`, which finds no other region's.
+                                       AND (lower(ft.language) IN (SELECT value FROM json_each(?11))
+                                            OR lower(substr(ft.language, 1, instr(ft.language || '-', '-') - 1))
+                                                IN (SELECT value FROM json_each(?11)))
                                        AND -- The episode, as `w` here for the rules' text, hiding the outer `w`.
     EXISTS (SELECT 1 FROM works w WHERE w.id = cw.id
     AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
@@ -614,8 +622,10 @@ season_watch AS MATERIALIZED (
                                      WHERE c.work_id = w.id
                                        AND (EXISTS (SELECT 1 FROM file_tracks ft WHERE ft.file_id = f.id
                                                     AND ft.kind = 'subtitle'
-                                                    AND lower(ft.language) IN (SELECT value FROM json_each(?12)))
-                                            -- A file beside it: `pt` finds `pt-BR`, which finds no other region's.
+                                                    AND (lower(ft.language) IN (SELECT value FROM json_each(?12))
+                                                         OR lower(substr(ft.language, 1, instr(ft.language || '-', '-') - 1))
+                                                             IN (SELECT value FROM json_each(?12))))
+                                            -- Or a file beside it, by the same.
                                             OR EXISTS (
                                                 SELECT 1 FROM json_each(f.sidecars) b
                                                 WHERE json_extract(b.value, '$.kind') = 'subtitle'
@@ -633,8 +643,10 @@ season_watch AS MATERIALIZED (
                                      WHERE cw.root_id = w.id AND cw.kind = 'episode'
                                        AND (EXISTS (SELECT 1 FROM file_tracks ft WHERE ft.file_id = f.id
                                                     AND ft.kind = 'subtitle'
-                                                    AND lower(ft.language) IN (SELECT value FROM json_each(?12)))
-                                            -- A file beside it: `pt` finds `pt-BR`, which finds no other region's.
+                                                    AND (lower(ft.language) IN (SELECT value FROM json_each(?12))
+                                                         OR lower(substr(ft.language, 1, instr(ft.language || '-', '-') - 1))
+                                                             IN (SELECT value FROM json_each(?12))))
+                                            -- Or a file beside it, by the same.
                                             OR EXISTS (
                                                 SELECT 1 FROM json_each(f.sidecars) b
                                                 WHERE json_extract(b.value, '$.kind') = 'subtitle'
@@ -790,8 +802,9 @@ season_watch AS MATERIALIZED (
     /// The genres, labels, years, age ratings and languages of the works of
     /// `kinds` in `libraries` (every one seen for `None`) that `access`
     /// sees, each by name; an episode's genres and labels are its show's.
-    /// The languages are their tracks' as probes write them (`eng`), and
-    /// their subtitle files' as their names give them (`en`).
+    /// The languages are their tracks' as their files tag them (`eng`), and
+    /// their subtitle files' as their names give them (`en`), without a
+    /// region.
     pub async fn query_filters(
         &self,
         access: &Access,
@@ -850,9 +863,10 @@ season_watch AS MATERIALIZED (
                JOIN work_tags t ON t.work_id IN (found.id, found.root_id) AND t.kind IN ('genre', 'label')
                UNION SELECT 'year', CAST(year AS TEXT) FROM found WHERE year IS NOT NULL
                UNION SELECT 'rating', rating FROM found WHERE rating IS NOT NULL
-               UNION SELECT ft.kind, lower(ft.language) FROM held JOIN file_tracks ft ON ft.file_id = held.id
-               WHERE ft.kind IN ('audio', 'subtitle') AND ft.language IS NOT NULL AND ft.language <> ''
-               -- The files beside them, whatever their region: `pt-BR` is `pt`.
+               -- Their tracks' and the files' beside them, whatever their region: `pt-BR` is `pt`.
+               UNION SELECT ft.kind, lower(substr(ft.language, 1, instr(ft.language || '-', '-') - 1))
+               FROM held JOIN file_tracks ft ON ft.file_id = held.id
+               WHERE ft.kind IN ('audio', 'subtitle') AND ft.language <> ''
                UNION SELECT 'subtitle', lower(substr(json_extract(b.value, '$.language'), 1,
                                                      instr(json_extract(b.value, '$.language') || '-', '-') - 1))
                FROM held JOIN files f ON f.id = held.id JOIN json_each(f.sidecars) b
