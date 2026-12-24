@@ -27,10 +27,11 @@ import {
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { count, timeOfDay } from "../../format";
+import { MINI_GAP } from "../../player/store";
 import { useRemote } from "../../remote/socket";
 import { Icon, matches, PHONE } from "../../ui";
-import { directional, onTv, putThere } from "../../shell/tv";
-import { shown } from "../../ui/focusable";
+import { directional, onTv, putThere, showWhole } from "../../shell/tv";
+import { drawnScale, shown } from "../../ui/focusable";
 import { useChannelCasts, watchGoesTo } from "../cast";
 import { ChannelLogo } from "../parts";
 import { RegionTag, spokenName, twinRegion } from "../region";
@@ -140,6 +141,49 @@ interface Active {
 function cellOf(key: string): Active {
   const [row, which] = key.split(":");
   return { row: Number(row), at: which === "c" ? null : which === "s" ? "star" : Number(which) };
+}
+
+/**
+ * Scrolls no further than shows the row of `cell`, which has focus, whole: the
+ * page where the window's edge or the top bar cuts it, as the panel can be
+ * taller than what's left of a zoomed window, then the rows, where a small
+ * player covers the cell from the corner it has gone to.
+ */
+function showRow(scroll: HTMLElement, cell: HTMLElement) {
+  const row = cell.closest<HTMLElement>("[role=row]") ?? cell;
+  const held = row.getBoundingClientRect();
+  const panel = scroll.getBoundingClientRect();
+  // The rows were scrolled on while this one loaded: it isn't in sight, and nor is it brought back.
+  if (held.bottom <= panel.top || held.top >= panel.bottom) return;
+  showWhole(row);
+  if (!document.body.classList.contains("has-mini")) return;
+  for (const player of document.querySelectorAll(".player.mini:not([hidden])")) {
+    const over = player.getBoundingClientRect();
+    const at = cell.getBoundingClientRect();
+    const edges = scroll.getBoundingClientRect();
+    const { top, bottom } = row.getBoundingClientRect();
+    const times = scroll.querySelector(".lv-times")?.getBoundingClientRect().bottom ?? edges.top;
+    if (
+      Math.max(at.left, edges.left) >= over.right ||
+      Math.min(at.right, edges.right) <= over.left ||
+      at.top >= over.bottom ||
+      at.bottom <= over.top
+    )
+      continue;
+    // Under it where it's at the window's top, else above it.
+    const under = over.top + over.bottom < globalThis.innerHeight;
+    const by = under ? top - over.bottom - MINI_GAP : bottom - over.top + MINI_GAP;
+    const scale = drawnScale(scroll);
+    const was = scroll.scrollTop;
+    // The rows go no further than keeps this one between the times and their foot.
+    scroll.scrollTop +=
+      (under ? Math.max(by, Math.min(0, bottom - edges.bottom)) : Math.min(by, Math.max(0, top - times))) / scale;
+    // The page goes the rest of the way, as far as the row stays in the window.
+    const rest = by - (scroll.scrollTop - was) * scale;
+    if (Math.abs(rest) < 1) continue;
+    globalThis.scrollBy?.({ top: rest, behavior: "instant" });
+    showWhole(row);
+  }
 }
 
 export interface GuideHandle {
@@ -571,7 +615,8 @@ export function Guide(props: {
     if (!scroll) return;
     const top = rowTop(l, row);
     const area = scroll.clientHeight - timesH;
-    // The small player sits over the guide's foot: what's focused scrolls clear of it.
+    // The small player sits over the guide's foot: what's focused scrolls clear of it,
+    // before focus lands and moves it to another corner. showRow does what's left.
     const mini = document.body.classList.contains("has-mini") ? Math.min(240, area / 3) : 0;
     if (center) scroll.scrollTop = Math.max(0, top - area / 2 + rowH / 2);
     else if (top < scroll.scrollTop) scroll.scrollTop = top;
@@ -633,8 +678,11 @@ export function Guide(props: {
       element.focus({ preventScroll: true });
       moving.current = false;
       // It can't have it (no longer drawn): asking again each time it's drawn would never end.
-      if (document.activeElement !== element) held.current = null;
+      const has = document.activeElement === element;
+      if (!has) held.current = null;
       if (onTv()) panel.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+      // Focus only going back stays where it is on the screen.
+      if (has && !waiting.current.back && scroller.current) showRow(scroller.current, element);
       waiting.current = null;
     }
   });

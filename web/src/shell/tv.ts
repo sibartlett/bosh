@@ -412,7 +412,7 @@ function ringOf(el: HTMLElement) {
 }
 
 /** Scrolls the page no further than shows `el` and its ring whole below the top bar, so what's at its top (its heading) stays. */
-function showWhole(el: HTMLElement) {
+export function showWhole(el: HTMLElement) {
   const box = el.getBoundingClientRect();
   const ring = ringOf(el);
   const below = Math.ceil(box.bottom + ring - window.innerHeight);

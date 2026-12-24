@@ -1851,8 +1851,7 @@
         const text = h1?.querySelector(".title-text") || h1;
         if (text) (text.querySelector("bdi") || text).replaceChildren(draft.now.title.value);
         // Chosen from a card's ⋯: that work's cards show the new title at once
-        // (in the <bdi> a title in another script has), and their names say it:
-        // the link's starts with it, the ⋯'s ("More for …") ends with it.
+        // (in the <bdi> a title in another script has), and the ⋯'s name says it.
         const now = draft.now.title.value.trim();
         for (const card of cardsOf(draft.film[0])) {
           const strong = card.querySelector(".entry strong"),
@@ -1860,11 +1859,7 @@
             was = text?.textContent;
           if (!was) continue;
           text.replaceChildren(now);
-          const link = card.querySelector(".entry"),
-            more = card.querySelector(".card-more");
-          const l = link?.getAttribute("aria-label");
-          if (l?.startsWith(was)) link.setAttribute("aria-label", now + l.slice(was.length));
-          more?.setAttribute("aria-label", `More for ${now}`);
+          card.querySelector(".card-more")?.setAttribute("aria-label", `More for ${now}`);
         }
       }
       const words = changed.map((f) => f[1].toLowerCase());

@@ -153,7 +153,7 @@
     return `<div class="card">${card}<button type="button" class="card-more" data-bs-card-more="${b.id}" aria-label="More for ${esc(b.name)}" title="More" tabindex="-1">${ic("more")}</button></div>`;
   };
   const boxSetEntry = (b) =>
-    `<a class="entry${b.hidden ? " bs-is-hidden" : ""}" href="#box-set/${b.id}" aria-label="${esc(b.name)}, ${countLine(b)}${b.hidden ? ", hidden" : ""}">${cover(b)}<strong>${esc(b.name)}</strong><small>${countLine(b)}</small></a>`;
+    `<a class="entry${b.hidden ? " bs-is-hidden" : ""}" href="#box-set/${b.id}">${cover(b)}<strong>${esc(b.name)}</strong> <small>${countLine(b)}</small>${unseen(b.hidden && "Hidden")}</a>`;
   // Search finds the ones listed somewhere for the profile.
   window.boshBoxSets = () =>
     sets.filter((b) => !b.hidden && accessibleLibraries.some((l) => l.items && had(b, l).length >= 2));
@@ -202,7 +202,7 @@
       return `<li class="entry bs-current" aria-current="page"><span class="cover"><img src="${id}.jpg" alt=""></span><strong>${esc(bareTitle(film(id)[1], year))}</strong><small><span class="media-meta">${year}</span> · This film</small></li>`;
     // Its year, and whether this profile has watched it: the order reads down the years.
     const watched = formats[id]?.[0] === "Watched";
-    return `<li><a class="entry" href="#title/${id}" aria-label="${esc(bareTitle(film(id)[1], year))}, ${year}${watched ? ", watched" : ""}"><span class="cover"><img src="${id}.jpg" alt=""></span><strong>${esc(bareTitle(film(id)[1], year))}</strong><small><span class="media-meta">${year}</span>${watched ? " · Watched" : ""}</small></a></li>`;
+    return `<li><a class="entry" href="#title/${id}"><span class="cover"><img src="${id}.jpg" alt=""></span><strong>${esc(bareTitle(film(id)[1], year))}</strong> <small><span class="media-meta">${year}</span>${watched ? " · Watched" : ""}</small></a></li>`;
   }
   // Play as its page has it: from the first film here not watched, named
   // once the person has watched one before it.

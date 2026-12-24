@@ -738,7 +738,7 @@
   color: var(--color-on-night);
   box-shadow: var(--shadow-lg);
 }
-.lv-recpanel h3 {
+.lv-recpanel h2 {
   margin: 6px 10px 8px;
   font: 600 var(--text-sm) var(--font-sans);
 }

@@ -17,7 +17,7 @@ export function Help({ onClose }: { onClose: () => void }) {
     <div ref={box} className="p-help" role="dialog" aria-modal="true" aria-labelledby="p-help-title">
       <div className="p-help-card">
         <div className="p-view-head">
-          <h3 id="p-help-title">{t("help.title")}</h3>
+          <h2 id="p-help-title">{t("help.title")}</h2>
           <button
             ref={close}
             type="button"

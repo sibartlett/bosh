@@ -161,6 +161,9 @@ test("a channel is watched, keeps playing small over the guide, and is stopped o
   // Open, it's the page: its main landmark and its heading.
   expect(screen.getByRole("main").matches("section.player")).toBe(true);
   expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Show 101");
+  await userEvent.keyboard("?");
+  expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Keyboard shortcuts");
+  await userEvent.keyboard("{Escape}");
   // Leaving the player keeps it playing, small, over the guide.
   await userEvent.click(await screen.findByRole("button", { name: "Leave the player (it keeps playing)" }));
   await waitFor(() => expect(at.current).toBe("/live"));

@@ -348,6 +348,9 @@ test("the player says why a work plays as it does, or doesn't", async () => {
     within(details).getByText("Direct Stream: the file's video and audio, repackaged for streaming."),
   ).toBeTruthy();
   expect(within(details).getByText("This browser doesn't open the file's format.")).toBeTruthy();
+  // Under the player's title, no level of heading is skipped.
+  expect(within(details).getByRole("heading", { level: 2 }).textContent).toBe("How it plays");
+  expect(within(details).getAllByRole("heading", { level: 3 })[0]!.textContent).toBe("Why");
   // A remote reads down from here.
   expect(document.activeElement).toBe(within(details).getByRole("button", { name: "Close details" }));
   await user.click(screen.getByRole("button", { name: "Close details" }));
@@ -1749,6 +1752,7 @@ test("the player's keys play, seek, change the volume and speed, and list themse
   await user.keyboard("?");
   const help = screen.getByRole("dialog", { name: "Keyboard shortcuts" });
   expect(within(help).getByText("Back or forward 10 seconds")).toBeTruthy();
+  expect(within(help).getByRole("heading", { level: 2 })).toBeTruthy();
   expect(document.activeElement).toBe(within(help).getByRole("button", { name: "Close keyboard shortcuts" }));
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull();

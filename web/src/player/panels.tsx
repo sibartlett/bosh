@@ -67,7 +67,7 @@ function Head(props: { title: string; back?: string; onBack: () => void; onDone:
   if (!props.back) {
     return (
       <div className="p-view-head p-sheet-head">
-        <h3>{props.title}</h3>
+        <h2>{props.title}</h2>
         <button type="button" className="p-quiet p-done" onClick={props.onDone}>
           {t("panels.done")}
         </button>
@@ -79,7 +79,7 @@ function Head(props: { title: string; back?: string; onBack: () => void; onDone:
       <button type="button" className="p-button" aria-label={props.back} onClick={props.onBack}>
         <PIcon name="left" />
       </button>
-      <h3>{props.title}</h3>
+      <h2>{props.title}</h2>
     </div>
   );
 }
@@ -553,13 +553,13 @@ export function Details(props: {
   return (
     <aside id="p-details" className="p-details" data-tv="panel" aria-labelledby="p-details-title">
       <div className="p-view-head">
-        <h3 id="p-details-title">{t("panels.howItPlays")}</h3>
+        <h2 id="p-details-title">{t("panels.howItPlays")}</h2>
         <button ref={close} type="button" className="p-button" aria-label={t("details.close")} onClick={props.onClose}>
           <PIcon name="close" />
         </button>
       </div>
       <section>
-        <h4>{t("details.why")}</h4>
+        <h3>{t("details.why")}</h3>
         <ul className="p-why">
           {/* A way of playing this client doesn't name: none. */}
           {method === "transcode" && decision.output?.audio && !decision.output.audio.copied ? (
@@ -576,7 +576,7 @@ export function Details(props: {
         </ul>
       </section>
       <section>
-        <h4>{t("details.inAndOut")}</h4>
+        <h3>{t("details.inAndOut")}</h3>
         <table className="p-io">
           <thead>
             <tr>
@@ -599,7 +599,7 @@ export function Details(props: {
         </table>
       </section>
       <section>
-        <h4>{t("details.theCopy")}</h4>
+        <h3>{t("details.theCopy")}</h3>
         <dl className="p-facts">
           <div>
             <dt>{t("details.copy")}</dt>
@@ -620,7 +620,7 @@ export function Details(props: {
         </dl>
       </section>
       <section>
-        <h4>{t("panels.quality")}</h4>
+        <h3>{t("panels.quality")}</h3>
         <dl className="p-facts">
           <div>
             <dt>{t("details.chosen")}</dt>
@@ -644,7 +644,7 @@ export function Details(props: {
         </dl>
       </section>
       <section>
-        <h4>{t("details.rightNow")}</h4>
+        <h3>{t("details.rightNow")}</h3>
         <dl className="p-facts">
           <div>
             <dt>{t("details.loaded")}</dt>

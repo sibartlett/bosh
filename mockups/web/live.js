@@ -2080,10 +2080,11 @@
       const pct = p ? Math.round(((NOW - p.at) / p.len) * 100) : 0;
       const fav = S.favorites.has(c.id);
       return `<li class="lv-card${c.offline ? " is-offline" : ""}">
-        <a class="lv-card-main" href="#live/watch/${c.id}" aria-label="${watchLabel(c)}${p ? `: ${esc(p.title)}, ${p.at + p.len - NOW} minutes left` : ""}">
+        <a class="lv-card-main" href="#live/watch/${c.id}">
+          ${unseen(watchLabel(c), true)}${unseen(c.offline && castOf(c.id) !== null && "Offline", true)}
           <span class="lv-card-art">${wk ? `<img src="${esc(wk.art)}" alt="" loading="lazy" onerror="this.parentNode.querySelector('.lv-logo')?.classList.replace('is-badge','is-plate');this.remove()">` : ""}${logo(c, wk ? "is-badge" : "is-plate")}
-            ${p && isRecorded(p) ? `<span class="lv-card-rec">${recMark()}</span>` : ""}${c.offline ? `<span class="lv-card-off">${icon("offline")}Offline</span>` : castOf(c.id) !== null ? `<span class="lv-card-cast">${icon("cast")}On ${esc(devName(castOf(c.id)))}</span>` : ""}</span>
-          <span class="lv-card-text"><small class="lv-card-ch">${esc(chLabel(c))}${twinTag(c)}</small><strong>${p ? esc(p.title) : c.guide === null ? "No guide" : "Nothing listed"}</strong>
+            ${p && isRecorded(p) ? `<span class="lv-card-rec">${recMark()}</span>` : ""}${c.offline ? `<span class="lv-card-off" aria-hidden="true">${icon("offline")}Offline</span>` : castOf(c.id) !== null ? `<span class="lv-card-cast" aria-hidden="true">${icon("cast")}On ${esc(devName(castOf(c.id)))}</span>` : ""}</span>
+          <span class="lv-card-text"><small class="lv-card-ch" aria-hidden="true">${esc(chLabel(c))}${twinTag(c)}</small><strong>${p ? esc(p.title) : c.guide === null ? "No guide" : "Nothing listed"}</strong>
             <small>${p ? `${progLine(p) ? esc(progLine(p)) + " · " : ""}${p.at + p.len - NOW} min left` : "&nbsp;"}</small></span>
           ${p ? `<span class="lv-card-progress" aria-hidden="true"><span style="width:${pct}%"></span></span>` : ""}
           <span class="lv-card-next">${n ? `<b>${clock(n.at)}</b> ${esc(n.title)}` : "&nbsp;"}</span>
@@ -2843,7 +2844,7 @@
         : "It plays from live there. Pause and rewind stay in this browser."
       : `Watching here stops ${esc(devName(LP.cast))} and plays from live, with pause and rewind.`;
     return `<div class="p-panel lv-castpanel" id="lv-cast" role="dialog" aria-labelledby="lv-cast-h" ${LP.panel === "cast" ? "" : "hidden"}>
-      <div class="p-view-head p-sheet-head"><h3 id="lv-cast-h">Watch ${esc(c.name)} on</h3><button class="p-quiet p-done" data-lv-p="panel-close">Done</button></div>
+      <div class="p-view-head p-sheet-head"><h2 id="lv-cast-h">Watch ${esc(c.name)} on</h2><button class="p-quiet p-done" data-lv-p="panel-close">Done</button></div>
       <p class="p-hint">${hint}</p>
       <div class="p-rows">
         <button class="p-row" data-lv-cast-to="here" aria-pressed="${here}">${icon("computer")}<span>This browser<small>${here ? "Playing here" : "With pause and rewind"}</small></span>${here ? icon("check", "lv-castcheck") : ""}</button>
@@ -3091,21 +3092,21 @@
           ["<kbd>M</kbd>", "Mute"],
           ["<kbd>Esc</kbd>", "Close a panel, or leave the player: it keeps playing small"],
         ];
-    return `<div class="p-help" role="dialog" aria-modal="true" aria-labelledby="lv-help-title" hidden><div class="p-help-card"><div class="p-view-head"><h3 id="lv-help-title">Keyboard shortcuts</h3><button class="p-button" data-lv-p="help-close" aria-label="Close keyboard shortcuts">${icon("close")}</button></div>
+    return `<div class="p-help" role="dialog" aria-modal="true" aria-labelledby="lv-help-title" hidden><div class="p-help-card"><div class="p-view-head"><h2 id="lv-help-title">Keyboard shortcuts</h2><button class="p-button" data-lv-p="help-close" aria-label="Close keyboard shortcuts">${icon("close")}</button></div>
         <dl class="p-keys">${keys.map(([k, x]) => `<div><dt>${k}</dt><dd>${x}</dd></div>`).join("")}</dl>${remote && !ownPlayer(LP.cast) ? `<p class="p-hint lv-help-note">${d} plays from live: Space, K, J, L and E pause and rewind only when you watch here.</p>` : ""}</div></div>`;
   }
   // Why a cast stopped (casting.md → Live TV: a connection taken back or taken over stops the device, and the caster's web client says why).
   function castStopCard(c, s) {
     const d = esc(devName(LP.cast));
     if (s === "cast-taken-over")
-      return `<div class="p-card" role="alert">${icon("swap", "lv-card-icon")}<h3>${takerSelf() ? "You took over the connection on the Living Room TV" : "Simon took over the connection"}</h3><p>Seven stopped on ${d}, because ${takerSelf() ? "you" : "Simon"} took its connection for Cinema Classics. Northwind IPTV plays only 2 channels at once; channels from your HDHomeRun still play.</p><div class="p-card-actions"><a class="p-action" href="#live/watch/seven/on-${LP.cast}">${icon("cast")}Watch 7.1 Seven on ${d}</a><a class="p-quiet" href="#live">The guide</a></div></div>`;
+      return `<div class="p-card" role="alert">${icon("swap", "lv-card-icon")}<h2>${takerSelf() ? "You took over the connection on the Living Room TV" : "Simon took over the connection"}</h2><p>Seven stopped on ${d}, because ${takerSelf() ? "you" : "Simon"} took its connection for Cinema Classics. Northwind IPTV plays only 2 channels at once; channels from your HDHomeRun still play.</p><div class="p-card-actions"><a class="p-action" href="#live/watch/seven/on-${LP.cast}">${icon("cast")}Watch 7.1 Seven on ${d}</a><a class="p-quiet" href="#live">The guide</a></div></div>`;
     if (s === "cast-taken-back")
-      return `<div class="p-card" role="alert">${icon("swap", "lv-card-icon")}<h3>The channel’s provider needed the connection</h3><p>${d} stopped. ${esc(c.name)} came from a server that shares its channels with this one, and it needed the connection for its own home. No other feed of ${esc(c.name)} is free.</p><div class="p-card-actions"><button class="p-action" data-lv-p="pick">${icon("guide")}Choose another channel</button><a class="p-quiet" href="#live">The guide</a></div></div>`;
+      return `<div class="p-card" role="alert">${icon("swap", "lv-card-icon")}<h2>The channel’s provider needed the connection</h2><p>${d} stopped. ${esc(c.name)} came from a server that shares its channels with this one, and it needed the connection for its own home. No other feed of ${esc(c.name)} is free.</p><div class="p-card-actions"><button class="p-action" data-lv-p="pick">${icon("guide")}Choose another channel</button><a class="p-quiet" href="#live">The guide</a></div></div>`;
     if (s === "cast-change-failed")
-      return `<div class="p-card" role="alert">${icon("offline", "lv-card-icon")}<h3>Nine didn’t start on ${d}</h3><p>${esc(c.name)} stopped on ${d}: its connection went to Nine, which didn’t start, so the device was stopped.</p><div class="p-card-actions"><a class="p-action" href="#live/watch/${c.id}/on-${LP.cast}">${icon("cast")}Watch ${esc(chLabel(c))} on ${d}</a><a class="p-quiet" href="#live">The guide</a></div></div>`;
+      return `<div class="p-card" role="alert">${icon("offline", "lv-card-icon")}<h2>Nine didn’t start on ${d}</h2><p>${esc(c.name)} stopped on ${d}: its connection went to Nine, which didn’t start, so the device was stopped.</p><div class="p-card-actions"><a class="p-action" href="#live/watch/${c.id}/on-${LP.cast}">${icon("cast")}Watch ${esc(chLabel(c))} on ${d}</a><a class="p-quiet" href="#live">The guide</a></div></div>`;
     if (s === "cast-offline")
-      return `<div class="p-card" role="alert">${icon("offline", "lv-card-icon")}<h3>${esc(c.name)} went off air</h3><p>${d} stopped, as none of ${esc(possessive(c.name, "’"))} feeds is playing. Bosh tries them again in the background, and it’s back in the guide when one plays.</p><div class="p-card-actions"><button class="p-action" data-lv-p="ch-up">${icon("chUp")}Next channel on ${d}</button><a class="p-quiet" href="#live">The guide</a></div></div>`;
-    return `<div class="p-card" role="alert">${icon("cast", "lv-card-icon")}<h3>${d} stopped playing</h3><p>Bosh lost touch with it: it may have been turned off, or another app took over its screen. ${esc(c.name)} is still on.</p><div class="p-card-actions"><button class="p-action" data-lv-p="recast">${icon("cast")}Play on ${d} again</button><button class="p-quiet" data-lv-p="here">Watch here</button><a class="p-quiet" href="#live">The guide</a></div></div>`;
+      return `<div class="p-card" role="alert">${icon("offline", "lv-card-icon")}<h2>${esc(c.name)} went off air</h2><p>${d} stopped, as none of ${esc(possessive(c.name, "’"))} feeds is playing. Bosh tries them again in the background, and it’s back in the guide when one plays.</p><div class="p-card-actions"><button class="p-action" data-lv-p="ch-up">${icon("chUp")}Next channel on ${d}</button><a class="p-quiet" href="#live">The guide</a></div></div>`;
+    return `<div class="p-card" role="alert">${icon("cast", "lv-card-icon")}<h2>${d} stopped playing</h2><p>Bosh lost touch with it: it may have been turned off, or another app took over its screen. ${esc(c.name)} is still on.</p><div class="p-card-actions"><button class="p-action" data-lv-p="recast">${icon("cast")}Play on ${d} again</button><button class="p-quiet" data-lv-p="here">Watch here</button><a class="p-quiet" href="#live">The guide</a></div></div>`;
   }
   // The remote's own actions; false hands the action to the player's.
   function remoteAct(a, c) {
@@ -3339,7 +3340,7 @@
     const series = (!!workOf(p) && workOf(p).kind === "episode") || /S\d+ E\d+/.test(p.line || "");
     const has = isRecorded(p);
     return `<div class="p-panel lv-recpanel" id="lv-record" role="dialog" aria-label="Record" ${LP.panel === "record" ? "" : "hidden"}>
-      <div class="p-view-head p-sheet-head"><h3>Record</h3><button class="p-quiet p-done" data-lv-p="panel-close">Done</button></div>
+      <div class="p-view-head p-sheet-head"><h2>Record</h2><button class="p-quiet p-done" data-lv-p="panel-close">Done</button></div>
       ${
         has
           ? `<p class="p-hint">${recMark(recNow(p) ? "Recording now" : "Will record")} ${ruleOf(p) && seesRule(ruleOf(p)) ? `by the “${esc(ruleOf(p).title)}” rule` : ""}, to ${clock(p.at + p.len + (ruleOf(p) && seesRule(ruleOf(p)) ? ruleOf(p).after : 2))}.</p>
@@ -3357,7 +3358,7 @@
       .filter((x) => x.group === c.group || S.favorites.has(x.id))
       .sort((a, b) => S.favorites.has(b.id) - S.favorites.has(a.id) || parseFloat(a.num) - parseFloat(b.num));
     return `<aside class="lv-pguide" id="lv-pguide" aria-labelledby="lv-pguide-h" ${LP.panel === "guide" ? "" : "hidden"}>
-      <div class="p-view-head"><h3 id="lv-pguide-h">Guide</h3><span class="lv-pguide-sub">Favorites and ${esc(c.group)} · ${clock(NOW)}</span><a class="p-quiet lv-pg-all" href="#live">The whole guide</a><button class="p-button" data-lv-p="panel-close" aria-label="Close the guide">${icon("close")}</button></div>
+      <div class="p-view-head"><h2 id="lv-pguide-h">Guide</h2><span class="lv-pguide-sub">Favorites and ${esc(c.group)} · ${clock(NOW)}</span><a class="p-quiet lv-pg-all" href="#live">The whole guide</a><button class="p-button" data-lv-p="panel-close" aria-label="Close the guide">${icon("close")}</button></div>
       <ol class="lv-pg-list">${list
         .map((x) => {
           const p = onNow(x),
@@ -3375,13 +3376,13 @@
     const s = LP.state;
     if (s.startsWith("cast-")) return castStopCard(c, s);
     if (s === "switching")
-      return `<div class="p-card" role="status"><svg class="p-card-spinner" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20"/></svg><h3>Switching to another feed…</h3><p>Northwind IPTV stopped sending ${esc(c.name)}. Bosh is trying its HDHomeRun feed, at the same place.</p></div>`;
+      return `<div class="p-card" role="status"><svg class="p-card-spinner" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20"/></svg><h2>Switching to another feed…</h2><p>Northwind IPTV stopped sending ${esc(c.name)}. Bosh is trying its HDHomeRun feed, at the same place.</p></div>`;
     if (s === "offline")
-      return `<div class="p-card" role="alert">${icon("offline", "lv-card-icon")}<h3>${esc(c.name)} isn’t on air right now</h3><p>None of its feeds is playing. Bosh tries them again in the background, and it’s back in the guide when one plays.</p><div class="p-card-actions"><button class="p-action" data-lv-p="ch-up">${icon("chUp")}Next channel</button><a class="p-quiet" href="#live">The guide</a></div></div>`;
+      return `<div class="p-card" role="alert">${icon("offline", "lv-card-icon")}<h2>${esc(c.name)} isn’t on air right now</h2><p>None of its feeds is playing. Bosh tries them again in the background, and it’s back in the guide when one plays.</p><div class="p-card-actions"><button class="p-action" data-lv-p="ch-up">${icon("chUp")}Next channel</button><a class="p-quiet" href="#live">The guide</a></div></div>`;
     if (s === "taken-over")
-      return `<div class="p-card" role="alert">${icon("swap", "lv-card-icon")}<h3>Simon took over this connection</h3><p>They’re watching Cinema Classics, and Northwind IPTV plays only 2 channels at once. Channels from your HDHomeRun still play.</p><div class="p-card-actions"><a class="p-action" href="#live/watch/seven${staySuffix()}">${icon("play")}Watch 7.1 Seven</a><a class="p-quiet" href="#live">The guide</a></div></div>`;
+      return `<div class="p-card" role="alert">${icon("swap", "lv-card-icon")}<h2>Simon took over this connection</h2><p>They’re watching Cinema Classics, and Northwind IPTV plays only 2 channels at once. Channels from your HDHomeRun still play.</p><div class="p-card-actions"><a class="p-action" href="#live/watch/seven${staySuffix()}">${icon("play")}Watch 7.1 Seven</a><a class="p-quiet" href="#live">The guide</a></div></div>`;
     if (s === "taken-back")
-      return `<div class="p-card" role="alert">${icon("swap", "lv-card-icon")}<h3>The channel’s provider needed the connection</h3><p>${esc(c.name)} came from a server that shares its channels with this one, and it needed the connection for its own home. No other feed of ${esc(c.name)} is free.</p><div class="p-card-actions"><a class="p-quiet" href="#live">The guide</a></div></div>`;
+      return `<div class="p-card" role="alert">${icon("swap", "lv-card-icon")}<h2>The channel’s provider needed the connection</h2><p>${esc(c.name)} came from a server that shares its channels with this one, and it needed the connection for its own home. No other feed of ${esc(c.name)} is free.</p><div class="p-card-actions"><a class="p-quiet" href="#live">The guide</a></div></div>`;
     // No connection free: who's using them, and Take over where the rules allow.
     const admin = mock.admin,
       me = mock.profile.id;
@@ -3409,7 +3410,7 @@
         ${can ? `<button class="p-quiet lv-take" data-lv-p="take" data-ch="${u.ch}">Take over</button>` : ""}</li>`;
       })
       .join("");
-    return `<div class="p-card lv-noconn" role="alert">${icon("alert", "lv-card-icon")}<h3>No connection free for ${esc(c.name)}</h3>
+    return `<div class="p-card lv-noconn" role="alert">${icon("alert", "lv-card-icon")}<h2>No connection free for ${esc(c.name)}</h2>
       <p>${esc(c.name)} comes only from Northwind IPTV, which plays 2 channels at once. Both are in use:</p>
       <ul class="lv-conns">${rowsHtml}</ul>
       ${admin ? `<p class="lv-noconn-note">Taking over ${LP.cast !== null ? `plays ${esc(c.name)} on ${esc(devName(LP.cast))}, ` : ""}stops ${LP.smallHolds ? "Robin’s small player" : "Robin’s picture"}, and tells them why.</p>` : LP.cast !== null ? `<p class="lv-noconn-note">${esc(devName(LP.cast))} keeps playing what it was.</p>` : ""}

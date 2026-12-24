@@ -173,9 +173,9 @@
     kind = forViewer(kind);
     const note = kind === "match" ? "Not matched yet" : kind === "arriving" ? "Just found" : "Details on the way";
     const href = show ? `#show/${id}` : `#title/${id}`;
-    return `<a class="entry is-raw" href="${href}" data-work="${id}" aria-label="${escapeText(title)}${year ? ", " + year : ""}, ${note.toLowerCase()}">
+    return `<a class="entry is-raw" href="${href}" data-work="${id}">
     <span class="cover placeholder missing-art" aria-hidden="true">${placeholderArt(kind === "arriving" ? ticketMark : show ? paths.tv : movieIcon)}${badge(kind)}</span>
-    <strong>${escapeText(title)}</strong><small>${year ? `<span class="media-meta">${year}</span>` : ""}${kind === "match" ? "" : (year ? " · " : "") + note}</small></a>`;
+    <strong>${escapeText(title)}</strong> <small>${year ? `<span class="media-meta">${year}</span>` : ""}${kind === "match" ? "" : (year ? " · " : "") + note}</small>${unseen(kind === "match" && note)}</a>`;
   }
 
   // ---- Home's status strip while moving in from Plex ----
@@ -221,13 +221,17 @@
   };
   function decorate(html, id, color, isUnavailable) {
     const cls = isUnavailable ? "cover is-unavailable" : "cover";
-    html = html.replace('<span class="cover">', `<span class="${cls}"${color ? ` style="--cover:${color}"` : ""}>`);
+    html = html.replace(
+      '<span class="cover">',
+      `<span class="${cls}"${isUnavailable ? ' aria-hidden="true"' : ""}${color ? ` style="--cover:${color}"` : ""}>`,
+    );
     if (revealing) html = html.replace('<img alt=""', '<img alt="" class="reveal"');
     html = html.replace(/ data-work="[^"]*"/, "").replace('<a class="entry"', `<a class="entry" data-work="${id}"`);
     if (isUnavailable) {
-      html = html.replace(/aria-label="([^"]*)"/, 'aria-label="$1, unavailable"');
       const close = html.indexOf("</span>");
       html = html.slice(0, close) + badge("unavailable") + html.slice(close);
+      // The badge is drawn; its word is read after the title.
+      html = html.replace("</a>", `${unseen("Unavailable")}</a>`);
     }
     return html;
   }

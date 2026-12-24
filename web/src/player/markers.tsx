@@ -258,7 +258,7 @@ export function UpNext(props: {
     <section className={props.counting ? "p-upnext" : "p-upnext is-waiting"} aria-labelledby="p-upnext-title">
       {props.picture && !pictureFailed && <img alt="" src={props.picture} onError={() => setPictureFailed(true)} />}
       <div className="p-upnext-text">
-        <h3 id="p-upnext-title">{props.asking ? t("upNextCard.stillWatching") : props.title}</h3>
+        <h2 id="p-upnext-title">{props.asking ? t("upNextCard.stillWatching") : props.title}</h2>
         <p className="p-upnext-count">
           {props.asking
             ? t("next", { title: props.title })

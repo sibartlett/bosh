@@ -1,6 +1,8 @@
 // A profile's face (DESIGN.md#menus-and-dialogs, "Who's watching?"): its
 // picture, or its initial on its tone, the same wherever it shows; with a
 // lock badge where switching to it asks for its PIN.
+import { locale } from "../i18n";
+import { initialOf } from "../initial";
 import { cx, Icon } from "../ui";
 import "./profiles.css";
 
@@ -15,7 +17,7 @@ export function toneOf(id: string): string {
 
 /** A profile's initial, for its face without a picture. */
 export function initial(name: string): string {
-  return [...name.trim()][0]?.toUpperCase() ?? "?";
+  return initialOf(name, locale()) || "?";
 }
 
 /** Decorative: whatever holds it names the profile. Its class isn't `face`: that's a card of Cast & crew (work.css). */

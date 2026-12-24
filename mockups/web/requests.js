@@ -842,12 +842,13 @@
     const t = T[ref];
     if (!t) return "";
     const r = wantOf(ref);
-    const mark = r || plain ? "" : " · Not here";
+    const state = r ? esc(stateText(r).short) : plain ? "" : "Not here";
+    const drawn = !r && !part;
     const progress =
       r?.state === "downloading"
         ? `<progress class="rq-card-bar" max="100" value="${r.pct}" aria-hidden="true"></progress>`
         : "";
-    return `<div class="card rq-card"><a class="entry" href="#tmdb/${ref}" aria-label="${esc(t[1])}, ${t[2]}${part ? `, ${esc(part)}` : ""}${r ? `, ${esc(stateText(r).head)}` : plain ? "" : ", not here"}">${standIn(ref, "", progress)}<strong>${esc(t[1])}</strong><small><span class="media-meta">${t[2]}</span>${part ? ` · <span class="credit-part">${esc(part)}</span>` : mark}</small></a>${cardControl(ref)}</div>`;
+    return `<div class="card rq-card"><a class="entry" href="#tmdb/${ref}">${standIn(ref, "", progress)}<strong>${esc(t[1])}</strong> <small><span class="media-meta">${t[2]}</span>${part ? ` · <span class="credit-part">${esc(part)}</span>` : drawn && state ? ` · ${state}` : ""}</small>${unseen(!drawn && state)}</a>${cardControl(ref)}</div>`;
   }
 
   /* ---------- The page of a title that isn't here ---------- */
@@ -1215,7 +1216,7 @@
         : r.state === "failed"
           ? `<a class="rq-line is-bad rq-why" href="#requests/all/${r.id}" aria-label="${esc(t.title)}: couldn’t get it. See why">${ic(s.icon)}<span>${esc(head)}</span></a>`
           : `<p class="rq-line is-${s.tone}">${ic(s.icon)}<span>${esc(head)}</span></p>`;
-    return `<div class="card rq-card" data-rq-id="${r.id}"><a class="entry" href="${href}" aria-label="${esc(t.title)}, ${t.year}${what ? `, ${esc(what)}` : ""}, ${esc(s.head)}">${pic}<strong>${esc(t.title)}</strong><small><span class="media-meta">${t.year}</span>${what ? ` · ${esc(what)}` : ""}</small></a>${control}</div>`;
+    return `<div class="card rq-card" data-rq-id="${r.id}"><a class="entry" href="${href}">${pic}<strong>${esc(t.title)}</strong> <small><span class="media-meta">${t.year}</span>${what ? ` · ${esc(what)}` : ""}</small>${unseen(esc(s.head))}</a>${control}</div>`;
   }
   // All requests: every one, grouped, Yours and, for administrators, Everyone's.
   function allRequestsPage(whose, openRow) {
