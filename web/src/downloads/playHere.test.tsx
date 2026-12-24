@@ -341,6 +341,23 @@ describe("what plays after an episode played from its download", () => {
     });
   });
 
+  it("gives focus back to a panel's button as it closes, by Escape or Done", async () => {
+    await player([one], { online: false });
+    for (const name of ["Audio and subtitles", "Settings"]) {
+      const button = screen.getByRole("button", { name });
+      fireEvent.click(button);
+      const panel = screen.getByRole("dialog", { name });
+      within(panel).getByRole("button", { name: "Done" }).focus();
+      await act(async () => void fireEvent.keyDown(document.activeElement!, { key: "Escape" }));
+      expect(document.activeElement).toBe(button);
+      fireEvent.click(button);
+      const done = within(screen.getByRole("dialog", { name })).getByRole("button", { name: "Done" });
+      done.focus();
+      await act(async () => void fireEvent.click(done));
+      expect(document.activeElement).toBe(button);
+    }
+  });
+
   it("plays the next episode's download, kept here", async () => {
     const { video } = await player([one, kept("e2", { title: "Two", show: slowHorses(1, 2) })], { online: false });
     fireEvent(video, new Event("ended"));

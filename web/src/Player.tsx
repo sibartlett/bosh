@@ -88,6 +88,7 @@ import { AGAIN_EVERY_MS, addCues, fetchSubtitles, parseCues, subtitleLabel, type
 import { episodeCode } from "./shows/episodes";
 import "./player/player.css";
 import { matches, usePageTitle } from "./ui";
+import { giveBack } from "./ui/modal";
 
 type Decision = components["schemas"]["Decision"];
 type CopyInfo = components["schemas"]["CopyInfo"];
@@ -781,8 +782,8 @@ export function PlayerPage(props: {
   const closePanel = (focus = true) => {
     if (!panel) return;
     const trigger = panel.name === "tracks" ? tracksButton : settingsButton;
+    if (focus) giveBack([trigger.current], { preventScroll: true });
     setPanel(null);
-    if (focus) trigger.current?.focus({ preventScroll: true });
   };
   const togglePanel = (name: PanelName) => {
     setDetails(false);
@@ -798,18 +799,16 @@ export function PlayerPage(props: {
     setQueueOpen(true);
   };
   const closeQueue = (focus = true) => {
+    if (focus) giveBack([queueFrom.current, queueButton.current], { preventScroll: true });
     setQueueOpen(false);
-    if (!focus) return;
-    const back = queueFrom.current?.isConnected ? queueFrom.current : queueButton.current;
-    back?.focus({ preventScroll: true });
   };
   // How it plays opens from Settings or from the badge, and gives focus
   // back to the one it opened from.
   const modeButton = useRef<HTMLButtonElement>(null);
   const detailsFrom = useRef(settingsButton);
   const closeDetails = () => {
+    giveBack([detailsFrom.current.current, settingsButton.current], { preventScroll: true });
     setDetails(false);
-    (detailsFrom.current.current ?? settingsButton.current)?.focus({ preventScroll: true });
   };
 
   // ---- The work's timeline: its intro, credits and chapters, and the seek bar's pictures once made ----
