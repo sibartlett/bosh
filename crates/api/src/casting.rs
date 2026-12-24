@@ -237,7 +237,7 @@ pub(crate) async fn devices(State(state): State<AppState>, headers: HeaderMap) -
         (status = 409, description = "`pairing_needed`: the AirPlay device wants a PIN; `details.device` names it", body = ApiError),
         (status = 422, description = "`not_castable`: the device doesn't play it", body = ApiError),
         (status = 429, description = "Too many casts to the device", body = ApiError),
-        (status = 503, description = "`cast_unreachable`: the server listens on no address the device can reach; `cast_failed`: it didn't play", body = ApiError),
+        (status = 503, description = "`cast_unreachable`: the server listens on no address the device can reach; `cast_failed`: it didn't play (`details.reason`: `stopped`, when its caster stopped it)", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
@@ -408,6 +408,11 @@ pub(crate) struct CastChannelBody {
     /// The caller's own live session the cast takes the place of: the
     /// channel moving from this browser to the device, joining its tuner.
     replaces: Option<Uuid>,
+    /// The devices the channel moves from, by their ids or their ids as
+    /// targets of the device menu: once this one plays it, the channel the
+    /// caller's profile had cast there stops, or is given up while it starts.
+    #[serde(default)]
+    moves_from: Vec<String>,
 }
 
 /// Channel up or down on a device.
@@ -542,6 +547,7 @@ pub(crate) async fn cast_channel(
         channel: body.channel,
         take_over: body.take_over,
         replaces: body.replaces,
+        moves_from: body.moves_from.iter().map(|from| casting.device_key(from)).collect(),
     };
     match casting.cast_channel(who, request).await {
         Ok(started) => channel_started(started),

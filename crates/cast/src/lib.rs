@@ -357,9 +357,9 @@ pub(crate) struct State {
     playing: HashMap<String, (u64, CancellationToken)>,
     /// The casts playing, by their session.
     sessions: HashMap<Uuid, casts::Live>,
-    /// Channel casts asked for that don't play yet, by a number of their
-    /// own: Stop gives them up ([`Casting::stop_channels_asked`]).
-    asked_for: HashMap<u64, channels::AskedFor>,
+    /// Casts asked for that don't play yet, by a number of their own: Stop
+    /// gives them up ([`Casting::stop_asked`]).
+    asked_for: HashMap<u64, casts::AskedFor>,
     /// Channel casts changing channel on their device, by their session:
     /// the change, until the cast's follower has read how it came out.
     changing: HashMap<Uuid, channels::Change>,

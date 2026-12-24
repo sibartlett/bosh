@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio_rustls::rustls;
 
 use crate::googlecast::frame::{self, Message};
@@ -24,13 +24,31 @@ pub type Sent = mpsc::UnboundedReceiver<(String, Value)>;
 pub type Say = mpsc::UnboundedSender<Value>;
 
 /// How the fake device behaves, as the test sets it.
-#[derive(Default)]
 pub struct Knobs {
     /// How many loads it refuses next, as a device does a stream it can't
     /// decode.
     pub refuse: AtomicUsize,
     /// It never answers a load, as a device stuck starting.
     pub silent: AtomicBool,
+    /// Whether Google's player runs on it.
+    pub running: AtomicBool,
+    /// Whether a stream is loaded in the player.
+    pub loaded: AtomicBool,
+    /// While set, it opens the player it's asked for: the launch is answered,
+    /// and every connection told, once it's cleared.
+    pub opening: watch::Sender<bool>,
+}
+
+impl Default for Knobs {
+    fn default() -> Self {
+        Self {
+            refuse: AtomicUsize::new(0),
+            silent: AtomicBool::new(false),
+            running: AtomicBool::new(true),
+            loaded: AtomicBool::new(false),
+            opening: watch::Sender::new(false),
+        }
+    }
 }
 
 pub async fn fake_device() -> (SocketAddr, Sent, Say, Arc<Knobs>) {
@@ -102,11 +120,18 @@ async fn serve(
     };
     let mut at = 0.0;
     let receiver = |id: &Value| {
+        let apps = match fake.running.load(Ordering::SeqCst) {
+            true => json!([{"appId": "CC1AD845", "transportId": "web-5", "sessionId": "s-1"}]),
+            false => json!([]),
+        };
         json!({"type": "RECEIVER_STATUS", "requestId": id, "status": {
-            "applications": [{"appId": "CC1AD845", "transportId": "web-5", "sessionId": "s-1"}],
+            "applications": apps,
             "volume": {"level": 0.5, "muted": false},
         }})
     };
+    let mut opening = fake.opening.subscribe();
+    // The launch it answers once the player has opened.
+    let mut launch = json!(0);
     loop {
         let message = tokio::select! {
             read = frame::read(&mut reader) => match read {
@@ -121,6 +146,16 @@ async fn serve(
                 }
                 continue;
             }
+            Ok(()) = opening.changed() => {
+                if !*opening.borrow_and_update() {
+                    fake.running.store(true, Ordering::SeqCst);
+                    let opened = receiver(&std::mem::replace(&mut launch, json!(0)));
+                    if frame::write(&mut writer, &reply("receiver-0", "receiver", opened)).await.is_err() {
+                        return;
+                    }
+                }
+                continue;
+            }
         };
         if message.namespace.ends_with("heartbeat") {
             continue;
@@ -129,6 +164,10 @@ async fn serve(
         let _ = sent_tx.send((message.destination.clone(), payload.clone()));
         let id = payload["requestId"].clone();
         let answer = match payload["type"].as_str() {
+            Some("LAUNCH") if *fake.opening.borrow() => {
+                launch = id;
+                None
+            }
             Some("LAUNCH") => Some(reply("receiver-0", "receiver", receiver(&id))),
             Some("GET_STATUS") if message.destination == "receiver-0" => {
                 Some(reply("receiver-0", "receiver", receiver(&id)))
@@ -141,7 +180,11 @@ async fn serve(
             }
             Some("LOAD") => {
                 at = payload["currentTime"].as_f64().unwrap_or(0.0);
+                fake.loaded.store(true, Ordering::SeqCst);
                 Some(reply("web-5", "media", status(&id, "PLAYING", at)))
+            }
+            Some("GET_STATUS") if message.destination == "web-5" && !fake.loaded.load(Ordering::SeqCst) => {
+                Some(reply("web-5", "media", json!({"type": "MEDIA_STATUS", "requestId": id, "status": []})))
             }
             Some("GET_STATUS") if message.destination == "web-5" => {
                 Some(reply("web-5", "media", status(&id, "PLAYING", at)))
@@ -174,4 +217,17 @@ pub async fn next(sent: &mut Sent, kind: &str) -> (String, Value) {
         }
     };
     tokio::time::timeout(Duration::from_secs(15), wait).await.unwrap_or_else(|_| panic!("no {kind}"))
+}
+
+/// The next STOP that closes the device's player, not one of a stream alone.
+pub async fn closed(sent: &mut Sent) {
+    while next(sent, "STOP").await.0 != "receiver-0" {}
+}
+
+/// The device was sent no STOP that closes its player since what was read of
+/// it: a stream's alone, at most.
+pub fn never_closed(sent: &mut Sent) {
+    while let Ok((to, payload)) = sent.try_recv() {
+        assert!(payload["type"] != "STOP" || to != "receiver-0", "its player was closed");
+    }
 }

@@ -19,10 +19,12 @@ use context::{Context, ManualClock, SeededRandom};
 use playback::{Playback, Prober, SubtitlesAsked, Transcoder, Transcoders, Who};
 use reqwest::Url;
 use serde_json::json;
+use targets::{Command, Refusal, Target as _, TargetError};
 use tokio::net::TcpListener;
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use self::cast_device::{fake_device, next, setup_api, status};
+use self::cast_device::{closed, fake_device, never_closed, next, setup_api, status};
 use self::transcoder::Fake;
 use crate::airplay::connection::Channel;
 use crate::airplay::pairing::tests::FakeDevice;
@@ -852,6 +854,7 @@ async fn an_airplay_cast_takes_no_volume() {
         session,
         crate::casts::Live {
             caster: SAM,
+            asked: 0,
             device: airplay("127.0.0.1:7000".parse().unwrap()),
             work: s.work,
             title: "Heat".into(),
@@ -1528,4 +1531,269 @@ async fn two_devices_added_by_address_that_swapped_are_kept_swapped() {
     let kept: HashMap<Uuid, SocketAddr> =
         s.casting.added().await.unwrap().into_iter().map(|(id, found)| (id, found.address)).collect();
     assert_eq!((kept[&one], kept[&two], kept[&four]), (at(21), at(20), at(23)), "four's way was held by one");
+}
+
+/// Play, as a remote sends it.
+fn play(work: Uuid) -> Command {
+    Command::Play {
+        work,
+        start_ms: None,
+        title: None,
+        copy: None,
+        audio: None,
+        subtitles: None,
+        queue_from: None,
+        from: None,
+        then: Vec::new(),
+    }
+}
+
+/// The device menu's command, from `caster`.
+async fn sends(s: &Setup, device: &Found, caster: Caster, command: Command) -> Result<(), TargetError> {
+    let casting = Arc::downgrade(&s.casting.inner);
+    let target = crate::menu::CastTarget { casting, key: device.key(), found: device.clone() };
+    target.send(command, who(caster)).await
+}
+
+/// Nothing is left of the casts: none starts or plays, and playback has no
+/// session.
+async fn nothing_left(s: &Setup) {
+    s.none_starting().await;
+    s.casts_become(0).await;
+    assert!(s.playback.live().is_empty(), "nothing plays or converts");
+    let state = s.casting.state();
+    assert!(state.starting.is_empty() && state.asked_for.is_empty() && state.playing.is_empty());
+}
+
+#[tokio::test]
+async fn stop_while_the_device_starts_a_film_gives_the_cast_up_and_closes_its_player() {
+    let s = setup().await;
+    s.watched_to(2_520_000).await;
+    let (address, mut sent, _say, knobs) = fake_device().await;
+    let tv = cast_device(address, "Chromecast");
+    s.sees(vec![tv.clone()]);
+    knobs.silent.store(true, Ordering::SeqCst);
+    let (got, ()) = tokio::join!(s.casting.cast(SAM, s.cast(&tv)), async {
+        next(&mut sent, "LOAD").await;
+        sends(&s, &tv, SAM, Command::Stop).await.unwrap();
+        // Pressed again before it has gone: the same.
+        sends(&s, &tv, SAM, Command::Stop).await.unwrap();
+    });
+    assert!(matches!(got, Err(CastError::Stopped)), "{got:?}");
+    closed(&mut sent).await;
+    nothing_left(&s).await;
+    assert_eq!(s.resume_point().await, Some(2_520_000));
+    // Nothing is left to stop, and the device casts again.
+    let refused = sends(&s, &tv, SAM, Command::Stop).await;
+    assert!(matches!(refused, Err(TargetError::Said(Refusal::NotNow, _))), "{refused:?}");
+    knobs.silent.store(false, Ordering::SeqCst);
+    s.casting.cast(SAM, s.cast(&tv)).await.unwrap();
+}
+
+#[tokio::test]
+async fn stop_before_a_film_reaches_its_device_gives_it_up_and_the_device_never_hears_of_it() {
+    // Its setup API is asked first, and answers nothing.
+    let setup_api = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let s = setup_with("Heat (1995).mkv", here(), setup_api.local_addr().unwrap().port()).await;
+    let (address, mut sent, _say, _) = fake_device().await;
+    let tv = cast_device(address, "Chromecast");
+    s.sees(vec![tv.clone()]);
+    let (got, _asked) = tokio::join!(s.casting.cast(SAM, s.cast(&tv)), async {
+        let asked = setup_api.accept().await.unwrap();
+        sends(&s, &tv, SAM, Command::Stop).await.unwrap();
+        asked
+    });
+    assert!(matches!(got, Err(CastError::Stopped)), "{got:?}");
+    nothing_left(&s).await;
+    assert!(sent.try_recv().is_err(), "the device was never asked");
+}
+
+#[tokio::test]
+async fn stop_gives_up_a_film_starting_on_an_airplay_device() {
+    let s = setup().await;
+    // It takes the connection, and never answers.
+    let device = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let tv = airplay(device.local_addr().unwrap());
+    s.sees(vec![tv.clone()]);
+    let gives_up = async {
+        tokio::join!(s.casting.cast(SAM, s.cast(&tv)), async {
+            let connected = device.accept().await.unwrap();
+            sends(&s, &tv, SAM, Command::Stop).await.unwrap();
+            connected
+        })
+    };
+    // At once, not once the device's time to answer is over (15 s).
+    let (got, _) = tokio::time::timeout(Duration::from_secs(10), gives_up).await.expect("given up at once");
+    assert!(matches!(got, Err(CastError::Stopped)), "{got:?}");
+    nothing_left(&s).await;
+}
+
+#[tokio::test]
+async fn a_film_sent_by_a_remote_that_left_and_then_stopped_is_no_problem_of_the_devices() {
+    let s = setup().await;
+    let (address, mut sent, _say, knobs) = fake_device().await;
+    let tv = cast_device(address, "Chromecast");
+    s.sees(vec![tv.clone()]);
+    knobs.silent.store(true, Ordering::SeqCst);
+    tokio::select! {
+        _ = sends(&s, &tv, SAM, play(s.work)) => panic!("the device never answers"),
+        _ = next(&mut sent, "LOAD") => {}
+    }
+    sends(&s, &tv, SAM, Command::Stop).await.unwrap();
+    closed(&mut sent).await;
+    nothing_left(&s).await;
+    assert_eq!(s.casting.target_state(&tv.key(), Some(SAM.profile)).problem, None);
+}
+
+#[tokio::test]
+async fn stop_never_gives_up_a_film_another_profile_is_starting() {
+    let s = setup().await;
+    let (address, mut sent, _say, knobs) = fake_device().await;
+    let tv = cast_device(address, "Chromecast");
+    s.sees(vec![tv.clone()]);
+    knobs.silent.store(true, Ordering::SeqCst);
+    tokio::select! {
+        _ = s.casting.cast(FRIEND, s.cast(&tv)) => panic!("the device never answers"),
+        () = async {
+            next(&mut sent, "LOAD").await;
+            let refused = sends(&s, &tv, SAM, Command::Stop).await;
+            assert!(matches!(refused, Err(TargetError::Said(Refusal::NotNow, _))), "{refused:?}");
+        } => {}
+    }
+    assert!(!s.casting.state().pending.is_empty(), "it goes on starting");
+    never_closed(&mut sent);
+}
+
+#[tokio::test]
+async fn stop_of_a_film_starting_leaves_what_another_profile_plays_on_the_device() {
+    // The device's setup API is asked as a cast there starts, and holds it.
+    let setup_api = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let s = setup_with("Heat (1995).mp4", here(), setup_api.local_addr().unwrap().port()).await;
+    let (address, mut sent, _say, _) = fake_device().await;
+    let tv = cast_device(address, "Chromecast");
+    s.sees(vec![tv.clone()]);
+    let (theirs, asked) = tokio::join!(s.casting.cast(FRIEND, s.cast(&tv)), setup_api.accept());
+    drop(asked);
+    let theirs = theirs.unwrap();
+    next(&mut sent, "LOAD").await;
+    s.clock.advance(crate::ASK_SETUP_AGAIN);
+    let (got, _asked) = tokio::join!(s.casting.cast(SAM, s.cast(&tv)), async {
+        let asked = setup_api.accept().await.unwrap();
+        sends(&s, &tv, SAM, Command::Stop).await.unwrap();
+        // Pressed again before it has gone: not a Stop of theirs.
+        sends(&s, &tv, SAM, Command::Stop).await.unwrap();
+        asked
+    });
+    assert!(matches!(got, Err(CastError::Stopped)), "{got:?}");
+    s.none_starting().await;
+    assert_eq!(s.casting.sessions(FRIEND.account)[0].session, theirs.session);
+    assert_eq!(s.playback.live().len(), 1);
+    never_closed(&mut sent);
+}
+
+#[tokio::test]
+async fn stopping_a_film_leaves_the_player_to_another_profiles_cast_loading_there() {
+    let s = setup().await;
+    let (address, mut sent, _say, knobs) = fake_device().await;
+    let tv = cast_device(address, "Chromecast");
+    s.sees(vec![tv.clone()]);
+    s.casting.cast(SAM, s.cast(&tv)).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    knobs.silent.store(true, Ordering::SeqCst);
+    tokio::select! {
+        _ = s.casting.cast(FRIEND, s.cast(&tv)) => panic!("the device never answers"),
+        () = async {
+            next(&mut sent, "LOAD").await;
+            sends(&s, &tv, SAM, Command::Stop).await.unwrap();
+            s.casts_become(0).await;
+        } => {}
+    }
+    never_closed(&mut sent);
+    assert!(!s.casting.state().pending.is_empty(), "theirs goes on starting");
+}
+
+#[tokio::test]
+async fn a_film_stopped_while_another_cast_starts_there_stops_at_once_and_its_player_closes_if_that_one_fails() {
+    let s = setup().await;
+    let (address, mut sent, _say, _) = fake_device().await;
+    let tv = cast_device(address, "Chromecast");
+    s.sees(vec![tv.clone()]);
+    s.casting.cast(SAM, s.cast(&tv)).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    // Another's, which hasn't reached the device: a channel being tuned.
+    s.casting.state().pending.insert(tv.key(), (u64::MAX, CancellationToken::new()));
+    sends(&s, &tv, SAM, Command::Stop).await.unwrap();
+    assert_eq!(next(&mut sent, "STOP").await.0, "web-5", "the stream stops, not the player");
+    s.casts_become(0).await;
+    never_closed(&mut sent);
+    s.casting.state().pending.clear();
+    closed(&mut sent).await;
+}
+
+/// A server that converts one video at a time, as on a small computer.
+async fn one_conversion(s: &Setup) {
+    let settings = playback::Settings { video_conversions: Some(1), ..playback::Settings::default() };
+    s.playback.set_settings(settings).await.unwrap();
+}
+
+#[tokio::test]
+async fn another_profiles_cast_takes_the_device_over_though_the_one_there_holds_the_only_conversion() {
+    let s = setup().await;
+    one_conversion(&s).await;
+    let (address, mut sent, _say, _) = fake_device().await;
+    let tv = cast_device(address, "Chromecast");
+    s.sees(vec![tv.clone()]);
+    let theirs = s.casting.cast(FRIEND, s.cast(&tv)).await.unwrap();
+    assert_eq!(theirs.method, playback::Method::Transcode);
+    next(&mut sent, "LOAD").await;
+    let mine = s.casting.cast(SAM, s.cast(&tv)).await.unwrap();
+    assert_eq!(mine.method, playback::Method::Transcode);
+    next(&mut sent, "LOAD").await;
+    let playing: Vec<Uuid> = s.playback.live().iter().map(|p| p.id).collect();
+    assert_eq!(playing, [mine.session]);
+    assert_eq!(s.casting.sessions(SAM.account)[0].session, mine.session);
+    never_closed(&mut sent);
+}
+
+#[tokio::test]
+async fn a_cast_takes_no_conversion_from_what_plays_anywhere_else() {
+    let s = setup().await;
+    one_conversion(&s).await;
+    let (address, mut sent, _say, _) = fake_device().await;
+    let tv = cast_device(address, "Chromecast");
+    let (address, mut other_sent, _say, other_knobs) = fake_device().await;
+    // It plays the film's own video, and refuses the next stream like it.
+    let other = Found { name: "Kitchen TV".into(), ..cast_device(address, "Chromecast Ultra") };
+    s.sees(vec![tv.clone(), other.clone()]);
+    let converting = s.casting.cast(FRIEND, s.cast(&tv)).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    let copied = s.casting.cast(FRIEND, s.cast(&other)).await.unwrap();
+    assert!(!copied.method.converts_video(), "{:?}", copied.method);
+    next(&mut other_sent, "LOAD").await;
+    other_knobs.refuse.store(1, Ordering::SeqCst);
+    let refused = s.casting.cast(SAM, s.cast(&other)).await;
+    assert!(matches!(refused, Err(CastError::Failed("casting.failed.streamsInUse"))), "{refused:?}");
+    // Ending what the device plays wouldn't have made room: it plays on too.
+    let mut playing: Vec<Uuid> = s.playback.live().iter().map(|p| p.id).collect();
+    playing.sort();
+    let mut both = [converting.session, copied.session];
+    both.sort();
+    assert_eq!(playing, both);
+    never_closed(&mut sent);
+}
+
+#[tokio::test]
+async fn a_cast_that_made_room_and_then_doesnt_play_leaves_nothing_playing() {
+    let s = setup().await;
+    one_conversion(&s).await;
+    let (address, mut sent, _say, knobs) = fake_device().await;
+    let tv = cast_device(address, "Chromecast");
+    s.sees(vec![tv.clone()]);
+    s.casting.cast(FRIEND, s.cast(&tv)).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    knobs.refuse.store(2, Ordering::SeqCst);
+    let refused = s.casting.cast(SAM, s.cast(&tv)).await;
+    assert!(matches!(refused, Err(CastError::Failed("casting.failed.didntPlay"))), "{refused:?}");
+    closed(&mut sent).await;
+    nothing_left(&s).await;
 }

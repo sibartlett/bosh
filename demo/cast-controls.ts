@@ -34,7 +34,8 @@ export interface LiveCasting {
   connect(queues: DeviceQueues): void;
   /** A queue changed: the device playing its session shows it. */
   queued(queue: Schema["QueueInfo"]): void;
-  start(device: string, channelId: string): Schema["ChannelCastStarted"] | undefined;
+  /** Casts the channel to `device`; the channels on the devices it moves from stop. */
+  start(device: string, channelId: string, movesFrom?: string[]): Schema["ChannelCastStarted"] | undefined;
   step(device: string, direction: Schema["StepDirection"]): Schema["ChannelCastStarted"] | undefined;
   clear(): void;
 }
@@ -137,10 +138,13 @@ export function startDevices(assets: Assets): LiveCasting {
       const target = listed.find((target) => target.queue?.session === queue.session);
       if (target) update(target.id, { queue });
     },
-    start(device, channelId) {
+    start(device, channelId, movesFrom = []) {
       const target = findTarget(device);
       const channel = lineup.find((c) => c.id === channelId);
       if (!target || !channel) return;
+      for (const from of movesFrom.map(findTarget))
+        if (from && from.id !== target.id && casting.delete(from.id))
+          update(from.id, { state: { playing: "idle" }, can: onDemand });
       const already = casting.get(target.id);
       if (already?.channel.id === channel.id) return already;
       const started = {

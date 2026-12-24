@@ -522,7 +522,7 @@ export function createTransport(
       return (await live.request(request, url)) ?? (method === "GET" ? missing() : unavailable());
     if (method === "POST" && path === "/api/v1/cast/channel") {
       const body = (await request.json()) as Schema["CastChannelBody"];
-      const started = channelCasting?.start(body.device, body.channel);
+      const started = channelCasting?.start(body.device, body.channel, body.moves_from);
       if (!started) return missing();
       if (body.replaces) live.release(body.replaces);
       live.watched(started.channel.id);

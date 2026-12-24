@@ -5877,7 +5877,7 @@
             }
           },
           "503": {
-            "description": "`cast_unreachable`: the server listens on no address the device can reach; `cast_failed`: it didn't play",
+            "description": "`cast_unreachable`: the server listens on no address the device can reach; `cast_failed`: it didn't play (`details.reason`: `stopped`, when its caster stopped it)",
             "content": {
               "application/json": {
                 "schema": {
@@ -33835,6 +33835,13 @@
           "device": {
             "type": "string",
             "description": "The device's id, as the device list gives it, or its id as a target\nof the device menu."
+          },
+          "moves_from": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The devices the channel moves from, by their ids or their ids as\ntargets of the device menu: once this one plays it, the channel the\ncaller's profile had cast there stops, or is given up while it starts."
           },
           "replaces": {
             "type": [

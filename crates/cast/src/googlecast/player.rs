@@ -39,21 +39,36 @@ pub struct Player {
     media_session: i64,
 }
 
+/// How far a cast got with Google's player on its device, for [`close`] to
+/// close it should the cast not play.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Launched {
+    /// It didn't ask for the player.
+    #[default]
+    No,
+    /// It asked for the player and loaded nothing into it yet. It may be
+    /// opening still, or be one that runs already, which the launch joins.
+    Asked,
+    /// Its stream was sent to this session of the player.
+    Loaded(String),
+}
+
 impl Player {
     /// Starts Google's player on the device at the other end of
     /// `connection` and loads `media` into it. Its events come on the
     /// receiver returned, until it ends ([`Event::Ended`], then nothing).
-    /// The player's session goes in `launched` once `media` is loaded into
-    /// it, for [`close`] to close should the cast not play.
+    /// `launched` says how far it got.
     pub async fn start(
         connection: Connection,
         mut incoming: mpsc::Receiver<Incoming>,
         media: &Media,
-        launched: &Mutex<Option<String>>,
+        launched: &Mutex<Launched>,
     ) -> Result<(Player, mpsc::Receiver<Event>), Failure> {
+        let got = |to: Launched| *launched.lock().unwrap_or_else(PoisonError::into_inner) = to;
         if !connection.open(PLATFORM).await {
             return Err(Failure::Lost);
         }
+        got(Launched::Asked);
         let launch = connection
             .request(PLATFORM, NS_RECEIVER, json!({"type": "LAUNCH", "appId": DEFAULT_MEDIA_RECEIVER}))
             .await
@@ -74,6 +89,7 @@ impl Player {
                         }
                     }
                     Some("LAUNCH_ERROR" | "INVALID_REQUEST") if p["requestId"] == launch => {
+                        got(Launched::No);
                         return Err(Failure::NotStarted(reason(p)));
                     }
                     _ => {}
@@ -89,7 +105,7 @@ impl Player {
         let load = connection.request(&transport, NS_MEDIA, load_request(media)).await.ok_or(Failure::Lost)?;
         // Only now is the player this cast's: launching one that runs
         // already joins it, and what it played goes on until the load.
-        *launched.lock().unwrap_or_else(PoisonError::into_inner) = Some(app_session.clone());
+        got(Launched::Loaded(app_session.clone()));
         // The stream's media session is the one the answer to the LOAD
         // names: the player may still be telling of another, such as the
         // stream a cast this one replaced left playing.
@@ -179,6 +195,17 @@ impl Player {
         set(json!({"level": level})).await.is_some() && (percent == 0 || set(json!({"muted": false})).await.is_some())
     }
 
+    /// Stops the stream alone: Google's player stays open, for a newer cast
+    /// that may share it. A stream loaded since in its place plays on.
+    pub async fn stop_stream(&self) {
+        self.media(json!({"type": "STOP"})).await;
+    }
+
+    /// The session of Google's player it plays in.
+    pub fn app_session(&self) -> &str {
+        &self.app_session
+    }
+
     /// Stops the stream and closes Google's player, which leaves the
     /// device as it was before the cast; then the connection ends.
     pub async fn stop(&self) {
@@ -222,33 +249,72 @@ pub async fn answers(address: SocketAddr) -> bool {
     answered
 }
 
-/// Closes the session `app_session` of Google's player on the device at
-/// `address`, which a cast launched and loaded into before it failed to
-/// play: it stays open and idle on the TV otherwise. Only while the device
-/// still runs that session, and while `still` holds as the stop goes (a
-/// newer cast may join the same session meanwhile); within
-/// [`CLOSE_WITHIN`] at most.
-pub async fn close(address: SocketAddr, app_session: &str, still: impl Fn() -> bool) {
+/// Closes Google's player on the device at `address`, which a cast opened
+/// before it failed to play or was given up: it stays open and idle on the
+/// TV otherwise. The one the cast's stream was sent to is closed while the
+/// device still runs that session, within [`CLOSE_WITHIN`]. One only asked
+/// for is waited for as it opens ([`LAUNCH_WITHIN`]), and closed only if
+/// nothing plays in it, as the launch may have joined another's. Only while
+/// `still` holds as the stop goes: a newer cast may join the same session
+/// meanwhile.
+pub async fn close(address: SocketAddr, launched: &Launched, still: impl Fn() -> bool) {
+    let (loaded, within) = match launched {
+        Launched::No => return,
+        Launched::Asked => (None, LAUNCH_WITHIN + CLOSE_WITHIN),
+        Launched::Loaded(session) => (Some(session), CLOSE_WITHIN),
+    };
     let closing = async {
         let (connection, mut incoming) = Connection::connect(address).await.ok()?;
         if !connection.open(PLATFORM).await {
             return None;
         }
-        let asked = connection.request(PLATFORM, NS_RECEIVER, json!({"type": "GET_STATUS"})).await?;
-        let running_now = loop {
+        connection.request(PLATFORM, NS_RECEIVER, json!({"type": "GET_STATUS"})).await?;
+        // What it runs, said again as that changes.
+        let (transport, session) = loop {
             let message = incoming.recv().await?;
             let p = &message.payload;
-            if message.namespace == NS_RECEIVER && p["type"] == "RECEIVER_STATUS" && p["requestId"] == asked {
-                break running(p);
+            if message.namespace != NS_RECEIVER || p["type"] != "RECEIVER_STATUS" {
+                continue;
+            }
+            match running(p) {
+                Some(player) => break player,
+                None if loaded.is_some() => return None,
+                None => {}
             }
         };
-        if running_now.is_some_and(|(_, session)| session == app_session) && still() {
-            connection.request(PLATFORM, NS_RECEIVER, json!({"type": "STOP", "sessionId": app_session})).await;
+        let ours = match loaded {
+            Some(loaded) => session == *loaded,
+            None => plays_nothing(&connection, &mut incoming, &transport).await?,
+        };
+        if ours && still() {
+            connection.request(PLATFORM, NS_RECEIVER, json!({"type": "STOP", "sessionId": session})).await;
         }
         connection.close();
         Some(())
     };
-    let _ = tokio::time::timeout(CLOSE_WITHIN, closing).await;
+    let _ = tokio::time::timeout(within, closing).await;
+}
+
+/// Whether nothing plays or loads in the player at `transport`; `None` once
+/// the connection has ended.
+async fn plays_nothing(
+    connection: &Connection,
+    incoming: &mut mpsc::Receiver<Incoming>,
+    transport: &str,
+) -> Option<bool> {
+    if !connection.open(transport).await {
+        return None;
+    }
+    let asked = connection.request(transport, NS_MEDIA, json!({"type": "GET_STATUS"})).await?;
+    loop {
+        let message = incoming.recv().await?;
+        let p = &message.payload;
+        if message.namespace == NS_MEDIA && p["requestId"] == asked {
+            // While it loads, its state is idle with another beside it.
+            let idle = |s: &Value| s["playerState"] == "IDLE" && s["extendedStatus"].is_null();
+            return Some(p["type"] == "MEDIA_STATUS" && statuses(p).all(idle));
+        }
+    }
 }
 
 /// The LOAD request for `media`.
@@ -636,13 +702,13 @@ mod tests {
         let launched = Mutex::default();
         let (started, ()) = tokio::join!(Player::start(connection, incoming, &m, &launched), refuse);
         assert!(matches!(started, Err(Failure::Refused(_))));
-        assert_eq!(launched.lock().unwrap().as_deref(), Some("s-1"), "the player it loaded into, to close");
+        assert_eq!(*launched.lock().unwrap(), Launched::Loaded("s-1".into()), "the player it loaded into, to close");
 
         let (connection, incoming, device) = pair();
         drop(device);
         let launched = Mutex::default();
         assert!(matches!(Player::start(connection, incoming, &m, &launched).await, Err(Failure::Lost)));
-        assert_eq!(*launched.lock().unwrap(), None, "no player of its own");
+        assert!(!matches!(*launched.lock().unwrap(), Launched::Loaded(_)), "no player of its own");
     }
 
     #[test]

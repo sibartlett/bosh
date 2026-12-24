@@ -143,6 +143,22 @@ impl Player {
         }
     }
 
+    /// Stops the stream, and leaves open the player a newer cast on the
+    /// device may share: its session, to close later. AirPlay's sessions
+    /// are each cast's own.
+    pub async fn stop_stream(&self) -> Option<&str> {
+        match self {
+            Player::Cast(p) => {
+                p.stop_stream().await;
+                Some(p.app_session())
+            }
+            Player::AirPlay(p) => {
+                p.stop().await;
+                None
+            }
+        }
+    }
+
     /// Lets the device be, playing or not, to another cast.
     pub fn leave(&self) {
         match self {
@@ -162,12 +178,12 @@ pub enum Connected {
 impl Connected {
     /// Starts the device's player and loads `media` into it. Its events
     /// come on the receiver returned, until it ends ([`Event::Ended`], then
-    /// nothing). A Cast device's player session goes in `launched` once
-    /// `media` is loaded into it ([`crate::googlecast::player::close`]).
+    /// nothing). `launched` says how far it got with a Cast device's player
+    /// ([`crate::googlecast::player::close`]).
     pub async fn start(
         self,
         media: &Media,
-        launched: &std::sync::Mutex<Option<String>>,
+        launched: &std::sync::Mutex<crate::googlecast::player::Launched>,
     ) -> Result<(Player, mpsc::Receiver<Event>), Failure> {
         match self {
             Connected::Cast(connection, incoming) => {
