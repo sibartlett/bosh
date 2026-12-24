@@ -223,34 +223,42 @@ export function keepCuesClear(
   let clear = 0;
   let height = 0;
   // Where each cue is, in px up the picture. One showing stays there as others come and end.
-  let places = new WeakMap<object, Place>();
+  let places = new Map<object, Place>();
   // A film has some 1,500 cues: only those showing or about to are placed,
   // the rest as it gets to them.
   const placeNear = (event?: Event) => {
-    if (event?.type === "seeking") places = new WeakMap();
     const now = video.currentTime;
+    const before = event?.type === "seeking" ? new Map<object, Place>() : places;
+    places = new Map();
     for (let i = 0; i < (tracks?.length ?? 0); i++) {
       const near = tracks![i] ? cuesNear(tracks![i]!, now).filter(browserPlaces) : [];
-      const settled = (cue: TextTrackCue) => cue.startTime <= now && places.has(cue);
-      near.forEach((cue, n) => {
-        if (!ruler || clear <= 0) return liftCue(cue, null);
-        if (!settled(cue)) {
-          // Clear of those that show with it, now or as it comes: those before it, and any there already.
+      for (const cue of near) {
+        const place = before.get(cue);
+        if (place && cue.startTime <= now && cue.endTime > now) places.set(cue, place);
+      }
+      for (const cue of near) {
+        if (!ruler || clear <= 0) {
+          liftCue(cue, null);
+          continue;
+        }
+        let place = places.get(cue);
+        if (!place) {
+          // Clear of those placed already that show with it, now or as it comes.
           const at = Math.max(now, cue.startTime);
           const taken = near
-            .filter((other, i) => other !== cue && (i < n || settled(other)))
             .filter((other) => other.startTime <= at && other.endTime > at)
             .flatMap((other) => places.get(other) ?? []);
-          places.set(cue, lowestGap(clear, ruler.height(cue), taken));
+          place = lowestGap(clear, ruler.height(cue), taken);
+          places.set(cue, place);
         }
-        liftCue(cue, 1 - places.get(cue)!.top / height);
-      });
+        liftCue(cue, 1 - place.top / height);
+      }
     }
   };
   const measured = () => {
     ({ by: clear, height } = measure());
     ruler?.check();
-    places = new WeakMap();
+    places = new Map();
     placeNear();
   };
   // As it plays, and at once on a seek: before the cues there show.

@@ -79,6 +79,10 @@ describe("subtitles clear of the controls (#97)", () => {
     track.activeCues = [three!];
     video.dispatchEvent(new Event("seeking"));
     expect(lines()).toEqual([83.2, 79.2, 75.1]);
+    // Timed later, the first shows again beside the second: it's placed anew, over it.
+    for (const c of cues) Object.assign(c, { startTime: c.startTime + 1, endTime: c.endTime + 1 });
+    video.dispatchEvent(new Event(CUES_CHANGED));
+    expect(lines().slice(0, 2)).toEqual([75.1, 79.2]);
     undo();
     expect(video.parentElement!.querySelector(".p-cue-ruler")).toBeNull();
     vi.restoreAllMocks();
