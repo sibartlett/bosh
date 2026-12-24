@@ -1181,9 +1181,8 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
         let types = q.list(if any { "ExcludeItemTypes" } else { "IncludeItemTypes" });
         let said: Vec<&str> = types.iter().filter_map(|t| live_kind(t)).collect();
         let kinds: Vec<&str> = ["tvchannel", "program"].into_iter().filter(|kind| said.contains(kind) != any).collect();
-        let within = q.get("SearchTerm").is_some() || q.get("ParentId").is_some();
         let rest: Vec<Uuid> = ids.iter().filter(|id| !works.iter().any(|w| w.id == **id)).copied().collect();
-        if !within
+        if q.get("SearchTerm").is_none()
             && !kinds.is_empty()
             && !rest.is_empty()
             && let Some(asks) = Asks::of(&jellyfin, &q).await?

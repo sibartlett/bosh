@@ -252,6 +252,16 @@ impl Server {
         json_of(answer).await
     }
 
+    /// Checks that each of `table` finds these, by name and in this order,
+    /// and counts them.
+    async fn finds(&self, app: &str, token: &str, table: &[(String, &[&str])]) {
+        for (uri, found) in table {
+            let answer = self.get(app, token, uri).await;
+            assert_eq!(names(answer["Items"].as_array().unwrap()), *found, "{uri}");
+            assert_eq!(answer["TotalRecordCount"], found.len(), "{uri}");
+        }
+    }
+
     /// A list's items, each checked against Jellyfin's model.
     async fn items(&self, app: &str, token: &str, uri: &str) -> Vec<Value> {
         let answer = self.get(app, token, uri).await;
@@ -1194,12 +1204,7 @@ async fn a_search_for_programs_keeps_to_its_filters() {
         ("isMissing=false&isHd=false&genres=&isFavorite=&parentId=".to_owned(), all),
         (format!("parentId={live}"), all),
     ];
-    for (asked, found) in &table {
-        let uri = format!("{programs}&{asked}");
-        let answer = s.get(WEB, &token, &uri).await;
-        assert_eq!(names(answer["Items"].as_array().unwrap()), *found, "{uri}");
-        assert_eq!(answer["TotalRecordCount"], found.len(), "{uri}");
-    }
+    s.finds(WEB, &token, &table.map(|(asked, found)| (format!("{programs}&{asked}"), found))).await;
     // Paged, whether what's asked is looked at here or in the guide.
     for asked in ["isSports=false", "isSports=false&maxOfficialRating=R"] {
         for (start, found) in [(0, &["EastEnders", "Bluey"][..]), (2, &["The Great Escape"]), (3, &[])] {
@@ -1211,31 +1216,36 @@ async fn a_search_for_programs_keeps_to_its_filters() {
         }
     }
     // A channel is of no kind, and has a logo.
-    for (asked, found) in [
-        ("", &["BBC One", "News 24"][..]),
-        ("isMovie=true", &[]),
-        ("isNews=true", &[]),
-        ("isMovie=false&maxOfficialRating=G", &["BBC One", "News 24"]),
-        ("imageTypes=Primary", &["BBC One", "News 24"]),
-        ("imageTypes=Backdrop", &[]),
-        ("genres=Drama", &[]),
-    ] {
-        let uri = format!("/Items?recursive=true&includeItemTypes=TvChannel&searchTerm=n&{asked}");
-        assert_eq!(names(&s.items(WEB, &token, &uri).await), found, "{uri}");
-    }
+    let channels = "/Items?recursive=true&includeItemTypes=TvChannel&searchTerm=n";
+    let bbc = s.channel("BBC One").await;
+    let table = [
+        (String::new(), &["BBC One", "News 24"][..]),
+        ("isMovie=true".to_owned(), &[]),
+        ("isNews=true".to_owned(), &[]),
+        ("isMovie=false&maxOfficialRating=G".to_owned(), &["BBC One", "News 24"]),
+        ("imageTypes=Primary".to_owned(), &["BBC One", "News 24"]),
+        ("imageTypes=Backdrop".to_owned(), &[]),
+        ("genres=Drama".to_owned(), &[]),
+        (format!("excludeItemIds={bbc}"), &["News 24"]),
+        (format!("parentId={live}"), &["BBC One", "News 24"]),
+    ];
+    s.finds(WEB, &token, &table.map(|(asked, found)| (format!("{channels}&{asked}"), found))).await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE live_channels SET logo_url = NULL WHERE name = 'News 24'").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    s.finds(WEB, &token, &[(format!("{channels}&imageTypes=Primary"), &["BBC One"])]).await;
+    // By id, in Live TV's view and in nothing else.
+    let table = [(live, &["BBC One"][..]), (bluey, &[])];
+    s.finds(WEB, &token, &table.map(|(parent, found)| (format!("/Items?ids={bbc}&parentId={parent}"), found))).await;
 
     // What the profile's groups keep from it is never found, whatever's asked.
     let kids = limits::Limits { live_groups: Some(vec![s.group("Kids").await]), ..limits::Limits::default() };
     s.limits.set(Uuid::parse_str(&user).unwrap(), kids).await.unwrap();
-    for (asked, found) in [
+    let table = [
         ("isMovie=true", &[][..]),
         ("isMovie=false", &["Bluey"]),
         ("maxOfficialRating=99", &["Bluey"]),
         ("minOfficialRating=G&hasParentalRating=false", &["Bluey"]),
-    ] {
-        let uri = format!("{programs}&{asked}");
-        let answer = s.get(WEB, &token, &uri).await;
-        assert_eq!(names(answer["Items"].as_array().unwrap()), found, "{uri}");
-        assert_eq!(answer["TotalRecordCount"], found.len(), "{uri}");
-    }
+    ];
+    s.finds(WEB, &token, &table.map(|(asked, found)| (format!("{programs}&{asked}"), found))).await;
 }

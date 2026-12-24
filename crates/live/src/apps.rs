@@ -206,6 +206,10 @@ pub struct AppChannelQuery {
     /// Only channels whose name has this in it, in lower case, or whose
     /// number it is.
     pub search: Option<String>,
+    /// Only channels with a logo.
+    pub with_logo: bool,
+    /// All but these.
+    pub except: Vec<Uuid>,
 }
 
 /// A channel, as an app lists it.
@@ -381,6 +385,7 @@ impl Live {
         let chosen =
             if query.chosen_only { Some(catalog::ids_json(&self.start_for(seeing).await?.groups)) } else { None };
         let (favorites, first) = (query.favorites, query.favorites_first);
+        let except = catalog::ids_json(&query.except);
         let limit = i64_of(query.limit.clamp(1, APP_CHANNELS_AT_MOST));
         let offset = i64_of(query.offset);
         let rows = sqlx::query!(
@@ -399,6 +404,8 @@ impl Live {
                       OR c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1)
                       OR c.group_id IN (SELECT unhex(value) FROM json_each(?5)))
                  AND (?9 IS NULL OR instr(c.search_name, ?9) > 0 OR c.number = ?9)
+                 AND (?10 = 0 OR c.logo_url IS NOT NULL)
+                 AND c.id NOT IN (SELECT unhex(value) FROM json_each(?11))
                ORDER BY CASE WHEN ?6 = 1
                              AND c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1)
                         THEN 0 ELSE 1 END, c.rank
@@ -411,7 +418,9 @@ impl Live {
             first,
             limit,
             offset,
-            query.search
+            query.search,
+            query.with_logo,
+            except
         )
         .fetch_all(self.0.db.read())
         .await?;
@@ -424,13 +433,17 @@ impl Live {
                  AND (?5 IS NULL
                       OR c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1)
                       OR c.group_id IN (SELECT unhex(value) FROM json_each(?5)))
-                 AND (?6 IS NULL OR instr(c.search_name, ?6) > 0 OR c.number = ?6)"#,
+                 AND (?6 IS NULL OR instr(c.search_name, ?6) > 0 OR c.number = ?6)
+                 AND (?7 = 0 OR c.logo_url IS NOT NULL)
+                 AND c.id NOT IN (SELECT unhex(value) FROM json_each(?8))"#,
             seeing.profile,
             groups,
             kinds,
             favorites,
             chosen,
-            query.search
+            query.search,
+            query.with_logo,
+            except
         )
         .fetch_one(self.0.db.read())
         .await?;

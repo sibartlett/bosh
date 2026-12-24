@@ -595,7 +595,8 @@ finds none.
   A rating that can't be read is none, and stays within any limit, as a
   title's does. A channel is none of these kinds and has no rating or
   season. What only titles have (a genre, a watch state, a language, a date)
-  keeps neither. This only narrows what the profile's own limits leave.
+  keeps neither, nor does a `ParentId` other than the Live TV view's. This
+  only narrows what the profile's own limits leave.
 - **A filter never lists everything because it can't be met.**
   `HasTrailer`, `HasSpecialFeature`, `HasThemeSong`, `HasThemeVideo`, `Is3D`
   and `IsPlaceHolder` set true, `VideoTypes` without `VideoFile`,

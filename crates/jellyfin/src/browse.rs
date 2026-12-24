@@ -1087,14 +1087,18 @@ pub(crate) async fn live_search(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> 
     if !q.list("Ids").is_empty() {
         return Ok(None);
     }
-    let term = items::search_term(q);
-    // Any other parent holds none.
-    let within = q.get("ParentId").is_none_or(|parent| parse(parent) == Some(live_tv::view_id(jellyfin)));
-    let Some((term, asks)) = term.filter(|_| within).zip(Asks::of(jellyfin, q).await?) else {
-        return Ok(Some(Json(QueryResult::<Item>::new(Vec::new(), 0, items::start_index(q))).into_response()));
+    let found = if let Some(term) = items::search_term(q)
+        && let Some(asks) = Asks::of(jellyfin, q).await?
+    {
+        if kind == "program" {
+            live_tv::search_programs(jellyfin, caller, term, &asks).await?
+        } else {
+            live_tv::search_channels(jellyfin, caller, term, &asks).await?
+        }
+    } else {
+        QueryResult::new(Vec::new(), 0, items::start_index(q))
     };
-    let (start, limit) = items::offset_and_limit(q, items::LIMIT_AT_MOST);
-    Ok(Some(live_tv::search(jellyfin, caller, kind == "program", term, &asks, start, limit).await?.into_response()))
+    Ok(Some(Json(found).into_response()))
 }
 
 #[cfg(test)]
