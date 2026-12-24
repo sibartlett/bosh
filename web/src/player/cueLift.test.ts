@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
-import { keepCuesClear, liftCue, type Liftable } from "./cueLift";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { keepCuesClear, liftCue, placesCues, type Liftable } from "./cueLift";
 
-const cue = (line: Liftable["line"] = "auto"): Liftable => ({ line, snapToLines: true, lineAlign: "start" });
+const cue = (line: Liftable["line"] = "auto"): Liftable => ({ line, snapToLines: true });
 
 /** A video `height` px tall at the window's top, and controls whose top is `top` px down. */
 function stage(height: number, top: number) {
@@ -13,27 +13,66 @@ function stage(height: number, top: number) {
 }
 
 describe("subtitles clear of the controls (#97)", () => {
-  it("anchors a cue the browser places by its bottom above the controls, and puts it back as they hide", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("places a cue the browser would by its top, and gives it back as the controls hide", () => {
     const c = cue();
-    liftCue(c, 0.2);
-    expect(c).toEqual({ line: 80, snapToLines: false, lineAlign: "end" });
-    liftCue(c, 0);
-    expect(c).toEqual({ line: "auto", snapToLines: true, lineAlign: "start" });
+    liftCue(c, 0.8);
+    expect(c).toEqual({ line: 80, snapToLines: false });
+    liftCue(c, null);
+    expect(c).toEqual({ line: "auto", snapToLines: true });
   });
 
   it("leaves a cue its file placed where the file put it", () => {
     const c = cue(10);
-    liftCue(c, 0.2);
-    expect(c).toEqual({ line: 10, snapToLines: true, lineAlign: "start" });
+    liftCue(c, 0.8);
+    expect(c).toEqual({ line: 10, snapToLines: true });
   });
 
-  it("keeps it on the picture when the controls would take most of it", () => {
+  it("keeps it on the picture when the controls and what it's over take it all", () => {
     const c = cue();
-    liftCue(c, 1.5);
-    expect(c.line).toBe(10);
+    liftCue(c, -0.5);
+    expect(c.line).toBe(0);
   });
 
-  it("where cues can't be anchored by their bottom, moves the text-track box up by the controls' height, in px", () => {
+  it("places cues one by one only where there's no text-track box to move: Firefox, not Safari or Chrome", () => {
+    const browser = (lineAlign: boolean, box: boolean) => {
+      vi.stubGlobal("VTTCue", class {});
+      if (lineAlign) Object.assign(VTTCue.prototype, { lineAlign: "start" });
+      vi.stubGlobal("CSS", { supports: (rule: string) => box && rule.includes("text-track-container") });
+      return placesCues();
+    };
+    expect(browser(true, false)).toBe(true);
+    expect(browser(true, true)).toBe(false);
+    expect(browser(false, true)).toBe(false);
+  });
+
+  it("stacks cues that show at once above the controls, each by its own height, the first lowest", () => {
+    const { video, controls } = stage(1000, 880);
+    document.createElement("div").append(video);
+    const heights: Record<string, number> = { one: 40, two: 80, three: 40 };
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return { height: heights[this.textContent ?? ""] ?? 0 } as DOMRect;
+    });
+    const said = (text: string, startTime: number, endTime: number) => ({
+      ...cue(),
+      startTime,
+      endTime,
+      getCueAsHTML: () => document.createTextNode(text),
+    });
+    const [one, two, three] = [said("one", 1, 3), said("two", 1, 5), said("three", 4, 6)];
+    const cues = [one!, two!, three!];
+    const track = Object.assign(new EventTarget(), { cues, activeCues: [], mode: "showing" });
+    Object.defineProperty(video, "textTracks", { value: Object.assign(new EventTarget(), { 0: track, length: 1 }) });
+    const undo = keepCuesClear(video, controls, true, true);
+    // 128 px clear, then its own height; the second over the first; the third once the first has gone.
+    expect(cues.map((c) => c.line)).toEqual([83.2, 75.1, 75.1]);
+    undo();
+    expect(video.parentElement!.querySelector(".p-cue-ruler")).toBeNull();
+    vi.restoreAllMocks();
+  });
+
+  it("where there's a text-track box, moves it up whole by the controls' height, in px", () => {
     const { video, controls } = stage(1000, 880);
     const undo = keepCuesClear(video, controls, true, false);
     expect(video.style.getPropertyValue("--p-cue-lift")).toBe("128px");

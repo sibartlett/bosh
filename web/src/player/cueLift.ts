@@ -6,19 +6,22 @@
 // put them.
 //
 // The lift is in px, measured from the controls, so it holds whatever a
-// cue's length and the subtitles' size. A browser with `lineAlign` (Firefox,
-// Safari) anchors each cue's bottom there; one without (Chrome) moves its
-// text-track box up instead (player.css, `--p-cue-lift`).
+// cue's length and the subtitles' size. Chrome and Safari have a text-track
+// box to move up whole (player.css, `--p-cue-lift`), so cues that show at
+// once stay as the browser stacked them. Firefox has none: each cue is
+// placed by its own height there, above those it shows with. Left to
+// Firefox, a cue placed over another is moved down, under the controls.
 
 /** The cue settings this moves: VTTCue's, or a stand-in's in tests. */
 export interface Liftable {
   line: number | "auto";
   snapToLines: boolean;
-  lineAlign: "start" | "center" | "end";
 }
 
 /** Room between a raised cue and the controls, in px. */
 const ROOM_PX = 8;
+/** Room between cues placed one above another, in px: any overlap, by a rounding too, and the browser moves one. */
+const APART_PX = 1;
 /** The most of the picture a lift takes: a cue stays on it. */
 const AT_MOST = 0.9;
 
@@ -28,32 +31,39 @@ export const CUES_CHANGED = "bosh-cues-changed";
 /** Whether the browser placed each cue: those a file placed are left alone. */
 const placedByBrowser = new WeakMap<Liftable, boolean>();
 
-/** Whether the browser anchors a cue by its bottom (`lineAlign`); Chrome doesn't. */
-export function alignsCues(): boolean {
-  return typeof VTTCue !== "undefined" && "lineAlign" in VTTCue.prototype;
+/** Whether cues have to be placed one by one: the browser has no text-track box to move (Firefox). */
+export function placesCues(): boolean {
+  return (
+    typeof VTTCue !== "undefined" &&
+    "lineAlign" in VTTCue.prototype &&
+    !globalThis.CSS?.supports?.("selector(::-webkit-media-text-track-container)")
+  );
 }
 
-/**
- * Places `cue` with its bottom `clear` of the way up the picture (0–1),
- * or, at 0, where the browser puts it. Settings are written only where
- * they change, so a cue showing isn't drawn again for nothing.
- */
-export function liftCue(cue: Liftable, clear: number) {
+/** Whether the browser is to place `cue`, rather than the file it's from. */
+function browserPlaces(cue: Liftable): boolean {
   let own = placedByBrowser.get(cue);
   if (own === undefined) {
     own = cue.line === "auto";
     placedByBrowser.set(cue, own);
   }
-  if (!own) return;
-  if (clear > 0) {
-    const line = Math.round((1 - Math.min(clear, AT_MOST)) * 1000) / 10;
+  return own;
+}
+
+/**
+ * Places `cue` with its top `top` of the way down the picture (0–1), or,
+ * for null, where the browser puts it. Settings are written only where
+ * they change, so a cue showing isn't drawn again for nothing.
+ */
+export function liftCue(cue: Liftable, top: number | null) {
+  if (!browserPlaces(cue)) return;
+  if (top !== null) {
+    const line = Math.round(Math.max(top, 0) * 10_000) / 100;
     if (cue.snapToLines) cue.snapToLines = false;
-    if (cue.lineAlign !== "end") cue.lineAlign = "end";
     if (cue.line !== line) cue.line = line;
   } else {
     if (cue.line !== "auto") cue.line = "auto";
     if (!cue.snapToLines) cue.snapToLines = true;
-    if (cue.lineAlign !== "start") cue.lineAlign = "start";
   }
 }
 
@@ -62,8 +72,9 @@ const AHEAD_S = 10;
 /** How long ago a cue that still shows may have started; one longer is placed as the browser says it shows. */
 const BEHIND_S = 30;
 
-/** The cues of a track, which the browser keeps by when they start, that show at `now` (s) or soon will. */
-function cuesNear(cues: TextTrackCueList, now: number): TextTrackCue[] {
+/** The cues of a track, which the browser keeps in the order it stacks them, that show at `now` (s) or soon will. */
+function cuesNear({ cues, activeCues }: TextTrack, now: number): TextTrackCue[] {
+  if (!cues) return [];
   let from = 0;
   let to = cues.length;
   while (from < to) {
@@ -72,8 +83,41 @@ function cuesNear(cues: TextTrackCueList, now: number): TextTrackCue[] {
     else to = middle;
   }
   const near: TextTrackCue[] = [];
-  for (let i = from; i < cues.length && cues[i]!.startTime <= now + AHEAD_S; i++) near.push(cues[i]!);
-  return near;
+  for (let i = from; i < cues.length && cues[i]!.startTime <= now + AHEAD_S; i++)
+    if (cues[i]!.endTime > now) near.push(cues[i]!);
+  // Those that started long before come first, as the browser has them.
+  return [...Array.from(activeCues ?? []).filter((cue) => !near.includes(cue)), ...near];
+}
+
+/**
+ * Measures how tall cues are drawn over `video`, in px, in the subtitles'
+ * own style (player.css). `resized` is told when the style's size changes.
+ */
+function cueRuler(video: HTMLVideoElement, resized: () => void) {
+  const ruler = document.createElement("div");
+  ruler.className = "p-cue-look p-cue-ruler";
+  ruler.setAttribute("aria-hidden", "true");
+  video.parentElement?.append(ruler);
+  const observer = typeof ResizeObserver === "function" ? new ResizeObserver(resized) : null;
+  observer?.observe(ruler);
+  let heights = new WeakMap<TextTrackCue, number>();
+  return {
+    height(cue: TextTrackCue): number {
+      let height = heights.get(cue);
+      if (height === undefined) {
+        ruler.replaceChildren((cue as Partial<VTTCue>).getCueAsHTML?.() ?? "");
+        height = ruler.getBoundingClientRect().height;
+        ruler.replaceChildren();
+        heights.set(cue, height);
+      }
+      return height;
+    },
+    forget: () => (heights = new WeakMap()),
+    remove() {
+      observer?.disconnect();
+      ruler.remove();
+    },
+  };
 }
 
 /**
@@ -85,7 +129,7 @@ export function keepCuesClear(
   video: HTMLVideoElement,
   controls: HTMLElement | null,
   lifted: boolean,
-  aligns = alignsCues(),
+  oneByOne = placesCues(),
 ): () => void {
   /** How far up, in px, and the picture's height. */
   const measure = () => {
@@ -136,7 +180,7 @@ export function keepCuesClear(
       for (const track of listening) track.removeEventListener("cuechange", place);
     };
   };
-  if (!aligns) {
+  if (!oneByOne) {
     // The text-track box moves up as a whole (player.css): not while a
     // cue its file placed shows, which would go up with it.
     const filePlaced = () => {
@@ -159,21 +203,38 @@ export function keepCuesClear(
     };
   }
   let clear = 0;
+  let height = 0;
   // A film has some 1,500 cues: only those showing or about to are placed,
   // the rest as it gets to them.
   const placeNear = () => {
+    const now = video.currentTime;
     for (let i = 0; i < (tracks?.length ?? 0); i++) {
-      const track = tracks![i];
-      if (!track?.cues) continue;
-      const near = [...cuesNear(track.cues, video.currentTime), ...Array.from(track.activeCues ?? [])];
-      for (const cue of near) if ("line" in cue) liftCue(cue as unknown as Liftable, clear);
+      const near = tracks![i] ? cuesNear(tracks![i]!, now) : [];
+      near.forEach((cue, n) => {
+        if (!("line" in cue)) return;
+        const lifting = cue as unknown as Liftable;
+        if (clear <= 0) return liftCue(lifting, null);
+        if (!browserPlaces(lifting)) return;
+        // Above those before it that show with it, now or as it comes.
+        const at = Math.max(now, cue.startTime);
+        let up = clear + ruler.height(cue);
+        for (const under of near.slice(0, n))
+          if (under.endTime > at && "line" in under && browserPlaces(under as unknown as Liftable))
+            up += ruler.height(under) + APART_PX;
+        liftCue(lifting, 1 - up / height);
+      });
     }
   };
   const measured = () => {
-    const { by, height } = measure();
-    clear = height > 0 ? by / height : 0;
+    ({ by: clear, height } = measure());
+    ruler.forget();
     placeNear();
   };
+  const ruler = cueRuler(video, measured);
   // As it plays, and at once on a seek: before the cues there show.
-  return follow(placeNear, measured, ["timeupdate", "seeking", CUES_CHANGED]);
+  const stop = follow(placeNear, measured, ["timeupdate", "seeking", CUES_CHANGED]);
+  return () => {
+    stop();
+    ruler.remove();
+  };
 }

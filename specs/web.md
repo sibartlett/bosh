@@ -1505,7 +1505,9 @@ reports what it sees and does what the server answers.
   track has it and the person's size, color and background), picture
   subtitles drawn beside the stream as Pley's do
   ([playback.md](playback.md#subtitles)), or burned in when the server
-  must; timing moved from the menu. From phase 1e the menu's "Find
+  must; timing moved from the menu. While the controls show, text stays
+  above them however many cues show at once
+  ([DESIGN.md](../DESIGN.md#the-players-controls)). From phase 1e the menu's "Find
   subtitles…" searches the subtitle providers and plays the one chosen
   ([playback.md](playback.md#subtitles)).
 - **Quality**: the server's menu ([playback.md](playback.md#quality)),
