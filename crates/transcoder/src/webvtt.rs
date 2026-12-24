@@ -831,10 +831,14 @@ impl Encoder {
     /// FFmpeg's `ff_ass_split_override_codes` with the WebVTT encoder's
     /// callbacks: text as it is, `\N` and `\n` as line breaks, `\b`, `\i`
     /// and `\u` as tags, `\r` back to a style; every other code is dropped. And
-    /// so is what is drawn, from a `\p1` to a `\p0`: whether anything is.
+    /// so is what is drawn, from a `\p1` to a `\p0`: whether anything is. In a
+    /// script, codes may have something before them (`{=0\p1}`), as libass takes
+    /// them, where FFmpeg has all of it for text.
     fn override_codes(&mut self, out: &mut Vec<u8>, text: &[u8]) -> bool {
         let at = |i: usize| text.get(i).copied().unwrap_or(0);
         let (mut drawing, mut drew) = (false, false);
+        // Up to where no brace has a code after it: looked for once.
+        let mut no_codes_to = 0;
         let mut i = 0;
         while i < text.len() {
             if text[i] == b'\\' && matches!(at(i + 1), b'n' | b'N') {
@@ -842,8 +846,11 @@ impl Encoder {
                     out.push(b'\n');
                 }
                 i += 2;
-            } else if text[i] == b'{' && at(i + 1) == b'\\' {
-                i += 1;
+            } else if text[i] == b'{'
+                && let Some(first) = first_code(text, i, self.draws, &mut no_codes_to)
+            {
+                let after_words = first > i + 1;
+                i = first;
                 while at(i) == b'\\' {
                     let code = at(i + 1);
                     let len = if b"bisu".contains(&code) && matches!(at(i + 2), b'0' | b'1' | b'\\' | b'}') {
@@ -876,6 +883,9 @@ impl Encoder {
                         code.len() + 2
                     };
                     i += len - 1;
+                    if after_words {
+                        i += span_until(&text[i.min(text.len())..], b"\\}");
+                    }
                 }
                 if at(i) != b'}' {
                     // Unreadable codes: FFmpeg gives up on the rest of the
@@ -893,6 +903,25 @@ impl Encoder {
         self.close(out, None);
         drew
     }
+}
+
+/// Where the first code of the tag that the brace at `open` starts is, if it is
+/// one's: right after the brace, or in a script (`draws`) anywhere before the
+/// brace that closes it. `no_codes_to` is up to where that was looked for in vain.
+fn first_code(text: &[u8], open: usize, draws: bool, no_codes_to: &mut usize) -> Option<usize> {
+    if text.get(open + 1) == Some(&b'\\') {
+        return Some(open + 1);
+    }
+    if !draws || open < *no_codes_to {
+        return None;
+    }
+    let after = &text[open..];
+    let closed = after.iter().position(|&byte| byte == b'}');
+    let code = after[..closed.unwrap_or(0)].iter().position(|&byte| byte == b'\\');
+    if code.is_none() {
+        *no_codes_to = closed.map_or(text.len(), |closed| open + closed);
+    }
+    code.map(|code| open + code)
 }
 
 /// Whether what follows an ASS code is drawn, where the code (without its
@@ -1208,6 +1237,12 @@ mod tests {
             (format!("{{\\p1}}{shape}{{\\r\\pos(1,2)\\pbo3}}\\N{shape}{{\\p0}}end"), "end"),
             (format!("{{\\pos(1,2)\\pbo3}}{shape}"), shape),
             (format!("{{\\p0}}{shape}"), shape),
+            // Whatever is before a tag's first code, up to the brace that closes it.
+            (format!("{{=0\\p1}}{shape}{{=1\\p0}}Words after"), "Words after"),
+            (format!("{{a shape: {{\\an7 \\p1 }}{shape}{{over\\p}}Over"), "Over"),
+            ("{=0\\i1 }slanted{=0\\i0 }, not".to_owned(), "<i>slanted</i>, not"),
+            ("{a note}Said{=0".to_owned(), "{a note}Said{=0"),
+            ("{=0 said \\p1".to_owned(), "{=0 said \\p1"),
             // Nothing but a shape. Each line starts with none.
             (format!("{{\\p1}}{shape}{{\\p0}}"), ""),
             (format!("{{\\an8\\p1}}{shape}{{\\p0}} \\N\\h"), ""),
@@ -1230,6 +1265,22 @@ mod tests {
         // Not even with a script's codes, which SubRip may have.
         let coded = format!("{{\\an8}}{{\\p1}}{shape}");
         assert_eq!(convert(TextCodec::Subrip, "", &[(0, 1, &coded)]), ffmpeg_file(&[(0, 1, shape)]));
+        let noted = format!("{{=0\\p1}}{shape}");
+        assert!(convert(TextCodec::Subrip, "", &[(0, 1, &noted)]).contains(shape));
+    }
+
+    /// Braces without a code are each looked at once, however many: the longest
+    /// event there may be takes no time.
+    #[test]
+    fn braces_that_start_no_tag_take_no_time() {
+        let started = std::time::Instant::now();
+        for end in ["", "}"] {
+            let braces = format!("{}{end}", "{".repeat(MAX_SCRIPT_EVENT));
+            let line = format!("0,0,Default,,0,0,0,,{braces}");
+            assert_eq!(convert(TextCodec::Ass, HEADER, &[(0, 1, &line)]), ffmpeg_file(&[(0, 1, &braces)]));
+        }
+        // Looked for from each, it is minutes.
+        assert!(started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());
     }
 
     /// Events of a script as FFmpeg writes them: with line breaks in their text,
