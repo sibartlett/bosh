@@ -21,6 +21,8 @@
 
 use std::collections::HashMap;
 
+use crate::probe::parse_clock_ms;
+
 /// The most styles an ASS header may define here: real scripts define tens,
 /// a few hundred at most. FFmpeg converts a track whose header has more.
 const MAX_STYLES: usize = 10_000;
@@ -106,18 +108,9 @@ pub fn script_to_webvtt(script: &str) -> String {
 fn script_event(line: &str) -> Option<Event> {
     let mut fields = line.splitn(4, ',');
     let (layer, start, end, rest) = (fields.next()?, fields.next()?, fields.next()?, fields.next()?);
-    let (start_ms, end_ms) = (script_time(start)?, script_time(end)?);
+    let (start_ms, end_ms) = (parse_clock_ms(start)?, parse_clock_ms(end)?);
     let duration_ms = (end_ms - start_ms).max(0);
     Some(Event { start_ms, duration_ms, data: format!("0,{layer},{rest}").into_bytes() })
-}
-
-/// `h:mm:ss.cc` in milliseconds.
-fn script_time(time: &str) -> Option<i64> {
-    let (hours, rest) = time.split_once(':')?;
-    let (minutes, rest) = rest.split_once(':')?;
-    let (seconds, hundredths) = rest.split_once('.')?;
-    let number = |digits: &str| digits.parse::<u32>().ok().map(i64::from);
-    Some(((number(hours)? * 60 + number(minutes)?) * 60 + number(seconds)?) * 1000 + number(hundredths)? * 10)
 }
 
 /// `MM:SS.mmm`, with hours in front only when there are some, as FFmpeg's
@@ -1156,9 +1149,10 @@ mod tests {
             (format!("{{\\p1}}{shape}{{\\r\\pos(1,2)\\pbo3}}\\N{shape}{{\\p0}}end"), "end"),
             (format!("{{\\pos(1,2)\\pbo3}}{shape}"), shape),
             (format!("{{\\p0}}{shape}"), shape),
-            (shape.to_owned(), shape),
-            // Each line starts with none.
-            (format!("{{\\p1}}{shape}"), ""),
+            // Nothing but a shape. Each line starts with none.
+            (format!("{{\\p1}}{shape}{{\\p0}}"), ""),
+            (format!("{{\\an8\\p1}}{shape}{{\\p0}} \\N\\h"), ""),
+            (format!("{{\\i1\\p2}}{shape}"), ""),
             (shape.to_owned(), shape),
         ];
         let input: Vec<String> = kept.iter().map(|(text, _)| line(text)).collect();
@@ -1170,17 +1164,13 @@ mod tests {
             .map(|((_, out), at)| (at, at + 1, *out))
             .collect();
         assert_eq!(convert(TextCodec::Ass, HEADER, &cues), ffmpeg_file(&words));
-        for nothing in [
-            format!("{{\\p1}}{shape}{{\\p0}}"),
-            format!("{{\\an8\\p1}}{shape}{{\\p0}} \\N\\h"),
-            format!("{{\\i1\\p2}}{shape}"),
-        ] {
-            assert_eq!(convert(TextCodec::Ass, HEADER, &[(0, 1, &line(&nothing))]), "WEBVTT\n", "{nothing}");
-        }
         // Other formats draw nothing.
         for codec in [TextCodec::Subrip, TextCodec::Text, TextCodec::Webvtt] {
             assert_eq!(convert(codec, "", &[(0, 1, shape)]), ffmpeg_file(&[(0, 1, shape)]));
         }
+        // Not even with a script's codes, which SubRip may have.
+        let coded = format!("{{\\an8}}{{\\p1}}{shape}");
+        assert_eq!(convert(TextCodec::Subrip, "", &[(0, 1, &coded)]), ffmpeg_file(&[(0, 1, shape)]));
     }
 
     #[test]

@@ -1509,7 +1509,7 @@ fn parse_secs_ms(value: &str) -> Option<i64> {
 }
 
 /// `"01:02:03.500000000"` (a Matroska `DURATION` tag) → `Some(3_723_500)`.
-fn parse_clock_ms(value: &str) -> Option<i64> {
+pub(crate) fn parse_clock_ms(value: &str) -> Option<i64> {
     let mut parts = value.trim().split(':');
     let (h, m, s) = (parts.next()?, parts.next()?, parts.next()?);
     if parts.next().is_some() {
