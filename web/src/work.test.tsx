@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetReads } from "./player/ahead";
-import { at, events, me, nextFrame, serve, settled, start, type Handler, type Route } from "./testing";
+import { at, events, itemNames, me, nextFrame, serve, settled, start, type Handler, type Route } from "./testing";
 
 // The player isn't tested here.
 vi.mock("hls.js", () => ({ default: class {} }));
@@ -1423,11 +1423,9 @@ test("a placeholder's More offers administrators Choose the match while it waits
     const { client } = start("/works/w1");
     await user.click(await screen.findByRole("button", { name: "More" }));
     await settled(client);
-    const names = within(screen.getByRole("dialog", { name: /More/ }))
-      .getAllByRole("button")
-      .map((button) => button.querySelector("span")?.firstChild?.textContent);
+    const names = itemNames(screen.getByRole("dialog", { name: /More/ }));
     cleanup();
-    return names.filter((name) => /match|details|artwork|folder/.test(name ?? ""));
+    return names.filter((name) => /match|details|artwork|folder/.test(name));
   };
   expect(await fixes(true)).toEqual(["Choose the match", "Scan its folder"]);
   expect(await fixes(false)).toEqual(["Scan its folder"]);

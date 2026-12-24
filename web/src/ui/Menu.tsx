@@ -7,10 +7,31 @@ import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { cx } from "./cx";
 import { drawnScale, remote, topOfPage } from "./focusable";
-import { markOpened } from "./modal";
+import { lastOpened, markOpened } from "./modal";
 
-/** The menus open now, newest last: Escape closes only the newest. */
-const opened: object[] = [];
+/**
+ * The click the press under way makes does nothing, wherever it lands, not
+ * even for what hears clicks at the document first (a page asking before
+ * it's left). It's waited for until shortly after the press ends (a touch's
+ * click comes a little later than a mouse's), until a touch turns into a
+ * scroll, or for `longest` milliseconds.
+ */
+export function swallowClick(longest?: number) {
+  const swallow = (click: MouseEvent) => {
+    click.preventDefault();
+    click.stopPropagation();
+  };
+  window.addEventListener("click", swallow, { capture: true, once: true });
+  const stop = () => {
+    window.removeEventListener("click", swallow, { capture: true });
+    document.removeEventListener("pointerup", ended);
+    document.removeEventListener("pointercancel", stop);
+  };
+  const ended = (up: PointerEvent) => setTimeout(stop, up.pointerType === "mouse" ? 0 : 400);
+  document.addEventListener("pointerup", ended, { once: true });
+  document.addEventListener("pointercancel", stop, { once: true });
+  if (longest !== undefined) setTimeout(stop, longest);
+}
 
 /** Calls `close` on Escape or a press outside `inside`'s elements, while `open`. */
 export function useDismiss(open: boolean, inside: RefObject<HTMLElement | null>[], close: (escape: boolean) => void) {
@@ -20,48 +41,25 @@ export function useDismiss(open: boolean, inside: RefObject<HTMLElement | null>[
   refs.current = inside;
   useEffect(() => {
     if (!open) return;
-    const me = {};
-    opened.push(me);
-    // In a dialog opened over the menu (a question something in it asked): the dialog's own.
-    const above = (target: EventTarget | null) => {
-      const dialog = target instanceof Element ? target.closest("dialog[open]") : null;
-      return dialog !== null && !refs.current.some((ref) => dialog.contains(ref.current));
-    };
+    // The last opened over the page: a dialog over the menu (a question
+    // something in it asked) has the key and the press to itself.
+    const last = () => lastOpened("dialog[open], [data-menu]");
     const key = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || opened.at(-1) !== me || above(event.target)) return;
+      if (event.key !== "Escape" || event.defaultPrevented || last() !== refs.current[0]?.current) return;
       event.preventDefault();
       latest.current(true);
     };
     const press = (event: PointerEvent) => {
       const target = event.target as Node | null;
-      if (above(target)) return;
+      if (last() instanceof HTMLDialogElement) return;
       if (target && refs.current.some((ref) => ref.current?.contains(target))) return;
       latest.current(false);
-      // The press only closes the menu: the click it makes does nothing, not
-      // even for what hears clicks at the document first (a page asking
-      // before it's left).
-      const swallow = (click: MouseEvent) => {
-        click.preventDefault();
-        click.stopPropagation();
-      };
-      window.addEventListener("click", swallow, { capture: true, once: true });
-      // The click goes with it (`once`). If none comes: shortly after the
-      // press ends (a touch's click comes a little later than a mouse's),
-      // at once when a touch turns into a scroll, or else after a second.
-      const stop = () => {
-        window.removeEventListener("click", swallow, { capture: true });
-        document.removeEventListener("pointerup", ended);
-        document.removeEventListener("pointercancel", stop);
-      };
-      const ended = (up: PointerEvent) => setTimeout(stop, up.pointerType === "mouse" ? 0 : 400);
-      document.addEventListener("pointerup", ended, { once: true });
-      document.addEventListener("pointercancel", stop, { once: true });
-      setTimeout(stop, 1000);
+      // The press only closes the menu.
+      swallowClick(1000);
     };
     document.addEventListener("keydown", key);
     document.addEventListener("pointerdown", press);
     return () => {
-      opened.splice(opened.indexOf(me), 1);
       document.removeEventListener("keydown", key);
       document.removeEventListener("pointerdown", press);
     };

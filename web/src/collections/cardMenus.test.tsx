@@ -4,7 +4,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { me, serve, start, type Route } from "../testing";
+import { at, itemNames, me, serve, start, type Route } from "../testing";
 
 vi.mock("hls.js", () => ({ default: class {} }));
 
@@ -69,13 +69,6 @@ const home = (items: unknown[]) => ({
     body: { rows: [{ kind: "recently_added", title: "Recently Added", library: "l1", items }] },
   }),
 });
-
-/** The names of a menu's items, in order. */
-function itemNames(menu: HTMLElement): string[] {
-  return [...menu.querySelectorAll("button:not(.menu-done):not(.link-button), a")]
-    .filter((item) => !item.closest(".card-note"))
-    .map((item) => item.querySelector("span")?.firstChild?.textContent ?? item.textContent ?? "");
-}
 
 test("an administrator's film card has seven items, Manage last, which opens a level with a back step", async () => {
   signedIn({
@@ -192,6 +185,34 @@ test("a work waiting for a match has Play and My List, and Manage holds Choose t
   await user.click(within(menu).getByRole("button", { name: "Manage" }));
   const level = await screen.findByRole("dialog", { name: "Manage tenet.2020.mkv" });
   await waitFor(() => expect(itemNames(level)).toEqual(["tenet.2020.mkv", "Choose the match", "Scan its folder"]));
+});
+
+test("letting go of a long-press presses neither the card nor what its menu put under the finger", async () => {
+  const film = card("w1", "Tenet");
+  signedIn({ ...home([film]), "GET /api/v1/works/w1": () => ({ status: 200, body: detail("w1", "Tenet") }) });
+  start("/");
+  const hold = async () => {
+    const poster = await screen.findByRole("link", { name: /Tenet/ });
+    fireEvent.pointerDown(poster, { pointerType: "touch" });
+    const menu = await screen.findByRole("dialog", { name: "Tenet" });
+    fireEvent.pointerUp(poster, { pointerType: "touch" });
+    return { poster, menu };
+  };
+  // The click lands on the menu, a sheet on phones, or on the card.
+  const { menu } = await hold();
+  fireEvent.click(within(menu).getByRole("button", { name: "Manage" }));
+  expect(screen.getByRole("dialog", { name: "Tenet" })).toBe(menu);
+  // The next press is the menu's own.
+  fireEvent.click(within(menu).getByRole("button", { name: "Manage" }));
+  await screen.findByRole("dialog", { name: "Manage Tenet" });
+  cleanup();
+  start("/");
+  const { poster } = await hold();
+  fireEvent.click(poster);
+  expect(at.current).toBe("/");
+  // The next opens the page.
+  fireEvent.click(poster);
+  await waitFor(() => expect(at.current).toBe("/works/w1"));
 });
 
 test("a person's page has a ⋯ on each film credit", async () => {

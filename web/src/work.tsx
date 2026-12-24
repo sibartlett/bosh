@@ -39,7 +39,7 @@ import {
   providerName,
   sharedFacts,
 } from "./aboutWork";
-import { api, call, type CopyInfo, Failure, isAdmin, type WorkDetail, workQuery } from "./api";
+import { api, call, type CopyInfo, Failure, isAdmin, type WorkDetail, workQuery, type WorkSummary } from "./api";
 import type { components } from "./schema";
 import { folderOf, useFolders, type Folder } from "./folders";
 import { useWaiting } from "./waiting";
@@ -1362,9 +1362,6 @@ export function MoreMenu(props: {
   const cantPlay = unplayable.missing + unplayable.offline;
   const [forgetting, setForgetting] = useState(false);
   useFocusNearby(forgetting, trigger);
-  // A placeholder has a match to choose only while it waits for one, and no details yet.
-  const unidentified = work.origin === "unidentified";
-  const waiting = useWaiting(props.admin)(work.id) === true;
   return (
     <div className="more-group">
       <MenuButton
@@ -1445,9 +1442,8 @@ export function MoreMenu(props: {
           <>
             <p className="menu-head">{t("more.forAdmins")}</p>
             <WorkManageItems
+              work={work}
               ids={work.ids}
-              match={!unidentified || waiting}
-              details={!unidentified}
               onOpen={openDialog}
               scanning={scan.isPending}
               onScan={() => {
@@ -1500,29 +1496,30 @@ function matchOf(ids: WorkDetail["ids"] = []) {
 
 /**
  * The administrators' items, in More or a card's Manage: Fix (or Choose)
- * the match, Edit details, Choose artwork, and Scan its folder. Without
- * `details`, no Edit details or Choose artwork; without `match`, no match.
+ * the match, Edit details, Choose artwork, and Scan its folder. A
+ * placeholder has only the match, while it waits for one, and Scan.
  */
 export function WorkManageItems({
+  work,
   ids,
-  match = true,
-  details = true,
   scanning,
   onOpen,
   onScan,
 }: {
+  work: Pick<WorkSummary, "id" | "origin">;
+  /** The provider's names for it, once its details are in. */
   ids: WorkDetail["ids"] | undefined;
-  match?: boolean;
-  details?: boolean;
   scanning?: boolean;
   onOpen: (which: WorkDialog) => void;
   onScan: () => void;
 }) {
   const { t } = useTranslation("work");
   const { tmdb, local } = matchOf(ids);
+  const details = work.origin !== "unidentified";
+  const waiting = useWaiting(true)(work.id) === true;
   return (
     <>
-      {match && (
+      {(details || waiting) && (
         <button type="button" onClick={() => onOpen("fix")}>
           <Icon name="match" />
           <span>
