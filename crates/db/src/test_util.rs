@@ -1,14 +1,18 @@
-//! An empty, migrated database for other crates' tests.
+//! An empty, migrated database for tests, this crate's and others'.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 use crate::Db;
 
-/// The copy in the run's `folder`: one for each schema, as a folder kept
-/// between runs can hold another branch's.
+/// The copy in the run's `folder`: one for each set of migrations, as a
+/// folder kept between runs can hold another branch's.
 fn copy_in(folder: &Path) -> PathBuf {
-    let newest = crate::MIGRATOR.iter().map(|m| m.version).max().unwrap_or(0);
-    folder.join(format!("migrated-{newest}.db"))
+    let mut migrations = DefaultHasher::new();
+    for migration in crate::MIGRATOR.iter() {
+        (migration.version, &migration.checksum).hash(&mut migrations);
+    }
+    folder.join(format!("migrated-{:016x}.db", migrations.finish()))
 }
 
 /// The database at `path`, open and migrated: one of the test's own, that

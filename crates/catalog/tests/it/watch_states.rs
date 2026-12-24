@@ -407,7 +407,8 @@ async fn kept_watch_states_stay_what_they_would_be_worked_out_as() {
     // Measured with each trigger that removes kept states dropped in turn:
     // this many steps notice as many of them as 400 do. More with
     // BOSH_WATCH_STEPS, for a longer search.
-    let steps: usize = std::env::var("BOSH_WATCH_STEPS").ok().and_then(|s| s.parse().ok()).unwrap_or(160);
+    let usual = 160;
+    let steps: usize = std::env::var("BOSH_WATCH_STEPS").ok().and_then(|s| s.parse().ok()).unwrap_or(usual);
     for step in 0..steps {
         // Kept before the change, each profile for one of the accesses (a
         // reader with another works it out), so the change meets kept
@@ -457,8 +458,15 @@ async fn kept_watch_states_stay_what_they_would_be_worked_out_as() {
                 "a place kept"
             }
             4 => {
-                run(&db, "DELETE FROM progress WHERE profile_id = ?1 AND work_id = ?2", &[id(profile), id(episode)])
-                    .await;
+                // That one, or else another there is.
+                run(
+                    &db,
+                    "DELETE FROM progress WHERE (profile_id, work_id) =
+                       (SELECT profile_id, work_id FROM progress
+                        ORDER BY profile_id = ?1 AND work_id = ?2 DESC, updated LIMIT 1)",
+                    &[id(profile), id(episode)],
+                )
+                .await;
                 "a place gone"
             }
             5 => {
@@ -612,7 +620,7 @@ async fn kept_watch_states_stay_what_they_would_be_worked_out_as() {
     }
     // Kept states were read and compared along the way, not only none.
     assert!(compared > 500, "{compared} kept states compared");
-    assert_eq!(kinds.len(), 23, "every kind of change was made: {kinds:?}");
+    assert!(steps < usual || kinds.len() == 23, "every kind of change was tried: {kinds:?}");
 }
 
 #[tokio::test]

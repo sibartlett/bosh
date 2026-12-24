@@ -22,6 +22,6 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 workspace = true
 
 [features]
-# `migrated`, an empty database for other crates' tests (as a
+# `migrated`, an empty database for tests, this crate's and others' (as a
 # dev-dependency feature); never in the server.
 test-util = ["dep:tempfile"]

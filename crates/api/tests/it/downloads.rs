@@ -434,7 +434,8 @@ impl Server {
     /// couple of seconds before it's first asked about: where one in `list`
     /// does, that time goes by at once, on Tokio's clock (which the
     /// server's own, `clock`, isn't). Once for each conversion, as another
-    /// jump would cut short the asking. Tokio's clock only jumps on a
+    /// jump would cut short the asking; if that comes too early it waits
+    /// them out. Tokio's clock only jumps on a
     /// runtime of one thread: a test on several waits.
     async fn look(&self, list: &Value) {
         let converting = list["downloads"].as_array().unwrap().iter().any(|d| d["state"] == "converting");
