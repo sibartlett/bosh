@@ -6223,9 +6223,10 @@ a provider, a recording rule) changes nothing until its Save
   "Saved: Tenet's title and genres." or "Saved. This poster shows for
   everyone." The page itself shows the change (the new title, the new
   poster), so there is no notice on it.
-- **Backing out**: Cancel, Escape, the close button, a TV remote's Back
-  and a click outside all close it. With nothing changed they close at
-  once. With something changed they ask first, in a small dialog over it
+- **Backing out**: Cancel, Escape, the close button, a TV remote's Back,
+  the browser's Back, a click outside and a link in the dialog all close
+  it. With nothing changed they close at once. With something changed they
+  ask first, in a small dialog over it
   ([Confirming before what can't be undone](#confirming-before-what-cant-be-undone),
   as the editor's "Leave without saving?"): **Discard changes?**, "Your
   changes to Tenet's details aren't saved.", **Discard changes** in
