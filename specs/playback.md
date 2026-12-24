@@ -1220,7 +1220,10 @@ all see and change the same one.
   or not. Started from the show on none of its episodes, it goes on
   from the show's place. Starting the session again from
   something else (Play on another page) changes the source and keeps Up
-  next, so a queue built by hand isn't lost to one Play.
+  next, so a queue built by hand isn't lost to one Play. An extra or a
+  trailer changes neither: nothing plays after it on its own, and the next
+  title from the queue, or the title it interrupted played again, goes on
+  with the same show or list.
 - **Actions**: **Play next** puts titles at the front of Up next, in the
   order given; **Add to queue** puts them at its end. **Remove** takes out
   one entry; **Move** puts one after another entry, or first; **Clear**

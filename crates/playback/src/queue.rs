@@ -301,6 +301,9 @@ pub(crate) struct Queue {
     /// What plays now is an extra or a trailer, after which nothing plays
     /// on its own: Up next waits for the next title played.
     after_extra: bool,
+    /// What the extra or trailer it plays interrupted: played again from
+    /// anywhere, it carries on the source.
+    interrupted: Option<Uuid>,
     /// Kept for a device, the change that last put something in it: an
     /// undo puts back what was before only if it's still its own.
     stamp: u64,
@@ -549,6 +552,7 @@ impl Queues {
                     run: 0,
                     hidden: Vec::new(),
                     after_extra: false,
+                    interrupted: None,
                     stamp: 0,
                 });
                 self.all.len() - 1
@@ -629,6 +633,7 @@ impl Queues {
                     run: 0,
                     hidden: Vec::new(),
                     after_extra: false,
+                    interrupted: None,
                     stamp: 0,
                 },
                 false,
@@ -650,6 +655,12 @@ impl Queues {
         queue.device = takeover.device;
         queue.left = None;
         queue.quiet = false;
+        let back = queue.interrupted == Some(takeover.work);
+        queue.interrupted = match (takeover.extra, queue.after_extra) {
+            (true, true) => queue.interrupted,
+            (true, false) => queue.now.as_ref().map(|now| now.work),
+            (false, _) => None,
+        };
         queue.after_extra = takeover.extra;
         queue.access = takeover.access;
         queue.run = match (takeover.autoplayed, again && handed_over) {
@@ -693,7 +704,9 @@ impl Queues {
             playing = Entry { work: takeover.work, title: takeover.title, ..playing };
         }
         // Played anew from somewhere (Play on another page) changes the
-        // source, and a title played on its own leaves none; Up next stays.
+        // source, and a title played on its own leaves none, but an extra or
+        // a trailer, which only interrupts it, and then the title it
+        // interrupted; Up next stays.
         // The source moves on past one of its titles played, and not past
         // one of Up next's.
         match (takeover.entry, takeover.from) {
@@ -708,7 +721,7 @@ impl Queues {
                     shown_at: Vec::new(),
                 });
             }
-            (None, None) if !again => queue.source = None,
+            (None, None) if !again && !back && !takeover.extra => queue.source = None,
             _ => {}
         }
         if let (Some(source), Some(at)) = (queue.source.as_mut(), source_at) {
@@ -1949,6 +1962,49 @@ mod tests {
         let queue = queues.of(Uuid::from_u128(11)).unwrap();
         assert!(queue.source.is_none(), "a film played from its page has no source");
         assert_eq!(queue.next.len(), 1);
+    }
+
+    #[test]
+    fn an_extra_keeps_the_source_for_the_title_after_it() {
+        let mut queues = Queues::default();
+        let now = Duration::from_secs(1);
+        let mut first = takeover(10, 1, 100);
+        let collection = SourceRef { kind: SourceKind::Collection, id: Uuid::from_u128(50), at: Some(4) };
+        first.from = Some((collection, "Heat and more".into()));
+        queues.take_over(first, now, ids());
+        let mut trailer = takeover(11, 1, 200);
+        trailer.extra = true;
+        trailer.from_sessions = vec![Uuid::from_u128(10)];
+        queues.take_over(trailer, now, ids());
+        // The source is where it was: after the title before the extra.
+        let place = |queues: &Queues, session: u128| {
+            queues.of(Uuid::from_u128(session)).unwrap().source.as_ref().map(|s| (s.id, s.last))
+        };
+        let before = Some((Uuid::from_u128(50), Some((Uuid::from_u128(100), Some(4)))));
+        assert_eq!(place(&queues, 11), before);
+        // The source's next title carries on with it.
+        let source = queues.of_mut(Uuid::from_u128(11)).unwrap().source.as_mut().unwrap();
+        (source.shown, source.shown_at) = (vec![entry(1, 101)], vec![5]);
+        let mut next = takeover(12, 1, 101);
+        next.entry = Some(Uuid::from_u128(1));
+        next.from_sessions = vec![Uuid::from_u128(11)];
+        queues.take_over(next, now, ids());
+        let next = Some((Uuid::from_u128(50), Some((Uuid::from_u128(101), Some(5)))));
+        assert_eq!(place(&queues, 12), next);
+        // Two trailers, then the title they interrupted, played from its
+        // page: it's still the source's.
+        for (session, work, extra) in [(20, 200, true), (21, 201, true), (22, 101, false)] {
+            let mut play = takeover(session, 1, work);
+            play.extra = extra;
+            play.from_sessions = vec![Uuid::from_u128(if session == 20 { 12 } else { session - 1 })];
+            queues.take_over(play, now, ids());
+            assert_eq!(place(&queues, session), next, "{session}");
+        }
+        // A film played from its page still leaves it with none.
+        let mut film = takeover(13, 1, 300);
+        film.from_sessions = vec![Uuid::from_u128(22)];
+        queues.take_over(film, now, ids());
+        assert_eq!(place(&queues, 13), None);
     }
 
     #[test]
