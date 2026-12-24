@@ -11,7 +11,6 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate } from "react-router";
 import { api, call, Failure, isAdmin, type Me } from "../api";
-import { forNow } from "../askedAs";
 import { meQuery } from "../signin/session";
 import { count, timeOfDay } from "../format";
 import { locale } from "../i18n";
@@ -313,12 +312,11 @@ function GuidePage({
         client.invalidateQueries({ queryKey: ["live", "groups"] }),
       ]);
     };
-    const put = forNow((groups: string[]) => call(api.PUT("/api/v1/live/pins", { body: { groups } })));
     q.chain = q.chain.then(async () => {
       if (switched()) return done(false);
       const next = pinned(q.taken ?? pinsOf(client.getQueryData<Start>(startQuery.queryKey)), asked);
       try {
-        await put(next);
+        await call(api.PUT("/api/v1/live/pins", { body: { groups: next } }));
         q.taken = next;
         setSaid(on ? t("picker.pinned", { name }) : t("picker.unpinned", { name }));
       } catch (failed) {

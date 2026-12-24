@@ -1133,12 +1133,13 @@ function HerePanel({ access, server }: { access: Access; server: Server }) {
 
 // ---- Other devices ----
 
-/** Removed on Other devices, Undo still offered: carried out on leaving Downloads. A new map on each change. */
-let goneNow: ReadonlyMap<string, Download> = new Map();
-/** Who removed each: it's carried out as theirs, or not at all. */
-const goneBy = new Map<string, string | null>();
+/**
+ * Removed on Other devices, Undo still offered: carried out on leaving Downloads, each for
+ * the profile that removed it, or not at all. A new map on each change.
+ */
+let goneNow: ReadonlyMap<string, string | null> = new Map();
 const goneWatchers = new Set<() => void>();
-const setGoneNow = (next: ReadonlyMap<string, Download>) => {
+const setGoneNow = (next: typeof goneNow) => {
   goneNow = next;
   goneWatchers.forEach((changed) => changed());
 };
@@ -1150,7 +1151,7 @@ const watchGone = (changed: () => void) => {
 /** Carries out what was removed, as Downloads is left; true if there was any. `leaving`: the page is going, so it's sent to outlast it. */
 function carryOut(leaving: boolean): boolean {
   if (!goneNow.size) return false;
-  for (const id of goneNow.keys()) {
+  for (const [id, by] of goneNow) {
     const url = new URL(`/api/v1/conversions/${encodeURIComponent(id)}`, location.origin);
     const send = () =>
       fetchApi(
@@ -1161,23 +1162,20 @@ function carryOut(leaving: boolean): boolean {
           keepalive: leaving,
         }),
       );
-    void begunFor(goneBy.get(id) ?? null, send).catch(() => undefined);
+    void begunFor(by, send).catch(() => undefined);
   }
-  goneBy.clear();
   setGoneNow(new Map());
   return true;
 }
 
-function useGone(): [ReadonlyMap<string, Download>, (d: Download, on: boolean) => void] {
+function useGone(): [typeof goneNow, (d: Download, on: boolean) => void] {
   const gone = useSyncExternalStore(watchGone, () => goneNow);
   return [
     gone,
     (d, on) => {
       const next = new Map(goneNow);
-      if (on) {
-        next.set(d.id, d);
-        goneBy.set(d.id, profileNow());
-      } else next.delete(d.id);
+      if (on) next.set(d.id, profileNow());
+      else next.delete(d.id);
       setGoneNow(next);
     },
   ];

@@ -97,9 +97,5 @@ export async function switchedElsewhere(client: QueryClient): Promise<boolean> {
     // Signed out, or out of reach: the pages' own asking says so.
     return false;
   }
-  // Compared with the profile taken up here, not the one asked for last:
-  // asked again meanwhile (the window's focus), that may be the new one,
-  // taken up by then (RemoteLink).
-  if (me.profile.id !== profileTakenUp()) nowWatching(client, me);
   return me.profile.id !== before;
 }

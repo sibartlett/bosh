@@ -9,7 +9,7 @@ use std::convert::Infallible;
 
 use api::Api;
 use axum::body::Body;
-use axum::http::{Method, Request, StatusCode, header};
+use axum::http::{Method, StatusCode};
 use axum::response::Response;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -17,6 +17,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use crate::logs::{PASSWORD, Server, server};
+use crate::sso::{json as body_of, web_request};
 
 /// Sam's session, and the account's two profiles.
 struct Household {
@@ -28,23 +29,17 @@ struct Household {
 
 /// Asks for `uri`, naming `profile` by the header when there's one.
 async fn ask(api: &Api, method: Method, uri: &str, cookie: &str, profile: Option<&str>, body: Body) -> Response {
-    let mut request = Request::builder()
-        .method(method)
-        .uri(uri)
-        .header("x-requested-with", "web")
-        .header(header::COOKIE, cookie)
-        .header(header::CONTENT_TYPE, "application/json");
+    let mut request = web_request(method, uri, &[cookie], Some(Value::Null)).map(|_| body);
     if let Some(profile) = profile {
-        request = request.header("x-bosh-profile", profile);
+        request.headers_mut().insert("x-bosh-profile", profile.parse().unwrap());
     }
-    api.router().oneshot(request.body(body).unwrap()).await.unwrap()
+    api.router().oneshot(request).await.unwrap()
 }
 
 /// An answer's status, and its body without the request's own id.
 async fn told(response: Response) -> (StatusCode, Value) {
     let status = response.status();
-    let bytes = response.into_body().collect().await.unwrap().to_bytes();
-    let mut body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    let mut body = body_of(response).await;
     if let Some(body) = body.as_object_mut() {
         body.remove("request_id");
     }

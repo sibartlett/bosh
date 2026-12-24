@@ -72,10 +72,10 @@ export async function fetchApi(request: Request): Promise<Response> {
   if (localTransport) return localTransport(request);
   const profile = nameOn(request);
   if (!profile) return globalThis.fetch(request);
+  if (movedOnFrom(profile)) return switchedResponse();
   const read = request.method === "GET" || request.method === "HEAD";
   for (let sent = 1; ; sent++) {
-    if (movedOnFrom(profile)) return switchedResponse();
-    const response = await globalThis.fetch(read ? request.clone() : request);
+    const response = await globalThis.fetch(request);
     askedFor.set(response, profile);
     if (!(await refusedWith(response, 409, SWITCHED))) return response;
     if (!movedOnFrom(profile)) await hearWhoItIs();

@@ -115,7 +115,9 @@ export async function refusePush(): Promise<void> {
 const WORKER_WITHIN = 10_000;
 
 /** The worker's push manager, once a worker is active, or null when none is within a while. */
-async function here(send: typeof fetchApi): Promise<Subscribing | null> {
+async function here(): Promise<Subscribing | null> {
+  // For the profile now, however long the worker takes.
+  const send = forNow(fetchApi);
   let late: ReturnType<typeof setTimeout> | undefined;
   const registration = await Promise.race([
     navigator.serviceWorker.ready,
@@ -140,14 +142,13 @@ async function here(send: typeof fetchApi): Promise<Subscribing | null> {
  */
 async function subscribe(asked: boolean, downloads = true): Promise<Subscribed | null> {
   const device = deviceId();
-  // For the profile now, however long the worker takes.
-  const send = forNow(fetchApi);
+  const say = forNow(sayWhatItIs);
   try {
-    const place = await here(send);
+    const place = await here();
     if (!place) return null;
     let sent = await subscribeHere(place, device, downloads);
     if (sent === "unknown") {
-      await sayWhatItIs(device, !cantKeep());
+      await say(device, !cantKeep());
       sent = await subscribeHere(place, device, downloads);
       // Known now, so it's downloads this profile may not have here.
       if (sent === "unknown" && downloads) sent = await subscribeHere(place, device, false);

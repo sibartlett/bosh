@@ -81,10 +81,11 @@ export function forNow<A extends unknown[], R>(begin: (...args: A) => R): (...ar
  * What a request can't be refused by, as it's how the page hears who is
  * signed in, or what changes it: who's signed in, the server's own
  * (public), and signing in and out, setting up and switching. Confirming
- * for administration is one profile's.
+ * for administration is one profile's. Nor does an address with a key of
+ * its own (a stream's subtitles), which takes no session.
  */
 function namesNone(path: string): boolean {
-  if (path === "/api/v1/me" || path === "/api/v1/server") return true;
+  if (path === "/api/v1/me" || path === "/api/v1/server" || path.startsWith("/api/v1/streams/")) return true;
   return path.startsWith("/api/v1/auth/") && path !== "/api/v1/auth/confirm";
 }
 

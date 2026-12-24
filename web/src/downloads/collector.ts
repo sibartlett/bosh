@@ -668,7 +668,9 @@ async function fillIn(k: Kept, told: Told | null = null) {
     ]);
     return;
   }
-  const work = await call(api.GET("/api/v1/works/{id}", { params: { path: { id: k.work } } }));
+  const workOf = (id: string) =>
+    begunFor(k.profile, () => call(api.GET("/api/v1/works/{id}", { params: { path: { id } } })));
+  const work = await workOf(k.work);
   const show = work.show ?? null;
   k.title = work.title;
   k.show = keptShow(show);
@@ -677,12 +679,13 @@ async function fillIn(k: Kept, told: Told | null = null) {
   // The pictures the page shows: a film's poster; an episode's still, and its show's poster.
   let still = show ? null : (work.poster?.address ?? null);
   let showPoster: string | null = null;
-  if (show && show.season != null) {
+  const number = show?.season;
+  if (show && number != null) {
     const [season, showWork] = await Promise.all([
-      call(
-        api.GET("/api/v1/shows/{id}/seasons/{number}", { params: { path: { id: show.id, number: show.season } } }),
+      begunFor(k.profile, () =>
+        call(api.GET("/api/v1/shows/{id}/seasons/{number}", { params: { path: { id: show.id, number } } })),
       ).catch(() => null),
-      call(api.GET("/api/v1/works/{id}", { params: { path: { id: show.id } } })).catch(() => null),
+      workOf(show.id).catch(() => null),
     ]);
     still = season?.episodes.find((e) => e.id === k.work)?.still?.address ?? work.backdrop?.address ?? null;
     showPoster = showWork?.poster?.address ?? null;
@@ -754,11 +757,11 @@ export async function askAgain(d: components["schemas"]["DownloadView"], kept: K
 
 /**
  * Removed on this device by the person: its files go at once; the server
- * is told now, or at the next check-in when it can't be reached.
+ * is told now, for the profile that removed it (`by`), or at the next
+ * check-in when it can't be reached.
  */
-export async function removeHere(k: Kept, reachable: boolean): Promise<void> {
+export async function removeHere(k: Kept, reachable: boolean, by = profileNow() ?? k.profile): Promise<void> {
   if (reachable) {
-    const by = profileNow() ?? k.profile;
     await forget(k.id);
     // Not heard, as the session switched meanwhile: told at the next check-in, as one removed offline is.
     await removedEverywhere(by, k.id).catch(() => keep({ ...k, state: "removed", have: 0 }));

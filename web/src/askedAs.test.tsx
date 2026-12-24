@@ -11,6 +11,7 @@ import { pageShown, promptMounted, settleConfirmation } from "./confirm/confirma
 import { Changes } from "./queries";
 import { uploadBackup } from "./settings/backups";
 import { askWho, nowWatching } from "./signin/session";
+import { fetchSubtitles } from "./subtitles";
 import { me, serve, settled, start, type Route } from "./testing";
 
 vi.mock("hls.js", () => ({ default: class {} }));
@@ -216,6 +217,14 @@ describe("a request", () => {
     slow.settle();
     await expect(asked).rejects.toMatchObject({ code: SWITCHED });
   });
+});
+
+test("subtitles beside a stream name no profile: the stream's own key opens them", async () => {
+  const { refused } = household({ "GET /api/v1/streams/key/subtitles.vtt": () => ({ status: 200, raw: "WEBVTT" }) });
+  takeUp("kid");
+  const { text } = await fetchSubtitles("/api/v1/streams/key/subtitles.vtt", new AbortController().signal);
+  expect(text).toBe("WEBVTT");
+  expect(refused).toEqual([]);
 });
 
 describe("a change made before a switch", () => {
