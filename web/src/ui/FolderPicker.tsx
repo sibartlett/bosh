@@ -247,9 +247,9 @@ function Folders(props: {
   const [path, setPath] = useState<string | undefined>(props.start);
   // Where it was before: a folder that can't be read is left the way it came.
   const [before, setBefore] = useState<(string | undefined)[]>([]);
-  // The next folder's list keeps the last one's height until it's read: a page
-  // that got shorter meanwhile would scroll up under the person.
-  const list = useRef<HTMLUListElement>(null);
+  // The next folder's list, and what's said under it, keep the last one's height until
+  // it's read: a page that got shorter meanwhile would scroll up under the person.
+  const list = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState<number>();
   // The row pressed goes with the list it was in: focus stays in the
   // picker, so Esc still closes it and the arrows start from there.
@@ -309,31 +309,28 @@ function Folders(props: {
           )}
         </>
       )}
-      <ul
-        key={path ?? ""}
-        ref={list}
-        className="max-h-72 overflow-y-auto"
-        style={folders.isPending ? { minHeight: height } : undefined}
-      >
-        {here !== null && (
-          <li>
-            <button type="button" className={row} onClick={() => open(folders.data?.parent ?? undefined)}>
-              <Icon name="up" className="size-5 text-muted" />
-              {t("folders.up")}
-            </button>
-          </li>
-        )}
-        {folders.data?.items.map((folder) => (
-          <li key={folder.path}>
-            <button type="button" className={row} onClick={() => open(folder.path)}>
-              <Icon name="libraries" className="size-5 text-muted" />
-              {folder.name}
-            </button>
-          </li>
-        ))}
-      </ul>
-      {folders.data && folders.data.items.length === 0 && <p className="text-sm text-muted">{t("folders.none")}</p>}
-      {folders.data?.more && <p className="text-sm text-muted">{t("folders.more")}</p>}
+      <div ref={list} className="flex flex-col gap-2" style={folders.isPending ? { minHeight: height } : undefined}>
+        <ul key={path ?? ""} className="max-h-72 overflow-y-auto">
+          {here !== null && (
+            <li>
+              <button type="button" className={row} onClick={() => open(folders.data?.parent ?? undefined)}>
+                <Icon name="up" className="size-5 text-muted" />
+                {t("folders.up")}
+              </button>
+            </li>
+          )}
+          {folders.data?.items.map((folder) => (
+            <li key={folder.path}>
+              <button type="button" className={row} onClick={() => open(folder.path)}>
+                <Icon name="libraries" className="size-5 text-muted" />
+                {folder.name}
+              </button>
+            </li>
+          ))}
+        </ul>
+        {folders.data && folders.data.items.length === 0 && <p className="text-sm text-muted">{t("folders.none")}</p>}
+        {folders.data?.more && <p className="text-sm text-muted">{t("folders.more")}</p>}
+      </div>
     </>
   );
 }

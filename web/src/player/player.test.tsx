@@ -382,6 +382,35 @@ test("a stream that fails is asked for again of any copy, though the page named 
   expect(again).toMatchObject({ copy: null, replaces: "s1" });
 });
 
+test("How it plays keeps focus as a stream that fails is asked for again under it", async () => {
+  let answer = () => {};
+  const held = new Promise<void>((done) => (answer = done));
+  let n = 0;
+  signedIn({
+    "POST /api/v1/play": async () => {
+      n += 1;
+      if (n > 1) await held;
+      return { status: 200, body: { ...direct, session: `s${n}` } };
+    },
+  } as never);
+  const user = userEvent.setup();
+  start("/play/w1");
+  const first = (await screen.findByLabelText("Video")) as HTMLVideoElement;
+  await vi.waitFor(() => expect(first.src).not.toBe(""));
+  await user.click(settings());
+  await user.click(
+    within(screen.getByRole("dialog", { name: "Settings" })).getByRole("button", { name: /How it plays/ }),
+  );
+  first.dispatchEvent(new Event("error"));
+  await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Close details" })).toBeNull());
+  answer();
+  // The card that says it's starting goes once it plays.
+  await vi.waitFor(() => {
+    screen.getByLabelText("Video").dispatchEvent(new Event("playing"));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Close details" }));
+  });
+});
+
 /** Fails `element` with a browser's error. */
 function failWith(element: HTMLVideoElement, code: number, message: string) {
   Object.defineProperty(element, "error", { configurable: true, value: { code, message } });

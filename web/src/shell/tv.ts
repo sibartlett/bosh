@@ -567,7 +567,8 @@ function focusFirst(key?: string) {
         if (!start) return;
         cancelPending();
         start.focus({ preventScroll: true });
-        reveal(main, start);
+        // Someone reading down the page meanwhile keeps their place.
+        if (window.scrollY === 0) reveal(main, start);
       });
       pending.observe(main, { childList: true, subtree: true });
     }

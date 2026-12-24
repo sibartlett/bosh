@@ -89,7 +89,7 @@ html:is(.tv, [data-pad-focus]) .face:focus strong {
 }
 /* While a controller moves focus, the card under the resting pointer isn't
    marked as well. Moving the pointer brings that back. */
-html[data-pad-focus] :is(a, button):hover:not(:focus) :is(strong, span),
+html[data-pad-focus] :is(a, button):hover:not(:focus) :is(strong, .lv-chan-text span),
 html[data-pad-focus] :is(.ep-open, .hist-title):hover:not(:focus),
 html[data-pad-focus] .cast-list li:hover .credit-link:not(:focus) {
   text-decoration: none;
@@ -97,7 +97,7 @@ html[data-pad-focus] .cast-list li:hover .credit-link:not(:focus) {
 html[data-pad-focus] :is(.entry:hover:not(:focus) .cover, .episode-still:hover:not(:focus)) img {
   transform: none;
 }
-html[data-pad-focus] .episode-still:hover:not(:focus) .play-mark {
+html[data-pad-focus] :is(.episode-still, .dl-main):hover:not(:focus) .play-mark {
   opacity: 0;
 }
 @media (prefers-reduced-motion: no-preference) {

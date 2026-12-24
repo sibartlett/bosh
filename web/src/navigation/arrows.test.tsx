@@ -480,7 +480,7 @@ test("a folder opened keeps the page where it is: the list holds its height unti
   fireEvent.click(await screen.findByRole("button", { name: "Films" }));
   expect(document.activeElement).toBe(picker);
   expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
-  const list = picker.querySelector("ul")!;
+  const list = picker.querySelector("ul")!.parentElement!;
   expect(list.style.minHeight).toBe("200px");
   answer();
   await waitFor(() => expect(list.style.minHeight).toBe(""));
