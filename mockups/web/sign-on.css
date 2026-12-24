@@ -149,10 +149,6 @@
   gap: 32px;
   max-width: 620px;
 }
-/* Room for the bars, a field's label and its error when focus brings the field into view. */
-.adm .so-form input {
-  scroll-margin-block: 96px 256px;
-}
 .adm .so-step {
   display: grid;
   gap: 16px;
