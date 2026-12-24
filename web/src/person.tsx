@@ -59,10 +59,15 @@ function knownFor(works: PersonWork[]): [Department, string, number][] {
     .sort((a, b) => b[2] - a[2]);
 }
 
+/** Whether a role is a character's: one of the cast, or an episode's guest star whose character is known. */
+function playsSomeone({ role, character }: PersonWork["roles"][number]): boolean {
+  return role === "cast" || (role === "guest" && !!character);
+}
+
 /** What they did in it: "as Neil", "Director, Writer", or both. */
 function partIn(work: Pick<PersonWork, "roles">): string {
-  const acted = work.roles.filter((r) => r.role === "cast");
-  const jobs = work.roles.filter((r) => r.role !== "cast").map((r) => roleWord(r.role));
+  const acted = work.roles.filter(playsSomeone);
+  const jobs = work.roles.filter((r) => !playsSomeone(r)).map((r) => roleWord(r.role));
   const characters = acted.map((r) => r.character).filter(Boolean);
   const playing =
     acted.length === 0

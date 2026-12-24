@@ -44,10 +44,10 @@ pub(crate) struct CreditInfo {
     /// The person's id: their page.
     person: Uuid,
     name: String,
-    /// `cast`, `director`, `writer`, `producer` or `composer`; a list that
-    /// grows.
+    /// `cast`, `guest` (an episode's guest star), `director`, `writer`,
+    /// `creator` (a show's), `producer` or `composer`; a list that grows.
     role: String,
-    /// Whom they play, for cast.
+    /// Whom they play, for cast and guest stars.
     #[serde(skip_serializing_if = "Option::is_none")]
     character: Option<String>,
     /// Their photo, once fetched.
@@ -111,9 +111,10 @@ pub(crate) struct PersonWorkInfo {
 /// A role a person had in a work.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct RoleInfo {
-    /// `cast`, `director`, `writer`, `producer` or `composer`.
+    /// `cast`, `guest` (an episode's guest star), `director`, `writer`,
+    /// `creator` (a show's), `producer` or `composer`; a list that grows.
     role: String,
-    /// Whom they play, for cast.
+    /// Whom they play, for cast and guest stars.
     #[serde(skip_serializing_if = "Option::is_none")]
     character: Option<String>,
 }

@@ -1375,7 +1375,9 @@ Escape would, and the page stays (`web/src/shell/dialogHistory.ts`).
   the page is opened; the page shows what's known without it.
 - **In your libraries**: their works the profile can see, newest first,
   as posters with the year and their part ("as Neil", "Director,
-  Writer"). A choice of the jobs that narrow the list (Acting, Directing,
+  Writer"). An episode they were a guest star in is there too ("as Ines",
+  or Guest when their character isn't known), and opens its row on its
+  show's page. A choice of the jobs that narrow the list (Acting, Directing,
   Writing, Producing, Music) with how many titles each, kept in the
   address (`/people/{id}/acting`); a job in every title names the first
   choice instead of All.
