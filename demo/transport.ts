@@ -295,6 +295,12 @@ export function createTransport(
       deviceSessions.set(device, session);
       return queueInfo(queue);
     },
+    follow(session, then) {
+      const queue = sessionQueue(session)!;
+      follow(queue, then, queueEntry);
+      queue.version++;
+      return queueInfo(queue);
+    },
     ended: (session) => void castEnded.set(session, Date.now()),
   });
   const markOf = (id: string) => {

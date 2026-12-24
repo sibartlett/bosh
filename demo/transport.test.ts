@@ -452,6 +452,14 @@ test("a shuffled list in the browser takes the place of the list its first title
   const queue = await change(`/playback/${session}/queue`, "POST", { works: ["charge", "gone", "spring"], at: "then" });
   expect(queue.next.map((entry) => entry.work)).toEqual(["charge", "spring"]);
   expect(queue.source).toBeNull();
+
+  // Shuffled again: the second order takes the first one's place, also what was put back, and what was added stays.
+  const queued = (body: object) => change(`/playback/${session}/queue`, "POST", body);
+  await queued({ works: ["wing-it"], at: "last" });
+  await change(`/playback/${session}/queue/${queue.next[0].id}`, "DELETE");
+  await queued({ works: ["charge"], at: "last", from_list: [0] });
+  const again = await queued({ works: ["spring", "charge"], at: "then" });
+  expect(again.next.map((entry) => entry.work)).toEqual(["wing-it", "spring", "charge"]);
 });
 
 test("every title has an age rating and credits that link back to its work", async () => {
