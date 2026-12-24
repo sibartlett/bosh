@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
-import { api, call, Failure, type Me } from "../api";
+import { api, BACKGROUND, call, Failure, type Me } from "../api";
 import { nameList, count } from "../format";
 import { AreaHead, asError, useFlash, useSay } from "../settings/common";
 import {
@@ -72,7 +72,9 @@ function usePlan() {
     refetchInterval: (query) => (query.state.data && !query.state.data.ready ? lookingEvery : false),
   });
   const again = useMutation({
-    mutationFn: (id: string) => call(api.POST("/api/v1/moving-in/plex/server", { body: { id } })),
+    // Nobody asked for it, so dropped as the profile is switched it isn't a change lost.
+    mutationFn: (id: string) =>
+      call(api.POST("/api/v1/moving-in/plex/server", { body: { id }, headers: { [BACKGROUND]: "1" } })),
     onSuccess: () => void plan.refetch(),
   });
   const noServer = codeOf(plan.error) === "conflict";

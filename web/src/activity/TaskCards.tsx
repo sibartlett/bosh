@@ -8,6 +8,7 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call } from "../api";
+import { inTurn } from "../askedAs";
 import { andList, count, percent, when } from "../format";
 import { t as i18nT } from "../i18n";
 import type { MoveState } from "../movingIn/data";
@@ -787,32 +788,37 @@ function Fails({
   // Whether any was accepted, when one wasn't.
   const some = useRef(false);
   const retry = useAsked(visit, card.id, "retry", {
-    mutationFn: async () => {
+    mutationFn: () => {
       some.current = false;
       const onSome = () => {
         some.current = true;
       };
-      if (card.id === "previews") {
-        const list = await client.fetchQuery({ ...previewFailuresQuery, staleTime: 0 });
-        // Those failed, not those being tried or made when tried again.
-        const failed = list.items.filter((f) => !f.retry || f.retry.state === "failed");
-        return settle(
-          failed.map((f) =>
-            call(
-              api.POST("/api/v1/libraries/background/{kind}/failed/{file}/retry", {
-                params: { path: { kind: "previews", file: f.file } },
-              }),
-            ),
+      const read = async (): Promise<(() => Promise<unknown>)[]> => {
+        if (card.id === "previews") {
+          const list = await client.fetchQuery({ ...previewFailuresQuery, staleTime: 0 });
+          // Those failed, not those being tried or made when tried again.
+          const failed = list.items.filter((f) => !f.retry || f.retry.state === "failed");
+          return failed.map(
+            (f) => () =>
+              call(
+                api.POST("/api/v1/libraries/background/{kind}/failed/{file}/retry", {
+                  params: { path: { kind: "previews", file: f.file } },
+                }),
+              ),
+          );
+        }
+        const jobs = await client.fetchQuery(jobsQuery);
+        const mine = jobs.retrying.filter((j) => jobsOf(card.id).includes(j.kind));
+        return mine.map((j) => () => call(api.POST("/api/v1/jobs/{id}/run-now", { params: { path: { id: j.id } } })));
+      };
+      return inTurn([
+        read,
+        (asks) =>
+          settle(
+            asks.map((ask) => ask()),
+            onSome,
           ),
-          onSome,
-        );
-      }
-      const jobs = await client.fetchQuery(jobsQuery);
-      const mine = jobs.retrying.filter((j) => jobsOf(card.id).includes(j.kind));
-      return settle(
-        mine.map((j) => call(api.POST("/api/v1/jobs/{id}/run-now", { params: { path: { id: j.id } } }))),
-        onSome,
-      );
+      ]);
     },
     onError: () => {
       // Some may have gone through when one didn't: as when all did. With none, the button stays, focus on it.

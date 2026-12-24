@@ -4,8 +4,8 @@
 // player. A member sees only its own profile's; administrators see
 // everyone's, each named with whose it is.
 import { useQuery } from "@tanstack/react-query";
-import { api, call, Failure } from "../../api";
-import { forNow } from "../../askedAs";
+import { api, BACKGROUND, call, Failure } from "../../api";
+import { forNow, inTurn } from "../../askedAs";
 import { locale, t } from "../../i18n";
 import type { components } from "../../schema";
 import { programLine } from "../player/data";
@@ -103,38 +103,44 @@ export function isMovie(program: Pick<ProgramView, "movie">): boolean {
  * as it was, where it has one.
  */
 export async function unrecord(recording: Recording, known: Rule | undefined): Promise<Rule | undefined> {
-  // Its rule, asked for when the rules aren't read yet: a one-off's mustn't be left behind.
   let rule = known;
-  if (!rule && recording.rule) {
-    try {
-      rule = await call(api.GET("/api/v1/live/rules/{id}", { params: { path: { id: recording.rule } } }));
-    } catch (error) {
-      if (!(error instanceof Failure && error.status === 404)) throw error;
-    }
-  }
-  const oneOff = !!rule && (rule.kind === "program" || rule.kind === "movie");
-  // The rule first: dropping it leaves a recording under way alone, so a
-  // failure after it leaves a mark with no rule, which trying again stops.
-  // Gone already (an earlier try got this far) is as good as dropped.
-  if (oneOff) {
-    try {
-      await call(api.DELETE("/api/v1/live/rules/{id}", { params: { path: { id: rule!.id } } }));
-    } catch (error) {
-      if (!(error instanceof Failure && error.status === 404)) throw error;
-    }
-  }
-  if (recording.state === "recording" || !oneOff)
-    await call(api.DELETE("/api/v1/live/recordings/{id}", { params: { path: { id: recording.id } } }));
-  else {
-    // One that started since it was read outlives its rule: it's stopped
-    // too. One still to come went with its rule (`404`).
-    try {
-      await call(api.DELETE("/api/v1/live/recordings/{id}", { params: { path: { id: recording.id } } }));
-    } catch (error) {
-      if (!(error instanceof Failure && error.status === 404)) throw error;
-    }
-  }
+  // Its rule, asked for when the rules aren't read yet: a one-off's mustn't be left behind.
+  const readRule = async () => {
+    const id = recording.rule;
+    if (!rule && id) rule = await unlessGone(call(api.GET("/api/v1/live/rules/{id}", { params: { path: { id } } })));
+  };
+  const dropRule = (id: string) =>
+    unlessGone(call(api.DELETE("/api/v1/live/rules/{id}", { params: { path: { id } } })));
+  const stop = forNow((headers: Record<string, string> = {}) =>
+    call(api.DELETE("/api/v1/live/recordings/{id}", { params: { path: { id: recording.id } }, headers })),
+  );
+  await inTurn([
+    readRule,
+    async () => {
+      if (rule?.kind !== "program" && rule?.kind !== "movie") return stop();
+      const { id } = rule;
+      // The rule first: dropping it leaves a recording under way alone, so a
+      // failure after it leaves a mark with no rule, which trying again stops.
+      // Gone already (an earlier try got this far) is as good as dropped.
+      if (recording.state === "recording") return inTurn([() => dropRule(id), () => stop()]);
+      await dropRule(id);
+      // One that started since it was read outlives its rule: it's stopped
+      // too. One still to come went with its rule (`404`), so there's
+      // nothing of the change left to lose.
+      return unlessGone(stop(Date.now() < recording.start ? { [BACKGROUND]: "1" } : {}));
+    },
+  ]);
   return rule;
+}
+
+/** What `asked` answers; nothing for what's gone (`404`). */
+async function unlessGone<T>(asked: Promise<T>): Promise<T | undefined> {
+  try {
+    return await asked;
+  } catch (error) {
+    if (error instanceof Failure && error.status === 404) return undefined;
+    throw error;
+  }
 }
 
 /** How many times, and how far apart, putting back a recording asks while its stop finishes. */

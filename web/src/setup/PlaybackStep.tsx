@@ -9,6 +9,7 @@ import { useState, type FormEvent } from "react";
 import { useOpened } from "../ui/useOpened";
 import { Trans, useTranslation } from "react-i18next";
 import { api, call } from "../api";
+import { inTurn } from "../askedAs";
 import { andList, count } from "../format";
 import type { components } from "../schema";
 import { aboutFields, asError, fieldError } from "../settings/common";
@@ -120,15 +121,19 @@ function PlaybackForm(
   const [streams, setStreams] = useState(() => limitShown(view.streams));
   const [fewer, setFewer] = useState(false);
   const save = useMutation({
-    mutationFn: async (change: components["schemas"]["PlaybackSettingsChange"]) => {
-      if (Object.keys(change).length) {
+    mutationFn: (change: components["schemas"]["PlaybackSettingsChange"]) => {
+      const playback = async () => {
         const answer = await call(api.PATCH("/api/v1/playback/settings", { body: change }));
         client.setQueryData(playbackQuery.queryKey, answer);
-      }
-      if (casting !== undefined && casting !== network.data?.casting) {
+      };
+      const cast = async () => {
         const answer = await call(api.PATCH("/api/v1/network/settings", { body: { casting } }));
         client.setQueryData(networkQuery.queryKey, answer);
-      }
+      };
+      return inTurn([
+        ...(Object.keys(change).length ? [playback] : []),
+        ...(casting !== undefined && casting !== network.data?.casting ? [cast] : []),
+      ]);
     },
     onSuccess: props.next,
   });

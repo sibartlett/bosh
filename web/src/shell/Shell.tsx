@@ -181,6 +181,13 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
     if (document.activeElement?.id === searchFieldId) return;
     main.current?.focus({ preventScroll: true });
   }, [pathname, search, hash, key, goBack]);
+  // Another profile on the same page: what had focus went with the last one's.
+  const profile = useRef(me.profile.id);
+  useEffect(() => {
+    if (profile.current === me.profile.id) return;
+    profile.current = me.profile.id;
+    if (document.activeElement === document.body) main.current?.focus({ preventScroll: true });
+  }, [me.profile.id]);
   // `/` goes to search from anywhere but a field.
   useEffect(() => {
     const key = (event: KeyboardEvent) => {

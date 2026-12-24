@@ -1,6 +1,7 @@
-import { afterEach, expect, test } from "vitest";
-import { confirming } from "./api";
-import { isAsking, pageShown, promptMounted, settleConfirmation } from "./confirm/confirmation";
+import { afterEach, expect, test, vi } from "vitest";
+import { api, confirming } from "./api";
+import { forgetTakenUp, isDropped, takeUp } from "./askedAs";
+import { endAsking, isAsking, pageShown, promptMounted, settleConfirmation } from "./confirm/confirmation";
 
 /** Prompts a test put in the page, taken out after it whatever happened. */
 let mounted: (() => void)[] = [];
@@ -11,6 +12,8 @@ afterEach(() => {
   for (const unmount of mounted) unmount();
   mounted = [];
   pageShown("/");
+  forgetTakenUp();
+  vi.unstubAllGlobals();
 });
 
 const refused = () =>
@@ -156,4 +159,27 @@ test("a background read never asks, and waits on an asking already open", async 
   settleConfirmation(true);
   await asked;
   expect((await waiting).status).toBe(200);
+});
+
+test.each([
+  [
+    "single sign-on's start, which names no profile",
+    () => api.POST("/api/v1/auth/sso/start", { body: {} as never }),
+    false,
+  ],
+  ["a change", () => api.PATCH("/api/v1/network/settings", { body: {} }), true],
+])("%s, waiting on the password as another tab switches profile, isn't sent again", async (_, ask, said) => {
+  prompt();
+  pageShown("/settings/network");
+  takeUp("p");
+  let sends = 0;
+  vi.stubGlobal("fetch", async () => (sends++, refused()));
+  const answered = ask();
+  await vi.waitFor(() => expect(isAsking()).toBe(true));
+  takeUp("kid", true);
+  endAsking();
+  expect((await answered).response.ok).toBe(false);
+  expect(sends).toBe(1);
+  expect(isAsking()).toBe(false);
+  expect(isDropped()).toBe(said);
 });

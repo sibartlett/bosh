@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { at, me, serve, start, type Handler } from "../testing";
+import { at, DROPPED, me, serve, start, twoTabs, type Route } from "../testing";
 import { starShort, starWords } from "./myList";
 
 vi.mock("hls.js", () => ({ default: class {} }));
@@ -48,7 +48,7 @@ const card = (id: string, title: string) => ({
   watched: false,
 });
 
-function signedIn(routes: Record<string, Handler> = {}) {
+function signedIn(routes: Record<string, Route> = {}) {
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: me }),
@@ -252,4 +252,45 @@ test("Home's My List shelf opens the whole list", async () => {
   expect(within(shelf).getByRole("link", { name: /Tenet/ })).toBeTruthy();
   await user.click(within(shelf).getByRole("link", { name: "All of My List" }));
   expect(at.current).toBe("/my-list");
+});
+
+test.each([
+  {
+    what: "My List pressed again",
+    route: "PUT /api/v1/works/w1/my-list",
+    press: async () => {
+      fireEvent.click(screen.getByRole("button", { name: "My List" }));
+      fireEvent.click(await screen.findByRole("button", { name: "In My List" }));
+    },
+  },
+  {
+    what: "another rating chosen",
+    route: "PUT /api/v1/works/w1/rating",
+    press: async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Your rating: Not rated" }));
+      const stars = await screen.findByRole("slider");
+      fireEvent.keyDown(stars, { key: "4" });
+      fireEvent.keyDown(stars, { key: "2" });
+    },
+  },
+])("$what while the first is sent is never the next profile's, and says it wasn't saved", async ({ route, press }) => {
+  let answer = () => {};
+  const pressed = new Promise<void>((resolve) => (answer = resolve));
+  const first = async (body: unknown) => {
+    await pressed;
+    return { status: 200, body };
+  };
+  signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: tenet }),
+    "PUT /api/v1/works/w1/my-list": () => first({ listed: true }),
+    "PUT /api/v1/works/w1/rating": () => first({ rating: 8 }),
+  });
+  const { done, switchAfter } = twoTabs();
+  const { client } = start("/works/w1");
+  await screen.findByRole("button", { name: "My List" });
+  switchAfter(route, client);
+  await press();
+  answer();
+  expect(await screen.findByText(DROPPED)).toBeTruthy();
+  expect(done.filter((change) => change.endsWith(route))).toEqual([`Sam: ${route}`]);
 });

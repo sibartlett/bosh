@@ -7,7 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { closeLive } from "../player/store";
 import { forgetShellShown } from "../shell/Shell";
-import { at, events, me, serve, start, type Handler } from "../testing";
+import { at, DROPPED, events, me, serve, settled, start, twoTabs, type Handler } from "../testing";
 
 const member = { account: { id: "a", name: "Sam" }, profile: { id: "p", name: "Sam", role: "member" } };
 const HOUR = 3_600_000;
@@ -967,4 +967,47 @@ test("a one-off's Undo whose schedule can't be read says it's put back, and make
   expect(await screen.findByText("Put back Silo.", { selector: ".lv-notice span" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   expect(made).toBe(1);
+});
+
+test("a one-off's rule dropped but its recording not stopped, as another tab switched profile, says so", async () => {
+  signedIn({
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule()] } }),
+    "GET /api/v1/live/schedule": () => ({
+      status: 200,
+      body: {
+        items: [recording({ state: "recording", start: Date.now() - 10 * 60_000, stop: Date.now() + 50 * 60_000 })],
+      },
+    }),
+    "DELETE /api/v1/live/recordings/rec1": () => ({ status: 204 }),
+    "DELETE /api/v1/live/rules/r1": () => ({ status: 204 }),
+  });
+  const { done, switchAfter } = twoTabs();
+  const { client } = start("/live/recordings");
+  await userEvent.click(await screen.findByRole("button", { name: "Stop: Silo" }));
+  const ask = await screen.findByRole("dialog", { name: "Stop recording Silo?" });
+  switchAfter("DELETE /api/v1/live/rules/r1", client);
+  await userEvent.click(within(ask).getByRole("button", { name: "Stop recording" }));
+  expect(await screen.findByText(DROPPED)).toBeTruthy();
+  expect(done).toEqual(["Sam: DELETE /api/v1/live/rules/r1"]);
+});
+
+test("a one-off to come goes with its rule, so nothing's said of a switch heard before its own answer", async () => {
+  const [RULE, OWN] = ["DELETE /api/v1/live/rules/r1", "DELETE /api/v1/live/recordings/rec1"];
+  signedIn({
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule()] } }),
+    "GET /api/v1/live/schedule": () => ({
+      status: 200,
+      body: { items: [recording({ start: Date.now() + HOUR, stop: Date.now() + 2 * HOUR })] },
+    }),
+    [RULE]: () => ({ status: 204 }),
+    [OWN]: () => ({ status: 404, body: { code: "not_found", message: "Not found." } }),
+  });
+  const { refused, switchBefore } = twoTabs();
+  const { client } = start("/live/recordings");
+  switchBefore(OWN);
+  await userEvent.click(await screen.findByRole("button", { name: "Don’t record: Silo" }));
+  await screen.findByRole("button", { name: "User menu for Kid" });
+  await settled(client);
+  expect(refused).toContain(OWN);
+  expect(screen.queryByText(DROPPED)).toBeNull();
 });
