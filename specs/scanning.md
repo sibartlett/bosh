@@ -1356,7 +1356,10 @@ its first episode.
   couldn't open, with how many times and when it tries again, each with
   Try again now, which keeps it listed, marked as being tried, until the
   probe has read it or failed again, and can't while its location is
-  offline.
+  offline. With no transcoder to read it, Try again now is accepted and
+  the file says it's tried once a transcoder is available
+  (`needs_transcoder`; decided in #492), as does one whose own time to be
+  tried has come.
 - Background work shows what it is doing and why the rest waits
   ("Waits for quiet hours, 2–6 AM"), in Activity → Tasks.
 

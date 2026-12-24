@@ -931,14 +931,18 @@ function ProblemRow({ file, updatedAt, onTried }: { file: ProblemFile; updatedAt
     onSuccess: async () => {
       setAskedAt(Date.now());
       onTried();
-      say(t("attention.problem.tryingSaid"));
       await client.invalidateQueries({ queryKey: problemsQuery.queryKey });
+      const listed = pagesItems<ProblemFile>(client.getQueryData(problemsQuery.queryKey), (f) => f.id);
+      const now = listed.find((f) => f.id === file.id);
+      say(t(now?.needs_transcoder ? "attention.problem.needsTranscoder" : "attention.problem.tryingSaid"));
     },
   });
   const trying = file.retrying || retry.isPending || (askedAt !== null && updatedAt < askedAt);
-  const later = file.retry_at
-    ? t("attention.problem.retryAt", { when: when(file.retry_at) })
-    : t("attention.problem.nextScan");
+  const later = file.needs_transcoder
+    ? t("attention.problem.needsTranscoder")
+    : file.retry_at
+      ? t("attention.problem.retryAt", { when: when(file.retry_at) })
+      : t("attention.problem.nextScan");
   return (
     <li className="flex flex-wrap items-start gap-3 rounded-md border border-line bg-raised p-3">
       <Icon name="alert" className="mt-0.5 size-5 text-danger" />

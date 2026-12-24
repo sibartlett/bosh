@@ -654,6 +654,7 @@
       "tryingSaid": "Trying it again. It leaves the list once it reads.",
       "retryAt": "Tried again by itself {{when}}",
       "nextScan": "Tried again on the next scan you ask for",
+      "needsTranscoder": "Tried again once a transcoder is available",
       "line": "{{library}} · {{state}}",
       "trying": "Trying it again…",
       "asking": "Asking…",

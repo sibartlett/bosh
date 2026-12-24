@@ -45277,6 +45277,10 @@
           "library": {
             "$ref": "#/components/schemas/LibraryName"
           },
+          "needs_transcoder": {
+            "type": "boolean",
+            "description": "It would be tried again now, but the server has no transcoder to\nread it: it's tried once one is available."
+          },
           "path": {
             "type": "string",
             "description": "Its whole path."
