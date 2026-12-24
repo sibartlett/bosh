@@ -1276,16 +1276,48 @@ backups' passphrase, raising logging, setting a password, adding a
 profile, making an account, a new app) writes nothing until its Save, and
 is built on the shared `Dialog`'s `editor` (`web/src/ui/backOut.tsx`).
 Backing out (Cancel, Escape, the close button, a click pressed and let go
-outside it, a TV remote's Back) closes it at once when nothing changed,
-and otherwise asks **Discard changes?** in a small dialog over it, with
-Keep editing focused and Discard changes in danger text; Keep editing
-(or Escape or Back on the question) returns with focus where it was.
+outside it, a TV remote's Back, the browser's Back) closes it at once when
+nothing changed, and otherwise asks **Discard changes?** in a small dialog
+over it, with Keep editing focused and Discard changes in danger text; Keep
+editing (or Escape or Back on the question) returns with focus where it
+was. A link in it asks the same way, and Discard then follows it. Edit
+labels is the exception: backing out drops what was ticked, unasked.
 Escape is caught on keydown, so a second Escape can't close it without
 asking; a held Escape, or one that ends composing text, is ignored. While
 it saves it can't be closed. Closing or reloading the tab while one has
 changes asks as the browser does. A dialog that keeps its values in its
 controls is changed when a control the person used differs from its
 value when it showed.
+
+Its foot stays in view as it scrolls. Save (`DialogSave`) is off, still
+focusable, until something changes, except where the dialog opens with
+something to save already: a password made up for someone, a new recording,
+raising logging. Refused, by the form's own check or by the server, focus
+goes to the first field in error.
+
+Any dialog, editing or not, gives focus back to what opened it as it
+closes, unless the page has put focus somewhere itself
+(`web/src/ui/modal.ts`).
+
+### Back with a dialog open
+
+The browser's Back, the phone's swipe and its Back button do what Escape
+does to any dialog: they close the last one opened, asking first where
+Escape would, and the page stays (`web/src/shell/dialogHistory.ts`).
+
+- While a dialog is open, the tab's history has one more entry for the same
+  page, however many dialogs are open over each other. Back takes it off;
+  while a dialog is still open it's stepped onto again.
+- Closed any other way, the entry is stepped off, so the next Back goes
+  where it would have. Forward onto it opens nothing, and steps off again.
+  A page gone to from the dialog takes its place.
+- Loading the page again with a dialog open shows the page without it.
+- The router isn't told of the entry: `routerWindow` gives it the history
+  without one.
+- A dialog its page's address opens (`addressed`: what a move did) has an
+  entry of its own already, and Back leaves it as it does any page.
+- Menus and the player's panels aren't dialogs here: the browser's Back
+  leaves the page, and a remote's closes them.
 
 ## A person's page
 

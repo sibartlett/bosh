@@ -965,6 +965,21 @@ Against the Synology unless the results say otherwise.
   apps](casting.md#casting-from-jellyfins-apps),
   [jellyfin.md: other origins](jellyfin.md#other-origins).
 
+**CLI-29 · The swipe back with a dialog open**
+- Set up: an iPhone in Safari and with the web client on its Home Screen,
+  and an Android phone in Chrome. Sign in, and open Account from Home, then
+  Profiles.
+- Do, on each: open Add a profile, and swipe back from the edge (on
+  Android, also its Back button). Open it again, type a name, swipe back,
+  choose Keep editing, swipe back again and choose Discard changes. Then
+  swipe back twice more.
+- Pass: the first swipe closes the dialog and stays on Profiles. With a
+  name typed it asks "Discard changes?", and Keep editing leaves the name
+  there. With the dialog closed, each swipe goes back one page, to Account
+  and then Home. Note whether the page flickers as the dialog closes.
+- Covers: [web.md: Back with a dialog
+  open](web.md#back-with-a-dialog-open).
+
 ## Outside services
 
 **SVC-1 · A lapsed Schedules Direct account**
@@ -1305,6 +1320,7 @@ diagnose problems before the reference run.
 - **Live TV's 1080p feed**: CLI-20.
 - **Game controllers**: CLI-21.
 - **Arrows in TV mode and on a controller**: CLI-27.
+- **The swipe back with a dialog open**: CLI-29.
 - **Places for addresses**: SVC-2.
 - **Signing in with Tailscale**: SVC-3.
 - **Mail server sign-in**: SVC-5.
