@@ -131,7 +131,8 @@ pub enum RankFilter {
     Present,
     /// Those that need seek previews from a transcoder of `version`, as
     /// [`Catalog::file_to_preview`] says: none made or an older one's,
-    /// not failed, in a library with them on, the location reachable.
+    /// not failed, not only in copies in several files, in a library with
+    /// them on, the location reachable.
     Previews { version: u32 },
 }
 
@@ -360,6 +361,8 @@ impl Catalog {
                            AND NOT EXISTS (SELECT 1 FROM previews p
                                WHERE p.fingerprint = f.fingerprint AND p.size = f.size
                                    AND (p.error_code IS NOT NULL OR p.version >= ?3))
+                           AND coalesce((SELECT MIN((SELECT COUNT(*) FROM copy_parts o WHERE o.copy_id = cp.copy_id))
+                               FROM copy_parts cp WHERE cp.file_id = f.id), 1) = 1
                        ORDER BY r.key LIMIT ?4"#,
                     location,
                     after,

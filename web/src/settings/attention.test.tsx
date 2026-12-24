@@ -716,6 +716,50 @@ test("files with problems each say why and what to do, and can be tried again no
   expect(screen.getByText("/media/Movies/Ronin (1998)/Ronin.avi")).toBeTruthy();
 });
 
+test.each([
+  ["the next file's Try again now", true],
+  ["the page, with no file left,", false],
+])("Try again now keeps focus while it asks and is tried, and %s has it once the file goes", async (_, more) => {
+  let answer = () => {};
+  const asking = new Promise<void>((resolve) => (answer = resolve));
+  const rest = more ? [rejected] : [];
+  let listed = [{ ...unreadable, retrying: false }, ...rest];
+  const sent = signedIn({
+    "GET /api/v1/libraries/problems": () => ({ status: 200, body: { items: listed, total: listed.length } }),
+    "POST /api/v1/libraries/problems/p1/retry": async () => {
+      await asking;
+      listed = [{ ...unreadable, retrying: true }, ...rest];
+      return { status: 202 };
+    },
+  });
+  start("/settings/libraries/problems");
+  const button = await screen.findByRole("button", { name: "Try Heat.mkv again now" });
+  button.focus();
+  await userEvent.keyboard("{Enter}");
+  await waitFor(() => expect(button.getAttribute("aria-busy")).toBe("true"));
+  expect(button).toHaveProperty("disabled", false);
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  expect(document.activeElement).toBe(button);
+  // Pressed again meanwhile, it isn't asked twice.
+  await userEvent.keyboard("{Enter}");
+  answer();
+  await waitFor(() => expect(button.getAttribute("aria-busy")).toBeNull());
+  expect(button.getAttribute("aria-disabled")).toBeNull();
+  expect(sentTo(sent, "POST /api/v1/libraries/problems/p1/retry")).toHaveLength(1);
+  expect(document.activeElement).toBe(button);
+  await nextFrame();
+  // Read: the list says so the next time it's asked for.
+  listed = rest;
+  await waitFor(() => expect(button.isConnected).toBe(false), { timeout: 5000 });
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      more
+        ? screen.getByRole("button", { name: "Try Ronin.avi again now" })
+        : screen.getByRole("link", { name: /^Files with problems/ }),
+    ),
+  );
+});
+
 test("a file that fails again says so, and can be tried again", async () => {
   let retried = false;
   let asked = 0;

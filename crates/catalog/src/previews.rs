@@ -7,7 +7,10 @@
 //! A file gets previews when it's a video (probed, with a video stream and
 //! a length) in a movies, shows or videos library with them on, and has a
 //! fingerprint (`.strm` copies have none: the transcoder makes previews
-//! only from files on disk). Files with the same fingerprint and size share
+//! only from files on disk). A file that is only ever a part of copies in
+//! several files gets none either, as nothing shows them
+//! (playback.md#progress-and-markers): the queries take one in no copy yet,
+//! or in a copy of it alone. Files with the same fingerprint and size share
 //! one set.
 
 use std::collections::HashMap;
@@ -202,7 +205,8 @@ pub struct FilePreviews {
 /// How far seek previews have got, over the files they apply to.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PreviewCounts {
-    /// Video files in the libraries that have them on.
+    /// Video files in the libraries that have them on, but those only in
+    /// copies in several files.
     pub files: u64,
     /// Of them, those with previews made (perhaps by an older transcoder,
     /// to be made again).
@@ -275,7 +279,9 @@ impl Catalog {
                            AND f.strm_address IS NULL
                            AND NOT EXISTS (SELECT 1 FROM previews p
                                WHERE p.fingerprint = f.fingerprint AND p.size = f.size
-                                   AND (p.error_code IS NOT NULL OR p.version >= ?1)))
+                                   AND (p.error_code IS NOT NULL OR p.version >= ?1))
+                           AND coalesce((SELECT MIN((SELECT COUNT(*) FROM copy_parts o WHERE o.copy_id = cp.copy_id))
+                               FROM copy_parts cp WHERE cp.file_id = f.id), 1) = 1)
                ORDER BY lib.position, l.position"#,
             version
         )
@@ -299,7 +305,8 @@ impl Catalog {
 
     /// One file to make previews for by a transcoder of `version`, as
     /// [`crate::RankFilter::Previews`] takes them; `None` when it needs none
-    /// (made, failed, off, or not a video), or can't be read now.
+    /// (made, failed, off, not a video, or only in copies in several files),
+    /// or can't be read now.
     pub async fn file_to_preview(&self, file: Uuid, version: u32) -> Result<Option<ToPreview>, CatalogError> {
         let version = i64::from(version);
         let row = sqlx::query!(
@@ -313,7 +320,9 @@ impl Catalog {
                    AND f.duration > 0 AND f.strm_address IS NULL
                    AND NOT EXISTS (SELECT 1 FROM previews p
                        WHERE p.fingerprint = f.fingerprint AND p.size = f.size
-                           AND (p.error_code IS NOT NULL OR p.version >= ?2))"#,
+                           AND (p.error_code IS NOT NULL OR p.version >= ?2))
+                   AND coalesce((SELECT MIN((SELECT COUNT(*) FROM copy_parts o WHERE o.copy_id = cp.copy_id))
+                       FROM copy_parts cp WHERE cp.file_id = f.id), 1) = 1"#,
             file,
             version
         )
@@ -589,6 +598,8 @@ impl Catalog {
                    AND coalesce(json_extract(lib.settings, '$.background.previews'), 1) != 0
                    AND f.fingerprint IS NOT NULL AND f.missing_since IS NULL AND f.video_codec IS NOT NULL
                    AND f.duration > 0 AND f.strm_address IS NULL
+                   AND coalesce((SELECT MIN((SELECT COUNT(*) FROM copy_parts o WHERE o.copy_id = cp.copy_id))
+                       FROM copy_parts cp WHERE cp.file_id = f.id), 1) = 1
                    AND l.id NOT IN (SELECT unhex(value) FROM json_each(?2))"#,
             version,
             without
@@ -620,13 +631,14 @@ impl Catalog {
     }
 
     /// The files previews couldn't be made for, in the libraries that have
-    /// them on, and those tried again since that are being tried or were
+    /// them on but not only in copies in several files, and those tried again since that are being tried or were
     /// made (in the last 30 days, [`Catalog::forget_old_preview_retries`]):
     /// the latest first failure first, at most `limit`, and how many in all.
     pub async fn failed_previews(&self, limit: u32) -> Result<(Vec<FailedPreview>, u64), CatalogError> {
         // One file for each set: the one it failed for, or was tried again
-        // for, if it's still there in a library with previews on, else the
-        // first such with its fingerprint. One snapshot for both: a try
+        // for, if it's still there in a library with previews on and not only
+        // in copies in several files, else the first such with its
+        // fingerprint. One snapshot for both: a try
         // that failed again between them would be in neither.
         let mut read = self.db.read().begin().await?;
         let failed = sqlx::query!(
@@ -636,20 +648,16 @@ impl Catalog {
                       r.ended AS "ended?: i64", r.error_code AS "first_code?: String"
                FROM previews p LEFT JOIN preview_retries r ON r.fingerprint = p.fingerprint AND r.size = p.size
                        AND r.outcome = 'failed'
-                   JOIN files f ON f.id = COALESCE(
-                       (SELECT o.id FROM files o JOIN locations ol ON ol.id = o.location_id
-                            JOIN libraries ob ON ob.id = ol.library_id
-                        WHERE o.id = p.failed_file AND o.fingerprint = p.fingerprint
-                            AND o.size = p.size AND o.missing_since IS NULL
-                            AND ob.kind IN ('movies', 'shows', 'videos')
-                            AND coalesce(json_extract(ob.settings, '$.background.previews'), 1) != 0),
+                   JOIN files f ON f.id =
                        (SELECT o.id FROM files o JOIN locations ol ON ol.id = o.location_id
                             JOIN libraries ob ON ob.id = ol.library_id
                         WHERE o.fingerprint = p.fingerprint AND o.size = p.size
                             AND o.missing_since IS NULL
                             AND ob.kind IN ('movies', 'shows', 'videos')
                             AND coalesce(json_extract(ob.settings, '$.background.previews'), 1) != 0
-                        ORDER BY o.id LIMIT 1))
+                            AND coalesce((SELECT MIN((SELECT COUNT(*) FROM copy_parts op WHERE op.copy_id = cp.copy_id))
+                                FROM copy_parts cp WHERE cp.file_id = o.id), 1) = 1
+                        ORDER BY o.id = p.failed_file DESC, o.id LIMIT 1)
                    JOIN locations l ON l.id = f.location_id JOIN libraries lib ON lib.id = l.library_id
                WHERE p.error_code IS NOT NULL AND lib.kind IN ('movies', 'shows', 'videos')
                    AND coalesce(json_extract(lib.settings, '$.background.previews'), 1) != 0"#
@@ -661,20 +669,16 @@ impl Catalog {
                       l.root AS "root!", f.path AS "path!", r.error_code AS "code!", r.error AS "said!",
                       r.failed AS "failed!: i64", r.asked AS "asked!: i64", r.ended AS "ended?: i64",
                       r.outcome AS "outcome?: String"
-               FROM preview_retries r JOIN files f ON f.id = COALESCE(
-                       (SELECT o.id FROM files o JOIN locations ol ON ol.id = o.location_id
-                            JOIN libraries ob ON ob.id = ol.library_id
-                        WHERE o.id = r.file AND o.fingerprint = r.fingerprint
-                            AND o.size = r.size AND o.missing_since IS NULL
-                            AND ob.kind IN ('movies', 'shows', 'videos')
-                            AND coalesce(json_extract(ob.settings, '$.background.previews'), 1) != 0),
+               FROM preview_retries r JOIN files f ON f.id =
                        (SELECT o.id FROM files o JOIN locations ol ON ol.id = o.location_id
                             JOIN libraries ob ON ob.id = ol.library_id
                         WHERE o.fingerprint = r.fingerprint AND o.size = r.size
                             AND o.missing_since IS NULL
                             AND ob.kind IN ('movies', 'shows', 'videos')
                             AND coalesce(json_extract(ob.settings, '$.background.previews'), 1) != 0
-                        ORDER BY o.id LIMIT 1))
+                            AND coalesce((SELECT MIN((SELECT COUNT(*) FROM copy_parts op WHERE op.copy_id = cp.copy_id))
+                                FROM copy_parts cp WHERE cp.file_id = o.id), 1) = 1
+                        ORDER BY o.id = r.file DESC, o.id LIMIT 1)
                    JOIN locations l ON l.id = f.location_id JOIN libraries lib ON lib.id = l.library_id
                WHERE (r.outcome IS NULL OR r.outcome = 'made') AND lib.kind IN ('movies', 'shows', 'videos')
                    AND coalesce(json_extract(lib.settings, '$.background.previews'), 1) != 0"#
@@ -736,7 +740,8 @@ impl Catalog {
     /// fingerprint, so they're made again, and keeps that it's being tried
     /// until they're made or fail again ([`Catalog::retrying_previews`]):
     /// the failure's first time and reason stay, however often it's tried.
-    /// Whether it had failed.
+    /// Whether it had failed: not so of a file only in copies in several
+    /// files, as [`Catalog::failed_previews`] doesn't list it.
     pub async fn forget_preview_failure(&self, file: Uuid) -> Result<bool, CatalogError> {
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
@@ -747,6 +752,8 @@ impl Catalog {
                     p.made, p.error_code, coalesce(p.error, '')
              FROM previews p JOIN files f ON f.fingerprint = p.fingerprint AND f.size = p.size
              WHERE f.id = ?1 AND p.error_code IS NOT NULL
+                 AND coalesce((SELECT MIN((SELECT COUNT(*) FROM copy_parts o WHERE o.copy_id = cp.copy_id))
+                     FROM copy_parts cp WHERE cp.file_id = f.id), 1) = 1
              ON CONFLICT (fingerprint, size) DO UPDATE SET
                  file = excluded.file, asked = excluded.asked, ended = NULL, outcome = NULL,
                  before_made = excluded.before_made, before_code = excluded.before_code,
@@ -762,7 +769,9 @@ impl Catalog {
         .await?;
         let done = sqlx::query!(
             "DELETE FROM previews WHERE error_code IS NOT NULL AND (fingerprint, size) IN
-                 (SELECT fingerprint, size FROM files WHERE id = ?1 AND fingerprint IS NOT NULL)",
+                 (SELECT f.fingerprint, f.size FROM files f WHERE f.id = ?1 AND f.fingerprint IS NOT NULL
+                      AND coalesce((SELECT MIN((SELECT COUNT(*) FROM copy_parts o WHERE o.copy_id = cp.copy_id))
+                          FROM copy_parts cp WHERE cp.file_id = f.id), 1) = 1)",
             file
         )
         .execute(&mut *tx)

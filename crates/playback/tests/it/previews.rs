@@ -182,11 +182,44 @@ impl Setup {
     /// failed is still ending, its file still being made, and a try asked
     /// meanwhile is in line for the hourly look.
     async fn job_ended(&self, file: Uuid) {
-        let subject = playback::previews::file_subject(self.location, file);
+        self.left_queue(playback::previews::file_subject(self.location, file)).await;
+    }
+
+    async fn left_queue(&self, subject: String) {
         self.until(|| async {
             self.jobs.queued(playback::previews::PREVIEWS, std::slice::from_ref(&subject)).await.unwrap().is_empty()
         })
         .await;
+    }
+
+    /// Makes `parts` one copy in several files, in that order, as a scan
+    /// does for `cd1` and `cd2`: the first's.
+    async fn stack(&self, parts: &[&str]) {
+        let mut tx = self.db.write().await.unwrap();
+        for (position, part) in parts.iter().enumerate().skip(1) {
+            sqlx::query("DELETE FROM copies WHERE id = (SELECT copy_id FROM copy_parts WHERE file_id = ?1)")
+                .bind(self.file(part))
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+            sqlx::query(
+                "INSERT INTO copy_parts (copy_id, position, file_id)
+                 SELECT copy_id, ?2, ?3 FROM copy_parts WHERE file_id = ?1",
+            )
+            .bind(self.file(parts[0]))
+            .bind(i64::try_from(position).unwrap())
+            .bind(self.file(part))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+        tx.commit().await.unwrap();
+    }
+
+    /// Runs the backlog, till it's done.
+    async fn run_backlog(&self) {
+        self.previews.queue_locations(&self.jobs, &[self.location]).await.unwrap();
+        self.left_queue(self.location.to_string()).await;
     }
 
     async fn failed(&self) -> u64 {
@@ -526,6 +559,104 @@ async fn a_strm_copy_gets_none_whatever_its_librarys_switch() {
     assert!(s.catalog.locations_to_preview(version).await.unwrap().is_empty());
     // Every location here is a folder the transcoder reads.
     assert!(s.previews.without_previews().await.unwrap().is_empty());
+}
+
+/// Nothing shows previews for a copy in several files, so none are made for
+/// its files, and none are to go.
+#[tokio::test]
+async fn a_copy_in_several_files_is_left_out_of_the_backlog_until_its_in_one() {
+    let s = setup(&["cd1", "cd2", "Heat"]).await;
+    let version = s.previews.version().unwrap();
+    s.stack(&["cd1", "cd2"]).await;
+    let counts = s.catalog.preview_counts(version, &[]).await.unwrap();
+    assert_eq!((counts.files, counts.made, counts.to_go, counts.failed), (1, 0, 1, 0));
+    assert!(s.catalog.file_to_preview(s.file("cd1"), version).await.unwrap().is_none());
+    s.run_backlog().await;
+    let asked: Vec<String> = s.fake.trickplays.lock().unwrap().iter().map(|r| r.path.clone()).collect();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert!(s.made(s.file("Heat")).await);
+    let counts = s.catalog.preview_counts(version, &[]).await.unwrap();
+    assert_eq!((counts.files, counts.made, counts.to_go, counts.failed), (1, 1, 0, 0));
+    assert!(s.catalog.locations_to_preview(version).await.unwrap().is_empty());
+
+    // The second part gone from it, it's a copy in one file: it gets them.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("DELETE FROM files WHERE id = ?1").bind(s.file("cd2")).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(s.catalog.preview_counts(version, &[]).await.unwrap().to_go, 1);
+    assert_eq!(s.catalog.locations_to_preview(version).await.unwrap(), [s.location]);
+    s.run_backlog().await;
+    assert!(s.made(s.file("cd1")).await);
+}
+
+/// A file that's a part of one copy and the whole of another gets them.
+#[tokio::test]
+async fn a_part_that_is_a_copy_of_its_own_too_gets_its_previews() {
+    let s = setup(&["cd1", "cd2"]).await;
+    let version = s.previews.version().unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO copy_parts (copy_id, position, file_id) SELECT copy_id, 1, ?2 FROM copy_parts WHERE file_id = ?1",
+    )
+    .bind(s.file("cd1"))
+    .bind(s.file("cd2"))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let counts = s.catalog.preview_counts(version, &[]).await.unwrap();
+    assert_eq!((counts.files, counts.to_go), (1, 1), "cd2 alone");
+    s.run_backlog().await;
+    assert!(s.made(s.file("cd2")).await);
+    assert!(!s.made(s.file("cd1")).await);
+}
+
+/// What was made, or failed, before a copy was in several files is kept, but
+/// isn't counted or listed; a copy in one file with the same contents is.
+#[tokio::test]
+async fn what_a_part_had_before_is_kept_but_not_counted() {
+    let s = setup(&["damaged", "Heat", "Ronin"]).await;
+    let version = s.previews.version().unwrap();
+    // Ronin isn't there till it's needed below.
+    let ronin = async |sql: &'static str| {
+        let mut tx = s.db.write().await.unwrap();
+        sqlx::query(sql).bind(s.file("Ronin")).bind(s.file("damaged")).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    };
+    ronin("UPDATE files SET missing_since = 1 WHERE id = ?1 AND ?2 IS NOT NULL").await;
+    s.run_backlog().await;
+    let set = s.catalog.previews_of_file(s.file("Heat")).await.unwrap().unwrap();
+    assert_eq!(s.failed().await, 1);
+    s.stack(&["damaged", "Heat"]).await;
+    let counts = s.catalog.preview_counts(version, &[]).await.unwrap();
+    assert_eq!((counts.files, counts.made, counts.to_go, counts.failed), (0, 0, 0, 0));
+    assert_eq!(counts.bytes, set.bytes, "its sheets are still there");
+    assert_eq!(s.catalog.failed_previews(10).await.unwrap(), (vec![], 0));
+    s.previews.tidy().await.unwrap();
+    assert!(s.previews.folder(&set.key).join("0.jpg").is_file());
+    // Asked for again, as an earlier run's list may, it says it isn't.
+    assert!(!s.previews.try_again(&s.jobs, s.file("damaged")).await.unwrap());
+    assert!(s.previews.retrying().await.unwrap().is_empty());
+
+    // The same contents as a copy in one file: the failure is that one's.
+    ronin(
+        "UPDATE files SET missing_since = NULL,
+             (fingerprint, size) = (SELECT fingerprint, size FROM files WHERE id = ?2) WHERE id = ?1",
+    )
+    .await;
+    let counts = s.catalog.preview_counts(version, &[]).await.unwrap();
+    assert_eq!((counts.files, counts.made, counts.to_go, counts.failed), (1, 0, 0, 1));
+    let (failed, total) = s.catalog.failed_previews(10).await.unwrap();
+    assert_eq!((failed[0].file, total), (s.file("Ronin"), 1));
+    ronin("UPDATE files SET missing_since = 1 WHERE id = ?1 AND ?2 IS NOT NULL").await;
+
+    // In one file again, it's as it was: nothing's made twice.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("DELETE FROM copy_parts WHERE file_id = ?1").bind(s.file("Heat")).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let counts = s.catalog.preview_counts(version, &[]).await.unwrap();
+    assert_eq!((counts.files, counts.made, counts.to_go, counts.failed), (2, 1, 0, 1));
+    assert_eq!(s.catalog.failed_previews(10).await.unwrap().0[0].file, s.file("damaged"));
 }
 
 #[tokio::test]

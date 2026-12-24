@@ -828,9 +828,9 @@ test("History: checks that found nothing at a day's foot; a run's failed files o
   expect(await within(history).findByText("And 118 checks that found nothing new.")).toBeTruthy();
   await userEvent.click(within(history).getByRole("button", { name: "Which" }));
   expect(
-    await within(history).findByText("Heat (1995): The file couldn't be read: it may be damaged or not a video."),
+    await within(history).findByText("Heat (1995): the file couldn't be read: it may be damaged or not a video."),
   ).toBeTruthy();
-  expect(within(history).getByText("/m/b.mkv: Reading it took too long.")).toBeTruthy();
+  expect(within(history).getByText("/m/b.mkv: reading it took too long.")).toBeTruthy();
   // Only the failures: the files read aren't what Which is for here.
   expect(within(history).queryByText("Ronin (1998)")).toBeNull();
   await userEvent.click(
