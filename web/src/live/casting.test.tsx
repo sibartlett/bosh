@@ -626,3 +626,47 @@ test("devices never listed hold up only the first channel a page opens", async (
     vi.useRealTimers();
   }
 });
+
+test("the guide over a device's PIN hides its card as it does the others, and closed, gives it back as it was", async () => {
+  const sockets = remoteSockets();
+  let paired = false;
+  signedIn({
+    "POST /api/v1/cast/channel": () =>
+      paired ? started(seven, "t-den") : { status: 409, body: { code: "pairing_needed", message: "It wants a PIN." } },
+    "POST /api/v1/cast/devices/t-den/pin": () => ({ status: 204 }),
+    "POST /api/v1/cast/devices/t-den/pairing": () => {
+      paired = true;
+      return { status: 204 };
+    },
+  });
+  playGoesTo(den);
+  start("/live/watch/ch101?on=t-den");
+  await connected(sockets, [den]);
+  const show = await screen.findByRole("button", { name: "Show a PIN on the TV" });
+  await waitFor(() => expect(document.activeElement).toBe(show));
+  // Under the keyboard help it waits, and has the focus back after.
+  await userEvent.keyboard("?");
+  await userEvent.click(await screen.findByRole("button", { name: "Close keyboard shortcuts" }));
+  expect(document.activeElement).toBe(show);
+  await userEvent.click(show);
+  await userEvent.type(await screen.findByRole("textbox", { name: "PIN" }), "12");
+  act(() => document.querySelector<HTMLElement>(".p-help-button")!.focus());
+  await userEvent.keyboard("g");
+  await screen.findByRole("heading", { name: "Guide" });
+  // One of the two is drawn: the picture's title is back while the guide is open (player.css).
+  expect(screen.queryByRole("textbox", { name: "PIN" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Close the guide" }));
+  const pin = await screen.findByRole("textbox", { name: "PIN" });
+  expect(pin).toHaveProperty("value", "12");
+  expect(document.activeElement).toBe(pin);
+  // The cast button is there while the guide is open, and closes it too.
+  act(() => document.querySelector<HTMLElement>(".p-help-button")!.focus());
+  await userEvent.keyboard("g");
+  await screen.findByRole("heading", { name: "Guide" });
+  await userEvent.click(screen.getByRole("button", { name: /choose where it plays$/ }));
+  expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "PIN" }));
+  // Its menu isn't left waiting behind the card, to open once it's paired.
+  await userEvent.keyboard("34{Enter}");
+  expect(await screen.findByText("Playing on")).toBeTruthy();
+  expect(screen.queryByRole("dialog", { name: "Watch Seven on" })).toBeNull();
+});

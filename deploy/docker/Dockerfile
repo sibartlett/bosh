@@ -30,6 +30,8 @@ RUN cd web && bun install --frozen-lockfile
 COPY crates/api/openapi.json crates/api/
 # The words it shares with the server (web/src/limits/data.ts).
 COPY crates/i18n/locales crates/i18n/locales
+# The countries it shares with the server (web/src/live/region.tsx).
+COPY crates/live/src/countries.txt crates/live/src/
 COPY web web
 RUN cd web && bun run build
 

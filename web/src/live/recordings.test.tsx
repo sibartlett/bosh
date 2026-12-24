@@ -893,8 +893,9 @@ test("a skip put back into a conflict says it will be missed, and a refusal that
   const skips = await screen.findAllByRole("button", { name: "Skip this one: Silo" });
   await userEvent.click(skips[0]!);
   await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+  // A caution, not a success.
   expect(
-    await screen.findByText("Put back Silo, but it will be missed.", { selector: ".lv-notice span" }),
+    await screen.findByText("Put back Silo, but it will be missed.", { selector: ".lv-notice.caution span" }),
   ).toBeTruthy();
   // A new note is a new chance to undo.
   await userEvent.click(screen.getAllByRole("button", { name: "Skip this one: Silo" })[1]!);
@@ -917,9 +918,14 @@ test("a skip put back with nothing to record says only that it's put back", asyn
 });
 
 test.each([
-  ["lands in a conflict", [{ state: "conflict", reason: "conflict" }], "Put back Silo, but it will be missed."],
-  ["finds nothing to record", [], "Put back Silo."],
-])("a one-off's Undo whose rule %s says so", async (_, after, words) => {
+  [
+    "lands in a conflict",
+    [{ state: "conflict", reason: "conflict" }],
+    "caution",
+    "Put back Silo, but it will be missed.",
+  ],
+  ["finds nothing to record", [], "good", "Put back Silo."],
+])("a one-off's Undo whose rule %s says so", async (_, after, tone, words) => {
   let made = false;
   // Another rule's recording of a program by the same name says nothing of this one.
   const other = recording({ id: "rec9", rule: "r9", channel: "ch102" });
@@ -936,7 +942,7 @@ test.each([
   start("/live/recordings");
   await userEvent.click(await screen.findByRole("button", { name: "Don’t record: Silo" }));
   await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
-  expect(await screen.findByText(words, { selector: ".lv-notice span" })).toBeTruthy();
+  expect(await screen.findByText(words, { selector: `.lv-notice.${tone} span` })).toBeTruthy();
 });
 
 test("a one-off's Undo whose schedule can't be read says it's put back, and makes its rule once", async () => {

@@ -8,11 +8,11 @@ import { usePreferences } from "../notices";
 // it's the whole app: what's here, what was coming (still), and a quiet
 // line that the server can't be reached.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useOpened } from "../ui/useOpened";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, NavLink, useLocation } from "react-router";
-import { api, call, fetchApi, usesServerTransport, workQuery } from "../api";
+import { api, call, usesServerTransport, workQuery } from "../api";
 import { ago, andList as andWords, orList, size as bytesWords, timeOfDay } from "../format";
 import { t as i18nOf } from "../i18n";
 import { deviceId } from "../profile";
@@ -31,6 +31,7 @@ import {
   Segmented,
   usePageTitle,
 } from "../ui";
+import { carryOut, useGone } from "./gone";
 import { useAccess, useMainName, type Access } from "./access";
 import { EndButton, RemoveAsk, useDownloads, whyIcon } from "./Control";
 import { RenameDevice } from "./rename";
@@ -77,7 +78,7 @@ export function DownloadsPage() {
   usePageTitle(t("title"));
   // Leaving Downloads carries out what was removed on Other devices, Undo no longer offered.
   useEffect(() => {
-    const leave = () => carryOut(true);
+    const leave = () => void carryOut(true);
     window.addEventListener("pagehide", leave);
     return () => {
       window.removeEventListener("pagehide", leave);
@@ -1132,49 +1133,6 @@ function HerePanel({ access, server }: { access: Access; server: Server }) {
 
 // ---- Other devices ----
 
-/** Removed on Other devices, Undo still offered: carried out on leaving Downloads. A new map on each change. */
-let goneNow: ReadonlyMap<string, Download> = new Map();
-const goneWatchers = new Set<() => void>();
-const setGoneNow = (next: ReadonlyMap<string, Download>) => {
-  goneNow = next;
-  goneWatchers.forEach((changed) => changed());
-};
-const watchGone = (changed: () => void) => {
-  goneWatchers.add(changed);
-  return () => void goneWatchers.delete(changed);
-};
-
-/** Carries out what was removed, as Downloads is left; true if there was any. `leaving`: the page is going, so it's sent to outlast it. */
-function carryOut(leaving: boolean): boolean {
-  if (!goneNow.size) return false;
-  for (const id of goneNow.keys()) {
-    const url = new URL(`/api/v1/conversions/${encodeURIComponent(id)}`, location.origin);
-    void fetchApi(
-      new Request(url, {
-        method: "DELETE",
-        credentials: "same-origin",
-        headers: { "X-Requested-With": "web" },
-        keepalive: leaving,
-      }),
-    ).catch(() => undefined);
-  }
-  setGoneNow(new Map());
-  return true;
-}
-
-function useGone(): [ReadonlyMap<string, Download>, (d: Download, on: boolean) => void] {
-  const gone = useSyncExternalStore(watchGone, () => goneNow);
-  return [
-    gone,
-    (d, on) => {
-      const next = new Map(goneNow);
-      if (on) next.set(d.id, d);
-      else next.delete(d.id);
-      setGoneNow(next);
-    },
-  ];
-}
-
 /** Each device's downloads, the one coming in first. */
 const ORDER: Seen["shown"][] = [...STAGE, "on_device", "failed"];
 
@@ -1263,7 +1221,7 @@ function OtherDevices(props: { server: Server; everyone: boolean; access: Access
                       canRetry={!s.owner && server.maySend && device.may_download && device.id !== deviceId()}
                       me={everyone ? me : null}
                       gone={gone.has(s.download.id)}
-                      onGone={(on) => setGone(s.download, on)}
+                      onGone={(on) => setGone(s.download.id, on)}
                     />
                   ))}
                 </ul>

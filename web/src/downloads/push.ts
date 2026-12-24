@@ -8,6 +8,7 @@
 // side is nudges.ts.
 import { useSyncExternalStore } from "react";
 import { fetchApi } from "../api";
+import { forNow } from "../askedAs";
 import { deviceId } from "../profile";
 import { sayWhatItIs } from "./data";
 import { cantKeep } from "./device";
@@ -86,6 +87,8 @@ const HEARD_WITHIN = 4_000;
  * person's at once, while a worker may still be installing.
  */
 export async function allowPush(): Promise<"on" | "off" | "refused"> {
+  // For the profile that asked, however long the prompt stays open.
+  const ask = forNow(subscribe);
   let permission: NotificationPermission = "denied";
   try {
     permission = await Notification.requestPermission();
@@ -97,7 +100,7 @@ export async function allowPush(): Promise<"on" | "off" | "refused"> {
   if (!on) return "off";
   setRefusal(null);
   const heard = await Promise.race([
-    subscribe(true),
+    ask(true),
     new Promise<null>((resolve) => setTimeout(() => resolve(null), HEARD_WITHIN)),
   ]);
   return heard === "full" || heard === "unknown" ? "refused" : "on";
@@ -115,6 +118,8 @@ const WORKER_WITHIN = 10_000;
 
 /** The worker's push manager, once a worker is active, or null when none is within a while. */
 async function here(): Promise<Subscribing | null> {
+  // For the profile now, however long the worker takes.
+  const send = forNow(fetchApi);
   let late: ReturnType<typeof setTimeout> | undefined;
   const registration = await Promise.race([
     navigator.serviceWorker.ready,
@@ -122,7 +127,7 @@ async function here(): Promise<Subscribing | null> {
   ]);
   clearTimeout(late);
   if (!registration) return null;
-  return { pushManager: registration.pushManager, fetch: fetchApi, origin: location.origin };
+  return { pushManager: registration.pushManager, fetch: send, origin: location.origin };
 }
 
 /**
@@ -139,12 +144,13 @@ async function here(): Promise<Subscribing | null> {
  */
 async function subscribe(asked: boolean, downloads = true): Promise<Subscribed | null> {
   const device = deviceId();
+  const say = forNow(sayWhatItIs);
   try {
     const place = await here();
     if (!place) return null;
     let sent = await subscribeHere(place, device, downloads);
     if (sent === "unknown") {
-      await sayWhatItIs(device, !cantKeep());
+      await say(device, !cantKeep());
       sent = await subscribeHere(place, device, downloads);
       // Known now, so it's downloads this profile may not have here.
       if (sent === "unknown" && downloads) sent = await subscribeHere(place, device, false);
@@ -197,8 +203,9 @@ export async function leavePush(): Promise<() => Promise<void>> {
 
 /** The profile's subscription dropped on the server, and the browser's own. */
 async function unsubscribe(): Promise<void> {
+  const send = forNow(fetchApi);
   await notePushDevice(null);
-  await unsubscribeHere({ fetch: fetchApi, origin: location.origin }, deviceId()).catch(() => undefined);
+  await unsubscribeHere({ fetch: send, origin: location.origin }, deviceId()).catch(() => undefined);
   try {
     const registration = await navigator.serviceWorker.getRegistration("/");
     await (await registration?.pushManager.getSubscription())?.unsubscribe();

@@ -6,12 +6,14 @@ import userEvent from "@testing-library/user-event";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { MemoryRouter } from "react-router";
+import { forgetTakenUp, PROFILE, takeUp } from "../askedAs";
 import { meQuery } from "../signin/session";
 import * as push from "./push";
 import { me, serve, type Route } from "../testing";
 import { forgetCollecting, readHere } from "./collector";
+import { RemoveAsk } from "./Control";
 import { Downloads } from "./DownloadsPage";
-import { forgetStored, keptDownload, storeKept } from "./testing";
+import { forgetStored, keptDownload, stored, storeKept } from "./testing";
 
 vi.mock("./kept", async (actual) => (await import("./testing")).keptInMemory(await actual<typeof import("./kept")>()));
 
@@ -20,6 +22,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   forgetStored();
   forgetCollecting();
+  forgetTakenUp();
   vi.unstubAllGlobals();
 });
 
@@ -77,4 +80,27 @@ test("turning off download reminders leaves this browser subscribed to other ale
     }),
   );
   expect(refuse).not.toHaveBeenCalled();
+});
+
+test("several removed are told as the profile that removed them, or not until its next check-in", async () => {
+  const kept = ["d1", "d2"].map((id) => keptDownload({ id, work: id }));
+  storeKept(...kept);
+  const sent = serve({
+    // Another tab switches as the first is told.
+    "DELETE /api/v1/conversions/d1": () => {
+      takeUp("kid");
+      return { status: 204 };
+    },
+  });
+  takeUp("p");
+  const done = vi.fn();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RemoveAsk kept={kept} what="season 1" reachable onDone={done} />
+    </QueryClientProvider>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Remove 2 downloads" }));
+  await waitFor(() => expect(done).toHaveBeenCalled());
+  expect(sent.map((s) => [s.route, s.headers.get(PROFILE)])).toEqual([["DELETE /api/v1/conversions/d1", "p"]]);
+  expect(stored.kept.get("d2")?.state).toBe("removed");
 });

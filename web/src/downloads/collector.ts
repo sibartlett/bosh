@@ -9,6 +9,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router";
 import { api, call, Failure, type Me } from "../api";
+import { begunFor, profileNow, SWITCHED } from "../askedAs";
 import { deviceId } from "../profile";
 import type { components } from "../schema";
 import { sayWhatItIs, type Download } from "./data";
@@ -240,13 +241,14 @@ export function checkIn(): Promise<void> {
  * The device's check-in. A device removed elsewhere (or forgotten) is
  * unknown to the server: it says so again, as a new one, and checks in.
  */
-async function checkedIn(device: string): Promise<CheckIn> {
-  const ask = () => call(api.GET("/api/v1/devices/{id}/downloads", { params: { path: { id: device } } }));
+async function checkedIn(profile: string, device: string): Promise<CheckIn> {
+  const ask = () =>
+    begunFor(profile, () => call(api.GET("/api/v1/devices/{id}/downloads", { params: { path: { id: device } } })));
   try {
     return await ask();
   } catch (error) {
     if (!(error instanceof Failure && error.status === 404)) throw error;
-    await sayWhatItIs(device);
+    await begunFor(profile, () => sayWhatItIs(device));
     return ask();
   }
 }
@@ -260,7 +262,7 @@ async function checkInOnce() {
   if (me.account.id !== mine.account || me.profile.id !== mine.profile || who !== mine) return;
   // What was played offline, first.
   await sendPlayed(mine.profile);
-  const answer = await checkedIn(device);
+  const answer = await checkedIn(mine.profile, device);
   if (who !== mine) return;
   // The account's kept here, read once: the profile's, and the other profiles' for this device.
   const everyone = await keptOfAccount(mine.account);
@@ -277,7 +279,8 @@ async function checkInOnce() {
       // Collected from another profile's session and played here before its copy was told: told
       // its copy now, so the play's sent at the next check-in though the download's gone.
       if (!mineHere.copy) await tellPlayedCopy(mine.profile, mineHere.work, entry.download.copy);
-      await removedEverywhere(id);
+      // Not heard as the session switched since: still told at the profile's next check-in.
+      await removedEverywhere(mine.profile, id);
       await forget(id);
       continue;
     }
@@ -304,12 +307,12 @@ async function checkInOnce() {
           await keep(mineHere);
         } else if (!mineHere) {
           // The server thinks it's here, but it isn't (the browser cleared the storage).
-          await report(id, "failed");
+          await report(mine.profile, id, "failed");
         }
         break;
       case "remove":
         if (mineHere) await forget(id);
-        await report(id, "removed");
+        await report(mine.profile, id, "removed");
         break;
       default:
         // Waiting, or failed and ended: nothing kept of it stays.
@@ -341,8 +344,9 @@ async function checkInOnce() {
         // yet (played before it was told) waits for its own profile, whose check-in tells it.
         if (there?.state === "removed" && there.copy) {
           // Forgotten once the server took it; refused (this profile doesn't manage), kept for one that does.
-          const done = await api
-            .DELETE("/api/v1/conversions/{id}", { params: { path: { id: other.id } } })
+          const done = await begunFor(mine.profile, () =>
+            api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: other.id } } }),
+          )
             .then((answer) => answer.response.ok || answer.response.status === 404)
             .catch(() => false);
           if (done) await forget(other.id);
@@ -427,7 +431,9 @@ async function sendPlayed(profile: string) {
   if (lost.length) await sentPlayed(lost);
   const plays = told.filter((p) => p.copy);
   if (!plays.length) return;
-  await call(
+  // Theirs alone: refused once the session is on another profile, they stay here for this one's next
+  // check-in. Taken, they're sent, though the page has another profile by the time it's told so.
+  const { response } = await begunFor(profile, () =>
     api.POST("/api/v1/devices/{id}/played", {
       params: { path: { id: deviceId() } },
       body: {
@@ -441,6 +447,7 @@ async function sendPlayed(profile: string) {
       },
     }),
   );
+  if (!response.ok) throw new Error(`what was played offline answered ${response.status}`);
   // Where each got to stays with its download, so the player starts there once the play's sent.
   const last = new Map(plays.map((p) => [p.work, p.positionMs]));
   for (const k of await keptOf(profile)) {
@@ -495,14 +502,14 @@ export async function leaveHere<T>(account: string | undefined, signOut: () => P
   return out;
 }
 
-/** Tells the server what became of a download here; a refusal (already ended) is fine. */
-async function report(download: string, state: "on_device" | "removed" | "failed") {
-  await api
-    .PUT("/api/v1/devices/{id}/downloads/{download}", {
+/** Tells the server, for `profile`, what became of a download here; a refusal (already ended) is fine. */
+async function report(profile: string, download: string, state: "on_device" | "removed" | "failed") {
+  await begunFor(profile, () =>
+    api.PUT("/api/v1/devices/{id}/downloads/{download}", {
       params: { path: { id: deviceId(), download } },
       body: { state },
-    })
-    .catch(() => undefined);
+    }),
+  ).catch(() => undefined);
 }
 
 /** Room for `bytes` more here, as the browser says; true where it doesn't say. */
@@ -522,7 +529,7 @@ async function collect(mine: Who, entry: Collecting, known: Kept | undefined) {
   const d = entry.download;
   if (!file) return;
   let k = known;
-  if (k?.state === "on_device") return report(d.id, "on_device");
+  if (k?.state === "on_device") return report(mine.profile, d.id, "on_device");
   const total = file.bytes;
   const need = total - (k ? Math.min(total, k.have * k.chunkBytes) : 0);
   if (!(await roomFor(need))) {
@@ -566,11 +573,11 @@ async function collect(mine: Who, entry: Collecting, known: Kept | undefined) {
       stopped: () => who !== mine,
     });
     if (result === "stopped") return;
-    await finish(k, file);
+    await finish(mine.profile, k, file);
   } catch (error) {
     if (error instanceof Mismatch) {
       // Another profile's is failed by its own (`not_yours` from here): made again at the next check-in.
-      if (entry.own) await report(d.id, "failed");
+      if (entry.own) await report(mine.profile, d.id, "failed");
       await forget(d.id);
     }
     // Gone (the key ran out) or the network: what came stays, and the next check-in goes on.
@@ -588,8 +595,8 @@ function drawCollecting(now: Kept) {
   show({ kept: now.profile === here.profile ? swap(here.kept) : here.kept, all, ...usedBy(all) });
 }
 
-/** Its subtitles, then the server told it's whole. */
-export async function finish(k: Kept, file: FileToCollect) {
+/** Its subtitles, then the server told it's whole, for `profile`, which collected it. */
+export async function finish(profile: string, k: Kept, file: FileToCollect) {
   for (const subtitle of file.subtitles) {
     const answer = await fetch(subtitle.url, { cache: "no-store", credentials: "omit" });
     if (!answer.ok) throw new Error(`subtitles answered ${answer.status}`);
@@ -597,7 +604,7 @@ export async function finish(k: Kept, file: FileToCollect) {
   }
   k.state = "on_device";
   await keep(k);
-  await report(k.id, "on_device");
+  await report(profile, k.id, "on_device");
   // Shown, unless they signed out meanwhile.
   if (who?.account === k.account) await readHere(who.profile, who.account);
 }
@@ -661,7 +668,9 @@ async function fillIn(k: Kept, told: Told | null = null) {
     ]);
     return;
   }
-  const work = await call(api.GET("/api/v1/works/{id}", { params: { path: { id: k.work } } }));
+  const workOf = (id: string) =>
+    begunFor(k.profile, () => call(api.GET("/api/v1/works/{id}", { params: { path: { id } } })));
+  const work = await workOf(k.work);
   const show = work.show ?? null;
   k.title = work.title;
   k.show = keptShow(show);
@@ -670,12 +679,13 @@ async function fillIn(k: Kept, told: Told | null = null) {
   // The pictures the page shows: a film's poster; an episode's still, and its show's poster.
   let still = show ? null : (work.poster?.address ?? null);
   let showPoster: string | null = null;
-  if (show && show.season != null) {
+  const number = show?.season;
+  if (show && number != null) {
     const [season, showWork] = await Promise.all([
-      call(
-        api.GET("/api/v1/shows/{id}/seasons/{number}", { params: { path: { id: show.id, number: show.season } } }),
+      begunFor(k.profile, () =>
+        call(api.GET("/api/v1/shows/{id}/seasons/{number}", { params: { path: { id: show.id, number } } })),
       ).catch(() => null),
-      call(api.GET("/api/v1/works/{id}", { params: { path: { id: show.id } } })).catch(() => null),
+      workOf(show.id).catch(() => null),
     ]);
     still = season?.episodes.find((e) => e.id === k.work)?.still?.address ?? work.backdrop?.address ?? null;
     showPoster = showWork?.poster?.address ?? null;
@@ -705,9 +715,12 @@ async function keepPicture(id: string, name: string, address: string | null): Pr
  * The person removed a download: canceled on the server (so it isn't
  * made again), then reported gone from here.
  */
-async function removedEverywhere(id: string) {
-  await api.DELETE("/api/v1/conversions/{id}", { params: { path: { id } } }).catch(() => undefined);
-  await report(id, "removed");
+async function removedEverywhere(profile: string, id: string) {
+  const cancel = () => call(api.DELETE("/api/v1/conversions/{id}", { params: { path: { id } } }));
+  await begunFor(profile, cancel).catch((error: unknown) => {
+    if (error instanceof Failure && error.code === SWITCHED) throw error;
+  });
+  await report(profile, id, "removed");
 }
 
 /**
@@ -744,12 +757,14 @@ export async function askAgain(d: components["schemas"]["DownloadView"], kept: K
 
 /**
  * Removed on this device by the person: its files go at once; the server
- * is told now, or at the next check-in when it can't be reached.
+ * is told now, for the profile that removed it (`by`), or at the next
+ * check-in when it can't be reached.
  */
-export async function removeHere(k: Kept, reachable: boolean): Promise<void> {
+export async function removeHere(k: Kept, reachable: boolean, by = profileNow() ?? k.profile): Promise<void> {
   if (reachable) {
     await forget(k.id);
-    await removedEverywhere(k.id);
+    // Not heard, as the session switched meanwhile: told at the next check-in, as one removed offline is.
+    await removedEverywhere(by, k.id).catch(() => keep({ ...k, state: "removed", have: 0 }));
   } else {
     await removeFiles(k.id);
     await keep({ ...k, state: "removed", have: 0 });

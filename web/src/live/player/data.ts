@@ -3,8 +3,8 @@
 // on and next), the channels either side for channel up and down, and
 // times behind live in words.
 import { api, call } from "../../api";
-import { clock, timeOfDay } from "../../format";
-import { locale, t } from "../../i18n";
+import { clock, dateFormat, timeOfDay } from "../../format";
+import { t } from "../../i18n";
 import { episodeCode } from "../../shows/episodes";
 import type { ChannelView, ProgramView } from "../watch";
 
@@ -87,7 +87,7 @@ export function timeSpan(start: number, stop: number): string {
   if (new Date(start).toDateString() !== new Date(stop).toDateString())
     return `${timeOfDay(start)} – ${timeOfDay(stop)}`;
   try {
-    return new Intl.DateTimeFormat(locale(), { hour: "numeric", minute: "2-digit" }).formatRange(start, stop);
+    return dateFormat({ hour: "numeric", minute: "2-digit" }).formatRange(start, stop);
   } catch {
     return `${timeOfDay(start)}–${timeOfDay(stop)}`;
   }
