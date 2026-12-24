@@ -26,6 +26,7 @@ import { closePlayer } from "./player/store";
 import { CastPin } from "./remote/CastPin";
 import { sentence, worded, type Sentence } from "./i18n";
 import { away, awayName, playsOn, Refused, sendCommand, useRemote } from "./remote/socket";
+import { useFocusNearby } from "./focusNearby";
 import { ForgetFiles, useUnplayable } from "./forgetFiles";
 import { Button, Icon, Menu, Notice } from "./ui";
 
@@ -522,6 +523,7 @@ function Unavailable({ work, forgets }: { work: string; forgets: { work: string;
   // Asked again and still unavailable (else this is gone): it's said.
   const [still, setStill] = useState(false);
   const [forgetting, setForgetting] = useState(false);
+  useFocusNearby(forgetting);
   const [forgot, setForgot] = useState("");
   // Offered only once there's something to forget: a stack's missing disc
   // beside one that's there isn't.

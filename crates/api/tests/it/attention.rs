@@ -160,6 +160,33 @@ impl Server {
         self.catalog.add_library(new).await.unwrap()
     }
 
+    /// One film in the first library and in `other`, waiting for a match:
+    /// its files name an id TMDB doesn't have.
+    async fn wedding_in_both(&self, other: &catalog::LibraryDetail) -> Uuid {
+        let guess = Guess {
+            kind: "movie",
+            title: "Our Wedding".into(),
+            year: Some(2020),
+            ids: vec![("tmdb", "5".into())],
+            edition: None,
+            episode: None,
+        };
+        let part = |n: u8| NewPart {
+            file: FileFacts {
+                path: "Our Wedding (2020).mkv".into(),
+                size: i64::from(n),
+                modified: None,
+                version: None,
+                fingerprint: Some(vec![n; 8]),
+            },
+            position: 0,
+        };
+        let wedding = self.catalog.add_copy(self.location, vec![part(8)], &guess).await.unwrap();
+        let copied = self.catalog.add_copy(other.locations[0].id, vec![part(9)], &guess).await.unwrap();
+        assert_eq!(copied, wedding, "one work in both");
+        wedding
+    }
+
     /// The event stream of a member whose limits show them `library` alone.
     async fn member_seeing(&self, library: Uuid) -> Body {
         let mut tx = self.db.write().await.unwrap();
@@ -735,28 +762,7 @@ async fn a_match_merged_into_a_work_elsewhere_tells_that_library() {
 async fn a_work_made_the_owners_own_is_told_to_every_library_it_is_in() {
     let s = server(OWNER).await;
     let other = s.second_library().await;
-    // An id its files name, which TMDB doesn't have: one film in both, waiting.
-    let guess = Guess {
-        kind: "movie",
-        title: "Our Wedding".into(),
-        year: Some(2020),
-        ids: vec![("tmdb", "5".into())],
-        edition: None,
-        episode: None,
-    };
-    let part = |n: u8| NewPart {
-        file: FileFacts {
-            path: "Our Wedding (2020).mkv".into(),
-            size: i64::from(n),
-            modified: None,
-            version: None,
-            fingerprint: Some(vec![n; 8]),
-        },
-        position: 0,
-    };
-    let wedding = s.catalog.add_copy(s.location, vec![part(8)], &guess).await.unwrap();
-    let copied = s.catalog.add_copy(other.locations[0].id, vec![part(9)], &guess).await.unwrap();
-    assert_eq!(copied, wedding, "one work in both");
+    let wedding = s.wedding_in_both(&other).await;
     s.write("UPDATE files SET probe_tries = 1").await;
     s.matcher.match_library(s.library, || false).await.unwrap();
     let mut events = s.send(Method::GET, "/api/v1/events", None).await.into_body();
@@ -774,6 +780,49 @@ async fn a_work_made_the_owners_own_is_told_to_every_library_it_is_in() {
     let mut both = [s.library, other.library.id];
     both.sort_unstable();
     assert_eq!(heard, both, "Jellyfin apps too");
+}
+
+/// Editing a title's details, or choosing its pictures, tells open pages
+/// and Jellyfin apps of every library it's in, each profile of those it
+/// sees alone.
+#[tokio::test]
+async fn an_edited_work_is_told_to_every_library_it_is_in() {
+    let edits = [
+        (Method::PATCH, "fields", json!({ "set": { "title": "Our Day" } })),
+        (Method::PUT, "artwork/poster", json!({ "option": null })),
+        (Method::PATCH, "artwork", json!({ "choose": { "poster": null } })),
+    ];
+    for (method, path, body) in edits {
+        let s = server(OWNER).await;
+        let other = s.second_library().await;
+        let wedding = s.wedding_in_both(&other).await;
+        let mut events = s.send(Method::GET, "/api/v1/events", None).await.into_body();
+        let mut kids = s.member_seeing(other.library.id).await;
+        let mut others = s.api.hub().library_changes();
+
+        // Nothing edited, or refused: nothing told.
+        for (body, status) in [(json!({}), 200), (json!({ "set": { "date": "soon" } }), 422)] {
+            let answer = s.send(Method::PATCH, &format!("/api/v1/works/{wedding}/fields"), Some(body)).await;
+            assert_eq!(answer.status(), status);
+        }
+        let nothing = json!({ "choose": {} });
+        let answer = s.send(Method::PATCH, &format!("/api/v1/works/{wedding}/artwork"), Some(nothing)).await;
+        assert_eq!(answer.status(), StatusCode::NO_CONTENT);
+        assert!(others.try_recv().is_err());
+
+        let answer = s.send(method.clone(), &format!("/api/v1/works/{wedding}/{path}"), Some(body)).await;
+        assert!(answer.status().is_success(), "{method} {path}: {}", answer.status());
+        let mut both = [s.library, other.library.id];
+        both.sort_unstable();
+        let told = told_until(&mut events, "event: works_changed\n").await;
+        assert_eq!(told.matches("event: ").count(), 1, "{method} {path}: {told}");
+        assert!(told.contains(&both[0].to_string()) && told.contains(&both[1].to_string()), "{told}");
+        let told = told_until(&mut kids, "event: works_changed\n").await;
+        assert!(told.contains(&other.library.id.to_string()) && !told.contains(&s.library.to_string()), "{told}");
+        let mut heard = [others.try_recv().unwrap(), others.try_recv().unwrap()];
+        heard.sort_unstable();
+        assert_eq!(heard, both, "Jellyfin apps too");
+    }
 }
 
 #[tokio::test]

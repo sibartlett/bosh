@@ -91,8 +91,15 @@ const code = files
   .map((path) => [path, read(path)] as const);
 const source = new Map(code);
 
-/** A key's pattern, and the area it names, if it says (`settings:title`). */
-type Pattern = { area: string | undefined; pattern: RegExp };
+/** A key, or a pattern of keys, and the area it names, if it says (`settings:title`). */
+type Pattern = { area: string | undefined; pattern: string | RegExp };
+
+/** Whether any of `patterns` names a key. Those written out are looked up in a set: trying each on every key is slow. */
+function named(patterns: Pattern[]): (key: string) => boolean {
+  const whole = new Set(patterns.map(({ pattern }) => pattern).filter((pattern) => typeof pattern === "string"));
+  const made = patterns.map(({ pattern }) => pattern).filter((pattern) => typeof pattern !== "string");
+  return (key) => whole.has(key) || made.some((pattern) => pattern.test(key));
+}
 
 /** What each string and template literal in some code can name (roughly: enough to find keys), quotes within templates too. */
 function patterns(text: string): Pattern[] {
@@ -107,6 +114,7 @@ function patterns(text: string): Pattern[] {
       const parts = bare.split(/\$\{[^}]*\}/);
       // A template with no word of its own names nothing in particular.
       if (parts.length > 1 && !parts.some((part) => /[a-z]{2}/i.test(part))) return null;
+      if (parts.length === 1) return { area, pattern: bare };
       return {
         area,
         pattern: new RegExp(`^${parts.map((part) => part.replace(/[.*+?^$()|[\]\\]/g, "\\$&")).join(".+")}$`),
@@ -183,10 +191,10 @@ describe("the English catalog", () => {
   });
 
   it("has no key that nothing uses", () => {
-    const all = code.flatMap(([, text]) => patterns(text).map(({ pattern }) => pattern));
+    const used = named(code.flatMap(([, text]) => patterns(text)));
     const unused = [...english].flatMap(([area, { tree }]) =>
       [...new Set(keys(tree).map((key) => key.replace(plural, "")))]
-        .filter((key) => !all.some((pattern) => pattern.test(key)))
+        .filter((key) => !used(key))
         .map((key) => `${area}:${key}`),
     );
     expect(unused).toEqual([]);
@@ -226,14 +234,13 @@ describe("the words loaded later", () => {
       const text = source.get(path) ?? "";
       const areas = areasOf(text);
       const found = patterns(text);
-      return LATER.flatMap((area) =>
-        (english.get(area)?.later ?? [])
+      return LATER.flatMap((area) => {
+        const asks = named(found.filter((one) => (one.area ? one.area === area : areas.has(area))));
+        return (english.get(area)?.later ?? [])
           .map((key) => key.replace(plural, ""))
-          .filter((key) =>
-            found.some(({ area: named, pattern }) => (named ? named === area : areas.has(area)) && pattern.test(key)),
-          )
-          .map((key) => `${path}: ${area}:${key}`),
-      );
+          .filter(asks)
+          .map((key) => `${path}: ${area}:${key}`);
+      });
     });
     expect([...new Set(asked)]).toEqual([]);
   });

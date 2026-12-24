@@ -48,7 +48,7 @@ from each accessible library and filters the current profile’s playlists by
 name. A failed lookup can be retried without hiding the other results.
 The event stream, for libraries changed, their
 works changed (`works_changed`: found or lost by a scan, matched, by hand
-too, their pictures fetched or refreshed in another language, or their
+too, their details or artwork edited, their pictures fetched or refreshed in another language, or their
 files probed, forgotten or removed, asked for again wherever they
 show, once for an event however many libraries it names), the profile's own marks and place on a work (`work_changed`, from
 another tab, a play or a Jellyfin app: its watched badge and place are
@@ -946,6 +946,9 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
   ([DESIGN.md](../DESIGN.md#shelf-and-grid)).
 - Each row scrolls sideways without a visible horizontal scrollbar and opens its whole list where it has one; Continue Watching
   items can be removed from it (hidden, [catalog.md](catalog.md#peoples-data)).
+  One taken off goes at once and stays off while that saves, even if the page
+  reads Home again meanwhile. Focus goes to the next card, or to Undo after the
+  last. Undo keeps focus until the card is back, then the card gets it.
 - **Status** in one place above the rows. A move from Plex leads with
   its step and the first scan it waits on as its progress
   ([moving-in.md](moving-in.md#progress-and-the-report)). Otherwise
@@ -2672,6 +2675,8 @@ confirmed web-client session:
   sidebar link, then a top bar control if the sidebar is hidden. Left can
   reach the sidebar during loading. A late response leaves a choice the
   viewer has already made alone. An open dialog keeps focus inside it.
+  Where a question's button goes once its yes has been acted on (Forget,
+  Take away), focus moves to the control nearest it, with a keyboard too.
   A menu opened by its trigger (How it plays, More) is brought into sight
   whole, below the top bar and clear of search, no taller than the room
   there; its choices scroll within it, and moving focus among them

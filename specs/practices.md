@@ -304,6 +304,11 @@ Checked by hand, in two tiers:
   `rust-cache` keeps the SQLx CLI with SQLite support and compiled
   dependencies. The job always migrates a new database and checks the
   workspace against it.
+- The Web workflow keeps the navigation tests' browsers, by Playwright's
+  version and the Ubuntu release, and the system packages they need, by the
+  runner image's version too. With none kept for the image, or if they don't
+  install, it downloads the packages from the runner's Ubuntu mirror. A pull request saves these for itself alone, and
+  can restore `main`'s.
 - The caches share a limit of 65 GB, set in the repository's Actions
   settings. After a push to `main`, the Server workflow deletes the
   replaced mbx caches of the jobs that keep incremental state (the server

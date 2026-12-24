@@ -94,23 +94,46 @@ jobs:
       - run: bun install --frozen-lockfile
         id: site
         working-directory: site
-      # The browsers are kept between runs, by the versions the lockfile
-      # names and the runner's image: WebKit is built for one Ubuntu release.
-      - run: echo "RUNNER_IMAGE=$ImageOS" >> "$GITHUB_ENV"
+      # The browsers and their system packages are kept between runs, by
+      # Playwright's version and the runner's: WebKit is built for one Ubuntu
+      # release, and which packages are missing depends on the image's version.
+      - run: |
+          echo "PLAYWRIGHT=$(node -p 'require("playwright-core/package.json").version')-$ImageOS" >> "$GITHUB_ENV"
+          echo "RUNNER_IMAGE=$ImageVersion" >> "$GITHUB_ENV"
+        working-directory: site
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: browsers
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ env.RUNNER_IMAGE }}-${{ hashFiles('site/bun.lock') }}
+          key: playwright-${{ env.PLAYWRIGHT }}
       - if: steps.browsers.outputs.cache-hit != 'true'
         run: node node_modules/playwright-core/cli.js install chromium webkit
         working-directory: site
-      # Their system packages still come from the runner's mirror, which has
-      # stalled a run: give up on it after four minutes and try once more.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/playwright-packages
+          key: playwright-packages-${{ env.PLAYWRIGHT }}-${{ env.RUNNER_IMAGE }}
+      # Kept packages install without the network (apt is given no sources),
+      # if they're whole. Otherwise they come from the runner's mirror, which
+      # has stalled runs: give up on it after four minutes and try once more.
       # As root, so the timeout also ends apt, which would keep its lock.
       - run: |
+          kept=~/.cache/playwright-packages
+          if [ -d "$kept" ]; then
+            if (cd "$kept" && sha256sum --quiet -c SHA256SUMS) &&
+              sudo apt-get install -y --no-install-recommends -o Dir::Etc::SourceList=/dev/null -o Dir::Etc::SourceParts=/dev/null "$kept"/*.deb; then
+              exit 0
+            fi
+            echo "::warning::The browsers' kept packages didn't install, so they're downloaded."
+          fi
           deps() { sudo timeout -k 10 240 "$(which node)" node_modules/playwright-core/cli.js install-deps chromium webkit; }
+          sudo apt-get clean
           deps || { sudo dpkg --configure -a || true; deps; }
+          # Saved only when none were kept for this image.
+          mkdir -p "$kept"
+          if ! { cp /var/cache/apt/archives/*.deb "$kept" && (cd "$kept" && sha256sum -- *.deb > SHA256SUMS); }; then
+            rm -rf "$kept"
+          fi
         working-directory: site
       - run: node capture/navigation.mjs
         working-directory: site
