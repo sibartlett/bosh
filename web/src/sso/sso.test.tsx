@@ -9,7 +9,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetDoorShown } from "../signin/Door";
 import { forgetShellShown } from "../shell/Shell";
 import { ratings } from "../limits/testing";
-import { at, serve, start, type Handler } from "../testing";
+import { at, DROPPED, serve, start, twoTabs, type Handler } from "../testing";
 import { browser, forgetArrival } from "./data";
 
 const ACCOUNT = "a0000000-0000-4000-8000-000000000001";
@@ -1338,4 +1338,24 @@ test("Email asks for a local second step only when the provider didn't check one
     provider: true,
     code: "123456",
   });
+});
+
+test("the password confirmed as another tab switches profile, nothing's unlinked, and that's said", async () => {
+  const UNLINK = `DELETE /api/v1/account/sign-in/links/${PROVIDER}`;
+  accountServer(
+    { password: true, links: [linked()] },
+    {
+      "POST /api/v1/auth/confirm": () => ({ status: 204 }),
+      [UNLINK]: () => ({ status: 200, body: { signed_out: 0 } }),
+    },
+  );
+  const { done, switchAfter } = twoTabs({ who: ownerMe });
+  const { client } = start("/account/sign-in");
+  await userEvent.click(await screen.findByRole("button", { name: "Unlink…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Unlink Authentik?" });
+  await userEvent.type(within(dialog).getByLabelText("Your password"), "right password");
+  switchAfter("POST /api/v1/auth/confirm", client);
+  await userEvent.click(within(dialog).getByRole("button", { name: "Unlink" }));
+  expect(await screen.findByText(DROPPED)).toBeTruthy();
+  expect(done.some((change) => change.endsWith(UNLINK))).toBe(false);
 });

@@ -8,7 +8,7 @@ import { forgetShellShown } from "../shell/Shell";
 import { closeLive } from "../player/store";
 import { playHls } from "./player/stream";
 import { regionName, regionNames } from "./region";
-import { at, events, me, serve, start, type Handler } from "../testing";
+import { at, DROPPED, events, me, serve, start, twoTabs, type Handler } from "../testing";
 
 // The picture itself: jsdom plays nothing, so the readers are stood in for.
 vi.mock("./player/stream", async (original) => {
@@ -911,4 +911,26 @@ test.each([
   start("/live");
   const link = await screen.findByRole("link", { name: /^Watch 101 World 24/ });
   expect(within(link).queryByText(region, { selector: "abbr" }) !== null).toBe(shown);
+});
+
+test("a group pinned while the one before is sent says it wasn't, once another tab switched profile", async () => {
+  const groups = Array.from({ length: 14 }, (_, i) => groupView(`g${i}`, `Group ${i}`, 10));
+  signedIn({
+    "GET /api/v1/live/groups": () => ({ status: 200, body: { favorites: 0, recent: 0, items: groups } }),
+    "GET /api/v1/live/start": () => ({
+      status: 200,
+      body: { favorites: false, recent: false, groups: ["g0"], pinned: false },
+    }),
+    "PUT /api/v1/live/pins": () => ({ status: 204 }),
+  });
+  const { done, switchAfter } = twoTabs();
+  const { client } = start("/live");
+  await userEvent.click(await screen.findByRole("button", { name: /Groups/ }));
+  const picker = await screen.findByRole("dialog", { name: "Groups" });
+  switchAfter("PUT /api/v1/live/pins", client);
+  // Both before anything is answered.
+  fireEvent.click(within(picker).getByRole("button", { name: "Pin Group 3" }));
+  fireEvent.click(within(picker).getByRole("button", { name: "Pin Group 5" }));
+  expect(await screen.findByText(DROPPED)).toBeTruthy();
+  expect(done).toEqual(["Sam: PUT /api/v1/live/pins"]);
 });

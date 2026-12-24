@@ -10,6 +10,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call, Failure, tryAgainIn } from "../api";
+import { inTurn } from "../askedAs";
 import { useHeldOpen } from "../account/parts";
 import { when } from "../format";
 import { Section } from "../settings/common";
@@ -274,8 +275,8 @@ function AskAgain(props: {
         props.onLeave?.();
         return goThrough(props.way.provider, props.purpose, { returnTo: "/account/sign-in" });
       }
-      if (asks) await call(api.POST("/api/v1/auth/confirm", { body: { password: typed } }));
-      await props.then?.();
+      const confirm = () => call(api.POST("/api/v1/auth/confirm", { body: { password: typed } }));
+      await inTurn([...(asks ? [confirm] : []), ...(props.then ? [props.then] : [])]);
     },
     // Done here (an unlink), it closes, and the page says what changed; going to the provider, it waits.
     onSuccess: () => {

@@ -15,9 +15,9 @@ import { api, call, Failure, type Me } from "./api";
 import {
   forNow,
   forgetTakenUp,
+  inTurn,
   isDropped,
   onSwitchedElsewhere,
-  PROFILE,
   profileTakenUp,
   savedBeforeSwitching,
   SWITCHED,
@@ -33,7 +33,7 @@ import { uploadBackup } from "./settings/backups";
 import { askWho, nowWatching, useSwitchProfile } from "./signin/session";
 import { fetchSubtitles } from "./subtitles";
 import { Dialog } from "./ui";
-import { at, me, serve, settled, start, type Route } from "./testing";
+import { at, DROPPED, kid, me, serve, settled, start, twoTabs, type Route } from "./testing";
 
 vi.mock("hls.js", () => ({ default: class {} }));
 /** Whose the player of a download kept here was, each time one closed. */
@@ -47,7 +47,6 @@ vi.mock("./downloads/OfflinePlayer", () => ({
   },
 }));
 
-const kid = { ...me, profile: { id: "kid", name: "Kid", role: "member" } };
 const alex = { ...me, profile: { id: "alex", name: "Alex", role: "member" } };
 
 /** A promise settled by hand. */
@@ -76,8 +75,6 @@ const title = (id: string, more: object = {}) => ({
  */
 function household(more: Record<string, Route> = {}) {
   const session = { who: me as typeof me };
-  const done: string[] = [];
-  const refused: string[] = [];
   serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: session.who }),
@@ -98,19 +95,7 @@ function household(more: Record<string, Route> = {}) {
     }),
     ...more,
   });
-  const answer = globalThis.fetch;
-  vi.stubGlobal("fetch", (request: Request) => {
-    const route = `${request.method} ${new URL(request.url).pathname}`;
-    const named = request.headers.get(PROFILE);
-    if (named && named !== session.who.profile.id) {
-      refused.push(route);
-      const body = JSON.stringify({ code: SWITCHED, message: "The server can't answer that now. Try again." });
-      return Promise.resolve(new Response(body, { status: 409 }));
-    }
-    if (request.method !== "GET") done.push(`${session.who.profile.name}: ${route}`);
-    return answer(request);
-  });
-  return { session, done, refused };
+  return twoTabs(session);
 }
 
 /** Each time the page draws, whose name it has over whose title; and each time the cache changes, the same of what it holds. */
@@ -663,34 +648,25 @@ describe("a switch here", () => {
   });
 });
 
-const SAID = "Bosh switched to another profile in another tab, so this wasn't saved.";
-
-/** Another tab switches to `who`, and this one hears of it. */
-async function switchElsewhere(client: QueryClient, session: { who: unknown }, who: typeof kid) {
-  session.who = who;
-  await act(() => client.invalidateQueries({ queryKey: ["me"] }));
-  await screen.findByRole("button", { name: `User menu for ${who.profile.name}` });
-}
-
 describe("the player, as another tab switches profile", () => {
   test.each(["/play/Heat", "/play/Heat/downloaded", "/live/watch/c1"])("%s goes Home", async (path) => {
-    const { session } = household();
+    const { switchTo } = household();
     const { client } = start(path);
     await waitFor(() => expect(client.getQueryData(["me"])).toBeTruthy());
     await settled(client);
     expect(at.current).toBe(path);
-    await switchElsewhere(client, session, kid);
+    await switchTo(kid, client);
     expect(await screen.findByRole("link", { name: "Bluey, 1995" })).toBeTruthy();
     expect(at.current).toBe("/");
     // Nothing the person asked for was dropped.
-    expect(screen.queryByText(SAID)).toBeNull();
+    expect(screen.queryByText(DROPPED)).toBeNull();
     // Where the film got to is noted as it closes: for the one who watched it.
     if (path.endsWith("downloaded")) expect(closedFor[0]).toBe("p");
   });
 });
 
 describe("a change dropped by a switch in another tab", () => {
-  const notices = () => screen.queryAllByText(SAID);
+  const notices = () => screen.queryAllByText(DROPPED);
 
   test("is said once, however many drop, by an alert, until the next page", async () => {
     const { session, refused } = household({
@@ -705,7 +681,7 @@ describe("a change dropped by a switch in another tab", () => {
     expect(refused.filter((route) => route.startsWith("PUT"))).toHaveLength(2);
     await screen.findByRole("button", { name: "User menu for Kid" });
     await waitFor(() => expect(notices()).toHaveLength(1));
-    expect(within(screen.getByRole("main")).getByRole("alert").textContent).toBe(SAID);
+    expect(within(screen.getByRole("main")).getByRole("alert").textContent).toBe(DROPPED);
     act(() => at.navigate("/my-list"));
     await waitFor(() => expect(notices()).toHaveLength(0));
   });
@@ -730,29 +706,31 @@ describe("a change dropped by a switch in another tab", () => {
     takeUp("p");
     const stop = onSwitchedElsewhere(async () => void (session.who = me));
     session.who = kid;
-    await expect(call(api.PUT("/api/v1/live/pins", { body: { groups: [] } }))).rejects.toMatchObject({ message: SAID });
+    await expect(call(api.PUT("/api/v1/live/pins", { body: { groups: [] } }))).rejects.toMatchObject({
+      message: DROPPED,
+    });
     expect(isDropped()).toBe(false);
     stop();
   });
 
   test("a playlist not saved yet, as the editor can't ask", async () => {
-    const { session } = household();
+    const { switchTo } = household();
     const { client } = start("/playlists/new");
     await userEvent.type(await screen.findByRole("textbox", { name: "Name" }), "Rainy days");
-    await switchElsewhere(client, session, kid);
+    await switchTo(kid, client);
     await waitFor(() => expect(notices()).toHaveLength(1));
     // Nothing typed since: another switch has nothing to say, and this one stays to be read.
-    await switchElsewhere(client, session, alex);
+    await switchTo(alex, client);
     expect(notices()).toHaveLength(1);
   });
 
   test("a download removed on another device, its Undo still offered", async () => {
-    const { session, done } = household({ "DELETE /api/v1/conversions/d1": () => ({ status: 204 }) });
+    const { switchTo, done } = household({ "DELETE /api/v1/conversions/d1": () => ({ status: 204 }) });
     const { client } = start("/");
     await screen.findByRole("link", { name: "Heat, 1995" });
     const gone = renderHook(() => useGone()).result;
     act(() => gone.current[1]("d1", true));
-    await switchElsewhere(client, session, kid);
+    await switchTo(kid, client);
     await waitFor(() => expect(notices()).toHaveLength(1));
     expect(gone.current[0].size).toBe(0);
     expect(done).toEqual([]);
@@ -808,6 +786,75 @@ describe("a change dropped by a switch in another tab", () => {
     vi.stubGlobal("navigator", { credentials: { create: close } });
     await makePasskey({ publicKey: { challenge: "AAAA", user: { id: "AAAA" } } }).catch(() => undefined);
     expect(isDropped()).toBe(false);
+  });
+});
+
+describe("a change of several requests", () => {
+  const pins = () => call(api.PUT("/api/v1/live/pins", { body: { groups: [] } }));
+  const listed = () =>
+    call(api.PUT("/api/v1/works/{id}/my-list", { params: { path: { id: "w1" } }, body: { listed: true } }));
+  const PINS = "PUT /api/v1/live/pins";
+  const LISTED = "PUT /api/v1/works/w1/my-list";
+  const pair = async (more: Record<string, Route> = {}) => {
+    const tabs = household({
+      [PINS]: () => ({ status: 204 }),
+      [LISTED]: () => ({ status: 200, body: { listed: true } }),
+      ...more,
+    });
+    const client = new QueryClient();
+    takeUp("p");
+    onSwitchedElsewhere(() => askWho(client));
+    // Shown by the page, so it's asked again.
+    const asked = { queryKey: ["me"], queryFn: () => askWho(client) };
+    await client.fetchQuery(asked);
+    new QueryObserver(client, asked).subscribe(() => {});
+    return { ...tabs, client };
+  };
+
+  test("stopped between two by another tab's switch says so, and sends no more", async () => {
+    const { client, done, refused, switchAfter } = await pair();
+    switchAfter(PINS, client);
+    await expect(inTurn([pins, listed])).rejects.toMatchObject({ code: SWITCHED });
+    expect(isDropped()).toBe(true);
+    expect(done).toEqual([`Sam: ${PINS}`]);
+    expect(refused).toEqual([]);
+  });
+
+  test("so does what it only read first", async () => {
+    const { client, done, switchAfter } = await pair();
+    switchAfter("GET /api/v1/libraries", client);
+    await expect(inTurn([() => call(api.GET("/api/v1/libraries")), pins])).rejects.toMatchObject({ code: SWITCHED });
+    expect(isDropped()).toBe(true);
+    expect(done).toEqual([]);
+  });
+
+  test("made whole before the switch, though its last answer comes after, says nothing", async () => {
+    const { client, done, switchAfter } = await pair();
+    switchAfter(LISTED, client);
+    await expect(inTurn([pins, listed])).rejects.toMatchObject({ code: SWITCHED });
+    expect(isDropped()).toBe(false);
+    expect(done).toEqual([`Sam: ${PINS}`, `Sam: ${LISTED}`]);
+  });
+
+  test("refused for a reason of its own, heard after the switch, says so too", async () => {
+    const { client, switchAfter } = await pair({ [LISTED]: () => ({ status: 422, body: { code: "invalid" } }) });
+    switchAfter(LISTED, client);
+    await expect(inTurn([pins, listed])).rejects.toMatchObject({ code: SWITCHED });
+    expect(isDropped()).toBe(true);
+  });
+
+  test("failed by itself goes no further, and says nothing of a switch", async () => {
+    const { done } = await pair();
+    const failed = () => Promise.reject(new Error("No."));
+    await expect(inTurn([failed, pins])).rejects.toThrow("No.");
+    expect(isDropped()).toBe(false);
+    expect(done).toEqual([]);
+  });
+
+  test("is one profile's to the end, and answers as its last does", async () => {
+    const { done } = await pair();
+    expect(await inTurn([pins, listed])).toEqual({ listed: true });
+    expect(done).toEqual([`Sam: ${PINS}`, `Sam: ${LISTED}`]);
   });
 });
 
@@ -887,7 +934,7 @@ describe("a new picture in the collection editor, as it's saved", () => {
       ...done.slice(2),
     ]);
     expect(done[2]).toBe("Sam: POST /api/v1/auth/switch");
-    expect(screen.queryByText(SAID)).toBeNull();
+    expect(screen.queryByText(DROPPED)).toBeNull();
   });
 
   test("refused, stops the switch, and says why", async () => {
@@ -906,10 +953,10 @@ describe("a new picture in the collection editor, as it's saved", () => {
   });
 
   test("is dropped by a switch in another tab, and that's said", async () => {
-    const { client, session, done, first } = await saving();
-    await switchElsewhere(client, session, kid);
+    const { client, switchTo, done, first } = await saving();
+    await switchTo(kid, client);
     first.settle();
-    expect(await screen.findByText(SAID)).toBeTruthy();
+    expect(await screen.findByText(DROPPED)).toBeTruthy();
     expect(done).toEqual(["Sam: PATCH /api/v1/collections/c1"]);
   });
 });

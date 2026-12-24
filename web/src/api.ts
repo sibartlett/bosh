@@ -82,7 +82,11 @@ export async function fetchApi(request: Request, byItself = false): Promise<Resp
   for (let sent = 1; ; sent++) {
     const response = await globalThis.fetch(request);
     askedFor.set(response, profile);
-    if (!(await refusedWith(response, 409, SWITCHED))) return response;
+    if (!(await refusedWith(response, 409, SWITCHED))) {
+      // Refused for a reason of its own, which nobody's left to hear; not what's gone (`404`), with nothing to lose.
+      if (asked && !response.ok && response.status !== 404) noteIfMovedOn(profile);
+      return response;
+    }
     if (!movedOnFrom(profile)) await hearWhoItIs();
     if (asked) return dropped(profile, asked);
     if (!read || sent === READ_AT_MOST || movedOnFrom(profile)) return response;

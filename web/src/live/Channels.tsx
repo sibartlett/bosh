@@ -9,6 +9,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call } from "../api";
+import { inTurn } from "../askedAs";
 import { caseless } from "../caseless";
 import { count } from "../format";
 import { AreaHead, asError, useFlash, useSay } from "../settings/common";
@@ -712,15 +713,17 @@ function EditChannel(props: {
   });
   // Back to the provider's: what's set here cleared, then its feeds unpinned.
   const release = useMutation({
-    mutationFn: async () => {
-      await call(
-        api.PATCH("/api/v1/live/lineup/{id}", {
-          params: { path: { id: c.id } },
-          body: { name: "", number: "", clear_group: true, clear_guide: true },
-        }),
-      );
-      await call(api.POST("/api/v1/live/lineup/{id}/release", { params: { path: { id: c.id } } }));
-    },
+    mutationFn: () =>
+      inTurn([
+        () =>
+          call(
+            api.PATCH("/api/v1/live/lineup/{id}", {
+              params: { path: { id: c.id } },
+              body: { name: "", number: "", clear_group: true, clear_guide: true },
+            }),
+          ),
+        () => call(api.POST("/api/v1/live/lineup/{id}/release", { params: { path: { id: c.id } } })),
+      ]),
     onSuccess: () => props.onDone(t("channels.releasedSaid", { name: c.name })),
   });
   const submit = (event: FormEvent) => {

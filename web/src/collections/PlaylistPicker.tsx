@@ -10,6 +10,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState, type FormEvent, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Failure } from "../api";
+import { inTurn } from "../askedAs";
 import { count } from "../format";
 import { cx } from "../ui";
 import { allEntries, change, playlistsQuery, refreshPlaylists, workPlaylistsQuery, type Playlist } from "./data";
@@ -44,9 +45,10 @@ export function PlaylistPicker(props: {
         return t("picker.added", { name: playlist.title, number: count(playlist.count + answer.items.length) });
       }
       // Its last entry in the whole playlist, read anew: every page, not what a page has loaded.
-      const entries = await allEntries(playlist.id);
-      const entry = [...entries].reverse().find((e) => e.work.id === props.work);
-      if (entry) await change.removeEntry(playlist.id, entry.id);
+      await inTurn([
+        async () => (await allEntries(playlist.id)).reverse().find((e) => e.work.id === props.work),
+        async (entry) => entry && change.removeEntry(playlist.id, entry.id),
+      ]);
       return t("picker.removed", { name: playlist.title });
     },
     settle: () => refreshPlaylists(client),
