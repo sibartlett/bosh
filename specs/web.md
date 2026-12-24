@@ -2179,6 +2179,13 @@ Connections, Other apps) and Upkeep (Backups, Logs). An area is added to
 Settings when it's built, not shown early: Sharing joins People, Servers
 This server, and Notifications Upkeep, with their phases.
 
+The forms that add a library or a Live TV source, make an invitation, set
+up an address, trust a reverse proxy, connect Radarr or Sonarr, or sign in
+to Schedules Direct or Plex take focus to the first field in error once
+the error is drawn. When the server refuses one, focus stays with someone
+who has gone on to something else meanwhile, and a failure of no field
+moves nothing.
+
 Leaving the mail server's form, Schedules Direct's sign-in, or adding a
 library or a Live TV source while it saves (Cancel, Back or another page)
 doesn't undo the save: what was saved is listed, and nobody is brought

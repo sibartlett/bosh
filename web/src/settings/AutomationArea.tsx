@@ -28,8 +28,9 @@ import {
   Notice,
   Problem,
   Skeleton,
+  useErrorFocus,
 } from "../ui";
-import { AreaHead, Section, useFlash, useSay } from "./common";
+import { AreaHead, fieldError, Section, useFlash, useSay } from "./common";
 import { connectionsQuery, type Connection } from "./tmdb";
 
 /** The services, by their integrations' ids. */
@@ -467,6 +468,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
   const [found, setFound] = useState<Said[] | null>(saved ? [] : null);
   const [failed, setFailed] = useState<Said | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [nameRefused, setNameRefused] = useState<Error | null>(null);
   const [profile, setProfile] = useState(setting(saved, "quality_profile"));
   const [root, setRoot] = useState(setting(saved, "root_folder"));
   const [removing, setRemoving] = useState(false);
@@ -541,7 +543,12 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
   const refused = (error: Error) => {
     const why = whyNot(error);
     if (why) setFailed(why);
-    else setProblem(error.message);
+    else if (fieldError(error, "name")) {
+      setNameRefused(error);
+      // Neither is known of what was just sent.
+      setFailed(null);
+      setProblem(null);
+    } else setProblem(error.message);
   };
   const test = useMutation({
     mutationFn: async () => {
@@ -561,6 +568,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
     onMutate: () => {
       setFailed(null);
       setProblem(null);
+      setNameRefused(null);
     },
     onSuccess: (answer) => {
       if (!saved && left.current) {
@@ -580,6 +588,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
     onError: refused,
   });
   const save = useMutation({
+    onMutate: () => setNameRefused(null),
     mutationFn: async () => {
       const chosen = {
         ...settings(),
@@ -619,6 +628,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
     },
     onError: refused,
   });
+  const [form] = useErrorFocus({ error: nameRefused, isPending: test.isPending || save.isPending });
   const drop = useMutation({
     mutationFn: () => call(api.DELETE("/api/v1/connections/{id}", { params: { path: { id } } })),
     onSuccess: () => {
@@ -653,10 +663,11 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
         title={saved ? t("automation.editTitle", { name: saved.name }) : t("automation.add", { name })}
         back={{ to: back, label: t("automation.back") }}
       />
-      <form onSubmit={submit} noValidate className="flex max-w-[36rem] flex-col gap-5">
+      <form ref={form} onSubmit={submit} noValidate className="flex max-w-[36rem] flex-col gap-5">
         <Field
           label={t("automation.name")}
           value={label}
+          error={fieldError(nameRefused, "name")}
           onChange={(e) => setTyped(e.target.value)}
           autoComplete="off"
         />

@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 import { t } from "../i18n";
 import { Section } from "../settings/common";
 import { cx, Icon, NamesIn } from "../ui";
+import { FieldProblem } from "./parts";
 import { hasLabel, LABELS_AT_MOST, sameLabel, shownApply, type ShowMode } from "./data";
 
 export type LabelChoice = { hidden: string[]; shown: string[]; show: ShowMode };
@@ -109,17 +110,14 @@ export function Labels(props: {
           aria-expanded={open}
           aria-controls={`${id}-body`}
           onClick={toggle}
+          aria-describedby={props.error && `${id}-error`}
+          data-in-error={props.error ? "" : undefined}
           className="inline-flex min-h-9 cursor-pointer items-center rounded-md border border-line-control px-3 text-sm font-semibold text-ink hover:bg-well pointer-coarse:min-h-[44px]"
         >
           {open ? t("labels.done") : anySet ? t("labels.change") : t("labels.add")}
         </button>
       </div>
-      {props.error && (
-        <p role="alert" className="flex items-center gap-1.5 text-sm text-danger">
-          <Icon name="alert" className="size-4" />
-          {props.error}
-        </p>
-      )}
+      <FieldProblem id={`${id}-error`} error={props.error} />
       <div id={`${id}-body`} hidden={!open} className="flex flex-col gap-5">
         <Group icon="hidden" heading={t("labels.hideTitle")}>
           <Chips

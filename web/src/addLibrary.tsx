@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call, Failure } from "./api";
-import { Button, Field, fieldsOf, FolderPicker, Problem } from "./ui";
+import { Button, Field, fieldsOf, FolderPicker, Problem, useErrorFocus } from "./ui";
 
 /** The kinds of library, named by `common:libraryKinds`. */
 const kinds = ["movies", "shows", "music", "audiobooks", "podcasts", "videos"] as const;
@@ -40,6 +40,7 @@ export function AddLibrary({
       void client.invalidateQueries({ queryKey: ["home"] });
     },
   });
+  const [form] = useErrorFocus(add);
   if (!open) {
     return (
       <Button kind={kind} icon="plus" onClick={() => setOpen(true)}>
@@ -51,6 +52,7 @@ export function AddLibrary({
   const submit = (event: FormEvent<HTMLFormElement>) => add.mutate(fieldsOf(event));
   return (
     <form
+      ref={form}
       onSubmit={submit}
       aria-label={t("addLibrary.title")}
       className="flex w-full max-w-[34rem] flex-col gap-5 rounded-lg border border-line bg-raised p-6 text-left"

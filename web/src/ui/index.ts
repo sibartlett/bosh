@@ -11,6 +11,7 @@ export { showModal } from "./modal";
 export { NamesIn } from "./NamesIn";
 export { inDragOrder, useDragOrder } from "./dragOrder";
 export { EmptyState } from "./EmptyState";
+export { focusFirst, useErrorFocus } from "./errorFocus";
 export { controlClass, Field, fieldsOf } from "./Field";
 export { FolderPicker } from "./FolderPicker";
 export { Icon, kindIcon, type IconName } from "./Icon";

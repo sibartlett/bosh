@@ -13,6 +13,8 @@ export function Segmented<T extends string>(props: {
   /** Each choice's label, and, where the label is short ("24 hours"), what it says in full to screen readers. */
   choices: { value: T; label: string; spoken?: string; disabled?: boolean }[];
   onChange: (value: T) => void;
+  /** The id of what's wrong with it: the chosen one takes focus as the field in error. */
+  errorId?: string;
 }) {
   const name = useId();
   return (
@@ -40,6 +42,8 @@ export function Segmented<T extends string>(props: {
               checked={props.value === choice.value}
               disabled={choice.disabled}
               aria-label={choice.spoken}
+              aria-describedby={props.errorId}
+              data-in-error={props.errorId && props.value === choice.value ? "" : undefined}
               onChange={() => props.onChange(choice.value)}
               className="sr-only"
             />

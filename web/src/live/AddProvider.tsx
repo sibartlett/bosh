@@ -12,7 +12,19 @@ import { count } from "../format";
 import { lookForLineup } from "../shell/liveEntry";
 import { AreaHead, asError, fieldError } from "../settings/common";
 import { connectionsQuery } from "../settings/tmdb";
-import { Button, buttonClass, cx, Field, Icon, Notice, NumberStepper, Problem, Spinner, Segmented } from "../ui";
+import {
+  Button,
+  buttonClass,
+  cx,
+  Field,
+  Icon,
+  Notice,
+  NumberStepper,
+  Problem,
+  Spinner,
+  Segmented,
+  useErrorFocus,
+} from "../ui";
 import {
   discoverQuery,
   factsLine,
@@ -57,6 +69,8 @@ export function AddProvider() {
     setFields({ ...fields, [name]: value });
     setMissing(missing.filter((m) => m !== name));
     test.reset();
+    // What it was refused for is being put right.
+    if (fieldError(add.error, name)) add.reset();
   };
   const settings = (): Record<string, string> | null => {
     const v = (name: string) => (fields[name] ?? "").trim();
@@ -74,7 +88,10 @@ export function AddProvider() {
         return need([source]) ? { [source]: v(source) } : null;
       case "hdhomerun":
         if (!manual && chosenTuner) return { address: chosenTuner.address, device_id: chosenTuner.device_id };
-        return need(["address"]) ? { address: v("address") } : null;
+        if (need(["address"])) return { address: v("address") };
+        // The field in error is shown, to take focus, unless a tuner may still be found.
+        if (!found.isPending) setManual(true);
+        return null;
     }
   };
   const test = useMutation({
@@ -106,10 +123,17 @@ export function AddProvider() {
       void client.invalidateQueries({ queryKey: connectionsQuery.queryKey });
     },
   });
+  const [form, toError] = useErrorFocus(add);
+  const incomplete = () => {
+    // What a test refused marks its field too.
+    if (test.error) test.reset();
+    toError();
+  };
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const body = settings();
-    if (!body || add.isPending) return;
+    if (!body) return incomplete();
+    if (add.isPending) return;
     add.mutate(body, {
       // Not once the page has been left, or another kind chosen.
       onSuccess: ({ provider: p }) => {
@@ -123,7 +147,8 @@ export function AddProvider() {
   };
   const runTest = () => {
     const body = settings();
-    if (body) test.mutate(body);
+    if (!body) return incomplete();
+    test.mutate(body);
   };
   const kindChange = (next: Kind) => {
     setFields({});
@@ -144,7 +169,7 @@ export function AddProvider() {
         line={t("add.line", { channels: count(LARGE.channels), groups: count(LARGE.groups) })}
       />
       {large && <Steps steps={[t("add.steps.connect"), t("add.steps.choose")]} at={0} />}
-      <form onSubmit={submit} noValidate className="flex max-w-[44rem] flex-col gap-6">
+      <form ref={form} onSubmit={submit} noValidate className="flex max-w-[44rem] flex-col gap-6">
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-2 text-sm font-semibold text-ink-soft">{t("add.kind")}</legend>
           <div className="grid gap-3 sm:grid-cols-3">
@@ -182,6 +207,7 @@ export function AddProvider() {
             placeholder={t(`add.namePlaceholder.${kind}`)}
             onChange={(e) => set("name", e.target.value)}
             hint={t("add.nameHint")}
+            error={fieldError(add.error, "name")}
             autoComplete="off"
           />
         )}
@@ -365,7 +391,7 @@ export function AddProvider() {
           )}
           {test.error != null && <Notice tone="problem" title={asError(test.error).message} live={false} />}
         </div>
-        {add.error != null && <Problem error={asError(add.error)} />}
+        {add.error != null && !fieldError(add.error, "name") && <Problem error={asError(add.error)} />}
         <div className="flex flex-wrap items-center gap-3">
           <Button kind="secondary" icon="check" busy={test.isPending && t("providers.testing")} onClick={runTest}>
             {t("providers.test")}

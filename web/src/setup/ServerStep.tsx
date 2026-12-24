@@ -20,8 +20,7 @@ import {
 } from "../settings/tmdb";
 import { Lede, Panel, Title } from "../signin/Door";
 import { serverQuery } from "../signin/session";
-import { Field, Icon, Problem, Skeleton } from "../ui";
-import { focusFirst } from "./FirstAccount";
+import { Field, focusFirst, Icon, Problem, Skeleton } from "../ui";
 import { SkipOnly, StepActions, type StepProps } from "./SetupPage";
 
 export function ServerStep(props: StepProps) {
