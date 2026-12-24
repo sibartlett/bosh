@@ -211,6 +211,10 @@ html:is(.tv, .pad) .film-banner .back.on-art {
       width 0.2s ease-out,
       box-shadow 0.2s ease-out;
   }
+  /* The list inside is what scrolls. */
+  .tv .rail nav {
+    scrollbar-width: none;
+  }
   .tv .rail-head {
     padding: 0 0 40px;
     justify-content: center;
