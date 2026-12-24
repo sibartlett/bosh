@@ -262,8 +262,9 @@ pub(crate) fn cover_works(picks: &[Uuid], first: &[Uuid], has_poster: impl Fn(&U
 
 /// Each collection's cover works, from its first works with a poster
 /// (`firsts`, oldest collection first): those no collection before it
-/// shows, in order, topped up with the rest.
-pub(crate) fn pick(firsts: &[(Uuid, Vec<Uuid>)]) -> HashMap<Uuid, Vec<Uuid>> {
+/// shows, in order, topped up with the rest. One with a poster of its own
+/// (`chosen_for`) gets what it would have without it, and shows none.
+pub(crate) fn pick(firsts: &[(Uuid, Vec<Uuid>)], chosen_for: impl Fn(&Uuid) -> bool) -> HashMap<Uuid, Vec<Uuid>> {
     let mut used = HashSet::new();
     let mut picks = HashMap::with_capacity(firsts.len());
     for (collection, first) in firsts {
@@ -277,7 +278,9 @@ pub(crate) fn pick(firsts: &[(Uuid, Vec<Uuid>)]) -> HashMap<Uuid, Vec<Uuid>> {
                 chosen.push(*work);
             }
         }
-        used.extend(chosen.iter().copied());
+        if !chosen_for(collection) {
+            used.extend(chosen.iter().copied());
+        }
         picks.insert(*collection, chosen);
     }
     picks
@@ -485,19 +488,9 @@ impl Catalog {
                 return Ok(kept.picks.clone());
             }
         }
-        let picks = Arc::new(self.make_picks(library, None).await?);
-        let mut kept = self.cover_picks.lock().unwrap_or_else(PoisonError::into_inner);
-        kept.insert(library, KeptPicks { at: now, mark, picks: picks.clone() });
-        Ok(picks)
-    }
-
-    /// The picks of `library`'s collections without a chosen poster, and of
-    /// `also` as if it had none.
-    async fn make_picks(&self, library: Uuid, also: Option<Uuid>) -> Result<HashMap<Uuid, Vec<Uuid>>, CatalogError> {
         let mut collections = self.library_collections(library).await?;
         let ids: Vec<Uuid> = collections.iter().map(|c| c.id).collect();
         let art = self.collection_art(&ids).await?;
-        collections.retain(|c| Some(c.id) == also || art.get(&c.id).is_none_or(|a| a.poster == ArtChoice::Automatic));
         collections.sort_by_key(|c| (c.created, c.id));
         let counts = self.collection_counts(&Access::everything(), Uuid::nil(), &collections, FIRST_READ).await?;
         let mut all: Vec<Uuid> = counts.values().flat_map(|(_, works)| works.iter().copied()).collect();
@@ -511,7 +504,10 @@ impl Catalog {
                 (c.id, first.iter().filter(|w| posters.contains_key(w)).copied().collect())
             })
             .collect();
-        Ok(pick(&firsts))
+        let picks = Arc::new(pick(&firsts, |c| art.get(c).is_some_and(|a| a.poster != ArtChoice::Automatic)));
+        let mut kept = self.cover_picks.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.insert(library, KeptPicks { at: now, mark, picks: picks.clone() });
+        Ok(picks)
     }
 
     /// `collections` as a profile with `access` sees them: how many works
@@ -624,11 +620,7 @@ impl Catalog {
     ) -> Result<Option<ComposedCover>, CatalogError> {
         let counts = self.collection_counts(access, profile, std::slice::from_ref(collection), FIRST_READ).await?;
         let first = counts.get(&collection.id).map(|(_, works)| works.clone()).unwrap_or_default();
-        // With a poster chosen it has no picks: those it would get.
-        let mut picks = self.cover_picks(collection.library).await?;
-        if !picks.contains_key(&collection.id) {
-            picks = Arc::new(self.make_picks(collection.library, Some(collection.id)).await?);
-        }
+        let picks = self.cover_picks(collection.library).await?;
         let posters = self.chosen_pictures(&first, "poster").await?;
         let picked = picks.get(&collection.id).map_or(&[][..], Vec::as_slice);
         let works = cover_works(picked, &first, |w| posters.contains_key(w));
@@ -784,13 +776,13 @@ mod tests {
             (Uuid::from_u128(101), works.clone()),
             (Uuid::from_u128(102), works[..5].to_vec()),
         ];
-        let picks = pick(&firsts);
+        let picks = pick(&firsts, |_| false);
         assert_eq!(picks[&Uuid::from_u128(100)], works[..4]);
         assert_eq!(picks[&Uuid::from_u128(101)], works[4..8]);
         // Nothing new left for the third: its first five, the one no
         // collection showed... none: topped up in its order.
         assert_eq!(picks[&Uuid::from_u128(102)], works[..4]);
-        let few = pick(&[(Uuid::from_u128(1), works[..2].to_vec())]);
+        let few = pick(&[(Uuid::from_u128(1), works[..2].to_vec())], |_| false);
         assert_eq!(few[&Uuid::from_u128(1)], works[..2]);
     }
 

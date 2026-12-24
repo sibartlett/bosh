@@ -634,7 +634,7 @@ test("switching profile from the editor with changes asks first, before a PIN, a
     }),
     "POST /api/v1/auth/switch": (body) => {
       const { profile, pin } = body as { profile: string; pin: string | null };
-      if (profile === "r" && pin !== "1234") return { status: 403, body: { code: "pin_wrong", message: "Wrong." } };
+      if (profile === "r" && pin !== "1234") return { status: 422, body: { code: "wrong_pin", message: "Wrong." } };
       now = profile;
       return { status: 200, body: watching() };
     },

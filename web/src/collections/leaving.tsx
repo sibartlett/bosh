@@ -11,8 +11,8 @@ import { guardBack } from "../shell/dialogHistory";
 import { AskFirst } from "../ui";
 import { followLink, linkLeaving } from "../ui/backOut";
 
-/** How long Back may take to leave before the page is taken as staying: there was nowhere to go. */
-const STAYED_MS = 3000;
+/** How long a Back that was agreed to may take to leave. */
+const LEAVING_MS = 3000;
 
 /** The link an ordinary click in `event` leaves this page by, if it's one to stop. */
 function leavingBy(event: MouseEvent, here: string): HTMLAnchorElement | null {
@@ -61,36 +61,30 @@ export function useLeaving(unsaved: boolean, said: string) {
     // The latest way out asked for is the one Leave takes (the search
     // field asks again with each key).
     const ask = (leave: () => void, stay?: () => void) => setAsked((was) => ({ leave, stay: stay ?? was?.stay }));
+    asking = ask;
+    // Back may go to another site, which the browser would ask about again.
+    let leftAt = -Infinity;
     const unload = (event: BeforeUnloadEvent) => {
+      if (performance.now() - leftAt < LEAVING_MS) return;
       event.preventDefault();
       // Older browsers ask only with this set.
       event.returnValue = "";
     };
-    let unguard = () => {};
-    let stayed: ReturnType<typeof setTimeout> | undefined;
-    const listen = () => {
-      asking = ask;
-      // Before the router's own handler sees the click.
-      document.addEventListener("click", click, true);
-      window.addEventListener("beforeunload", unload);
-      unguard = guardBack((back) =>
-        ask(() => {
-          // Back may go to another site, which the browser would ask about again.
-          stop();
-          back();
-          stayed = setTimeout(listen, STAYED_MS);
-        }),
-      );
-    };
-    const stop = () => {
-      clearTimeout(stayed);
+    const unguard = guardBack((back) =>
+      ask(() => {
+        leftAt = performance.now();
+        back();
+      }),
+    );
+    // Before the router's own handler sees the click.
+    document.addEventListener("click", click, true);
+    window.addEventListener("beforeunload", unload);
+    return () => {
       if (asking === ask) asking = null;
+      unguard();
       document.removeEventListener("click", click, true);
       window.removeEventListener("beforeunload", unload);
-      unguard();
     };
-    listen();
-    return stop;
   }, [unsaved, here]);
   return asked === null ? null : (
     <AskFirst

@@ -118,14 +118,19 @@ function At(props: { saving?: boolean; addressed?: boolean }) {
   );
 }
 
-/** /before, then /page, with its dialog open. */
-async function opened(props: { saving?: boolean; addressed?: boolean } = {}) {
+/** /before, then the page `link` goes to. */
+async function goneTo(link: string, props: { saving?: boolean; addressed?: boolean } = {}) {
   render(
     <BrowserRouter window={routerWindow()}>
       <At {...props} />
     </BrowserRouter>,
   );
-  await userEvent.click(screen.getByRole("link", { name: "The page" }));
+  await userEvent.click(screen.getByRole("link", { name: link }));
+}
+
+/** /before, then /page, with its dialog open. */
+async function opened(props?: { saving?: boolean; addressed?: boolean }) {
+  await goneTo("The page", props);
   await userEvent.click(screen.getByRole("button", { name: "Edit" }));
 }
 
@@ -303,13 +308,8 @@ test("a dialog its page's address opens leaves Back to the page", async () => {
 
 /** /before, then the page that asks, with `typed` in its field. */
 async function editing(typed = "Late Night") {
-  render(
-    <BrowserRouter window={routerWindow()}>
-      <At />
-    </BrowserRouter>,
-  );
-  await userEvent.click(screen.getByRole("link", { name: "The editor" }));
-  if (typed) await userEvent.type(title(), typed);
+  await goneTo("The editor");
+  await userEvent.type(title(), typed);
 }
 const title = () => screen.getByLabelText<HTMLInputElement>("Title");
 const leaving = "Leave without saving?";

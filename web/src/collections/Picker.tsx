@@ -33,6 +33,8 @@ export function useTicks<T extends { id: string }>(options: {
     } finally {
       busy.current.delete(item.id);
       await options.settle();
+      // Changed again meanwhile: that one's to settle.
+      if (busy.current.has(item.id)) return;
       setTicked((was) => {
         const { [item.id]: _gone, ...rest } = was;
         return rest;

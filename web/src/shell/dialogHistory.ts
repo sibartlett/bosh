@@ -34,17 +34,17 @@ const isOpen = () => document.querySelector(OPEN) !== null;
 type Ask = (leave: () => void) => void;
 /** The page that asks now, if one does. */
 let guard: Ask | null = null;
-/** Tells the history, once there is one, that a page began or stopped asking. */
-let guarded = () => {};
+/** Tells the history, once there is one, that a page began (true) or stopped asking. */
+let guarded: (began: boolean) => void = () => {};
 
 /** Has `ask` answer the browser's Back while no dialog is open, until what this gives is called. */
 export function guardBack(ask: Ask) {
   guard = ask;
-  guarded();
+  guarded(true);
   return () => {
     if (guard !== ask) return;
     guard = null;
-    guarded();
+    guarded(false);
   };
 }
 
@@ -221,11 +221,11 @@ function overHistory() {
     } else heard(event);
   });
 
-  // Opened, at once, while the press that did it still counts as the
-  // person's. Closed, in a moment: another may open, or the page be left,
+  // Opened (or the page changed), at once, while the press or key that did
+  // it still counts as the person's. Closed, in a moment: another may open, or the page be left,
   // in the same breath.
-  onModals((opened) => (opened ? settle() : settleSoon()));
-  guarded = () => (guard ? settle() : settleSoon());
+  guarded = (began) => (began ? settle() : settleSoon());
+  onModals(guarded);
   // Loaded again with a dialog open, or come back to: none is now. The
   // app may start after the page has shown.
   window.addEventListener("pageshow", () => settleSoon());

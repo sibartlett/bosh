@@ -18,7 +18,7 @@ use api::{Api, Auth, Viewer};
 use axum::body::Body;
 use axum::http::{HeaderMap, Method, Request, StatusCode};
 use axum::response::Response;
-use catalog::{Catalog, Mark, NewLibrary, NewLocation, PlayedTo, Probed};
+use catalog::{Access, Catalog, Mark, NewLibrary, NewLocation, PlayedTo, Probed};
 use context::{Context, ManualClock, SeededRandom};
 use http_body_util::BodyExt;
 use integrations::{Connections, Registry, Role, SecretKey};
@@ -329,28 +329,9 @@ impl Server {
         self.get("sam", &format!("/api/v1/playback/{session}/queue")).await
     }
 
-    /// Sam's playlist, `id`, of `works` in order.
-    async fn playlist(&self, id: u128, works: &[Uuid]) -> Uuid {
-        let playlist = Uuid::from_u128(id);
-        let mut tx = self.db.write().await.unwrap();
-        sqlx::query("INSERT INTO playlists (id, profile_id, title, created, seq) VALUES (?1, ?2, 'Mine', 0, 0)")
-            .bind(playlist)
-            .bind(SAM.profile)
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-        for (position, work) in works.iter().enumerate() {
-            sqlx::query("INSERT INTO playlist_entries (id, playlist_id, work_id, position) VALUES (?1, ?2, ?3, ?4)")
-                .bind(Uuid::from_u128(id * 100 + position as u128))
-                .bind(playlist)
-                .bind(work)
-                .bind(position as f64)
-                .execute(&mut *tx)
-                .await
-                .unwrap();
-        }
-        tx.commit().await.unwrap();
-        playlist
+    /// A playlist of Sam's, of `works` in order.
+    async fn playlist(&self, title: &str, works: &[Uuid]) -> Uuid {
+        self.catalog.add_playlist(&Access::everything(), SAM.profile, title, None, works).await.unwrap().id
     }
 
     async fn report(&self, session: &str, position_ms: i64) -> Value {
@@ -774,7 +755,7 @@ async fn a_whole_show_in_a_playlist_queues_its_next_episode_in_turn() {
     let [s1e1, s1e3, s0e1, s0e2] =
         [s.episode(1, 1).await, s.episode(1, 3).await, s.episode(0, 1).await, s.episode(0, 2).await];
     s.watched(SAM.profile, s1e1).await;
-    let playlist = s.playlist(600, &[s0e2, s.show, s0e1]).await;
+    let playlist = s.playlist("Mine", &[s0e2, s.show, s0e1]).await;
 
     let from = json!({ "from": { "kind": "playlist", "id": playlist, "at": 0 } });
     let session = s.play(s0e2, from).await["session"].as_str().unwrap().to_owned();
@@ -815,8 +796,8 @@ async fn an_episode_listed_alone_and_through_its_show_carries_on_from_the_one_pl
     let s = server().await;
     let [s1e1, s1e3, s0e1, s0e2] =
         [s.episode(1, 1).await, s.episode(1, 3).await, s.episode(0, 1).await, s.episode(0, 2).await];
-    let show_first = s.playlist(600, &[s.show, s0e2, s1e1, s0e1]).await;
-    let alone_first = s.playlist(601, &[s1e1, s.show, s0e1]).await;
+    let show_first = s.playlist("Show first", &[s.show, s0e2, s1e1, s0e1]).await;
+    let alone_first = s.playlist("Alone first", &[s1e1, s.show, s0e1]).await;
     let from = |playlist: Uuid, at: usize| json!({ "from": { "kind": "playlist", "id": playlist, "at": at } });
 
     // Added whole, it goes in at both places.
