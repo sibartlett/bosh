@@ -87,6 +87,8 @@ export default function LivePlayer(props: {
   onClose: () => void;
   /** Brings the small player back over the window. */
   onExpand: () => void;
+  /** A card arrived in the small player, which has no room to say why. */
+  onCard: () => void;
   /** Another channel, from the player: it opens afresh, in place of this one. */
   onSwitch: (channel: string, opened: WatchOpened) => void;
   /** The whole guide: the player shrinks, and the guide page opens. */
@@ -345,7 +347,7 @@ export default function LivePlayer(props: {
   // has no room for it.
   // Only a card that arrives: leaving one stops the channel (below).
   useEffect(() => {
-    if (miniRef.current && card && card.kind !== "starting") props.onExpand();
+    if (miniRef.current && card && card.kind !== "starting") props.onCard();
   }, [card?.kind]);
 
   // ---- Reports: every 10 s, and as it pauses or plays on ----

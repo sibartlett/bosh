@@ -83,6 +83,8 @@ export default function CastRemote(props: {
   /** Closes the remote, the device stopped or gone. */
   onClose: () => void;
   onExpand: () => void;
+  /** A card arrived in the small remote. */
+  onCard: () => void;
   /** Another channel now plays on the device (`started`), or should (a channel chosen in the guide). */
   onSwitch: (channel: string, opened: WatchOpened) => void;
   /** Another device, from the panel: the channel moves there. */
@@ -250,7 +252,7 @@ export default function CastRemote(props: {
   // A card arriving in the small remote opens it, so the card says why.
   const carded = phase.kind !== "playing" && phase.kind !== "starting" && phase.kind !== "listing";
   useEffect(() => {
-    if (mini && carded) props.onExpand();
+    if (mini && carded) props.onCard();
   }, [phase.kind]);
 
   // ---- Doing what's asked ----

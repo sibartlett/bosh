@@ -36,6 +36,11 @@ export function leaveThen(leave: () => void, stay?: () => void) {
   else leave();
 }
 
+/** Does `leave`, a way out nobody asked for, unless changes on the page would be lost. */
+export function leaveUnasked(leave: () => void) {
+  if (!asking) leave();
+}
+
 /**
  * While `unsaved`, leaving asks first. Gives the question to draw, when
  * one is asked; its Leave goes where the link went, or for a Back with
