@@ -615,16 +615,12 @@
       setTimeout(() => save(draft, agreed), 900);
     };
     const save = (draft, agreed) => {
-      // Left while it checked.
+      // Left while it checked: stopped, so nothing is saved.
       if (!f.isConnected) return;
       const { name, client, issuer } = draft;
       const changed = !fresh && issuer.replace(/\/$/, "") !== SO.issuer.replace(/\/$/, "");
       SO.form = refusal(draft, changed);
-      if (SO.form) {
-        // With what was typed while it checked.
-        SO.draft = typed();
-        return rerender(`#${SO.form[0]}`);
-      }
+      if (SO.form) return rerender(`#${SO.form[0]}`);
       if (changed && linkedCount("sso") > 0 && !agreed) {
         btn.removeAttribute("aria-disabled");
         btn.textContent = "Check and save";
@@ -643,6 +639,10 @@
       location.hash = "#settings/users/sign-in";
     };
     check(false);
+  });
+  // While it checks, the fields stay as they were sent.
+  document.addEventListener("beforeinput", (e) => {
+    if (e.target.closest?.("#so-form")?.querySelector(".btn.primary[aria-disabled=true]")) e.preventDefault();
   });
   // Before a new issuer unlinks people: how many, and who has no password to get back in with.
   function askIssuer(onConfirm) {
