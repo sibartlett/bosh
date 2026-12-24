@@ -199,10 +199,17 @@ async fn a_chosen_poster_and_backdrop_come_before_the_automatic_ones() {
     // again doesn't undo that.
     let plex = catalog::Picture { kind: "poster".into(), hash: "px".into(), width: None, height: None, tone: None };
     let brought = f.collection("Brought", vec![a]).await;
-    assert!(f.catalog.bring_collection_art(brought.id, Some(&plex), None).await.unwrap());
+    let care = catalog::CollectionCare { poster: Some(plex), ..Default::default() };
+    let bring = async || {
+        let mut tx = f.db.write().await.unwrap();
+        let written = f.catalog.fill_moved_collection(&mut tx, brought.id, &[], &care).await.unwrap().unwrap();
+        assert_eq!(written.updated, written.was, "not a change made here");
+        tx.commit().await.unwrap();
+    };
+    bring().await;
     assert!(matches!(f.look(&all, &brought).await.poster, Some(Cover::Own(ref p)) if p.hash == "px"));
     assert!(f.catalog.set_collection_art(brought.id, Some(ArtSet::Automatic), None).await.unwrap());
-    assert!(f.catalog.bring_collection_art(brought.id, Some(&plex), None).await.unwrap());
+    bring().await;
     assert!(matches!(f.look(&all, &brought).await.poster, Some(Cover::Composed(_))));
     assert!(f.catalog.set_collection_art(brought.id, Some(ArtSet::Plex), None).await.unwrap());
     assert!(matches!(f.look(&all, &brought).await.poster, Some(Cover::Own(ref p)) if p.hash == "px"));

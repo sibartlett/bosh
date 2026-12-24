@@ -1,18 +1,21 @@
 //! What moving in from Plex writes beyond what an administrator can
 //! (moving-in.md#the-librarys-care): a picture chosen or uploaded on Plex,
 //! as the owner's choice with no address to fetch it from again; a
-//! collection's titles, but for those gone meanwhile, and its sort title;
-//! Plex's intro and credits markers on
-//! a copy's file, where it has none of its own; a work's date added, where
-//! Plex's is earlier; and the lookups the move needs to find shows, seasons
-//! and works in a library.
+//! collection or a playlist whole, but for the titles gone meanwhile;
+//! Plex's intro and credits markers on a copy's file, where it has none of
+//! its own; a work's date added, where Plex's is earlier; and which works a
+//! library holds.
 
 use std::collections::{HashMap, HashSet};
 
 use uuid::Uuid;
 
-use crate::ids_json;
-use crate::{Catalog, CatalogError, next_seq};
+use crate::collections::{Tx, add_works, delete_collection, place_row, row_of, set_rule};
+use crate::playlists::{append, read_playlist, still_there, touch};
+use crate::{
+    Access, CHANGED_AT_MOST, Catalog, CatalogError, NewCollection, Picture, RowPlace, SmartRule, TITLE_AT_MOST,
+};
+use crate::{ids_json, next_seq};
 
 /// The marker kinds moving in brings (playback.md#progress-and-markers).
 pub const MARKER_KINDS: &[&str] = &["intro", "credits"];
@@ -32,25 +35,36 @@ pub enum MarkersBrought {
     Nothing,
 }
 
-impl Catalog {
-    /// Each of `works`' parent and top (a season's or an episode's show),
-    /// by work.
-    pub async fn work_parents(&self, works: &[Uuid]) -> Result<HashMap<Uuid, (Option<Uuid>, Uuid)>, CatalogError> {
-        let mut out = HashMap::new();
-        for chunk in works.chunks(500) {
-            let ids = ids_json(chunk);
-            let rows = sqlx::query!(
-                r#"SELECT id AS "id!: Uuid", parent_id AS "parent: Uuid", root_id AS "root!: Uuid" FROM works
-                   WHERE id IN (SELECT unhex(value) FROM json_each(?1))"#,
-                ids
-            )
-            .fetch_all(self.db.read())
-            .await?;
-            out.extend(rows.into_iter().map(|r| (r.id, (r.parent, r.root))));
-        }
-        Ok(out)
-    }
+/// What Plex gives a collection beside its titles.
+#[derive(Debug, Clone, Default)]
+pub struct CollectionCare {
+    /// The pictures chosen or uploaded there.
+    pub poster: Option<Picture>,
+    pub backdrop: Option<Picture>,
+    /// A manual one's order, one of [`crate::COLLECTION_SORTS`], unless
+    /// it's its own.
+    pub sort: Option<&'static str>,
+    pub sort_title: Option<String>,
+}
 
+/// A collection as a move left it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CollectionWritten {
+    pub id: Uuid,
+    /// When it last changed before the move wrote it.
+    pub was: i64,
+    /// When it last changed now: one changed after was changed here.
+    pub updated: i64,
+    /// Titles left out, gone from its library since they were found.
+    pub left_out: usize,
+    /// Why it wouldn't take the rest of its titles.
+    pub refused: Option<&'static str>,
+    /// Its library, when it's on a row that shows the change
+    /// ([`Catalog::tell_moved_collection`]).
+    row: Option<Uuid>,
+}
+
+impl Catalog {
     /// Those of `works` in `library` that a collection can hold: movies,
     /// shows and episodes.
     pub async fn works_in_library(&self, library: Uuid, works: &[Uuid]) -> Result<HashSet<Uuid>, CatalogError> {
@@ -71,25 +85,226 @@ impl Catalog {
         Ok(out)
     }
 
-    /// Those of `works` in any library here.
-    pub async fn works_here(&self, works: &[Uuid]) -> Result<HashSet<Uuid>, CatalogError> {
-        let ids = ids_json(works);
-        let here = sqlx::query_scalar!(
-            r#"SELECT DISTINCT work_id AS "w!: Uuid" FROM library_works
-               WHERE work_id IN (SELECT unhex(value) FROM json_each(?1))"#,
-            ids
-        )
-        .fetch_all(self.db.read())
-        .await?;
-        Ok(here.into_iter().collect())
+    /// Makes the collection `new`, whole: its titles, but for those gone
+    /// from its library by now, and what `care` gives it. The caller
+    /// records it in the same transaction, so there's never part of one.
+    pub async fn make_moved_collection(
+        &self,
+        tx: &mut Tx,
+        new: &NewCollection,
+        care: &CollectionCare,
+    ) -> Result<CollectionWritten, CatalogError> {
+        let id = self.insert_collection(tx, new).await?;
+        let mut left_out = 0;
+        if new.rule.is_none() {
+            left_out = add_works(tx, id, new.library, &new.works, true).await?.1;
+            if let Some(sort) = care.sort {
+                sqlx::query!("UPDATE collections SET sort = ?2 WHERE id = ?1", id, sort).execute(&mut **tx).await?;
+            }
+        }
+        set_sort_title(tx, id, care.sort_title.as_deref()).await?;
+        Self::bring_collection_art(tx, id, care.poster.as_ref(), care.backdrop.as_ref()).await?;
+        let at = updated(tx, id).await?.unwrap_or_default();
+        Ok(CollectionWritten { id, was: at, updated: at, left_out, refused: None, row: None })
     }
 
-    /// [`Catalog::add_to_collection`], leaving out those of `works` gone
-    /// from the collection's library by now, the write held, rather than
-    /// refusing them all. `None` if there's no such collection. How many
-    /// were left out.
-    pub async fn bring_to_collection(&self, id: Uuid, works: &[Uuid]) -> Result<Option<usize>, CatalogError> {
-        Ok(self.add_those(id, works, None, true).await?.map(|(_, left_out)| left_out))
+    /// Gives collection `id`, here already, those of `works` it lacks, but
+    /// for those gone from its library by now, if it's a manual one; and
+    /// `care`'s pictures, shown where none was chosen here. The works are
+    /// added a thousand at a time, until so many have no room. `None` if
+    /// there's no such collection. The caller records it in the same
+    /// transaction.
+    pub async fn fill_moved_collection(
+        &self,
+        tx: &mut Tx,
+        id: Uuid,
+        works: &[Uuid],
+        care: &CollectionCare,
+    ) -> Result<Option<CollectionWritten>, CatalogError> {
+        let Some(row) =
+            sqlx::query!(r#"SELECT library_id AS "library!: Uuid", kind, updated FROM collections WHERE id = ?1"#, id)
+                .fetch_optional(&mut **tx)
+                .await?
+        else {
+            return Ok(None);
+        };
+        Self::bring_collection_art(tx, id, care.poster.as_ref(), care.backdrop.as_ref()).await?;
+        let (mut added, mut left_out, mut refused) = (0, 0, None);
+        let works = if row.kind == "manual" { works } else { &[] };
+        for chunk in works.chunks(CHANGED_AT_MOST) {
+            match add_works(tx, id, row.library, chunk, true).await {
+                Ok((more, gone)) => (added, left_out) = (added + more, left_out + gone),
+                Err(CatalogError::Invalid { why, .. }) => {
+                    refused = Some(why);
+                    break;
+                }
+                Err(err) => return Err(err),
+            }
+        }
+        let (was, mut updated, mut on_row) = (row.updated, row.updated, None);
+        if added > 0 {
+            (updated, on_row) = self.changed_by_move(tx, id).await?;
+        }
+        Ok(Some(CollectionWritten { id, was, updated, left_out, refused, row: on_row }))
+    }
+
+    /// Makes the manual collection `id` smart, in place, and gives it what
+    /// `care` does, unless it changed here after `unchanged_since` or a tool
+    /// took it over, when it's left as it is: `None`, as when there's no
+    /// such collection.
+    /// Refused for a rule its library can't have. The caller records it in
+    /// the same transaction.
+    pub async fn make_moved_smart(
+        &self,
+        tx: &mut Tx,
+        id: Uuid,
+        unchanged_since: i64,
+        rule: &SmartRule,
+        care: &CollectionCare,
+    ) -> Result<Option<CollectionWritten>, CatalogError> {
+        let Some(library) = sqlx::query_scalar!(
+            r#"SELECT library_id AS "library!: Uuid" FROM collections
+               WHERE id = ?1 AND kind = 'manual' AND updated = ?2
+                 AND (kept_by IS NULL OR kept_by = zeroblob(16))"#,
+            id,
+            unchanged_since
+        )
+        .fetch_optional(&mut **tx)
+        .await?
+        else {
+            return Ok(None);
+        };
+        set_rule(tx, id, library, rule).await?;
+        sqlx::query!("UPDATE collections SET sort = 'custom' WHERE id = ?1", id).execute(&mut **tx).await?;
+        set_sort_title(tx, id, care.sort_title.as_deref()).await?;
+        Self::bring_collection_art(tx, id, care.poster.as_ref(), care.backdrop.as_ref()).await?;
+        let (updated, row) = self.changed_by_move(tx, id).await?;
+        Ok(Some(CollectionWritten { id, was: unchanged_since, updated, left_out: 0, refused: None, row }))
+    }
+
+    /// Deletes collection `id`, made by a move, unless it changed here
+    /// after `unchanged_since`, is on a row, a tool keeps it, or a smart
+    /// collection or playlist names it. Whether it was; `None` if there's no
+    /// such collection.
+    pub async fn remove_moved_collection(
+        &self,
+        tx: &mut Tx,
+        id: Uuid,
+        unchanged_since: i64,
+    ) -> Result<Option<bool>, CatalogError> {
+        let named = format!("%{}%", id.simple());
+        let as_made = sqlx::query_scalar!(
+            r#"SELECT updated = ?2 AND kept_by IS NULL AND home_position IS NULL AND library_position IS NULL
+                      AND NOT EXISTS (SELECT 1 FROM collections WHERE replace(rule, '-', '') LIKE ?3)
+                      AND NOT EXISTS (SELECT 1 FROM playlists WHERE replace(rule, '-', '') LIKE ?3) AS "as_made!: bool"
+               FROM collections WHERE id = ?1"#,
+            id,
+            unchanged_since,
+            named
+        )
+        .fetch_optional(&mut **tx)
+        .await?;
+        Ok(match as_made {
+            Some(true) => Some(delete_collection(tx, id).await?),
+            other => other,
+        })
+    }
+
+    /// Marks collection `id` changed now: when that is, and its library
+    /// when it's on a row that shows it.
+    async fn changed_by_move(&self, tx: &mut Tx, id: Uuid) -> Result<(i64, Option<Uuid>), CatalogError> {
+        let now = self.context.now_ms();
+        crate::collections::touch(tx, id, now).await?;
+        Ok((now, row_of(tx, id).await?))
+    }
+
+    /// Tells of the row a collection written is on, once it's committed
+    /// ([`Catalog::rows_changes`]).
+    pub fn tell_moved_collection(&self, written: &CollectionWritten) {
+        self.rows_changed(written.row.map(Some));
+    }
+
+    /// Puts each of `collections` last on `place`'s rows, in order: those
+    /// there already stay where they are, as does everything else there.
+    /// One deleted since is left out, as are those past the most a place
+    /// holds ([`crate::ROWS_AT_MOST`]). Which of them are there now.
+    pub async fn bring_rows(&self, place: RowPlace, collections: &[Uuid]) -> Result<HashSet<Uuid>, CatalogError> {
+        let mut tx = self.db.write().await?;
+        let (mut on, mut changed) = (HashSet::new(), false);
+        for &id in collections {
+            if updated(&mut tx, id).await?.is_none() {
+                continue;
+            }
+            match place_row(&mut tx, place, id, Some(true)).await {
+                Ok(placed) => {
+                    changed |= placed;
+                    on.insert(id);
+                }
+                // Full: one further on may be there already.
+                Err(CatalogError::Invalid { .. }) => {}
+                Err(err) => return Err(err),
+            }
+        }
+        tx.commit().await?;
+        let library = match place {
+            RowPlace::Home => None,
+            RowPlace::Library(library) => Some(library),
+        };
+        self.rows_changed(changed.then_some(library));
+        Ok(on)
+    }
+
+    /// Makes `profile` a playlist, whole: a smart one with `rule`, else
+    /// with `works` in order, repeats kept, but for those a playlist can't
+    /// hold: gone from here by now, as a rule. Its id, and how many of
+    /// `works` those are. The caller records it in the same transaction, so there's
+    /// never part of one.
+    pub async fn make_moved_playlist(
+        &self,
+        tx: &mut Tx,
+        profile: Uuid,
+        title: &str,
+        rule: Option<&SmartRule>,
+        works: &[Uuid],
+    ) -> Result<(Uuid, usize), CatalogError> {
+        let id = self.insert_playlist(tx, profile, title, rule).await?.id;
+        let fit = still_there(tx, &Access::everything(), works).await?;
+        if rule.is_none() {
+            append(tx, &self.context, id, &fit).await?;
+        }
+        Ok((id, works.len() - fit.len()))
+    }
+
+    /// Adds to the end of `profile`'s playlist `id`, an ordinary one, those
+    /// of `works` it lacks, each once, but for those a playlist can't hold,
+    /// as [`Self::make_moved_playlist`] does. How many were left out;
+    /// `None` if there's no such playlist. The caller records it in the
+    /// same transaction.
+    pub async fn fill_moved_playlist(
+        &self,
+        tx: &mut Tx,
+        profile: Uuid,
+        id: Uuid,
+        works: &[Uuid],
+    ) -> Result<Option<usize>, CatalogError> {
+        let Some(playlist) = read_playlist(&mut **tx, profile, id).await? else { return Ok(None) };
+        if playlist.smart() {
+            return Ok(Some(0));
+        }
+        let mut here = still_there(tx, &Access::everything(), works).await?;
+        let left_out = works.len() - here.len();
+        let mut seen: HashSet<Uuid> =
+            sqlx::query_scalar!(r#"SELECT work_id AS "w!: Uuid" FROM playlist_entries WHERE playlist_id = ?1"#, id)
+                .fetch_all(&mut **tx)
+                .await?
+                .into_iter()
+                .collect();
+        here.retain(|w| seen.insert(*w));
+        if !here.is_empty() {
+            append(tx, &self.context, id, &here).await?;
+            touch(tx, id, self.context.now_ms()).await?;
+        }
+        Ok(Some(left_out))
     }
 
     /// Makes `value` the owner's for `work`'s `field`, as
@@ -176,28 +391,6 @@ impl Catalog {
         sqlx::query!("UPDATE works SET revision = revision + 1, seq = ?2 WHERE id = ?1", work, seq)
             .execute(&mut **tx)
             .await?;
-        Ok(true)
-    }
-
-    /// Sets a collection's sort title, as its sort key (lower case, a
-    /// leading article dropped): false if there's no such collection, or
-    /// the title can't be one.
-    pub async fn set_collection_sort_title(&self, id: Uuid, sort_title: &str) -> Result<bool, CatalogError> {
-        let sort_title = sort_title.trim();
-        if sort_title.is_empty() || sort_title.chars().any(char::is_control) {
-            return Ok(false);
-        }
-        let short: String = sort_title.chars().take(crate::collections::TITLE_AT_MOST).collect();
-        let key = crate::sort_title(&short);
-        let mut tx = self.db.write().await?;
-        let changed =
-            sqlx::query!("UPDATE collections SET sort_title = ?2 WHERE id = ?1", id, key).execute(&mut *tx).await?;
-        if changed.rows_affected() == 0 {
-            return Ok(false);
-        }
-        let seq = next_seq(&mut tx).await?;
-        sqlx::query!("UPDATE collections SET seq = ?2 WHERE id = ?1", id, seq).execute(&mut *tx).await?;
-        tx.commit().await?;
         Ok(true)
     }
 
@@ -316,6 +509,23 @@ impl Catalog {
         }
         Ok(MarkersBrought::Written)
     }
+}
+
+/// When collection `id` last changed, if it's there.
+async fn updated(tx: &mut Tx, id: Uuid) -> Result<Option<i64>, CatalogError> {
+    Ok(sqlx::query_scalar!("SELECT updated FROM collections WHERE id = ?1", id).fetch_optional(&mut **tx).await?)
+}
+
+/// Sets a collection's sort title, as its sort key (lower case, a leading
+/// article dropped), if it can be one.
+async fn set_sort_title(tx: &mut Tx, id: Uuid, sort_title: Option<&str>) -> Result<(), CatalogError> {
+    let Some(title) = sort_title.map(str::trim).filter(|t| !t.is_empty() && !t.chars().any(char::is_control)) else {
+        return Ok(());
+    };
+    let short: String = title.chars().take(TITLE_AT_MOST).collect();
+    let key = crate::sort_title(&short);
+    sqlx::query!("UPDATE collections SET sort_title = ?2 WHERE id = ?1", id, key).execute(&mut **tx).await?;
+    Ok(())
 }
 
 /// A set of ids as a list, for [`Catalog::works_in_library`]'s callers.

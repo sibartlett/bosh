@@ -11,7 +11,7 @@ use std::collections::HashSet;
 
 use uuid::Uuid;
 
-use crate::collections::FOUND_AGAIN_AT_MOST;
+use crate::collections::{FOUND_AGAIN_AT_MOST, Tx};
 use crate::rules::{RulePlace, RuleScope, SmartRule};
 use crate::{Access, Catalog, CatalogError, MoveTo, invalid};
 
@@ -113,8 +113,6 @@ fn clean_title(title: &str) -> Result<String, CatalogError> {
     Ok(title.to_owned())
 }
 
-type Tx = sqlx::Transaction<'static, sqlx::Sqlite>;
-
 impl Catalog {
     /// `profile`'s playlists, by title.
     pub async fn playlists(&self, profile: Uuid) -> Result<Vec<Playlist>, CatalogError> {
@@ -154,20 +152,35 @@ impl Catalog {
         rule: Option<&SmartRule>,
         works: &[Uuid],
     ) -> Result<Playlist, CatalogError> {
-        let title = clean_title(title)?;
         if works.len() > ADDED_AT_MOST {
             return Err(invalid("works", "catalog.playlists.tooManyEntries"));
         }
         let fit = if rule.is_none() { self.playable(access, works).await? } else { Vec::new() };
-        let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
+        let made = self.insert_playlist(&mut tx, profile, title, rule).await?;
+        append(&mut tx, &self.context, made.id, &fit).await?;
+        tx.commit().await?;
+        Ok(made)
+    }
+
+    /// Puts a new playlist in for `profile`, with no entries. Refused for a
+    /// title another of its playlists has.
+    pub(crate) async fn insert_playlist(
+        &self,
+        tx: &mut Tx,
+        profile: Uuid,
+        title: &str,
+        rule: Option<&SmartRule>,
+    ) -> Result<Playlist, CatalogError> {
+        let title = clean_title(title)?;
+        let now = self.context.now_ms();
         let row = sqlx::query!(
             r#"SELECT COUNT(*) AS "n!: i64", IFNULL(SUM(title = ?2 COLLATE NOCASE), 0) AS "same!: i64"
                FROM playlists WHERE profile_id = ?1"#,
             profile,
             title
         )
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await?;
         if usize::try_from(row.n).unwrap_or(usize::MAX) >= PLAYLISTS_AT_MOST {
             return Err(invalid("title", "catalog.playlists.tooMany"));
@@ -177,7 +190,7 @@ impl Catalog {
         }
         let id = self.context.new_id();
         let rule_json = rule.map(|r| r.to_json().to_string());
-        let seq = crate::next_seq(&mut tx).await?;
+        let seq = crate::next_seq(tx).await?;
         sqlx::query!(
             "INSERT INTO playlists (id, profile_id, title, rule, created, updated, seq)
              VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6)",
@@ -188,10 +201,8 @@ impl Catalog {
             now,
             seq
         )
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
-        append(&mut tx, &self.context, id, &fit).await?;
-        tx.commit().await?;
         Ok(Playlist { id, profile, title, rule: rule.cloned(), unreadable: false, created: now, updated: now })
     }
 
@@ -617,7 +628,7 @@ impl Catalog {
 }
 
 /// `profile`'s playlist `id` ([`Catalog::playlist`]).
-async fn read_playlist(
+pub(crate) async fn read_playlist(
     db: impl sqlx::SqliteExecutor<'_>,
     profile: Uuid,
     id: Uuid,
@@ -634,16 +645,19 @@ async fn read_playlist(
     Ok(row.map(Playlist::from))
 }
 
-/// Those of `works` still in a library `access` sees, in the order given.
-async fn still_there(tx: &mut Tx, access: &Access, works: &[Uuid]) -> Result<Vec<Uuid>, CatalogError> {
+/// Those of `works` still in a library `access` sees that a playlist can
+/// hold, in the order given, repeats kept.
+pub(crate) async fn still_there(tx: &mut Tx, access: &Access, works: &[Uuid]) -> Result<Vec<Uuid>, CatalogError> {
     let (ids, libraries) = (crate::ids_json(works), access.libraries_json());
+    let kinds = serde_json::json!(PLAYLIST_KINDS).to_string();
     let there: HashSet<Uuid> = sqlx::query_scalar!(
         r#"SELECT w.id AS "id!: Uuid" FROM works w
-           WHERE w.id IN (SELECT unhex(value) FROM json_each(?1))
+           WHERE w.id IN (SELECT unhex(value) FROM json_each(?1)) AND w.kind IN (SELECT value FROM json_each(?3))
              AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
                          AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))"#,
         ids,
-        libraries
+        libraries,
+        kinds
     )
     .fetch_all(&mut **tx)
     .await?
@@ -671,7 +685,7 @@ async fn retitle(tx: &mut Tx, profile: Uuid, id: Uuid, title: &str) -> Result<()
 }
 
 /// Appends `works` to playlist `id`, each its own entry.
-async fn append(
+pub(crate) async fn append(
     tx: &mut Tx,
     context: &context::Context,
     id: Uuid,
@@ -729,7 +743,7 @@ async fn renumber(tx: &mut Tx, order: &[Uuid]) -> Result<(), CatalogError> {
     Ok(())
 }
 
-async fn touch(tx: &mut Tx, id: Uuid, now: i64) -> Result<(), CatalogError> {
+pub(crate) async fn touch(tx: &mut Tx, id: Uuid, now: i64) -> Result<(), CatalogError> {
     let seq = crate::next_seq(tx).await?;
     sqlx::query!("UPDATE playlists SET updated = ?2, seq = ?3 WHERE id = ?1", id, now, seq).execute(&mut **tx).await?;
     Ok(())

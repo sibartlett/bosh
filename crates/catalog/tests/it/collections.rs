@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use catalog::{
-    Access, Catalog, CatalogError, Collection, CollectionChange, CollectionKind, CollectionOrder, ListKind, MoveTo,
-    NewCollection, RowPlace, RowWork, Rule, RuleScope, SmartRule, merge_in_order,
+    Access, Catalog, CatalogError, Collection, CollectionCare, CollectionChange, CollectionKind, CollectionOrder,
+    ListKind, MoveTo, NewCollection, RowPlace, RowWork, Rule, RuleScope, SmartRule, merge_in_order,
 };
 use context::{Context, ManualClock, SeededRandom};
 use serde_json::json;
@@ -833,7 +833,12 @@ async fn titles_brought_as_one_is_removed_leave_it_out_alone() {
     let films = [up, heat, inception];
     let mut other = f.db.write().await.unwrap();
     sqlx::query("DELETE FROM library_works WHERE work_id = ?1").bind(heat).execute(&mut *other).await.unwrap();
-    let brought = f.catalog.bring_to_collection(made.id, &films);
+    let brought = async {
+        let mut tx = f.db.write().await?;
+        let written = f.catalog.fill_moved_collection(&mut tx, made.id, &films, &CollectionCare::default()).await?;
+        tx.commit().await?;
+        Ok::<_, CatalogError>(written.map(|w| w.left_out))
+    };
     let left_out = done_during(brought, f.commit_as_they_wait(other, 1)).await.unwrap();
     assert_eq!(left_out, Some(1));
     assert_eq!(holds().await, [up, inception]);
@@ -848,7 +853,10 @@ async fn titles_brought_as_one_is_removed_leave_it_out_alone() {
     )
     .await;
     for _ in 0..2 {
-        assert_eq!(f.catalog.bring_to_collection(made.id, &films).await.unwrap(), Some(0));
+        let mut tx = f.db.write().await.unwrap();
+        let written = f.catalog.fill_moved_collection(&mut tx, made.id, &films, &CollectionCare::default()).await;
+        tx.commit().await.unwrap();
+        assert_eq!(written.unwrap().unwrap().left_out, 0);
         assert_eq!(holds().await, [up, inception, heat]);
     }
 }

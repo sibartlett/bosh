@@ -163,8 +163,9 @@ struct Store {
     avatar_answers: BTreeMap<String, FakeAvatar>,
     /// The newest plays forgotten once the next page of history is given.
     forget_plays: usize,
-    /// Libraries whose titles, and libraries whose collections, Plex won't
-    /// give (a 403), by key.
+    /// Libraries whose titles, and libraries whose collections (or
+    /// collections and playlists whose titles), Plex won't give (a 403), by
+    /// key.
     refused_sections: Vec<String>,
     refused_collections: Vec<String>,
     /// Items Plex fails to give whole, by key ([`FakePlex::break_item`]).
@@ -309,8 +310,8 @@ impl FakePlex {
         self.inner.store.lock().unwrap().refused_sections.push(key.to_owned());
     }
 
-    /// Has Plex refuse a library's collections, or one collection's
-    /// titles, by key (a 403).
+    /// Has Plex refuse a library's collections, or one collection's or
+    /// playlist's titles, by key (a 403).
     pub fn refuse_collections(&self, key: &str) {
         self.inner.store.lock().unwrap().refused_collections.push(key.to_owned());
     }
@@ -375,6 +376,11 @@ impl FakePlex {
 
     pub fn add_collection(&self, collection: FakeCollection) {
         self.inner.store.lock().unwrap().collections.push(collection);
+    }
+
+    /// Changes the collection `key`, as an edit on Plex does.
+    pub fn change_collection(&self, key: &str, change: impl FnOnce(&mut FakeCollection)) {
+        change(self.inner.store.lock().unwrap().collections.iter_mut().find(|c| c.rating_key == key).unwrap());
     }
 
     /// A library's managed hub (`identifier`, `promotedToRecommended`…).
@@ -787,6 +793,9 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
         (Method::GET, ["playlists", key, "items"]) => {
             let Some((person, true)) = who else { return status(StatusCode::UNAUTHORIZED) };
             let store = fake.inner.store.lock().unwrap();
+            if store.refused_collections.iter().any(|k| k == key) {
+                return status(StatusCode::FORBIDDEN);
+            }
             let Some(playlist) = store.playlists.iter().find(|p| p.rating_key == *key && p.person == person) else {
                 return status(StatusCode::NOT_FOUND);
             };
