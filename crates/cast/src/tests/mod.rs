@@ -1060,7 +1060,7 @@ async fn a_queue_moved_to_a_cast_stays_with_it_when_the_first_stream_is_refused(
         from,
     };
     let id = crate::menu::target_id(&tv.key());
-    s.targets.send(&who(SAM), id.clone(), play(None, Some(from))).await.unwrap();
+    s.targets.send(&who(SAM), id, play(None, Some(from))).await.unwrap();
     next(&mut sent, "LOAD").await;
     let first = s.casting.sessions(SAM.account)[0].session;
 
