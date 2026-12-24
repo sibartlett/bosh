@@ -52716,6 +52716,10 @@
               }
             ]
           },
+          "unnamed": {
+            "type": "boolean",
+            "description": "Whether it's a player given no name, whose `name` is worded from its\n`browser` and `system`, or is only \"A browser\" where it said neither\nthis server knows."
+          },
           "used_at": {
             "type": [
               "string",

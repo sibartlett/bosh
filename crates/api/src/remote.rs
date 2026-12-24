@@ -234,6 +234,11 @@ pub(crate) struct TargetInfo {
     /// Its name, in the remote's language where it's worded from
     /// `browser` and `system`.
     name: String,
+    /// Whether it's a player given no name, whose `name` is worded from its
+    /// `browser` and `system`, or is only "A browser" where it said neither
+    /// this server knows.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    unnamed: bool,
     /// A player's browser, where its name is worded from it and `system`
     /// (it was given none): a client may word the name itself.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -297,6 +302,7 @@ impl TargetInfo {
         Self {
             id: listed.id,
             name: description.worded(language.0),
+            unnamed: worded,
             browser: description.browser.filter(|_| worded),
             system: description.system.filter(|_| worded),
             kind: description.kind,

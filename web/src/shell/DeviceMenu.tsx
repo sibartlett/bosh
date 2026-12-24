@@ -43,7 +43,7 @@ export const IDLE_AFTER = 24 * 60 * 60 * 1000;
  * last used ("Used 2 days ago"), to tell it from others of the same kind.
  */
 function kindOf(target: Target): string {
-  if (target.kind === "player" && (target.browser || target.system) && target.used_at) {
+  if (target.kind === "player" && target.unnamed && target.used_at) {
     return t("shell:devices.used", { when: ago(usedAt(target)) });
   }
   if (target.kind === "jellyfin_app" && target.app) return target.app;

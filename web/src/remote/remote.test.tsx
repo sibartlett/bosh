@@ -655,10 +655,20 @@ test("one row a browser: this one's other tabs aren't listed but the one playing
     ...laptop,
     id: "t-recent",
     name: "Safari on Mac",
+    unnamed: true,
     browser: "safari",
     system: "mac",
     state: { playing: "idle" },
     used_at: hours(50),
+  };
+  // One whose browser and system the server doesn't know.
+  const unknown = {
+    ...laptop,
+    id: "t-unknown",
+    name: "A browser",
+    unnamed: true,
+    state: { playing: "idle" },
+    used_at: hours(3),
   };
   const idle = { ...recent, id: "t-idle", used_at: hours(30) };
   const lately = { ...recent, id: "t-lately", used_at: hours(2) };
@@ -670,7 +680,7 @@ test("one row a browser: this one's other tabs aren't listed but the one playing
     reachable: true,
     state: { playing: "idle" },
   };
-  const socket = await connected(sockets, [named, recent, idle, lately, tv]);
+  const socket = await connected(sockets, [named, recent, idle, lately, unknown, tv]);
   await screen.findByRole("heading", { name: "Heat" });
   expect(socket.sent.find((m) => m.type === "hello")).not.toHaveProperty("used_at");
 
@@ -683,15 +693,17 @@ test("one row a browser: this one's other tabs aren't listed but the one playing
     "This browser",
     "StudioBosh p",
     "Safari on Ma",
+    "A browserUse",
     "KitchenAirPl",
     "More2 browse",
   ]);
   expect(rows()[2]).toContain("Used 2 hours ago");
+  expect(rows()[3]).toBe("A browserUsed 3 hours ago");
   expect(menu.queryByText(/Another tab/)).toBeNull();
   const more = menu.getByRole("button", { name: /More/ });
   expect(more.getAttribute("aria-expanded")).toBe("false");
   await user.click(more);
-  expect(rows().slice(5)).toEqual([
+  expect(rows().slice(6)).toEqual([
     expect.stringContaining("Used yesterday"),
     expect.stringContaining("Used 2 days ago"),
   ]);
