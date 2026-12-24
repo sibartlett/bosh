@@ -3,7 +3,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { Fragment, StrictMode, useLayoutEffect } from "react";
-import { expect, vi } from "vitest";
+import { expect, onTestFinished, vi } from "vitest";
 import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import { App } from "./App";
 import { i18n } from "./i18n";
@@ -337,4 +337,27 @@ export function lineBefore(select: HTMLSelectElement): number {
   return [...select.options].findIndex(
     (option) => lines[0]!.compareDocumentPosition(option) & Node.DOCUMENT_POSITION_FOLLOWING,
   );
+}
+
+/** jsdom has no text tracks: one that keeps what it's given, until the test ends. */
+export function textTracks() {
+  const cues: { text: string; startTime: number; endTime: number }[] = [];
+  const track = {
+    mode: "disabled",
+    addCue: (cue: (typeof cues)[number]) => cues.push(cue),
+    removeCue: () => undefined,
+  };
+  HTMLMediaElement.prototype.addTextTrack = vi.fn(() => track as unknown as TextTrack);
+  onTestFinished(() => void delete (HTMLMediaElement.prototype as { addTextTrack?: unknown }).addTextTrack);
+  vi.stubGlobal(
+    "VTTCue",
+    class {
+      constructor(
+        public startTime: number,
+        public endTime: number,
+        readonly text: string,
+      ) {}
+    },
+  );
+  return { cues, track };
 }

@@ -619,8 +619,9 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   show once online and switched to.
 - **Playing offline**: the player plays the stored file (its chunks read
   from storage as one `blob:` address), with seeking, and the WebVTT
-  subtitles kept beside it as its text tracks, styled as streaming's
-  are. Its play-mode badge reads "Downloaded · 720p" and opens nothing;
+  subtitles kept beside it as its text tracks, styled, kept above the
+  controls and limited at one time as [streaming's](#the-player) are.
+  Its play-mode badge reads "Downloaded · 720p" and opens nothing;
   Settings has Playback speed and Quality as a fact, with no How it
   plays, and Stream instead while Bosh answers (in the online app);
   there's no queue. Audio and subtitles list only those
@@ -1561,8 +1562,9 @@ reports what it sees and does what the server answers.
   and the control bar leaves it out.
 - **Picture in picture**: subtitles are sized from the picture-in-picture
   window's height while it's open (the person's size as a share of it:
-  5.5 % for Medium, at least 12 px), following it as it's resized, and
-  go back to the player's sizes when it closes.
+  5.5 % for Medium, at least 12 px), the one showing too, following it as
+  it's resized, and go back to the player's sizes when it closes. The TV
+  layout's zoom doesn't change their size there.
 - **Keyboard**: space or K pause, J and L ±10 s, arrows seek 5 s and
   change volume 5 %, Page Up and Page Down seek a minute on the bar,
   F full screen, M mute, C subtitles, Q the queue, S skips the intro

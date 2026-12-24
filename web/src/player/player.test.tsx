@@ -1,5 +1,7 @@
 // The player (specs/web.md#the-player): what it asks the server, what it
 // reports, and its controls, panels, keys, cards and the small player.
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
@@ -7,7 +9,8 @@ import { MemoryRouter } from "react-router";
 import { App } from "../App";
 import { answers, decodeFailure, segmentsOf, type Loaded } from "../Player";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { at, events, inOtherWords, me, remoteSockets, serve, start, type Handler } from "../testing";
+import { at, events, inOtherWords, me, remoteSockets, serve, start, textTracks, type Handler } from "../testing";
+import { declarations } from "../sourceChecks";
 import { STOPPED_EVENT } from "../shell/events";
 import { commandFor } from "./keys";
 import { closePlayer, notePlaying, openPlayer, usePlaying } from "./store";
@@ -1322,6 +1325,13 @@ test("subtitles in picture in picture are sized from its window, and back after"
   await streaming();
   const player = document.querySelector(".player") as HTMLElement;
   expect(player.style.getPropertyValue("--p-cue-size")).toBe("");
+  // Each time a track is drawn anew, the size it's drawn at.
+  const drawn: string[] = [];
+  const track = Object.defineProperty({}, "mode", {
+    get: () => "showing",
+    set: (mode) => mode === "showing" && drawn.push(player.style.getPropertyValue("--p-cue-size")),
+  });
+  Object.defineProperty(video(), "textTracks", { value: [track, { mode: "disabled" }] });
   const window = Object.assign(new EventTarget(), { width: 480, height: 270 });
   const enter = Object.assign(new Event("enterpictureinpicture"), { pictureInPictureWindow: window });
   act(() => {
@@ -1344,6 +1354,18 @@ test("subtitles in picture in picture are sized from its window, and back after"
   });
   expect(player.style.getPropertyValue("--p-cue-size")).toBe("");
   expect(player.classList.contains("p-in-pip")).toBe(false);
+  // The one showing took each size as it came, not only the next.
+  expect(drawn).toEqual(["15px", "30px", "12px"]);
+});
+
+test("subtitles in picture in picture aren't drawn larger for a TV's zoomed page", () => {
+  const css = readFileSync(fileURLToPath(import.meta.url).replace(/player\.test\.tsx$/, "player.css"), "utf8");
+  const said = (selector: string, property: string) =>
+    declarations(css).find((d) => d.within.at(-1) === selector && d.property === property)?.value;
+  // Drawn at the size times the zoom, which is one in that window; the video's own zoom is undone either way.
+  expect(said(".player video::cue", "font")).toContain("calc(var(--p-cue-size) * var(--p-cue-zoom))");
+  expect(said(".player.p-in-pip video", "--p-cue-zoom")).toBe("1");
+  expect(said(".player video", "zoom")).toBe("calc(1 / var(--tv-zoom, 1))");
 });
 
 test("a new stream taking over in picture in picture gives subtitles back the player's sizes", async () => {
@@ -1423,28 +1445,6 @@ test("a stream the browser won't play with sound plays muted, and says so: the f
   expect(video().muted).toBe(true);
   expect(screen.getByRole("button", { name: "Unmute" })).toBeTruthy();
 });
-
-/** jsdom has no text tracks: one that keeps what it's given. */
-function textTracks() {
-  const cues: { text: string; startTime: number; endTime: number }[] = [];
-  const track = {
-    mode: "disabled",
-    addCue: (cue: (typeof cues)[number]) => cues.push(cue),
-    removeCue: () => undefined,
-  };
-  HTMLMediaElement.prototype.addTextTrack = vi.fn(() => track as unknown as TextTrack);
-  vi.stubGlobal(
-    "VTTCue",
-    class {
-      constructor(
-        public startTime: number,
-        public endTime: number,
-        readonly text: string,
-      ) {}
-    },
-  );
-  return { cues, track };
-}
 
 const subtitleTracks = [
   {
@@ -1539,7 +1539,6 @@ test("the subtitles menu lists the copy's tracks, and text chosen comes beside t
   await pickQuality(user, /^4 Mbps 720p/);
   await vi.waitFor(() => expect(plays(sent)).toHaveLength(3));
   expect(plays(sent)[2]).toMatchObject({ quality: "4m", subtitles: 2 });
-  delete (HTMLMediaElement.prototype as { addTextTrack?: unknown }).addTextTrack;
 });
 
 test("subtitles the server refused aren't asked for again", async () => {
