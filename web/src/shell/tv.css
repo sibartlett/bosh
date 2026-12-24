@@ -186,6 +186,27 @@ html:is([data-pad-focus], [data-arrow-focus]) :is(.episode-still, .dl-main):hove
   }
 }
 
+/* The list of areas beside Settings' and Account's pages stays put as the
+   sidebar does, and scrolls on its own where it's taller than the screen
+   (areaList.ts, which measures --list-top). It reaches from the top bar,
+   over the page's own 16px, to the screen's foot, so what's cut is cut at
+   an edge; its padding keeps the links where the page has them, with room
+   for a ring. In vh: an older browser without dvh must still end it at
+   the window's foot, or its last links couldn't be reached. */
+@media (min-width: 681px) {
+  html.tv [data-tv="list"] {
+    position: sticky;
+    top: calc(var(--list-top, 76px) - 16px);
+    max-height: calc(100vh / var(--tv-zoom, 1) - var(--list-top, 76px) + 16px);
+    margin: -16px -8px calc(-1 * var(--space-section));
+    padding: 16px 8px var(--space-section);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-color: var(--color-line-strong) transparent;
+    scrollbar-width: thin;
+  }
+}
+
 /* TV has a separate restart action. Keep the menu for local playback
    when a device is selected, or for a download. */
 html.tv .sheet-actions .split-play:not([data-alternatives]) .play-where {
