@@ -98,6 +98,21 @@ requested has no date until a copy arrives.
 If the preview is empty, try a longer period. If you’re checking
 another profile, switch back to your own name to compare.
 
+## If the server can’t read a rule
+
+If the page of a smart collection or playlist says **This version of the
+server can’t read this rule**, a different version of Bosh wrote the rule.
+The collection or playlist stays empty, and only administrators can see
+such a collection. Bosh
+keeps the rule, so it works again once
+[you update the server](/docs/managing-your-server/updates/) to a version
+that can read it.
+
+To use it without updating, choose **Give it a new rule**, build one and
+choose **Save**. The new rule replaces the old one. Until you do, you can
+rename it and Bosh leaves the old rule alone. You can’t switch it to
+**Titles you choose** before you give it a new rule.
+
 ## Show and arrange rows
 
 1. As an administrator, open a collection and choose **More**. Under

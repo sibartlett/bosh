@@ -6558,7 +6558,7 @@
             }
           },
           "422": {
-            "description": "A field or the rule can't be used; `details` says where",
+            "description": "A field or the rule can't be used; `details` says where. `rule_unreadable` when its rule can't be read, so it can't be made a list",
             "content": {
               "application/json": {
                 "schema": {
@@ -22402,7 +22402,7 @@
             }
           },
           "422": {
-            "description": "A field or the rule can't be used; `details` says where",
+            "description": "A field or the rule can't be used; `details` says where. `rule_unreadable` when its rule can't be read, so it can't be made a list",
             "content": {
               "application/json": {
                 "schema": {
@@ -37314,6 +37314,7 @@
           "on_the_internet",
           "no_library",
           "already_here",
+          "rule_unreadable",
           "connection_down"
         ]
       },
@@ -40767,7 +40768,8 @@
         "description": "How a collection is made, and where it's pinned: for administrators.",
         "required": [
           "kind",
-          "renamed"
+          "renamed",
+          "rule_unreadable"
         ],
         "properties": {
           "builtin": {
@@ -40814,6 +40816,10 @@
               "null"
             ],
             "description": "A smart one's rule, as it's kept (catalog.md#smart-rules)."
+          },
+          "rule_unreadable": {
+            "type": "boolean",
+            "description": "Whether it's a smart one whose rule this version of the server can't\nread (a newer one wrote it): it has no `rule` and holds nothing until\nit's given a new rule, or a server that can read it."
           }
         }
       },
@@ -44866,6 +44872,7 @@
           "id",
           "title",
           "smart",
+          "rule_unreadable",
           "count",
           "covers",
           "created",
@@ -44899,6 +44906,10 @@
               "null"
             ],
             "description": "A smart one's rule, as it's kept (catalog.md#smart-rules)."
+          },
+          "rule_unreadable": {
+            "type": "boolean",
+            "description": "Whether it's a smart one whose rule this version of the server can't\nread (a newer one wrote it): it has no `rule` and holds nothing until\nit's given a new rule, or a server that can read it."
           },
           "smart": {
             "type": "boolean",

@@ -1416,6 +1416,16 @@ has the room it needs and a phone gets the whole screen. Its title at
   written by its Save, and Cancel drops it with the rest.
 - **What’s in it**, a segmented choice: *Titles you choose* or *Whatever a
   rule finds*, with a line under it saying what that means.
+- **A rule this version of the server can't read** is kept as it is: *Whatever
+  a rule finds* stays chosen, and under The rule the [notice its page
+  shows](#states) is in the builder's place, with no preview and no line
+  under the choice. Save leaves the rule alone. **Give it a new rule** opens
+  the builder on a blank one, which Save puts in its place. If the server
+  can read the rule again meanwhile, the builder shows it in the notice's
+  place, unless a new one was begun. Made a list instead, it's refused: a
+  `problem` notice under the choice, in place of its line, in the server's
+  words, with the same button, which has focus
+  (`?cl=unreadable#collection/calm-evenings/edit/list`).
 - **The rule**, under a rule (`line`), headed at `subheading`:
   - *It lists*: the kind (Movies; Shows, Seasons or Episodes in a show
     library; any kind for a playlist).
@@ -1695,6 +1705,16 @@ limits later hide drops out of the list and its count.
     say anything about the rule.
   - A playlist with nothing in it: "Nothing in Family Night yet" and how
     to add; a smart one, "Nothing matches right now".
+- **A rule this version of the server can't read** (a newer version wrote
+  it, and the server went back): the page isn't drawn as empty. A `trouble`
+  notice with the alert icon takes the list's place, "**This version of
+  the server can’t read this rule.** Update the server, or give it a new
+  rule.", with **Give it a new rule**, which opens the editor on a blank
+  one (`?cl=unreadable#collection/calm-evenings`, `#playlists/quiet-nights`).
+  The facts line still says it's smart ("Smart · 0 films", "Your playlist ·
+  Updates itself · 0 titles"). A TV, which edits none, shows the notice
+  without the button. A collection's is for administrators: to anyone else
+  it holds nothing, so it isn't listed and its page is "Nothing here".
 - **TV**: the collection and playlist pages at the TV's sizes, Play first
   with focus, no card menus and no editing (the rule builder and Rows are
   for a desk or a phone); the ordered list's buttons only on the row with

@@ -217,12 +217,6 @@ fn has_overlay(item: &Item) -> bool {
     item.labels.iter().any(|l| l.tag.trim().eq_ignore_ascii_case(OVERLAY_LABEL))
 }
 
-/// Whether a playlist here is smart, its rule readable by this version or
-/// not.
-fn is_smart(playlist: &catalog::Playlist) -> bool {
-    playlist.rule.is_some() || playlist.unreadable.is_some()
-}
-
 /// The fields Plex has locked on an item, read whole: listings leave them
 /// out.
 fn locked(item: &Item) -> HashSet<&str> {
@@ -1299,7 +1293,7 @@ impl MovingIn {
                 }
                 // On from the entries added before the halt, repeats kept:
                 // counted with those gone since, whose places still count.
-                if !is_smart(&playlist) {
+                if !playlist.smart() {
                     let held = catalog.playlist_entries(&everything, &playlist).await?.len();
                     let mut left = works.split_off(held.min(works.len()));
                     left.retain(|w| here.contains(w));
@@ -1382,7 +1376,7 @@ impl MovingIn {
         playlist: &catalog::Playlist,
         works: &[Uuid],
     ) -> Result<(), Halt> {
-        if is_smart(playlist) {
+        if playlist.smart() {
             return Ok(());
         }
         let catalog = &self.inner.catalog;

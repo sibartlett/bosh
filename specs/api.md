@@ -448,6 +448,7 @@ Every answer that isn't a success carries:
 |---|---|---|
 | `bad_request` | 400 | The request is malformed |
 | `invalid` | 422 | Fields failed their checks; `details.fields` says which; `details.reason` `still_stopping` when a recording can't be put back until its stop finishes |
+| `rule_unreadable` | 422 | A smart collection or playlist can't be made a list, as this version of the server can't read its rule ([catalog.md](catalog.md#smart-rules)) |
 | `unauthorized` | 401 | No token, or it ended; `details.reason` `server_restored` when a restore ended the session, `two_step_required` when requiring two-step sign-in did, `two_step_expired` when no sign-in waits for its second step |
 | `two_step` | 401 | The password was right, and the sign-in waits for its second step; `details.ways` says what can follow |
 | `wrong_code` | 422 | A two-step code isn't taken; `details.reason`: `needed` (with `ways`), `wrong`, `used`, `stopped` or `unreadable` |
@@ -1299,8 +1300,10 @@ none answers `404`, as a work it can't see does
   `PATCH /playlists/{id}` with `"rule": null` keep what the rule finds
   then ([catalog.md](catalog.md#smart-rules)). A playlist that's a list
   already isn't changed by it. A rule this version of the server can't
-  read, or a collection's that finds more than 1,000 titles, answers
-  `422`, and nothing is saved.
+  read answers `422` `rule_unreadable`, and a collection's that finds more
+  than 1,000 titles `422` `invalid`; nothing is saved.
+- **A rule the server can't read**: `rule_unreadable` is true on a playlist,
+  and in a collection's `made`, with no `rule`. It's still a smart one.
 - **Moving one**: `PUT /collections/{id}/works/{work}/position` and
   `PUT /playlists/{id}/entries/{entry}/position` take `{ "index": n }`
   (from 0; past the end is last) or `{ "after": "<id>" }` (right after

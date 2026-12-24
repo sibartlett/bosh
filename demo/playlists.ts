@@ -41,6 +41,7 @@ function playlistView(list: DemoPlaylist, data: ReturnType<typeof catalog>): Sch
     ...info,
     count: entries.length,
     smart: false,
+    rule_unreadable: false,
     covers: entries.slice(0, 4).flatMap(({ work }) => data.detail(work)?.poster ?? []),
   };
 }

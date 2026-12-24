@@ -940,7 +940,7 @@ async fn update_playlist(
     // Both together, or neither: a name refused leaves its works as they were.
     if let Some(serde_json::Value::Array(ids)) = body.get("Ids") {
         let works: Vec<Uuid> = ids.iter().filter_map(|v| v.as_str().and_then(parse)).collect();
-        if playlist.rule.is_some() {
+        if playlist.smart() {
             return Err(JfError::BadRequest("catalog.playlists.smart"));
         }
         let entries = catalog.playlist_entries(access, &playlist).await?;

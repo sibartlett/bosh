@@ -48,6 +48,7 @@ import { onTv } from "../shell/tv";
 import { usePlayList } from "./playing";
 import { readRule, ruleWords } from "./rules";
 import { useSay } from "./say";
+import { UnreadableRuleArea } from "./UnreadableRule";
 import "./collections.css";
 
 function RowsSkeleton() {
@@ -290,8 +291,13 @@ function Playlist_({ id }: { id: string; me: Me }) {
       </div>
       {entries.error && !entries.data && <Problem error={entries.error} retry={() => void entries.refetch()} />}
       {!entries.data && !entries.error && <RowsSkeleton />}
+      <UnreadableRuleArea
+        shown={playlist.rule_unreadable && !!entries.data && rows.length === 0}
+        edit={`/playlists/${id}/edit`}
+      />
       {entries.data &&
         rows.length === 0 &&
+        !playlist.rule_unreadable &&
         (playlist.smart ? (
           <EmptyState
             icon="sliders"

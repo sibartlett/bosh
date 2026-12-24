@@ -51,6 +51,7 @@ import { onTv } from "../shell/tv";
 import { usePlayList } from "./playing";
 import { readRule, ruleWords } from "./rules";
 import { useSay } from "./say";
+import { UnreadableRuleArea } from "./UnreadableRule";
 import { pagedQuery } from "../queries";
 import "./collections.css";
 
@@ -139,6 +140,7 @@ function Collection_({ id, me }: { id: string; me: Me }) {
 
   const made = madeKind(collection);
   const rule = made === "smart" && collection.made?.rule ? readRule(collection.made.rule) : null;
+  const unreadable = !!collection.made?.rule_unreadable;
   const sorts = COLLECTION_SORTS;
   const playAt = async (at: number, list = items) => {
     setNote(null);
@@ -215,7 +217,12 @@ function Collection_({ id, me }: { id: string; me: Me }) {
           <h1>
             <bdi>{name}</bdi>
           </h1>
-          <p className="cl-facts">{facts(collection, items, library?.kind, loadedAll).join(" · ")}</p>
+          <p className="cl-facts">
+            {/* With no rule to put in words, its line says it's smart, as its card's does. */}
+            {unreadable
+              ? t("card.smart", { what: worksWord(library?.kind, collection.count) })
+              : facts(collection, items, library?.kind, loadedAll).join(" · ")}
+          </p>
           {collection.summary && (
             <p className="cl-summary" dir="auto">
               {collection.summary}
@@ -277,7 +284,9 @@ function Collection_({ id, me }: { id: string; me: Me }) {
       </div>
       {works.error && !works.data && <Problem error={works.error} retry={() => void works.refetch()} />}
       {!works.data && !works.error && <GridSkeleton />}
+      <UnreadableRuleArea shown={unreadable && !!empty} edit={`/collections/${id}/edit`} />
       {empty &&
+        !unreadable &&
         (admin && made === "smart" ? (
           <EmptyState
             icon="sliders"
