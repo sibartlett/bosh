@@ -81,7 +81,7 @@ const self = {
   state: { playing: "idle" },
 };
 /** A device playing a channel this profile cast. */
-const playing = (target: typeof kitchen, on = seven) => ({
+const playing = (target: typeof kitchen, on: typeof seven & { session?: string } = seven) => ({
   ...target,
   state: { playing: "playing", title: `${on.number} ${on.name}`, channel: on, volume: { level: 40, muted: false } },
 });
@@ -262,9 +262,9 @@ test("while Play goes to a Google Cast device, Watch casts there and the player 
   ).toBeTruthy();
   // Stop frees the connection and closes the remote.
   await userEvent.click(screen.getByRole("button", { name: "Stop Seven on Kitchen TV" }));
-  expect(
-    socket.sent.find((m) => m.type === "command" && (m.command as { type: string }).type === "stop"),
-  ).toMatchObject({ target: "t-kitchen" });
+  const stop = socket.sent.find((m) => m.type === "command" && (m.command as { type: string }).type === "stop");
+  expect(stop).toMatchObject({ target: "t-kitchen" });
+  socket.say({ type: "done", id: stop!.id as number });
   await waitFor(() => expect(screen.queryByText("Playing on")).toBeNull());
 });
 
@@ -819,4 +819,151 @@ test("the devices' connection lost and back leaves the remote, which closes when
   } finally {
     vi.useRealTimers();
   }
+});
+
+const UNREACHABLE = "Can't reach the server. Check that it's running, then try again.";
+const unanswered = () => {
+  throw new TypeError("Failed to fetch");
+};
+
+test("Stop that can't reach the server says so and leaves the remote, which stops once it can", async () => {
+  const sockets = remoteSockets();
+  let reached = false;
+  const sent = signedIn({
+    "POST /api/v1/cast/channel": () => started(),
+    "GET /api/v1/live/sessions/c1": () => ({ status: 200, body: { ...watching.state, session: "c1" } }),
+    "DELETE /api/v1/live/sessions/c1": () => (reached ? { status: 204 } : unanswered()),
+  });
+  start("/live/watch/ch101?on=t-kitchen");
+  const socket = await connected(sockets, [kitchen]);
+  expect(await screen.findByText("Playing on")).toBeTruthy();
+  act(() => socket.say({ type: "target", target: playing(kitchen) }));
+  socket.drop();
+  const stops = () => sent.filter((s) => s.route === "DELETE /api/v1/live/sessions/c1").length;
+  await userEvent.click(screen.getByRole("button", { name: /^Stop/ }));
+  await waitFor(() => expect(stops()).toBe(1));
+  // Seen, and said.
+  await waitFor(() => expect(screen.getAllByText(UNREACHABLE)).toHaveLength(2));
+  expect(screen.queryByText("Stopped Seven on Kitchen TV.")).toBeNull();
+  expect(screen.getByText("Playing on")).toBeTruthy();
+  reached = true;
+  await userEvent.click(screen.getByRole("button", { name: /^Stop/ }));
+  await waitFor(() => expect(screen.queryByText("Playing on")).toBeNull());
+});
+
+test("Stop the server heard, its answer lost, closes the remote once the session is known to have ended", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const sockets = remoteSockets();
+    let over = false;
+    signedIn({
+      "POST /api/v1/cast/channel": () => started(),
+      "GET /api/v1/live/sessions/c1": () =>
+        over
+          ? { status: 410, body: { code: "gone", message: "It ended." } }
+          : { status: 200, body: { ...watching.state, session: "c1" } },
+      "DELETE /api/v1/live/sessions/c1": () => {
+        over = true;
+        return unanswered();
+      },
+    });
+    start("/live/watch/ch101?on=t-kitchen");
+    const socket = await connected(sockets, [kitchen]);
+    expect(await screen.findByText("Playing on")).toBeTruthy();
+    act(() => socket.say({ type: "target", target: playing(kitchen) }));
+    socket.drop();
+    fireEvent.click(screen.getByRole("button", { name: /^Stop/ }));
+    await waitFor(() => expect(screen.getAllByText(UNREACHABLE)).toHaveLength(2));
+    await act(() => vi.advanceTimersByTimeAsync(8_000));
+    await waitFor(() => expect(screen.queryByText("Playing on")).toBeNull());
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("Stop refused leaves the remote with why; refused as nothing plays there, it closes", async () => {
+  const sockets = remoteSockets();
+  signedIn({ "POST /api/v1/cast/channel": () => started() });
+  start("/live/watch/ch101?on=t-kitchen");
+  const socket = await connected(sockets, [kitchen]);
+  expect(await screen.findByText("Playing on")).toBeTruthy();
+  act(() => socket.say({ type: "target", target: playing(kitchen) }));
+  const stops = () =>
+    socket.sent.filter((m) => m.type === "command" && (m.command as { type: string }).type === "stop");
+  await userEvent.click(screen.getByRole("button", { name: /^Stop/ }));
+  // Pressed again before its answer: asked once.
+  await userEvent.click(screen.getByRole("button", { name: /^Stop/ }));
+  expect(stops()).toHaveLength(1);
+  act(() => socket.say({ type: "error", id: stops()[0]!.id, code: "unavailable", message: "It's busy. Try again." }));
+  await waitFor(() => expect(screen.getAllByText("It's busy. Try again.")).toHaveLength(2));
+  expect(screen.getByText("Playing on")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: /^Stop/ }));
+  act(() => socket.say({ type: "error", id: stops()[1]!.id, code: "conflict", message: "Nothing plays there." }));
+  await waitFor(() => expect(screen.queryByText("Playing on")).toBeNull());
+});
+
+test("the small remote opens to say why Stop didn't", async () => {
+  const sockets = remoteSockets();
+  signedIn({
+    "POST /api/v1/cast/channel": () => started(),
+    "GET /api/v1/live/sessions/c1": () => ({ status: 200, body: { ...watching.state, session: "c1" } }),
+    "DELETE /api/v1/live/sessions/c1": unanswered,
+  });
+  start("/live/watch/ch101?on=t-kitchen");
+  const socket = await connected(sockets, [kitchen]);
+  act(() => socket.say({ type: "target", target: playing(kitchen) }));
+  await userEvent.click(await screen.findByRole("button", { name: /^Leave the remote/ }));
+  await waitFor(() => expect(at.current).toBe("/live"));
+  socket.drop();
+  await userEvent.click(await screen.findByRole("button", { name: "Stop Seven on Kitchen TV" }));
+  await waitFor(() => expect(at.current).toBe("/live/watch/ch101?on=t-kitchen"));
+  expect(screen.getAllByText(UNREACHABLE)).toHaveLength(2);
+});
+
+test("a remote for a channel already playing has its session from the devices' list, kept without a connection", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const sockets = remoteSockets();
+    let live = true;
+    const sent = signedIn({
+      "GET /api/v1/live/sessions/c7": () =>
+        live
+          ? { status: 200, body: { ...watching.state, session: "c7" } }
+          : { status: 410, body: { code: "gone", message: "It ended." } },
+    });
+    start("/live/watch/ch101?on=t-kitchen");
+    const socket = await connected(sockets, [playing(kitchen, { ...seven, session: "c7" })]);
+    expect(await screen.findByText("Playing on")).toBeTruthy();
+    expect(sent.some((s) => s.route === "POST /api/v1/cast/channel")).toBe(false);
+    socket.drop();
+    await act(() => vi.advanceTimersByTimeAsync(6_000));
+    expect(screen.getByText("Playing on")).toBeTruthy();
+    live = false;
+    await act(() => vi.advanceTimersByTimeAsync(8_000));
+    await waitFor(() => expect(screen.queryByText("Playing on")).toBeNull());
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a remote opened from the cast menu has the session, and the next channel's as it follows it there", async () => {
+  const sockets = remoteSockets();
+  const sent = signedIn({
+    "GET /api/v1/live/sessions/c8": () => ({ status: 200, body: { ...watching.state, session: "c8", channel: nine } }),
+    "DELETE /api/v1/live/sessions/c8": () => ({ status: 204 }),
+  });
+  start("/live");
+  const socket = await connected(sockets, [playing(kitchen, { ...seven, session: "c7" })]);
+  await userEvent.click(await screen.findByRole("button", { name: /^Casting and remote control/ }));
+  await userEvent.click(await screen.findByRole("link", { name: /^Open the remote for Kitchen TV/ }));
+  expect(await screen.findByText("Playing on")).toBeTruthy();
+  // Channel up on another remote.
+  act(() => socket.say({ type: "target", target: playing(kitchen, { ...nine, session: "c8" }) }));
+  await waitFor(() => expect(at.current).toBe("/live/watch/ch102?on=t-kitchen"));
+  socket.drop();
+  await waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/live/sessions/c8")).toBe(true));
+  expect(sent.some((s) => s.route === "GET /api/v1/live/sessions/c7")).toBe(false);
+  await userEvent.click(await screen.findByRole("button", { name: "Stop Nine on Kitchen TV" }));
+  await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/live/sessions/c8")).toBe(true));
+  await waitFor(() => expect(screen.queryByText("Playing on")).toBeNull());
 });

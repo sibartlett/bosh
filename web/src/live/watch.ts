@@ -1,7 +1,7 @@
 // Watching a channel (specs/live.md#tuning, "As built: tuning"): asking the
 // server for a session, its reports, and stopping it. Small and free of
 // the player's code, so the guide and the shell can use it.
-import { api } from "../api";
+import { api, call, Failure } from "../api";
 import { deviceId, deviceProfile, type DeviceProfile } from "../profile";
 import type { components } from "../schema";
 
@@ -175,13 +175,21 @@ function endedOf(error: unknown, status: number): Ended {
  * page goes, too.
  */
 export async function stop(session: string, onPurpose: boolean): Promise<void> {
+  // Out of the server's reach, the tuner stops on its own.
+  await end(session, onPurpose).catch(() => undefined);
+}
+
+/** Stops a session as `stop` does, and fails, saying why, while it may still play: not when it had ended already. */
+export async function end(session: string, onPurpose: boolean): Promise<void> {
   try {
-    await api.DELETE("/api/v1/live/sessions/{id}", {
-      params: { path: { id: session }, query: onPurpose ? { on_purpose: true } : {} },
-      keepalive: true,
-    });
-  } catch {
-    // Gone already, or the server out of reach: the tuner stops on its own.
+    await call(
+      api.DELETE("/api/v1/live/sessions/{id}", {
+        params: { path: { id: session }, query: onPurpose ? { on_purpose: true } : {} },
+        keepalive: true,
+      }),
+    );
+  } catch (failed) {
+    if (!(failed instanceof Failure && [404, 410].includes(failed.status))) throw failed;
   }
 }
 

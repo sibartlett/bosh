@@ -8,7 +8,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { api, streamsEvents } from "../api";
 import { profileTakenUp, streamFor } from "../askedAs";
 import { i18n } from "../i18n";
-import { playsOn, sendCommand, useRemote, type Remote, type Target } from "../remote/socket";
+import { playsOn, Refused, sendCommand, useRemote, type Remote, type Target } from "../remote/socket";
 import type { Busy } from "./watch";
 
 /** The devices a channel casts to: Google Cast and AirPlay (the account's own players don't take one). */
@@ -146,9 +146,16 @@ export async function stepChannel(
   }
 }
 
-/** Stops the channel on `device`, freeing its connection. */
-export function stopOn(device: string): Promise<void> {
-  return sendCommand(device, { type: "stop" });
+/** The server's codes for a Stop with nothing left to stop: nothing plays there, or the device is gone. */
+const NOTHING_TO_STOP = ["conflict", "not_found", "gone"];
+
+/** Stops the channel on `device`, freeing its connection. Fails, saying why, while it may still play. */
+export async function stopOn(device: string): Promise<void> {
+  try {
+    await sendCommand(device, { type: "stop" });
+  } catch (failed) {
+    if (!(failed instanceof Refused && NOTHING_TO_STOP.includes(failed.code))) throw failed;
+  }
 }
 
 /** Sets `device`'s own volume (Google Cast). */

@@ -36,6 +36,7 @@ import { CastButton, CastPanel } from "./CastPanel";
 import { GuideBand } from "./GuideBand";
 import { usePageTitle } from "../../ui";
 import { LiveHelp } from "./LiveHelp";
+import { useNotice } from "./notice";
 import { PlayerRecord, RecordingPill, useRecorder } from "../recordings/PlayerRecord";
 import {
   behindWords,
@@ -59,8 +60,6 @@ const REPORT_EVERY_MS = 10_000;
 const LIVE_WITHIN_MS = 2000;
 /** The controls hide after this long without a touch, while it plays. */
 const HIDE_AFTER_MS = 3000;
-/** A notice in the corner stays this long. */
-const NOTICE_FOR_MS = 8000;
 /** Seeking steps by this much. */
 const STEP_MS = 10_000;
 
@@ -249,7 +248,7 @@ export default function LivePlayer(props: {
 
   // The stream itself.
   const { volume, setVolume, setVolumeNow } = useVolume();
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useNotice();
   const tsPaused = delivery === "ts" && paused;
   useEffect(() => {
     const element = video.current;
@@ -382,11 +381,6 @@ export default function LivePlayer(props: {
     if (wasFailing.current && !failing) setNotice(t("watch.switched"));
     wasFailing.current = failing;
   }, [failing]);
-  useEffect(() => {
-    if (!notice) return;
-    const gone = setTimeout(() => setNotice(null), NOTICE_FOR_MS);
-    return () => clearTimeout(gone);
-  }, [notice]);
 
   // ---- Said aloud ----
   const [said, setSaid] = useState({ text: "", n: 0 });

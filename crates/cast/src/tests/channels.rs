@@ -341,7 +341,10 @@ async fn a_channel_cast_joins_the_tuner_its_caster_watches_and_the_device_never_
     let state = s.casting.target_state(&tv.key(), Some(SAM.profile));
     assert_eq!(state.channel.as_ref().map(|c| c.name.as_str()), Some("Seven"));
     assert_eq!(state.work, None);
+    // Its session goes to its caster alone.
     let session = started.session;
+    assert_eq!(state.channel.and_then(|c| c.session), Some(session));
+    assert_eq!(s.casting.target_state(&tv.key(), Some(ALEX.profile)).channel, None);
     assert!(matches!(s.casting.control(session, crate::casts::Control::Pause).await, Err(CastError::NotCastable)));
     s.casting.control(session, crate::casts::Control::Volume(40)).await.unwrap();
     next(&mut sent, "SET_VOLUME").await;
