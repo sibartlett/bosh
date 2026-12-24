@@ -313,10 +313,23 @@
   };
   // The sample states this file adds, in the address: ?cl=… (empty, loading,
   // error, nocollections, many: more than a screen holds, so the tab offers
-  // a search).
+  // a search, unreadable: a smart collection and playlist whose rules this
+  // version of the server can't read).
   const clState = new URLSearchParams(location.search).get("cl") || "";
   collections.length = 0;
   if (clState !== "nocollections") collections.push(...sample);
+  if (clState === "unreadable")
+    collections.push({
+      id: "calm-evenings",
+      library: "library",
+      name: "Calm Evenings",
+      summary: "Something gentle for the end of the day.",
+      added: 3,
+      updated: 3,
+      kind: "smart",
+      unreadable: true,
+      pick: () => [],
+    });
   if (clState === "many") {
     const more = [
       "Oscar Winners",
@@ -381,7 +394,7 @@
     ...g,
     items: g.items.filter((n) => n.items || !viewerFields.has(n.field)).map((n) => (n.items ? withoutViewer(n) : n)),
   });
-  const viewerRule = (c) => c.kind === "smart" && usesViewer(c.rule.where);
+  const viewerRule = (c) => c.kind === "smart" && !c.unreadable && usesViewer(c.rule.where);
 
   /* ---------- Playlists: the profile's own ---------- */
   // An entry is a film's id, or an episode as "show/season/episode", or a show.
@@ -450,6 +463,8 @@
       items: p.items ? [...p.items] : undefined,
     }));
     playlists.push(...loaded[me.id]);
+    if (clState === "unreadable")
+      playlists.push({ id: "quiet-nights", name: "Quiet nights", kind: "smart", unreadable: true, pick: () => [] });
   }
   loadPlaylists();
   const entryInfo = (spec) => {
@@ -842,6 +857,14 @@
     clState === "error"
       ? `<div class="adm"><div class="notice trouble cl-stale" role="status">${ic("sync", "adm-icon")}<div><p><strong>This page couldn’t be brought up to date.</strong> The server said: “The catalog is busy with a scan; try again in a moment.”</p><button type="button" class="btn secondary" data-cl-retry>Retry</button></div></div></div>`
       : "";
+  // A rule this version of the server can't read: a newer one wrote it.
+  const cantRead = "This version of the server can’t read this rule.";
+  const giveNewRule = "Update the server, or give it a new rule.";
+  const unreadableNotice = (action) =>
+    `<div class="notice trouble">${A.svg("alert")}<div><p><strong>${cantRead}</strong></p><p>${giveNewRule}</p>${action}</div></div>`;
+  // On its page, in place of what it holds; a TV edits none, so it only says so.
+  const unreadableArea = (edit) =>
+    `<div class="adm" role="status">${unreadableNotice(isTV() ? "" : `<a class="btn secondary" href="${edit}/rule">Give it a new rule</a>`)}</div>`;
   const nothingHere = () => {
     document.title = "Bosh · Nothing here";
     document
@@ -1337,7 +1360,7 @@
     // What only administrators read: where it comes from and what keeps it.
     const adminLine = !mock.admin
       ? ""
-      : c.kind === "smart"
+      : c.kind === "smart" && !c.unreadable
         ? `<div class="cl-source">${ic("rule")}<div class="cl-source-body"><span class="cl-source-name">Updates itself${viewerRule(c) ? ' <span class="cl-viewer">' + ic("person", "cl-icon tiny") + "Different for each person</span>" : ""}</span>${ruleHtml(c.rule)}</div></div>`
         : c.from === "tool"
           ? `<div class="cl-source">${ic("sync")}<p><span class="cl-source-name">Kept by ${toolName(c)}</span> A tool makes this collection on its own schedule: what you change here lasts until its next run.</p></div>`
@@ -1362,7 +1385,7 @@
     return `<div class="cl-top${backdrop ? " has-banner" : ""}">${backdrop ? `<div class="cl-banner"><img src="${backdrop}" alt="">${back}</div>` : back}
   <div class="cl-head">${coverArt(c, "cl-head-art")}<div class="cl-head-text">
     <h1>${esc(c.name)}</h1>
-    ${ids.length ? `<p class="cl-facts">${plural(ids.length, "film")}${span ? ` <span aria-hidden="true">·</span> <span class="media-meta">${span}</span>` : ""}${mins ? ` <span aria-hidden="true">·</span> <span class="media-meta">${runtime(mins)}</span>` : ""}</p>` : ""}
+    ${ids.length ? `<p class="cl-facts">${plural(ids.length, "film")}${span ? ` <span aria-hidden="true">·</span> <span class="media-meta">${span}</span>` : ""}${mins ? ` <span aria-hidden="true">·</span> <span class="media-meta">${runtime(mins)}</span>` : ""}</p>` : c.unreadable ? `<p class="cl-facts">Smart <span aria-hidden="true">·</span> 0 films</p>` : ""}
     ${c.summary ? `<p class="cl-summary">${esc(c.summary)}</p>` : ""}${viewerLine}${adminLine}${actions}<p class="cl-note" role="status">${note ? note : ""}</p></div></div></div>`;
   }
   function collectionMore(c) {
@@ -1414,7 +1437,8 @@
       ...Object.entries(sorts).filter(([k]) => k !== c.sort && k !== "custom"),
     ];
     let body;
-    if (!ids.length && c.kind !== "smart") {
+    if (c.unreadable) body = unreadableArea(`#collection/${c.id}/edit`);
+    else if (!ids.length && c.kind !== "smart") {
       body = emptyState(
         "collection",
         `Nothing in ${c.name} yet`,
@@ -1753,31 +1777,33 @@
     ${p.kind === "manual" ? `<button type="button" data-pl-tosmart>${ic("rule")}<span>Make it update itself<small>A rule picks what’s in it, in place of the titles you chose</small></span></button>` : ""}
     <hr><button type="button" data-pl-delete class="cl-danger">${ic("trash")}<span>Delete the playlist<small>Not what’s in it</small></span></button></div>`;
     const rule =
-      p.kind === "smart"
+      p.kind === "smart" && !p.unreadable
         ? `<div class="cl-source">${ic("rule")}<div class="cl-source-body"><span class="cl-source-name">Updates itself</span>${ruleHtml(p.rule)}</div></div>`
         : "";
     const actions = items.length
       ? `<div class="cl-actions"><a class="action cl-play" href="${infos[0].play}${p.kind === "manual" && infos.every((i) => i.kind === "film") ? `/pl-${p.id}` : ""}">${ic("play")}Play</a>${items.length > 1 ? `<a class="sheet-secondary cl-shuffle" href="${infos[Math.min(2, infos.length - 1)].play}">${ic("shuffle")}Shuffle</a>` : ""}${more}</div>`
       : `<div class="cl-actions">${more}</div>`;
-    const body = !items.length
-      ? p.kind === "smart"
-        ? emptyState(
-            "rule",
-            "Nothing matches right now",
-            "It fills by itself as titles that match its rule arrive, or as you watch what it leaves out.",
-            `<a href="#playlists/${p.id}/edit">Edit the rule</a>`,
-          )
-        : emptyState(
-            "playlist",
-            `Nothing in ${p.name} yet`,
-            "To add a film or an episode, choose Add to a playlist in More on its page, or on its card.",
-          )
-      : p.kind === "smart"
-        ? `<ol class="ord fixed">${infos.map((it, i) => `<li class="ord-row"><span class="ord-n" aria-hidden="true">${i + 1}</span><a class="ord-main" href="${it.play}" aria-label="Play ${esc(it.title)}"><span class="ord-art${it.still ? " still" : ""}"><img src="${it.art}" alt=""></span><span class="ord-text"><strong>${esc(it.title)}</strong><small>${esc(it.line)} · ${runtime(it.minutes)}</small></span></a></li>`).join("")}</ol>`
-        : orderList(infos);
+    const body = p.unreadable
+      ? unreadableArea(`#playlists/${p.id}/edit`)
+      : !items.length
+        ? p.kind === "smart"
+          ? emptyState(
+              "rule",
+              "Nothing matches right now",
+              "It fills by itself as titles that match its rule arrive, or as you watch what it leaves out.",
+              `<a href="#playlists/${p.id}/edit">Edit the rule</a>`,
+            )
+          : emptyState(
+              "playlist",
+              `Nothing in ${p.name} yet`,
+              "To add a film or an episode, choose Add to a playlist in More on its page, or on its card.",
+            )
+        : p.kind === "smart"
+          ? `<ol class="ord fixed">${infos.map((it, i) => `<li class="ord-row"><span class="ord-n" aria-hidden="true">${i + 1}</span><a class="ord-main" href="${it.play}" aria-label="Play ${esc(it.title)}"><span class="ord-art${it.still ? " still" : ""}"><img src="${it.art}" alt=""></span><span class="ord-text"><strong>${esc(it.title)}</strong><small>${esc(it.line)} · ${runtime(it.minutes)}</small></span></a></li>`).join("")}</ol>`
+          : orderList(infos);
     view.innerHTML = `${outOfDate()}<a class="back" href="#playlists">← Playlists</a>
   <div class="cl-head pl-head">${mosaic(items, "cl-head-art", p.name, p.id)}<div class="cl-head-text"><h1>${esc(p.name)}</h1>
-  <p class="cl-facts">${owner} <span aria-hidden="true">·</span> ${plural(items.length, kindsOf(items))}${mins ? ` <span aria-hidden="true">·</span> <span class="media-meta">${runtime(mins)}</span>` : ""}</p>${rule}${actions}<p class="cl-note" role="status">${note || ""}</p></div></div>${body}`;
+  <p class="cl-facts">${owner} <span aria-hidden="true">·</span> ${p.unreadable ? 'Updates itself <span aria-hidden="true">·</span> ' : ""}${plural(items.length, kindsOf(items))}${mins ? ` <span aria-hidden="true">·</span> <span class="media-meta">${runtime(mins)}</span>` : ""}</p>${rule}${actions}<p class="cl-note" role="status">${note || ""}</p></div></div>${body}`;
   }
   extraPages.playlists = {
     title: (parts) =>
@@ -1917,7 +1943,11 @@
         saveError: "",
         poster: item?.poster || "",
         backdrop: item?.backdrop || "",
+        // A rule that can't be read stays as it is until it's given a new one.
+        keeps: !!item?.unreadable && !wantRule,
+        notAList: false,
       };
+      if (item?.unreadable && flagged(parts, "list")) Object.assign(draft, { smart: false, notAList: true });
       if (flagged(parts, "check")) {
         // the server's check, failed: a name it can't find
         draft.rule.where.items.push(C("director", "is", ["Chris Nolan"]));
@@ -1952,7 +1982,7 @@
     const kindChoice = `<fieldset class="seg cl-kind"><legend>What’s in it</legend><div class="seg-track">
       <label><input type="radio" name="cl-kind" value="manual"${d.smart ? "" : " checked"}><span>Titles you choose</span></label>
       <label><input type="radio" name="cl-kind" value="smart"${d.smart ? " checked" : ""}><span>Whatever a rule finds</span></label></div></fieldset>
-      <p class="hint cl-kind-hint">${d.smart ? `A rule keeps it up to date: titles join and leave as ${what === "collection" ? "the library" : "your libraries"} change${what === "collection" ? ", and anything about the person looking is worked out for each person" : ""}.` : isNew ? `Starts empty: add titles from More on their page${what === "collection" ? "" : " or card"}.` : `${plural(item.items?.length || 0, "title")}, in the order you set.`}</p>`;
+      ${(d.smart && d.keeps) || d.notAList ? "" : `<p class="hint cl-kind-hint">${d.smart ? `A rule keeps it up to date: titles join and leave as ${what === "collection" ? "the library" : "your libraries"} change${what === "collection" ? ", and anything about the person looking is worked out for each person" : ""}.` : isNew ? `Starts empty: add titles from More on their page${what === "collection" ? "" : " or card"}.` : `${plural(item.items?.length || 0, "title")}, in the order you set.`}</p>`}`;
     const pins =
       what === "collection"
         ? `<fieldset class="choice cl-pins"><legend>Show it as a row on</legend>
@@ -1962,13 +1992,15 @@
     const fields = `<div class="field"><label for="cl-name">Name</label><input id="cl-name" data-d="name" value="${esc(d.name)}" maxlength="100" autocomplete="off"${d.errors.name ? ' aria-invalid="true" aria-describedby="cl-name-err"' : ""}>${d.errors.name ? `<p class="field-error" id="cl-name-err">${A.svg("alert")}Give the ${label} a name.</p>` : ""}</div>
     ${what === "collection" ? `<div class="field"><label for="cl-sum">Summary <span class="optional">(optional)</span></label><textarea id="cl-sum" data-d="summary" rows="2" maxlength="500">${esc(d.summary)}</textarea></div>` : ""}
     ${what === "collection" ? coverField(d, item) : ""}`;
-    const count = d.smart ? evaluate(d.rule, d.as) : [];
+    const building = d.smart && !d.keeps;
+    const newRule = `<button type="button" class="btn secondary" data-cl-newrule>Give it a new rule</button>`;
+    const count = building ? evaluate(d.rule, d.as) : [];
     const listWord = LISTS[d.rule.list][1];
-    const waiting = d.smart ? incomplete(d.rule.where) : [];
+    const waiting = building ? incomplete(d.rule.where) : [];
     const waitNote = waiting.length
       ? `<p class="cl-prev-wait">So far: ${[...new Set(waiting.map((x) => x.label))].join(" and ")} ${waiting.length === 1 ? "is" : "are"} left out until chosen.</p>`
       : "";
-    const preview = d.smart
+    const preview = building
       ? `<aside class="cl-preview" aria-labelledby="cl-prev-h">
       <h2 id="cl-prev-h">Preview</h2>
       <p class="cl-count" aria-live="polite"><b>${count.length}</b> ${count.length === 1 ? listWord : listWord + "s"}${usesViewer(d.rule.where) ? ` for ${esc(sampleProfiles[d.as]?.name || me.name)}` : ""}</p>
@@ -1992,7 +2024,13 @@
         .join("")}</div>
       ${count.length > 8 ? `<p class="cl-prev-more">and ${count.length - 8} more</p>` : ""}</aside>`
       : "";
-    const builder = d.smart
+    const kept =
+      d.smart && d.keeps
+        ? `<section class="cl-rule" aria-labelledby="cl-rule-h"><h2 id="cl-rule-h">The rule</h2>${unreadableNotice(newRule)}</section>`
+        : d.notAList
+          ? `<div class="notice problem" role="alert">${A.svg("alert")}<div><p><strong>${cantRead} ${giveNewRule}</strong></p>${newRule}</div></div>`
+          : "";
+    const builder = building
       ? `<section class="cl-rule" aria-labelledby="cl-rule-h"><h2 id="cl-rule-h">The rule</h2>
       <details class="cl-rule-sum"><summary><b>${count.length}</b> ${count.length === 1 ? listWord : listWord + "s"}${waiting.length ? " so far" : ""} <span>· the rule in words</span></summary><div class="cl-words">${ruleHtml(d.rule)}</div>${waitNote}</details>
       <div class="row cl-rule-top"><div class="field"><label for="cl-list">It lists</label><select id="cl-list" data-d="list">${Object.entries(
@@ -2021,11 +2059,11 @@
     </section>`
       : "";
     view.innerHTML = `<a class="back" href="${isNew ? (what === "collection" ? `#${lib.id}/collections` : "#playlists") : what === "collection" ? `#collection/${item.id}` : `#playlists/${item.id}`}">← ${isNew ? (what === "collection" ? `${poss(lib.name)} collections` : "Playlists") : esc(item.name)}</a>
-  <form class="adm cl-editor${d.smart ? " has-preview" : ""}" novalidate data-what="${what}">
+  <form class="adm cl-editor${building ? " has-preview" : ""}" novalidate data-what="${what}">
     <div class="cl-ed-main"><h1>${title}</h1>
-    ${fields}${kindChoice}${builder}${pins}
+    ${fields}${kindChoice}${kept}${builder}${pins}
     ${d.saveError ? `<div class="notice problem" role="alert">${A.svg("alert")}<p>${esc(d.saveError)}</p></div>` : ""}
-    <div class="cl-ed-foot"><button type="submit" class="btn primary">${isNew ? `Make the ${label}` : "Save"}</button><a class="btn quiet" href="${isNew ? (what === "collection" ? `#${lib.id}/collections` : "#playlists") : what === "collection" ? `#collection/${item.id}` : `#playlists/${item.id}`}">Cancel</a>${d.smart ? `<span class="cl-ed-count" aria-hidden="true"><b>${count.length}</b> ${count.length === 1 ? listWord : listWord + "s"}</span>` : ""}</div></div>
+    <div class="cl-ed-foot"><button type="submit" class="btn primary">${isNew ? `Make the ${label}` : "Save"}</button><a class="btn quiet" href="${isNew ? (what === "collection" ? `#${lib.id}/collections` : "#playlists") : what === "collection" ? `#collection/${item.id}` : `#playlists/${item.id}`}">Cancel</a>${building ? `<span class="cl-ed-count" aria-hidden="true"><b>${count.length}</b> ${count.length === 1 ? listWord : listWord + "s"}</span>` : ""}</div></div>
     ${preview}
   </form>`;
   }
@@ -2211,6 +2249,10 @@
       el?.focus();
       return;
     }
+    if (t.closest("[data-cl-newrule]")) {
+      Object.assign(draft, { smart: true, keeps: false, notAList: false });
+      return redrawEditor(".cl-rule h2");
+    }
     if (t.closest("[data-cl-fix]")) {
       const c = draft.errors.server && nodeAt(draft.errors.server);
       if (c?.field === "director") c.value = c.value.map((v) => (v === "Chris Nolan" ? "Christopher Nolan" : v));
@@ -2224,6 +2266,7 @@
     const d = draft;
     if (t.name === "cl-kind") {
       d.smart = t.value === "smart";
+      d.notAList = false;
       redrawEditor(`[name=cl-kind][value=${t.value}]`);
       return;
     }
@@ -2291,13 +2334,15 @@
     e.preventDefault();
     const d = draft;
     d.errors = {};
+    d.notAList = false;
+    const building = d.smart && !d.keeps;
     if (!d.name.trim()) d.errors.name = true;
     // Conditions with nothing chosen are named on their row.
-    if (d.smart)
+    if (building)
       incomplete(d.rule.where).forEach((x) => {
         d.errors[x.at] = x.msg;
       });
-    if (d.smart)
+    if (building)
       serverCheck(
         d,
         (
@@ -2321,6 +2366,13 @@
     const what = form.dataset.what,
       [r, id] = location.hash.slice(1).split("/");
     const name = d.name.trim().slice(0, 100);
+    // Made a list, one whose rule can't be read would hold nothing: refused.
+    const was = what === "collection" ? byId(id) : playlists.find((x) => x.id === id);
+    if (was?.unreadable && !d.smart) {
+      d.notAList = true;
+      return redrawEditor("[data-cl-newrule]");
+    }
+    if (building) delete was?.unreadable;
     if (what === "collection") {
       let c = id === "new" ? null : byId(id);
       if (!c) {
@@ -2351,7 +2403,7 @@
         delete c.pickAll;
       }
       c.kind = d.smart ? "smart" : "manual";
-      if (d.smart) {
+      if (building) {
         c.rule = d.rule;
         const r2 = JSON.parse(JSON.stringify(d.rule));
         c.pick = () => evaluate(r2, me.id);
@@ -2378,11 +2430,11 @@
       }
       p.name = name;
       p.kind = d.smart ? "smart" : "manual";
-      if (d.smart) {
+      if (building) {
         p.rule = d.rule;
         const r2 = JSON.parse(JSON.stringify(d.rule));
         p.pick = () => evaluate(r2, me.id);
-      } else p.items ||= [];
+      } else if (!d.smart) p.items ||= [];
       draft = null;
       location.hash = `#playlists/${p.id}`;
       setTimeout(() => say(id === "new" ? `Made ${name}.` : "Saved."), 100);
@@ -3345,6 +3397,10 @@
   <a href="${go("", "#collection/animation")}">No backdrop: the plain head</a>
   <a href="${go("", "#collection/shelved")}">An empty collection</a>
   <a href="${go("", "#playlists/holidays")}">An empty playlist</a>
+  <a href="${go("cl=unreadable", "#collection/calm-evenings")}">A rule the server can’t read: a collection</a>
+  <a href="${go("cl=unreadable", "#playlists/quiet-nights")}">A rule the server can’t read: a playlist</a>
+  <a href="${go("cl=unreadable", "#collection/calm-evenings/edit")}">A rule the server can’t read: the editor</a>
+  <a href="${go("cl=unreadable", "#collection/calm-evenings/edit/list")}">A rule the server can’t read: making it a list, refused</a>
   <a href="${go("art=poster", "#collection/oscar-nights")}">Choose artwork: Poster</a>
   <a href="${go("art=chosen", "#collection/oscar-nights")}">Choose artwork: a film’s poster chosen</a>
   <a href="${go("art=backdrop", "#collection/oscar-nights")}">Choose artwork: Backdrop</a>

@@ -1093,6 +1093,12 @@ and its `logo_tone`.
   own data, sort and limit; [catalog.md](catalog.md#smart-rules)).
 - **Playlists**: the profile's, made and ordered here, smart ones with the
   same builder.
+- **A rule this version of the server can't read** is said on the page of
+  its collection or playlist, in place of what it holds, with a way to give
+  it a new one. The editor leaves the kept rule alone until then. If the
+  server can read it again while the editor is open, the rule takes the
+  notice's place, unless a new one was begun
+  (DESIGN.md → Collections and playlists › States).
 - **Box sets** ([catalog.md](catalog.md#box-sets), DESIGN.md → Box sets):
   a movie library's tab of the box sets with two of its films, each
   under the set's own poster from TMDB and "3 of 4 films"; a box set's
