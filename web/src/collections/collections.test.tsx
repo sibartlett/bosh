@@ -1549,7 +1549,7 @@ test("a rule that can be read again takes the notice's place in the editor, and 
   expect(screen.getAllByText("the person looking hasn’t watched it").length).toBeGreaterThan(0);
   expect(screen.queryByText(cantRead)).toBeNull();
   // Focus moves on from the button that went.
-  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "The rule" }));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "The rule" })));
   // The blank rule isn't counted on the way.
   expect(sent.find((s) => s.route === "POST /api/v1/rules/count")?.body).toMatchObject({ rule: { limit: 20 } });
   await user.click(screen.getByRole("button", { name: "Save" }));
@@ -1584,7 +1584,7 @@ test("a refusal to make it a list goes once the rule can be read, and focus with
   await update();
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   expect(list.checked).toBe(true);
-  expect(document.activeElement).toBe(list);
+  await waitFor(() => expect(document.activeElement).toBe(list));
 });
 
 test("one made a list elsewhere shows so in the editor, with focus on the choice", async () => {
@@ -1594,7 +1594,7 @@ test("one made a list elsewhere shows so in the editor, with focus on the choice
   await update();
   const list = screen.getByRole<HTMLInputElement>("radio", { name: "Titles you choose" });
   await waitFor(() => expect(list.checked).toBe(true));
-  expect(document.activeElement).toBe(list);
+  await waitFor(() => expect(document.activeElement).toBe(list));
 });
 
 test("a refusal to make it a list is said though the choice was changed as it was saved", async () => {
