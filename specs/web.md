@@ -48,7 +48,7 @@ from each accessible library and filters the current profile’s playlists by
 name. A failed lookup can be retried without hiding the other results.
 The event stream, for libraries changed, their
 works changed (`works_changed`: found or lost by a scan, matched, by hand
-too, their details or artwork edited, their pictures fetched or refreshed in another language, or their
+too, their labels, details or artwork edited, their pictures fetched or refreshed in another language, or their
 files probed, forgotten or removed, asked for again wherever they
 show, once for an event however many libraries it names), the profile's own marks and place on a work (`work_changed`, from
 another tab, a play or a Jellyfin app: its watched badge and place are
@@ -951,8 +951,10 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
 - Each row scrolls sideways without a visible horizontal scrollbar and opens its whole list where it has one; Continue Watching
   items can be removed from it (hidden, [catalog.md](catalog.md#peoples-data)).
   One taken off goes at once and stays off while that saves, even if the page
-  reads Home again meanwhile. Focus goes to the next card, or to Undo after the
-  last. Undo keeps focus until the card is back, then the card gets it.
+  reads Home again meanwhile or is left and opened again. Focus goes to the next
+  card, or to Undo after the last. Undo keeps focus until the card is back, then
+  the card gets it, without scrolling to it if the person has scrolled since. The
+  row stays after an Undo while Home can't be read.
 - **Status** in one place above the rows. A move from Plex leads with
   its step and the first scan it waits on as its progress
   ([moving-in.md](moving-in.md#progress-and-the-report)). Otherwise

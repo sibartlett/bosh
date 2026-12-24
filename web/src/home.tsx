@@ -6,7 +6,7 @@
 // then My List's newest, then the rows administrators place. While a library is scanned,
 // what it finds arrives as it goes; its end brings the rest
 // (shell/events.tsx).
-import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type Dispatch, type SetStateAction, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -39,6 +39,14 @@ import { drawnLogo, TitleBox } from "./titleLogo";
 
 export const homeQuery = { queryKey: ["home"], queryFn: () => call(api.GET("/api/v1/home")) };
 
+/**
+ * The works taken off Continue Watching that Home may still list: it's read
+ * again as each is saved, and an answer can be from before the next one was.
+ * Kept with the answers, so they stay off a Home left and come back to.
+ */
+const offKey = ["home-off"];
+const none: ReadonlySet<string> = new Set();
+
 /** How often Home asks again while a move from Plex is on its way. */
 const movingEvery = 30_000;
 
@@ -64,9 +72,11 @@ export function HomePage({ me }: { me: Me }) {
   });
   // Continue Watching's Undo line, kept here: Home isn't empty while it shows.
   const [removed, setRemoved] = useState<Removed | null>(null);
-  // The works taken off that Home may still list: it's read again as each is
-  // saved, and an answer can be from before the next one was.
-  const [off, setOff] = useState<ReadonlySet<string>>(new Set());
+  const { data: off = none } = useQuery<ReadonlySet<string>>({
+    queryKey: offKey,
+    queryFn: skipToken,
+    gcTime: Infinity,
+  });
   // A library being added on an empty Home: its form stays as a first scan starts.
   const [adding, setAdding] = useState(false);
   const listed = home.data && without(home.data.rows, off);
@@ -144,7 +154,7 @@ export function HomePage({ me }: { me: Me }) {
   }
   const features = home.data.featured ?? [];
   const continuing = rows.find((row) => row.kind === "continue_watching");
-  const empty = rows.length === 0 && features.length === 0 && !noting(removed);
+  const empty = rows.length === 0 && features.length === 0 && !noting(removed, home.dataUpdatedAt);
   // A library being added keeps its form as the first titles come.
   const emptyState = (empty || adding) && (
     <EmptyState
@@ -170,7 +180,7 @@ export function HomePage({ me }: { me: Me }) {
         arrived={arrived}
         removed={removed}
         setRemoved={setRemoved}
-        setOff={setOff}
+        readAt={home.dataUpdatedAt}
       />
       {features.length > 0 && <HomeCarousel compact={!!continuing} items={features} libraries={libraries.data.items} />}
       {home.data.moving_in ? (
@@ -237,14 +247,21 @@ function Row({ row, items, arrived }: { row: HomeRow; items: WorkInfo[]; arrived
   );
 }
 
-/** What taking a work off Continue Watching did, said under its heading. */
-type Removed = { work: string; title: string } | { undone: true } | { problem: string };
+/**
+ * What taking a work off Continue Watching did, said under its heading.
+ * `unread`: the Home shown is from before the Undo, read at this time.
+ */
+type Removed = { work: string; title: string } | { undone: true; unread?: number } | { problem: string };
 
 /** Focus for what Continue Watching says, rather than a work's id. */
 const NOTE = "note";
 
-/** Whether Continue Watching stays to say something, with no works left: Undo or a problem, not "Put back". */
-const noting = (removed: Removed | null) => removed !== null && !("undone" in removed);
+/**
+ * Whether Continue Watching stays to say something, with no works left: Undo,
+ * a problem, or "Put back" while Home, read at `readAt`, is from before that.
+ */
+const noting = (removed: Removed | null, readAt: number) =>
+  removed !== null && (!("undone" in removed) || removed.unread === readAt);
 
 /**
  * What shows `work`'s place read again, Home among it. A refresh that two
@@ -286,14 +303,15 @@ function ContinueRow({
   arrived,
   removed,
   setRemoved,
-  setOff,
+  readAt,
 }: {
   title: string;
   items: WorkInfo[];
   arrived: (id: string) => boolean;
   removed: Removed | null;
   setRemoved: Dispatch<SetStateAction<Removed | null>>;
-  setOff: Dispatch<SetStateAction<ReadonlySet<string>>>;
+  /** When Home was read. */
+  readAt: number;
 }) {
   const client = useQueryClient();
   const { t } = useTranslation("home");
@@ -304,27 +322,40 @@ function ContinueRow({
   const noteRef = useRef<HTMLParagraphElement>(null);
   // Each work's last request, so Undo goes after the × it undoes.
   const pending = useRef(new Map<string, Promise<unknown>>());
-  // The work Undo is putting back, while its line still says so.
-  const undoing = useRef<string | null>(null);
+  // What's said now, for answers that come later, two at once among them.
+  const said = useRef(removed);
+  said.current = removed;
+  const say = (line: Removed | null) => {
+    said.current = line;
+    setRemoved(line);
+  };
+  // Where the page was as the last × or Undo was pressed.
+  const pressedAt = useRef(0);
   /**
    * Takes `work` off Continue Watching, or puts it back. Once Home has been
    * read again, unless another request for it followed, `done`.
    */
   const send = (work: string, hidden: boolean, done?: () => void) => {
+    pressedAt.current = window.scrollY;
     const after = (pending.current.get(work) ?? Promise.resolve()).catch(() => undefined);
     const request = after.then(forNow(() => hideFromContinue(work, hidden)));
     pending.current.set(work, request);
     const last = () => pending.current.get(work) === request;
     // Home says whether it's there from here on.
     const settle = () => {
-      if (last()) setOff((was) => new Set([...was].filter((id) => id !== work)));
+      if (last())
+        client.setQueryData<ReadonlySet<string>>(offKey, (was) => was && new Set([...was].filter((id) => id !== work)));
     };
     void request
-      .then(() => reread(client, work))
+      .then(() => {
+        // An answer still to come is from before this, and nothing else stops it once Home is left.
+        void client.cancelQueries({ queryKey: homeQuery.queryKey });
+        // Off the Home that's kept too: reading it again may fail, or give way to another ×.
+        if (hidden) dropFromHome(client, work);
+        return reread(client, work);
+      })
       .then(() => {
         if (!last()) return;
-        // Reading Home again failed, or gave way to another ×: it may be from before this was saved.
-        if (hidden && client.getQueryState(homeQuery.queryKey)?.isInvalidated) dropFromHome(client, work);
         settle();
         done?.();
       })
@@ -336,28 +367,26 @@ function ContinueRow({
   const failed = (error: unknown) => {
     // Home as the server has it, whatever else was taken off meanwhile.
     void client.invalidateQueries({ queryKey: homeQuery.queryKey });
-    setRemoved({ problem: error instanceof Error ? error.message : String(error) });
-    undoing.current = null;
+    say({ problem: error instanceof Error ? error.message : String(error) });
     // Undo goes: what had it is the problem's to say.
     setFocusNext(document.activeElement === undoButton.current ? NOTE : null);
   };
   const takeOff = (work: WorkInfo, next: string) => {
     // Off at once; the server's Home follows.
     void client.cancelQueries({ queryKey: homeQuery.queryKey });
-    dropFromHome(client, work.id);
-    undoing.current = null;
-    setOff((was) => new Set(was).add(work.id));
-    setRemoved({ work: work.id, title: work.title });
+    client.setQueryData<ReadonlySet<string>>(offKey, (was) => new Set(was).add(work.id));
+    say({ work: work.id, title: work.title });
     setFocusNext(next);
     send(work.id, true);
   };
   const putBack = (work: string) => {
-    undoing.current = work;
     send(work, false, () => {
-      // Another work was taken off meanwhile: the line and focus are about that one.
-      if (undoing.current !== work) return;
+      const line = said.current;
+      // Another work was taken off, or refused, meanwhile: the line and focus are about that one.
+      if (!line || !("work" in line) || line.work !== work) return;
       const at = document.activeElement;
-      setRemoved({ undone: true });
+      const home = client.getQueryState(homeQuery.queryKey);
+      say({ undone: true, unread: home?.isInvalidated ? home.dataUpdatedAt : undefined });
       // On the work once Home has it again, else the note; where it is, if the viewer moved it on.
       if (!at || at === document.body || at === undoButton.current) setFocusNext(work);
     });
@@ -365,18 +394,20 @@ function ContinueRow({
   useEffect(() => {
     if (focusNext === null) return;
     setFocusNext(null);
+    // Someone who has scrolled on since isn't brought back.
+    const preventScroll = window.scrollY !== pressedAt.current;
     const find = () =>
       focusNext ? shelf.current?.querySelector<HTMLElement>(`[data-work="${focusNext}"] :is(a, .resume-card)`) : null;
     const next = find();
-    if (next) return next.focus();
+    if (next) return next.focus({ preventScroll });
     if (focusNext === "") return undoButton.current?.focus();
     // Home drawn again may be a moment behind the answer. Not undone by
     // `focusNext` going back to null, which is this effect's own doing.
     setTimeout(() => {
-      if (shelf.current) (find() ?? noteRef.current)?.focus();
+      if (shelf.current) (find() ?? noteRef.current)?.focus({ preventScroll });
     }, 0);
   }, [focusNext]);
-  if (items.length === 0 && !noting(removed)) return null;
+  if (items.length === 0 && !noting(removed, readAt)) return null;
   const note = (
     <p ref={noteRef} className="row-note" role="status" tabIndex={-1}>
       {removed && "work" in removed && (
