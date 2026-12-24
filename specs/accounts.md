@@ -392,7 +392,12 @@ so every rule that reads it compares ages.
     US), shown in that system's names; the server's country by default;
   - **A plain age** ("12"), for anyone who doesn't think in ratings; a
     limit no rating of the chosen system has (8 in the US) shows as an
-    age;
+    age. Choosing another country's ratings keeps the limit's age, wherever
+    a rating is chosen (a profile's limits, an invitation, the accounts a
+    sign-in provider makes): the highest rating within the age of the one
+    last picked (G in the US gives U in the UK), so going back to a country
+    gives the rating it had. Where a country's youngest is older than that
+    (Portugal's M/3), it's that youngest;
   - **A birthday**: the month and year of birth (never the day). The limit
     is the profile's age, going up on the first of that month, and
     ending at 21. It's worked out each time limits are read, so it goes

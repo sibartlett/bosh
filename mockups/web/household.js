@@ -490,6 +490,19 @@
     const at = under.filter((r) => r[1] === under.at(-1)[1]);
     return (at.find((r) => namesAge(r[0], r[1])) ?? at[0])[0];
   }
+  // Moves a rating limit (or an invitation's draft) to another country's
+  // ratings, within the same age. It starts from the rating last picked, so
+  // going back to a country gives what was there; picking one forgets it.
+  function toCountry(limit, country, most = 21) {
+    const from = (limit.picked ??= { country: limit.country, rating: limit.rating });
+    const age = systems[from.country].ratings.find((r) => r[0] === from.rating)?.[1];
+    limit.country = country;
+    limit.rating = country === from.country && age <= most ? from.rating : ratingAt(Math.min(age ?? 0, most), country);
+  }
+  function toRating(limit, rating) {
+    delete limit.picked;
+    limit.rating = rating;
+  }
   // It in words, to say an age plainly: "PG in the UK".
   function ratingFor(age, country = serverCountry) {
     return `${ratingAt(age, country)} in ${systems[country].short}`;
@@ -1452,13 +1465,12 @@
     }
     if (t.id === "lim-country") {
       const T = ceilingOf(current),
-        held = Math.min(ageOf(l) ?? 12, T && ageOf(T) !== null ? ageOf(T) : 21);
-      l.age.country = t.value;
-      l.age.rating = ratingAt(held, t.value);
+        most = T ? ageOf(T) : null;
+      toCountry(l.age, t.value, most ?? 21);
       return redraw("age", "#lim-country");
     }
     if (t.id === "lim-rating") {
-      l.age.rating = t.value;
+      toRating(l.age, t.value);
       return redraw("age", "#lim-rating");
     }
     if (t.id === "lim-month") {
@@ -1765,6 +1777,8 @@
     systems,
     ageOf,
     ratingFor,
+    toCountry,
+    toRating,
     summary,
     libName,
     limits,

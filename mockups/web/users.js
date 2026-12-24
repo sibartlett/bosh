@@ -628,11 +628,8 @@
         d.libraries = d.libs;
       }
       if (t.name === "inv-age") d.ageHow = t.value;
-      if (t.id === "inv-country") {
-        d.country = t.value;
-        d.rating = H.systems[t.value].ratings[2][0];
-      }
-      if (t.id === "inv-rating") d.rating = t.value;
+      if (t.id === "inv-country") H.toCountry(d, t.value);
+      if (t.id === "inv-rating") H.toRating(d, t.value);
       if (t.id === "inv-agen") d.age = Math.max(0, Math.min(21, Number(t.value) || 0));
       if (t.id === "inv-home") d.home = t.checked;
       if (t.id === "inv-exp") d.expires = t.value;
