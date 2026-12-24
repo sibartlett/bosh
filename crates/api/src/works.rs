@@ -23,6 +23,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::artwork::{LogoTone, PictureInfo, logo_of};
+use crate::downloads::DownloadSize;
 use crate::error::ApiError;
 use crate::language::Lang;
 use futures_util::FutureExt;
@@ -733,6 +734,31 @@ pub(crate) struct WorkDetail {
     copies: Vec<CopyInfo>,
     /// What its copies hold, summed up: its page's Picture and sound.
     formats: FormatsInfo,
+    /// The sizes a converted download of it can be made at, the largest
+    /// first, `original` before the ladder's: none where none of its
+    /// copies can be downloaded.
+    downloads: Vec<DownloadSizeInfo>,
+}
+
+/// A size a work's download can be made at (playback.md#converted-downloads).
+#[derive(Serialize, ToSchema)]
+pub(crate) struct DownloadSizeInfo {
+    size: DownloadSize,
+    /// The copy it's made of, where the request names none.
+    copy: Uuid,
+    /// Its bitrate, picture and sound, in kbit/s: its file's size is about
+    /// this for as long as the work runs.
+    kbps: u32,
+}
+
+/// Subtitles a download of a copy can ask for.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct DownloadSubtitlesInfo {
+    /// As the file names it (`eng`, `fre`…).
+    language: String,
+    /// Pictures, drawn into the download's own: it can't be the `original`
+    /// size with them.
+    burned: bool,
 }
 
 /// What a work's or a show's page shows below its hero (catalog.md#fields).
@@ -941,9 +967,16 @@ pub(crate) struct CopyInfo {
     video_codec: Option<String>,
     /// Its video's bitrate, in kbit/s, where a download can copy the video
     /// as it is (the `original` size): one file, H.264 in 8 bits, SDR. Not
-    /// with a picture subtitle, which would be burned in.
+    /// with a picture subtitle, which would be burned in
+    /// (`download_subtitles`).
     #[serde(skip_serializing_if = "Option::is_none")]
     original_kbps: Option<u32>,
+    /// The languages a download of it can ask subtitles in: those in the
+    /// file, once read.
+    download_subtitles: Vec<DownloadSubtitlesInfo>,
+    /// Whether the subtitles a download has unless others are asked for
+    /// are pictures, drawn into its own: it can't be `original` with them.
+    download_burns: bool,
     /// Its audio tracks; none until it's read.
     audio_tracks: Vec<AudioTrackInfo>,
     /// Its subtitle tracks, in the file and beside it.
@@ -1115,6 +1148,10 @@ async fn detail(
     let offers: Vec<_> =
         work.copies.iter().map(|copy| playback::offered::offer(copy, &subtitles, &audio_languages, original)).collect();
     let formats = FormatsInfo::of_copies(&offers);
+    let downloads = match state.downloads.get() {
+        Some(downloads) => downloads.sizes(&work, &offers).await?,
+        None => Vec::new(),
+    };
     let copies: Vec<CopyInfo> = work
         .copies
         .iter()
@@ -1130,6 +1167,12 @@ async fn detail(
             dynamic_range: offer.dynamic_range,
             video_codec: offer.video_codec,
             original_kbps: offer.original_kbps,
+            download_subtitles: offer
+                .download_subtitles
+                .into_iter()
+                .map(|s| DownloadSubtitlesInfo { language: s.language, burned: s.burned })
+                .collect(),
+            download_burns: offer.download_burns,
             audio_tracks: offer
                 .audio
                 .into_iter()
@@ -1192,6 +1235,10 @@ async fn detail(
         rating: data.rating,
         copies,
         formats,
+        downloads: downloads
+            .into_iter()
+            .map(|d| DownloadSizeInfo { size: DownloadSize::of(d.size), copy: d.copy, kbps: d.kbps })
+            .collect(),
     }))
 }
 

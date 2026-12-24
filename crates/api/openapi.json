@@ -35407,6 +35407,8 @@
         "required": [
           "id",
           "available",
+          "download_subtitles",
+          "download_burns",
           "audio_tracks",
           "subtitle_tracks"
         ],
@@ -35429,6 +35431,17 @@
           "available": {
             "type": "boolean",
             "description": "Whether it plays now: every file of it there, and readable."
+          },
+          "download_burns": {
+            "type": "boolean",
+            "description": "Whether the subtitles a download has unless others are asked for\nare pictures, drawn into its own: it can't be `original` with them."
+          },
+          "download_subtitles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DownloadSubtitlesInfo"
+            },
+            "description": "The languages a download of it can ask subtitles in: those in the\nfile, once read."
           },
           "duration_ms": {
             "type": [
@@ -35476,7 +35489,7 @@
               "null"
             ],
             "format": "int32",
-            "description": "Its video's bitrate, in kbit/s, where a download can copy the video\nas it is (the `original` size): one file, H.264 in 8 bits, SDR. Not\nwith a picture subtitle, which would be burned in.",
+            "description": "Its video's bitrate, in kbit/s, where a download can copy the video\nas it is (the `original` size): one file, H.264 in 8 bits, SDR. Not\nwith a picture subtitle, which would be burned in\n(`download_subtitles`).",
             "minimum": 0
           },
           "subtitle_tracks": {
@@ -36352,6 +36365,31 @@
           "360p"
         ]
       },
+      "DownloadSizeInfo": {
+        "type": "object",
+        "description": "A size a work's download can be made at (playback.md#converted-downloads).",
+        "required": [
+          "size",
+          "copy",
+          "kbps"
+        ],
+        "properties": {
+          "copy": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The copy it's made of, where the request names none."
+          },
+          "kbps": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Its bitrate, picture and sound, in kbit/s: its file's size is about\nthis for as long as the work runs.",
+            "minimum": 0
+          },
+          "size": {
+            "$ref": "#/components/schemas/DownloadSize"
+          }
+        }
+      },
       "DownloadState": {
         "type": "string",
         "description": "Where a download is.",
@@ -36388,6 +36426,24 @@
           "url": {
             "type": "string",
             "description": "Its WebVTT, keyed as the file is."
+          }
+        }
+      },
+      "DownloadSubtitlesInfo": {
+        "type": "object",
+        "description": "Subtitles a download of a copy can ask for.",
+        "required": [
+          "language",
+          "burned"
+        ],
+        "properties": {
+          "burned": {
+            "type": "boolean",
+            "description": "Pictures, drawn into the download's own: it can't be the `original`\nsize with them."
+          },
+          "language": {
+            "type": "string",
+            "description": "As the file names it (`eng`, `fre`…)."
           }
         }
       },
@@ -54118,7 +54174,8 @@
               "in_my_list",
               "listable",
               "copies",
-              "formats"
+              "formats",
+              "downloads"
             ],
             "properties": {
               "available": {
@@ -54162,6 +54219,13 @@
                   "null"
                 ],
                 "description": "Its release, `YYYY-MM-DD`, when known."
+              },
+              "downloads": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DownloadSizeInfo"
+                },
+                "description": "The sizes a converted download of it can be made at, the largest\nfirst, `original` before the ladder's: none where none of its\ncopies can be downloaded."
               },
               "duration_ms": {
                 "type": [

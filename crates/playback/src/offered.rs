@@ -9,6 +9,7 @@
 use catalog::{CopyToPlay, PartToPlay};
 use transcoder_api::{MediaInfo, MediaStream, StreamKind};
 
+use crate::downloads::{Convertible, subtitles_in};
 use crate::sessions::SubtitleTrack;
 use crate::subtitles::{self, Wanted};
 
@@ -36,6 +37,22 @@ pub struct Offer {
     /// as it is ([`crate::downloads::original_kbps`]): one file, H.264,
     /// SDR. A picture subtitle burned in still can't be.
     pub original_kbps: Option<u32>,
+    /// What it brings to a download; `None` where it can't be downloaded
+    /// (one at an address still says so here).
+    pub download: Option<Convertible>,
+    /// Whether a download's usual subtitles are pictures, burned in.
+    pub download_burns: bool,
+    /// The languages of the subtitles in the file, as it names them: what
+    /// a download can ask for.
+    pub download_subtitles: Vec<DownloadSubtitles>,
+}
+
+/// Subtitles a download can ask for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DownloadSubtitles {
+    pub language: String,
+    /// Whether they're pictures, burned in, rather than text beside it.
+    pub burned: bool,
 }
 
 /// An audio track of a copy.
@@ -129,6 +146,14 @@ pub fn offer(copy: &CopyToPlay, wanted: &Wanted, audio_languages: &[String], ori
     let video = media.video();
     let (audio_plays, shown) = defaults(&media, wanted, audio_languages);
     let shown = shown.map(|c| c.track);
+    let mut download_subtitles: Vec<DownloadSubtitles> = Vec::new();
+    for language in subtitles::tracks(&media).filter(|s| !s.external).filter_map(|s| s.language.as_deref()) {
+        if !download_subtitles.iter().any(|d| d.language == language) {
+            let burned = subtitles_in(&media, language).is_some_and(|s| !subtitles::is_text(s));
+            download_subtitles.push(DownloadSubtitles { language: language.to_owned(), burned });
+        }
+    }
+    let download = Convertible::of(copy, &media);
     Offer {
         width: video.and_then(|v| v.width).or(part.width),
         height: video.and_then(|v| v.height).or(part.height),
@@ -138,7 +163,10 @@ pub fn offer(copy: &CopyToPlay, wanted: &Wanted, audio_languages: &[String], ori
         subtitles: subtitles::tracks(&media).map(SubtitleTrack::of).collect(),
         audio_plays: audio_plays.map(|a| a.index),
         subtitles_show: shown.map(|s| s.index),
-        original_kbps: crate::downloads::copy_original_kbps(copy, &media),
+        original_kbps: download.as_ref().and_then(|d| d.original_kbps),
+        download,
+        download_burns: shown.is_some_and(|s| !s.external && !subtitles::is_text(s)),
+        download_subtitles,
     }
 }
 

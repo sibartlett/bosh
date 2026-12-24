@@ -937,7 +937,7 @@ fn request(row: &FileRow, input: &str, media: &MediaInfo) -> JobRequest {
             stream_index: Some(row.audio),
             mode: AudioMode::Transcode,
             codec: AudioCodec::Aac,
-            channels: Some(2),
+            channels: Some(super::DOWNLOAD_CHANNELS),
             ..AudioRequest::default()
         }),
         subtitle: (row.burned >= 0)

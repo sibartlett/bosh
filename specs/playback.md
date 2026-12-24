@@ -1591,7 +1591,13 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
   makes it (a download is never larger than its copy), else the largest;
   for the original, the largest up to 1080p (what it's made at where it
   can't be copied), of those one whose video is copied as it is, then
-  the smallest. Then the newest.
+  the smallest. Then the newest. A work says all of this before it's
+  asked for: `downloads` lists the sizes it can be made at, each with the
+  copy it takes and its bitrate, picture and sound (stereo AAC's 192
+  kbit/s) together; and each copy lists the languages a download of it
+  can have subtitles in, with whether they'd be burned in
+  (`download_subtitles`), and whether the usual ones would be
+  (`download_burns`). Clients show these and don't work them out.
 - **The original** (`size: "original"`, decided by the owner, #490): the
   copy's video as it is, only the audio converted to stereo AAC, in the
   same MP4, ready in a minute or two where a conversion of the video
@@ -1602,7 +1608,7 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
   beside it as WebVTT, as ever). A work's copy says so
   (`original_kbps`, the video's bitrate: the stream's, else the file's
   less the other streams', else the file's size over its length), and
-  the client sizes it from that, as the ladder's from theirs; it may be
+  `downloads` gives its size's bitrate, as the ladder's; it may be
   much larger than 1080p, and is never suggested. Asked for where it
   can't be (a season's HEVC or HDR episode, a picture subtitle), the
   download is the ladder's largest within the copy instead. So is one
