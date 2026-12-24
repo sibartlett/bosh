@@ -1,6 +1,7 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { forgetTakenUp, isDropped, takeUp } from "../askedAs";
 import { forgetDoorShown } from "../signin/Door";
 import { at, serve, start, type Handler } from "../testing";
 
@@ -262,6 +263,27 @@ test("Account → Sign-in: adding a passkey takes the password, then the browser
     credential: { id: "k1", rawId: "azE", response: { attestationObject: "YXR0ZXN0ZWQ", transports: ["internal"] } },
   });
   expect(await screen.findByText("Added MacBook. It signs you in with no password.")).toBeTruthy();
+});
+
+test("Account → Sign-in: a passkey not named yet as another tab switches profile is said not to be saved", async () => {
+  authenticator();
+  accountServer({}, [], {
+    "POST /api/v1/account/passkeys/options": () => ({
+      status: 200,
+      body: { publicKey: { challenge: "AAAA", user: { id: "c2ltb24", name: "simon" } } },
+    }),
+  });
+  start("/account/sign-in");
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Add a passkey…" }));
+  await user.click(await screen.findByRole("button", { name: "Continue" }));
+  await user.type(await screen.findByLabelText("Your password"), "a long password");
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  await screen.findByRole("dialog", { name: "Name your passkey" });
+  takeUp("kid", true);
+  cleanup();
+  expect(isDropped()).toBe(true);
+  forgetTakenUp();
 });
 
 test("Account → Sign-in: no passkey made says so, and Try again asks the browser again without the password", async () => {

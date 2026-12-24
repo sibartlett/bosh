@@ -16,7 +16,7 @@
 // shown last: each tab says when it's focused or shown (`focus`), which
 // is when the browser was last used, kept in its record on the server.
 import { useSyncExternalStore } from "react";
-import { hearWhoItIs, profileNow, SWITCHED } from "../askedAs";
+import { hearWhoItIs, noteIfMovedOn, profileNow, SWITCHED } from "../askedAs";
 import { locale, t } from "../i18n";
 import { deviceId, newUuid } from "../profile";
 import type { components } from "../schema";
@@ -206,7 +206,13 @@ function quickest(ahead: number, at: number): number {
 let nextId = 1;
 const pending = new Map<
   number,
-  { resolve: () => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }
+  {
+    resolve: () => void;
+    reject: (error: Error) => void;
+    timer: ReturnType<typeof setTimeout>;
+    /** Whose command it is. */
+    profile: string | null;
+  }
 >();
 
 /** What the player does with a command: false when it can't now. */
@@ -376,7 +382,15 @@ function receive(message: ServerMessage) {
       break;
     case "error":
       // This page hasn't heard of a switch yet, or couldn't ask who's signed in when it did.
-      if (message.code === SWITCHED) void hearWhoItIs();
+      if (message.code === SWITCHED) {
+        const { id } = message;
+        const whose = typeof id === "number" ? pending.get(id)?.profile : undefined;
+        void hearWhoItIs().then(() => {
+          noteIfMovedOn(whose);
+          if (typeof id === "number") settle(id, new Refused(t("server.switched"), SWITCHED));
+        });
+        break;
+      }
       if (typeof message.id === "number") settle(message.id, new Refused(message.message, message.code));
       break;
   }
@@ -476,13 +490,14 @@ export function profileSwitched() {
 export function sendCommand(target: string, command: Command): Promise<void> {
   if (localCommand) return localCommand(target, command);
   const id = nextId++;
+  const profile = profileNow();
   return new Promise((resolve, reject) => {
-    if (!send({ type: "command", id, target, command, profile: profileNow() ?? undefined })) {
+    if (!send({ type: "command", id, target, command, profile: profile ?? undefined })) {
       reject(new Error(t("server.unreachable")));
       return;
     }
     const timer = setTimeout(() => settle(id, new Error(t("remote:noAnswer"))), answerWithin);
-    pending.set(id, { resolve, reject, timer });
+    pending.set(id, { resolve, reject, timer, profile });
   });
 }
 

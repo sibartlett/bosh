@@ -14,6 +14,7 @@ import { useHeldOpen } from "../account/parts";
 import { when } from "../format";
 import { Section } from "../settings/common";
 import { meQuery } from "../signin/session";
+import { useDroppedOnSwitch } from "../ui/backOut";
 import {
   codeProblem,
   lockedWords,
@@ -406,6 +407,8 @@ function NameForm(props: {
       else if (error instanceof Failure && error.fields.name) setProblem(error.fields.name);
     },
   });
+  // Made in the browser, the server still to be told of it.
+  useDroppedOnSwitch(!add.isPending && !add.isSuccess);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (add.isPending) return;

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { forgetTakenUp, takeUp } from "../askedAs";
+import { forgetTakenUp, isDropped, SWITCHED, takeUp } from "../askedAs";
 import { serve } from "../testing";
 
 // The device kept for the worker, in memory rather than IndexedDB.
@@ -55,21 +55,66 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   Reflect.deleteProperty(navigator, "serviceWorker");
+  forgetTakenUp();
 });
 
 describe("nudges, from the page", () => {
   it("Allow answered once another tab switched profile subscribes no one", async () => {
     browser();
     const requestPermission = async () => {
-      takeUp("kid");
+      takeUp("kid", true);
       return "granted";
     };
     vi.stubGlobal("Notification", { permission: "granted", requestPermission });
     const sent = server();
     takeUp("p");
-    await allowPush();
+    expect(await allowPush()).toBe("switched");
     expect(sent).toEqual([]);
-    forgetTakenUp();
+    // Nor are they on for the next profile, which allowed nothing.
+    expect(pushAnswer()).toBe("unasked");
+    expect(isDropped()).toBe(true);
+    await keepSubscribed();
+    expect(sent).toEqual([]);
+  });
+
+  it.each([
+    ["not heard by the server", { status: 409, body: { code: SWITCHED, message: "" } }],
+    ["refused by it", { status: 429, body: { reason: "limit_reached", message: "" } }],
+  ])("Allow %s, as another tab switched profile, is taken back before the next one's is sent", async (_, answer) => {
+    browser();
+    let kept: Promise<void> | undefined;
+    const sent = serve({
+      [`GET ${route}`]: () => ({ status: 200, body: { public_key: key, subscribed: false } }),
+      [`POST ${route}`]: () => {
+        takeUp("kid", true);
+        // The page, the kid's now, sends what's on in this browser again.
+        kept = keepSubscribed();
+        return answer;
+      },
+    });
+    takeUp("p");
+    expect(await allowPush()).toBe("switched");
+    await kept;
+    expect(sent.map((s) => s.route)).toEqual([`GET ${route}`, `POST ${route}`]);
+    expect(pushAnswer()).toBe("unasked");
+    expect(refusedNow()).toBeNull();
+    expect(isDropped()).toBe(true);
+  });
+
+  it("Allow the server took just before another tab switched stands", async () => {
+    browser();
+    serve({
+      [`GET ${route}`]: () => ({ status: 200, body: { public_key: key, subscribed: false } }),
+      [`POST ${route}`]: () => {
+        takeUp("kid", true);
+        return { status: 204 };
+      },
+    });
+    takeUp("p");
+    expect(await allowPush()).toBe("switched");
+    expect(pushAnswer()).toBe("on");
+    // That downloads being ready is told wasn't saved for them, though.
+    expect(isDropped()).toBe(true);
   });
 
   it("Allow subscribes this browser for the profile on this device", async () => {

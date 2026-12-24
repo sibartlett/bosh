@@ -1234,6 +1234,11 @@ pub(crate) struct SwitchRequest {
     /// playing.
     #[serde(default)]
     device: Option<Uuid>,
+    /// Converted downloads the profile before removed, their Undo still
+    /// offered: canceled as `DELETE /conversions/{id}` would for it, once
+    /// switched. A switch refused cancels none. At most 500.
+    #[serde(default)]
+    removed: Vec<Uuid>,
 }
 
 /// Switches this session to another profile of the account
@@ -1265,9 +1270,18 @@ pub(crate) async fn switch(
     let viewer = take!(session(&state, &headers).await);
     match state.accounts.switch_profile(&viewer, request.profile, request.pin.as_deref()).await {
         Ok(me) => {
+            let before = Viewer { account: viewer.account, profile: viewer.profile, admin: viewer.role.is_admin() };
+            // All of them, even if the browser leaves: it can't ask again as the profile before.
+            // Those waiting for a new password or two-step can't cancel any themselves.
+            let waits = viewer.password_change_needed || viewer.two_step_setup_needed;
+            let removed = if waits { Vec::new() } else { request.removed };
+            let canceling = tokio::spawn(crate::downloads::cancel_all(state.clone(), before, removed));
             crate::play::stop_at(&state, viewer.profile, request.playback).await;
             if let (Some(device), Some(tuning)) = (request.device, state.tuning.get()) {
                 tuning.leave_device(viewer.profile, device);
+            }
+            if let Err(err) = canceling.await {
+                tracing::warn!("canceling the downloads removed before a switch of profile failed: {err}");
             }
             Json(me_info(&state, me, address).await).into_response()
         }

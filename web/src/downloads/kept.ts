@@ -24,7 +24,7 @@ export type KeptState =
   | "collecting"
   /** All of it is here, checked, and the server told. */
   | "on_device"
-  /** Removed here while Bosh couldn't be reached: the server is told at the next check-in. */
+  /** Removed here, its files gone: kept until the server has heard of it. */
   | "removed";
 
 /** A text subtitle kept beside the file. */

@@ -581,9 +581,11 @@ export function createTransport(
       return json(changed);
     }
     if (method === "POST" && path === "/api/v1/auth/switch") {
-      const body = (await request.json()) as { profile: string; playback?: { id: string; position_ms: number } | null };
+      const body = (await request.json()) as Schema["SwitchRequest"];
       const next = householdProfile(body.profile);
       if (!next) return missing();
+      // What the profile before removed on Downloads, its Undo still offered.
+      body.removed?.forEach((id) => downloads.cancel(profile, id));
       const played = body.playback && sessions.get(body.playback.id)?.now?.work;
       if (played && body.playback) {
         state.watch[played] = { watched: false, ...state.watch[played], position: body.playback.position_ms };

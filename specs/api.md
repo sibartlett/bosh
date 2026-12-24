@@ -222,7 +222,9 @@ Omitting the list replaces all steps. Finished progress stays fixed.
   (`POST /api/v1/auth/switch`) take what the player was playing and where
   it stopped (`"playback": { "id", "position_ms" }`), and write it as a
   stop report would: after either, the player's own stop report is
-  refused.
+  refused. A switch also takes the downloads the profile before removed
+  with Undo still offered (`removed`), and cancels them as that profile
+  ([accounts.md](accounts.md#switching-profile)).
 - Who is signed in (`GET /api/v1/me`, and every sign-in's and switch's
   answer) carries the profile's picture, and the server as they see it:
   the owner's name, for the words that name who runs it, and its country,

@@ -440,6 +440,21 @@ pub(crate) async fn cancel(
     }
 }
 
+/// Cancels `removed` as [`cancel`] would for `viewer`, whose session has
+/// gone on to another profile. One it can't is let be: the request it came
+/// with goes on. At most 500.
+pub(crate) async fn cancel_all(state: AppState, viewer: Viewer, removed: Vec<Uuid>) {
+    let Some(downloads) = state.downloads.get().filter(|_| !removed.is_empty()) else { return };
+    // Its own still go when what it manages can't be read.
+    let manage = manages(&state, &viewer).await.unwrap_or(false);
+    for id in removed.into_iter().take(500) {
+        match downloads.cancel(viewer.account, viewer.profile, manage, id).await {
+            Ok(()) | Err(DownloadError::NotFound) => {}
+            Err(err) => tracing::warn!("a download removed before a switch of profile wasn't canceled: {err}"),
+        }
+    }
+}
+
 /// What a device of the account's is.
 #[derive(Serialize, ToSchema, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]

@@ -8,6 +8,7 @@
 // from it (a recording rule's).
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
+import { noteIfMovedOn, profileNow } from "../askedAs";
 import { closeModal, isOwn, lastOpened, showModal } from "./modal";
 
 /** A link being clicked again, once leaving by it has been asked about. */
@@ -42,6 +43,18 @@ export type BackOutOptions = {
   onClose: () => void;
 };
 
+/** Changes not saved (`unsaved`) go with the page when another tab switches profile, which can't ask first: said after. */
+export function useDroppedOnSwitch(unsaved: boolean) {
+  const now = useRef(unsaved);
+  now.current = unsaved;
+  useEffect(() => {
+    const whose = profileNow();
+    return () => {
+      if (now.current) noteIfMovedOn(whose);
+    };
+  }, []);
+}
+
 /**
  * The back-out rules for `dialog` while it's `open`: what Cancel and the
  * close button call (`backOut`), the handlers its `<dialog>` takes, and
@@ -54,6 +67,7 @@ export function useBackOut(dialog: RefObject<HTMLDialogElement | null>, open: bo
   // The latest options, for the listeners added once.
   const now = useRef(options);
   now.current = options;
+  useDroppedOnSwitch(open && options.dirty && !options.saving);
   const askingNow = useRef(asking);
   askingNow.current = asking;
 

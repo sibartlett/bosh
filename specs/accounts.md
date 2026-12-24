@@ -1511,6 +1511,10 @@ account:
   channel the profile before watched on the device the switch names
   (`device`) is stopped on purpose, its connection free at once. A switch
   that's refused (a wrong PIN) stops nothing.
+- **Downloads being removed** with Undo still offered are canceled once
+  the switch is made, as the profile before (`removed`, their ids): only
+  those it could cancel itself, and any it couldn't are left alone without
+  failing the switch. A switch that's refused cancels none.
 - **It's the session's switch**, so every tab of the browser is on the new
   profile. What another tab had begun for the one before is refused
   ([api.md](api.md#the-profile-a-request-is-for)).

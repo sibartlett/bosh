@@ -13,6 +13,7 @@ import { useOpened } from "../ui/useOpened";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, NavLink, useLocation } from "react-router";
 import { api, call, usesServerTransport, workQuery } from "../api";
+import { movedOnFrom, profileNow } from "../askedAs";
 import { ago, andList as andWords, orList, size as bytesWords, timeOfDay } from "../format";
 import { t as i18nOf } from "../i18n";
 import { deviceId } from "../profile";
@@ -467,7 +468,8 @@ export function Downloads(props: { online: boolean; profile?: string }) {
         ...(everyone
           ? [...othersHere.values()].map((o) => seen(o.download, here, { profile: o.profile, name: o.profile_name }))
           : []),
-      ]
+        // Removed here, the server still to hear of it.
+      ].filter((s) => s.kept?.state !== "removed")
     : [];
   // On this device: what's kept here, the profile's own, or everyone's.
   const onDevice = (everyone ? here.all : here.kept).filter((k) => k.state === "on_device");
@@ -488,7 +490,10 @@ export function Downloads(props: { online: boolean; profile?: string }) {
   const removing = (k: Kept, info: RowInfo) => {
     // One row's trash doesn't ask while Bosh is reachable; offline it does.
     if (props.online) {
+      const by = profileNow();
       void removeHere(k, true).then(() => {
+        // The next profile's page, by now: what this one removed isn't said to it.
+        if (movedOnFrom(by)) return;
         void client.invalidateQueries({ queryKey: ["downloads"] });
         announce(t("said.removed", { title: named(info, ownerOf(k.profile)) }));
       });
@@ -960,7 +965,7 @@ function Storage(props: {
                 if (now === "on") apply();
                 else if (now === "refused")
                   announce(t(pushRefusal() === "full" ? "storage.refusedFull" : "storage.refusedUnknown"));
-                else announce(t("storage.notifyOff"));
+                else if (now === "off") announce(t("storage.notifyOff"));
               });
             }}
           />

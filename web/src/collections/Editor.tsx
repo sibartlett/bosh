@@ -16,7 +16,7 @@ import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "rea
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { api, call, Failure, isAdmin, usesServerTransport, type Me } from "../api";
-import { movedOnFrom, profileNow } from "../askedAs";
+import { movedOnFrom, noteIfMovedOn, profileNow, savedBeforeSwitching } from "../askedAs";
 import { libraryKindOf, MissingArt, Picture } from "../browse";
 import { CollectionArtworkDialog, collectionArtworkQuery, savedPick, type ArtworkDraft } from "./artwork";
 import { CollectionCover } from "./covers";
@@ -305,12 +305,11 @@ function Editor(props: {
     if (incomplete) return firstProblem();
     const written = writeRule(rule);
     setSaving(true);
-    // What was saved, unless the page is another profile's by then.
     const whose = profileNow();
-    const open = (path: string) => {
-      if (!whose || !movedOnFrom(whose)) void navigate(path, { replace: true });
-    };
-    try {
+    /** Its new pictures, written after the rest: not sent yet. */
+    let picturesLeft = !!(art.poster || art.backdrop);
+    /** Writes all of it: the page of what was saved. */
+    const write = async (): Promise<string> => {
       if (target.kind === "collection") {
         if (!target.id) {
           const made = await change.newCollection(target.library, {
@@ -320,42 +319,45 @@ function Editor(props: {
             on_home: onHome,
             on_library_home: onLibrary,
           });
-          await refreshCollections(client);
-          open(`/collections/${made.id}`);
-        } else {
-          const wasSmart = !!existingRule;
-          await change.collection(target.id, {
-            title,
-            summary: summary.trim() || null,
-            ...(usingRule ? { rule: written.json as never } : wasSmart ? { rule: null } : {}),
-            ...(onHome !== !!props.collection?.made?.home_row ? { on_home: onHome } : {}),
-            ...(onLibrary !== !!props.collection?.made?.library_row ? { on_library_home: onLibrary } : {}),
-          });
-          if (art.poster || art.backdrop) {
-            await call(
-              api.PATCH("/api/v1/collections/{id}/artwork", { params: { path: { id: target.id } }, body: art }),
-            );
-            void client.invalidateQueries({ queryKey: collectionArtworkQuery(target.id).queryKey });
-          }
-          await refreshCollections(client);
-          open(`/collections/${target.id}`);
+          return `/collections/${made.id}`;
         }
-      } else if (!target.id) {
+        const wasSmart = !!existingRule;
+        await change.collection(target.id, {
+          title,
+          summary: summary.trim() || null,
+          ...(usingRule ? { rule: written.json as never } : wasSmart ? { rule: null } : {}),
+          ...(onHome !== !!props.collection?.made?.home_row ? { on_home: onHome } : {}),
+          ...(onLibrary !== !!props.collection?.made?.library_row ? { on_library_home: onLibrary } : {}),
+        });
+        if (picturesLeft) {
+          picturesLeft = false;
+          await call(api.PATCH("/api/v1/collections/{id}/artwork", { params: { path: { id: target.id } }, body: art }));
+          void client.invalidateQueries({ queryKey: collectionArtworkQuery(target.id).queryKey });
+        }
+        return `/collections/${target.id}`;
+      }
+      if (!target.id) {
         const made = await change.newPlaylist({
           title,
           ...(usingRule ? { rule: written.json as never } : { works: [] }),
         });
-        await refreshPlaylists(client);
-        open(`/playlists/${made.id}`);
-      } else {
-        await change.playlist(target.id, {
-          title,
-          ...(usingRule ? { rule: written.json as never } : props.playlist?.smart ? { rule: null } : {}),
-        });
-        await refreshPlaylists(client);
-        open(`/playlists/${target.id}`);
+        return `/playlists/${made.id}`;
       }
+      await change.playlist(target.id, {
+        title,
+        ...(usingRule ? { rule: written.json as never } : props.playlist?.smart ? { rule: null } : {}),
+      });
+      return `/playlists/${target.id}`;
+    };
+    try {
+      // Another profile chosen meanwhile waits for all of it.
+      const path = await savedBeforeSwitching(write());
+      await (target.kind === "collection" ? refreshCollections : refreshPlaylists)(client);
+      // What was saved, unless the page is another profile's by now.
+      if (!movedOnFrom(whose)) void navigate(path, { replace: true });
     } catch (error) {
+      // Switched in another tab between the two: the pictures can't be saved as whoever chose them.
+      if (picturesLeft) noteIfMovedOn(whose);
       if (error instanceof Failure && error.status === 422 && error.details.part) {
         const key = keyAt(written.places, error.details.condition);
         const suggestion = typeof error.details.suggestion === "string" ? error.details.suggestion : undefined;

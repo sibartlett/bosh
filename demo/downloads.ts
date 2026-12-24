@@ -229,6 +229,13 @@ export function createDownloads(
     held.filter((h) => ["queued", "converting", "ready", "collecting", "waiting"].includes(h.download.state));
   const refuse = (status: number, code: string, message: string) => json({ code, message }, { status });
 
+  /** Cancels a download as `viewer`: its own, or any it manages. Whether there was one. */
+  function cancel(viewer: string, id: string): boolean {
+    const at = held.findIndex((h) => h.download.id === id && (h.profile === viewer || manages(viewer)));
+    if (at >= 0) held.splice(at, 1);
+    return at >= 0;
+  }
+
   /** What the demo answers of downloads, for the profile signed in; undefined for anything else. */
   async function request(
     request: Request,
@@ -269,12 +276,8 @@ export function createDownloads(
       return json({ downloads: added.map(named) } satisfies Schema["DownloadsView"], { status: 201 });
     }
     const conversion = /^\/api\/v1\/conversions\/([^/]+)$/.exec(path);
-    if (method === "DELETE" && conversion) {
-      const at = held.findIndex((h) => h.download.id === conversion[1] && (h.profile === viewer || manages(viewer)));
-      if (at < 0) return refuse(404, "not_found", "There's nothing here.");
-      held.splice(at, 1);
-      return empty();
-    }
+    if (method === "DELETE" && conversion)
+      return cancel(viewer, conversion[1]!) ? empty() : refuse(404, "not_found", "There's nothing here.");
     if (method === "GET" && path === "/api/v1/devices") {
       return json({
         devices: devices.filter((d) => d.keeps || d.kind === "app").map((d) => deviceView(d, viewer)),
@@ -384,5 +387,12 @@ export function createDownloads(
       .map((d) => ({ id: d.id, kind: d.kind, name: deviceName(d), seen: d.seen }));
   }
 
-  return { request, limitsOf, limitsDevices, arrivals, moving: () => held.some((item) => item.start !== undefined) };
+  return {
+    request,
+    cancel,
+    limitsOf,
+    limitsDevices,
+    arrivals,
+    moving: () => held.some((item) => item.start !== undefined),
+  };
 }

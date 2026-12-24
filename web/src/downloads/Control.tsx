@@ -8,7 +8,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNod
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call, Failure, workQuery, type WorkDetail } from "../api";
-import { profileNow } from "../askedAs";
+import { movedOnFrom, profileNow } from "../askedAs";
 import { size as bytesWords, resolution } from "../format";
 import { t } from "../i18n";
 import { languageName } from "../names";
@@ -159,6 +159,8 @@ function bestOf(list: Download[], here: Here, key: (d: Download) => string): See
   const best = new Map<string, Seen>();
   for (const d of list) {
     const s = seen(d, here);
+    // Removed here, the server still to hear of it: there no more.
+    if (s.kept?.state === "removed") continue;
     const had = best.get(key(d));
     if (!had || rank(s) > rank(had)) best.set(key(d), s);
   }
@@ -1041,6 +1043,7 @@ function PushAsk({ done, onAnswer }: { done: string; onAnswer: (said: string) =>
           className="dl-go"
           onClick={() =>
             void allowPush().then((on) => {
+              if (on === "switched") return;
               // The profile may have turned them off on another device.
               if (on === "on") change("download_ready", "push", true);
               onAnswer(on === "on" ? t("ask.on") : on === "refused" ? t("ask.refused") : t("ask.off"));
@@ -1249,11 +1252,12 @@ function useAct(onClose: () => void) {
   const act = async (what: () => Promise<unknown>, said: string) => {
     setBusy(true);
     setProblem(null);
+    const by = profileNow();
     try {
       await what();
       // Closed first: the list refreshed under an open menu would draw the chooser for a moment.
       onClose();
-      announce(said);
+      if (!movedOnFrom(by)) announce(said);
       await client.invalidateQueries({ queryKey: ["downloads"] });
     } catch (error) {
       setProblem(error as Error);

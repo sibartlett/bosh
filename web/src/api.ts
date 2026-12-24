@@ -2,7 +2,7 @@
 // (specs/api.md#the-openapi-document): the only way the web client reaches
 // the server.
 import createClient from "openapi-fetch";
-import { hearWhoItIs, movedOnFrom, nameOn, SWITCHED } from "./askedAs";
+import { asksAChange, hearWhoItIs, movedOnFrom, nameOn, noteIfMovedOn, SWITCHED } from "./askedAs";
 import { administering, answers, confirmAdministration, isAsking, readsAsk } from "./confirm/confirmation";
 import { locale, t } from "./i18n";
 import { deviceId, newUuid } from "./profile";
@@ -43,7 +43,9 @@ export const ASKS = "X-Bosh-Asks";
 /**
  * Sent with a read the shell makes by itself, again and again, whatever
  * page is shown (the top bar's): its refusal never asks for the password,
- * even on an administration page. Never reaches the server.
+ * even on an administration page. Sent with a change the page makes by
+ * itself, its being dropped isn't said either (askedAs.ts). Never reaches
+ * the server.
  */
 export const BACKGROUND = "X-Bosh-Background";
 
@@ -66,26 +68,37 @@ const READ_AT_MOST = 3;
  * as the session is on another profile, who's signed in is asked for and
  * taken up; when it's the same one after all (switched there and back), a
  * read is sent again, and never a change. A change made for a profile the
- * page has left isn't sent.
+ * page has left isn't sent. A change of the person's dropped so is said:
+ * by the page, once it has the next profile, else where it was made. Not
+ * one the page made `byItself`.
  */
-export async function fetchApi(request: Request): Promise<Response> {
+export async function fetchApi(request: Request, byItself = false): Promise<Response> {
   if (localTransport) return localTransport(request);
   const profile = nameOn(request);
   if (!profile) return globalThis.fetch(request);
-  if (movedOnFrom(profile)) return switchedResponse();
+  const asked = !byItself && asksAChange(request);
+  if (movedOnFrom(profile)) return dropped(profile, asked);
   const read = request.method === "GET" || request.method === "HEAD";
   for (let sent = 1; ; sent++) {
     const response = await globalThis.fetch(request);
     askedFor.set(response, profile);
     if (!(await refusedWith(response, 409, SWITCHED))) return response;
     if (!movedOnFrom(profile)) await hearWhoItIs();
+    if (asked) return dropped(profile, asked);
     if (!read || sent === READ_AT_MOST || movedOnFrom(profile)) return response;
   }
 }
 
-/** The refusal of a request for a profile the page has left, as the server gives it. */
-function switchedResponse(): Response {
-  const body = { code: SWITCHED, message: t("server.answered", { status: 409 }) };
+/**
+ * The refusal of a request for `profile`, which the session has left.
+ * `asked`: a change of the person's, which says it wasn't saved: by the
+ * page, once it has another profile and what made the change is gone; else
+ * by what made it, in place of any other refusal.
+ */
+function dropped(profile: string, asked: boolean): Response {
+  if (asked) noteIfMovedOn(profile);
+  const message = asked ? t("server.switched") : t("server.answered", { status: 409 });
+  const body = { code: SWITCHED, message };
   return new Response(JSON.stringify(body), { status: 409, headers: { "Content-Type": "application/json" } });
 }
 
@@ -143,7 +156,7 @@ export const api = createClient<paths>({
     return confirming(() => {
       const first = !sent;
       sent = true;
-      return fetchApi(first ? request : again);
+      return fetchApi(first ? request : again, from === "background");
     }, from);
   },
 });
@@ -259,7 +272,7 @@ export async function call<T>(request: Promise<{ data?: T; error?: unknown; resp
   }
   const { data, error, response } = answer;
   const askedBy = askedFor.get(response);
-  if (askedBy && movedOnFrom(askedBy))
+  if (movedOnFrom(askedBy))
     throw new Failure(409, t("server.answered", { status: 409 }), {}, undefined, undefined, SWITCHED);
   if (response.ok) return data as T;
   const body = (error ?? {}) as Partial<ErrorBody>;

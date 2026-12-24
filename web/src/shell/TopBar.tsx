@@ -87,8 +87,9 @@ export function TopBar({ me }: { me: Me }) {
       </form>
       <span className="flex-1" />
       {headerActions}
-      <Attention me={me} />
-      <DeviceMenu />
+      {/* By profile, as the pages are: neither shows the next one what became of the last one's. */}
+      <Attention key={`attention-${me.profile.id}`} me={me} />
+      <DeviceMenu key={`devices-${me.profile.id}`} />
       <UserMenu me={me} />
     </header>
   );
