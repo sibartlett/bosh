@@ -43,9 +43,9 @@ import { hideFromContinue, refreshWatchState } from "./watchState";
 import { ComingCard, EpisodeCard, episodeOf, MovieResumeCard } from "./shows/cards";
 import type { components } from "./schema";
 import { across, bindDirection, outward } from "./navigation/direction";
-import { shelfRow } from "./navigation/shelf";
+import { showInShelf } from "./navigation/shelf";
 import { onTv } from "./shell/tv";
-import { drawnScale, focusable, inSight } from "./ui/focusable";
+import { focusable, inSight } from "./ui/focusable";
 import { drawnLogo, TitleBox } from "./titleLogo";
 
 export const homeQuery = { queryKey: ["home"], queryFn: () => call(api.GET("/api/v1/home")) };
@@ -276,11 +276,14 @@ function Row({ row, items, arrived }: { row: HomeRow; items: WorkInfo[]; arrived
  * `unread`: the Home shown is from before the Undo, read at this time.
  */
 type Done = { work: string; title: string } | { undone: true; unread?: number };
-/** A × or Undo that was refused, and why. `listed`: whether that left the work on Continue Watching. */
+/** A × or Undo that was refused, and why. `listed`: whether that leaves the work on Continue Watching. */
 type Refused = { work: string; why: string; listed: boolean };
 /** Both can be true at once, of two works: each has a line of its own. */
 type Said = { done: Done | null; refused: Refused | null };
 const nothingSaid: Said = { done: null, refused: null };
+
+/** Whether that line is about taking `work` off. */
+const isOf = (done: Done | null, work: string) => done !== null && "work" in done && done.work === work;
 
 /** Focus for what Continue Watching says, rather than a work's id. */
 const NOTE = "note";
@@ -321,27 +324,6 @@ const without = (rows: HomeRow[], off: ReadonlySet<string>) =>
         row.kind === "continue_watching" ? { ...row, items: row.items.filter((work) => !off.has(work.id)) } : row,
       );
 
-/** Whether Home as it's kept lists `work` on Continue Watching. */
-const listedNow = (client: QueryClient, work: string) =>
-  !!client
-    .getQueryData<{ rows: HomeRow[] }>(homeQuery.queryKey)
-    ?.rows.some((row) => row.kind === "continue_watching" && row.items.some(({ id }) => id === work));
-
-/** Scrolls a shelf sideways, and nothing else, until `card` shows: `toStart`, as its first. */
-function showInShelf(card: HTMLElement, toStart: boolean) {
-  const row = shelfRow(card);
-  if (!(row instanceof HTMLElement)) return;
-  const scale = drawnScale(row);
-  const style = getComputedStyle(row);
-  const inset = parseFloat(style.paddingInlineStart) || 0;
-  const at = card.getBoundingClientRect();
-  const box = row.getBoundingClientRect();
-  const left = (at.left - box.left) / scale - inset;
-  const right = (at.right - box.right) / scale + inset;
-  const by = toStart ? (style.direction === "rtl" ? right : left) : Math.min(0, left) || Math.max(0, right);
-  if (by) row.scrollBy({ left: by, behavior: "instant" });
-}
-
 /**
  * Continue Watching (DESIGN.md#shelf-and-grid): each work with a × that
  * takes it off without marking it watched, until it's played again, and
@@ -375,13 +357,9 @@ function ContinueRow({
   const refusedRef = useRef<HTMLParagraphElement>(null);
   // Each work's last request, so Undo goes after the × it undoes.
   const pending = useRef(new Map<string, Promise<unknown>>());
-  // What's said now, for answers that come later, two at once among them.
+  // What's said now, for answers that come later.
   const now = useRef(said);
   now.current = said;
-  const say = (lines: Partial<Said>) => {
-    now.current = { ...now.current, ...lines };
-    setSaid(now.current);
-  };
   // Where the page was as the last × or Undo was pressed.
   const pressedAt = useRef(0);
   /**
@@ -415,21 +393,13 @@ function ContinueRow({
       .catch((error: unknown) => {
         settle();
         // Asked for otherwise since: that answer is the one to say.
-        if (last()) failed(work, error);
+        if (last()) failed(work, hidden, error);
       });
   };
-  const failed = (work: string, error: unknown) => {
-    const { done } = now.current;
-    const undoGoes = done !== null && "work" in done && done.work === work;
-    say({
-      done: undoGoes ? null : done,
-      refused: {
-        work,
-        why: error instanceof Error ? error.message : String(error),
-        listed: listedNow(client, work),
-      },
-    });
-    if (undoGoes && document.activeElement === undoButton.current) setFocusNext(NOTE);
+  const failed = (work: string, hidden: boolean, error: unknown) => {
+    const why = error instanceof Error ? error.message : String(error);
+    setSaid(({ done }) => ({ done: isOf(done, work) ? null : done, refused: { work, why, listed: hidden } }));
+    if (isOf(now.current.done, work) && document.activeElement === undoButton.current) setFocusNext(NOTE);
     // Home as the server has it, whatever else was taken off meanwhile.
     void client.invalidateQueries({ queryKey: homeQuery.queryKey });
   };
@@ -437,22 +407,21 @@ function ContinueRow({
     // Off at once; the server's Home follows.
     void client.cancelQueries({ queryKey: homeQuery.queryKey });
     client.setQueryData<ReadonlySet<string>>(offKey, (was) => new Set(was).add(work.id));
-    const { refused } = now.current;
-    say({
+    setSaid(({ refused }) => ({
       done: { work: work.id, title: work.title },
       refused: refused?.work === work.id ? null : refused,
-    });
+    }));
     setFocusNext(next);
     send(work.id, true);
   };
   const putBack = (work: string) => {
     send(work, false, () => {
-      const { done } = now.current;
       // Another work was taken off meanwhile: the line and focus are about that one.
-      if (!done || !("work" in done) || done.work !== work) return;
+      if (!isOf(now.current.done, work)) return;
       const at = document.activeElement;
       const home = client.getQueryState(homeQuery.queryKey);
-      say({ done: { undone: true, unread: home?.isInvalidated ? home.dataUpdatedAt : undefined } });
+      const undone: Done = { undone: true, unread: home?.isInvalidated ? home.dataUpdatedAt : undefined };
+      setSaid((was) => ({ ...was, done: undone }));
       // On the work once Home has it again, else the note; where it is, if the viewer moved it on.
       if (!at || at === document.body || at === undoButton.current) setFocusNext(work);
     });
@@ -500,8 +469,7 @@ function ContinueRow({
       else if (undoButton.current) setFocusNext("");
       else onFocusGone(inSight(line));
     }
-    now.current = { ...now.current, refused: null };
-    setSaid(now.current);
+    setSaid((was) => ({ ...was, refused: null }));
   }, [settled, next, onFocusGone, setSaid]);
   if (items.length === 0 && !noting(said, readAt)) return null;
   const note = (
@@ -688,11 +656,9 @@ function HomeCarousel({
     if (keepFocus.current) detailsLink.current?.focus({ preventScroll: true });
     keepFocus.current = false;
   }, [work.id]);
-  const section = useRef<HTMLElement>(null);
-  useLayoutEffect(
-    () => () => {
-      const el = section.current;
-      if (el?.contains(document.activeElement)) onFocusGone(inSight(el));
+  const section = useCallback(
+    (carousel: HTMLElement) => () => {
+      if (carousel.contains(document.activeElement)) onFocusGone(inSight(carousel));
     },
     [onFocusGone],
   );

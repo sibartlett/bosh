@@ -474,7 +474,7 @@ function entries(credits: readonly Credit[]): { cast: Entry[]; crew: Entry[] } {
       parts: [],
       makes: Infinity,
     };
-    const part = (acts && credit.character) || (credit.role === "cast" ? "" : roleWord(credit.role));
+    const part = credit.character || (credit.role === "cast" ? "" : roleWord(credit.role));
     if (part && !entry.parts.includes(part)) entry.parts.push(part);
     entry.makes = Math.min(entry.makes, MAKES[credit.role] ?? Infinity);
     entry.photo ??= credit.photo;

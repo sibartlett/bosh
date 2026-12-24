@@ -1,4 +1,4 @@
-import { shown, focusable } from "../ui/focusable";
+import { drawnScale, shown, focusable } from "../ui/focusable";
 import { across, edge, forward as toward, type Handler } from "./direction";
 import type { EntryHandler } from "./enter";
 
@@ -10,6 +10,21 @@ export const playable = (el: HTMLElement) => !el.matches("[aria-disabled=true]")
 
 /** The shelf's row of cards it's in: it scrolls sideways by itself. */
 export const shelfRow = (el: Element) => el.closest(".poster-row");
+
+/** Scrolls a shelf sideways, and nothing else, until `card` shows: `toStart`, as its first. */
+export function showInShelf(card: HTMLElement, toStart: boolean) {
+  const row = shelfRow(card);
+  if (!(row instanceof HTMLElement)) return;
+  const scale = drawnScale(row);
+  const style = getComputedStyle(row);
+  const inset = parseFloat(style.paddingInlineStart) || 0;
+  const at = card.getBoundingClientRect();
+  const box = row.getBoundingClientRect();
+  const left = (at.left - box.left) / scale - inset;
+  const right = (at.right - box.right) / scale + inset;
+  const by = toStart ? (style.direction === "rtl" ? right : left) : Math.min(0, left) || Math.max(0, right);
+  if (by) row.scrollBy({ left: by, behavior: "instant" });
+}
 
 export function cards(row: Element) {
   return [...row.querySelectorAll<HTMLElement>(card)].filter(stops);

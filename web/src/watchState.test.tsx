@@ -221,6 +221,13 @@ test("the last work taken off leaves its Undo, which focus goes to", async () =>
   expect(document.activeElement).toBe(undo);
 });
 
+const onPhone = (phone: boolean) =>
+  void vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: phone && query === PHONE,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+
 /**
  * Home with `titles` to go on with (`w1`, `w2`…), on a slow server: each ×
  * and Undo is saved once the test answers it, and Home too while it holds.
@@ -562,11 +569,7 @@ test("on a phone, the card after one taken off is brought to the row's start; no
   });
   for (const phone of [true, false]) {
     brought.mockClear();
-    vi.stubGlobal("matchMedia", (query: string) => ({
-      matches: phone && query === PHONE,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    }));
+    onPhone(phone);
     const { remove } = slowContinue("Heat", "Ronin");
     start();
     await remove("Heat");
@@ -592,11 +595,7 @@ test.each([
 ])(
   "a work put back out of sight in the shelf is brought %s, though the page was scrolled too",
   async (_, phone, by) => {
-    vi.stubGlobal("matchMedia", (query: string) => ({
-      matches: phone && query === PHONE,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    }));
+    onPhone(phone);
     const { scrollBy, scrollIntoView } = Element.prototype;
     Element.prototype.scrollIntoView = () => {};
     onTestFinished(() => {

@@ -894,17 +894,13 @@
   }
 
   // ---- The mockup's controls for these states ----
-  // Keeps the mockup's other query settings, adding ?still=none.
-  function stillHref() {
-    const q = new URLSearchParams(location.search);
-    q.set("still", "none");
-    return `?${q}#home`;
-  }
+  // Keeps the mockup's other query settings, adding one.
   const withQuery = (name, value, hash) => {
     const q = new URLSearchParams(location.search);
     q.set(name, value);
     return `?${q}${hash}`;
   };
+  const stillHref = () => withQuery("still", "none", "#home");
   const links = [
     ["#library", "Movies, with marked posters"],
     ["#title/raw-sinners", "A movie without details yet"],
@@ -914,12 +910,8 @@
     [stillHref(), "Continue Watching, a show without a still"],
     [withQuery("refused", "1", "#home"), "Continue Watching, a title that couldn't be taken off"],
     ["#title/film-6830390267", "An unavailable movie"],
+    [withQuery("missing", "1", "#title/film-6830390267"), "An unavailable movie, its files missing"],
   ];
-  {
-    const q = new URLSearchParams(location.search);
-    q.set("missing", "1");
-    links.push([`?${q}#title/film-6830390267`, "An unavailable movie, its files missing"]);
-  }
   const group = addMock(
     "States",
     `${state === "empty" || state === "filling" || state === "loading" ? "" : links.map(([href, label]) => `<a href="${href}">${label}</a>`).join("")}
