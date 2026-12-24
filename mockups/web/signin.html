@@ -2612,7 +2612,7 @@
           return `<div class="panel wide who">
    <h1 tabindex="-1">Who's watching?</h1>
    ${mock.named ? `<p class="who-where">On ${esc(server.name)}</p>` : ""}
-   <ul class="profiles">${profiles.map((p, i) => `<li style="--i:${i}"><button class="profile-choice" data-profile="${p.id}"><span class="avatar tone-${p.tone}" aria-hidden="true">${p.name[0]}${p.pin ? `<span class="lock">${icon("lock")}</span>` : ""}</span><span class="profile-name">${esc(p.name)}${p.pin ? '<span class="sr-only">, asks for a PIN</span>' : ""}</span>${p.last ? '<span class="profile-note">Last used here</span>' : ""}</button></li>`).join("")}</ul>
+   <ul class="profiles">${profiles.map((p, i) => `<li style="--i:${i}"><button class="profile-choice" data-profile="${p.id}"><span class="avatar tone-${p.tone}" aria-hidden="true">${boshInitial(p.name)}${p.pin ? `<span class="lock">${icon("lock")}</span>` : ""}</span><span class="profile-name">${esc(p.name)}${p.pin ? '<span class="sr-only">, asks for a PIN</span>' : ""}</span>${p.last ? '<span class="profile-note">Last used here</span>' : ""}</button></li>`).join("")}</ul>
    <div class="aside"><a href="#signin" data-signout>Sign out</a></div>
   </div>`;
         },
@@ -2621,11 +2621,11 @@
           const wrong = route.extra === "wrong";
           if (route.extra === "locked")
             return `<div class="panel">
-   <div class="pin-head"><span class="avatar tone-${p.tone}" aria-hidden="true">${p.name[0]}</span><h1 tabindex="-1">${esc(possessive(p.name))} PIN is resting</h1></div>
+   <div class="pin-head"><span class="avatar tone-${p.tone}" aria-hidden="true">${boshInitial(p.name)}</span><h1 tabindex="-1">${esc(possessive(p.name))} PIN is resting</h1></div>
    <p class="lede">Too many wrong PINs. Try again in 14 minutes, or choose another profile.</p>
    <div class="actions"><a class="button ghost" href="#profiles">Choose another profile</a></div></div>`;
           return `<div class="panel">
-   <div class="pin-head"><span class="avatar tone-${p.tone}" aria-hidden="true">${p.name[0]}</span><h1 tabindex="-1">Enter ${esc(possessive(p.name))} PIN</h1></div>
+   <div class="pin-head"><span class="avatar tone-${p.tone}" aria-hidden="true">${boshInitial(p.name)}</span><h1 tabindex="-1">Enter ${esc(possessive(p.name))} PIN</h1></div>
    <form id="pin-form" novalidate>
     <div class="field"><label for="pin">PIN</label><div class="control"><input id="pin" class="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" aria-describedby="${wrong ? "pin-error" : "pin-hint"}" ${wrong ? 'aria-invalid="true"' : ""}></div>
      ${wrong ? `<p class="field-error" id="pin-error">${icon("alert")}That PIN didn't work. Try again.</p>` : `<p class="hint" id="pin-hint">4 to 6 digits.</p>`}</div>

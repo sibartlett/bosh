@@ -313,7 +313,7 @@
   const mbps = (n) => (n === 0 ? "0" : n >= 100 ? Math.round(n) + "" : n.toFixed(1));
   const avatar = (id, size = "small") => {
     const p = H.profiles[id];
-    return `<span class="hh-avatar ${size} tone-${p.tone}" aria-hidden="true">${esc(p.name[0])}</span>`;
+    return `<span class="hh-avatar ${size} tone-${p.tone}" aria-hidden="true">${boshInitial(p.name)}</span>`;
   };
   const nameOf = (id) => H.profiles[id].name;
   const plural = (n, one, many = one + "s") => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;

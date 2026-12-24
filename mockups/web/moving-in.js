@@ -268,7 +268,7 @@
       : list.slice(0, -1).join(", ") + ", and " + list.at(-1);
   const and = (list) => (list.length < 2 ? list.join("") : list.slice(0, -1).join(", ") + " and " + list.at(-1));
   const avatar = (p, size = "mid") =>
-    `<span class="hh-avatar ${size} tone-${p.tone}" aria-hidden="true">${esc(p.name[0])}</span>`;
+    `<span class="hh-avatar ${size} tone-${p.tone}" aria-hidden="true">${boshInitial(p.name)}</span>`;
   const kindIcon = (k) => (k === "shows" ? "tv" : k === "photos" ? "mvPhoto" : "film");
   // At step 4 (watch history) the sample has read Simon's and Alex's, if they're coming.
   const historyDone = () => coming().filter((p) => p.id === "simon" || p.id === "alex");
