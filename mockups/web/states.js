@@ -900,12 +900,19 @@
     q.set("still", "none");
     return `?${q}#home`;
   }
+  const withQuery = (name, value, hash) => {
+    const q = new URLSearchParams(location.search);
+    q.set(name, value);
+    return `?${q}${hash}`;
+  };
   const links = [
     ["#library", "Movies, with marked posters"],
     ["#title/raw-sinners", "A movie without details yet"],
     ["#title/nm-beast", "A movie waiting for a match"],
     ["#show/nm-severance", "A show waiting for a match"],
+    [withQuery("tmdb", "off", "#settings/libraries/match"), "Needs a match, a movie waiting for a metadata provider"],
     [stillHref(), "Continue Watching, a show without a still"],
+    [withQuery("refused", "1", "#home"), "Continue Watching, a title that couldn't be taken off"],
     ["#title/film-6830390267", "An unavailable movie"],
   ];
   {

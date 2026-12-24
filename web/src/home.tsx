@@ -7,7 +7,16 @@
 // what it finds arrives as it goes; its end brings the rest
 // (shell/events.tsx).
 import { type QueryClient, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type Dispatch, type SetStateAction, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call, type HomeRow, isAdmin, type Me, type WorkInfo } from "./api";
@@ -27,14 +36,16 @@ import {
 import { cancelPreload, preload, wideWidths } from "./pictures";
 import { NotHereCardView } from "./requests/NotHere";
 import { scanKinds } from "./scanKinds";
-import { HomeStatus } from "./homeStatus";
+import { focusHomeHeading, HomeStatus } from "./homeStatus";
 import { useArrivals } from "./scanStatus";
 import { buttonClass, EmptyState, Icon, matches, PHONE, Problem, Skeleton, Stale, usePageTitle } from "./ui";
 import { hideFromContinue, refreshWatchState } from "./watchState";
 import { ComingCard, EpisodeCard, episodeOf, MovieResumeCard } from "./shows/cards";
 import type { components } from "./schema";
 import { across, bindDirection, outward } from "./navigation/direction";
+import { shelfRow } from "./navigation/shelf";
 import { onTv } from "./shell/tv";
+import { drawnScale, focusable, inSight } from "./ui/focusable";
 import { drawnLogo, TitleBox } from "./titleLogo";
 
 export const homeQuery = { queryKey: ["home"], queryFn: () => call(api.GET("/api/v1/home")) };
@@ -70,8 +81,8 @@ export function HomePage({ me }: { me: Me }) {
     ...homeQuery,
     refetchInterval: (query) => (scanning.size > 0 ? fillEvery : query.state.data?.moving_in ? movingEvery : false),
   });
-  // Continue Watching's Undo line, kept here: Home isn't empty while it shows.
-  const [removed, setRemoved] = useState<Removed | null>(null);
+  // What Continue Watching says, kept here: Home isn't empty while it shows.
+  const [said, setSaid] = useState<Said>(nothingSaid);
   const { data: off = none } = useQuery<ReadonlySet<string>>({
     queryKey: offKey,
     queryFn: skipToken,
@@ -85,6 +96,8 @@ export function HomePage({ me }: { me: Me }) {
     scanning.size > 0,
   );
   const resumeLayout = useResumeLayout(me.profile.id, listed, libraries.data?.resume_layout);
+  const page = useRef<HTMLDivElement>(null);
+  const focusGone = useFocusGone(page);
   // A failure after they're shown leaves them shown, and says so above.
   const homeError = !home.data && home.error;
   const libraryError = !libraries.data && libraries.error;
@@ -154,7 +167,7 @@ export function HomePage({ me }: { me: Me }) {
   }
   const features = home.data.featured ?? [];
   const continuing = rows.find((row) => row.kind === "continue_watching");
-  const empty = rows.length === 0 && features.length === 0 && !noting(removed, home.dataUpdatedAt);
+  const empty = rows.length === 0 && features.length === 0 && !noting(said, home.dataUpdatedAt);
   // The carousel leaves out what's watched, so with its rows taken off, Home
   // can be empty though its libraries aren't: the way to put rows back stays.
   const arrangeable = !empty || libraries.data.items.some((library) => !library.hidden && library.works);
@@ -173,7 +186,7 @@ export function HomePage({ me }: { me: Me }) {
     </EmptyState>
   );
   return (
-    <div className="home">
+    <div className="home" ref={page}>
       <h1 className="sr-only">{t("title")}</h1>
       {stale}
       {home.data.moving_in && <HomeStatus key={me.profile.id} me={me} line={home.data.moving_in} />}
@@ -181,11 +194,19 @@ export function HomePage({ me }: { me: Me }) {
         title={continuing?.title ?? t("continue.title")}
         items={continuing?.items ?? []}
         arrived={arrived}
-        removed={removed}
-        setRemoved={setRemoved}
+        said={said}
+        setSaid={setSaid}
         readAt={home.dataUpdatedAt}
+        onFocusGone={focusGone}
       />
-      {features.length > 0 && <HomeCarousel compact={!!continuing} items={features} libraries={libraries.data.items} />}
+      {features.length > 0 && (
+        <HomeCarousel
+          compact={!!continuing}
+          items={features}
+          libraries={libraries.data.items}
+          onFocusGone={focusGone}
+        />
+      )}
       {home.data.moving_in ? (
         emptyState
       ) : (
@@ -254,17 +275,22 @@ function Row({ row, items, arrived }: { row: HomeRow; items: WorkInfo[]; arrived
  * What taking a work off Continue Watching did, said under its heading.
  * `unread`: the Home shown is from before the Undo, read at this time.
  */
-type Removed = { work: string; title: string } | { undone: true; unread?: number } | { problem: string };
+type Done = { work: string; title: string } | { undone: true; unread?: number };
+/** A × or Undo that was refused, and why. `listed`: whether that left the work on Continue Watching. */
+type Refused = { work: string; why: string; listed: boolean };
+/** Both can be true at once, of two works: each has a line of its own. */
+type Said = { done: Done | null; refused: Refused | null };
+const nothingSaid: Said = { done: null, refused: null };
 
 /** Focus for what Continue Watching says, rather than a work's id. */
 const NOTE = "note";
 
 /**
  * Whether Continue Watching stays to say something, with no works left: Undo,
- * a problem, or "Put back" while Home, read at `readAt`, is from before that.
+ * a refusal, or "Put back" while Home, read at `readAt`, is from before that.
  */
-const noting = (removed: Removed | null, readAt: number) =>
-  removed !== null && (!("undone" in removed) || removed.unread === readAt);
+const noting = ({ done, refused }: Said, readAt: number) =>
+  refused !== null || (done !== null && (!("undone" in done) || done.unread === readAt));
 
 /**
  * What shows `work`'s place read again, Home among it. A refresh that two
@@ -295,6 +321,27 @@ const without = (rows: HomeRow[], off: ReadonlySet<string>) =>
         row.kind === "continue_watching" ? { ...row, items: row.items.filter((work) => !off.has(work.id)) } : row,
       );
 
+/** Whether Home as it's kept lists `work` on Continue Watching. */
+const listedNow = (client: QueryClient, work: string) =>
+  !!client
+    .getQueryData<{ rows: HomeRow[] }>(homeQuery.queryKey)
+    ?.rows.some((row) => row.kind === "continue_watching" && row.items.some(({ id }) => id === work));
+
+/** Scrolls a shelf sideways, and nothing else, until `card` shows: `toStart`, as its first. */
+function showInShelf(card: HTMLElement, toStart: boolean) {
+  const row = shelfRow(card);
+  if (!(row instanceof HTMLElement)) return;
+  const scale = drawnScale(row);
+  const style = getComputedStyle(row);
+  const inset = parseFloat(style.paddingInlineStart) || 0;
+  const at = card.getBoundingClientRect();
+  const box = row.getBoundingClientRect();
+  const left = (at.left - box.left) / scale - inset;
+  const right = (at.right - box.right) / scale + inset;
+  const by = toStart ? (style.direction === "rtl" ? right : left) : Math.min(0, left) || Math.max(0, right);
+  if (by) row.scrollBy({ left: by, behavior: "instant" });
+}
+
 /**
  * Continue Watching (DESIGN.md#shelf-and-grid): each work with a × that
  * takes it off without marking it watched, until it's played again, and
@@ -304,17 +351,19 @@ function ContinueRow({
   title,
   items,
   arrived,
-  removed,
-  setRemoved,
+  said,
+  setSaid,
   readAt,
+  onFocusGone,
 }: {
   title: string;
   items: WorkInfo[];
   arrived: (id: string) => boolean;
-  removed: Removed | null;
-  setRemoved: Dispatch<SetStateAction<Removed | null>>;
+  said: Said;
+  setSaid: Dispatch<SetStateAction<Said>>;
   /** When Home was read. */
   readAt: number;
+  onFocusGone: (seen: boolean) => void;
 }) {
   const client = useQueryClient();
   const { t } = useTranslation("home");
@@ -322,15 +371,16 @@ function ContinueRow({
   const [focusNext, setFocusNext] = useState<string | null>(null);
   const shelf = useRef<HTMLDivElement>(null);
   const undoButton = useRef<HTMLButtonElement>(null);
-  const noteRef = useRef<HTMLParagraphElement>(null);
+  const doneRef = useRef<HTMLParagraphElement>(null);
+  const refusedRef = useRef<HTMLParagraphElement>(null);
   // Each work's last request, so Undo goes after the × it undoes.
   const pending = useRef(new Map<string, Promise<unknown>>());
   // What's said now, for answers that come later, two at once among them.
-  const said = useRef(removed);
-  said.current = removed;
-  const say = (line: Removed | null) => {
-    said.current = line;
-    setRemoved(line);
+  const now = useRef(said);
+  now.current = said;
+  const say = (lines: Partial<Said>) => {
+    now.current = { ...now.current, ...lines };
+    setSaid(now.current);
   };
   // Where the page was as the last × or Undo was pressed.
   const pressedAt = useRef(0);
@@ -364,32 +414,45 @@ function ContinueRow({
       })
       .catch((error: unknown) => {
         settle();
-        failed(error);
+        // Asked for otherwise since: that answer is the one to say.
+        if (last()) failed(work, error);
       });
   };
-  const failed = (error: unknown) => {
+  const failed = (work: string, error: unknown) => {
+    const { done } = now.current;
+    const undoGoes = done !== null && "work" in done && done.work === work;
+    say({
+      done: undoGoes ? null : done,
+      refused: {
+        work,
+        why: error instanceof Error ? error.message : String(error),
+        listed: listedNow(client, work),
+      },
+    });
+    if (undoGoes && document.activeElement === undoButton.current) setFocusNext(NOTE);
     // Home as the server has it, whatever else was taken off meanwhile.
     void client.invalidateQueries({ queryKey: homeQuery.queryKey });
-    say({ problem: error instanceof Error ? error.message : String(error) });
-    // Undo goes: what had it is the problem's to say.
-    setFocusNext(document.activeElement === undoButton.current ? NOTE : null);
   };
   const takeOff = (work: WorkInfo, next: string) => {
     // Off at once; the server's Home follows.
     void client.cancelQueries({ queryKey: homeQuery.queryKey });
     client.setQueryData<ReadonlySet<string>>(offKey, (was) => new Set(was).add(work.id));
-    say({ work: work.id, title: work.title });
+    const { refused } = now.current;
+    say({
+      done: { work: work.id, title: work.title },
+      refused: refused?.work === work.id ? null : refused,
+    });
     setFocusNext(next);
     send(work.id, true);
   };
   const putBack = (work: string) => {
     send(work, false, () => {
-      const line = said.current;
-      // Another work was taken off, or refused, meanwhile: the line and focus are about that one.
-      if (!line || !("work" in line) || line.work !== work) return;
+      const { done } = now.current;
+      // Another work was taken off meanwhile: the line and focus are about that one.
+      if (!done || !("work" in done) || done.work !== work) return;
       const at = document.activeElement;
       const home = client.getQueryState(homeQuery.queryKey);
-      say({ undone: true, unread: home?.isInvalidated ? home.dataUpdatedAt : undefined });
+      say({ done: { undone: true, unread: home?.isInvalidated ? home.dataUpdatedAt : undefined } });
       // On the work once Home has it again, else the note; where it is, if the viewer moved it on.
       if (!at || at === document.body || at === undoButton.current) setFocusNext(work);
     });
@@ -403,11 +466,14 @@ function ContinueRow({
       focusNext ? shelf.current?.querySelector<HTMLElement>(`[data-work="${focusNext}"] :is(a, .resume-card)`) : null;
     const goTo = (next: HTMLElement) => {
       next.focus({ preventScroll });
+      const item = next.closest<HTMLElement>(".resume-item");
       // On a phone a card fills the row, which snaps to none while focus is
       // in it: left where the last swipe ended, a sliver of the card before
       // would show beside this one (#491).
-      if (!preventScroll && matches(PHONE))
-        next.closest(".resume-item")?.scrollIntoView({ block: "nearest", inline: "start", behavior: "instant" });
+      const toStart = matches(PHONE);
+      if (!item) return;
+      if (preventScroll) showInShelf(item, toStart);
+      else if (toStart) item.scrollIntoView({ block: "nearest", inline: "start", behavior: "instant" });
     };
     const next = find();
     if (next) return goTo(next);
@@ -418,23 +484,43 @@ function ContinueRow({
       if (!shelf.current) return;
       const late = find();
       if (late) goTo(late);
-      else noteRef.current?.focus({ preventScroll });
+      else (now.current.done ? doneRef : refusedRef).current?.focus({ preventScroll });
     }, 0);
   }, [focusNext]);
-  if (items.length === 0 && !noting(removed, readAt)) return null;
+  const { done, refused } = said;
+  // A refusal goes once it's no longer so: its work left Continue Watching since, or came back to it.
+  const listed = !!refused && items.some(({ id }) => id === refused.work);
+  const settled = !!refused && listed !== refused.listed;
+  const next = listed ? refused?.work : items[0]?.id;
+  useEffect(() => {
+    if (!settled) return;
+    const line = refusedRef.current;
+    if (line && line === document.activeElement) {
+      if (next !== undefined) setFocusNext(next);
+      else if (undoButton.current) setFocusNext("");
+      else onFocusGone(inSight(line));
+    }
+    now.current = { ...now.current, refused: null };
+    setSaid(now.current);
+  }, [settled, next, onFocusGone, setSaid]);
+  if (items.length === 0 && !noting(said, readAt)) return null;
   const note = (
-    <p ref={noteRef} className="row-note" role="status" tabIndex={-1}>
-      {removed && "work" in removed && (
-        <>
-          <Trans t={t} i18nKey="continue.removed" components={{ title: <bdi>{removed.title}</bdi> }} />{" "}
-          <button ref={undoButton} type="button" className="link-button" onClick={() => putBack(removed.work)}>
-            {t("continue.undo")}
-          </button>
-        </>
-      )}
-      {removed && "undone" in removed && t("continue.putBack")}
-      {removed && "problem" in removed && removed.problem}
-    </p>
+    <>
+      <p ref={doneRef} className="row-note" role="status" tabIndex={-1}>
+        {done && "work" in done && (
+          <>
+            <Trans t={t} i18nKey="continue.removed" components={{ title: <bdi>{done.title}</bdi> }} />{" "}
+            <button ref={undoButton} type="button" className="link-button" onClick={() => putBack(done.work)}>
+              {t("continue.undo")}
+            </button>
+          </>
+        )}
+        {done && "undone" in done && t("continue.putBack")}
+      </p>
+      <p ref={refusedRef} className="row-note" role="status" tabIndex={-1}>
+        {refused?.why}
+      </p>
+    </>
   );
   return (
     <div className="home-continue" ref={shelf}>
@@ -465,6 +551,31 @@ function ContinueRow({
   );
 }
 
+/**
+ * For what leaves Home with focus in it and nothing in its place: tell it so
+ * as it goes, and whether it could be `seen`. Focus goes to the first card
+ * of the rows below, else to Continue Watching's, else to what the page has.
+ */
+function useFocusGone(page: RefObject<HTMLDivElement | null>) {
+  const gone = useRef<{ seen: boolean } | null>(null);
+  useLayoutEffect(() => {
+    const was = gone.current;
+    gone.current = null;
+    if (!was || !page.current || document.activeElement !== document.body) return;
+    const cards = [...page.current.querySelectorAll<HTMLElement>(".poster-row :is(a, .resume-card)")];
+    const to =
+      cards.find((card) => !card.closest(".home-continue")) ??
+      cards[0] ??
+      page.current.querySelector<HTMLElement>(focusable);
+    // Someone who has scrolled on from it isn't brought back.
+    if (to) to.focus({ preventScroll: !was.seen });
+    else focusHomeHeading();
+  });
+  return useCallback((seen: boolean) => {
+    gone.current = { seen };
+  }, []);
+}
+
 type HomeFeature = components["schemas"]["HomeFeature"];
 
 // A slide's backdrop is laid out across the page; it and the ones fetched
@@ -482,8 +593,10 @@ function HomeCarousel({
   items,
   libraries,
   compact,
+  onFocusGone,
 }: {
   compact: boolean;
+  onFocusGone: (seen: boolean) => void;
   items: HomeFeature[];
   libraries: { id: string; name: string }[];
 }) {
@@ -575,6 +688,14 @@ function HomeCarousel({
     if (keepFocus.current) detailsLink.current?.focus({ preventScroll: true });
     keepFocus.current = false;
   }, [work.id]);
+  const section = useRef<HTMLElement>(null);
+  useLayoutEffect(
+    () => () => {
+      const el = section.current;
+      if (el?.contains(document.activeElement)) onFocusGone(inSight(el));
+    },
+    [onFocusGone],
+  );
   const name = libraries.find((entry) => entry.id === library)?.name;
   const move = (step: number) => {
     const next = items[index + step];
@@ -601,6 +722,7 @@ function HomeCarousel({
   });
   return (
     <section
+      ref={section}
       data-nav-vertical=""
       className={compact ? "home-feature compact" : "home-feature"}
       aria-label={t("hero.recentlyAdded")}

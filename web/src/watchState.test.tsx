@@ -261,6 +261,8 @@ function slowContinue(...titles: string[]) {
     user,
     play: (id: string) => void played.add(id),
     refuse: (id: string) => void refused.add(id),
+    allow: (id: string) => void refused.delete(id),
+    leave: (id: string) => void off.add(id),
     remove: async (title: string) =>
       user.click(await screen.findByRole("button", { name: `Remove ${title} from Continue Watching` })),
     undo: () => screen.getByRole("button", { name: "Undo" }),
@@ -373,6 +375,80 @@ test("two titles refused at once are both back, with no Undo for either", async 
   await settled(client);
   expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   expect(screen.getByText(/^Not w[12]\.$/)).toBeTruthy();
+});
+
+test("another title's late refusal is said under the Undo line, which stays and still works", async () => {
+  const { server, user, remove, undo, cards, refuse } = slowContinue("Heat", "Ronin", "Tenet");
+  const { client } = start();
+  await remove("Heat");
+  await remove("Ronin");
+  undo().focus();
+  refuse("w1");
+  server.saves[0]!();
+  const reason = await screen.findByText("Not w1.");
+  await settled(client);
+  // A line of its own, each said by a screen reader without the other.
+  const line = screen.getByText("Ronin", { selector: "bdi" }).closest("[role=status]")!;
+  expect(line.textContent).toBe("Removed Ronin. Undo");
+  expect(reason.closest("[role=status]")).not.toBe(line);
+  expect(reason.closest("[role=status]")!.previousElementSibling).toBe(line);
+  expect(document.activeElement).toBe(undo());
+
+  server.saves[1]!();
+  await settled(client);
+  await user.click(undo());
+  await vi.waitFor(() => expect(server.saves).toHaveLength(3));
+  server.saves[2]!();
+  expect(await screen.findByText("Put back.")).toBeTruthy();
+  await vi.waitFor(() => expect(cards()).toHaveLength(3));
+  // Heat still couldn't be taken off.
+  expect(screen.getByText("Not w1.")).toBeTruthy();
+});
+
+test("a refusal goes once it's no longer so: the title taken off again, or gone from Home", async () => {
+  const { server, remove, cards, refuse, allow, leave } = slowContinue("Heat", "Ronin", "Tenet");
+  const { client } = start();
+  const refused = async (at: number) => {
+    refuse("w1");
+    server.saves[at]!();
+    await screen.findByText("Not w1.");
+    await settled(client);
+  };
+  await remove("Heat");
+  await remove("Ronin");
+  await refused(0);
+  // Another title's × leaves it.
+  await remove("Tenet");
+  expect(screen.getByText("Not w1.")).toBeTruthy();
+  await remove("Heat");
+  expect(screen.queryByText("Not w1.")).toBeNull();
+  expect(screen.getByText("Heat", { selector: ".row-note bdi" })).toBeTruthy();
+
+  await refused(3);
+  expect(cards()).toHaveLength(1);
+  // Watched on another device.
+  allow("w1");
+  leave("w1");
+  await act(() => client.invalidateQueries({ queryKey: ["home"] }));
+  await vi.waitFor(() => expect(cards()).toHaveLength(0));
+  expect(screen.queryByText("Not w1.")).toBeNull();
+});
+
+test("a × refused after its Undo was pressed says nothing: the title is where it was asked to be", async () => {
+  const { server, user, remove, undo, cards, refuse, allow } = slowContinue("Heat", "Ronin");
+  const { client } = start();
+  await remove("Heat");
+  await user.click(undo());
+  refuse("w1");
+  server.saves[0]!();
+  await vi.waitFor(() => expect(server.saves).toHaveLength(2));
+  expect(undo()).toBeTruthy();
+  allow("w1");
+  server.saves[1]!();
+  expect(await screen.findByText("Put back.")).toBeTruthy();
+  await settled(client);
+  expect(cards()).toHaveLength(2);
+  expect(screen.queryByText("Not w1.")).toBeNull();
 });
 
 test("a work whose Undo is refused stays off, even while Home can't be read", async () => {
@@ -509,6 +585,46 @@ test("on a phone, the card after one taken off is brought to the row's start; no
     cleanup();
   }
 });
+
+test.each([
+  ["just into sight", false, 900],
+  ["to the row's start on a phone", true, 1200],
+])(
+  "a work put back out of sight in the shelf is brought %s, though the page was scrolled too",
+  async (_, phone, by) => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: phone && query === PHONE,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    const { scrollBy, scrollIntoView } = Element.prototype;
+    Element.prototype.scrollIntoView = () => {};
+    onTestFinished(() => {
+      Object.assign(Element.prototype, { scrollBy, scrollIntoView });
+    });
+    const { server, user, remove, undo } = slowContinue("Heat", "Ronin");
+    const { client } = start();
+    await remove("Ronin");
+    server.saves[0]!();
+    await settled(client);
+    await user.click(undo());
+    await vi.waitFor(() => expect(server.saves).toHaveLength(2));
+    // The shelf shows 400 of its pixels, and the card is 1,200 on, 100 wide.
+    vi.stubGlobal("scrollY", 900);
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      if (this.matches(".poster-row")) return new DOMRect(0, 0, 400, 200);
+      return this.matches(".resume-item") ? new DOMRect(1200, 0, 100, 200) : new DOMRect(0, 0, 0, 0);
+    });
+    const scrolled = vi.fn();
+    Element.prototype.scrollBy = scrolled;
+    server.saves[1]!();
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Resume Ronin, / })),
+    );
+    // Sideways only: the page stays where it was scrolled to.
+    expect(scrolled.mock.calls).toEqual([[{ left: by, behavior: "instant" }]]);
+  },
+);
 
 test("a work put back takes neither the next one's Undo nor focus the viewer moved on", async () => {
   const { server, user, remove, undo, cards } = slowContinue("Heat", "Ronin");
