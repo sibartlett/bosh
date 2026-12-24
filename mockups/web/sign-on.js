@@ -625,11 +625,10 @@
         SO.draft = typed();
         return rerender(`#${SO.form[0]}`);
       }
-      const linked = linkedCount("sso");
-      if (changed && linked > 0 && !agreed) {
+      if (changed && linkedCount("sso") > 0 && !agreed) {
         btn.removeAttribute("aria-disabled");
         btn.textContent = "Check and save";
-        return askIssuer(linked, () => check(true));
+        return askIssuer(() => check(true));
       }
       if (changed) Object.values(SO.links).forEach((l) => (l.sso = ""));
       const { name, client } = draft;
@@ -647,8 +646,9 @@
     check(false);
   });
   // Before a new issuer unlinks people: how many, and who has no password to get back in with.
-  function askIssuer(linked, onConfirm) {
-    const nopw = noPasswordAccounts();
+  function askIssuer(onConfirm) {
+    const linked = linkedCount("sso"),
+      nopw = noPasswordAccounts();
     A.askFirst({
       title: "Change the issuer?",
       body: `<p>Another issuer is another provider, so the ${count(linked, "account")} linked now ${linked === 1 ? "is unlinked, and" : "are unlinked, and each"} links again from their Account.</p>${nopw.length ? `<p><strong>${names(nopw)} ${nopw.length === 1 ? "has" : "have"} no password</strong>, so ${nopw.length === 1 ? "needs" : "each needs"} one set on their account to get back in.</p>` : ""}`,
