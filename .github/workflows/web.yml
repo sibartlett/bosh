@@ -109,17 +109,14 @@ jobs:
       - if: steps.browsers.outputs.cache-hit != 'true'
         run: node node_modules/playwright-core/cli.js install chromium webkit
         working-directory: site
-      # A new image tries the last one's packages before downloading its own.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/playwright-packages
           key: playwright-packages-${{ env.PLAYWRIGHT }}-${{ env.RUNNER_IMAGE }}
-          restore-keys: playwright-packages-${{ env.PLAYWRIGHT }}-
       # Kept packages install without the network (apt is given no sources),
-      # if they're whole and fit the image. Otherwise they come from the
-      # runner's mirror, which has stalled runs: give up on it after four
-      # minutes and try once more. As root, so the timeout also ends apt,
-      # which would keep its lock.
+      # if they're whole. Otherwise they come from the runner's mirror, which
+      # has stalled runs: give up on it after four minutes and try once more.
+      # As root, so the timeout also ends apt, which would keep its lock.
       - run: |
           kept=~/.cache/playwright-packages
           if [ -d "$kept" ]; then
@@ -132,7 +129,7 @@ jobs:
           deps() { sudo timeout -k 10 240 "$(which node)" node_modules/playwright-core/cli.js install-deps chromium webkit; }
           sudo apt-get clean
           deps || { sudo dpkg --configure -a || true; deps; }
-          rm -rf "$kept"
+          # Saved only when none were kept for this image.
           mkdir -p "$kept"
           if ! { cp /var/cache/apt/archives/*.deb "$kept" && (cd "$kept" && sha256sum -- *.deb > SHA256SUMS); }; then
             rm -rf "$kept"
