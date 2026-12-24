@@ -12,7 +12,7 @@ import { api, BACKGROUND, call, Failure, type Me } from "../api";
 import { begunFor, profileNow } from "../askedAs";
 import { deviceId } from "../profile";
 import type { components } from "../schema";
-import { sayWhatItIs, type Download } from "./data";
+import { cancelDownload, sayWhatItIs, type Download } from "./data";
 import { FILED, handOver, inBackground, stopBackground } from "./background";
 import { collectChunks, Mismatch } from "./chunks";
 import { noteLastHere } from "./device";
@@ -799,8 +799,8 @@ export async function askAgain(d: components["schemas"]["DownloadView"], kept: K
           size: d.size,
           device: d.device,
           from: deviceId(),
-          // Those kept with it here; else, as nothing says what was asked, the profile's usual ones.
-          ...(kept ? { subtitles } : {}),
+          // Those kept with it here; else, as nothing says what was asked, or they've no language to ask by, the profile's usual ones.
+          ...(kept?.subtitles.every((s) => s.language) ? { subtitles } : {}),
         },
       }),
     );
@@ -811,7 +811,7 @@ export async function askAgain(d: components["schemas"]["DownloadView"], kept: K
     throw error;
   });
   // Asked anew either way; the ended one goes where it can.
-  await api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: d.id } } }).catch(() => undefined);
+  await cancelDownload(d).catch(() => undefined);
   void checkIn();
 }
 

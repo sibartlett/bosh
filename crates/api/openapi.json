@@ -8375,6 +8375,107 @@
         "x-access": "session"
       }
     },
+    "/api/v1/conversions/usual": {
+      "get": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "The subtitles that come with downloads of several works asked for at\nonce with none named, as each has its own.",
+        "operationId": "get_usual_download_subtitles",
+        "parameters": [
+          {
+            "name": "works",
+            "in": "query",
+            "description": "The works, 1 to 100, their ids with commas between.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "The size they'd be asked for at, which decides each one's copy.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/DownloadSize"
+            }
+          },
+          {
+            "name": "audio",
+            "in": "query",
+            "description": "The audio's language they'd be asked for with; left out, the usual.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The first of them that has any",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadsUsualView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The query isn't a request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The profile may not download",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid`: none, too many, or not ids",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Downloads aren't available yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/conversions/{id}": {
       "delete": {
         "tags": [
@@ -35425,7 +35526,7 @@
           "id",
           "available",
           "download_subtitles",
-          "download_burns",
+          "download_usual",
           "audio_tracks",
           "subtitle_tracks"
         ],
@@ -35449,16 +35550,19 @@
             "type": "boolean",
             "description": "Whether it plays now: every file of it there, and readable."
           },
-          "download_burns": {
-            "type": "boolean",
-            "description": "Whether the subtitles a download has unless others are asked for\nare pictures, drawn into its own: it can't be `original` with them."
-          },
           "download_subtitles": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/DownloadSubtitlesInfo"
             },
             "description": "The languages a download of it can ask subtitles in: those in the\nfile, once read."
+          },
+          "download_usual": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DownloadUsualInfo"
+            },
+            "description": "The subtitles a download has unless others are asked for: with no\naudio asked for, and over each language of its audio. None listed for\nan audio, none come with it."
           },
           "duration_ms": {
             "type": [
@@ -36464,6 +36568,25 @@
           }
         }
       },
+      "DownloadUsualInfo": {
+        "type": "object",
+        "description": "The subtitles a download has unless others are asked for, over one audio.",
+        "required": [
+          "subtitles"
+        ],
+        "properties": {
+          "audio": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The audio's language as asked for, one of the copy's tracks'; null\nwith none asked for."
+          },
+          "subtitles": {
+            "$ref": "#/components/schemas/UsualSubtitlesInfo"
+          }
+        }
+      },
       "DownloadView": {
         "type": "object",
         "description": "A converted download.",
@@ -36626,6 +36749,23 @@
           "profile": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "DownloadsUsualView": {
+        "type": "object",
+        "description": "The subtitles that come with downloads of several works, a season's say,\nwith none asked for.",
+        "properties": {
+          "subtitles": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UsualSubtitlesInfo",
+                "description": "Those of the first work that has any; null where none of them has."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -53572,6 +53712,31 @@
           "upload": {
             "type": "string",
             "description": "Its id, for restoring it."
+          }
+        }
+      },
+      "UsualSubtitlesInfo": {
+        "type": "object",
+        "description": "Subtitles a download has with none asked for.",
+        "required": [
+          "forced",
+          "burned"
+        ],
+        "properties": {
+          "burned": {
+            "type": "boolean",
+            "description": "Pictures, drawn into the download's own: it can't be the `original`\nsize with them."
+          },
+          "forced": {
+            "type": "boolean",
+            "description": "Forced ones: only the lines in another language than the audio's."
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As the file names it (`eng`, `fre`…); null when undetermined."
           }
         }
       },

@@ -497,6 +497,18 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   downloads there (`may_download`), and the others it downloads to only
   where it sends downloads (`may_send`); each ask says the device it
   comes from (`from`).
+- **The Download menu's Subtitles** shows what the download will have
+  over the audio chosen, as the server says (`download_usual`; for a
+  season whose first episode has none, `GET /api/v1/conversions/usual`),
+  "Unknown" for those with no language named and "English · Forced" for
+  forced ones, apart from the English that can be picked. Only what's
+  picked is sent: left alone, the server chooses for each episode; Off
+  sends none (`subtitles: []`), also where it shows because the server
+  couldn't be asked.
+- **A season's menu** lists every device with some of it, one where every
+  download failed too ("2 failed"): Try again asks for each again, one by
+  one, as the Downloads page's does, and × clears them. One the server
+  refuses stays as it was, with why, and the others go on.
 - **Where this device can't keep downloads**: a TV's browser, which
   keeps nothing; Safari on an iPhone or iPad outside the Home Screen app,
   which clears a site's storage; a browser without the private storage,
@@ -618,8 +630,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   profile, or as one that manages the account's. Another device's
   download is removed when that device next checks in.
 - **Failed ones asked for again**: once a season, or the rest of it, is
-  asked for on a device, the profile's failed downloads of its episodes
-  there go, as Try again's does; one the server refuses to start keeps
+  asked for on a device, the profile's failed downloads there of the
+  episodes asked for go, as Try again's does; one the server refuses to start keeps
   them. On this device, a season counts as downloaded what's still kept
   here, as its size does, whatever the server last heard: one the browser
   cleared is among the rest to download.

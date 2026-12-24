@@ -92,14 +92,20 @@ describe("sizes", () => {
 
   it("have subtitles burned in as the server says", () => {
     const copy = {
-      download_burns: true,
+      download_usual: [
+        { audio: null, subtitles: { language: null, forced: false, burned: true } },
+        { audio: "ja", subtitles: { language: "en", forced: false, burned: false } },
+      ],
       download_subtitles: [
         { language: "en", burned: false },
         { language: "fre", burned: true },
       ],
     };
     // The usual ones, none, text, and pictures.
-    expect([null, "", "en", "fre"].map((language) => burnsIn(copy, language))).toEqual([true, false, false, true]);
+    const burned = [null, "", "en", "fre"].map((language) => burnsIn(copy, language, null));
+    expect(burned).toEqual([true, false, false, true]);
+    // The usual ones are those over the audio asked for: none over one the server says nothing of.
+    expect(["ja", "de"].map((audio) => burnsIn(copy, null, audio))).toEqual([false, false]);
     // One picked of another copy is this one's of its language, however each file codes it.
     expect(spokenAs("fr", copy.download_subtitles)).toBe("fre");
     expect(spokenAs("de", copy.download_subtitles)).toBeNull();

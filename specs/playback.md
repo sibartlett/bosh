@@ -1608,8 +1608,15 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
   copy it takes and its bitrate, picture and sound (stereo AAC's 192
   kbit/s) together; and each copy lists the languages a download of it
   can have subtitles in, with whether they'd be burned in
-  (`download_subtitles`), and whether the usual ones would be
-  (`download_burns`). Clients show these and don't work them out.
+  (`download_subtitles`), and the subtitles it has when none are asked
+  for (`download_usual`): their language, null where the file names
+  none, whether they're forced ones and whether they'd be burned in, over the usual audio (`audio`
+  null) and over each language of audio that can be asked for, those
+  with none left out. For several works asked for at once, `GET
+  /conversions/usual` (`works`, `size`, `audio`) gives the usual
+  subtitles of the first whose download has any, or null where none
+  has, so "Off" is said only where every one would come without. Clients
+  show these and don't work them out.
 - **The original** (`size: "original"`, decided by the owner, #490): the
   copy's video as it is, only the audio converted to stereo AAC, in the
   same MP4, ready in a minute or two where a conversion of the video
@@ -1851,7 +1858,9 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
   gets `not_found`, the download fails with `not_allowed`, and its
   device is told to remove it.
 - **API**: `POST /api/v1/conversions` (works or a copy, its size,
-  audio, subtitles, `device`, `from`), `GET` the profile's own with
+  audio, subtitles, `device`, `from`; no `subtitles`, the profile's
+  usual ones; an empty list, none), `GET /api/v1/conversions/usual` the
+  usual subtitles of several works, `GET` the profile's own with
   their state and progress, and for a manager every other profile's of
   the account too (`others`, each with its title and its profile's
   name), and while converting how long each has left at the rate it has

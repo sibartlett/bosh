@@ -40,6 +40,7 @@ import { RenameDevice } from "./rename";
 import { OpenAt } from "../address/Addresses";
 import { askAgain, readHere, removeHere, useHere, type Here } from "./collector";
 import {
+  cancelDownload,
   forHere,
   hasTwin,
   keepers,
@@ -501,7 +502,7 @@ export function Downloads(props: { online: boolean; profile?: string }) {
     } else setAsking({ kept: [k], what: named(info, null), split: null });
   };
   const cancel = (d: Download, said: string) =>
-    void call(api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: d.id } } })).then(
+    void cancelDownload(d).then(
       () => {
         void client.invalidateQueries({ queryKey: ["downloads"] });
         announce(said);
