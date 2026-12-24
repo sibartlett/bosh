@@ -150,3 +150,18 @@ test("no focus ring is thinner than the one ring, 3px", () => {
   expect(rings.length).toBeGreaterThan(0);
   expect(rings.filter((ring) => !(ring.width >= 3))).toEqual([]);
 });
+
+test("a button's color comes from its kind: a caller's own loses to it by the stylesheet's order", () => {
+  const folder = fileURLToPath(import.meta.url).replace(/tokens\.test\.ts$/, "");
+  const reddened = readdirSync(folder, { recursive: true, encoding: "utf8" })
+    .filter((file) => file.endsWith(".tsx") && !file.endsWith(".test.tsx"))
+    .flatMap((file) =>
+      [
+        ...readFileSync(folder + file, "utf8").matchAll(
+          /kind="quiet"\s+className="[^"]*\btext-danger|buttonClass\("quiet", "[^"]*\btext-danger/g,
+        ),
+      ].map((found) => `${file}: ${found[0]}`),
+    );
+  // `quiet-danger` is the red one.
+  expect(reddened).toEqual([]);
+});

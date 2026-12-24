@@ -55,7 +55,11 @@ function Unsure() {
       <Trans
         t={t}
         i18nKey="network.proxies.ask.unsure"
-        components={{ guide: <a href={HOW_TO_TELL} target="_blank" rel="noopener noreferrer" className={cx("tap-line", TEXT_LINK)} /> }}
+        components={{
+          guide: (
+            <a href={HOW_TO_TELL} target="_blank" rel="noopener noreferrer" className={cx("tap-line", TEXT_LINK)} />
+          ),
+        }}
       />
       <span className="sr-only"> {t("address.newTab")}</span>
     </p>

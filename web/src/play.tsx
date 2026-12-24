@@ -593,7 +593,7 @@ function Unavailable({ work, forgets }: { work: string; forgets: { work: string;
             {t("unavailable.tryAgain")}
           </Button>
           {unplayable.missing + unplayable.offline > 0 && (
-            <Button kind="quiet" className="text-danger hover:text-danger" onClick={() => setForgetting(true)}>
+            <Button kind="quiet-danger" onClick={() => setForgetting(true)}>
               {t("work:forget.open")}
             </Button>
           )}

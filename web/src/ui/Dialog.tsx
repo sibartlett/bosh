@@ -297,8 +297,8 @@ export function DialogSave({
 export function DialogRemove(props: { onClick: () => void; children: ReactNode }) {
   return (
     <Button
-      kind="quiet"
-      className="mr-auto text-danger hover:text-danger max-[480px]:order-last max-[480px]:!basis-full max-[480px]:justify-start max-[480px]:px-0"
+      kind="quiet-danger"
+      className="mr-auto max-[480px]:order-last max-[480px]:!basis-full max-[480px]:justify-start max-[480px]:px-0"
       onClick={props.onClick}
     >
       {props.children}
