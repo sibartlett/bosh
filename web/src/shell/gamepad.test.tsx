@@ -368,6 +368,55 @@ test.each(["tv", "desktop", "controller"])("Left from Mine returns to Downloads 
   expect(focused()).toBe("1");
 });
 
+test.each([false, true])("arrows that moved focus are marked until the pointer moves or Tab, on a TV: %s", (tv) => {
+  startTv();
+  setTvMode(tv);
+  render(
+    <main data-browse="">
+      <button data-n="0">Top</button>
+      <button data-n="3">Bottom</button>
+      {/* As the guide does: its own arrows, heard before the page's. */}
+      <div
+        data-tv-arrows=""
+        onKeyDown={(e) => {
+          if (!e.key.startsWith("Arrow")) return;
+          e.preventDefault();
+          if (e.key === "ArrowRight") screen.getByText("Next").focus();
+        }}
+      >
+        <button data-n="6">Program</button>
+        <button data-n="7">Next</button>
+      </div>
+    </main>,
+  );
+  const marked = () => document.documentElement.hasAttribute("data-arrow-focus");
+  const top = screen.getByText("Top");
+  const point = { clientX: 50, clientY: 70 };
+  fireEvent.pointerMove(top, point);
+  // Tab alone, with the pointer over a card, isn't the arrows.
+  fireEvent.keyDown(document.body, { key: "Tab" });
+  top.focus();
+  expect(marked()).toBe(false);
+  fireEvent.keyDown(top, { key: "ArrowDown" });
+  expect([focused(), marked()]).toEqual(["3", true]);
+  fireEvent.pointerMove(top, point);
+  expect(marked()).toBe(true);
+  fireEvent.pointerMove(top, { ...point, clientX: 51 });
+  expect(marked()).toBe(false);
+  top.focus();
+  fireEvent.keyDown(top, { key: "ArrowDown" });
+  expect(marked()).toBe(true);
+  fireEvent.keyDown(document.activeElement!, { key: "Tab" });
+  expect(marked()).toBe(false);
+  const program = screen.getByText("Program");
+  program.focus();
+  // One that moved nothing (a slider's value) leaves the pointer's.
+  fireEvent.keyDown(program, { key: "ArrowUp" });
+  expect(marked()).toBe(false);
+  fireEvent.keyDown(program, { key: "ArrowRight" });
+  expect(marked()).toBe(true);
+});
+
 test("scrolling beneath a stationary pointer keeps desktop arrow focus on the new row", () => {
   startTv();
   render(

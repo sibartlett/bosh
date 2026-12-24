@@ -96,6 +96,7 @@
       pointerY = e.clientY;
     } else desktopStop = null;
     if (e?.type !== "pointermove") arrowField = null;
+    document.documentElement.classList.remove("arrows");
     if (!desktopArrows && !padMode) return;
     if (e && padMode) {
       padMode = false;
@@ -834,6 +835,11 @@
       return;
     }
     moveFrom(e, here, pad, desktop);
+  });
+  // Arrows that moved focus mark it alone, not the card under a resting pointer too (tv.css).
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Tab") document.documentElement.classList.remove("arrows");
+    else if (arrows.includes(e.key) && e.defaultPrevented) document.documentElement.classList.add("arrows");
   });
   // Down into Logs' lines while they're followed: the newest, not the one level with the bar.
   function intoLines(from, found, key) {

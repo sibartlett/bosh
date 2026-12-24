@@ -2718,8 +2718,9 @@ confirmed web-client session:
   left to right, so Left from a channel is what leads out of it.
 - **A focus ring** is whole wherever its control is: inside the rows of a
   list that scrolls, and along the edge of the guide for a program that
-  runs past it. While a controller moves focus, the title under a pointer
-  left resting isn't underlined.
+  runs past it, on a desktop too. While the arrows or a controller move
+  focus, the title under a pointer left resting isn't underlined, until the
+  pointer moves or Tab is pressed.
 - **Shelves** suspend scroll snapping while focused in every layout.
   Horizontal directions reveal the selected card immediately. When a
   shelf changes width, keep the focused card in view. An unavailable card
