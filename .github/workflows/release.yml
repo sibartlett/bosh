@@ -1,0 +1,365 @@
+name: Release
+run-name: Release ${{ github.event_name == 'workflow_dispatch' && github.ref_name || 'dry run' }}${{ inputs.publish && ' (publish)' || '' }}
+
+# Makes a release from a release branch (docs/RELEASING.md): Actions ->
+# Release -> Run workflow. Without "Publish" it's a dry run, which any
+# branch can have: everything is built and checked, and nothing leaves the
+# run. A pull request that changes the release's own files gets one too.
+#
+# The jobs that build can't publish. The ones that publish run none of the
+# repository's code, start once everything is built and checked, and wait for
+# the approval the `release` environment asks for.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the release, once approved (otherwise a dry run)
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - .github/workflows/build-packages.yml
+      - scripts/release.mjs
+      - scripts/build.sh
+      - scripts/build-spk.sh
+      - deploy/docker/Dockerfile
+
+permissions: {}
+
+defaults:
+  run:
+    # Named, it fails when any part of a pipe does.
+    shell: bash
+
+concurrency:
+  # A new push to a pull request replaces its dry run. Runs by hand wait for
+  # nothing, so one held for approval doesn't hold up another: only their
+  # publish jobs take turns.
+  group: release-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Actions are pinned to commits.
+jobs:
+  plan:
+    name: What would be released
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # the environments, and the checks that ran on the commit
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      trial-version: ${{ steps.plan.outputs.trial-version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
+      image: ${{ steps.plan.outputs.image }}
+      # Only for trying them. The ones published are the confirm job's.
+      trial-tags: ${{ steps.plan.outputs.image-tags }}
+      environment: ${{ steps.plan.outputs.environment }}
+      notes-digest: ${{ steps.plan.outputs.notes-digest }}
+    steps:
+      # With the tags, and the default branch to compare the workflows with.
+      - &history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - &plan
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH: ${{ inputs.publish }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: node scripts/release.mjs plan
+      - run: cat summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: notes.md
+          if-no-files-found: error
+
+  # Apart from the builds, so a key that isn't there stops a release before
+  # they start.
+  keys:
+    name: The project's keys
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: ${{ needs.plan.outputs.environment }}
+    steps:
+      - env:
+          BOSH_TMDB_KEY: ${{ secrets.BOSH_TMDB_KEY }}
+          BOSH_FANART_KEY: ${{ secrets.BOSH_FANART_KEY }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          # Bosh doesn't use fanart.tv yet, so a release can go without its key.
+          [ -n "$BOSH_FANART_KEY" ] || echo "::notice::No BOSH_FANART_KEY"
+          if [ -z "$BOSH_TMDB_KEY" ]; then
+            if [ "$PUBLISH" = true ]; then
+              echo "::error::No BOSH_TMDB_KEY in the release-build environment's secrets (docs/RELEASING.md#before-the-first-release)"
+              exit 1
+            fi
+            echo "::notice::No BOSH_TMDB_KEY: this dry run's files have no project key"
+          fi
+
+  build:
+    name: Build
+    needs: [plan, keys]
+    uses: ./.github/workflows/build-packages.yml
+    permissions:
+      contents: read
+    with:
+      release: true
+      trial-version: ${{ needs.plan.outputs.trial-version }}
+      environment: ${{ needs.plan.outputs.environment }}
+      images: true
+    # An environment's secrets reach a called workflow only this way. The
+    # builds name the project's keys and no others.
+    secrets: inherit
+
+  check:
+    name: Check what was built
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      checksums: ${{ steps.files.outputs.checksums }}
+      image: ${{ steps.image.outputs.digest }}
+    services:
+      # Stands in for the registry the image is published to.
+      registry:
+        image: registry:3.0.0@sha256:6c5666b861f3505b116bb9aa9b25175e71210414bd010d92035ff64018f9457e
+        ports:
+          - 5000:5000
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{archive-*,synology-package}"
+          path: files
+          merge-multiple: true
+      - name: Check the files and write their checksums
+        id: files
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          DIGESTS: ${{ needs.build.outputs.checksums }}
+        run: |
+          node scripts/release.mjs files files
+          (cd files && sha256sum --check --strict SHA256SUMS)
+          { echo "checksums<<SHA256SUMS"; cat files/SHA256SUMS; echo "SHA256SUMS"; } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: files
+          compression-level: 0
+          retention-days: ${{ inputs.publish && 30 || 3 }}
+          if-no-files-found: error
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: image-*
+          path: images
+      - run: command -v skopeo || { sudo apt-get update && sudo apt-get install -y skopeo; }
+      # One image of both architectures, made here so that its digest is the
+      # one attested and published. Then the commands that publish it are
+      # tried.
+      - name: Join the images and try publishing them
+        id: image
+        env:
+          AMD64: ${{ needs.build.outputs.amd64 }}
+          ARM64: ${{ needs.build.outputs.arm64 }}
+          TAGS: ${{ needs.plan.outputs.trial-tags }}
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          local=localhost:5000/bosh
+          curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://localhost:5000/v2/ > /dev/null
+          copy() { skopeo copy --all --preserve-digests --src-tls-verify=false --dest-tls-verify=false "$@"; }
+          for arch in amd64 arm64; do
+            expected=$AMD64
+            [ "$arch" = amd64 ] || expected=$ARM64
+            source="oci-archive:images/image-$arch/image.tar"
+            digest="sha256:$(skopeo inspect --raw "$source" | sha256sum | cut -d' ' -f1)"
+            [ "$digest" = "$expected" ] || fail "The $arch image is $digest, and its build job made $expected"
+            copy "$source" "docker://$local@$digest"
+          done
+          docker buildx imagetools create -t "$local:joined" "$local@$AMD64" "$local@$ARM64"
+          copy "docker://$local:joined" dir:image
+          index=image/manifest.json
+          jq -e --arg amd64 "$AMD64" --arg arm64 "$ARM64" \
+            '[.manifests[] | [.platform.os, .platform.architecture, .digest]] | sort ==
+              ([["linux", "amd64", $amd64], ["linux", "arm64", $arm64]] | sort)' "$index" > /dev/null ||
+            { cat "$index"; fail "The joined image isn't the two that were built"; }
+          digest="sha256:$(sha256sum "$index" | cut -d' ' -f1)"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "The image is \`$digest\`." >> "$GITHUB_STEP_SUMMARY"
+          # As the publish job does, to a repository that has none of it.
+          copy dir:image "docker://$local/tried@$digest"
+          for tag in $TAGS; do
+            copy "docker://$local/tried@$digest" "docker://$local/tried:$tag"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-image
+          path: image
+          compression-level: 0
+          retention-days: ${{ inputs.publish && 30 || 1 }}
+          if-no-files-found: error
+
+  # The approval is here, before anything is signed. It says these digests
+  # came from this workflow, on this commit, with no copy of the files.
+  attest:
+    name: Approve and attest
+    needs: [plan, check]
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      id-token: write # sign as this workflow (Sigstore)
+      attestations: write # store the attestations
+    steps:
+      - env:
+          CHECKSUMS: ${{ needs.check.outputs.checksums }}
+        run: printf '%s\n' "$CHECKSUMS" > SHA256SUMS
+      - name: Attest the files
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: SHA256SUMS
+      - name: Attest the image
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ needs.plan.outputs.image }}
+          subject-digest: ${{ needs.check.outputs.image }}
+
+  # The approval can come weeks after the plan. Other versions may be out by
+  # now, which decides the image's tags, or the default branch's workflows
+  # changed, which decides whether the next job may make the tag.
+  confirm:
+    name: Plan again, now it's approved
+    needs: attest
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      latest: ${{ steps.plan.outputs.latest }}
+      image-tags: ${{ steps.plan.outputs.image-tags }}
+      other-tags: ${{ steps.plan.outputs.other-tags }}
+    steps:
+      - *history
+      - *plan
+
+  # Runs only after `attest`, and so after the approval. Everything that can
+  # fail comes before anything is public: the files go into a draft and the
+  # image up without a tag. "Re-run failed jobs" goes on from any point.
+  publish:
+    name: Publish
+    needs: [plan, check, attest, confirm]
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency: release-publish
+    permissions:
+      contents: write # the tag and the release
+      packages: write # the Docker image
+      attestations: read # check them
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      TAG: ${{ needs.plan.outputs.tag }}
+      IMAGE: ${{ needs.plan.outputs.image }}
+      DIGEST: ${{ needs.check.outputs.image }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+      - name: Check the files against what was attested
+        env:
+          CHECKSUMS: ${{ needs.check.outputs.checksums }}
+          NOTES_DIGEST: ${{ needs.plan.outputs.notes-digest }}
+        run: |
+          sha256sum --check --strict <<<"$NOTES_DIGEST  release-notes/notes.md"
+          cd release-files
+          printf '%s\n' "$CHECKSUMS" | diff - SHA256SUMS
+          sha256sum --check --strict SHA256SUMS
+          [ "$(find . -type f | wc -l)" = "$(($(wc -l < SHA256SUMS) + 1))" ] || { echo "::error::There are other files"; ls -l; exit 1; }
+          [ "sha256:$(sha256sum ../release-image/manifest.json | cut -d' ' -f1)" = "$DIGEST" ] || { echo "::error::The image isn't the one attested"; exit 1; }
+          while read -r _ file; do
+            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --source-digest "$GITHUB_SHA" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
+          done < SHA256SUMS
+      # Failed jobs that are run again have the plan of the first time.
+      - name: Look at the tags
+        id: tag
+        env:
+          OTHER_TAGS: ${{ needs.confirm.outputs.other-tags }}
+        run: |
+          repository="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          others=$(git ls-remote --refs "$repository" 'refs/tags/v*' |
+            awk -v own="refs/tags/$TAG" '$2 != own { print substr($2, 11) }' | LC_ALL=C sort | paste -sd ' ' -)
+          if [ "$others" != "$OTHER_TAGS" ]; then
+            echo "::error::The version tags have changed since this was planned, from '$OTHER_TAGS' to '$others': re-run the job that plans again (docs/RELEASING.md#when-it-fails)"
+            exit 1
+          fi
+          # An annotated tag's commit is on a second line, after its own object.
+          on=$(git ls-remote "$repository" "refs/tags/$TAG" "refs/tags/$TAG^{}" | tail -n1 | cut -f1)
+          if [ -n "$on" ] && [ "$on" != "$GITHUB_SHA" ]; then
+            echo "::error::$TAG is already a tag, on $on"
+            exit 1
+          fi
+          echo "exists=${on:+true}" >> "$GITHUB_OUTPUT"
+      - run: command -v skopeo || { sudo apt-get update && sudo apt-get install -y skopeo; }
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push the image without a tag
+        run: |
+          skopeo copy --all --preserve-digests dir:release-image "docker://$IMAGE@$DIGEST"
+          if ! skopeo inspect --raw --no-creds "docker://$IMAGE@$DIGEST" > /dev/null; then
+            echo "::error::Only this repository's people can download $IMAGE. Make the package public in its settings, then re-run the failed jobs."
+            exit 1
+          fi
+          gh attestation verify "oci://$IMAGE@$DIGEST" --repo "$GITHUB_REPOSITORY" --source-digest "$GITHUB_SHA"
+      - name: Put the files in a draft release
+        id: draft
+        env:
+          PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+        run: |
+          releases() { gh api --paginate "repos/$GITHUB_REPOSITORY/releases" | jq -rs --arg tag "$TAG" "add | .[] | select(.tag_name == \$tag and (.draft | $1)) | .id"; }
+          id=$(releases not)
+          if [ -z "$id" ]; then
+            # What an earlier try left.
+            for old in $(releases .); do gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$old"; done
+            gh release create "$TAG" release-files/* --draft --prerelease="$PRERELEASE" --title "Bosh $VERSION" --notes-file release-notes/notes.md
+            id=$(releases .)
+            [ -n "$id" ] || { echo "::error::GitHub doesn't list the draft it just made: re-run the failed jobs"; exit 1; }
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/$id" | jq -r '.assets[] | select(.name != "SHA256SUMS") | "\(.digest | ltrimstr("sha256:"))  \(.name)"' |
+            LC_ALL=C sort -k2 | diff - <(LC_ALL=C sort -k2 release-files/SHA256SUMS)
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+      # From here on it's public.
+      - name: Make the tag and publish the release
+        env:
+          EXISTS: ${{ steps.tag.outputs.exists }}
+          ID: ${{ steps.draft.outputs.id }}
+          LATEST: ${{ needs.confirm.outputs.latest }}
+        run: |
+          [ -n "$EXISTS" ] || gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" --silent
+          url=$(gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$ID" -F draft=false -f make_latest="$LATEST" --jq .html_url)
+          echo "Published [Bosh $VERSION]($url) and its image, tagged:"$'\n' >> "$GITHUB_STEP_SUMMARY"
+      - name: Tag the image
+        env:
+          TAGS: ${{ needs.confirm.outputs.image-tags }}
+        run: |
+          for tag in $TAGS; do
+            skopeo copy --all --preserve-digests "docker://$IMAGE@$DIGEST" "docker://$IMAGE:$tag"
+            echo "- \`$IMAGE:$tag\`" >> "$GITHUB_STEP_SUMMARY"
+          done

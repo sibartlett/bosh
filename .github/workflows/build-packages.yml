@@ -1,0 +1,573 @@
+name: Build packages
+
+# The archives, the Synology package and the Docker images, built and
+# checked for the workflow that calls this one: Packages, for development
+# builds, and Release. It publishes nothing.
+on:
+  workflow_call:
+    inputs:
+      release:
+        description: Build a release's files, from scratch except on a pull request
+        type: boolean
+        default: false
+      trial-version:
+        description: The version to build as, for a dry run on a commit without one of its own
+        type: string
+        default: ""
+      environment:
+        description: The environment with the project's keys, or none
+        type: string
+        default: ""
+      images:
+        description: Keep the Docker images for the calling workflow
+        type: boolean
+        default: false
+    outputs:
+      checksums:
+        description: Each release file's SHA-256 and name, as its build job made it
+        value: |
+          ${{ jobs.archive.outputs.x86_64-unknown-linux-gnu }}
+          ${{ jobs.archive.outputs.aarch64-unknown-linux-gnu }}
+          ${{ jobs.archive.outputs.x86_64-unknown-linux-musl }}
+          ${{ jobs.archive.outputs.aarch64-apple-darwin }}
+          ${{ jobs.synology-package.outputs.checksum }}
+      amd64:
+        description: The digest of the x86-64 image's manifest
+        value: ${{ jobs.docker.outputs.amd64 }}
+      arm64:
+        description: The digest of the ARM64 image's manifest
+        value: ${{ jobs.docker.outputs.arm64 }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # A release is compiled from scratch. Everything else, a pull request's try
+  # at one too, reuses the caches that pushes to main save.
+  DEVELOPMENT: ${{ !inputs.release || github.event_name == 'pull_request' }}
+  # Stands in for the project's keys where a pull request tries a release,
+  # to check that a key gets to the server and nowhere else.
+  PLACEHOLDER_KEY: ${{ inputs.release && github.event_name == 'pull_request' && 'not-a-key-only-a-placeholder' || '' }}
+
+# Actions are pinned to commits. The Rust version is rust-toolchain.toml's.
+jobs:
+  # bosh-<version>-<os>-<arch>[-static], with the transcoder.
+  archive:
+    name: Archive (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest supported Ubuntu, for the widest glibc reach.
+          - { target: x86_64-unknown-linux-gnu, os: ubuntu-22.04 }
+          - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm }
+          # Static, for a glibc older still: the Synology's.
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-22.04 }
+          - { target: aarch64-apple-darwin, os: macos-latest }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    environment: ${{ inputs.environment }}
+    # Each target sets its own.
+    outputs:
+      x86_64-unknown-linux-gnu: ${{ steps.checksum.outputs.x86_64-unknown-linux-gnu }}
+      aarch64-unknown-linux-gnu: ${{ steps.checksum.outputs.aarch64-unknown-linux-gnu }}
+      x86_64-unknown-linux-musl: ${{ steps.checksum.outputs.x86_64-unknown-linux-musl }}
+      aarch64-apple-darwin: ${{ steps.checksum.outputs.aarch64-apple-darwin }}
+    steps: &archive
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &trial
+        name: Set a dry run's version
+        if: inputs.trial-version
+        shell: bash
+        env:
+          VERSION: ${{ inputs.trial-version }}
+        run: node scripts/release.mjs set "$VERSION"
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: stable
+      - shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: rustup toolchain install && rustup target add "$TARGET"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+          # Bun's cache can write on a PR and loses bun.exe on Windows ARM.
+          no-cache: true
+      - name: musl toolchain
+        if: endsWith(matrix.target, '-linux-musl')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      # Separate from Server and from the other targets (including musl).
+      # mbx saves only on pushes to the default branch.
+      - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
+        if: env.DEVELOPMENT == 'true'
+        with:
+          version: 2.5.1
+          cache-generation: archive-v1-${{ matrix.target }}
+          incremental: false
+      - name: Build
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          BOSH_COMMIT: ${{ github.sha }}
+          BOSH_CARGO: ${{ env.DEVELOPMENT == 'true' && 'mbx' || 'cargo' }}
+          BOSH_TMDB_KEY: ${{ secrets.BOSH_TMDB_KEY || env.PLACEHOLDER_KEY }}
+          BOSH_FANART_KEY: ${{ secrets.BOSH_FANART_KEY || env.PLACEHOLDER_KEY }}
+        run: scripts/build.sh --target "$TARGET"
+      - name: The programs start
+        shell: bash
+        run: |
+          dir=$(find dist -mindepth 1 -maxdepth 1 -type d)
+          "$dir"/bosh --version
+          "$dir"/bosh-transcoder --version | grep -F "${GITHUB_SHA::9}"
+      # `--version` leaves the commit out: the server's API says it.
+      - name: The server says its commit
+        shell: bash
+        run: |
+          dir=$(find dist -mindepth 1 -maxdepth 1 -type d)
+          "$dir"/bosh --data-dir "$RUNNER_TEMP/bosh-data" --listen 127.0.0.1:2674 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl -fsS --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:2674/api/v1/server |
+            grep -F "\"commit\":\"${GITHUB_SHA::9}\""
+      - name: The server has the project's TMDB key
+        if: inputs.release
+        shell: bash
+        env:
+          KEY: ${{ secrets.BOSH_TMDB_KEY || env.PLACEHOLDER_KEY }}
+        run: |
+          [ -n "$KEY" ] || { echo "::warning::Built without a TMDB key"; exit 0; }
+          grep -aFq -f <(printf '%s' "$KEY") dist/*/bosh || { echo "::error::The server was built without the key it was given"; exit 1; }
+      # A backtrace finds the names by the file name the program has for
+      # them. Larger than the program, they'd be the whole debug info.
+      - name: The programs' symbols
+        if: contains(matrix.target, '-windows-')
+        shell: bash
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          dir=$(find dist -mindepth 1 -maxdepth 1 -type d)
+          ls -l "$dir"
+          for program in bosh bosh-transcoder; do
+            exe="$dir/$program.exe" pdb="$dir/${program//-/_}.pdb"
+            test -f "$pdb" || fail "no $pdb"
+            grep -aFq "$(basename "$pdb")" "$exe" || fail "$program.exe doesn't name $(basename "$pdb")"
+            grep -aFq "transcoder" "$pdb" || fail "$pdb names no functions of Bosh's"
+            [ "$(stat -c %s "$pdb")" -lt "$(stat -c %s "$exe")" ] || fail "$pdb is larger than $program.exe"
+          done
+      - name: Static
+        if: endsWith(matrix.target, '-linux-musl')
+        run: |
+          for f in dist/*/bosh dist/*/bosh-transcoder; do
+            file "$f" | grep -E 'statically linked|static-pie linked' || { echo "::error::$f isn't static"; exit 1; }
+          done
+      # The caller compares the files it gets with these.
+      - name: Checksum
+        id: checksum
+        if: runner.os != 'Windows'
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          cd dist
+          echo "$TARGET=$(shasum -a 256 -- *.tar.gz)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: archive-${{ matrix.target }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+          if-no-files-found: error
+
+  # Not in a release until Windows is checked by hand
+  # (specs/practices.md#releases).
+  windows-archive:
+    name: Archive (${{ matrix.target }})
+    if: ${{ !inputs.release }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-pc-windows-msvc, os: windows-latest }
+          - { target: aarch64-pc-windows-msvc, os: windows-11-arm }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps: *archive
+
+  # bosh-<version>-synology-x86_64.spk, around the static Linux archive
+  # above (deploy/synology). Its scripts run on the NAS, so they're
+  # checked here; installing it is a hand check (SYN-6 in
+  # specs/hand-checks.md).
+  synology-package:
+    name: Synology package
+    needs: archive
+    # The archive's other targets don't matter to it.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      checksum: ${{ steps.checksum.outputs.checksum }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - *trial
+      - name: Check the scripts
+        run: shellcheck --shell=sh deploy/synology/scripts/* scripts/build-spk.sh
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: archive-x86_64-unknown-linux-musl
+          path: archive
+      # Minutes, so a package is newer to DSM than any made before it,
+      # whichever workflow made them.
+      - name: Number the package
+        run: echo "BOSH_SPK_BUILD=$((($(date +%s) - $(date -ud 2026-01-01 +%s)) / 60))" >> "$GITHUB_ENV"
+      - name: Build the package
+        env:
+          CHECKSUM: ${{ needs.archive.outputs.x86_64-unknown-linux-musl }}
+        run: |
+          (cd archive && sha256sum --check --strict <<<"$CHECKSUM")
+          mkdir -p release
+          tar -xzf archive/bosh-*-linux-x86_64-static.tar.gz -C release
+          ./scripts/build-spk.sh release/bosh-*-linux-x86_64-static
+      - name: Check the package
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
+          # Without a pre-release's "-beta.1", which DSM doesn't take.
+          spk_version="${version%%-*}-$BOSH_SPK_BUILD"
+          spk="dist/bosh-$version-synology-x86_64.spk"
+          test -f "$spk" || fail "no $spk"
+          # Read once: grep -q stopping early under pipefail would fail a pipe.
+          listing=$(tar -tvf "$spk")
+          echo "$listing"
+          names=$(awk '{print $NF}' <<<"$listing")
+          for f in INFO PACKAGE_ICON.PNG PACKAGE_ICON_256.PNG package.tgz scripts/start-stop-status scripts/preinst scripts/postinst scripts/preuninst scripts/postuninst scripts/preupgrade scripts/postupgrade conf/privilege conf/resource WIZARD_UIFILES/uninstall_uifile; do
+            grep -Fxq "$f" <<<"$names" || fail "$spk lacks $f"
+          done
+          for f in scripts/start-stop-status scripts/preinst scripts/postinst scripts/preuninst scripts/postuninst scripts/preupgrade scripts/postupgrade; do
+            awk -v f="$f" '$NF == f && $1 == "-rwxr-xr-x" { found = 1 } END { exit !found }' <<<"$listing" || fail "$f isn't executable"
+          done
+          # Root's, with nothing of the runner's account.
+          awk '$2 != "0/0" { bad = 1; print } END { exit bad }' <<<"$listing" || fail "the package has files that aren't root's"
+          tar -xOf "$spk" package.tgz | tar -tvzf - > package.list
+          awk '$2 != "0/0" { bad = 1; print } END { exit bad }' package.list || fail "package.tgz has files that aren't root's"
+          mkdir package
+          tar -xOf "$spk" package.tgz | tar -xzf - -C package
+          for f in bin/bosh bin/bosh-transcoder app/config app/bosh.sc app/images/bosh-256.png bosh.example.toml LICENSE.txt LICENSING.md; do
+            test -f "package/$f" || fail "package.tgz lacks $f"
+          done
+          for f in package/bin/bosh package/bin/bosh-transcoder; do
+            file "$f" | grep -q 'x86-64' || fail "$f isn't x86-64"
+            file "$f" | grep -Eq 'statically linked|static-pie linked' || fail "$f isn't static"
+          done
+          package/bin/bosh --version | grep -F "$version" || fail "bosh --version doesn't say $version"
+          package/bin/bosh-transcoder --version
+          for size in 16 24 32 48 64 72 256; do
+            file "package/app/images/bosh-$size.png" | grep -q "PNG image data, $size x $size" || fail "no $size px icon"
+          done
+          mkdir icons
+          tar -xf "$spk" -C icons PACKAGE_ICON.PNG PACKAGE_ICON_256.PNG
+          file icons/PACKAGE_ICON.PNG | grep -q 'PNG image data, 72 x 72' || fail "PACKAGE_ICON.PNG isn't 72 px"
+          file icons/PACKAGE_ICON_256.PNG | grep -q 'PNG image data, 256 x 256' || fail "PACKAGE_ICON_256.PNG isn't 256 px"
+          for f in conf/privilege conf/resource WIZARD_UIFILES/uninstall_uifile; do
+            tar -xOf "$spk" "$f" | python3 -m json.tool > /dev/null || fail "$f isn't JSON"
+          done
+          python3 -m json.tool package/app/config > /dev/null || fail "app/config isn't JSON"
+          info=$(tar -xOf "$spk" INFO)
+          echo "$info"
+          grep -qx "version=\"$spk_version\"" <<<"$info" || fail "INFO's version isn't $spk_version"
+          grep -qx 'package="bosh"' <<<"$info" || fail "INFO's package isn't bosh"
+          grep -qx "checksum=\"$(tar -xOf "$spk" package.tgz | md5sum | cut -d' ' -f1)\"" <<<"$info" || fail "INFO's checksum isn't package.tgz's"
+          if grep -q '@' <<<"$info"; then fail "INFO has a placeholder left"; fi
+      - name: Checksum
+        id: checksum
+        run: |
+          cd dist
+          echo "checksum=$(sha256sum -- *.spk)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: synology-package
+          path: dist/*.spk
+          if-no-files-found: error
+
+  docker:
+    name: Docker image (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, os: ubuntu-latest }
+          - { arch: arm64, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    environment: ${{ inputs.environment }}
+    # Each architecture sets its own.
+    outputs:
+      amd64: ${{ steps.digest.outputs.amd64 }}
+      arm64: ${{ steps.digest.outputs.arm64 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - *trial
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          cache-binary: false
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          BOSH_TMDB_KEY: ${{ secrets.BOSH_TMDB_KEY || env.PLACEHOLDER_KEY }}
+          BOSH_FANART_KEY: ${{ secrets.BOSH_FANART_KEY || env.PLACEHOLDER_KEY }}
+        with:
+          context: .
+          file: deploy/docker/Dockerfile
+          # A pull request's programs are optimized less, to compile sooner.
+          # Every other build has Cargo.toml's release profile.
+          build-args: |
+            BOSH_COMMIT=${{ github.sha }}
+            ${{ github.event_name == 'pull_request' && 'CARGO_PROFILE_RELEASE_LTO=off' || '' }}
+            ${{ github.event_name == 'pull_request' && 'CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16' || '' }}
+            ${{ github.event_name == 'pull_request' && 'CARGO_PROFILE_RELEASE_OPT_LEVEL=1' || '' }}
+          # Build arguments would stay in the image's history.
+          secret-envs: |
+            BOSH_TMDB_KEY=BOSH_TMDB_KEY
+            BOSH_FANART_KEY=BOSH_FANART_KEY
+          cache-from: ${{ env.DEVELOPMENT == 'true' && format('type=gha,scope=packages-{0}', matrix.arch) || '' }}
+          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('type=gha,scope=packages-{0},mode=max,ignore-error=true', matrix.arch) || '' }}
+          # BuildKit's Docker tar has a Docker manifest for load and an
+          # OCI index for Skopeo. Keep one manifest per architecture.
+          provenance: false
+          tags: bosh:local
+          outputs: type=docker,dest=${{ runner.temp }}/image.tar
+      - name: Load the image for testing
+        run: |
+          tar -xOf "$RUNNER_TEMP/image.tar" index.json | jq -e '.manifests | length == 1'
+          docker load --input "$RUNNER_TEMP/image.tar"
+      - name: The image's programs
+        run: |
+          test "$(docker inspect -f '{{.Architecture}}' bosh:local)" = "${{ matrix.arch }}"
+          test "$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' bosh:local)" = "$GITHUB_SHA"
+          docker run --rm bosh:local --version
+          docker run --rm --entrypoint /usr/local/lib/bosh/bosh-transcoder bosh:local --version | grep -F "${GITHUB_SHA::9}"
+          docker run --rm --entrypoint ffmpeg bosh:local -hide_banner -version | head -1 | grep '^ffmpeg version 9\.' ||
+            { echo "::error::the image's FFmpeg isn't FFmpeg 9"; exit 1; }
+      - name: The project's keys are in the server alone
+        if: inputs.release
+        env:
+          TMDB: ${{ secrets.BOSH_TMDB_KEY || env.PLACEHOLDER_KEY }}
+          FANART: ${{ secrets.BOSH_FANART_KEY || env.PLACEHOLDER_KEY }}
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          [ -n "$TMDB" ] || { echo "::warning::Built without a TMDB key"; exit 0; }
+          printf '%s' "$TMDB" | docker run --rm -i --entrypoint grep bosh:local -aFq -f - /usr/local/lib/bosh/bosh ||
+            fail "The server was built without the key it was given"
+          { docker history --no-trunc bosh:local; docker inspect bosh:local; } > about.txt
+          for key in "$TMDB" "$FANART"; do
+            [ -z "$key" ] || ! grep -Fq -f <(printf '%s' "$key") about.txt || fail "A key is in the image's history or settings"
+          done
+      # Rockchip's paths, which the transcoder uses on arm64 (its ffmpeg.rs):
+      # an FFmpeg update that drops one would quietly leave Bosh on the
+      # processor on Rockchip boards. Its decoders are jellyfin-ffmpeg's
+      # (Pley's deploy/ffmpeg/rockchip), which `-hwaccel rkmpp` picks.
+      - name: Check the image's FFmpeg has Rockchip's engines
+        if: matrix.arch == 'arm64'
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          ff() { docker run --rm --entrypoint ffmpeg bosh:local -hide_banner "$@"; }
+          hwaccels=$(ff -hwaccels) filters=$(ff -filters) encoders=$(ff -encoders) decoders=$(ff -decoders)
+          grep -qx rkmpp <<<"$hwaccels" || fail "FFmpeg has no rkmpp hardware acceleration"
+          grep -qw scale_rkrga <<<"$filters" || fail "FFmpeg has no scale_rkrga filter"
+          for name in h264_rkmpp hevc_rkmpp; do
+            grep -qw "$name" <<<"$encoders" || fail "FFmpeg has no $name encoder"
+          done
+          for name in h264_rkmpp hevc_rkmpp vp9_rkmpp av1_rkmpp; do
+            grep -qw "$name" <<<"$decoders" || fail "FFmpeg has no $name decoder"
+          done
+          grep -qw afbc <<<"$(ff -h decoder=h264_rkmpp)" || fail "FFmpeg's h264_rkmpp decoder isn't jellyfin-ffmpeg's"
+          # They write the pixel shape Rockchip's encoders leave out.
+          bsfs=$(ff -bsfs)
+          for name in h264_metadata hevc_metadata; do
+            grep -qx "$name" <<<"$bsfs" || fail "FFmpeg has no $name bitstream filter"
+          done
+          labels=$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.licenses"}}' bosh:local)
+          grep -q 'GPL-3.0-or-later' <<<"$labels" || fail "the arm64 image's license label doesn't say GPLv3: $labels"
+      # Rockchip's add-ons lift Docker's masks and its AppArmor profile, and
+      # leave the rest of the lockdown as compose.yaml has it.
+      - name: Check the Rockchip add-ons
+        working-directory: deploy/docker
+        env:
+          BOSH_ROCKCHIP_GID: "44"
+        run: |
+          docker compose -f compose.yaml -f compose.rockchip.yaml config --quiet
+          docker compose -f compose.yaml -f compose.rockchip.yaml -f compose.rockchip.apparmor.yaml config --format json |
+            jq -e '.services.bosh | (.security_opt | sort) == ["apparmor=unconfined", "no-new-privileges:true", "systempaths=unconfined"]
+              and .cap_drop == ["ALL"] and .read_only == true and .user == "1000:1000"' >/dev/null ||
+            { echo "::error::Rockchip's add-ons change more of the lockdown than Docker's masks and AppArmor's profile"; exit 1; }
+      # What Rockchip's add-ons lift, on a file the runner has: Docker hides
+      # /sys/firmware, where the device tree is, and where it is shown
+      # AppArmor's profile for Docker refuses reading it. The transcoder
+      # tells the two by the error (crates/transcoder/src/devices.rs).
+      - name: Check what keeps /sys/firmware from a container
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          # One of sysfs's own (-xdev): a container has no efivarfs in it.
+          file=
+          while read -r found; do
+            if cat "$found" >/dev/null 2>&1; then file=$found; break; fi
+          done < <(find /sys/firmware -xdev -maxdepth 3 -type f -perm -004 2>/dev/null)
+          if [ -z "$file" ]; then
+            echo "::notice::Nothing in /sys/firmware can be read here: Docker's mask and AppArmor's rule weren't checked"
+            exit 0
+          fi
+          # Reads it as Bosh's user, and prints what cat says when it can't.
+          read_it() { { docker run --rm --user 1000:1000 "$@" --entrypoint cat bosh:local "$file" >/dev/null; } 2>&1; }
+          shown=(--security-opt systempaths=unconfined)
+          if said=$(read_it); then fail "Docker's defaults don't hide $file"; fi
+          grep 'No such file' <<<"$said" >/dev/null || fail "$file should be missing where Docker hides it: $said"
+          if docker info --format '{{.SecurityOptions}}' | grep 'name=apparmor' >/dev/null; then
+            if said=$(read_it "${shown[@]}"); then fail "AppArmor's profile for Docker doesn't refuse reading $file"; fi
+            grep 'Permission denied' <<<"$said" >/dev/null || fail "AppArmor should refuse reading $file with \"Permission denied\": $said"
+            read_it "${shown[@]}" --security-opt apparmor=unconfined ||
+              fail "$file can't be read with systempaths=unconfined and apparmor=unconfined"
+          else
+            echo "::notice::Docker has no AppArmor here: that its profile refuses reading /sys/firmware wasn't checked"
+            read_it "${shown[@]}" || fail "$file can't be read with systempaths=unconfined"
+          fi
+      # bosh.sh warns when Bosh stays the host's root where Docker doesn't
+      # mount the kernel's settings read-only, as with Rockchip's
+      # systempaths=unconfined, and says nothing with Docker's defaults.
+      - name: Check the warning to the host's root
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          logged() { docker logs "$1" 2>&1 | grep "$2" >/dev/null; }
+          warning="running as the host's root"
+          docker run -d --name root-unmasked -e PUID=0 --security-opt systempaths=unconfined bosh:local
+          for _ in $(seq 30); do
+            logged root-unmasked "$warning" && break
+            sleep 1
+          done
+          logged root-unmasked "$warning" ||
+            { docker logs root-unmasked; fail "no warning as root with systempaths=unconfined"; }
+          docker rm -f root-unmasked
+          # Another command after Bosh's options doesn't start the server: no warning.
+          said=$(docker run --rm -e PUID=0 --security-opt systempaths=unconfined bosh:local --data-dir /config health 2>&1 || :)
+          ! grep "$warning" <<<"$said" >/dev/null || fail "the warning for a command that isn't the server: $said"
+          # Docker's defaults: by Bosh's own lines, the warning would be there.
+          docker run -d --name root-masked -e PUID=0 bosh:local
+          for _ in $(seq 30); do
+            logged root-masked 'Bosh started' && break
+            sleep 1
+          done
+          logged root-masked 'Bosh started' || { docker logs root-masked; fail "Bosh didn't start as root"; }
+          if logged root-masked "$warning"; then fail "a warning as root with Docker's defaults"; fi
+          docker rm -f root-masked
+      # The documented Compose setup, with the image just built.
+      - name: Start it with Compose
+        working-directory: deploy/docker
+        env:
+          BOSH_PULL_POLICY: never
+          BOSH_UID: "1001"
+          BOSH_GID: "1001"
+          # Passed on to Bosh, checked below.
+          TZ: Europe/London
+          BOSH_TRUSTED_PROXIES: 10.0.0.2
+          # Blank, as a line left empty in .env: Bosh starts all the same.
+          BOSH_LISTEN: ""
+          BOSH_LOG_FORMAT: ""
+          BOSH_TAILSCALE_SOCKET: ""
+          BOSH_ADDRESS: ""
+          BOSH_OIDC_ISSUER: ""
+          BOSH_SMTP_HOST: ""
+          BOSH_TMDB_API_KEY: ""
+          BOSH_BACKUP_DIR: ""
+        run: |
+          mkdir -p config media
+          sudo chown 1001:1001 config
+          docker compose up -d
+      - name: Check the locked-down container
+        working-directory: deploy/docker
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          in_bosh() { docker compose exec -T bosh "$@"; }
+          for _ in $(seq 60); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' bosh)" = healthy ] && break
+            sleep 2
+          done
+          test "$(docker inspect -f '{{.State.Health.Status}}' bosh)" = healthy || fail "not healthy"
+          docker compose port bosh 2674 | grep -x '127.0.0.1:2674' >/dev/null || fail "not published on 127.0.0.1 only"
+          curl -fsS http://127.0.0.1:2674/health/ready
+          curl -fsS http://127.0.0.1:2674/api/v1/server | grep -F "\"commit\":\"${GITHUB_SHA::9}\"" || fail "the server doesn't say its commit"
+          curl -fsS http://127.0.0.1:2674/sign-in | grep '<div id="root">' >/dev/null || fail "the web client isn't in the image"
+          curl -fsS http://127.0.0.1:2674/api/v1/auth/setup | grep '"needed":true' >/dev/null || fail "setup isn't needed"
+          # Logged just after the server starts answering, so given a moment.
+          link=""
+          for _ in $(seq 10); do
+            link=$(docker compose logs --no-color bosh | grep -o 'http://localhost:2674/setup?code=[A-Z0-9]\{4\}-[A-Z0-9]\{4\}-[A-Z0-9]\{4\}' | tail -n 1 || true)
+            [ -n "$link" ] && break
+            sleep 1
+          done
+          [ -n "$link" ] || fail "no setup link in the log"
+          test "$(in_bosh printenv TZ BOSH_TRUSTED_PROXIES | paste -sd ' ' -)" = "Europe/London 10.0.0.2" ||
+            fail "Compose doesn't pass on what's set"
+          if in_bosh printenv BOSH_VAAPI_DEVICE; then fail "Compose passes on a variable that isn't set"; fi
+          # Bosh is tini's child.
+          bosh=$(in_bosh cat /proc/1/task/1/children | tr -d ' ')
+          status=$(in_bosh cat "/proc/$bosh/status")
+          grep -Eq '^Uid:[[:space:]]+1001[[:space:]]' <<<"$status" || fail "Bosh doesn't run as BOSH_UID"
+          grep -q '^CapBnd:[[:space:]]*0*$' <<<"$status" || fail "capabilities left"
+          grep -q '^NoNewPrivs:[[:space:]]*1$' <<<"$status" || fail "no-new-privileges is off"
+          test -z "$(in_bosh find / -xdev -perm /6000 -type f 2>/dev/null)" || fail "setuid or setgid programs in the image"
+          if in_bosh touch /usr/local/bin/x 2>/dev/null; then fail "the image is writable"; fi
+          if in_bosh touch /media/x 2>/dev/null; then fail "the media is writable"; fi
+          test "$(sudo stat -c %a config)" = 700 || fail "the data folder isn't private"
+          sudo test -s config/secret.key || fail "no keys in the data folder"
+      - name: Stop it
+        if: always()
+        working-directory: deploy/docker
+        run: |
+          docker compose logs --no-color bosh || true
+          docker compose down --timeout 30 || true
+      # As Synology, Unraid and TrueNAS start it: as root, PUID and PGID
+      # set, a data folder Docker made as root's.
+      - name: Check starting as root
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          data="$RUNNER_TEMP/as-root"
+          sudo install -d -o root -g root -m 755 "$data"
+          docker run -d --name as-root -e PUID=99 -e PGID=100 -v "$data:/config" bosh:local
+          for _ in $(seq 60); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' as-root)" = healthy ] && break
+            sleep 2
+          done
+          test "$(docker inspect -f '{{.State.Health.Status}}' as-root)" = healthy || fail "not healthy"
+          test "$(sudo stat -c %u:%g "$data")" = 99:100 || fail "the data folder wasn't given to PUID:PGID"
+          test "$(sudo stat -c %a "$data")" = 700 || fail "the data folder isn't private"
+          # Bosh is tini's child.
+          bosh=$(docker exec as-root cat /proc/1/task/1/children | tr -d ' ')
+          status=$(docker exec as-root cat "/proc/$bosh/status")
+          grep -Eq '^Uid:[[:space:]]+99[[:space:]]+99[[:space:]]+99[[:space:]]+99$' <<<"$status" || fail "Bosh doesn't run as PUID"
+          grep -Eq '^Gid:[[:space:]]+100[[:space:]]+100[[:space:]]+100[[:space:]]+100$' <<<"$status" || fail "Bosh doesn't run as PGID"
+          grep -q '^CapBnd:[[:space:]]*0*$' <<<"$status" || fail "capabilities left"
+          grep -q '^NoNewPrivs:[[:space:]]*1$' <<<"$status" || fail "no-new-privileges is off"
+          docker exec as-root bosh health || fail "bosh health, run as root, failed"
+      - name: Its log
+        if: always()
+        run: |
+          docker logs as-root || true
+          docker rm -f as-root || true
+      - name: Digest
+        id: digest
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: echo "$ARCH=$(tar -xOf "$RUNNER_TEMP/image.tar" index.json | jq -r '.manifests[0].digest')" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.images
+        with:
+          name: image-${{ matrix.arch }}
+          path: ${{ runner.temp }}/image.tar
+          compression-level: 0
+          # A release's can be tried on a device while it waits for approval.
+          retention-days: ${{ inputs.release && github.event_name != 'pull_request' && 7 || 1 }}
+          if-no-files-found: error

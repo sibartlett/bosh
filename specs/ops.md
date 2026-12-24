@@ -62,7 +62,9 @@ Contents: [Terms](#terms) · [What runs](#what-runs) ·
 ## Where it runs
 
 The [Packages workflow](../.github/workflows/packages.yml) builds archives for Linux,
-macOS and Windows, the Docker image and the Synology package. The Windows
+macOS and Windows, the Docker image and the Synology package, and the
+[release workflow](../docs/RELEASING.md) publishes them, all but Windows'
+for now ([practices.md](practices.md#releases)). The Windows
 installer and Unraid template in the version 1 plan are still to come.
 
 | Where | How | Version 1 |

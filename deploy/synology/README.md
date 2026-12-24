@@ -165,9 +165,10 @@ Settings then only shows it.
   commit 7335b91cc), Copyright (c) 2026 the Pley authors; AGPL-3.0-only.
   The icons are Bosh's own app icon.
 
-Packages from CI carry the workflow's run number in their version
-(`0.0.0-123`), so a newer build upgrades an older one of the same
-version. To build the package yourself, make the static Linux archive
+Packages from CI, releases too, end their version in when they were built,
+in minutes since 2026 began (`0.0.0-513600`), so a newer build upgrades an
+older one of the same version. Package Center takes only numbers, so
+`0.1.0-beta.1` is `0.1.0-<those minutes>` there. The file's name has the version alone. To build the package yourself, make the static Linux archive
 (`scripts/build.sh --target x86_64-unknown-linux-musl`; on a Mac,
 `BOSH_ZIGBUILD=1` with
 [cargo-zigbuild](https://github.com/rust-cross/cargo-zigbuild)), unpack

@@ -46,7 +46,7 @@ export function runChecks(selected, run) {
   const skip = (area) => results.push(["SKIP", area + " (no relevant paths changed)"]);
   check("bun run format:check");
   check("bun scripts/check-spelling.mjs");
-  check("bun test scripts/check.test.mjs");
+  check("bun test ./scripts");
   check("bun scripts/check-rules.mjs");
   if (selected.server) {
     const offline = { SQLX_OFFLINE: "true" };

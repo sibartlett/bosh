@@ -51,9 +51,17 @@ COPY crates crates
 COPY tools tools
 # Embedded in the server by release builds.
 COPY --from=web /src/web/dist web/dist
+# The project's keys for metadata services, which only releases are given
+# (specs/scanning.md#project-keys): as secrets, since a build argument stays
+# in the image's history. Without them Bosh is built with none.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
-    cargo build --release --locked -p bosh -p transcoder \
+    --mount=type=secret,id=BOSH_TMDB_KEY \
+    --mount=type=secret,id=BOSH_FANART_KEY \
+    for key in BOSH_TMDB_KEY BOSH_FANART_KEY; do \
+        if [ -s "/run/secrets/$key" ]; then export "$key=$(cat "/run/secrets/$key")"; fi; \
+    done \
+    && cargo build --release --locked -p bosh -p transcoder \
     && install -Dm755 target/release/bosh target/release/bosh-transcoder -t /out/bin
 
 # ---- runtime ----------------------------------------------------------------

@@ -21,8 +21,9 @@ the image's package is private, sign in to the registry first with a
 GitHub token that has only `read:packages` (`docker login ghcr.io`). On a Synology, in Container Manager: Registry →
 Settings → Add, with `https://ghcr.io`, your GitHub name and that token.
 
-Release tags (`:0.1.0`, `:0.1`, `:latest`) come with the first release, in
-phase 1d.
+Release tags (`:0.1.0`, `:0.1`, `:latest`, and `:beta` for pre-releases)
+come with the first release, in phase 1d
+([docs/RELEASING.md](../../docs/RELEASING.md)).
 
 ## Running it
 
