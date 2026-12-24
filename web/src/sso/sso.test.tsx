@@ -1150,23 +1150,29 @@ test("an issuer typed while it checks isn't what was saved, so nobody is said to
   expect(screen.queryByText(/links again/)).toBeNull();
 });
 
-test("agreeing sends the form as it shows, and only says everyone links again when they were unlinked", async () => {
+test.each([
+  [
+    "another issuer",
+    "https://elsewhere.example.com/",
+    unlinked,
+    "Saved. Everyone linked before links again from their Account.",
+  ],
+  ["the old one, which unlinks nobody", provider().issuer, { status: 200, body: provider() }, "Saved."],
+])("agreeing sends the form as it shows, typed over while it checked: %s", async (_, typed, saved, said) => {
   const { sent, answer } = slowly();
   start("/settings/users/sign-in/provider");
   const issuer = await otherIssuer();
   await userEvent.click(screen.getByRole("button", { name: "Check and save" }));
   await screen.findByRole("button", { name: "Checking…" });
   await userEvent.clear(issuer);
-  await userEvent.type(issuer, "https://elsewhere.example.com/");
+  await userEvent.type(issuer, typed);
   await answer(issuerChange(2, ["Priya"]));
   const dialog = await screen.findByRole("dialog", { name: "Change the issuer?" });
   await userEvent.click(within(dialog).getByRole("button", { name: "Change it" }));
   await waitFor(() => expect(sentTo(sent, PUT)).toHaveLength(2));
-  expect(sentTo(sent, PUT)[1]?.body).toMatchObject({ issuer: "https://elsewhere.example.com/", unlink: true });
-  // It had been put back to the old issuer's: the same provider, so its links are kept.
-  await answer({ status: 200, body: provider() });
-  expect(await screen.findByText("Saved.")).toBeTruthy();
-  expect(screen.queryByText(/links again/)).toBeNull();
+  expect(sentTo(sent, PUT)[1]?.body).toMatchObject({ issuer: typed, unlink: true });
+  await answer(saved);
+  expect(await screen.findByText(said)).toBeTruthy();
 });
 
 test("with nobody linked, changing the issuer isn't warned of, and nobody is said to link again", async () => {

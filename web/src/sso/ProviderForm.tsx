@@ -56,7 +56,8 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
     secret: "",
     name: saved?.name ?? "",
   }));
-  const [asking, setAsking] = useState<{ linked: number; without: string[] } | null>(null);
+  // The question, and which provider it's about replacing.
+  const [asking, setAsking] = useState<{ provider?: string; linked: number; without: string[] } | null>(null);
   const [copied, setCopied] = useState(false);
   const set = (change: Partial<Draft>) => setDraft((d) => ({ ...d, ...change }));
   const linked = saved?.linked ?? 0;
@@ -75,13 +76,13 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
           },
         }),
       ),
-    onSuccess: (answer, unlink) => {
+    onSuccess: (answer) => {
       setAsking(null);
       providerChanged(client, answer);
       void client.invalidateQueries({ queryKey: ["accounts"] });
       // Agreed to, and another provider now: the accounts linked to the old one were unlinked.
       const flash =
-        unlink && answer.id !== saved?.id
+        asking && answer.id !== asking.provider
           ? t("signIn.form.savedIssuer")
           : fresh
             ? t("signIn.form.savedFresh", { name: answer.name })
@@ -96,7 +97,11 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
       }
       const details =
         error instanceof Failure ? (error.details as { linked?: number; without_password?: string[] }) : {};
-      setAsking({ linked: details.linked ?? linked, without: details.without_password ?? [] });
+      setAsking({
+        provider: saved?.id,
+        linked: details.linked ?? linked,
+        without: details.without_password ?? [],
+      });
     },
   });
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -132,7 +137,7 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
         ref={form}
         noValidate
         onSubmit={submit}
-        className="flex max-w-[44rem] flex-col gap-section [&_input]:scroll-mt-24 [&_input]:scroll-mb-40"
+        className="flex max-w-[44rem] flex-col gap-section [&_input]:scroll-mt-24 [&_input]:scroll-mb-64"
       >
         <Step legend={t("signIn.form.at", { where })}>
           <p className="text-base text-ink-soft">{t("signIn.form.atLine")}</p>
