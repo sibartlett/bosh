@@ -39398,7 +39398,7 @@
           "runs": {
             "type": "integer",
             "format": "int64",
-            "description": "Runs, and of them those that failed (once or for good) or had\nitems that failed.",
+            "description": "Runs, and of them those that failed (once or for good) or had\nitems that failed, not counting a backlog's run whose failed items\na later one named again the same night.",
             "minimum": 0
           },
           "skipped": {

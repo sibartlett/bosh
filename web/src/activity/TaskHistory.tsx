@@ -4,7 +4,7 @@
 // numbers sit above the rows, and for seek previews the last 7 nights.
 // A night's seek previews are one row; failures never fold.
 import { useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState, type Ref } from "react";
+import { useEffect, useRef, useState, type Ref } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { api, call } from "../api";
@@ -247,6 +247,12 @@ export function TaskHistory({ headRef }: { headRef: Ref<HTMLHeadingElement> }) {
     if (!days.has(day) && at.getTime() >= frontier) days.set(day, { day, at, rows: [] });
   }
   const shownDays = [...days.values()].sort((a, b) => b.day.localeCompare(a.day));
+  // Nights whose failures were all made since can fill a page of Failed: on to the next by itself.
+  const goesOn = shownDays.length === 0 && runs.hasNextPage && !runs.isPlaceholderData && !runs.error;
+  const { fetchNextPage, isFetching } = runs;
+  useEffect(() => {
+    if (goesOn && !isFetching) void fetchNextPage();
+  }, [goesOn, isFetching, fetchNextPage]);
   return (
     <section className="tasks-sec tk-hist" aria-labelledby="tk-hist-h" id="tk-history">
       <h2 id="tk-hist-h" ref={headRef} tabIndex={-1}>
@@ -294,18 +300,15 @@ export function TaskHistory({ headRef }: { headRef: Ref<HTMLHeadingElement> }) {
       {kind && chosenStats && <StatStrip kind={kind} stats={chosenStats} />}
       {kind === "previews" && <Nights />}
       <p className="sr-only" role="status">
-        {runs.isPlaceholderData ? "" : t("tasks.history.count", { count: rows.length })}
+        {runs.isPlaceholderData || goesOn ? "" : t("tasks.history.count", { count: rows.length })}
       </p>
       {runs.error && !runs.isFetchNextPageError && <Problem error={runs.error} retry={() => void runs.refetch()} />}
-      {runs.isPending ? (
+      {runs.isPending || goesOn ? (
         <Skeleton className="h-48 rounded-lg" />
       ) : shownDays.length === 0 ? (
-        // With earlier ones to show, there may be some there.
-        !runs.hasNextPage && (
-          <p className="tk-none">
-            {failed ? t("tasks.history.noneFailed") : kind ? t("tasks.history.noneKind") : t("tasks.history.none")}
-          </p>
-        )
+        <p className="tk-none">
+          {failed ? t("tasks.history.noneFailed") : kind ? t("tasks.history.noneKind") : t("tasks.history.none")}
+        </p>
       ) : (
         <div aria-busy={runs.isPlaceholderData || undefined}>
           {shownDays.map((day) => {
@@ -334,7 +337,7 @@ export function TaskHistory({ headRef }: { headRef: Ref<HTMLHeadingElement> }) {
           })}
         </div>
       )}
-      {runs.hasNextPage && (
+      {runs.hasNextPage && !goesOn && (
         <Button
           kind="secondary"
           className="hist-more"

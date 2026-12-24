@@ -564,8 +564,10 @@ pub struct Again {
 
 /// What each of `runs` named that was named again the same night (noon to
 /// noon in `zone`); runs with nothing named again aren't there. Runs that
-/// failed, and those that only tried an item again, name nothing again: a
-/// night's row in Tasks doesn't count them, so their work is counted beside. Only the items kept ([`ITEMS_KEPT`]) are known.
+/// failed, and those that only tried an item again, are left out of it both
+/// ways, as Tasks has rows of their own for them: what they named isn't
+/// taken from earlier runs, nor from them. Only the items kept
+/// ([`ITEMS_KEPT`]) are known.
 pub(crate) async fn again<'a>(
     db: &Db,
     zone: &context::Zone,

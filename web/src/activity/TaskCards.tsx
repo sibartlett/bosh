@@ -514,7 +514,7 @@ function previewsCard(data: CardData, fresh: boolean): CardModel | null {
           : tr("tasks.state.upToDate"),
       line: tr("tasks.previews.all", { count: b.files, shown: count(b.files) }),
       // Made longer ago than runs are kept, say.
-      last,
+      last: run ? last : undefined,
       fails,
       trying,
       actions: [],
@@ -626,8 +626,8 @@ export function TaskRow(props: {
   const name = workName(card.id);
   const nameId = `wl-${card.id}`;
   const progress = card.progress;
-  // The failures it was about are being tried again, or gone.
-  useForgotten(visit, card.id, "retry", !!card.trying || !card.fails);
+  // None of the failures it was about is left: they're made, or being tried again.
+  useForgotten(visit, card.id, "retry", !card.fails);
   return (
     <li className={`wl-row is-${card.tone}`} aria-labelledby={nameId}>
       <p className="wl-who">

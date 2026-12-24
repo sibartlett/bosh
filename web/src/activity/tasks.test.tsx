@@ -471,6 +471,33 @@ test("what went wrong trying failures again isn't said of the ones that fail aft
   expect(screen.queryByText("The transcoder isn't answering.")).toBeNull();
 }, 15_000);
 
+test("one of the failures that couldn't be asked for again says why once the rest have been tried", async () => {
+  let answer = previews({ state: "done", to_go: 0, done: 7162, failed: 2 });
+  signedIn({
+    "GET /api/v1/libraries/background": () => ({ status: 200, body: { quiet_hours: hours, kinds: [answer] } }),
+    "GET /api/v1/libraries/background/previews/failed": () => ({
+      status: 200,
+      body: { total: 2, items: [failure("a"), failure("b")] },
+    }),
+    "POST /api/v1/libraries/background/previews/failed/a/retry": () => {
+      answer = { ...answer, failed: 1, retrying: [{ file: "a", making: false, title: "Heat" }] };
+      return { status: 204 };
+    },
+    "POST /api/v1/libraries/background/previews/failed/b/retry": () => ({
+      status: 503,
+      body: { code: "unavailable", message: "The transcoder isn't answering." },
+    }),
+  });
+  start("/activity/tasks");
+  await userEvent.click(
+    within(await card("Seek previews")).getByRole("button", { name: "Seek previews: try the failures again" }),
+  );
+  await screen.findByText(/^Trying it again/);
+  answer = { ...answer, retrying: [] };
+  await screen.findByRole("button", { name: "Seek previews: try the failures again" }, { timeout: 8_000 });
+  expect(screen.getByText("The transcoder isn't answering.")).toBeTruthy();
+}, 15_000);
+
 test("the video being made says how far it's got, after its name, and when asked", async () => {
   const making = [
     { file: "f", since: ago(1000), title: "The X-Files S06E14", why: "quiet_hours" as const, progress: 38 },
@@ -968,19 +995,22 @@ test("Past runs: a kind that has only checked shows its days of checks", async (
   expect(screen.queryByText("Nothing here yet.")).toBeNull();
 });
 
-test("Past runs: with failures only, nothing isn't said to have failed while there are earlier ones to show", async () => {
+test("Past runs: with failures only, a page of nights whose failures were made since goes on to the next", async () => {
+  const made = run("playback.previews", { id: "made", done: 3, failed: 1, failed_again: 1 });
+  let earlier: Run[] = [run("playback.probe", { id: "bad", outcome: "gave_up", error: "It isn't a video." })];
   signedIn({
     "GET /api/v1/jobs/runs": (_, url) => ({
       status: 200,
-      body: url.searchParams.get("after")
-        ? { items: [] }
-        : { items: [run("playback.previews", { done: 3, failed: 1, failed_again: 1 })], next: "more" },
+      body: url.searchParams.get("after") ? { items: earlier } : { items: [made], next: "more" },
     }),
   });
   start("/activity/tasks?show=failed");
-  const earlier = await screen.findByRole("button", { name: "Show earlier" });
-  expect(screen.queryByText("Nothing failed.")).toBeNull();
-  await userEvent.click(earlier);
+  expect(await screen.findByText("It isn't a video.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Show earlier" })).toBeNull();
+  cleanup();
+
+  earlier = [];
+  start("/activity/tasks?show=failed");
   expect(await screen.findByText("Nothing failed.")).toBeTruthy();
 });
 
