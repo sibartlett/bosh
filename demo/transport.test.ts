@@ -496,6 +496,11 @@ test("every title has an age rating and credits that link back to its work", asy
     source: "generated",
   });
   expect((await get("/shows/caminandes")).content_rating).toBe("7+");
+  // Every show says when it first aired, in the year its card has.
+  for (const id of ["caminandes", "short-takes"]) {
+    const show = await get(`/shows/${id}`);
+    expect(show.first_aired).toStartWith(`${show.year}-`);
+  }
   expect(tears.logo).toMatchObject({ address: "/demo/media/tears-of-steel-logo.png", width: 1024, height: 173 });
   expect(tears.logo_tone).toBe("light");
   expect((await get("/works/spring")).logo_tone).toBe("dark");

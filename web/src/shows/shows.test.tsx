@@ -444,7 +444,7 @@ test("an episode's address opens its row, in view and focused, with its file for
   const open = await screen.findByRole("button", { name: /2 Work Drinks/ });
   expect(open.getAttribute("aria-expanded")).toBe("true");
   await waitFor(() => expect(document.activeElement).toBe(open));
-  expect(await screen.findByText("Slow Horses - S01E02.mkv")).toBeTruthy();
+  expect(await screen.findByText("/volume1/TV/Slow Horses/Season 01/Slow Horses - S01E02.mkv")).toBeTruthy();
   // Closing it takes the episode off the address; another opens its own.
   await user.click(open);
   expect(at.current).toBe("/works/s1/season-1");

@@ -315,7 +315,7 @@ export function catalog(
     };
     if (visibleShows.includes(id)) {
       const source = showSource(id);
-      const { credits, contentRating } = showMetadata[source.id]!;
+      const { date, credits, contentRating } = showMetadata[source.id]!;
       const first = artworkMedia(source.id);
       return {
         ...common,
@@ -324,6 +324,7 @@ export function catalog(
         kind: "show",
         title: source.title,
         year: source.year,
+        date,
         content_rating: contentRating,
         summary: source.summary,
         library: showLibrary,
@@ -454,6 +455,7 @@ export function catalog(
     const work = detail(id)!;
     return {
       ...work,
+      first_aired: work.date,
       episode_order: "aired",
       episode_orders: ["aired"],
       status: "continuing",

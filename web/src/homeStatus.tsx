@@ -12,6 +12,14 @@ import { Button, buttonClass, cx, Icon, type IconName } from "./ui";
 
 type Line = components["schemas"]["HomeLine"];
 
+/** Focus for what leaves Home with nothing in its place: its heading. */
+export function focusHomeHeading() {
+  const heading = document.querySelector<HTMLElement>(".home h1");
+  heading?.setAttribute("tabindex", "-1");
+  heading?.addEventListener("blur", () => heading.removeAttribute("tabindex"), { once: true });
+  heading?.focus({ preventScroll: true });
+}
+
 /** A step of the move, as Home's strip says it: "finding titles here". */
 function stepName(step: string): string {
   const key = `home:movingIn.steps.${step}`;
@@ -184,10 +192,7 @@ export function HomeStatus({
               className="home-strip-go"
               onClick={() => {
                 dismiss(finished.map((f) => f.library.id));
-                const heading = document.querySelector<HTMLElement>(".home h1");
-                heading?.setAttribute("tabindex", "-1");
-                heading?.addEventListener("blur", () => heading.removeAttribute("tabindex"), { once: true });
-                heading?.focus({ preventScroll: true });
+                focusHomeHeading();
               }}
             >
               {t("shell:scan.dismiss")}

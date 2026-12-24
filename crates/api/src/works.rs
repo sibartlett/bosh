@@ -1249,9 +1249,8 @@ fn file_info(part: &catalog::PartToPlay) -> FileInfo {
     let video = probe.as_ref().and_then(|p| {
         p.get("streams")?.as_array()?.iter().find(|s| s.get("kind").and_then(|k| k.as_str()) == Some("video")).cloned()
     });
-    let root = part.root.trim_end_matches('/');
     FileInfo {
-        path: format!("{root}/{}", part.path),
+        path: crate::needs_match::whole_path(&part.root, &part.path),
         size: part.size,
         available: part.reachable,
         unavailable: part.unplayable().map(Into::into),

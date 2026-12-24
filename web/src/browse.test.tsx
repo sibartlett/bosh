@@ -572,6 +572,57 @@ test("Home's carousel stays where it is, and keeps focus on Details, as the titl
   expect(within(hero).getByText("3 / 3")).toBeTruthy();
 });
 
+test.each([
+  ["the first card of the row below", ["Heat", "Ronin"], me, "Ronin, 1995"],
+  ["the row above, with none below", ["Heat"], me, "Resume Heat"],
+  ["what the page can still do, with no rows", [], me, "Add a library"],
+  ["the heading, with nothing left", [], { ...me, profile: { ...me.profile, role: "member" } }, "Home"],
+])("as the carousel's last title leaves with focus on Details, focus goes to %s", async (_, left, who, expected) => {
+  const stream = events();
+  const resume = { position_ms: 120_000, duration_ms: 600_000 };
+  const [above, below] = left.map((title, i) => work(`w${i + 1}`, title, 1995, i === 0 ? { resume } : {}));
+  const rows = [
+    ...(above ? [{ kind: "continue_watching", title: "Continue Watching", items: [above] }] : []),
+    ...(below ? [{ kind: "recently_added", title: "Recently added movies", library: "l1", items: [below] }] : []),
+  ];
+  let featured = [work("w9", "Tenet", 2020)];
+  signedIn({
+    "GET /api/v1/me": () => ({ status: 200, body: who }),
+    "GET /api/v1/home": () => ({
+      status: 200,
+      body: { rows, featured: featured.map((w) => ({ work: w, library: "l1" })) },
+    }),
+  });
+  start("/");
+  const details = await screen.findByRole("link", { name: "Details for Tenet" });
+  details.focus();
+  featured = [];
+  stream.send("work_changed", { work: "w9", fields: ["watched"] });
+  await vi.waitFor(() => expect(details.isConnected).toBe(false));
+  const at = document.activeElement;
+  expect(at).not.toBe(document.body);
+  expect(at?.getAttribute("aria-label") ?? at?.textContent).toContain(expected);
+});
+
+test("as Continue Watching's last title leaves with focus on it, focus goes to the carousel's Details, not its arrows", async () => {
+  const stream = events();
+  let items = [work("w1", "Heat", 1995, { resume: { position_ms: 120_000, duration_ms: 600_000 } })];
+  const featured = [work("w2", "Tenet", 2020), work("w3", "Ronin", 1998)].map((w) => ({ work: w, library: "l1" }));
+  signedIn({
+    "GET /api/v1/home": () => ({
+      status: 200,
+      body: { rows: [{ kind: "continue_watching", title: "Continue Watching", items }], featured },
+    }),
+  });
+  start("/");
+  const card = await screen.findByRole("button", { name: /^Resume Heat/ });
+  card.focus();
+  items = [];
+  stream.send("work_changed", { work: "w1", fields: ["watched"] });
+  await vi.waitFor(() => expect(card.isConnected).toBe(false));
+  expect(document.activeElement).toBe(screen.getByRole("link", { name: "Details for Tenet" }));
+});
+
 test("Home's carousel, left alone, goes back to the newest title once newer ones push the one shown off its end", async () => {
   const stream = events();
   const [first, ...rest] = [
