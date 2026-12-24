@@ -19,6 +19,7 @@ import { forward } from "../navigation/direction";
 import { EpisodeDownload, SeasonDownload, useEpisodeDownloadWords } from "../downloads/Control";
 import { usePlayWhere } from "../play";
 import { cx, Icon, Problem, Spinner, UndoNote, type Note } from "../ui";
+import { BrokenPath } from "../work";
 import { SeasonRequest, useSeasonBox, useSeasonMarks } from "../requests/WorkRequest";
 import {
   airDate,
@@ -491,19 +492,7 @@ function EpisodeRow(props: {
             <p className="episode-file">
               <span className="sr-only">{t("row.file")} </span>
               {paths.map((path) => (
-                <span key={path} className="media-meta">
-                  {/* Long paths break after their slashes. */}
-                  {path.split("/").map((part, i, all) => (
-                    <span key={i}>
-                      {part}
-                      {i < all.length - 1 && (
-                        <>
-                          /<wbr />
-                        </>
-                      )}
-                    </span>
-                  ))}
-                </span>
+                <BrokenPath key={path} className="media-meta" path={path} />
               ))}
             </p>
           )}

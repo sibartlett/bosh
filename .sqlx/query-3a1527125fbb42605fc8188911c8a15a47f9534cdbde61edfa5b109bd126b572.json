@@ -1,0 +1,237 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH asked (id, place) AS (\n                      SELECT unhex(value), key FROM json_each(?1)\n                      UNION ALL\n                      -- Every channel listed, its Favorites first, where none is named.\n                      SELECT l.id, l.rank + CASE WHEN f.channel_id IS NULL THEN 1000000000000 ELSE 0 END\n                      FROM live_channels l\n                      LEFT JOIN live_favorites f ON f.profile_id = ?23 AND f.channel_id = l.id\n                      WHERE ?1 IS NULL AND l.shown = 1\n                        AND (?24 IS NULL OR f.channel_id IS NOT NULL\n                             OR l.group_id IN (SELECT unhex(value) FROM json_each(?24))))\n               SELECT channel AS \"channel!: Uuid\", channel_name AS \"channel_name!: String\",\n                      channel_number AS \"channel_number?: String\", channel_logo AS \"channel_logo?: String\",\n                      start AS \"start!: i64\", stop AS \"stop!: i64\", title AS \"title!: String\",\n                      subtitle AS \"subtitle?: String\", description AS \"description?: String\",\n                      categories AS \"categories!: String\", season AS \"season?: i64\", episode AS \"episode?: i64\",\n                      year AS \"year?: i64\", new AS \"new!: bool\", live AS \"live!: bool\", rating AS \"rating?: String\",\n                      series_id AS \"series_id?: String\", episode_id AS \"episode_id?: String\", work AS \"work?: Uuid\"\n               FROM (SELECT *, CASE ?28 WHEN 'start' THEN start WHEN 'title' THEN sort_title\n                                        WHEN 'released' THEN released WHEN 'year' THEN year\n                                        WHEN 'length' THEN length WHEN 'season' THEN season\n                                        WHEN 'episode' THEN episode END AS one,\n                               CASE ?30 WHEN 'start' THEN start WHEN 'title' THEN sort_title\n                                        WHEN 'released' THEN released WHEN 'year' THEN year\n                                        WHEN 'length' THEN length WHEN 'season' THEN season\n                                        WHEN 'episode' THEN episode END AS two\n               FROM (SELECT c.id AS channel, CASE WHEN c.twin = 1 AND c.region IS NOT NULL THEN c.name || ' (' || c.region || ')' ELSE c.name END\n                          AS channel_name, c.number AS channel_number, c.logo_url AS channel_logo,\n                      p.start, p.stop, p.title, p.subtitle, p.description, p.categories, p.season, p.episode,\n                      p.year, p.new, p.live, p.rating, p.series_id, p.episode_id, p.work_id AS work,\n                      COALESCE(p.original_air_date, CAST(p.year AS TEXT)) AS released, p.stop - p.start AS length, j.place,\n                      -- As `catalog::sort_title` has it.\n                      (SELECT CASE WHEN title GLOB 'the *' THEN ltrim(substr(title, 5))\n                                   WHEN title GLOB 'a *' THEN ltrim(substr(title, 3))\n                                   WHEN title GLOB 'an *' THEN ltrim(substr(title, 4))\n                                   ELSE title END\n                       FROM (SELECT trim(p.search_title) AS title)) AS sort_title\n               FROM asked j\n               CROSS JOIN live_channels c ON c.id = j.id\n               CROSS JOIN live_programs p ON p.guide = c.guide AND p.channel = c.guide_channel\n               WHERE c.shown = 1\n                 AND (?2 IS NULL OR c.group_id IN (SELECT unhex(value) FROM json_each(?2)))\n                 AND (?3 IS NULL OR p.start >= ?3)\n                 -- Bounded so, only the window is read of each channel's guide.\n                 AND p.start <= COALESCE(?4, 9223372036854775807)\n                 AND (?5 IS NULL OR p.stop >= ?5) AND (?6 IS NULL OR p.stop <= ?6)\n                 AND (?7 IS NULL OR (p.start <= ?8 AND p.stop > ?8) = ?7)\n                 AND (?9 IS NULL OR (p.stop <= ?8) = ?9)\n                 AND (?10 IS NULL OR EXISTS (SELECT 1 FROM json_each(?11) WHERE p.categories LIKE value) = ?10)\n                 AND (?12 IS NULL OR EXISTS (SELECT 1 FROM json_each(?13) WHERE p.categories LIKE value) = ?12)\n                 AND (?14 IS NULL OR EXISTS (SELECT 1 FROM json_each(?15) WHERE p.categories LIKE value) = ?14)\n                 AND (?16 IS NULL OR EXISTS (SELECT 1 FROM json_each(?17) WHERE p.categories LIKE value) = ?16)\n                 AND (?18 IS NULL OR ((p.season IS NOT NULL OR p.episode IS NOT NULL OR p.series_id IS NOT NULL\n                                       OR p.episode_id IS NOT NULL)\n                                      AND NOT EXISTS (SELECT 1 FROM json_each(?11) WHERE p.categories LIKE value)) = ?18)\n                 AND (?22 IS NULL OR instr(p.search_title, ?22) > 0)\n                 -- What it starts with is in it: cheaper, and leaves few to sort below.\n                 AND (?25 IS NULL OR instr(p.search_title, ?25) > 0))\n               WHERE COALESCE(?25, ?26, ?27) IS NULL\n                  OR ((?25 IS NULL OR substr(sort_title, 1, length(?25)) = ?25)\n                      AND (?26 IS NULL OR sort_title < ?26) AND (?27 IS NULL OR sort_title >= ?27)))\n               ORDER BY CASE WHEN ?29 = 0 THEN one END, CASE WHEN ?29 = 1 THEN one END DESC,\n                        CASE WHEN ?31 = 0 THEN two END, CASE WHEN ?31 = 1 THEN two END DESC,\n                        CASE WHEN ?19 = 1 THEN place ELSE 0 END, start, place\n               LIMIT ?20 OFFSET ?21",
+  "describe": {
+    "columns": [
+      {
+        "name": "channel!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "channel_name!: String",
+        "ordinal": 1,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "channel_number?: String",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "number"
+          }
+        }
+      },
+      {
+        "name": "channel_logo?: String",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "logo_url"
+          }
+        }
+      },
+      {
+        "name": "start!: i64",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "start"
+          }
+        }
+      },
+      {
+        "name": "stop!: i64",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "stop"
+          }
+        }
+      },
+      {
+        "name": "title!: String",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "subtitle?: String",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "subtitle"
+          }
+        }
+      },
+      {
+        "name": "description?: String",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "name": "categories!: String",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "categories"
+          }
+        }
+      },
+      {
+        "name": "season?: i64",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "season"
+          }
+        }
+      },
+      {
+        "name": "episode?: i64",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "episode"
+          }
+        }
+      },
+      {
+        "name": "year?: i64",
+        "ordinal": 12,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "year"
+          }
+        }
+      },
+      {
+        "name": "new!: bool",
+        "ordinal": 13,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "new"
+          }
+        }
+      },
+      {
+        "name": "live!: bool",
+        "ordinal": 14,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "live"
+          }
+        }
+      },
+      {
+        "name": "rating?: String",
+        "ordinal": 15,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "rating"
+          }
+        }
+      },
+      {
+        "name": "series_id?: String",
+        "ordinal": 16,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "series_id"
+          }
+        }
+      },
+      {
+        "name": "episode_id?: String",
+        "ordinal": 17,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "episode_id"
+          }
+        }
+      },
+      {
+        "name": "work?: Uuid",
+        "ordinal": 18,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 31
+    },
+    "nullable": [
+      false,
+      null,
+      true,
+      true,
+      null,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "3a1527125fbb42605fc8188911c8a15a47f9534cdbde61edfa5b109bd126b572"
+}

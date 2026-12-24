@@ -476,6 +476,24 @@ test("a work waiting shows its path, what was read from it, and its candidates w
   ).toHaveProperty("checked", true);
 });
 
+test.each([
+  ["D:\\Beast (2026)\\Beast.2026.1080p.mkv", "D:\\Beast (2026)\\", "D:\\Beast (2026)"],
+  ["D:\\Films\\Beast (2026)\\Beast.2026.1080p.mkv", "D:\\Films\\Beast (2026)\\", "Films\\Beast (2026)"],
+  ["\\\\nas\\films\\Beast.2026.1080p.mkv", "\\\\nas\\films\\", "nas\\films"],
+  ["//nas/films\\Beast.2026.1080p.mkv", "//nas/films\\", "//nas/films"],
+  // A backslash is part of a name anywhere but on Windows.
+  ["/media/Odd\\Name/Beast.2026.1080p.mkv", "/media/Odd\\Name/", "media/Odd\\Name"],
+])("a work waiting at %s shows its folder and its file apart", async (path, folder, alike) => {
+  signedIn({ "GET /api/v1/libraries/needs-match": () => waiting([{ ...beast, path }]) });
+  start("/settings/libraries/match");
+  const item = await screen.findByRole("listitem", { name: /Beast/ });
+  expect(within(item).getByText("Beast.2026.1080p.mkv")).toBeTruthy();
+  expect(within(item).getByText(folder)).toBeTruthy();
+  expect(
+    within(item).getByRole("checkbox", { name: `Also match the 2 other files named alike in ${alike}` }),
+  ).toBeTruthy();
+});
+
 test("choosing a candidate matches the works named alike too, and says so where it was", async () => {
   let chosen = false;
   const sent = signedIn({

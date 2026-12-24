@@ -6,7 +6,7 @@
 //! [`playback::language`]'s to say, of every language it knows.
 
 use axum::Json;
-use playback::language::codes;
+use playback::language::{codes, hyphened};
 use serde::Serialize;
 
 use crate::Caller;
@@ -162,7 +162,7 @@ pub(crate) fn every_code(asked: &[String]) -> Vec<String> {
 /// `code`'s region (`pt-BR` is `por-br` too); `code` alone where it isn't
 /// known.
 fn codes_of(code: &str) -> Vec<String> {
-    let mut code = code.trim().to_lowercase();
+    let mut code = hyphened(code);
     if BRAZILIAN.contains(&&*code) {
         "por-br".clone_into(&mut code);
     }

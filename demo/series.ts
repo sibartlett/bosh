@@ -20,7 +20,7 @@ export const series = [
   {
     id: "short-takes",
     title: "Short Takes",
-    year: 2020,
+    year: 2008,
     summary:
       "An anthology of Blender shorts. Meet two art critics and a rabbit in season one, then take a ride through memories and into space.",
     /** An illustration of its own, titled in English, that ships with the demo. */

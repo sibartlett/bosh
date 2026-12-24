@@ -567,7 +567,9 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   poster is a stop like any other: its page says why it can't play. Down from
   library tabs enters the first playable row and Up returns to the selected tab,
   by way of the row's own link (All, View collection) from the card under it.
-- Home opens with **Continue Watching** with Undo, then recent arrivals,
+- Home opens with **Continue Watching** with Undo, and why another title
+  couldn't be taken off on a line of its own under Undo, which stays
+  (`?refused#home`), then recent arrivals,
   **Because you watched** and **Coming soon** (RQ9, below), **My List**,
   and the rows administrators pin, Top Unwatched among them. Empty rows
   are left out.

@@ -570,7 +570,8 @@ finds none.
   `fre`, `fra`), those withdrawn since among them (`iw` for Hebrew, `in` for
   Indonesian, `mo` and `mol` for Romanian), and whatever region a track or a
   subtitle file is tagged with: `por` finds `pt-BR`, which itself finds only
-  that (and `pob` and `pb`, as downloaders tag Brazil's). Languages beyond
+  that (and `pob` and `pb`, as downloaders tag Brazil's). A track's region joined
+  by an underscore (`pt_BR`) is the same as by a hyphen. Languages beyond
   those in `/Localization/Cultures` are found the same way, but one with no
   two-letter code (`yue`) only by the code its tracks have.
   Names are joined by `|` or the parameter repeated, as Jellyfin takes
@@ -591,7 +592,7 @@ finds none.
   `SeriesStatus`, `ImageTypes`, `IsHd`, `Is4K` and `HasSubtitles` (a file's, or any of a
   show's or a season's episodes' that the profile sees; set false,
   `SubtitleLanguages` isn't read).
-- **A channel or a program named by `Ids` or searched for** is kept by what
+- **A channel or a program named by `Ids` or listed by its type** is kept by what
   its item says: `IsMovie`, `IsSeries`, `IsNews`, `IsKids` and `IsSports` by
   the guide's flags, `Genres`, `Years` and `OfficialRatings` by the guide's
   own, `ParentIndexNumber` by its season, `ImageTypes` by its picture,
@@ -603,7 +604,8 @@ finds none.
   title's does. A channel is none of these kinds, is never watched, and has no
   genre, year, rating or season; only a channel is a favorite. What only
   titles have (a person, a studio, a label, a language, a date) keeps neither,
-  nor does a `ParentId` other than the Live TV view's. This only narrows what
+  nor does a `ParentId` other than the Live TV view's (a blank one, as Roku's app
+  sends, asks nothing). This only narrows what
   the profile's own limits leave.
 - **Sort names in Live TV** are made as Jellyfin's are. A program's is its
   title's, as a movie's is: "The Great Escape" is under G. A channel's is its
@@ -611,8 +613,18 @@ finds none.
   number or without, as in Jellyfin. `NameStartsWith=1` finds channels 1 and 12,
   and `NameLessThan=200` those before 200, as in Jellyfin's development version
   (10.11 compares the number with zeros before it).
-- **Live TV searched for, or filtered by name, isn't sorted by `SortBy`**:
-  programs come by when they start, and channels in Group order.
+- **`SortBy` for Live TV**: its sorts that Live TV has apply in turn (the first
+  two, of programs), with a `SearchTerm` too, as for titles. Channels have
+  `SortName` and `AirTime` (the sort name above, so by number), `Name`,
+  `DatePlayed` (as far back as Recently watched goes), `IsFavoriteOrLiked`,
+  `DateCreated` and `Random`. Programs have `StartDate`, `SortName`, `AirTime`
+  and `Name` (the title's sort name), `PremiereDate` (else the year),
+  `ProductionYear`, `Runtime`, `ParentIndexNumber` and `IndexNumber`; no app is
+  known to shuffle them. What has no such value comes first, or last when
+  descending. What's alike, and a list with no sort Live TV has, comes in Bosh's
+  own order: channels in Group order, programs by when they start. Jellyfin
+  instead puts the nearest matches of a search first, and what's alike by sort
+  name.
 - **A filter never lists everything because it can't be met.**
   `HasTrailer`, `HasSpecialFeature`, `HasThemeSong`, `HasThemeVideo`, `Is3D`
   and `IsPlaceHolder` set true, `VideoTypes` without `VideoFile`,
@@ -694,16 +706,19 @@ finds none.
   first: then TMDB's recommendations and similar titles that are here,
   then what they share (a collection, a director or creator, the first
   five of the cast, genres, years near).
-- **Search** by `IncludeItemTypes`, as Swiftfin searches each type:
-  movies, shows, episodes, and (for profiles that watch Live TV) channels
-  and programs; `BoxSet` finds collections and box sets, and `Playlist`
-  the profile's playlists, by name. Programs are those on now or later,
-  on every channel the profile lists. A search for them that asks for more
-  than their kinds and names looks through the first 20,000 whose names match.
-  Channels and programs are also found by `NameStartsWith`,
-  `NameStartsWithOrGreater` or `NameLessThan` with no `SearchTerm`; with none of
-  these, none are listed here. `EnableTotalRecordCount=false` spares counting
-  programs: the total is then those up to the page's last.
+- **Search** by `IncludeItemTypes`, as Swiftfin searches each type: movies,
+  shows, episodes, and (for profiles that watch Live TV) channels and programs;
+  `BoxSet` finds collections and box sets, and `Playlist` the profile's
+  playlists, by name. Programs are those on now or later, on every channel the
+  profile lists. A list of them that asks for more than their kinds and names
+  looks through the first 20,000 found by those, in the order asked for. With no
+  `SearchTerm`, every channel or program is listed, as Roku's channel grid and
+  guide and Jellyfin web's favorite channels ask, at most 2,000 to an answer.
+  They're listed only by their own type: `IncludeItemTypes=Movie,TvChannel`
+  finds the movies alone, and a request with no types finds no Live TV, though
+  Jellyfin has them in both. `Limit=0` gives none and the total.
+  `EnableTotalRecordCount=false` spares counting programs: the total is then
+  those up to the page's last.
 - **Not yet**: extras and trailers (`SpecialFeatures`, `LocalTrailers`,
   `RemoteTrailers`) answer none, since the catalog has none yet.
   `IsKids`, `IsNews` and `IsSports` set false keep every work (a guide's

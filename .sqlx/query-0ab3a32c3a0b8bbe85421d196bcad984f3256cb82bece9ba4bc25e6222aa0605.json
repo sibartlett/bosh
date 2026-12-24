@@ -1,0 +1,112 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.id AS \"id: Uuid\",\n                      CASE WHEN c.twin = 1 AND c.region IS NOT NULL THEN c.name || ' (' || c.region || ')' ELSE c.name END AS \"name!: String\",\n                      c.number, c.group_id AS \"group_id: Uuid\", c.offline,\n                      c.logo_url AS \"logo?: String\",\n                      EXISTS (SELECT 1 FROM live_favorites f WHERE f.profile_id = ?1 AND f.channel_id = c.id)\n                          AS \"favorite!: bool\",\n                      c.created,\n                      (SELECT r.watched FROM live_recent r\n                       WHERE r.profile_id = ?1 AND r.channel_id = c.id AND r.watched > ?12)\n                          AS \"watched?: i64\"\n               FROM live_channels c\n               WHERE c.shown = 1\n                 AND (?2 IS NULL OR c.group_id IN (SELECT unhex(value) FROM json_each(?2)))\n                 AND (?3 IS NULL OR c.group_id IN (SELECT unhex(value) FROM json_each(?3)))\n                 AND (?4 IS NULL OR (c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1)) = ?4)\n                 AND (?5 IS NULL\n                      OR c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1)\n                      OR c.group_id IN (SELECT unhex(value) FROM json_each(?5)))\n                 AND (?9 IS NULL OR instr(c.search_name, ?9) > 0 OR c.number = ?9)\n                 AND (?10 = 0 OR c.logo_url IS NOT NULL)\n                 AND c.id NOT IN (SELECT unhex(value) FROM json_each(?11))\n               ORDER BY CASE WHEN ?6 = 1\n                             AND c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1)\n                        THEN 0 ELSE 1 END, c.rank\n               LIMIT ?7 OFFSET ?8",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name!: String",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "number",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "number"
+          }
+        }
+      },
+      {
+        "name": "group_id: Uuid",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "group_id"
+          }
+        }
+      },
+      {
+        "name": "offline",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "offline"
+          }
+        }
+      },
+      {
+        "name": "logo?: String",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "logo_url"
+          }
+        }
+      },
+      {
+        "name": "favorite!: bool",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "created",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "created"
+          }
+        }
+      },
+      {
+        "name": "watched?: i64",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_recent",
+            "name": "watched"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 12
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      false,
+      true,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "0ab3a32c3a0b8bbe85421d196bcad984f3256cb82bece9ba4bc25e6222aa0605"
+}

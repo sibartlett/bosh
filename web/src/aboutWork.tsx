@@ -455,8 +455,8 @@ interface Entry {
 const MAKES: Record<string, number> = { director: 0, creator: 1, writer: 2 };
 
 /**
- * Cast in the order credited, each person once with all their
- * characters; crew a person at a time with all their jobs, directors
+ * Cast in the order credited, then guest stars, each person once with all
+ * their characters; crew a person at a time with all their jobs, directors
  * first.
  */
 function entries(credits: readonly Credit[]): { cast: Entry[]; crew: Entry[] } {
@@ -464,7 +464,9 @@ function entries(credits: readonly Credit[]): { cast: Entry[]; crew: Entry[] } {
   const cast = new Map<string, Gathered>();
   const crew = new Map<string, Gathered>();
   for (const credit of credits) {
-    const into = credit.role === "cast" ? cast : crew;
+    // An episode's guest stars are cast too. One whose character isn't known is a guest.
+    const acts = credit.role === "cast" || credit.role === "guest";
+    const into = acts ? cast : crew;
     const entry = into.get(credit.person) ?? {
       person: credit.person,
       name: credit.name,
@@ -472,7 +474,7 @@ function entries(credits: readonly Credit[]): { cast: Entry[]; crew: Entry[] } {
       parts: [],
       makes: Infinity,
     };
-    const part = credit.role === "cast" ? (credit.character ?? "") : roleWord(credit.role);
+    const part = credit.character || (credit.role === "cast" ? "" : roleWord(credit.role));
     if (part && !entry.parts.includes(part)) entry.parts.push(part);
     entry.makes = Math.min(entry.makes, MAKES[credit.role] ?? Infinity);
     entry.photo ??= credit.photo;

@@ -497,9 +497,8 @@ test("a restore under way when the page opens is followed on its screen, and one
   start("/settings/backups");
   const restoreScreen = await screen.findByRole("dialog", { name: "Restoring Sam's server" });
   expect(within(restoreScreen).getByText("It carries on if you close this page.")).toBeTruthy();
-  expect(within(restoreScreen).getByText(/^Putting the backup in place/, { selector: "strong" }).textContent).toBe(
-    "Putting the backup in place, in progress",
-  );
+  // The screen opens at the first step, and moves on to the server's.
+  await puttingInPlace();
   // Whether it unlocked keys wasn't seen here: it doesn't say which.
   expect(within(restoreScreen).getByText(/^Unlocking the keys, if it holds them/, { selector: "strong" })).toBeTruthy();
   stream.send("backups_changed", { restore: "backing_up", keys: false });

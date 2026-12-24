@@ -9844,7 +9844,11 @@
       shownHash = location.hash;
     }
 
-    const hiddenResume = new Set();
+    // ?refused: the film was taken off, and meanwhile the first show couldn't be.
+    let refusedResume = new URLSearchParams(location.search).has("refused") && shows.length > 0 && shows[0].id;
+    const hiddenResume = new Set(refusedResume && featured ? [featured[0]] : []);
+    const removedNote = (id, title) =>
+      `Removed ${escapeText(title)}. <button type="button" class="link-button" data-unhide="${id}">Undo</button>`;
     const myListItems = () =>
       films
         .filter((f) => myList.has(f[0]))
@@ -10087,7 +10091,7 @@
       return `<h1 class="sr-only">Home</h1>
  ${
    rest.length
-     ? `<section class="movie-shelf home-continue" aria-labelledby="row-continue"><div class="heading"><h2 id="row-continue">Continue Watching</h2>${shelfControls("Continue Watching")}</div><p class="row-note" role="status"></p>
+     ? `<section class="movie-shelf home-continue" aria-labelledby="row-continue"><div class="heading"><h2 id="row-continue">Continue Watching</h2>${shelfControls("Continue Watching")}</div><p class="row-note" role="status">${refusedResume && hiddenResume.has(featured?.[0]) ? removedNote(featured[0], featured[1]) : ""}</p><p class="row-note" role="status">${refusedResume ? "Can't reach the server. Check that it's running, then try again." : ""}</p>
    <div class="poster-row resume-row">${rest}</div></section>`
      : ""
  }
@@ -10107,8 +10111,13 @@
           section = item.closest(".home-continue");
         const next = item.nextElementSibling || item.previousElementSibling;
         item.remove();
-        const note = section.querySelector(".row-note");
-        note.innerHTML = `Removed ${escapeText(hide.dataset.title)}. <button type="button" class="link-button" data-unhide="${id}">Undo</button>`;
+        // Undo's line, and under it why another title couldn't be taken off, until that one is.
+        const [note, refused] = section.querySelectorAll(".row-note");
+        note.innerHTML = removedNote(id, hide.dataset.title);
+        if (id === refusedResume) {
+          refusedResume = "";
+          refused.textContent = "";
+        }
         (next?.querySelector(".resume-card") || note.querySelector("button")).focus();
         return;
       }

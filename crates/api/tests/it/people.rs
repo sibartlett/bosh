@@ -198,7 +198,8 @@ async fn a_work_has_its_facts_and_credits() {
 
     let theirs = s.json(OWNER, Method::GET, &format!("/api/v1/works/{}", s.heat), None).await;
     let file = &theirs["copies"][0]["files"][0];
-    assert!(file["path"].as_str().unwrap().ends_with("/Heat (1995).mkv"), "{file}");
+    let named = format!("{}Heat (1995).mkv", std::path::MAIN_SEPARATOR);
+    assert!(file["path"].as_str().unwrap().ends_with(&named), "{file}");
     assert_eq!(file["size"], 4);
 }
 

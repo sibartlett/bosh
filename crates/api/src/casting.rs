@@ -30,9 +30,9 @@ pub(crate) struct NetworkStatus {
     /// The server listens on an address devices may reach: not while it
     /// listens only on its own computer.
     reachable: bool,
-    /// The server runs in Docker without the host's network, which
-    /// discovery doesn't cross: use the host network, or add devices by
-    /// address.
+    /// The server runs on a container's bridge network, which discovery
+    /// doesn't cross: use the host network. Not so when the container has
+    /// an address of its own on the home network.
     docker_bridge: bool,
 }
 

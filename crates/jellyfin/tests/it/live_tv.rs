@@ -1288,8 +1288,8 @@ async fn a_search_for_programs_keeps_to_its_filters() {
     let table = [
         ("nameStartsWith=E", &["EastEnders"][..]),
         ("nameStartsWith=Z", &["Zulu"]),
-        // Nothing asked: nothing searched.
-        ("nameStartsWith=", &[]),
+        // Nothing asked: every one.
+        ("nameStartsWith=", &["Football Live", "EastEnders", "Bluey", "The Great Escape", "Zulu"]),
     ];
     s.finds(WEB, &token, &table.map(|(asked, found)| (format!("{programs_named}&{asked}"), found))).await;
     let page = format!("{programs_named}&nameStartsWithOrGreater=F&limit=1&startIndex=2");
@@ -1337,6 +1337,214 @@ async fn a_search_for_programs_keeps_to_its_filters() {
     s.finds(WEB, &token, &[(format!("{channels}&nameLessThan=A"), &["CBeebies"])]).await;
 }
 
+/// Apps list channels and programs with nothing searched for: Roku's
+/// channel grid (`LoadItemsTask2.bs`) and guide (`LoadChannelsTask.bs`),
+/// and Jellyfin web's favorite channels (`favorites.js`).
+#[tokio::test]
+async fn channels_and_programs_are_listed_with_nothing_searched_for() {
+    let s = server().await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE profiles SET role = 3").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let (token, user) = s.sign_in(WEB).await;
+    let profile = Uuid::parse_str(&user).unwrap();
+    let seeing = Seeing { profile, groups: None };
+    let sky = s.channel("Sky Sports").await;
+    s.live.set_favorite(&seeing, Uuid::parse_str(&sky).unwrap(), true).await.unwrap();
+
+    let all = &["BBC One", "Sky Sports", "CBeebies", "News 24"][..];
+    let by_number = &["BBC One", "CBeebies", "Sky Sports", "News 24"][..];
+    let guide = &["Football Live", "EastEnders", "Bluey", "The Great Escape", "Zulu"][..];
+    let channels = "/Items?recursive=true&includeItemTypes=TvChannel";
+    let programs = "/Items?recursive=true&includeItemTypes=LiveTvProgram";
+    let grid = "/Items?IncludeItemTypes=TvChannel&parentid=%20&StartIndex=0&limit=60&SortBy=SortName\
+                &SortOrder=Ascending&recursive=true&StudioIds=&genreIds=";
+    let favorites = "/Items?SortBy=SeriesSortName,SortName&SortOrder=Ascending&Filters=IsFavorite&Recursive=true\
+                     &CollapseBoxSetItems=false&ExcludeLocationTypes=Virtual&EnableTotalRecordCount=false&Limit=20\
+                     &IncludeItemTypes=LiveTVChannel";
+    let table = [
+        (grid.to_owned(), by_number),
+        (format!("{grid}&searchTerm=%20"), by_number),
+        (format!("{grid}&Filters=IsFavorite&isFavorite=true"), &["Sky Sports"]),
+        (
+            "/Items?includeItemTypes=LiveTvChannel&SortBy=SortName&SortOrder=Descending&recursive=true\
+             &EnableFavoriteSorting=true&AddCurrentProgram=false"
+                .to_owned(),
+            &["News 24", "Sky Sports", "CBeebies", "BBC One"],
+        ),
+        (favorites.to_owned(), &["Sky Sports"]),
+        (channels.to_owned(), all),
+        (format!("{channels}&isMovie=true"), &[]),
+        (format!("{channels}&parentId={}", Uuid::from_u128(1).simple()), &[]),
+        (programs.to_owned(), guide),
+        (format!("{programs}&isMovie=true"), &["The Great Escape", "Zulu"]),
+        (format!("{programs}&genres=Drama"), &["EastEnders"]),
+        (format!("{programs}&isFavorite=true"), &[]),
+        // Not with other types, nor with none, though Jellyfin has them there.
+        ("/Items?recursive=true&includeItemTypes=Movie,TvChannel".to_owned(), &[]),
+        ("/Items?recursive=true&includeItemTypes=Movie,LiveTvProgram".to_owned(), &[]),
+        ("/Items?recursive=true".to_owned(), &[]),
+    ];
+    s.finds(WEB, &token, &table).await;
+    // What's on comes with each channel, as in the channel list.
+    let found = s.items(WEB, &token, grid).await;
+    assert_eq!(found[0]["CurrentProgram"]["Name"], "EastEnders");
+    // A page at a time.
+    for (list, start, found) in [
+        (channels, 0, &all[..3]),
+        (channels, 3, &all[3..]),
+        (programs, 0, &guide[..3]),
+        (programs, 3, &guide[3..]),
+        (programs, 6, &[]),
+    ] {
+        let answer = s.get(WEB, &token, &format!("{list}&startIndex={start}&limit=3")).await;
+        assert_eq!(names(answer["Items"].as_array().unwrap()), found, "{list}, {start}");
+        let total = if list == channels { 4 } else { 5 };
+        assert_eq!((&answer["TotalRecordCount"], &answer["StartIndex"]), (&json!(total), &json!(start)), "{list}");
+    }
+
+    // Only what the profile is listed: its groups', none hidden, those of
+    // the setting; and none without Live TV.
+    let kids = limits::Limits { live_groups: Some(vec![s.group("Kids").await]), ..limits::Limits::default() };
+    s.limits.set(profile, kids).await.unwrap();
+    let lists =
+        |c: &'static [&'static str], p: &'static [&'static str]| [(channels.to_owned(), c), (programs.to_owned(), p)];
+    s.finds(WEB, &token, &lists(&["CBeebies"], &["Bluey"])).await;
+    let none = limits::Limits { live_tv: limits::LiveTv { watch: false, record: false }, ..limits::Limits::default() };
+    s.limits.set(profile, none).await.unwrap();
+    s.finds(WEB, &token, &lists(&[], &[])).await;
+    s.limits.set(profile, limits::Limits::default()).await.unwrap();
+    let chosen = SettingsChange { jellyfin_channels: Some(AppChannels::FavoritesAndPins), ..SettingsChange::default() };
+    s.live.set_settings(chosen).await.unwrap();
+    s.finds(WEB, &token, &lists(&["Sky Sports"], &["Football Live"])).await;
+    let every = SettingsChange { jellyfin_channels: Some(AppChannels::All), ..SettingsChange::default() };
+    s.live.set_settings(every).await.unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE live_channels SET shown = 0 WHERE name = 'BBC One'").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    s.finds(WEB, &token, &lists(&["Sky Sports", "CBeebies", "News 24"], &["Football Live", "Bluey"])).await;
+}
+
+#[tokio::test]
+async fn live_tv_is_listed_in_the_order_an_app_asks_for() {
+    let s = server().await;
+    let mut tx = s.db.write().await.unwrap();
+    for sql in [
+        "UPDATE profiles SET role = 3",
+        "UPDATE live_channels SET created = CASE name WHEN 'BBC One' THEN 3 WHEN 'News 24' THEN 1 ELSE 2 END",
+        "UPDATE live_programs SET season = 3, episode = 1, original_air_date = '1990-05-01' WHERE title = 'Football Live'",
+        "UPDATE live_programs SET original_air_date = '1985-02-19' WHERE title = 'EastEnders'",
+    ] {
+        sqlx::query(sql).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    let (token, user) = s.sign_in(WEB).await;
+    let seeing = Seeing { profile: Uuid::parse_str(&user).unwrap(), groups: None };
+    let cbeebies = Uuid::parse_str(&s.channel("CBeebies").await).unwrap();
+    s.live.set_favorite(&seeing, cbeebies, true).await.unwrap();
+    s.live.watched(seeing.profile, Uuid::parse_str(&s.channel("News 24").await).unwrap()).await.unwrap();
+    // Longer ago than Recently watched goes, though not yet forgotten.
+    let sql = "INSERT INTO live_recent (profile_id, channel_id, watched)
+               SELECT ?1, id, ?2 - 8 * 86400000 FROM live_channels WHERE name = 'Sky Sports'";
+    let now = i64::try_from(NOW_SECS).unwrap() * 1000;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(sql).bind(seeing.profile).bind(now).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+
+    let (bbc, sky, cbb, news) = ("BBC One", "Sky Sports", "CBeebies", "News 24");
+    let group = [bbc, sky, cbb, news];
+    let number = [bbc, cbb, sky, news];
+    let table = [
+        ("SortBy=SortName", number),
+        ("SortBy=SortName&SortOrder=Descending", [news, sky, cbb, bbc]),
+        ("SortBy=AirTime", number),
+        ("SortBy=Name", [bbc, cbb, news, sky]),
+        ("SortBy=Name&SortOrder=Descending", [sky, news, cbb, bbc]),
+        ("SortBy=DatePlayed&SortOrder=Descending", [news, bbc, sky, cbb]),
+        ("SortBy=DatePlayed,SortName&SortOrder=Descending,Ascending", [news, bbc, cbb, sky]),
+        ("SortBy=IsFavoriteOrLiked,SortName&SortOrder=Descending,Ascending", [cbb, bbc, sky, news]),
+        ("SortBy=DateCreated", [news, sky, cbb, bbc]),
+        ("SortBy=DateCreated,Name&SortOrder=Ascending", [news, cbb, sky, bbc]),
+        // What a channel has none of sorts nothing: the order without a sort.
+        ("SortBy=PremiereDate&SortOrder=Descending", group),
+        ("SortBy=SeriesSortName", group),
+        ("SortBy=CommunityRating,SortName&SortOrder=Ascending", number),
+        ("SortBy=Nonsense", group),
+        ("SortBy=", group),
+    ];
+    for (asked, found) in &table {
+        let uri = format!("/Items?recursive=true&includeItemTypes=TvChannel&{asked}");
+        assert_eq!(names(&s.items(WEB, &token, &uri).await), found, "{uri}");
+    }
+    let (football, east, bluey, escape, zulu) = ("Football Live", "EastEnders", "Bluey", "The Great Escape", "Zulu");
+    let start = [football, east, bluey, escape, zulu];
+    let title = [bluey, east, football, escape, zulu];
+    let table = [
+        ("SortBy=StartDate", start),
+        ("SortBy=StartDate&SortOrder=Descending", [zulu, escape, bluey, east, football]),
+        // "The Great Escape" is under G.
+        ("SortBy=SortName", title),
+        ("SortBy=Name&SortOrder=Descending", [zulu, escape, football, east, bluey]),
+        // Undated first, and by the year where there's no date.
+        ("SortBy=PremiereDate", [bluey, escape, zulu, east, football]),
+        ("SortBy=PremiereDate&SortOrder=Descending", [football, east, zulu, escape, bluey]),
+        ("SortBy=ProductionYear,SortName&SortOrder=Descending,Ascending", [zulu, escape, bluey, east, football]),
+        ("SortBy=Runtime", [bluey, east, football, escape, zulu]),
+        ("SortBy=ParentIndexNumber,IndexNumber&SortOrder=Descending", [football, east, bluey, escape, zulu]),
+        ("SortBy=DateCreated&SortOrder=Descending", start),
+        ("SortBy=CommunityRating,SortName&SortOrder=Ascending", title),
+        ("SortBy=Random", start),
+    ];
+    for (asked, found) in &table {
+        // As the guide is read, and judged here (`beyond_kinds`).
+        for more in ["", "&hasParentalRating=false"] {
+            let uri = format!("/Items?recursive=true&includeItemTypes=LiveTvProgram{more}&{asked}");
+            assert_eq!(names(&s.items(WEB, &token, &uri).await), found, "{uri}");
+        }
+    }
+    // With a search too.
+    let searched = [
+        ("includeItemTypes=TvChannel&searchTerm=n&SortBy=SortName&SortOrder=Descending".to_owned(), &[news, bbc][..]),
+        ("includeItemTypes=LiveTvProgram&searchTerm=e&SortBy=SortName".to_owned(), &title[..4]),
+    ];
+    s.finds(WEB, &token, &searched.map(|(asked, found)| (format!("/Items?recursive=true&{asked}"), found))).await;
+
+    // Shuffled: each once, however it's paged, and otherwise the next time.
+    let shuffled = "/Items?recursive=true&includeItemTypes=TvChannel&SortBy=Random&limit=1";
+    let mut orders = std::collections::BTreeSet::new();
+    for _ in 0..12 {
+        let mut order = Vec::new();
+        for at in 0..group.len() {
+            let page = s.items(WEB, &token, &format!("{shuffled}&startIndex={at}")).await;
+            order.push(page[0]["Name"].as_str().unwrap().to_owned());
+        }
+        assert!(group.iter().all(|name| order.iter().any(|n| n == name)), "{order:?}");
+        orders.insert(order);
+    }
+    assert!(orders.len() > 1, "{orders:?}");
+}
+
+/// `Limit=0` asks how many there are.
+#[tokio::test]
+async fn no_channel_or_program_is_given_where_none_is_asked_for() {
+    let s = server().await;
+    let (token, _) = s.sign_in(WEB).await;
+    for (asked, total) in [
+        ("TvChannel", 4),
+        ("TvChannel&searchTerm=n", 2),
+        ("TvChannel&nameLessThan=300", 2),
+        ("LiveTvProgram", 5),
+        ("LiveTvProgram&searchTerm=e", 4),
+        ("LiveTvProgram&searchTerm=e&startIndex=2", 4),
+        ("LiveTvProgram&searchTerm=e&genres=Drama", 1),
+        ("LiveTvProgram&searchTerm=nothing", 0),
+    ] {
+        let uri = format!("/Items?recursive=true&limit=0&includeItemTypes={asked}");
+        let answer = s.get(WEB, &token, &uri).await;
+        assert_eq!((&answer["Items"], &answer["TotalRecordCount"]), (&json!([]), &json!(total)), "{uri}");
+    }
+}
+
 /// A search looks at the guide of every channel the profile is listed, past
 /// the 500 a guide is read for, and of no other.
 #[tokio::test]
@@ -1379,6 +1587,9 @@ async fn a_search_for_programs_covers_the_whole_lineup_the_profile_sees() {
     assert_eq!(counted("searchTerm=late").await["TotalRecordCount"], 600);
     assert_eq!(counted("nameStartsWith=L").await["TotalRecordCount"], 600);
     assert_eq!(counted("searchTerm=late&hasParentalRating=false").await["TotalRecordCount"], 600, "judged");
+    // Every channel shown in one answer, past the 500 a guide is read for.
+    let channels = s.get(WEB, &token, "/Items?recursive=true&includeItemTypes=LiveTvChannel").await;
+    assert_eq!((&channels["TotalRecordCount"], channels["Items"].as_array().unwrap().len()), (&json!(604), 604));
     // Not counted where the app says not to: up to the page's last.
     let page = counted("searchTerm=late&enableTotalRecordCount=false&startIndex=2").await;
     assert_eq!((&page["TotalRecordCount"], page["Items"].as_array().unwrap().len()), (&json!(5), 3));

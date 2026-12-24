@@ -207,7 +207,7 @@ pub struct Options {
     /// Where Cast devices' setup API answers: 8008, but in tests.
     pub setup_port: u16,
     pub look: Box<dyn Look>,
-    /// The server runs in Docker without the host's network.
+    /// The server runs on a container's bridge network ([`docker_bridge`]).
     pub docker_bridge: bool,
     /// How long a cast may take to start: [`CAST_WITHIN`], but in tests.
     pub cast_within: Duration,
@@ -243,7 +243,7 @@ pub struct Status {
     pub casting: bool,
     /// The server listens on an address devices may reach.
     pub reachable: bool,
-    /// In Docker without the host's network: discovery doesn't cross it.
+    /// On a container's bridge network: discovery doesn't cross it.
     pub docker_bridge: bool,
 }
 
@@ -528,12 +528,6 @@ impl Casting {
             Ok(home) => menu::set_home(&mut self.state(), read_at, home),
             Err(err) => tracing::warn!("the household's accounts can't be read again: {err}"),
         }
-    }
-
-    /// Whether the server runs in Docker's bridge network, as found when it
-    /// started ([`docker_bridge`]).
-    pub fn docker_bridge(&self) -> bool {
-        self.inner.docker_bridge
     }
 
     pub async fn status(&self) -> Result<Status, CastError> {
