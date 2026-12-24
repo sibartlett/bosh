@@ -570,7 +570,8 @@ finds none.
   `fre`, `fra`), those withdrawn since among them (`iw` for Hebrew, `in` for
   Indonesian, `mo` and `mol` for Romanian), and whatever region a track or a
   subtitle file is tagged with: `por` finds `pt-BR`, which itself finds only
-  that (and `pob` and `pb`, as downloaders tag Brazil's). Languages beyond
+  that (and `pob` and `pb`, as downloaders tag Brazil's). A track's region joined
+  by an underscore (`pt_BR`) is the same as by a hyphen. Languages beyond
   those in `/Localization/Cultures` are found the same way, but one with no
   two-letter code (`yue`) only by the code its tracks have.
   Names are joined by `|` or the parameter repeated, as Jellyfin takes
