@@ -22,7 +22,7 @@ use crate::{Access, Catalog, CatalogError, Queried, SortKey, WorksAfter, WorksSo
 
 /// How many of a page's collections are read at once: more gained little,
 /// and would leave other requests fewer of the database's readers.
-const READ_AT_ONCE: usize = 2;
+pub(crate) const READ_AT_ONCE: usize = 2;
 
 /// How many changes to rows are kept for a listener that's behind.
 pub(crate) const ROWS_KEPT: usize = 256;
