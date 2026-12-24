@@ -69,7 +69,7 @@ function scanAsks() {
 }
 
 /** A library's scan status: none queued or running, but as `was` says. */
-function scanStatus(was: { queued?: boolean; scanning?: boolean } = {}) {
+function scanStatus(was: { queued?: boolean; scanning?: boolean; first?: boolean } = {}) {
   return {
     status: 200,
     body: {
@@ -1704,6 +1704,25 @@ describe("Home with nothing on it, though its libraries have titles", () => {
     await act(async () => {});
     expect(document.activeElement).toBe(add);
     expect(add.isConnected).toBe(true);
+  });
+
+  test("says nothing yet as a first scan ends, its line gone, until that's known", async () => {
+    const stream = events();
+    let scanning = true;
+    signedIn({
+      "GET /api/v1/libraries": () => ({ status: 200, body: { items: [{ ...movies, works: 2 }] } }),
+      "GET /api/v1/libraries/l1/works": () => new Promise(() => {}),
+      "GET /api/v1/libraries/l1/scan": () => scanStatus({ scanning, first: scanning }),
+    });
+    start("/");
+    await waitFor(() => expect(document.querySelector("[data-start-wait]")).toBeTruthy());
+    stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
+    await waitFor(() => expect(document.querySelector(".getting-ready")).toBeTruthy());
+    expect(screen.queryByText("Nothing here yet")).toBeNull();
+    scanning = false;
+    stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
+    await waitFor(() => expect(document.querySelector("[data-start-wait]")).toBeTruthy());
+    expect(screen.queryByText("Nothing here yet")).toBeNull();
   });
 
   test("says what it did in empty libraries", async () => {

@@ -202,7 +202,7 @@ async function journey(browser, scenario, path, tv, run, options = {}) {
     await run({ page, focus, key, pad, until });
     assert.deepEqual(errors, []);
     assert.deepEqual(await accessibility(page), []);
-    console.log(browser.browserType().name(), scenario, "passed");
+    console.log(browser.browserType().name(), scenario, path, "passed");
   } catch (error) {
     const stop = await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 160));
     // What the page said went wrong (the player's error card), and what the console did.
@@ -210,7 +210,9 @@ async function journey(browser, scenario, path, tv, run, options = {}) {
       [...document.querySelectorAll("[role=alert]")].map((el) => el.textContent?.trim()).join(" | "),
     );
     const told = [alert && "alert: " + alert, ...errors, ...said.slice(-8)].filter(Boolean).join("\n  ");
-    throw new Error(scenario + " failed with focus on " + stop + (told ? "\n  " + told : ""), { cause: error });
+    throw new Error(`${scenario} (${path || "home"}) failed with focus on ${stop}${told && "\n  " + told}`, {
+      cause: error,
+    });
   } finally {
     await page.close();
   }
@@ -423,7 +425,7 @@ async function look(browser, scenario, options, pages, run) {
       await page.locator(ready).first().waitFor();
       await run(page, path);
     };
-    await journey(browser, scenario, path, false, at, options);
+    await journey(browser, scenario, path, false, at, { reducedMotion: "reduce", ...options });
   }
 }
 

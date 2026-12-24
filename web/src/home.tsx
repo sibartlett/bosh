@@ -6,7 +6,7 @@
 // then My List's newest, then the rows administrators place. While a library is scanned,
 // what it finds arrives as it goes; its end brings the rest
 // (shell/events.tsx).
-import { keepPreviousData, type QueryClient, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type Dispatch,
   type RefObject,
@@ -86,12 +86,21 @@ function useAllWatched(empty: boolean, libraries: Libraries = []): boolean | und
       return all.every(Boolean);
     },
     enabled: ask,
-    // An empty Home doesn't wait for it to be tried again.
-    retry: false,
-    // As the libraries' counts change, Home says what it did until the next answer.
-    placeholderData: keepPreviousData,
+    // An empty Home doesn't wait long for one that can't be told.
+    retry: 1,
   });
   return ask ? (data ?? (isError ? false : undefined)) : false;
+}
+
+/** Its children; `is` says whether they're on the page. */
+function WhileDrawn({ is, children }: { is: RefObject<boolean>; children: ReactNode }) {
+  useLayoutEffect(() => {
+    is.current = true;
+    return () => {
+      is.current = false;
+    };
+  }, [is]);
+  return children;
 }
 
 /** The row kinds this client draws. */
@@ -123,7 +132,7 @@ export function HomePage({ me }: { me: Me }) {
   });
   // A library being added on an empty Home: its form stays as a first scan starts.
   const [adding, setAdding] = useState(false);
-  /** Whether an empty state is drawn. */
+  /** Whether an empty state is drawn: a scan that leads draws its own line instead. */
   const saysEmpty = useRef(false);
   const listed = home.data && without(home.data.rows, off);
   const arrived = useArrivals(
@@ -210,9 +219,11 @@ export function HomePage({ me }: { me: Me }) {
   const arrangeable = !empty || libraries.data.items.some((library) => !library.hidden && library.works);
   // A library being added keeps its form as the first titles come.
   const nothing = (title: string, body?: string) => (
-    <EmptyState icon="movie" title={title} action={isAdmin(me) && <AddLibrary onForm={setAdding} />}>
-      {body}
-    </EmptyState>
+    <WhileDrawn is={saysEmpty}>
+      <EmptyState icon="movie" title={title} action={isAdmin(me) && <AddLibrary onForm={setAdding} />}>
+        {body}
+      </EmptyState>
+    </WhileDrawn>
   );
   const scans = libraries.data.items.some((library) => scanKinds(libraries.data).includes(library.kind));
   let emptyState: ReactNode;
@@ -221,7 +232,6 @@ export function HomePage({ me }: { me: Me }) {
   // Not known yet: nothing, unless it says so already (a scan has just ended), with focus in it perhaps.
   else if (allWatched === undefined && !saysEmpty.current) emptyState = <span hidden data-start-wait />;
   else emptyState = nothing(t("empty.title"), scans ? t("empty.body") : t("empty.unsupported"));
-  saysEmpty.current = (empty || adding) && (allWatched !== undefined || saysEmpty.current);
   return (
     <div className="home" ref={page}>
       <h1 className="sr-only">{t("title")}</h1>

@@ -354,7 +354,9 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
       const here = document.activeElement;
       const area = el?.getBoundingClientRect();
       const line = el?.contains(here) && here?.getBoundingClientRect();
-      const seen = !!area && !!line && line.top >= Math.floor(area.top) && line.top < area.bottom;
+      // The day's heading, which stays at the top, hides one behind it.
+      const heading = line ? parseFloat(getComputedStyle(here!).scrollMarginTop) || 0 : 0;
+      const seen = !!area && !!line && line.top >= Math.floor(area.top + heading) && line.top < area.bottom;
       size();
       if (followingRef.current) toBottom();
       else if (el) {
