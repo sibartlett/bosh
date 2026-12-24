@@ -131,14 +131,13 @@ export function PlaylistRows({
                   className="pl-row"
                   state={searchFrom ? { searchFrom } : null}
                   to={`/playlists/${playlist.id}`}
-                  aria-label={t("playlists.label", { title: playlist.title, line })}
                   {...handlers}
                 >
                   <PlaylistCover playlist={playlist} />
                   <span className="pl-row-text">
                     <strong>
                       <bdi>{playlist.title}</bdi>
-                    </strong>
+                    </strong>{" "}
                     <small>
                       {playlist.smart && <Icon name="rule" />}
                       {line}

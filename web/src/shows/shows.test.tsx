@@ -702,11 +702,11 @@ test("a show library's cards count the episodes left, and Filters go in the addr
   const user = userEvent.setup();
   start("/libraries/l2");
 
-  const begun = await screen.findByRole("link", { name: "Slow Horses, 2022, 5 seasons, 4 episodes left" });
+  const begun = await screen.findByRole("link", { name: "Slow Horses 2022 · 5 seasons 4 episodes left" });
   // The badge says what its number is: short on the card, in full as its tooltip.
   const badge = begun.querySelector(".count-badge")!;
   expect([badge.textContent, badge.getAttribute("title")]).toEqual(["4 left", "4 episodes left"]);
-  expect(screen.getByRole("link", { name: "Silo, 2023, 2 seasons, Watched" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Silo 2023 · 2 seasons Watched" })).toBeTruthy();
   expect(screen.getByText("2 shows")).toBeTruthy();
 
   await user.click(screen.getByRole("button", { name: "Filters" }));
@@ -791,10 +791,10 @@ test("Continue Watching's episode card names the show, the episode and the time 
   start("/");
 
   expect(
-    await screen.findByRole("button", { name: "Resume Slow Horses, S5 E3 · Hello Goodbye, 27 min left" }),
+    await screen.findByRole("button", { name: "Resume Slow Horses S5 E3 · Hello Goodbye 27 min left" }),
   ).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Resume Slow Horses, S5 E4 · Missiles, 27 min left" })).toBeTruthy();
-  const next = screen.getByRole("button", { name: "Play Slow Horses, S5 E5 · Circus, Next episode" });
+  expect(screen.getByRole("button", { name: "Resume Slow Horses S5 E4 · Missiles 27 min left" })).toBeTruthy();
+  const next = screen.getByRole("button", { name: "Play Slow Horses S5 E5 · Circus Next episode" });
   expect(within(next).getByText("Next episode")).toBeTruthy();
   await act(async () => {});
 });

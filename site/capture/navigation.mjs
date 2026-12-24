@@ -130,17 +130,34 @@ function setup({ tv, scenario }) {
   };
 }
 
-// WCAG A and AA in the state each journey ends in. Two rules wait on
-// their fixes: cards named apart from the words they show, and one
-// crowded target on a phone (issue 491).
+// WCAG A and AA in the state each journey ends in. Something half out of
+// sight, under the top bar or past an edge, measures as crowded and shows only
+// some of its words, so whatever fails either of those is looked at again in
+// the middle of the page.
 async function accessibility(page) {
   await page.evaluate(axe);
   return page.evaluate(async () => {
+    const lookAgain = ["label-content-name-mismatch", "target-size"];
     const { violations } = await window.axe.run(document, {
       runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
-      rules: { "label-content-name-mismatch": { enabled: false }, "target-size": { enabled: false } },
+      // Off unless asked for.
+      rules: { "target-size": { enabled: true } },
+      elementRef: true,
     });
-    return violations.map((v) => v.id + ": " + v.nodes[0].target.join(" "));
+    const found = [];
+    for (const { id, nodes } of violations) {
+      for (const { target, element } of nodes) {
+        if (lookAgain.includes(id)) {
+          element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+          const again =
+            element.isConnected && (await window.axe.run(element, { runOnly: { type: "rule", values: [id] } }));
+          if (again && again.violations.length === 0) continue;
+        }
+        // One a list has let go of as it scrolled wasn't looked at again.
+        found.push(id + ": " + target.join(" ") + (element.isConnected ? "" : " (gone since)"));
+      }
+    }
+    return found;
   });
 }
 
@@ -277,6 +294,11 @@ async function shelf({ page, focus, key, pad, until }) {
 
 async function guide({ page, focus, key, pad }) {
   await page.locator(".lv-cell.is-now").first().waitFor({ state: "attached" });
+  // The time label the clock covers is hidden, however colors are drawn, and its line stays.
+  const covered = page.locator(".lv-tick.is-covered").first();
+  await covered.waitFor({ state: "attached" });
+  assert.equal(await covered.locator("span").evaluate((el) => getComputedStyle(el).visibility), "hidden");
+  assert.equal(await covered.evaluate((el) => getComputedStyle(el).visibility), "visible");
   if (await page.locator("html.tv").count()) await focus("a[aria-current]");
   else await key("ArrowDown", "a");
   await key("ArrowDown", "input");

@@ -13,7 +13,7 @@ import { useNavigate } from "react-router";
 import { api, call } from "../../api";
 import { count, timeOfDay } from "../../format";
 import { useRemote } from "../../remote/socket";
-import { Icon } from "../../ui";
+import { Icon, Unseen } from "../../ui";
 import { useChannelCasts, watchGoesTo } from "../cast";
 import { ChannelLogo } from "../parts";
 import { RegionTag, spokenName, twinRegion } from "../region";
@@ -294,7 +294,6 @@ function Card(props: {
       <a
         className="lv-card-main"
         href={`/live/watch/${channel.id}`}
-        aria-label={on ? t("grid.watchProgram", { watch, title: on.title, count: left }) : watch}
         onClick={(event) => {
           event.preventDefault();
           navigate(`/live/watch/${channel.id}`, {
@@ -302,6 +301,7 @@ function Card(props: {
           });
         }}
       >
+        <Unseen first>{watch}</Unseen>
         <span className="lv-card-art">
           <ProgramPicture
             work={on?.work}
@@ -317,13 +317,13 @@ function Card(props: {
             </span>
           )}
           {channel.offline ? (
-            <span className="lv-card-off">
+            <span className="lv-card-off" aria-hidden="true">
               <Icon name="offline" className="lv-icon" />
               {t("guide.offline")}
             </span>
           ) : (
             castOn && (
-              <span className="lv-card-cast">
+              <span className="lv-card-cast" aria-hidden="true">
                 <Icon name="cast" className="lv-icon" />
                 {t("grid.onDevice", { device: castOn })}
               </span>
@@ -331,14 +331,14 @@ function Card(props: {
           )}
         </span>
         <span className="lv-card-text">
-          <small className="lv-card-ch">
+          <small className="lv-card-ch" aria-hidden="true">
             {channel.number && `${channel.number} `}
             <RegionTag region={region} className="lv-region" />
             {channel.name}
           </small>
-          <strong>{on ? on.title : props.row.programs.length === 0 ? t("guide.noGuide") : t("grid.nothing")}</strong>
+          <strong>{on ? on.title : props.row.programs.length === 0 ? t("guide.noGuide") : t("grid.nothing")}</strong>{" "}
           <small>{on ? `${line ? `${line} · ` : ""}${t("guide.left", { count: left })}` : " "}</small>
-        </span>
+        </span>{" "}
         {on && (
           <span className="lv-card-progress" aria-hidden="true">
             <span style={{ width: `${pct}%` }} />

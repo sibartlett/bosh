@@ -178,15 +178,15 @@ test("Continue Watching's × takes a work off, and Undo puts it back", async () 
   expect(within(row).queryByRole("link", { name: /Ronin/ })).toBeNull();
   expect(within(row).getByText(/Removed/).textContent).toMatch(/Removed Ronin\./);
   // Focus goes on to the next work.
-  expect(document.activeElement).toBe(within(row).getByRole("button", { name: /^Resume Tenet, / }));
+  expect(document.activeElement).toBe(within(row).getByRole("button", { name: /^Resume Tenet / }));
   expect(sent.find((s) => s.route === "PUT /api/v1/works/w2/hidden")?.body).toEqual({ hidden: true });
 
   await user.click(within(row).getByRole("button", { name: "Undo" }));
   expect(await within(row).findByText("Put back.")).toBeTruthy();
-  expect(await within(row).findByRole("button", { name: /^Resume Ronin, / })).toBeTruthy();
+  expect(await within(row).findByRole("button", { name: /^Resume Ronin / })).toBeTruthy();
   expect(sent.filter((s) => s.route === "PUT /api/v1/works/w2/hidden").at(-1)?.body).toEqual({ hidden: false });
   await vi.waitFor(() =>
-    expect(document.activeElement).toBe(within(row).getByRole("button", { name: /^Resume Ronin, / })),
+    expect(document.activeElement).toBe(within(row).getByRole("button", { name: /^Resume Ronin / })),
   );
 });
 
@@ -273,7 +273,7 @@ function slowContinue(...titles: string[]) {
     remove: async (title: string) =>
       user.click(await screen.findByRole("button", { name: `Remove ${title} from Continue Watching` })),
     undo: () => screen.getByRole("button", { name: "Undo" }),
-    cards: () => screen.queryAllByRole("button", { name: /^Resume / }).map((card) => card.getAttribute("aria-label")),
+    cards: () => screen.queryAllByRole("button", { name: /^Resume / }).map((card) => card.textContent),
     homes: () => sent.filter((s) => s.route === "GET /api/v1/home").length,
   };
 }
@@ -283,7 +283,7 @@ test("works taken off one after another stay off while the server is slow, and f
   const { client } = start();
   await remove("Heat");
   await remove("Ronin");
-  expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Resume Tenet, / }));
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Resume Tenet / }));
   // Heat's is saved: Home is read again, and still lists Ronin.
   const before = homes();
   server.saves[0]!();
@@ -470,7 +470,7 @@ test("a × and its Undo both refused say nothing: focus goes from Undo to the ti
   server.saves[1]!();
   await vi.waitFor(() => expect(cards()).toHaveLength(2));
   await settled(client);
-  expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Resume Heat, / }));
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Resume Heat / }));
   expect(screen.queryByText("Not w1.")).toBeNull();
   expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
 });
@@ -504,7 +504,7 @@ test.each([
   vi.stubGlobal("scrollY", scrolled);
   const focus = vi.spyOn(HTMLElement.prototype, "focus");
   server.saves[1]!();
-  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Resume Ronin, / })));
+  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Resume Ronin / })));
   expect(focus.mock.lastCall?.[0]?.preventScroll ?? false).toBe(scrolled > 0);
 });
 
@@ -613,7 +613,7 @@ test("Undo pressed twice keeps its line, with focus, until the work is back", as
   await act(() => new Promise((heard) => setTimeout(heard, 0)));
   expect(document.activeElement).toBe(undo());
   server.saves[2]!();
-  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Resume Ronin, / })));
+  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Resume Ronin / })));
 });
 
 test("on a phone, the card after one taken off is brought to the row's start; not on a desk (#491)", async () => {
@@ -631,7 +631,7 @@ test("on a phone, the card after one taken off is brought to the row's start; no
     const { remove } = slowContinue("Heat", "Ronin");
     start();
     await remove("Heat");
-    const next = screen.getByRole("button", { name: /^Resume Ronin, / });
+    const next = screen.getByRole("button", { name: /^Resume Ronin / });
     expect(document.activeElement).toBe(next);
     expect(brought.mock.calls).toEqual(
       phone
@@ -675,9 +675,7 @@ test.each([
     const scrolled = vi.fn();
     Element.prototype.scrollBy = scrolled;
     server.saves[1]!();
-    await vi.waitFor(() =>
-      expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Resume Ronin, / })),
-    );
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Resume Ronin / })));
     // Sideways only: the page stays where it was scrolled to.
     expect(scrolled.mock.calls).toEqual([[{ left: by, behavior: "instant" }]]);
   },
@@ -741,7 +739,7 @@ test("Undo puts the last work back, with focus on it, though other refreshes ove
   await act(() => new Promise((heard) => setTimeout(heard, 0)));
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Undo" }));
   for (const answer of waiting) answer();
-  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Resume Ronin, / })));
+  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Resume Ronin / })));
 });
 
 test("a mark made elsewhere updates the badge and the place without a reload", async () => {
@@ -754,10 +752,10 @@ test("a mark made elsewhere updates the badge and the place without a reload", a
     }),
   });
   start("/libraries/l1");
-  expect(await screen.findByRole("link", { name: "Tenet, 2020" })).toBeTruthy();
+  expect(await screen.findByRole("link", { name: "Tenet 2020" })).toBeTruthy();
   watched = true;
   stream.send("work_changed", { work: "w3", fields: ["watched", "progress"], profile_seq: 7 });
-  expect(await screen.findByRole("link", { name: "Tenet, 2020, Watched" })).toBeTruthy();
+  expect(await screen.findByRole("link", { name: "Tenet 2020 Watched" })).toBeTruthy();
 });
 
 test("a place moving on asks for the work and Home at most every half minute, and the lists once it stops", async () => {
@@ -813,7 +811,7 @@ test("a × refused says why and brings Home back as the server has it", async ()
   const row = await screen.findByRole("region", { name: "Continue Watching" });
   await user.click(within(row).getByRole("button", { name: "Remove Ronin from Continue Watching" }));
   expect(await within(row).findByText("The mark couldn't be kept.")).toBeTruthy();
-  expect(await within(row).findByRole("button", { name: /^Resume Ronin, / })).toBeTruthy();
+  expect(await within(row).findByRole("button", { name: /^Resume Ronin / })).toBeTruthy();
 });
 
 test.each([

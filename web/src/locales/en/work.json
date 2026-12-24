@@ -48,7 +48,6 @@
     "watchStatus": "Watch status",
     "seeAll_one": "See all {{count, number}}",
     "seeAll_other": "See all {{count, number}}",
-    "face": "{{name}}, {{part}}",
     "castOf": "Cast & crew · {{title}}",
     "likeThis": "More like this"
   },

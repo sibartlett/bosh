@@ -84,13 +84,12 @@ export function CollectionCard({
       className="entry"
       to={`/collections/${collection.id}`}
       state={searchFrom ? { searchFrom } : null}
-      aria-label={t("card.label", { title: collection.title, line })}
       {...handlers}
     >
       <CollectionCover collection={collection} libraryKind={libraryKind} />
       <strong>
         <bdi>{collection.title}</bdi>
-      </strong>
+      </strong>{" "}
       <small>{line}</small>
     </Link>
   );

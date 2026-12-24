@@ -2227,6 +2227,11 @@ dialog.lv-menu-dlg .lv-rule-head h2 {
     margin-right: 3px;
     font-size: var(--text-2xs);
   }
+  /* The space before the name, for the words read as one: the margin is the gap, and the line doesn't break there. */
+  .lv-chan-text b > i {
+    font-size: 0;
+    white-space: nowrap;
+  }
   .lv-chan-text .lv-chan-name,
   .lv-chan-text .lv-chan-name > span:last-child {
     display: inline;

@@ -171,7 +171,7 @@ afterEach(() => {
 
 async function openSilo() {
   start("/live");
-  await userEvent.click(await screen.findByRole("gridcell", { name: /^Silo, S2 E7/ }));
+  await userEvent.click(await screen.findByRole("gridcell", { name: /^Silo, .*S2 E7/ }));
   return screen.findByRole("dialog", { name: "Silo" });
 }
 

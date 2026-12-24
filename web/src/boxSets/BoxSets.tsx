@@ -26,6 +26,7 @@ import {
   Skeleton,
   Stale,
   Switch,
+  Unseen,
   VirtualList,
   buttonClass,
   usePageTitle,
@@ -89,17 +90,14 @@ export function BoxSetCard({ set, searchFrom }: { set: Card; searchFrom?: string
       className={set.hidden ? "entry bs-is-hidden" : "entry"}
       to={`/box-sets/${set.id}`}
       state={searchFrom ? { searchFrom } : null}
-      aria-label={t(set.hidden ? "boxSets.cardHidden" : "boxSets.card", {
-        name: set.name,
-        line,
-      })}
       {...handlers}
     >
       <BoxSetCover set={set} />
       <strong>
         <bdi>{set.name}</bdi>
-      </strong>
+      </strong>{" "}
       <small>{line}</small>
+      <Unseen>{set.hidden && t("boxSets.hidden")}</Unseen>
     </Link>
   );
   // With none of its films here, a watcher's has nothing to do.
@@ -269,23 +267,13 @@ function Part({ part, current }: { part: BoxSetPart; current?: boolean }) {
       </li>
     );
   const watched = !!work.watched;
-  const { title, year } = work;
-  const label =
-    year != null
-      ? t(watched ? "boxSets.filmLabelWatched" : "boxSets.filmLabel", {
-          title,
-          year,
-        })
-      : watched
-        ? t("boxSets.filmLabelWatchedNoYear", { title })
-        : title;
   return (
     <li>
-      <Link className={work.available ? "entry" : "entry unavailable"} to={`/works/${work.id}`} aria-label={label}>
+      <Link className={work.available ? "entry" : "entry unavailable"} to={`/works/${work.id}`}>
         {poster}
         <strong>
           <bdi>{work.title}</bdi>
-        </strong>
+        </strong>{" "}
         <small>{[work.year, watched ? t("boxSets.watched") : null].filter((x) => x != null).join(" · ")}</small>
       </Link>
     </li>

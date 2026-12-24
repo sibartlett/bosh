@@ -230,7 +230,7 @@ async function scheduleGuideRecording(page) {
   await dialog.waitFor({ state: "hidden" });
 
   await page
-    .getByRole("gridcell", { name: /^Blender Open Movies,.*at 8:30 PM/ })
+    .getByRole("gridcell", { name: /^Blender Open Movies, 8:30 PM/ })
     .first()
     .click();
   await record.click();

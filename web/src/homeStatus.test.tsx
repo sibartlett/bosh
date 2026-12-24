@@ -87,7 +87,7 @@ test("several first scans: the one with the most left, and the other library", a
     "GET /api/v1/libraries/l2/scan": () => ({ status: 200, body: shows }),
   });
   start("/");
-  expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
+  expect(await screen.findByRole("link", { name: "Heat 1995" })).toBeTruthy();
   stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   stream.send("scan_started", { library: "l2", location: "o2", scan: 2 });
   const strip = await screen.findByRole("region", { name: "Scanning TV Shows" });
@@ -109,7 +109,7 @@ test("a member sees the other library, without a scan link", async () => {
     member,
   );
   start("/");
-  expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
+  expect(await screen.findByRole("link", { name: "Heat 1995" })).toBeTruthy();
   stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   stream.send("scan_started", { library: "l2", location: "o2", scan: 2 });
   const strip = await screen.findByRole("region", { name: "Scanning TV Shows" });
@@ -168,7 +168,7 @@ test("scans that have finished say so in one strip, dismissed together", async (
     "GET /api/v1/libraries/l2/scan": () => ({ status: 200, body: status.l2 }),
   });
   start("/");
-  expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
+  expect(await screen.findByRole("link", { name: "Heat 1995" })).toBeTruthy();
   stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   stream.send("scan_started", { library: "l2", location: "o2", scan: 2 });
   await screen.findByRole("region", { name: "Scanning TV Shows" });
@@ -192,7 +192,7 @@ test("scans that have finished say so in one strip, dismissed together", async (
   expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Home" }));
   cleanup();
   start("/");
-  await screen.findByRole("link", { name: "Heat, 1995" });
+  await screen.findByRole("link", { name: "Heat 1995" });
   expect(strips()).toHaveLength(0);
 });
 
@@ -231,7 +231,7 @@ test("a first scan that ended stays finished while later scans run", async () =>
   let status: Record<string, unknown> = shows;
   signedIn({ "GET /api/v1/libraries/l2/scan": () => ({ status: 200, body: status }) });
   start("/");
-  await screen.findByRole("link", { name: "Heat, 1995" });
+  await screen.findByRole("link", { name: "Heat 1995" });
   stream.send("scan_started", { library: "l2", location: "o2", scan: 1 });
   await screen.findByRole("region", { name: "Scanning TV Shows" });
   status = { ...shows, scanning: false, first: false, queued: false, files: 6638 };
@@ -254,7 +254,7 @@ test("a first scan that yields goes on, never said to be less ready than before"
   let status: Record<string, unknown> = scan(100, 60);
   signedIn({ "GET /api/v1/libraries/l2/scan": () => ({ status: 200, body: status }) });
   start("/");
-  await screen.findByRole("link", { name: "Heat, 1995" });
+  await screen.findByRole("link", { name: "Heat 1995" });
   stream.send("scan_started", { library: "l2", location: "o2", scan: 1 });
   await screen.findByText(/TV Shows scan: 50 % ready/);
   // The queue couldn't be read either: not known to be over.
@@ -282,7 +282,7 @@ test("a library being added on an empty Home keeps its form as a first scan star
   // And as its first titles come.
   rows = [{ kind: "recently_added", title: "Recently Added", library: "l1", items: [heat] }];
   stream.send("works_changed", { libraries: ["l1"], library: "l1" });
-  await screen.findByRole("link", { name: "Heat, 1995, just found" });
+  await screen.findByRole("link", { name: "Heat 1995 · Just found" });
   expect(screen.queryByText("Nothing here yet")).toBeNull();
   expect((screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement).value).toBe("Anime");
 });
@@ -307,7 +307,7 @@ test("a first scan that ends with Home closed during a move isn't said once the 
   cleanup();
   moving = null;
   start("/");
-  await screen.findByRole("link", { name: "Heat, 1995" });
+  await screen.findByRole("link", { name: "Heat 1995" });
   expect(Object.keys(sessionStorage).filter((key) => key.includes("first-scans"))).toEqual([]);
   expect(strips()).toHaveLength(0);
 });
@@ -317,7 +317,7 @@ test("focus on See the scan goes to Dismiss as the last scan ends", async () => 
   let status: Record<string, unknown> = shows;
   signedIn({ "GET /api/v1/libraries/l2/scan": () => ({ status: 200, body: status }) });
   start("/");
-  await screen.findByRole("link", { name: "Heat, 1995" });
+  await screen.findByRole("link", { name: "Heat 1995" });
   stream.send("scan_started", { library: "l2", location: "o2", scan: 2 });
   (await screen.findByRole("link", { name: "See the scan" })).focus();
   status = { ...shows, scanning: false, first: false, queued: false, files: 6638 };

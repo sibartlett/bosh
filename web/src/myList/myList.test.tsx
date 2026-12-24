@@ -98,7 +98,7 @@ test("a page the server says My List can't hold can be rated but has no My List"
   // The server decides (an episode, a season, an extra), not the kind.
   signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, kind: "episode", listable: false } }) });
   start("/works/w1");
-  expect(await screen.findByRole("button", { name: "Your rating: Not rated" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Rate Your rating: Not rated" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "My List" })).toBeNull();
 });
 
@@ -129,8 +129,7 @@ test("the rating opens five stars that keys move half a star at a time", async (
   });
   const user = userEvent.setup();
   start("/works/w1");
-  const chip = await screen.findByRole("button", { name: "Your rating: Not rated" });
-  expect(chip.textContent).toBe("Rate");
+  const chip = await screen.findByRole("button", { name: "Rate Your rating: Not rated" });
   expect(chip.getAttribute("title")).toBe("Your rating");
   expect([...chip.classList]).toEqual(["sheet-secondary", "rate-chip"]);
   await user.click(chip);
@@ -152,9 +151,9 @@ test("the rating opens five stars that keys move half a star at a time", async (
   // Enter closes it, and focus goes back to the button, which says the rating.
   await user.keyboard("{Enter}");
   expect(screen.queryByRole("dialog", { name: "Your rating for Tenet" })).toBeNull();
-  const rated = screen.getByRole("button", { name: "Your rating: 4 and a half stars" });
+  const rated = screen.getByRole("button", { name: "4½ Your rating: 4 and a half stars" });
   expect(document.activeElement).toBe(rated);
-  expect(rated.textContent).toBe("4½");
+  expect(rated.querySelector("b")!.textContent).toBe("4½");
   // A rated chip is marked so, apart from its other classes.
   expect([...rated.classList]).toEqual(["sheet-secondary", "rate-chip", "is-rated"]);
 
@@ -179,7 +178,7 @@ test("clicking a star's half sets the rating and closes the menu; clicking it ag
   });
   const user = userEvent.setup();
   start("/works/w1");
-  await user.click(await screen.findByRole("button", { name: "Your rating: 3 stars" }));
+  await user.click(await screen.findByRole("button", { name: "3 Your rating: 3 stars" }));
   const stars = within(screen.getByRole("dialog")).getByRole("slider");
   const second = stars.querySelectorAll<HTMLElement>(".star")[1] as HTMLElement;
   vi.spyOn(second, "getBoundingClientRect").mockReturnValue({
@@ -202,7 +201,7 @@ test("clicking a star's half sets the rating and closes the menu; clicking it ag
   fireEvent.click(second, { clientX: 105 });
   await waitFor(() => expect(rating).toBe(3));
   expect(screen.queryByRole("dialog")).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Your rating: 1 and a half stars" }));
+  await user.click(screen.getByRole("button", { name: "1½ Your rating: 1 and a half stars" }));
   const again = within(screen.getByRole("dialog"))
     .getByRole("slider")
     .querySelectorAll<HTMLElement>(".star")[1] as HTMLElement;
@@ -267,7 +266,7 @@ test.each([
     what: "another rating chosen",
     route: "PUT /api/v1/works/w1/rating",
     press: async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Your rating: Not rated" }));
+      fireEvent.click(screen.getByRole("button", { name: "Rate Your rating: Not rated" }));
       const stars = await screen.findByRole("slider");
       fireEvent.keyDown(stars, { key: "4" });
       fireEvent.keyDown(stars, { key: "2" });

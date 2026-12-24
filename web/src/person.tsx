@@ -14,7 +14,7 @@ import { t } from "./i18n";
 import type { components } from "./schema";
 import { GridSkeleton, MissingArt, Picture } from "./browse";
 import { CardWithMenu, WorkCardMenu } from "./collections/CardMenu";
-import { EmptyState, Icon, kindIcon, Problem, Skeleton, Stale, useClamped, usePageTitle } from "./ui";
+import { EmptyState, Icon, kindIcon, Problem, Skeleton, Stale, Unseen, useClamped, usePageTitle } from "./ui";
 import { Portrait, roleWord } from "./aboutWork";
 import { NotHereCardView } from "./requests/NotHere";
 import "./work.css";
@@ -270,18 +270,10 @@ function WorkCard({ work: credit }: { work: PersonWork }) {
   const { t } = useTranslation(["common", "person"]);
   const { work } = credit;
   const part = partIn(credit);
-  const label = [work.title, work.year, part, work.available ? null : t("person:unavailable")]
-    .filter((x) => x != null && x !== "")
-    .join(", ");
   return (
     <CardWithMenu label={work.title} menu={(props) => <WorkCardMenu work={work} {...props} />}>
       {(handlers) => (
-        <Link
-          className={work.available ? "entry" : "entry unavailable"}
-          to={`/works/${work.id}`}
-          aria-label={label}
-          {...handlers}
-        >
+        <Link className={work.available ? "entry" : "entry unavailable"} to={`/works/${work.id}`} {...handlers}>
           <span className="cover">
             {work.poster ? (
               <Picture src={work.poster.address} width={work.poster.width} height={work.poster.height} />
@@ -291,12 +283,13 @@ function WorkCard({ work: credit }: { work: PersonWork }) {
           </span>
           <strong>
             <bdi>{work.title}</bdi>
-          </strong>
+          </strong>{" "}
           <small>
             {work.year != null && <span>{work.year}</span>}
             {work.year != null && part && " · "}
             {part && <span className="credit-part">{part}</span>}
           </small>
+          <Unseen>{!work.available && t("person:unavailable")}</Unseen>
         </Link>
       )}
     </CardWithMenu>

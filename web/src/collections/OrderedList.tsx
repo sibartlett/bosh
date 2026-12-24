@@ -17,7 +17,7 @@ import { count } from "../format";
 import { episodeOf } from "../shows/cards";
 import { episodeCode, episodePath } from "../shows/episodes";
 import { sized } from "../pictures";
-import { Icon, inDragOrder, kindIcon, useDragOrder, VirtualList } from "../ui";
+import { Icon, inDragOrder, kindIcon, useDragOrder, Unseen, VirtualList } from "../ui";
 import { onTv } from "../shell/tv";
 import { MissingArt } from "../browse";
 
@@ -184,7 +184,7 @@ export function OrderedList(props: {
               <span className="ord-text">
                 <strong>
                   <bdi>{row.work.title}</bdi>
-                </strong>
+                </strong>{" "}
                 <small>{lineOf(row.work, t)}</small>
               </span>
             </>
@@ -209,12 +209,8 @@ export function OrderedList(props: {
                 {count(index + 1)}
               </span>
               {props.onPlay ? (
-                <button
-                  type="button"
-                  className="ord-main"
-                  aria-label={t("ordered.play", { title: name })}
-                  onClick={() => props.onPlay?.(at)}
-                >
+                <button type="button" className="ord-main" onClick={() => props.onPlay?.(at)}>
+                  <Unseen first>{t("ordered.play")}</Unseen>
                   {main}
                 </button>
               ) : (

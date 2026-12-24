@@ -233,7 +233,7 @@ test("Your requests leads with what couldn't be got, then what's on its way, the
   const titles = [...yours.querySelectorAll(".rq-card strong")].map((title) => title.textContent);
   expect(titles).toEqual(["Ronin", "Severance", "Tron", "Heat"]);
   expect(within(yours).getByRole("link", { name: "Play Heat" })).toBeTruthy();
-  expect(within(yours).getByText(/On its way · 42/)).toBeTruthy();
+  expect(within(yours).getByText(/On its way · 42/, { selector: ".rq-line *" })).toBeTruthy();
   // Couldn't get it leads to its line on All requests, where why and Request again are.
   await userEvent.click(within(yours).getByRole("link", { name: "Ronin: couldn’t get it. See why" }));
   const title = await screen.findByRole("link", { name: /^Ronin/ });
@@ -341,7 +341,7 @@ test("Requests' rows hold titles to request, and one requested keeps its card", 
       .map((a) => a.getAttribute("href")),
   ).toEqual(["/requests/list/trending"]);
   // No "Not here", which every card there would say; Coming to cinemas says when it's out.
-  expect(within(region).getByRole("link", { name: "Arrival, 2026" })).toBeTruthy();
+  expect(within(region).getByRole("link", { name: "Arrival 2026" })).toBeTruthy();
   expect(within(region).getByText("2026 · Out December 4")).toBeTruthy();
   expect(within(region).queryByText(/Not here/)).toBeNull();
   // Nothing in progress: the page leads with the rows.
@@ -350,13 +350,13 @@ test("Requests' rows hold titles to request, and one requested keeps its card", 
   // The request joins Your requests above at once; its card stays, its state where Request was.
   const yours = (await screen.findByRole("heading", { level: 2, name: "Your requests" })).closest("section")!;
   expect(within(yours).getByText("Arrival")).toBeTruthy();
-  expect(within(region).getByRole("link", { name: "Arrival, 2026, Requested" })).toBeTruthy();
+  expect(within(region).getByRole("link", { name: "Arrival 2026 Requested" })).toBeTruthy();
   expect(sent.filter((s) => s.route === "GET /api/v1/requests/rows").length).toBe(1);
   // Removed elsewhere: the card offers Request again.
   requests = [];
   await client.invalidateQueries({ queryKey: ["requests", "list"] });
   expect(await within(region).findByRole("button", { name: "Request Arrival" })).toBeTruthy();
-  expect(within(region).getByRole("link", { name: "Arrival, 2026" })).toBeTruthy();
+  expect(within(region).getByRole("link", { name: "Arrival 2026" })).toBeTruthy();
 });
 
 test("each row's See all opens its whole list as a grid, and one requested there keeps its card", async () => {
@@ -399,13 +399,13 @@ test("each row's See all opens its whole list as a grid, and one requested there
   expect(await screen.findByRole("heading", { level: 1, name: "Coming to cinemas" })).toBeTruthy();
   const grid = screen.getByRole("list");
   expect(within(grid).getAllByRole("listitem").length).toBe(3);
-  expect(await within(grid).findByRole("link", { name: "Old Ask, 2026, Requested" })).toBeTruthy();
+  expect(await within(grid).findByRole("link", { name: /^Old Ask 2026 .*Requested$/ })).toBeTruthy();
   expect(within(grid).queryByRole("button", { name: "Request Old Ask" })).toBeNull();
   // Its date in another year says the year.
   expect(within(grid).getByText("2026 · Out January 8, 2027")).toBeTruthy();
   forgetAnnounced();
   await userEvent.click(within(grid).getByRole("button", { name: "Request Low Tide" }));
-  const requested = await within(grid).findByRole("link", { name: "Low Tide, 2026, Requested" });
+  const requested = await within(grid).findByRole("link", { name: /^Low Tide 2026 .*Requested$/ });
   // Request gave way to its state: the poster has focus, so a remote stays on the card.
   expect(document.activeElement).toBe(requested);
   await settled(client);
@@ -646,7 +646,7 @@ test("Search everywhere leads when nothing here matches, and a title found is re
   await userEvent.click(everywhere);
   expect(await screen.findByRole("heading", { level: 2, name: /Not here/ })).toBeTruthy();
   expect(screen.getByText("None here · 1 elsewhere")).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Ronin, 1998, not here" }).getAttribute("href")).toBe("/not-here/movie/501");
+  expect(screen.getByRole("link", { name: "Ronin 1998 · Not here" }).getAttribute("href")).toBe("/not-here/movie/501");
   await userEvent.click(screen.getByRole("button", { name: "Request Ronin" }));
   await waitFor(() =>
     expect(sent.find((s) => s.route === "POST /api/v1/requests")?.body).toEqual({
@@ -656,7 +656,7 @@ test("Search everywhere leads when nothing here matches, and a title found is re
     }),
   );
   // Once asked, the card opens its work, and says so.
-  expect(await screen.findByRole("link", { name: "Ronin, 1998, Requested" })).toBeTruthy();
+  expect(await screen.findByRole("link", { name: "Ronin 1998 Requested" })).toBeTruthy();
 });
 
 test("adding Radarr tests it first, says why a test failed, and Cancel takes back what Test kept", async () => {

@@ -472,7 +472,7 @@ test("Back returns to where the page was scrolled, and to the title focus was on
   try {
     // In StrictMode, as `bun run dev` runs it.
     start("/libraries/l1", { strict: true });
-    const film = await screen.findByRole("link", { name: /Film 120,/ });
+    const film = await screen.findByRole("link", { name: /Film 120 / });
     await scroll(6_000);
     act(() => film.focus());
     await user.click(film);

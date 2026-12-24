@@ -128,7 +128,7 @@ async function backToAList(frame?: number) {
 
   const user = userEvent.setup();
   start("/libraries/l1");
-  await screen.findByRole("link", { name: /Film 0,/ }, { timeout: 5000 });
+  await screen.findByRole("link", { name: /Film 0 / }, { timeout: 5000 });
   await settle();
   // Down the list by leaps: the rows leapt over are only guessed at.
   for (const to of [6_000, 12_000, 18_000, 24_000]) await scroll(to);
@@ -140,7 +140,7 @@ async function backToAList(frame?: number) {
   }
   const was = atTop();
   expect(was.title).toMatch(/Film \d+/);
-  const open = screen.getAllByRole("link", { name: /Film \d+,/ }).find((link) => {
+  const open = screen.getAllByRole("link", { name: /Film \d+ / }).find((link) => {
     const r = link.getBoundingClientRect();
     return r.top >= 0 && r.top < 800;
   });

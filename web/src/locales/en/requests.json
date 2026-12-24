@@ -80,16 +80,6 @@
   "missingEpisodes_one": "1 episode isn’t here",
   "missingEpisodes_other": "{{count}} episodes aren’t here",
   "card": {
-    "label": "{{title}}, {{year}}, not here",
-    "labelNoYear": "{{title}}, not here",
-    "labelState": "{{title}}, {{year}}, {{state}}",
-    "labelStateNoYear": "{{title}}, {{state}}",
-    "part": "{{title}}, {{year}}, {{part}}, not here",
-    "partNoYear": "{{title}}, {{part}}, not here",
-    "plain": "{{title}}, {{year}}",
-    "plainNoYear": "{{title}}",
-    "plainPart": "{{title}}, {{year}}, {{part}}",
-    "plainPartNoYear": "{{title}}, {{part}}",
     "play": "Play {{title}}",
     "why": "{{title}}: couldn’t get it. See why"
   },

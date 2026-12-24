@@ -131,16 +131,14 @@ test("a film's page has its facts, its bylines and a row of faces, each opening 
 
   // Cast & crew: the cast, then those who directed and wrote it, a face each; See all has the rest.
   const credits = screen.getByRole("region", { name: "Cast & crew" });
-  expect(
-    within(credits)
-      .getAllByRole("link")
-      .map((a) => a.getAttribute("aria-label") ?? a.textContent),
-  ).toEqual([
-    "See all 5",
-    "John David Washington, The Protagonist",
-    "Robert Pattinson, Neil",
-    "Christopher Nolan, Director, Writer, Producer",
-  ]);
+  expect(within(credits).getAllByRole("link")).toEqual(
+    [
+      "See all 5",
+      "John David Washington The Protagonist",
+      "Robert Pattinson Neil",
+      "Christopher Nolan Director, Writer, Producer",
+    ].map((name) => within(credits).getByRole("link", { name })),
+  );
   // Without a photo, their initials.
   expect(within(credits).getByText("RP")).toBeTruthy();
 
@@ -393,8 +391,8 @@ test("More like this is a shelf of poster cards, left out when there's nothing l
   const sent = signedIn({ "GET /api/v1/works/w1/related": () => ({ status: 200, body: { items: related } }) });
   start("/works/w1");
   const row = await screen.findByRole("region", { name: "More like this" });
-  expect(within(row).getByRole("link", { name: "Inception, 2010" }).getAttribute("href")).toBe("/works/w2");
-  expect(within(row).getByRole("link", { name: "Interstellar, 2014" })).toBeTruthy();
+  expect(within(row).getByRole("link", { name: "Inception 2010" }).getAttribute("href")).toBe("/works/w2");
+  expect(within(row).getByRole("link", { name: "Interstellar 2014" })).toBeTruthy();
   expect(sent.some((s) => s.route === "GET /api/v1/works/w1/related")).toBe(true);
 
   cleanup();
@@ -1285,9 +1283,9 @@ test("a person's page has who they are, and their works here with their part, na
   const works = screen.getByRole("region", { name: /In your libraries/ });
   expect(within(works).getByText("2 titles")).toBeTruthy();
   expect(
-    within(works).getByRole("link", { name: "Tenet, 2020, Director, Writer, Producer" }).getAttribute("href"),
+    within(works).getByRole("link", { name: "Tenet 2020 · Director, Writer, Producer" }).getAttribute("href"),
   ).toBe("/works/w1");
-  expect(within(works).getByRole("link", { name: "Following, 1998, as Burglar · Director" })).toBeTruthy();
+  expect(within(works).getByRole("link", { name: "Following 1998 · as Burglar · Director" })).toBeTruthy();
 
   // Directing is in every title: it names the first choice; the rest narrow it.
   const choice = within(works).getByRole("navigation", { name: "Show their work in" });
@@ -1301,7 +1299,7 @@ test("a person's page has who they are, and their works here with their part, na
   expect(at.current).toBe("/people/p3/acting");
   expect(
     within(works)
-      .getAllByRole("link", { name: /, 19|, 20/ })
+      .getAllByRole("link", { name: / 19| 20/ })
       .map((a) => a.getAttribute("href")),
   ).toEqual(["/works/w3"]);
   expect(within(choice).getByRole("link", { name: "Acting1" }).getAttribute("aria-current")).toBe("page");
@@ -1323,10 +1321,10 @@ test("a guest star's episode says whom they played, and opens the episode", asyn
   ];
   signedIn({ "GET /api/v1/people/p8": () => ({ status: 200, body: { id: "p8", name: "Maren Oyelaran", works } }) });
   start("/people/p8");
-  const guest = await screen.findByRole("link", { name: "Fog Signal, 2021, as Ines Calloway" });
+  const guest = await screen.findByRole("link", { name: "Fog Signal 2021 · as Ines Calloway" });
   expect(guest.getAttribute("href")).toBe("/works/e1");
   // One whose character isn't known is a guest.
-  expect(screen.getByRole("link", { name: "Salvage, 2022, Guest" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Salvage 2022 · Guest" })).toBeTruthy();
 });
 
 test("a person without a photo shows their initials, and one not here says so", async () => {

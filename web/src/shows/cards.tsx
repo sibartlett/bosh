@@ -15,7 +15,7 @@ import { timeLeft } from "../format";
 import { usePlayWhere } from "../play";
 import { resumeWidths } from "../pictures";
 import type { components } from "../schema";
-import { Icon } from "../ui";
+import { Icon, Unseen } from "../ui";
 import { airs, episodeCode, episodePath } from "./episodes";
 
 type Episode = components["schemas"]["EpisodeCard"];
@@ -53,10 +53,6 @@ export function EpisodeCard({ work, show }: { work: WorkInfo; show: Episode }) {
   });
   const detail = left ?? (resumes ? t("player:play.resume") : t("card.next"));
   const picture = show.still ?? work.backdrop ?? work.poster;
-  const label =
-    resumes && !left
-      ? t("card.resumeWithoutTime", { show: show.show_title, line })
-      : t(resumes ? "card.resume" : "card.play", { show: show.show_title, line, detail });
   return (
     <>
       <button
@@ -64,17 +60,17 @@ export function EpisodeCard({ work, show }: { work: WorkInfo; show: Episode }) {
         className="resume-card"
         data-page-start=""
         data-resume-show={show.show}
-        aria-label={label}
         aria-disabled={!work.available || undefined}
         onClick={() => start(resumes ? undefined : 0)}
       >
+        <Unseen first>{resumes ? left && t("player:play.resume") : t("player:play.play")}</Unseen>
         <ResumeArt picture={picture} place={place} kind="tv" />
         <strong>
           <bdi>{show.show_title}</bdi>
-        </strong>
+        </strong>{" "}
         <span className="resume-episode">
           <bdi>{line}</bdi>
-        </span>
+        </span>{" "}
         <small className="resume-time">{detail}</small>
       </button>
       {status}
@@ -88,21 +84,20 @@ export function EpisodeCard({ work, show }: { work: WorkInfo; show: Episode }) {
  * season at the episode; nothing plays until it's here.
  */
 export function ComingCard({ episode }: { episode: Coming }) {
-  const { t } = useTranslation("shows");
   const show = episode.show;
   const code = episode.season != null ? episodeCode(episode.season, episode.number) : null;
   const line = code ? `${code} · ${episode.title}` : episode.title;
   const when = airs(episode.airs);
   const to = episode.season != null ? episodePath(show.id, episode.season, episode.number) : `/works/${show.id}`;
   return (
-    <Link className="resume-card" to={to} aria-label={t("card.coming", { show: show.title, line, when })}>
+    <Link className="resume-card" to={to}>
       <ResumeArt picture={episode.still ?? show.backdrop ?? show.poster} place={null} kind="tv" />
       <strong>
         <bdi>{show.title}</bdi>
-      </strong>
+      </strong>{" "}
       <span className="resume-episode">
         <bdi>{line}</bdi>
-      </span>
+      </span>{" "}
       <small className="resume-time">{when}</small>
     </Link>
   );
@@ -114,30 +109,28 @@ export function MovieResumeCard({ work, arriving = false }: { work: WorkInfo; ar
   const { resumes, place, left } = playback(work.resume);
   const unavailable = work.available ? null : t("poster.unavailable");
   const { start, status } = usePlayWhere({ work: work.id, title: work.title, available: work.available, sayWhy: true });
-  const label = left
-    ? t("resumeCard.resume", { title: work.title, detail: left })
-    : t(resumes ? "resumeCard.resumeWithoutTime" : "resumeCard.play", { title: work.title });
   return (
     <>
       <button
         type="button"
         className={arriving ? "resume-card arriving" : "resume-card"}
         data-page-start=""
-        aria-label={unavailable ? `${label}, ${unavailable}` : label}
         aria-disabled={!work.available || undefined}
         onClick={() => start(resumes ? undefined : 0)}
       >
+        <Unseen first>{left && t("player:play.resume")}</Unseen>
         <ResumeArt picture={work.backdrop} place={place} kind="movie" />
         {unavailable && (
-          <span className="badges">
+          <span className="badges" aria-hidden="true">
             <span className="badge state">{unavailable}</span>
           </span>
         )}
         <strong>
           <bdi>{work.title}</bdi>
-        </strong>
-        <span className="resume-episode">{work.year}</span>
+        </strong>{" "}
+        <span className="resume-episode">{work.year}</span>{" "}
         <small className="resume-time">{left ?? (resumes ? t("player:play.resume") : t("player:play.play"))}</small>
+        <Unseen>{unavailable}</Unseen>
       </button>
       {status}
     </>

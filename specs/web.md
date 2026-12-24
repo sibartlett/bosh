@@ -3120,8 +3120,9 @@ switch in all of them ([accounts.md](accounts.md#switching-profile)).
   CI with the web checks: arrows, a controller and Tab through shelves,
   the guide, search, dropdowns, a large library, the player's queue,
   settings and offline Downloads. Each journey ends with axe's WCAG A
-  and AA rules on the state it reached; the rules left out are named
-  there with their issue.
+  and AA rules on the state it reached, and with those for names that
+  hold the words shown and for target sizes. What fails one of those two
+  while partly out of sight is looked at again in the middle of the page.
 - **End to end** (not built yet): Playwright in Chrome, Firefox and WebKit, against a real
   server started with a fixture library of short test videos, in CI on
   every change: setup, signing in (password, two-step, and a passkey with a virtual

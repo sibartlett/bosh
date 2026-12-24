@@ -6,11 +6,11 @@ import { Link } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { isAdmin, type Me, type WorkSummary } from "./api";
 import { useWaiting } from "./waiting";
-import { stateWords, useOpenRequest } from "./requests/data";
+import { useOpenRequest } from "./requests/data";
 import { CardBar, RequestLine } from "./requests/Request";
 import { CardWithMenu, WorkCardMenu, type CardHandlers } from "./collections/CardMenu";
 import { cardSizes, cardWidths, srcSet } from "./pictures";
-import { cx, Icon, kindIcon, Skeleton, VirtualList, type IconName } from "./ui";
+import { cx, Icon, kindIcon, Skeleton, Unseen, VirtualList, type IconName } from "./ui";
 
 /** How often a page asks again while a library it shows is scanned. */
 export const fillEvery = 5000;
@@ -132,7 +132,6 @@ export function PosterCard({
           ? "onTheWay"
           : null;
   const note = noted && t(`poster.notes.${noted}`);
-  const said = noted ?? (arriving ? "justFound" : null);
   // A show's badge is its episodes': how many aired here are left once
   // it's begun, or watched once every one is (DESIGN.md#poster).
   const left = work.kind === "show" ? (work.left ?? 0) : 0;
@@ -145,23 +144,15 @@ export function PosterCard({
     watched ? t("poster.watched") : null,
     begun ? t("poster.left", { count: left }) : null,
     unavailable ? t("poster.unavailable") : null,
-    said && t(`poster.states.${said}`),
+    // Its line says the rest.
+    arriving && !noted ? t("poster.notes.justFound") : null,
   ].filter(Boolean);
   const seasons = work.kind === "show" && work.seasons ? t("poster.seasons", { count: work.seasons }) : null;
-  const label = [work.title, work.year, seasons, ...states, asked ? stateWords(asked, { admin }).head : null]
-    .filter((part) => part != null)
-    .join(", ");
   const place = share(work.resume);
   const look = ["entry", unavailable ? "unavailable" : null, arriving ? "arriving" : null].filter(Boolean).join(" ");
   const card = (handlers: CardHandlers = {}) => (
-    <Link
-      className={look}
-      state={searchFrom ? { searchFrom } : null}
-      to={`/works/${work.id}`}
-      aria-label={label}
-      {...handlers}
-    >
-      <span className="cover">
+    <Link className={look} state={searchFrom ? { searchFrom } : null} to={`/works/${work.id}`} {...handlers}>
+      <span className="cover" aria-hidden="true">
         {work.poster ? (
           <Picture src={work.poster.address} width={work.poster.width} height={work.poster.height} />
         ) : (
@@ -174,7 +165,7 @@ export function PosterCard({
           </span>
         )}
         {begun && (
-          <span className="count-badge" title={t("poster.left", { count: left })} aria-hidden="true">
+          <span className="count-badge" title={t("poster.left", { count: left })}>
             {t("poster.leftShort", { count: left })}
           </span>
         )}
@@ -189,7 +180,7 @@ export function PosterCard({
           </span>
         )}
         {place !== null && (
-          <span className="cover-progress" aria-hidden="true">
+          <span className="cover-progress">
             <span style={{ width: `${place * 100}%` }} />
           </span>
         )}
@@ -197,10 +188,11 @@ export function PosterCard({
       </span>
       <strong>
         <bdi>{work.title}</bdi>
-      </strong>
+      </strong>{" "}
       {(work.year != null || note || seasons) && (
         <small>{[work.year, seasons, note].filter((part) => part != null).join(" · ")}</small>
       )}
+      <Unseen>{states.join(", ")}</Unseen>
       {asked && <RequestLine request={asked} />}
     </Link>
   );

@@ -168,11 +168,11 @@ test("a library's Collections tab is one grid, with its count and New collection
     "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { items: [lateNight, topUnwatched] } }),
   });
   start("/libraries/l1/collections");
-  const late = await screen.findByRole("link", { name: "Late Night, 2 movies" });
+  const late = await screen.findByRole("link", { name: "Late Night 2 movies" });
   expect(late.getAttribute("href")).toBe("/collections/c1");
   const grid = late.closest("ul")!;
   expect(within(grid).getAllByRole("listitem")).toHaveLength(2);
-  expect(within(grid).getByRole("link", { name: "Top Unwatched, Smart · 0 movies" })).toBeTruthy();
+  expect(within(grid).getByRole("link", { name: "Top Unwatched Smart · 0 movies" })).toBeTruthy();
   expect(screen.getByText("2 collections").getAttribute("role")).toBe("status");
   expect((screen.getByLabelText("Sort") as HTMLSelectElement).value).toBe("title");
   // A few: no search.
@@ -200,7 +200,7 @@ test("the Collections tab asks the server for the order chosen, and keeps it in 
   );
   const user = userEvent.setup();
   start("/libraries/l1/collections");
-  await screen.findByRole("link", { name: "Late Night, 2 movies" });
+  await screen.findByRole("link", { name: "Late Night 2 movies" });
   expect(screen.queryByRole("link", { name: "New collection" })).toBeNull();
   const sort = screen.getByLabelText("Sort");
   expect(
@@ -211,8 +211,8 @@ test("the Collections tab asks the server for the order chosen, and keeps it in 
   await user.selectOptions(sort, "updated");
   await waitFor(() =>
     expect(screen.getAllByRole("link", { name: /movies/ }).map((a) => a.textContent)).toEqual([
-      "Top Unwatched0 movies",
-      "Late Night2 movies",
+      "Top Unwatched 0 movies",
+      "Late Night 2 movies",
     ]),
   );
   expect(asked).toEqual(["", "?sort=updated"]);
@@ -275,7 +275,7 @@ test("a search that fails says so, with Try again, rather than waiting forever",
   expect(screen.queryByRole("list")).toBeNull();
   fail = false;
   await user.click(screen.getByRole("button", { name: "Try again" }));
-  expect(await screen.findByRole("link", { name: "Late Night, 2 movies" })).toBeTruthy();
+  expect(await screen.findByRole("link", { name: "Late Night 2 movies" })).toBeTruthy();
   expect(screen.getByText("1 found")).toBeTruthy();
   await waitFor(() =>
     expect(document.activeElement).toBe(screen.getByRole("searchbox", { name: "Find a collection in Movies" })),
@@ -293,7 +293,7 @@ test("an order that fails to load keeps Sort, so A to Z can be chosen again", as
   start("/libraries/l1/collections?sort=updated");
   expect(await screen.findByText("The catalog is busy.")).toBeTruthy();
   await user.selectOptions(screen.getByLabelText("Sort"), "title");
-  expect(await screen.findByRole("link", { name: "Late Night, 2 movies" })).toBeTruthy();
+  expect(await screen.findByRole("link", { name: "Late Night 2 movies" })).toBeTruthy();
 });
 
 test("a member's empty Collections tab names who makes them, with no New collection", async () => {
@@ -485,7 +485,7 @@ test("an empty collection's cover is the missing art alone", async () => {
     }),
   });
   start("/libraries/l1/collections");
-  const card = await screen.findByRole("link", { name: "Late Night, 0 movies" });
+  const card = await screen.findByRole("link", { name: "Late Night 0 movies" });
   expect(card.querySelector(".missing-art")).toBeTruthy();
   expect(card.querySelector(".missing-icon")).toBeNull();
   expect(card.querySelector("img")).toBeNull();
@@ -789,8 +789,8 @@ test("Playlists lists the profile's own, and an empty one says what a playlist i
     }),
   });
   start("/playlists");
-  expect(await screen.findByRole("link", { name: "Family Night, 5 titles" })).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Short ones, Updates itself · 3 titles" })).toBeTruthy();
+  expect(await screen.findByRole("link", { name: "Family Night 5 titles" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Short ones Updates itself · 3 titles" })).toBeTruthy();
   cleanup();
   signedIn({ "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }) });
   start("/playlists");
@@ -1032,7 +1032,7 @@ test("a work's page adds it to a playlist from More, and lists the collections i
   const user = userEvent.setup();
   start("/works/w1");
   expect(await screen.findByRole("heading", { name: "In a collection" })).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Late Night, 2 movies" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Late Night 2 movies" })).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "More" }));
   const menu = await screen.findByRole("dialog", { name: "More for Tenet" });
   expect(await within(menu).findByText("In Family Night and 1 more")).toBeTruthy();
@@ -1055,12 +1055,12 @@ test("the Collections tab loads a page at a time, and a new order or search star
   });
   const user = userEvent.setup();
   start("/libraries/l1/collections");
-  await screen.findByRole("link", { name: "Shelf 20, 2 movies" });
-  expect(screen.queryByRole("link", { name: "Shelf 21, 2 movies" })).toBeNull();
+  await screen.findByRole("link", { name: "Shelf 20 2 movies" });
+  expect(screen.queryByRole("link", { name: "Shelf 21 2 movies" })).toBeNull();
   // The server doesn't count them: no count until the whole list is in.
   expect(screen.queryByText(/collections$/)).toBeNull();
   await user.click(screen.getByRole("button", { name: "Show more" }));
-  expect(await screen.findByRole("link", { name: "Shelf 30, 2 movies" })).toBeTruthy();
+  expect(await screen.findByRole("link", { name: "Shelf 30 2 movies" })).toBeTruthy();
   expect(screen.getByText("30 collections")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
   expect(asked).toEqual(["", "?after=20"]);

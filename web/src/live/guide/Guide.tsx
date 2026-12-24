@@ -973,11 +973,16 @@ const Row = memo(function Row(props: {
               )}
             </span>
             <span className="lv-chan-text">
-              {channel.number && <b>{channel.number}</b>}
+              {channel.number && (
+                <b>
+                  {channel.number}
+                  <i> </i>
+                </b>
+              )}
               <span className={twinRegion(channel, props.under) ? "lv-chan-name has-region" : "lv-chan-name"}>
                 <RegionTag region={twinRegion(channel, props.under)} className="lv-region" />
                 <span>{channel.name}</span>
-              </span>
+              </span>{" "}
               {channel.offline ? (
                 <small className="lv-off">{t("guide.offline")}</small>
               ) : (
@@ -1033,10 +1038,14 @@ const Row = memo(function Row(props: {
             const on = p.start <= props.now && props.now < p.stop;
             const left = minutesLeft(p, props.now);
             const line = programLine(p);
-            const words = [p.title, line, t("guide.at", { time: timeOfDay(p.start) })];
-            if (on) words.push(t("guide.onNow", { count: left }));
-            if (p.new) words.push(t("guide.new"));
-            if (p.live) words.push(t("guide.live"));
+            const detail = [on ? t("guide.left", { count: left }) : timeOfDay(p.start), w > 120 && line];
+            const under = detail.filter(Boolean).join(" · ");
+            // Its words as shown, then what there's no room for.
+            const words = [p.title, under];
+            if (p.new) words.push(t("guide.newTag"));
+            if (p.live) words.push(t("guide.liveTag"));
+            if (line && w <= 120) words.push(line);
+            if (on) words.push(t("guide.at", { time: timeOfDay(p.start) }), t("guide.onNowShort"));
             const mark = past ? undefined : props.marks.get(airingKey(channel.id, p.start));
             if (mark) words.push(markWords(mark));
             const cast = on && props.castOn;
@@ -1078,14 +1087,11 @@ const Row = memo(function Row(props: {
                       {mark && mark.state !== "conflict" && <RecordDot now={mark.state === "recording"} />}
                       {cast && <Icon name="cast" className="lv-cell-cast" />}
                       {p.title}
-                    </strong>
-                    <small>
-                      {on ? t("guide.left", { count: left }) : timeOfDay(p.start)}
-                      {line && w > 120 ? ` · ${line}` : ""}
-                    </small>
+                    </strong>{" "}
+                    <small>{under}</small>{" "}
                     {(p.new || p.live) && w > 100 && (
                       <span className="lv-cell-tags">
-                        {p.new && <span className="lv-tag">{t("guide.newTag")}</span>}
+                        {p.new && <span className="lv-tag">{t("guide.newTag")}</span>}{" "}
                         {p.live && <span className="lv-tag">{t("guide.liveTag")}</span>}
                       </span>
                     )}
@@ -1153,6 +1159,8 @@ function RunCell(props: {
   const records = marks.some((m) => m.state !== "conflict");
   const clash = marks.some((m) => m.state === "conflict");
   const words = [
+    // As shown, first.
+    `+${unit.programs.length} ${timeOfDay(a)}`,
     t("guide.runLabel", {
       count: unit.programs.length,
       span: timeSpan(a, b),
@@ -1187,7 +1195,7 @@ function RunCell(props: {
           <strong>
             {records && <RecordDot now={marks.some((m) => m.state === "recording")} />}
             {cast && <Icon name="cast" className="lv-cell-cast" />}+{unit.programs.length}
-          </strong>
+          </strong>{" "}
           <small>{timeOfDay(a)}</small>
         </span>
       </span>

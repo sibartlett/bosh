@@ -103,13 +103,13 @@ test("a movie library has a Box sets tab, with hidden ones apart for administrat
   });
   start("/libraries/l1/box-sets");
   const card = await screen.findByRole("link", {
-    name: "The Hunger Games Collection, 2 of 6 films",
+    name: "The Hunger Games Collection 2 of 6 films",
   });
   expect(card.getAttribute("href")).toBe("/box-sets/b1");
   const hidden = screen.getByRole("region", { name: "Hidden" });
   expect(
     within(hidden).getByRole("link", {
-      name: "Home Alone Collection, 2 of 5 films, hidden",
+      name: "Home Alone Collection 2 of 5 films Hidden",
     }),
   ).toBeTruthy();
   expect(screen.getByRole("link", { name: "Box sets" }).getAttribute("aria-current")).toBe("page");
@@ -126,10 +126,10 @@ test("a library's box sets page in: Show more asks for the next, and the end has
           },
   });
   start("/libraries/l1/box-sets");
-  expect(await screen.findByRole("link", { name: "The Hunger Games Collection, 2 of 6 films" })).toBeTruthy();
+  expect(await screen.findByRole("link", { name: "The Hunger Games Collection 2 of 6 films" })).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Show more" }));
-  expect(await screen.findByRole("link", { name: "Toy Story Collection, 2 of 4 films" })).toBeTruthy();
-  expect(screen.getByRole("link", { name: "The Hunger Games Collection, 2 of 6 films" })).toBeTruthy();
+  expect(await screen.findByRole("link", { name: "Toy Story Collection 2 of 4 films" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "The Hunger Games Collection 2 of 6 films" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
   expect(sent.filter((s) => s.route === "GET /api/v1/libraries/l1/box-sets").length).toBe(2);
 });
@@ -178,13 +178,11 @@ test("a box set's page lists its films in order, the missing ones as frames, and
       name: "The Hunger Games Collection, in release order",
     }),
   ).getAllByRole("listitem");
-  expect(
-    films.map((f) => f.getAttribute("aria-label") ?? within(f).getByRole("link").getAttribute("aria-label")),
-  ).toEqual([
-    "The Hunger Games, 2012, watched",
+  expect(films.map((f) => f.getAttribute("aria-label") ?? within(f).getByRole("link").textContent)).toEqual([
+    "The Hunger Games 2012 · Watched",
     "The Hunger Games: Catching Fire, 2013, not on this server",
     "The Hunger Games: Mockingjay, 2014, not on this server",
-    "The Hunger Games: The Ballad of Songbirds & Snakes, 2023",
+    "The Hunger Games: The Ballad of Songbirds & Snakes 2023",
   ]);
   expect(within(films[1]!).queryByRole("link")).toBeNull();
   // A film before the next one is watched: Play names it, by its own title.
@@ -278,7 +276,7 @@ test("a film's page shows the box set it's part of, itself marked", async () => 
     .getAllByRole("listitem")
     .find((li) => li.getAttribute("aria-current") === "page");
   expect(current && within(current).getByText("2023 · This film")).toBeTruthy();
-  expect(within(strip).getByRole("link", { name: "The Hunger Games, 2012" }).getAttribute("href")).toBe("/works/w1");
+  expect(within(strip).getByRole("link", { name: "The Hunger Games 2012" }).getAttribute("href")).toBe("/works/w1");
 });
 
 test("a film alone of its box set here has the heading only, and none without a set", async () => {
@@ -392,7 +390,7 @@ test("search finds box sets apart, under their own heading", async () => {
   start("/search?q=hunger");
   const group = await screen.findByRole("region", { name: "Box sets" });
   expect(
-    within(group).getByRole("link", { name: "The Hunger Games Collection, 2 of 6 films" }).getAttribute("href"),
+    within(group).getByRole("link", { name: "The Hunger Games Collection 2 of 6 films" }).getAttribute("href"),
   ).toBe("/box-sets/b1");
   expect(screen.getByRole("link", { name: /^Box sets/ }).getAttribute("href")).toBe("/search?q=hunger&kind=box-sets");
 });
