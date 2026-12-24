@@ -6,7 +6,7 @@
 // the page without Add, removes it again (tested.ts); editing, Test and Save
 // change it, and one that doesn't open goes back to what it had.
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from "react-router";
 import { api, call, Failure, type Library } from "../api";
@@ -32,7 +32,7 @@ import {
   useErrorFocus,
 } from "../ui";
 import { AreaHead, fieldError, Section, useFlash, useSay } from "./common";
-import { takeBack, targetQuery, useTakeBackLeft, type Tested } from "./tested";
+import { remember, takeBack, targetQuery, useTakeBackLeft, type Tested } from "./tested";
 import { connectionsQuery, type Connection } from "./tmdb";
 
 /** The services, by their integrations' ids. */
@@ -466,11 +466,12 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
   const [removing, setRemoving] = useState(false);
   const tested = found !== null && id !== "";
   // A new one Test kept, until Add: taken back if the page is left without
-  // it, or once a Test still asking when it was left answers. Left within
-  // Bosh, or the browser, while Add is asking, it stays unless Add fails.
+  // it, or once a Test still asking when it was left answers. Left while
+  // Add is asking, it stays unless Add fails.
   const unfinished = useRef<Tested | null>(null);
   const left = useRef(false);
-  const adding = useRef(false);
+  // Test or Add is asking about it: what's kept isn't known until it answers.
+  const asking = useRef(false);
   // Whose form it is, so what it kept is never removed as another profile.
   const [by] = useState(profileNow);
   // Left: a change answering later doesn't take the page back to Automation.
@@ -480,15 +481,23 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
       left.current = true;
     };
   }, []);
+  const leave = useCallback(
+    (closing = false) => {
+      const made = unfinished.current;
+      if (!made) return false;
+      if (asking.current) {
+        // The page may not hear the answer.
+        if (closing) remember(by, made);
+        return false;
+      }
+      unfinished.current = null;
+      void takeBack(client, by, made, closing);
+      return true;
+    },
+    [client, by],
+  );
   useEffect(() => {
     if (saved) return;
-    const leave = (keepalive: boolean) => {
-      const made = unfinished.current;
-      if (!made || adding.current) return false;
-      unfinished.current = null;
-      void takeBack(client, by, made, keepalive);
-      return true;
-    };
     // Closing the tab or the browser too, as far as it lets the call go. A
     // page kept to come Back to starts again from the Test.
     let hidden = false;
@@ -509,9 +518,9 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
     return () => {
       window.removeEventListener("pagehide", hide);
       window.removeEventListener("pageshow", show);
-      leave(false);
+      leave();
     };
-  }, [saved, client, by]);
+  }, [saved, leave]);
   const choices = useQuery(choicesQuery(id, tested));
   const back = "/settings/automation";
 
@@ -548,14 +557,19 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
               params: { path: { id } },
               body: { name: named, settings: settings() },
             });
-      // Kept, though the profile was switched before it answered, which `call` drops.
-      if (!saved)
+      if (!saved) {
+        asking.current = true;
+        // As the server answered, though the profile was switched before it did, which `call` drops.
+        const answered = (made?: Tested) => {
+          asking.current = false;
+          if (made) unfinished.current = made;
+          if (left.current || movedOnFrom(by)) leave();
+        };
         void asked.then(
-          ({ data }) => {
-            if (data && movedOnFrom(by)) void takeBack(client, by, data.connection);
-          },
-          () => undefined,
+          ({ data }) => answered(data?.connection),
+          () => answered(),
         );
+      }
       return call(asked);
     },
     onMutate: () => {
@@ -564,12 +578,8 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
       setNameRefused(null);
     },
     onSuccess: (answer) => {
-      if (!saved && left.current) {
-        void takeBack(client, by, answer.connection);
-        return;
-      }
+      if (!saved && left.current) return;
       setId(answer.connection.id);
-      if (!saved) unfinished.current = answer.connection;
       const facts = factsOf(answer);
       setFound(facts);
       // What it chose for itself, until another is picked.
@@ -588,9 +598,8 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
         ...(root ? { root_folder: root } : {}),
         ...(profile ? { quality_profile: Number(profile) } : {}),
       };
-      const made = unfinished.current;
       const change = async () => {
-        adding.current = true;
+        asking.current = true;
         try {
           await call(
             api.PATCH("/api/v1/connections/{id}", {
@@ -598,17 +607,12 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
               body: { name: named, settings: chosen },
             }),
           );
-        } catch (error) {
-          if (made && left.current && unfinished.current === made) {
-            unfinished.current = null;
-            void takeBack(client, by, made);
-          }
-          throw error;
+          // Added: it stays when the page is left.
+          unfinished.current = null;
         } finally {
-          adding.current = false;
+          asking.current = false;
+          if (left.current) leave();
         }
-        // Added: it stays when the page is left.
-        unfinished.current = null;
       };
       // A new one takes the requests of each library of its kind that has nowhere to send them.
       return saved ? change() : inTurn([change, () => adoptLibraries(client, id, service)]);
@@ -638,7 +642,9 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
   const cancel = async () => {
     // A new one kept by Test goes again.
     const made = unfinished.current;
-    if (made) {
+    if (asking.current) {
+      // It goes once the Test answers, as the page is left.
+    } else if (made) {
       unfinished.current = null;
       await undo.mutateAsync(made);
     } else if (!saved && id !== "") {

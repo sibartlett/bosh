@@ -35,17 +35,21 @@ function writeLeft(left: Left[]) {
 }
 
 const forget = (id: string) => writeLeft(readLeft().filter((l) => l.id !== id));
-const remember = (left: Left) => writeLeft([...readLeft().filter((l) => l.id !== left.id), left]);
+
+/** To take back later, unless it's saved by then: what `by`'s Test kept. */
+export function remember(by: string | null, { id, updated }: Tested) {
+  if (by) writeLeft([...readLeft().filter((l) => l.id !== id), { by, id, updated }]);
+}
 
 /** Gone already, or not to be removed: saved since, or used. */
 const isSettled = (error: unknown) =>
   error instanceof Failure && (error.status === 404 || (error.status === 409 && error.code !== SWITCHED));
 
 /** Removes one as `by`, or remembers it. Not a change of the person's, so not said if it's dropped. */
-async function remove(by: string | null, { id, updated }: Tested, keepalive = false) {
-  const left = () => by && remember({ by, id, updated });
+async function remove(by: string | null, made: Tested, keepalive = false) {
+  const { id, updated } = made;
   // The page may be gone before the answer.
-  if (keepalive) left();
+  if (keepalive) remember(by, made);
   try {
     await begunFor(by, () =>
       call(
@@ -59,7 +63,7 @@ async function remove(by: string | null, { id, updated }: Tested, keepalive = fa
     forget(id);
   } catch (error) {
     if (isSettled(error)) forget(id);
-    else left();
+    else remember(by, made);
   }
 }
 
