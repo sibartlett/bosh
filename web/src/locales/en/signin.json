@@ -133,7 +133,7 @@
       "browsers_one": "Also sign out the browser it signed in",
       "browsers_other": "Also sign out the {{count}} browsers it signed in",
       "thisStays": "This one stays signed in.",
-      "otherwise": "Otherwise they stay signed in to {{name}}'s account."
+      "otherwise": "Otherwise they stay signed in to {{name, possessive}} account."
     }
   },
   "ownersPassword": "Sign in with the owner's password",

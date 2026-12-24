@@ -727,8 +727,8 @@ test("Quick Connect looks a code up, says where it came from, and approves it as
   // Kids asks for its PIN even from here, as the server says.
   await userEvent.click(await screen.findByRole("radio", { name: /Kids/ }));
   await userEvent.click(screen.getByRole("button", { name: "Approve as Kids" }));
-  expect(await screen.findByText("Type Kids's PIN.")).toBeTruthy();
-  await userEvent.type(screen.getByLabelText("Kids's PIN"), "4321");
+  expect(await screen.findByText("Type Kids' PIN.")).toBeTruthy();
+  await userEvent.type(screen.getByLabelText("Kids' PIN"), "4321");
   await userEvent.click(screen.getByRole("button", { name: "Approve as Kids" }));
   expect(await screen.findByText("Swiftfin on Living Room Apple TV is signing in as Kids.")).toBeTruthy();
   expect(sentTo(sent, "POST /api/v1/quick-connect/approve")[0]?.body).toEqual({

@@ -185,7 +185,7 @@ test("a cast stops without a message, and a failure stays in the dialog with Try
   start("/activity");
   const card = await screen.findByRole("listitem", { name: "Toy Story 5: Kids on Kitchen TV" });
   await userEvent.click(within(card).getByRole("button", { name: "Stop…" }));
-  const dialog = await screen.findByRole("dialog", { name: "Stop Kids's Toy Story 5?" });
+  const dialog = await screen.findByRole("dialog", { name: "Stop Kids' Toy Story 5?" });
   expect(within(dialog).queryByRole("radio")).toBeNull();
   expect(within(dialog).getByText("Kitchen TV can't show a message: it stops without one.")).toBeTruthy();
   await userEvent.click(within(dialog).getByRole("button", { name: "Stop Toy Story 5" }));

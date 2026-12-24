@@ -549,7 +549,7 @@ test("people: labels show alone, or as well as what the age allows", async () =>
   const robin = await screen.findByRole("list", { name: "Robin's limits from Plex" });
   expect(within(robin).getByText("Also Override: Kids, even above the age")).toBeTruthy();
   expect(within(robin).queryByText(/^Only/)).toBeNull();
-  const kids = screen.getByRole("list", { name: "Kids's limits from Plex" });
+  const kids = screen.getByRole("list", { name: "Kids' limits from Plex" });
   expect(within(kids).queryByText(/8/)).toBeNull();
   expect(within(kids).getByText("Only Cartoons")).toBeTruthy();
   const idle = screen.getByRole("list", { name: "Idle's limits from Plex" });
@@ -587,7 +587,7 @@ test("people: a protected one's PIN is checked with Plex before it counts", asyn
   start("/settings/moving-in/plan/people");
   expect(await screen.findByRole("heading", { level: 1, name: "People on DS920" })).toBeTruthy();
   expect(screen.getByText("Needs a PIN")).toBeTruthy();
-  const pin = screen.getByLabelText("Kids's Plex PIN");
+  const pin = screen.getByLabelText("Kids' Plex PIN");
   await user.type(pin, "12");
   await user.click(screen.getByRole("button", { name: "Check with Plex" }));
   expect(await screen.findByText("Type Plex's PIN: 4 digits.")).toBeTruthy();
@@ -595,10 +595,10 @@ test("people: a protected one's PIN is checked with Plex before it counts", asyn
   await user.type(pin, "9999");
   await user.click(screen.getByRole("button", { name: "Check with Plex" }));
   expect(await screen.findByText(/Plex says that isn't Kids' PIN/)).toBeTruthy();
-  await user.clear(screen.getByLabelText("Kids's Plex PIN"));
-  await user.type(screen.getByLabelText("Kids's Plex PIN"), "1234");
+  await user.clear(screen.getByLabelText("Kids' Plex PIN"));
+  await user.type(screen.getByLabelText("Kids' Plex PIN"), "1234");
   await user.click(screen.getByRole("button", { name: "Check with Plex" }));
-  expect(await screen.findByText("Kids's PIN is right. It becomes their profile's PIN here.")).toBeTruthy();
+  expect(await screen.findByText("Kids' PIN is right. It becomes their profile's PIN here.")).toBeTruthy();
   expect(sentTo(sent, "POST /api/v1/moving-in/plex/pin").at(-1)?.body).toEqual({ plex_user: "u-kid", pin: "1234" });
 });
 
@@ -610,7 +610,7 @@ test("review opens the missing folder or PIN directly and updates after a verifi
   expect(screen.getByRole("group", { name: /Where is .*anime/ })).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Back to review" }));
   await user.click(screen.getByRole("button", { name: /Enter PIN/ }));
-  const field = screen.getByLabelText("Kids's Plex PIN");
+  const field = screen.getByLabelText("Kids' Plex PIN");
   expect(document.activeElement === field).toBe(true);
   await user.type(field, "1234");
   await user.click(screen.getByRole("button", { name: "Check with Plex" }));
@@ -773,7 +773,7 @@ test("done with problems: each person, what didn't come with where to look, and 
   expect(await screen.findByRole("heading", { name: "Moved in, with a few things to look at" })).toBeTruthy();
   expect(screen.getByText("400 watched, 12 in progress, 30 ratings, 2 playlists.")).toBeTruthy();
   expect(screen.getByText(/10 titles/)).toBeTruthy();
-  expect(screen.getByText(/Kids's history didn't come: Plex needs their PIN/)).toBeTruthy();
+  expect(screen.getByText(/Kids' history didn't come: Plex needs their PIN/)).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Undo moving in…" }));
   await waitFor(() => expect(at.current).toBe("/settings/backups"));
   // The backup's gone from the list: Backups says so rather than restoring another.
@@ -974,7 +974,7 @@ test("moving in again offers Plex's new libraries, and asks again for PINs not t
   const concerts = await screen.findByRole("switch", { name: "Bring Concerts" });
   expect(concerts.getAttribute("aria-checked")).toBe("false");
   await user.click(concerts);
-  await user.type(screen.getByLabelText("Kids's Plex PIN"), "1234");
+  await user.type(screen.getByLabelText("Kids' Plex PIN"), "1234");
   await user.click(screen.getByRole("button", { name: "Move in again" }));
   await waitFor(() => expect(sentTo(sent, "POST /api/v1/moving-in/plex/start")).toHaveLength(1));
   expect(sentTo(sent, "POST /api/v1/moving-in/plex/start")[0]?.body).toMatchObject({
@@ -997,7 +997,7 @@ test("codes the client doesn't know yet are said generally, never dropped", () =
     "Some of Robin's Plex limits didn't carry over exactly. Check them in Users.",
   );
   expect(pinOutcome("had_one", "Kids")).toBe("Kids already had a PIN here, and kept it.");
-  expect(pinOutcome("??", "Kids")).toBe("Kids's PIN: check it in Users.");
+  expect(pinOutcome("??", "Kids")).toBe("Kids' PIN: check it in Users.");
 });
 
 test("a catch-up whose server the server no longer has chosen asks to choose it again, and only then does", async () => {

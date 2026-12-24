@@ -201,7 +201,7 @@
     "milestone": "{{library}} scan: {{percent}} ready.",
     "details": "See the scan",
     "dismiss": "Dismiss",
-    "progress": "{{library}}'s first scan, files ready",
+    "progress": "{{library, possessive}} first scan, files ready",
     "countOf": "{{ready}} / {{total}}",
     "countSoFar": "{{ready}} so far",
     "more": "+{{n, number}} more",

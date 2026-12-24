@@ -1599,7 +1599,7 @@
     ];
     openDialog(
       `${closeX}<h2 id="adm-dialog-title">Episode order</h2>
-      <p class="dialog-lede">How ${esc(show.title)}'s seasons and episodes are numbered, for everyone and in every app. Watched marks and places stay with their episodes, and its files are matched again by the new numbers.</p>
+      <p class="dialog-lede">How ${esc(possessive(show.title))} seasons and episodes are numbered, for everyone and in every app. Watched marks and places stay with their episodes, and its files are matched again by the new numbers.</p>
       <fieldset class="order-choice"><legend class="adm-sr">Episode order</legend>${orders.map(([id, name, what]) => `<label class="copy-opt order-opt"><input type="radio" name="show-order" value="${id}"${id === chosen ? " checked" : ""}><span><strong>${name}</strong>${id === chosen ? ' <span class="pill ok">Now</span>' : ""}<small>${what}</small></span></label>`).join("")}</fieldset>
       <div class="dialog-foot"><button type="button" class="btn secondary" data-close>Cancel</button><button type="button" class="btn primary" data-set-order="${show.id}">Use this order</button></div>`,
       false,
@@ -1722,9 +1722,9 @@
     const [key, , , source] = f;
     const from = esc(source.split(",")[0]);
     if (st.override)
-      return `${svg("pencil")}<span>Your edit${st.on ? `, ${dayFmt.format(new Date(st.on + "T12:00"))}` : ""}. It replaced ${esc(source)}'s: “${esc(st.was)}”</span><button type="button" class="btn quiet" data-revert="${key}">Use ${from}'s</button>`;
+      return `${svg("pencil")}<span>Your edit${st.on ? `, ${dayFmt.format(new Date(st.on + "T12:00"))}` : ""}. It replaced ${esc(possessive(source))}: “${esc(st.was)}”</span><button type="button" class="btn quiet" data-revert="${key}">Use ${possessive(from)}</button>`;
     if (saved.override)
-      return `<span>${from}'s: “${esc(st.was)}”. It goes back on Save.</span><button type="button" class="btn quiet" data-keep-mine="${key}">Keep mine</button>`;
+      return `<span>${possessive(from)}: “${esc(st.was)}”. It goes back on Save.</span><button type="button" class="btn quiet" data-keep-mine="${key}">Keep mine</button>`;
     return `<span>From ${esc(source)}</span>`;
   }
   function metaRow(film, f, st, saved) {
@@ -1834,7 +1834,7 @@
       const title = S.meta[draft.film[0]].title?.value || name;
       draft = null;
       dialog.close();
-      say(`Saved: ${title}'s ${list}.`);
+      say(`Saved: ${possessive(title)} ${list}.`);
       return;
     }
     const kinds = ["poster", "backdrop", "logo"].filter((k) => draft.now[k] !== draft.saved[k]);
@@ -1889,7 +1889,7 @@
     }
     const what = otherDraft
       ? otherDraft.what
-      : `${esc(draft.film[1].replace(/ \(\d{4}\)$/, ""))}’s ${draft.kind === "meta" ? "details" : "artwork"}`;
+      : `${esc(possessive(draft.film[1].replace(/ \(\d{4}\)$/, ""), "’"))} ${draft.kind === "meta" ? "details" : "artwork"}`;
     askFocus = document.activeElement;
     ask.innerHTML = `<h2 id="ask-discard-title">Discard changes?</h2>
       <p class="dialog-lede" id="ask-discard-body">Your changes to ${what} aren’t saved.</p>
@@ -2182,7 +2182,7 @@
         lib = libs.find((l) => l.id === bgRemove.dataset.libId);
       const size = bgRemove.textContent.match(/Remove (\S+ \S+)/)[1];
       askFirst({
-        title: `Remove ${lib.name}'s ${k.name.toLowerCase()}?`,
+        title: `Remove ${possessive(lib.name)} ${k.name.toLowerCase()}?`,
         body: `<p>Frees ${size} in Bosh's data folder. Nothing in your media folders is touched.</p><p>${k.id === "previews" ? "The seek bar shows the time and chapter without a picture." : "Players go without them."} If you turn ${k.name.toLowerCase()} on again, they're made again in quiet hours.</p>`,
         confirm: `Remove ${size}`,
         onConfirm: () => {

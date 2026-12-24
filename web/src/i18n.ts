@@ -152,6 +152,16 @@ i18next.services.formatter?.add("lowercase", (value: string, lng: string | undef
   value.toLocaleLowerCase(TAGS[supportedLanguage(lng) ?? currentLanguage()]),
 );
 
+// Whose something is (`{{name, possessive}} limits`): "Priya's", and "Kids'"
+// for a name ending in s (DESIGN.md#the-limits-editor). `mark` is the
+// apostrophe, where the entry's others are curly (`possessive(mark: ’)`).
+// `possessiveEnding` is the ending alone, after a name in markup of its own.
+// Only English's entries ask for them: another language words it its own way.
+type Mark = { mark?: string };
+const ending = (name: string, { mark = "'" }: Mark) => (/s$/i.test(name) ? mark : `${mark}s`);
+i18next.services.formatter?.add("possessive", (name: string, _, options: Mark) => name + ending(name, options));
+i18next.services.formatter?.add("possessiveEnding", (name: string, _, options: Mark) => ending(name, options));
+
 /** The later areas asked for so far: a new language fetches them too, before it shows. */
 const wanted = new Set<LaterArea>();
 /** Each language's later area fetched, or being fetched: "en/settings". */

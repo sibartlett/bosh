@@ -417,7 +417,8 @@ impl Setup {
 }
 
 /// What `changes` has told of libraries: those that got a folder, and those
-/// whose titles got or lost a copy, each time.
+/// whose titles got or lost a copy, each time. A recording's are all told
+/// once it has [stopped](Setup::until_stopped), not once it's written.
 fn libraries_told(changes: &mut tokio::sync::broadcast::Receiver<RecordingChange>) -> (Vec<Uuid>, Vec<Vec<Uuid>>) {
     let (mut folders, mut copies) = (Vec::new(), Vec::new());
     while let Ok(change) = changes.try_recv() {
@@ -646,6 +647,7 @@ async fn a_recording_fails_over_mid_way_and_is_imported_as_a_copy() {
     s.until_state(id, RecordingState::Recorded).await;
 
     // The recordings' folder is one of the library's now, with a title in it.
+    s.until_stopped().await;
     assert_eq!(libraries_told(&mut changes), (vec![s.shows], vec![vec![s.shows]]));
 
     let done = s.recordings.recording(&sam(), id).await.unwrap();
@@ -749,6 +751,7 @@ async fn a_rule_keeps_its_latest_or_what_its_profile_has_not_watched() {
     }
     // The first went once the third came.
     until_told(&mut changes, planned[0], RecordingState::Deleted).await;
+    s.until_stopped().await;
     let (folders, copies) = libraries_told(&mut told);
     assert_eq!(folders, [s.shows], "the first added the folder, for all three");
     assert_eq!(copies, vec![vec![s.shows]; 4], "three came, and one went");
@@ -791,6 +794,7 @@ async fn a_deleted_recording_is_told_to_the_library_its_copy_was_in() {
     )
     .await;
     assert_eq!(s.recordings.recording(&sam(), planned[0]).await.unwrap().work, Some(harbor));
+    s.until_stopped().await;
     let mut changes = s.recordings.changes();
     s.recordings.remove_recording(&sam(), planned[0]).await.unwrap();
     assert_eq!(libraries_told(&mut changes), (vec![], vec![vec![s.shows]]));

@@ -6584,6 +6584,11 @@
     const langOf = (id) => (workLang[id] ? ` lang="${workLang[id]}" dir="auto"` : "");
     const titleLangOf = (id) => (workLang[id] ? ` lang="${workLang[id]}"` : "");
     const titleText = (id, html) => (workLang[id] ? `<bdi>${html}</bdi>` : html);
+    // Whose something is: "Priya's", and "Kids'" for a name ending in s.
+    // `mark` is the apostrophe the words around it use.
+    function possessive(name, mark = "'") {
+      return /s$/i.test(name) ? `${name}${mark}` : `${name}${mark}s`;
+    }
     function escapeText(value) {
       return String(value)
         .replaceAll("&", "&amp;")

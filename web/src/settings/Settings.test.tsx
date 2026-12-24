@@ -565,7 +565,7 @@ test("libraries move in order, and removing one asks first and says so once", as
   await waitFor(() =>
     expect(sentTo(sent, "PUT /api/v1/libraries/order")[0]?.body).toEqual({ libraries: ["l2", "l1"] }),
   );
-  const list = screen.getByRole("list", { name: "Shows's folders" }).closest("ol") as HTMLElement;
+  const list = screen.getByRole("list", { name: "Shows' folders" }).closest("ol") as HTMLElement;
   await waitFor(() =>
     expect(
       within(list)

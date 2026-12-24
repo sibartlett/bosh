@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { stopTv, turnOnTv } from "../shell/tv";
 import { events, serve, start, type Handler } from "../testing";
-import { ageOf, birthdayAge, nextBirthday, ratingFor } from "./data";
+import { ageOf, birthdayAge, countryInWords, nextBirthday, ratingFor } from "./data";
 import { forgetLabelsOpened, labelsLine } from "./Labels";
 import { forgetSeesOpened } from "./SeesPanel";
 import { limitsServer, ratings } from "./testing";
@@ -129,6 +129,23 @@ test("a birthday's age goes up as its month begins in the server's time zone, as
   start(kidsPage);
   expect(await screen.findByText("Kids is held to age 10.")).toBeTruthy();
   expect(screen.getByText("11 on March 1, 2028, and the limit ends at 21.")).toBeTruthy();
+});
+
+test("an age's readout names the country as What Kids sees does (#491)", async () => {
+  const server = limitsServer(KIDS, { age: { how: "age", age: 9 } });
+  signedIn(server.routes, { ...owner, server: { country: "GB" } });
+  start(kidsPage);
+  expect(await screen.findByText(/About PG in the UK\./)).toBeTruthy();
+  const panel = await screen.findByRole("complementary", { name: "Kids' limits, in short" });
+  expect(await within(panel).findByText(/\(PG in the UK\)/)).toBeTruthy();
+});
+
+test("a country is named in the server's words, or by its code where it has none", () => {
+  expect(countryInWords("GB")).toBe("the UK");
+  expect(countryInWords("us")).toBe("the US");
+  expect(countryInWords("NL")).toBe("the Netherlands");
+  expect(countryInWords("DE")).toBe("Germany");
+  expect(countryInWords("XX")).toBe("XX");
 });
 
 test("the labels' summary leaves idle labels out", () => {
@@ -350,7 +367,7 @@ test("What Kids sees: the count, the limits in two groups leading to where each 
   const server = limitsServer(KIDS, { age: { how: "age", age: 9 } });
   signedIn(server.routes);
   start(kidsPage);
-  const panel = await screen.findByRole("complementary", { name: "Kids's limits, in short" });
+  const panel = await screen.findByRole("complementary", { name: "Kids' limits, in short" });
   expect(within(panel).getByRole("heading", { name: "What Kids sees" })).toBeTruthy();
   const guide = () => screen.getByRole("link", { name: /^Guide / }).getAttribute("href");
   expect(guide()).toBe("https://bosh.media/docs/managing-your-household/viewing-limits/");
@@ -369,7 +386,7 @@ test("What Kids sees: the count, the limits in two groups leading to where each 
   expect(screen.getByRole("link", { name: "Can do" }).getAttribute("aria-current")).toBe("page");
   expect(guide()).toBe("https://bosh.media/docs/managing-your-household/download-permissions/");
   // The panel stays beside every tab, and Check a title with it.
-  const still = screen.getByRole("complementary", { name: "Kids's limits, in short" });
+  const still = screen.getByRole("complementary", { name: "Kids' limits, in short" });
   await userEvent.type(within(still).getByRole("searchbox", { name: "Check a title" }), "Tenet");
   await userEvent.click(await within(still).findByRole("button", { name: /Tenet/ }));
   expect(await within(still).findByText("Hidden from Kids")).toBeTruthy();
@@ -410,7 +427,7 @@ test("What … sees shows the age line as the server words it, dates and all (#2
     }),
   });
   start(kidsPage);
-  const panel = await screen.findByRole("complementary", { name: "Kids's limits, in short" });
+  const panel = await screen.findByRole("complementary", { name: "Kids' limits, in short" });
   expect(await within(panel).findByText(said)).toBeTruthy();
 });
 
@@ -553,7 +570,7 @@ test("on a phone the panel is on Sees only, closed to its count, and a line clos
   onPhone();
   signedIn(limitsServer(KIDS, { age: { how: "age", age: 9 } }).routes);
   start(kidsPage);
-  const panel = await screen.findByRole("complementary", { name: "Kids's limits, in short" });
+  const panel = await screen.findByRole("complementary", { name: "Kids' limits, in short" });
   expect(await within(panel).findByText("96")).toBeTruthy();
   // Closed: the count and the bar, and More.
   const more = within(panel).getByRole("button", { name: "More" });
@@ -567,10 +584,10 @@ test("on a phone the panel is on Sees only, closed to its count, and a line clos
   // A line to Can do: the panel isn't there, and the section takes focus.
   await userEvent.click(within(panel).getByRole("link", { name: /^Downloads on any device\./ }));
   await waitFor(() => expect(document.activeElement?.textContent).toBe("Downloads"));
-  expect(screen.queryByRole("complementary", { name: "Kids's limits, in short" })).toBeNull();
+  expect(screen.queryByRole("complementary", { name: "Kids' limits, in short" })).toBeNull();
   // Back on Sees, it's closed again.
   await userEvent.click(screen.getByRole("link", { name: "Sees" }));
-  const again = await screen.findByRole("complementary", { name: "Kids's limits, in short" });
+  const again = await screen.findByRole("complementary", { name: "Kids' limits, in short" });
   expect(within(again).getByRole("button", { name: "More" }).getAttribute("aria-expanded")).toBe("false");
 });
 
@@ -580,7 +597,7 @@ test("a TV keeps the panel beside every tab, whatever its width", async () => {
   try {
     signedIn(limitsServer(KIDS).routes);
     start(`${kidsPage}/can-do`);
-    const panel = await screen.findByRole("complementary", { name: "Kids's limits, in short" });
+    const panel = await screen.findByRole("complementary", { name: "Kids' limits, in short" });
     expect(within(panel).queryByRole("button", { name: "More" })).toBeNull();
     expect(await screen.findByRole("heading", { name: "Playing" })).toBeTruthy();
   } finally {
@@ -612,7 +629,7 @@ test("the main profile's lines sit in their groups: what it sees with Sees, what
     }),
   });
   start(kidsPage);
-  const panel = await screen.findByRole("complementary", { name: "Kids's limits, in short" });
+  const panel = await screen.findByRole("complementary", { name: "Kids' limits, in short" });
   const group = await within(panel).findByRole("group", { name: "What Kids can do" });
   expect(within(group).getByText("Only copies that play as they are.")).toBeTruthy();
   expect(within(group).queryByText("Works rated up to 15 in the UK.")).toBeNull();

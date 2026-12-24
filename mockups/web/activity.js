@@ -409,7 +409,7 @@
           <tbody>${s.io.map(([k, a, b]) => `<tr><th scope="row">${k}</th><td>${esc(a)}</td><td>${esc(b || "—")}</td></tr>`).join("")}</tbody></table>
         ${s.by ? `<p class="hint">${esc(s.by)}</p>` : ""}
         <h3>Quality and the way here</h3>
-        <dl class="sess-facts"><dt>Chosen</dt><dd>${esc(s.chosen)}</dd><dt>Playing</dt><dd>${esc(s.playing)}</dd>${s.step ? `<dt>Last step</dt><dd>${esc(s.step)}</dd>` : ""}<dt>Network</dt><dd>${esc(s.way)}${s.address ? `, ${PLC().place(s.address).kind === "country" ? PLC().line(s.address) : `<span class="mono">${esc(s.address)}</span>`}` : ""}</dd>${s.device.note ? `<dt>Device</dt><dd>${esc(s.device.note)}</dd>` : ""}${s.live ? `<dt>Channel</dt><dd>${esc(s.live.channel)}, from ${esc(s.live.provider)}’s ${esc(s.live.feed)} feed</dd>` : `<dt>Copy</dt><dd>${esc(s.copy)}, in ${esc(s.fromLibrary)} on ${esc(s.from)}</dd>`}<dt>Started</dt><dd>${nowPlus(-s.at - 120)}</dd></dl>
+        <dl class="sess-facts"><dt>Chosen</dt><dd>${esc(s.chosen)}</dd><dt>Playing</dt><dd>${esc(s.playing)}</dd>${s.step ? `<dt>Last step</dt><dd>${esc(s.step)}</dd>` : ""}<dt>Network</dt><dd>${esc(s.way)}${s.address ? `, ${PLC().place(s.address).kind === "country" ? PLC().line(s.address) : `<span class="mono">${esc(s.address)}</span>`}` : ""}</dd>${s.device.note ? `<dt>Device</dt><dd>${esc(s.device.note)}</dd>` : ""}${s.live ? `<dt>Channel</dt><dd>${esc(s.live.channel)}, from ${esc(possessive(s.live.provider, "’"))} ${esc(s.live.feed)} feed</dd>` : `<dt>Copy</dt><dd>${esc(s.copy)}, in ${esc(s.fromLibrary)} on ${esc(s.from)}</dd>`}<dt>Started</dt><dd>${nowPlus(-s.at - 120)}</dd></dl>
       </div>
     </li>`;
   }
@@ -593,7 +593,7 @@
           ? `${esc(who)} sees it in the player.`
           : `${esc(s.device.app.replace(/ [\d.]+$/, ""))} shows it where it can; it stops either way.`;
     A.openDialog(
-      `${A.closeX()}<h2 id="adm-dialog-title">Stop ${esc(who)}’s ${esc(s.work.title)}?</h2>
+      `${A.closeX()}<h2 id="adm-dialog-title">Stop ${esc(possessive(who, "’"))} ${esc(s.work.title)}?</h2>
       <p class="dialog-lede">It stops on ${esc(s.device.name)}, where it is. ${esc(who)} can play it again from there.</p>
       <form id="stop-form" novalidate>
         <fieldset class="choice" style="margin-top:20px;border:0;padding:0"${s.device.type === "cast" ? " disabled" : ""}><legend>A message for ${esc(who)}</legend>

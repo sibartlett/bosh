@@ -203,7 +203,16 @@
       case "unreach":
         return pick(0, ["bad", "Nothing answered", `The phone couldn’t open ${n}`], true);
       case "cert":
-        return pick(1, ["bad", "The certificate isn’t valid", `The phone warned about ${n}’s certificate`], true);
+        return pick(
+          1,
+          // The ending goes by the address itself, not the markup around it.
+          [
+            "bad",
+            "The certificate isn’t valid",
+            `The phone warned about ${n}${possessive(AD.name, "’").slice(AD.name.length)} certificate`,
+          ],
+          true,
+        );
       case "other":
         return pick(2, ["bad", "Another server answered", "It didn’t sign as this Bosh"], true);
       case "slow":

@@ -273,7 +273,6 @@
   // At step 4 (watch history) the sample has read Simon's and Alex's, if they're coming.
   const historyDone = () => coming().filter((p) => p.id === "simon" || p.id === "alex");
   const notYet = () => coming().filter((p) => !historyDone().includes(p));
-  const poss = (n) => esc(n) + (/s$/.test(n) ? "'" : "'s");
   const coming = () =>
     PEOPLE.filter((p) => M.becomes[p.id] !== "out" && !(p.pin && !M.pins[p.id] && p.plex !== "owner"));
   const fateOf = (l) => (M.asked[l.id] ? "new" : l.fate);
@@ -491,7 +490,7 @@
   // What each Home user becomes. A member with their own Plex account may
   // also become an account of their own; a name already here can be joined.
   function pinField(p) {
-    return `<form class="mv-pin-form" data-mv-pin="${p.id}" novalidate><div class="field"><label for="mv-pin-${p.id}">${esc(p.name)}'s Plex PIN</label><div class="row"><input id="mv-pin-${p.id}" class="mono mv-pin-input" data-tv-first inputmode="numeric" maxlength="4" autocomplete="off" aria-describedby="mv-pin-${p.id}-hint" value="${typed(`mv-pin-${p.id}`)}"><button class="btn secondary">Check with Plex</button></div><p class="hint" id="mv-pin-${p.id}-hint">Plex asks for it before Bosh can read what ${esc(p.name)} watched. Ask them to type it, or leave them out.</p></div></form>`;
+    return `<form class="mv-pin-form" data-mv-pin="${p.id}" novalidate><div class="field"><label for="mv-pin-${p.id}">${esc(possessive(p.name))} Plex PIN</label><div class="row"><input id="mv-pin-${p.id}" class="mono mv-pin-input" data-tv-first inputmode="numeric" maxlength="4" autocomplete="off" aria-describedby="mv-pin-${p.id}-hint" value="${typed(`mv-pin-${p.id}`)}"><button class="btn secondary">Check with Plex</button></div><p class="hint" id="mv-pin-${p.id}-hint">Plex asks for it before Bosh can read what ${esc(p.name)} watched. Ask them to type it, or leave them out.</p></div></form>`;
   }
   function personRow(p) {
     const b = M.becomes[p.id],
@@ -519,13 +518,13 @@
         ${val === "account" ? `<p class="hint">Bosh makes ${esc(p.name)} an account with what they watched, and a link to choose a password. They sign in as themselves; nobody switches to them.</p>` : val === "here" ? `<p class="hint">${esc(p.here)} keeps its own limits and gains Plex's history.</p>` : ""}</div>`;
     }
     const limits = p.age
-      ? `<ul class="mv-limits" aria-label="${esc(p.name)}'s limits"><li>${svg("lock")}Up to age ${p.age}, from Plex's ${p.preset}</li><li>${svg("folder")}Opens ${esc(p.libs)}, as Plex shared</li>${p.never ? `<li>${svg("mvTag")}<span>Never shows what's labeled ${A.namesIn(esc(p.never), [p.never])}</span></li>` : ""}</ul>`
+      ? `<ul class="mv-limits" aria-label="${esc(possessive(p.name))} limits"><li>${svg("lock")}Up to age ${p.age}, from Plex's ${p.preset}</li><li>${svg("folder")}Opens ${esc(p.libs)}, as Plex shared</li>${p.never ? `<li>${svg("mvTag")}<span>Never shows what's labeled ${A.namesIn(esc(p.never), [p.never])}</span></li>` : ""}</ul>`
       : p.plex === "owner"
         ? ""
-        : `<ul class="mv-limits" aria-label="${esc(p.name)}'s limits"><li>${svg("check")}No limits on Plex, so none here</li></ul>`;
+        : `<ul class="mv-limits" aria-label="${esc(possessive(p.name))} limits"><li>${svg("check")}No limits on Plex, so none here</li></ul>`;
     const pin =
       p.pin && p.plex !== "owner" && !out
-        ? `<div class="mv-pin-row">${M.pins[p.id] ? `<p class="mv-pin-ok">${svg("check")}<span>${esc(p.name)}'s Plex PIN, checked with Plex. It becomes the profile's PIN.</span><button type="button" class="link-btn" data-mv-pin-clear="${p.id}">Change</button></p>` : pinField(p)}</div>`
+        ? `<div class="mv-pin-row">${M.pins[p.id] ? `<p class="mv-pin-ok">${svg("check")}<span>${esc(possessive(p.name))} Plex PIN, checked with Plex. It becomes the profile's PIN.</span><button type="button" class="link-btn" data-mv-pin-clear="${p.id}">Change</button></p>` : pinField(p)}</div>`
         : "";
     return `<li class="mv-person${out ? " is-off" : ""}${pinMissing && !out ? " is-look" : ""}">
       <div class="mv-person-head">${avatar(p)}<div class="mv-person-title"><h3>${esc(p.name)}</h3><p>${kind}</p></div>${pinMissing && !out ? '<span class="pill mv-look">Needs a PIN</span>' : ""}</div>
@@ -581,7 +580,7 @@
       "Photos: Bosh has no photos",
       ...PEOPLE.filter((p) => !c.people.includes(p)).map(
         (p) =>
-          `${esc(p.name)}${M.becomes[p.id] === "out" ? ", left out" : `: Plex asks for ${esc(p.name)}'s PIN. ${correction("people", p, "Enter PIN")}`}`,
+          `${esc(p.name)}${M.becomes[p.id] === "out" ? ", left out" : `: Plex asks for ${esc(possessive(p.name))} PIN. ${correction("people", p, "Enter PIN")}`}`,
       ),
       `${and(FRIENDS)}: friends, not Home`,
     ];
@@ -593,7 +592,7 @@
     const comes = pickUp
       ? [
           M.at === 4 && notYet().length
-            ? ["mvPlayed", `${and(notYet().map((p) => poss(p.name)))} watch history, which hadn't come yet`]
+            ? ["mvPlayed", `${and(notYet().map((p) => esc(possessive(p.name))))} watch history, which hadn't come yet`]
             : null,
           [
             "mvStack",
@@ -757,7 +756,7 @@
     const done = M.at,
       total = RUN.length;
     const head = stopped
-      ? `<div class="notice trouble" role="status">${svg("pause")}<div><p><strong>Stopped by Simon at 3:36 PM.</strong> What came over stays: ${M.at ? andS([...RUN.slice(0, M.at).map((s) => s.came), ...(M.at === 4 && historyDone().length ? [`${and(historyDone().map((p) => poss(p.name)))} watch history`] : [])]) : "nothing yet"}. Moving in again picks up from here, bringing nothing twice.</p><div class="row-actions"><button type="button" class="btn primary" data-mv-again>${svg("mvMove")}Move in again</button><a class="btn quiet" href="${at}/report">See what came over</a></div></div></div>`
+      ? `<div class="notice trouble" role="status">${svg("pause")}<div><p><strong>Stopped by Simon at 3:36 PM.</strong> What came over stays: ${M.at ? andS([...RUN.slice(0, M.at).map((s) => s.came), ...(M.at === 4 && historyDone().length ? [`${and(historyDone().map((p) => esc(possessive(p.name))))} watch history`] : [])]) : "nothing yet"}. Moving in again picks up from here, bringing nothing twice.</p><div class="row-actions"><button type="button" class="btn primary" data-mv-again>${svg("mvMove")}Move in again</button><a class="btn quiet" href="${at}/report">See what came over</a></div></div></div>`
       : waiting
         ? `<div class="notice trouble" role="status">${svg("offline")}<div><p><strong>Waiting for Plex.</strong> It stopped answering at ${PLEX.address} at 3:31 PM. Bosh asks again every minute and goes on from where it was; nothing is lost meanwhile. If Plex is restarting or updating, this carries on by itself.</p><div class="row-actions"><button type="button" class="btn secondary" data-mv-trynow>Try now</button></div></div></div>`
         : signin
@@ -958,7 +957,7 @@
         );
       if (fixing) {
         const folder = sub2 === "libraries";
-        const title = folder ? "Choose a folder for " + fixing.name : "Enter " + fixing.name + "’s PIN";
+        const title = folder ? "Choose a folder for " + fixing.name : `Enter ${possessive(fixing.name, "’")} PIN`;
         return (
           A.areaHead("moving-in", { title, back: [review, "Back to review"] }) +
           (folder ? folderLine(fixing) : pinField(fixing))
@@ -1358,7 +1357,7 @@
         if (input.value === "0000") {
           b.textContent = "Check with Plex";
           b.removeAttribute("aria-disabled");
-          return bad(input, `Plex says that isn't ${PEOPLE.find((p) => p.id === id).name}'s PIN.`);
+          return bad(input, `Plex says that isn't ${possessive(PEOPLE.find((p) => p.id === id).name)} PIN.`);
         }
         M.pins[id] = "checked";
         delete M.typed[`mv-pin-${id}`];

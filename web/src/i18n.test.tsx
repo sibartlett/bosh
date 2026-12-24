@@ -55,6 +55,13 @@ function keys(tree: Tree, prefix = ""): string[] {
   );
 }
 
+/** Some words' entries, each its key from `prefix` on and its text. */
+function leaves(tree: Tree, prefix: string): [string, string][] {
+  return Object.entries(tree).flatMap(([key, value]) =>
+    typeof value === "string" ? [[`${prefix}${key}`, value] as [string, string]] : leaves(value, `${prefix}${key}.`),
+  );
+}
+
 // A plural, or an ordinal ("1st", "2nd": `_ordinal_one`, …), by its base key.
 const plural = /(_ordinal)?_(zero|one|two|few|many|other)$/;
 const later = new Set<string>(LATER);
@@ -186,12 +193,6 @@ describe("the English catalog", () => {
   });
 
   it("has no command or setting in an entry: those are the code's, the same in every language", () => {
-    const leaves = (tree: Tree, prefix: string): [string, string][] =>
-      Object.entries(tree).flatMap(([key, value]) =>
-        typeof value === "string"
-          ? [[`${prefix}${key}`, value] as [string, string]]
-          : leaves(value, `${prefix}${key}.`),
-      );
     const commands = [...english].flatMap(([area, { tree }]) =>
       // An option (`--listen`), a device (`/dev/dri`), a setting (`network_mode: host`), or a file or folder in code.
       leaves(tree, `${area}:`)
@@ -199,6 +200,15 @@ describe("the English catalog", () => {
         .map(([key]) => key),
     );
     expect(commands).toEqual([]);
+  });
+
+  it("writes whose something is through `possessive`, never a name and an 's of its own", () => {
+    const own = [...english].flatMap(([area, { tree }]) =>
+      leaves(tree, `${area}:`)
+        .filter(([, text]) => /\}\}(<\/\w+>)?['’]/.test(text))
+        .map(([key]) => key),
+    );
+    expect(own).toEqual([]);
   });
 
   it("has a later area's words in a file of its own, and only a later area's early", () => {
@@ -420,5 +430,30 @@ describe("the language", () => {
     // Only English ships: always English.
     expect(shippedLanguages()).toEqual(["en"]);
     expect(shownLanguage("nl", "de", ["de"])).toBe("en");
+  });
+});
+
+describe("whose something is", () => {
+  const limits = (name: string) => t("limits:tabs.label", { name });
+  const downloads = (name: string) => t("downloads:whose", { name });
+
+  it("adds only an apostrophe to a name ending in s (DESIGN.md#the-limits-editor)", () => {
+    expect(limits("Kids")).toBe("Kids' limits");
+    expect(limits("KIDS")).toBe("KIDS' limits");
+    expect(limits("Priya")).toBe("Priya's limits");
+    // The apostrophe the entry's others are.
+    expect(downloads("Kids")).toBe("Kids’");
+    expect(downloads("Robin")).toBe("Robin’s");
+  });
+
+  it("ends a name in markup of its own the same way", () => {
+    const warned = (name: string) => t("settings:address.away.step.certificateMore", { name });
+    expect(warned("films.example.com")).toBe("The phone warned about <mono>films.example.com</mono>’s certificate");
+    expect(warned("films.example.rs")).toBe("The phone warned about <mono>films.example.rs</mono>’ certificate");
+  });
+
+  it("leaves names ending in other letters or scripts whole", () => {
+    for (const name of ["Aleš", "Ales\u030C", "Strauß", "Νίκος", "Борис", "小明", "نور", "R2-D2", "Kids 2", "Max", ""])
+      expect(limits(name)).toBe(`${name}'s limits`);
   });
 });

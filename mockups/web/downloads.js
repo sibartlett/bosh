@@ -103,7 +103,6 @@
     setTimeout(() => (live.textContent = text), 60);
   };
   const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
-  const poss = (name) => (name.endsWith("s") ? `${name}’` : `${name}’s`);
   // Whose a set of downloads is, this profile's first: "4 of yours and 6 of
   // Robin’s".
   function byWhom(list) {
@@ -111,7 +110,7 @@
     list.forEach((d) => counts.set(d.profile, (counts.get(d.profile) || 0) + 1));
     const parts = [...counts]
       .sort(([a], [b]) => (b === me()) - (a === me()))
-      .map(([id, n]) => `${n} of ${id === me() ? "yours" : esc(poss(profileName(id)))}`);
+      .map(([id, n]) => `${n} of ${id === me() ? "yours" : esc(possessive(profileName(id), "’"))}`);
     return H.listOf(parts);
   }
   const gb = (n) => (n >= 10 ? `${Math.round(n)} GB` : `${n.toFixed(1)} GB`);
@@ -460,7 +459,7 @@
     return s.code ? `${s.show} ${s.code}` : s.title;
   };
   // Another profile's says whose: "Alex’s Heat".
-  const whoseName = (d) => (own(d) ? fullName(d) : `${poss(profileName(d.profile))} ${fullName(d)}`);
+  const whoseName = (d) => (own(d) ? fullName(d) : `${possessive(profileName(d.profile), "’")} ${fullName(d)}`);
 
   /* ---------- The control's words ---------- */
   // What the button says, and the line under the menu's title.
@@ -1308,7 +1307,7 @@
         ? `Its ${plural(n, "download")} end: ${byWhom(list)}. They go from it the next time Bosh opens there. `
         : profs.has(me())
           ? `Its ${plural(n, "download")} end, and go from it the next time Bosh opens there. `
-          : `Its ${plural(n, "download")} end, all ${esc(poss(profileName(list[0].profile)))}, and go from it the next time Bosh opens there. `;
+          : `Its ${plural(n, "download")} end, all ${esc(possessive(profileName(list[0].profile), "’"))}, and go from it the next time Bosh opens there. `;
     // A profile that downloads only on chosen devices loses this one from
     // its list, and it comes back as a new device, not on it.
     const narrowed = H.accountOf(account)
@@ -1612,7 +1611,7 @@
             ? `Converting ${d.pct}%`
             : words(d).label
         : d === firstReady
-          ? `Waiting · it downloads once ${manager() ? `${esc(poss(profileName(behind.profile)))} download` : "another profile’s download"} is done`
+          ? `Waiting · it downloads once ${manager() ? `${esc(possessive(profileName(behind.profile), "’"))} download` : "another profile’s download"} is done`
           : words(d).line;
     const pushHint =
       push === "blocked" ? "Blocked in this browser’s settings." : push === "refused" ? refusedWhy[refuse] || "" : "";
