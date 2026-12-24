@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use futures::future::{BoxFuture, FutureExt, Shared};
 use parking_lot::Mutex;
@@ -1421,7 +1421,7 @@ impl FontDirs {
         let (some, tried) = (kept_fonts(&self.some), self.some.join("tried"));
         let since = std::fs::metadata(&tried).and_then(|tried| tried.modified()).ok().and_then(|at| at.elapsed().ok());
         let again = some.is_some() && since.is_some_and(|since| since >= FONTS_KEPT);
-        (some, again && std::fs::write(tried, b"").is_ok())
+        (some, again && crate::util::mark_written(&tried).is_ok())
     }
 }
 
@@ -2121,9 +2121,7 @@ pub(crate) async fn kept_fresh<T>(work: impl Future<Output = T>, every: Duration
 /// Marks the files `parts` as being written.
 fn mark_written(parts: &[&Path]) {
     for part in parts {
-        if let Ok(file) = std::fs::File::options().write(true).open(part) {
-            let _ = file.set_modified(SystemTime::now());
-        }
+        let _ = crate::util::mark_written(part);
     }
 }
 
@@ -2509,6 +2507,8 @@ impl Drop for Lock<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::SystemTime;
+
     use super::*;
     use crate::testing::{eventually, program};
     use crate::util::file_key;
@@ -4401,7 +4401,8 @@ Hi
         an_hour_later();
         assert_eq!(extractor.attached_fonts(&file).await, some);
         assert_eq!(extractor.attached_fonts(&file).await, some);
-        eventually(|| spot.hits() == 4 && idle()).await;
+        eventually(|| spot.hits() >= 4 && idle()).await;
+        assert_eq!(spot.hits(), 4, "tried again by one job alone");
         assert_eq!(names(&some), ["0.otf", "1.ttf"]);
 
         // More than one was, and the disk reads some of them: those are added,
@@ -4411,7 +4412,8 @@ Hi
         std::fs::write(&in_use, b"").unwrap();
         an_hour_later();
         assert_eq!(extractor.attached_fonts(&file).await, some);
-        eventually(|| spot.hits() == 6 && idle()).await;
+        eventually(|| spot.hits() >= 6 && idle()).await;
+        assert_eq!(spot.hits(), 6);
         assert_eq!(names(&some), ["0.otf", "1.ttf"]);
         assert!(in_use.exists());
 

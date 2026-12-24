@@ -373,7 +373,8 @@ mod tests {
         let fingerprinter = Arc::new(fingerprinter_with(dir.path(), crate::testing::hanging(dir.path()), 2));
         std::fs::create_dir(dir.path().join("hung")).unwrap();
         let file = |name: &str| {
-            let film = dir.path().join(name);
+            // The system's own separators: the stand-in looks for the folder.
+            let film = name.split('/').fold(dir.path().to_owned(), |path, part| path.join(part));
             std::fs::write(&film, b"not really a film").unwrap();
             film.to_string_lossy().into_owned()
         };

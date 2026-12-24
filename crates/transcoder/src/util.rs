@@ -63,9 +63,15 @@ pub fn touch(path: &Path) {
     let recent = std::fs::metadata(path)
         .and_then(|m| m.modified())
         .is_ok_and(|t| t.elapsed().map(|age| age < EVERY).unwrap_or(true));
-    if !recent && let Ok(file) = std::fs::File::options().write(true).open(path) {
-        let _ = file.set_modified(SystemTime::now());
+    if !recent {
+        let _ = mark_written(path);
     }
+}
+
+/// Has the file at `path` last written now. Writing nothing to an empty one
+/// may leave its time as it was (on Windows).
+pub fn mark_written(path: &Path) -> std::io::Result<()> {
+    std::fs::File::options().write(true).open(path)?.set_modified(SystemTime::now())
 }
 
 /// Seconds with millisecond precision, the way ffmpeg expects time arguments.
