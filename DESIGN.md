@@ -6059,9 +6059,13 @@ a `muted` line and a secondary button:
   which has what to check for Docker's gateway. Then **Trust 127.0.0.1**,
   never primary.
 - **On the internet** (`away-proxy-internet`), known only once a phone
-  came through it: in the button's place, "To trust it, add it in Reverse
-  proxies. A service in front of Bosh has many addresses, so add them
-  all." [Reverse proxies](#reverse-proxies) asks again there.
+  came through it. It may be a service someone uses but doesn't run, so
+  there it says "Trust it only if it's a proxy you run, or a service
+  you've put in front of Bosh.", then what Bosh believes as above. It
+  leaves out "Not sure, or Bosh runs in Docker?". In the button's place,
+  "To trust it, add it in Reverse proxies. A service in front of Bosh has
+  many addresses, so add them all." [Reverse proxies](#reverse-proxies)
+  asks again there.
 - **Several proxies** (`away-proxy-another`): one at a time. The one the
   phone came through comes before this browser's own, and that before the
   one noticed lately.

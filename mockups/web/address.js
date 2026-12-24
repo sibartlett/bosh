@@ -359,10 +359,16 @@
       : net
         ? `<p>To trust it, add it in <a class="ad-guide" href="#settings/network">Reverse proxies</a>. A service in front of Bosh has many addresses, so add them all.</p>`
         : `<button type="button" class="btn secondary small" ${attr}>Trust ${esc(ip)}</button>`;
+    // On the internet it may be a service someone uses but doesn't run, and it's never Docker's gateway.
+    const only = net
+        ? "Trust it only if it’s a proxy you run, or a service you’ve put in front of Bosh."
+        : "Trust it only if you run a proxy there.",
+      unsure = net
+        ? ""
+        : `<p>Not sure, or Bosh runs in Docker? Leave it until you’ve read ${guide("trust-the-proxy", "how to tell if it’s yours")}.</p>`;
     return notice(
       `Is ${mono(ip)} your proxy?`,
-      `<p>Trust it only if you run a proxy there. Bosh believes whatever a trusted proxy says about where people are, so the wrong one could pass a stranger off as someone at home.</p>
-      <p>Not sure, or Bosh runs in Docker? Leave it until you’ve read ${guide("trust-the-proxy", "how to tell if it’s yours")}.</p>${how}`,
+      `<p>${only} Bosh believes whatever a trusted proxy says about where people are, so the wrong one could pass a stranger off as someone at home.</p>${unsure}${how}`,
     );
   }
 

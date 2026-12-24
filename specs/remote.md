@@ -457,7 +457,8 @@ home from one away, so the check doesn't run and can't pass.
   failed, so it never counts toward `away_unreachable`. It ends once
   that proxy is on the list, however it got there, or after a day.
 - **Trusting it** follows [Named proxies](#named-proxies)' rules: the owner
-  alone, one on the internet only in Reverse proxies, which asks again,
+  alone, one on the internet only in Reverse proxies, which asks again (it
+  may be a service the owner put in front of Bosh, not a proxy they run),
   and where the configuration sets the list, there. Trusted from the
   check, it goes on with it: the code that's open, its 10 minutes started
   again, else a new one.
