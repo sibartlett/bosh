@@ -52378,7 +52378,7 @@
             "properties": {
               "gateway": {
                 "type": "boolean",
-                "description": "Bosh runs in a container and this is its own gateway, which other\nconnections come from too: not to be trusted with one press."
+                "description": "Bosh runs in a container and this is its own default gateway, or\nDocker Desktop's address, which other connections come from too:\nnot to be trusted with one press."
               }
             }
           }

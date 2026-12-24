@@ -5807,9 +5807,10 @@ own address through the proxies listed here, and through no others."
   count as away." Bosh's address's checks offer the same trust
   ([Bosh's address](#boshs-address)).
 - **Docker's gateway** (`docker`): when Bosh runs in a container and the
-  address is its own default gateway, other connections can arrive from it
-  too, so one press doesn't trust it. There's no button: the words end at
-  the guide's link. The field still takes it.
+  address is its own default gateway, or Docker Desktop's 192.168.65.1,
+  other connections can arrive from it too, so one press doesn't trust it.
+  There's no button: the words end at the guide's link. The field still
+  takes it.
 - **Set by the server's configuration** (`bosh.toml`,
   `BOSH_TRUSTED_PROXIES` or `--trusted-proxies`): the rows without
   Remove, no field, and a `muted` line with a lock naming where it's set
@@ -6086,8 +6087,8 @@ a `muted` line and a secondary button:
   many addresses, so add them all." [Reverse proxies](#reverse-proxies)
   asks again there.
 - **Docker's gateway** (`away-proxy-docker`), when Bosh runs in a container
-  and the address is its own default gateway: other connections can arrive
-  from it too, so there's no button. "To trust it, add it in Reverse
+  and the address is its own default gateway, or Docker Desktop's: other
+  connections can arrive from it too, so there's no button. "To trust it, add it in Reverse
   proxies." follows the guide's link.
 - **Several proxies** (`away-proxy-another`): one at a time. The one the
   phone came through comes before this browser's own, and that before the

@@ -55,8 +55,9 @@ pub(crate) struct ProxyAddress {
 pub(crate) struct SuggestedProxy {
     #[serde(flatten)]
     at: ProxyAddress,
-    /// Bosh runs in a container and this is its own gateway, which other
-    /// connections come from too: not to be trusted with one press.
+    /// Bosh runs in a container and this is its own default gateway, or
+    /// Docker Desktop's address, which other connections come from too:
+    /// not to be trusted with one press.
     gateway: bool,
 }
 

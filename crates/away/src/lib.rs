@@ -747,6 +747,7 @@ impl Away {
         let now = self.now();
         let found = |outcome| AwayReport::new(outcome, FoundBy::Phone, now, name.clone());
         let through = |outcome, proxy: IpAddr| AwayReport { proxy: Some(proxy.to_string()), ..found(outcome) };
+        let was;
         let (id, report, started) = {
             let mut guard = lock(&self.0.open);
             names_open(&mut guard, key)?;
@@ -758,9 +759,12 @@ impl Away {
                 }
                 return Err(PhoneRefused::Expired);
             }
-            open.check.again = false;
-            open.untrusted = None;
+            if !hidden {
+                open.check.again = false;
+                open.untrusted = None;
+            }
             let id = open.check.id.clone();
+            was = (open.check.opened_at, open.check.phase);
             match at {
                 PhoneAt::Lan => {
                     open.check.phase = Phase::AtHome;
@@ -789,8 +793,8 @@ impl Away {
         if let Err(err) = self.change(|kept| kept.away = Some(report)).await {
             tracing::error!("the check from away's result can't be kept: {err}");
         } else if hidden && let Some(open) = lock(&self.0.open).as_mut().filter(|open| open.check.id == id) {
-            // Another phone may have started the check meanwhile: it goes on.
-            if open.check.phase != Phase::Running {
+            // Another phone may have started the check meanwhile, or the owner shown its code again: that stands.
+            if (open.check.opened_at, open.check.phase) == was {
                 open.check.phase = Phase::ThroughProxy;
                 open.check.again = true;
                 open.untrusted = if let PhoneAt::Untrusted(proxy) = at { Some(proxy) } else { None };
@@ -909,15 +913,11 @@ impl Away {
         }
         let arrival = home.arrival.filter(|_| reached);
         // The trusted proxy that hid this browser: from the answer's own
-        // request, else from the one that started the check when nothing else
-        // shows the browser at home. An answer that came from the internet is
-        // then no sign of the long way, nor one that never came of what
-        // fails at home.
-        let silent = match arrival {
-            Some(a) if a.untrusted.is_some() => None,
-            Some(a) => a.silent.or(home.hidden_by.filter(|_| a.network == ArrivalNetwork::Public)),
-            None => home.hidden_by,
-        };
+        // request, else from the one that started the check when the answer's
+        // came from the internet, which is then no sign of the long way.
+        let silent = arrival
+            .filter(|a| a.untrusted.is_none())
+            .and_then(|a| a.silent.or(home.hidden_by.filter(|_| a.network == ArrivalNetwork::Public)));
         let outcome = match arrival {
             _ if silent.is_some() => HomeOutcome::ProxySilent,
             None => HomeOutcome::Unreachable,

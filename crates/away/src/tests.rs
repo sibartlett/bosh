@@ -292,15 +292,6 @@ async fn the_check_from_home_says_how_the_browser_came() {
 }
 
 #[tokio::test]
-async fn a_hidden_browser_that_cant_open_the_name_may_be_away() {
-    let (away, _, _dir) = away().await;
-    away.set(proxy("bosh.example.com"), OWNER).await.unwrap();
-    let nonce = away.start_home(Some(ip("127.0.0.1"))).unwrap();
-    let report = away.finish_home(&nonce, false).await.unwrap();
-    assert_eq!((report.outcome, report.proxy.as_deref()), (HomeOutcome::ProxySilent, Some("127.0.0.1")));
-}
-
-#[tokio::test]
 async fn a_new_address_clears_the_checks() {
     let (away, _, _dir) = away().await;
     away.set(proxy("bosh.example.com"), OWNER).await.unwrap();

@@ -262,11 +262,11 @@ says.
   check from away comes before both, while [its result is
   kept](#through-a-proxy-bosh-doesnt-trust): Settings and the check name
   the same one.
-- **Docker's gateway**: when the server runs in a container's bridge
-  network and the address suggested is its own default gateway, read from
-  the kernel's routing tables, or Docker Desktop's 192.168.65.1, the
-  suggestion says so (`gateway`). On the host's or the home's network, the
-  default gateway is the home's router, where a proxy may run. Docker can pass on other
+- **Docker's gateway**: when the server runs in a container and the address
+  suggested is its own default gateway, read from the kernel's routing
+  tables, or Docker Desktop's 192.168.65.1, the suggestion says so
+  (`gateway`). Not on the host's own network (it sees the host's bridges),
+  where the default gateway is the home's router and a proxy may run. Docker can pass on other
   connections from that address as well as the proxy's, so Settings has no
   button to trust it, and links to
   [the guide](https://bosh.media/docs/managing-your-server/away-from-home/#trust-the-proxy).
@@ -550,8 +550,7 @@ the home's, came the long way.
   tell either: the check says so, neither passed nor failed, and the result
   ends as [the phone's](#through-a-trusted-proxy-that-sends-no-address)
   does. Settings opened through that proxy may still run it, though the
-  browser may be away, so no address is learned from it as the home's, and
-  one that can't open the name hasn't failed.
+  browser may be away, so no address is learned from it as the home's.
   A browser away from home is told to run it from
   home; one that can't open the name at home fails with the same fixes as
   the long way.

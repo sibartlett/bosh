@@ -65,8 +65,8 @@ pub struct Home {
     /// and virtual machines (`docker0`, `br-…`, `virbr0`), which hold no
     /// one's home, so naming a proxy there isn't refused as the home's.
     pub bridges: Vec<Subnet>,
-    /// In a container's bridge network, where a published port's
-    /// connections can come from: its default gateways, and Docker
+    /// In a container not on its host's own network, where a published
+    /// port's connections can come from: its default gateways, and Docker
     /// Desktop's. Other computers' and the host's own software's come from
     /// there too, so a proxy seen at one isn't told from them.
     pub gateways: Vec<IpAddr>,
@@ -100,7 +100,7 @@ impl Home {
             None
         };
         let mut home = Self::of(&interfaces, &on_link_routes(), container);
-        home.gateways = passed_on_from(home.bridged, container, default_gateways);
+        home.gateways = passed_on_from(container, !home.bridges.is_empty(), default_gateways);
         home
     }
 
@@ -207,11 +207,13 @@ fn on_link_routes() -> Vec<OnLink> {
     }
 }
 
-/// Where a published port's connections come from, in a `container`'s
-/// bridge network, whose `defaults` are its default gateways. Elsewhere, on
-/// the host's own network say, a default gateway is the home's router.
-fn passed_on_from(bridged: bool, container: Option<Container>, defaults: impl Fn() -> Vec<IpAddr>) -> Vec<IpAddr> {
-    if !bridged {
+/// Where a published port's connections come from, in a `container` whose
+/// default gateways are `defaults`. None when it sees its `hosts` bridges:
+/// it's on the host's own network, and that's the home's router. Not told
+/// by `bridged`, which knows only the networks Docker and Podman make by
+/// themselves: in doubt, a proxy there is added by hand.
+fn passed_on_from(container: Option<Container>, hosts: bool, defaults: impl Fn() -> Vec<IpAddr>) -> Vec<IpAddr> {
+    if container.is_none() || hosts {
         return Vec::new();
     }
     let mut from = defaults();
@@ -611,13 +613,13 @@ fe800000000000000000000000000000 40 00000000000000000000000000000000 00 00000000
     }
 
     #[test]
-    fn a_published_ports_connections_come_from_the_gateways_of_a_bridge_network_alone() {
+    fn a_published_ports_connections_come_from_the_gateways_of_a_containers_own_network() {
         let defaults = || vec!["172.17.0.1".parse().unwrap()];
-        let from = |bridged, container| passed_on_from(bridged, container, defaults);
-        assert_eq!(from(true, Some(Container::Docker)), [defaults(), vec![DOCKER_DESKTOP]].concat());
-        assert_eq!(from(true, Some(Container::Podman)), defaults());
-        // On the host's network or the home's, it's the router, where a proxy may run.
-        assert!(from(false, Some(Container::Docker)).is_empty() && from(false, None).is_empty());
+        let from = |container, hosts| passed_on_from(container, hosts, defaults);
+        assert_eq!(from(Some(Container::Docker), false), [defaults(), vec![DOCKER_DESKTOP]].concat());
+        assert_eq!(from(Some(Container::Podman), false), defaults());
+        // On the host's own network, or in no container, it's the router, where a proxy may run.
+        assert!(from(Some(Container::Docker), true).is_empty() && from(None, false).is_empty());
     }
 
     #[test]
