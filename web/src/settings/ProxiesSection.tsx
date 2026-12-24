@@ -16,7 +16,7 @@ import type { components } from "../schema";
 import { AskFirst, Button, Field, Icon, Notice, Problem, Skeleton } from "../ui";
 import { aboutFields, asError, fieldError, LockedLine, Section, useSay } from "./common";
 import { mono, SetByEnvironment } from "./setBy";
-import { AddWhereSet, SOURCE, Unsure, VARIABLE, type SuggestedProxy } from "./TrustNotice";
+import { AboutTrusting, AddWhereSet, SOURCE, VARIABLE, type SuggestedProxy } from "./TrustNotice";
 
 type Proxies = components["schemas"]["TrustedProxies"];
 type Proxy = components["schemas"]["TrustedProxy"];
@@ -319,37 +319,10 @@ function Suggestion(props: {
 }) {
   const { t } = useTranslation("settings");
   const { proxies, suggested } = props;
-  let more: ReactNode;
-  let action: ReactNode = null;
-  if (proxies.set_by) {
-    more = (
-      <p>
-        <AddWhereSet setBy={proxies.set_by} />
-      </p>
-    );
-  } else if (!proxies.changes) {
-    more = (
-      <p>
-        {proxies.owner
-          ? t("network.proxies.ownerTrusts", { owner: proxies.owner })
-          : t("network.proxies.theOwnerTrusts")}
-      </p>
-    );
-  } else if (suggested.gateway) {
-    // Other connections can come from Docker's gateway too, so it isn't trusted with one press.
-    more = <Unsure />;
-  } else {
-    more = <p>{t("network.proxies.trustIt")}</p>;
-    action = (
-      <Button
-        kind="secondary"
-        busy={props.busy && t("network.proxies.adding")}
-        onClick={() => props.onTrust(suggested.address)}
-      >
-        {t("network.proxies.trust", { address: suggested.address })}
-      </Button>
-    );
-  }
+  // Another administrator can't answer for the owner, so isn't told what to weigh.
+  const theirs = !proxies.set_by && !proxies.changes;
+  // Other connections can come from Docker's gateway too, so it isn't trusted with one press.
+  const press = proxies.changes && !suggested.gateway;
   return (
     <Notice
       tone="question"
@@ -363,9 +336,32 @@ function Suggestion(props: {
           components={{ address: mono(suggested.address) }}
         />
       }
-      action={action}
+      action={
+        press && (
+          <Button
+            kind="secondary"
+            busy={props.busy && t("network.proxies.adding")}
+            onClick={() => props.onTrust(suggested.address)}
+          >
+            {t("network.proxies.trust", { address: suggested.address })}
+          </Button>
+        )
+      }
     >
-      {more}
+      {theirs ? (
+        <p>
+          {proxies.owner
+            ? t("network.proxies.ownerTrusts", { owner: proxies.owner })
+            : t("network.proxies.theOwnerTrusts")}
+        </p>
+      ) : (
+        <AboutTrusting proxy={suggested} />
+      )}
+      {proxies.set_by && (
+        <p>
+          <AddWhereSet setBy={proxies.set_by} />
+        </p>
+      )}
     </Notice>
   );
 }

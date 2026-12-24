@@ -228,15 +228,14 @@
     if (!ip) return "";
     const where = kind(ip).toLowerCase();
     const ask = `<strong>Requests from <span class="mono">${esc(ip)}</span> (${where}) look like they come through a proxy.</strong>`;
+    const notice = (more) => `<div class="notice rp-suggest">${svg("proxy")}<div><p>${ask}</p>${more}</div></div>`;
     // Another administrator is told who can act on it; the config file says where.
-    if (fromConfig())
-      return `<div class="notice rp-suggest">${svg("proxy")}<p>${ask} To trust it, add it to ${WHERE[RP.scene]}. Then restart Bosh.</p></div>`;
-    if (!isOwner())
-      return `<div class="notice rp-suggest">${svg("proxy")}<p>${ask} Simon, the owner, can trust it here.</p></div>`;
+    if (!fromConfig() && !isOwner()) return notice("<p>Simon, the owner, can trust it here.</p>");
+    const about = window.boshAddress.aboutTrusting(ip);
+    if (fromConfig()) return notice(`${about}<p>To trust it, add it to ${WHERE[RP.scene]}. Then restart Bosh.</p>`);
     // Docker's gateway can stand for other connections too, so one press doesn't trust it.
-    if (ip === GATEWAY)
-      return `<div class="notice rp-suggest">${svg("proxy")}<div><p>${ask}</p>${window.boshAddress.unsure()}</div></div>`;
-    return `<div class="notice rp-suggest">${svg("proxy")}<div><p>${ask} Trust it?</p><button type="button" class="btn secondary small" data-rp-trust>Trust ${esc(ip)}</button></div></div>`;
+    if (ip === GATEWAY) return notice(about);
+    return notice(`${about}<button type="button" class="btn secondary small" data-rp-trust>Trust ${esc(ip)}</button>`);
   }
 
   function form() {

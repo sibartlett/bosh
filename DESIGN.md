@@ -5791,7 +5791,13 @@ own address through the proxies listed here, and through no others."
   address not on the list (the server has noticed one in the last day),
   a notice on `tint-soft` with the proxy icon follows the
   list: **"Requests from 127.0.0.1 (this computer) look like they come
-  through a proxy."** Trust it? and one button, **Trust 127.0.0.1**. The
+  through a proxy."** What trusting it means follows, in the check's words
+  ([the notice](#checking-through-a-proxy-bosh-doesnt-trust)): "Trust it
+  only if you run a proxy there.", what Bosh then believes, and "Not sure,
+  or Bosh runs in Docker?" with the guide's link; for one on the internet
+  (a phone's check came through it), "Trust it only if it's a proxy you run,
+  or a service you've put in front of Bosh." Then one button, **Trust
+  127.0.0.1**. The
   owner's [Needs attention section](#needs-attention) lists it too
   ("Requests come through a proxy Bosh doesn't trust", "From 127.0.0.1,
   so everyone through it counts as away"), linking here. Until it's
@@ -5802,9 +5808,8 @@ own address through the proxies listed here, and through no others."
   ([Bosh's address](#boshs-address)).
 - **Docker's gateway** (`docker`): when Bosh runs in a container and the
   address is its own default gateway, other connections can arrive from it
-  too, so one press doesn't trust it. In the button's place: "Not sure, or
-  Bosh runs in Docker? Leave it until you've read how to tell if it's
-  yours.", linking to the guide's Trust the proxy. The field still takes it.
+  too, so one press doesn't trust it. There's no button: the words end at
+  the guide's link. The field still takes it.
 - **Set by the server's configuration** (`bosh.toml`,
   `BOSH_TRUSTED_PROXIES` or `--trusted-proxies`): the rows without
   Remove, no field, and a `muted` line with a lock naming where it's set

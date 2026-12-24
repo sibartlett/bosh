@@ -44,7 +44,7 @@ export function AddWhereSet({ setBy }: { setBy: NonNullable<Proxies["set_by"]> }
 const HOW_TO_TELL = guideUrl("managing-your-server/away-from-home/#trust-the-proxy");
 
 /** How to tell a proxy of one's own: for Docker's gateway, in the Trust button's place. */
-export function Unsure() {
+function Unsure() {
   const { t } = useTranslation("settings");
   return (
     <p>

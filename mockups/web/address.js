@@ -363,8 +363,19 @@
 
   // The proxy Bosh doesn't trust: whether it's this person's, what trusting it means, and how to, for
   // whoever can. why: what goes wrong until then, for the check asking.
-  const unsure = () =>
-    `<p>Not sure, or Bosh runs in Docker? Leave it until you’ve read ${guide("trust-the-proxy", "how to tell if it’s yours")}.</p>`;
+  // On the internet it may be a service someone uses but doesn't run, and it's never Docker's gateway.
+  function aboutTrusting(ip) {
+    const net = window.boshProxies.onInternet(ip);
+    return `<p>${
+      net
+        ? "Trust it only if it’s a proxy you run, or a service you’ve put in front of Bosh."
+        : "Trust it only if you run a proxy there."
+    } Bosh believes whatever a trusted proxy says about where people are, so the wrong one could pass a stranger off as someone at home.</p>${
+      net
+        ? ""
+        : `<p>Not sure, or Bosh runs in Docker? Leave it until you’ve read ${guide("trust-the-proxy", "how to tell if it’s yours")}.</p>`
+    }`;
+  }
   function trustNotice(ip, why, attr) {
     const P = window.boshProxies,
       net = P.onInternet(ip);
@@ -381,14 +392,7 @@
         : P.isGateway(ip)
           ? `<p>To trust it, add it in <a class="ad-guide" href="#settings/network">Reverse proxies</a>.</p>`
           : `<button type="button" class="btn secondary small" ${attr}>Trust ${esc(ip)}</button>`;
-    // On the internet it may be a service someone uses but doesn't run, and it's never Docker's gateway.
-    const only = net
-      ? "Trust it only if it’s a proxy you run, or a service you’ve put in front of Bosh."
-      : "Trust it only if you run a proxy there.";
-    return notice(
-      `Is ${mono(ip)} your proxy?`,
-      `<p>${only} Bosh believes whatever a trusted proxy says about where people are, so the wrong one could pass a stranger off as someone at home.</p>${net ? "" : unsure()}${how}`,
-    );
+    return notice(`Is ${mono(ip)} your proxy?`, `${aboutTrusting(ip)}${how}`);
   }
 
   // The check from away asks about the proxy: before any phone, or once a phone came through it.
@@ -1105,7 +1109,7 @@
     A.dialogEl().querySelector(".btn.primary").focus();
   }
 
-  window.boshAddress = { AD, prompt, summary, addresses, needs, openAt, LAN, unsure };
+  window.boshAddress = { AD, prompt, summary, addresses, needs, openAt, LAN, aboutTrusting };
 
   /* ---------- The mockup's controls ---------- */
 

@@ -217,7 +217,6 @@
       "youUntrusted": "You reach Bosh through <address/> ({{place}}), a proxy Bosh doesn’t trust, so you count as away.",
       "youThrough": "You reach Bosh from <address/> ({{place}}), through <proxy/> ({{proxyPlace}}).",
       "suggest": "Requests from <address/> ({{place}}) look like they come through a proxy.",
-      "trustIt": "Trust it?",
       "trust": "Trust {{address}}",
       "ownerTrusts": "{{owner}}, the owner, can trust it here.",
       "ask": {
