@@ -67,6 +67,7 @@ struct Server {
     clock: Arc<ManualClock>,
     library: Uuid,
     show: Uuid,
+    playback: playback::Playback,
 }
 
 fn ted_lasso() -> FakeShow {
@@ -227,8 +228,8 @@ async fn server() -> Server {
         playback::Transcoders::new(),
     );
     let api = Api::new(context, db.clone(), accounts, catalog.clone(), connections, jobs, Arc::new(As))
-        .with_playback(playback);
-    Server { _dir: dir, _media: media, db, catalog, api: api.into(), clock, library: added.library.id, show }
+        .with_playback(playback.clone());
+    Server { _dir: dir, _media: media, db, catalog, playback, api: api.into(), clock, library: added.library.id, show }
 }
 
 fn browser() -> Value {
@@ -788,6 +789,50 @@ async fn a_whole_show_in_a_playlist_queues_its_next_episode_in_turn() {
     // still goes on after it.
     s.watched(SAM.profile, s1e3).await;
     assert_eq!(works(&s.queue(&session).await["source"]["next"]), [s0e1]);
+}
+
+/// Play shuffled on a show plays all its episodes here in a random order,
+/// specials too, not only its next (playback.md#the-queue).
+#[tokio::test]
+async fn a_show_played_shuffled_is_all_its_episodes() {
+    let s = server().await;
+    let mut all = Vec::new();
+    for (season, number) in [(1, 1), (1, 3), (1, 5), (2, 1), (0, 1), (0, 2)] {
+        all.push(s.episode(season, number).await);
+    }
+    // Seen episodes too.
+    s.watched(SAM.profile, all[0]).await;
+    all.sort();
+    let sorted = |mut titles: Vec<Uuid>| {
+        titles.sort();
+        titles
+    };
+    let everything = catalog::Access::everything;
+
+    // To an idle cast device, and to an idle player.
+    let shuffled = s.playback.queue_shuffled(SAM.profile, &[s.show], everything()).await.unwrap();
+    assert_eq!(sorted(shuffled), all);
+    let device: Uuid = DEVICE.parse().unwrap();
+    let (first, undo) =
+        s.playback.queue_shuffled_for_device(SAM.profile, device, "Pixel", &[s.show], everything()).await.unwrap();
+    drop(undo);
+    let session = s.play(first, json!({})).await["session"].as_str().unwrap().to_owned();
+    let mut titles = works(&s.queue(&session).await["next"]);
+    titles.push(first);
+    assert_eq!(sorted(titles), all);
+
+    // To one that plays, replacing its queue.
+    let changer = playback::Changer::Own { device: "Pixel".into() };
+    let (first, undo) = s.playback.queue_replace_shuffled(session.parse().unwrap(), &changer, &[s.show]).await.unwrap();
+    drop(undo);
+    let mut titles = works(&s.queue(&session).await["next"]);
+    titles.push(first);
+    assert_eq!(sorted(titles), all);
+
+    // In a playlist it's its next episode, as everywhere there.
+    let list = s.playlist("Mine", &[s.show]).await;
+    let shuffled = s.playback.queue_shuffled(SAM.profile, &[list], everything()).await.unwrap();
+    assert_eq!(shuffled.len(), 1);
 }
 
 /// An episode in a playlist both alone and through its show is two items,

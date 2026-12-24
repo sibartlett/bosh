@@ -99,11 +99,12 @@ If you use your own domain, [check your router and local DNS](/docs/managing-you
 
 ## The TV is missing
 
-Only profiles on the server owner’s account can use Google Cast or
-AirPlay. If you use another account, you can [control Bosh in a TV browser](/docs/using-bosh/watch-on-tv/#use-your-phone-as-a-remote).
+Only profiles on the server owner’s account, and on accounts with
+**Lives here** on in **Settings → Users**, can use Google Cast or AirPlay.
+If yours isn’t one, ask an administrator to turn it on, or [control Bosh in a TV browser](/docs/using-bosh/watch-on-tv/#use-your-phone-as-a-remote).
 Leave Bosh open on the TV and use the same account and profile on both devices.
 
-If you’re on the owner’s account, check that [casting is on](/docs/using-bosh/watch-on-tv/#cast-a-movie).
+If your account can cast, check that [casting is on](/docs/using-bosh/watch-on-tv/#cast-a-movie).
 The server needs to find the TV and the TV needs to reach Bosh directly.
 
 A server that only listens on `127.0.0.1` can’t send a stream directly

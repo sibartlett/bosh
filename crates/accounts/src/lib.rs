@@ -629,9 +629,9 @@ struct Inner {
     sso: sso::flows::Sso,
     /// Told when answering apps looking for servers is turned on or off.
     discovery_changed: tokio::sync::watch::Sender<()>,
-    /// Told when the owner changes: the first account is made, or
-    /// ownership is handed over.
-    owner_changed: tokio::sync::watch::Sender<()>,
+    /// Told when the accounts that live here may have changed
+    /// ([`Accounts::home_changes`]).
+    home_changed: tokio::sync::watch::Sender<()>,
     /// Told when Jellyfin sign-ins may have ended: whenever a Jellyfin
     /// token is deleted (signed out, ended in Apps and devices, signed out
     /// everywhere, an account disabled or deleted, a Quick Connect approval
@@ -749,7 +749,7 @@ impl Accounts {
                 limits: OnceLock::new(),
                 sso: sso::flows::Sso::default(),
                 discovery_changed: tokio::sync::watch::Sender::new(()),
-                owner_changed: tokio::sync::watch::Sender::new(()),
+                home_changed: tokio::sync::watch::Sender::new(()),
                 sign_ins_ended: tokio::sync::watch::Sender::new(()),
                 touched: Mutex::default(),
                 removing: Mutex::new(HashSet::new()),
@@ -769,16 +769,16 @@ impl Accounts {
         self
     }
 
-    /// Each change of owner from now on ([`Accounts::setup`],
-    /// [`Accounts::hand_over`]), once it's saved: the household (the
-    /// accounts with the owner's profile) is read again on each, by what
-    /// keeps it (casting's devices, casting.md#who-may-cast).
-    pub fn owner_changes(&self) -> tokio::sync::watch::Receiver<()> {
-        self.inner.owner_changed.subscribe()
+    /// Each time the household's accounts may have changed from now on
+    /// (one marked home or no longer, made home, disabled or deleted, a new
+    /// owner), once it's saved: what keeps them reads them again (casting's
+    /// devices, casting.md#who-may-cast).
+    pub fn home_changes(&self) -> tokio::sync::watch::Receiver<()> {
+        self.inner.home_changed.subscribe()
     }
 
-    fn owner_changed(&self) {
-        self.inner.owner_changed.send_replace(());
+    fn home_changed(&self) {
+        self.inner.home_changed.send_replace(());
     }
 
     /// Each time Jellyfin sign-ins may have ended from now on, once it's
@@ -1031,7 +1031,7 @@ impl Accounts {
         let start = sso::SessionStart::password(now).of_a_new_account();
         let token = self.insert_session_as(&mut tx, account, profile, device, start).await?;
         tx.commit().await?;
-        self.owner_changed();
+        self.home_changed();
         self.setup_state().code = None;
         tracing::info!(account = %account, "the first account was made; its main profile is the owner");
         let me = Me {
@@ -1583,10 +1583,24 @@ impl Accounts {
         }))
     }
 
-    /// Whether `account` is the owner's: the one whose profiles may cast to
-    /// the network's devices until accounts can be marked home
-    /// (casting.md#who-may-cast).
-    pub async fn is_owners(&self, account: Uuid) -> Result<bool, AccountsError> {
+    /// Whether `account` is of the household: marked home, or the owner's,
+    /// which always is, and not disabled. Its profiles may cast to the
+    /// network's devices (casting.md#who-may-cast).
+    pub async fn is_home(&self, account: Uuid) -> Result<bool, AccountsError> {
+        let row = sqlx::query!(
+            r#"SELECT EXISTS (
+                   SELECT 1 FROM accounts a WHERE a.id = ?1 AND a.disabled = 0
+                     AND (a.home = 1 OR EXISTS (SELECT 1 FROM profiles p WHERE p.account_id = a.id AND p.role = 1))
+               ) AS "home!: bool""#,
+            account
+        )
+        .fetch_one(self.inner.db.read())
+        .await?;
+        Ok(row.home)
+    }
+
+    /// Whether `account` is the owner's.
+    pub(crate) async fn is_owners(&self, account: Uuid) -> Result<bool, AccountsError> {
         let row = sqlx::query!(
             r#"SELECT EXISTS (SELECT 1 FROM profiles WHERE account_id = ?1 AND role = 1) AS "owners!: bool""#,
             account

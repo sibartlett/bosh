@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (\n                   SELECT 1 FROM accounts a WHERE a.id = ?1 AND a.disabled = 0\n                     AND (a.home = 1 OR EXISTS (SELECT 1 FROM profiles p WHERE p.account_id = a.id AND p.role = 1))\n               ) AS \"home!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "home!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "19b781b2062dc0e68db477933f94637cadc57ac39fd7185f27a93d9a2ddb7aaa"
+}

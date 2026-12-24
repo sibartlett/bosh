@@ -123,6 +123,14 @@ impl Entry {
         }
     }
 
+    /// The kind of queue it plays in.
+    fn queue_kind(&self) -> QueueKind {
+        match self.kind {
+            EntryKind::Film | EntryKind::Episode => QueueKind::Video,
+            EntryKind::Track => QueueKind::Audio,
+        }
+    }
+
     /// As the catalog reads its title now.
     fn refreshed(&mut self, title: &QueueTitle) {
         let added_by = self.added_by.take();
@@ -301,6 +309,9 @@ pub(crate) struct Queue {
     /// What plays now is an extra or a trailer, after which nothing plays
     /// on its own: Up next waits for the next title played.
     after_extra: bool,
+    /// What the extra or trailer it plays interrupted: played again from
+    /// anywhere, it carries on the source.
+    interrupted: Option<Uuid>,
     /// Kept for a device, the change that last put something in it: an
     /// undo puts back what was before only if it's still its own.
     stamp: u64,
@@ -361,8 +372,8 @@ impl Queue {
     /// Puts `entries` in Up next, `at` the front or its end, or (with
     /// `None`) in place of Up next and the source (Play shuffled). Nothing
     /// to add changes nothing.
-    fn put(&mut self, entries: Vec<Entry>, at: Option<At>) -> Result<QueueUndo, QueueError> {
-        if entries.iter().any(|e| QueueKind::of(kind_name(e.kind)) != Some(self.kind)) {
+    fn put(&mut self, entries: Vec<Entry>, at: Option<At>) -> Result<Option<Change>, QueueError> {
+        if entries.iter().any(|e| e.queue_kind() != self.kind) {
             return Err(QueueError::Kind);
         }
         let room = if at.is_some() { QUEUE_AT_MOST.saturating_sub(self.next.len()) } else { QUEUE_AT_MOST };
@@ -370,10 +381,10 @@ impl Queue {
             return Err(QueueError::Full);
         }
         if entries.is_empty() && (at.is_some() || (self.next.is_empty() && self.source.is_none())) {
-            return Ok(QueueUndo::default());
+            return Ok(None);
         }
         let added: Vec<Uuid> = entries.iter().map(|e| e.id).collect();
-        let mut undo = QueueUndo { key: Some(self.key), added, replaced: None, kept: None };
+        let mut change = Change { key: self.key, added, replaced: None, kept: None };
         match at {
             Some(At::Next) => {
                 self.next.splice(0..0, entries);
@@ -383,12 +394,12 @@ impl Queue {
                 let next = std::mem::replace(&mut self.next, entries);
                 let source = self.source.take();
                 self.changed();
-                undo.replaced = Some(Replaced { next, source, version: self.version });
-                return Ok(undo);
+                change.replaced = Some(Replaced { next, source, version: self.version });
+                return Ok(Some(change));
             }
         }
         self.changed();
-        Ok(undo)
+        Ok(Some(change))
     }
 }
 
@@ -398,9 +409,13 @@ impl Queue {
 /// when it may have been.
 #[derive(Debug, Default)]
 #[must_use]
-pub struct QueueUndo {
-    /// The queue's; `None`, nothing to undo.
-    key: Option<u64>,
+pub struct QueueUndo(Vec<Change>);
+
+/// What a change put in one queue.
+#[derive(Debug)]
+struct Change {
+    /// The queue's.
+    key: u64,
     /// The entries it added.
     added: Vec<Uuid>,
     /// Play shuffled's: what it replaced.
@@ -517,7 +532,7 @@ impl Queues {
         now: Duration,
         entries: Vec<Entry>,
         at: Option<At>,
-    ) -> Result<QueueUndo, QueueError> {
+    ) -> Result<Option<Change>, QueueError> {
         let found = self.all.iter().position(|q| {
             q.session.is_none()
                 && q.profile == profile
@@ -549,6 +564,7 @@ impl Queues {
                     run: 0,
                     hidden: Vec::new(),
                     after_extra: false,
+                    interrupted: None,
                     stamp: 0,
                 });
                 self.all.len() - 1
@@ -557,16 +573,89 @@ impl Queues {
         let stamp = self.new_key();
         let queue = &mut self.all[at_];
         let was = (queue.quiet, queue.left);
-        let mut undo = queue.put(entries, at)?;
-        if undo.key.is_some() {
+        let mut change = queue.put(entries, at)?;
+        if let Some(change) = &mut change {
             // Made for the device's next session, which picks it up with
             // what it's sent to play: nothing to say.
             queue.quiet = true;
             queue.left = Some(now);
             queue.stamp = stamp;
-            undo.kept = Some((was.0, was.1, stamp));
+            change.kept = Some((was.0, was.1, stamp));
+        }
+        Ok(change)
+    }
+
+    /// Puts `entries` (as [`Queue::put`] does) in the queue of their kind:
+    /// `session`'s when it's of that kind, else the one the device `device`
+    /// takes up next. Those of `kind`, what's played with them, first (with
+    /// none of them, `kind`'s queue is still replaced); all or none.
+    #[allow(clippy::too_many_arguments)]
+    fn put_by_kind(
+        &mut self,
+        profile: Uuid,
+        session: Option<Uuid>,
+        device: Uuid,
+        access: &Access,
+        now: Duration,
+        kind: QueueKind,
+        entries: Vec<Entry>,
+        at: Option<At>,
+    ) -> Result<QueueUndo, QueueError> {
+        let (own, other): (Vec<Entry>, Vec<Entry>) = entries.into_iter().partition(|e| e.queue_kind() == kind);
+        let other = other.first().map(Entry::queue_kind).map(|kind| (kind, other));
+        let mut undo = QueueUndo::default();
+        for (kind, entries) in std::iter::once((kind, own)).chain(other) {
+            let live = session.and_then(|s| self.of_mut(s)).filter(|q| q.kind == kind);
+            let put = match live {
+                Some(queue) => queue.put(entries, at),
+                None => self.put_for_device(profile, device, kind, access.clone(), now, entries, at),
+            };
+            match put {
+                Ok(change) => undo.0.extend(change),
+                Err(err) => {
+                    self.undo(undo);
+                    return Err(err);
+                }
+            }
         }
         Ok(undo)
+    }
+
+    /// Takes out again what a change put in ([`Playback::queue_undo`]): the
+    /// sessions whose queue changed.
+    fn undo(&mut self, undo: QueueUndo) -> Vec<Uuid> {
+        undo.0.into_iter().filter_map(|change| self.take_back(change)).collect()
+    }
+
+    fn take_back(&mut self, change: Change) -> Option<Uuid> {
+        let queue = self.all.iter_mut().find(|q| q.key == change.key)?;
+        let changed = match change.replaced {
+            Some(replaced) if replaced.version == queue.version => {
+                queue.next = replaced.next;
+                queue.source = replaced.source;
+                true
+            }
+            _ => {
+                let before = queue.next.len();
+                queue.next.retain(|e| !change.added.contains(&e.id));
+                queue.next.len() != before
+            }
+        };
+        // Unless something since left it again (another add, a session that
+        // took it up and ended).
+        if let Some((quiet, left, set)) = change.kept
+            && queue.session.is_none()
+            && queue.stamp == set
+        {
+            queue.quiet = quiet;
+            queue.left = left;
+            queue.stamp = 0;
+        }
+        if !changed {
+            return None;
+        }
+        queue.changed();
+        queue.session
     }
 
     /// Where the queue `takeover` names is: the first of its
@@ -629,6 +718,7 @@ impl Queues {
                     run: 0,
                     hidden: Vec::new(),
                     after_extra: false,
+                    interrupted: None,
                     stamp: 0,
                 },
                 false,
@@ -650,6 +740,12 @@ impl Queues {
         queue.device = takeover.device;
         queue.left = None;
         queue.quiet = false;
+        let back = queue.interrupted == Some(takeover.work);
+        queue.interrupted = match (takeover.extra, queue.after_extra) {
+            (true, true) => queue.interrupted,
+            (true, false) => queue.now.as_ref().map(|now| now.work),
+            (false, _) => None,
+        };
         queue.after_extra = takeover.extra;
         queue.access = takeover.access;
         queue.run = match (takeover.autoplayed, again && handed_over) {
@@ -693,7 +789,9 @@ impl Queues {
             playing = Entry { work: takeover.work, title: takeover.title, ..playing };
         }
         // Played anew from somewhere (Play on another page) changes the
-        // source, and a title played on its own leaves none; Up next stays.
+        // source, and a title played on its own leaves none, but an extra or
+        // a trailer, which only interrupts it, and then the title it
+        // interrupted; Up next stays.
         // The source moves on past one of its titles played, and not past
         // one of Up next's.
         match (takeover.entry, takeover.from) {
@@ -708,7 +806,7 @@ impl Queues {
                     shown_at: Vec::new(),
                 });
             }
-            (None, None) if !again => queue.source = None,
+            (None, None) if !again && !back && !takeover.extra => queue.source = None,
             _ => {}
         }
         if let (Some(source), Some(at)) = (queue.source.as_mut(), source_at) {
@@ -1125,19 +1223,23 @@ impl Playback {
     }
 
     /// The episodes a show or a season adds to a queue, as `access` sees
-    /// them: a show, what its Play plays; a season, its aired episodes
-    /// with a copy here, in order (a double episode once). `None` for a
-    /// work that's neither.
+    /// them: a show, what its Play plays, or with `whole` (Play shuffled)
+    /// all its episodes; a season, its episodes. Those with a copy here, in
+    /// order (a double episode once). `None` for a work that's neither.
     async fn episodes_added(
         &self,
         profile: Uuid,
         access: &Access,
         title: &QueueTitle,
+        whole: bool,
     ) -> Result<Option<Vec<Uuid>>, QueueError> {
         let catalog = self.inner_catalog();
         match title.kind.as_str() {
             "show" => {
                 let episodes = catalog.show_episodes(access, profile, title.id).await?;
+                if whole {
+                    return Ok(Some(episodes.into_iter().filter(|e| e.playable()).map(|e| e.id).collect()));
+                }
                 Ok(Some(catalog::show_next(&episodes).map(|next| next.episode.id).into_iter().collect()))
             }
             "season" => {
@@ -1164,19 +1266,36 @@ impl Playback {
         group: &[Uuid],
         works: &[Uuid],
     ) -> Result<Vec<QueueTitle>, QueueError> {
+        self.titles_of(profile, access, group, works, false).await
+    }
+
+    /// [`Playback::titles_to_add`]'s titles; or with `shuffled`, what Play
+    /// shuffled plays of `works`, in a random order: a show is all its
+    /// episodes, and of more titles than an add takes, any of them.
+    async fn titles_of(
+        &self,
+        profile: Uuid,
+        access: &Access,
+        group: &[Uuid],
+        works: &[Uuid],
+        shuffled: bool,
+    ) -> Result<Vec<QueueTitle>, QueueError> {
         let catalog = self.inner_catalog();
         let today = today(self.inner_context());
         let found = catalog.queue_titles(access, works).await?;
         let mut titles: Vec<QueueTitle> = Vec::new();
         for work in works {
-            if titles.len() >= ADD_AT_MOST {
+            // Shuffled, each may give as many as an add takes, and those
+            // that go in are picked from them all.
+            let room = if shuffled { ADD_AT_MOST } else { ADD_AT_MOST - titles.len() };
+            if room == 0 {
                 break;
             }
             if let Some(title) = found.iter().find(|t| t.id == *work) {
-                // A show adds its next episode, a season its aired
-                // episodes here.
-                if let Some(episodes) = self.episodes_added(profile, access, title).await? {
-                    let room = ADD_AT_MOST - titles.len();
+                if let Some(mut episodes) = self.episodes_added(profile, access, title, shuffled).await? {
+                    if shuffled {
+                        shuffle(&mut episodes, self.inner_context());
+                    }
                     let items = catalog.queue_titles(access, &episodes).await?;
                     let before = titles.len();
                     titles.extend(items.into_iter().filter(|t| queueable(t, &today)).take(room));
@@ -1194,7 +1313,7 @@ impl Playback {
                 titles.push(title.clone());
                 continue;
             }
-            let list = match catalog.list_items(access, profile, ListKind::Collection, *work).await? {
+            let mut list = match catalog.list_items(access, profile, ListKind::Collection, *work).await? {
                 Some(list) => list,
                 None => match catalog.list_items(access, profile, ListKind::Playlist, *work).await? {
                     Some(list) => list,
@@ -1206,12 +1325,18 @@ impl Playback {
             };
             // In its order, a title in it twice added twice, a whole show
             // as its next episode.
-            let room = ADD_AT_MOST - titles.len();
+            if shuffled {
+                shuffle(&mut list.works, self.inner_context());
+            }
             let items = catalog.queue_titles(access, &list.works).await?;
             let items: Vec<&QueueTitle> = items.iter().filter(|t| queueable(t, &today)).collect();
             titles.extend(
                 list.works.iter().filter_map(|w| items.iter().find(|t| t.id == *w)).map(|t| (*t).clone()).take(room),
             );
+        }
+        if shuffled {
+            shuffle(&mut titles, self.inner_context());
+            titles.truncate(ADD_AT_MOST);
         }
         // A group's queue takes only what every profile in it sees.
         for other in group {
@@ -1256,23 +1381,131 @@ impl Playback {
             Changer::Own { device } => device.clone(),
             Changer::Admin { .. } => return Err(QueueError::NotAllowed),
         };
+        let added = self.entries_of(&titles, profile, &device);
+        let change = self.queues().queues.changeable(session, changer, true)?.put(added, Some(at))?;
+        if change.is_some() {
+            self.queue_changed(session);
+        }
+        Ok(QueueUndo(change.into_iter().collect()))
+    }
+
+    /// The titles sent to follow one played (a list shuffled), as a queue
+    /// of `profile`'s takes them within `access`: a whole show as its next
+    /// episode, and what can't be queued left out, as nobody picked it by
+    /// hand.
+    async fn titles_then(
+        &self,
+        profile: Uuid,
+        access: &Access,
+        group: &[Uuid],
+        works: &[Uuid],
+    ) -> Result<Vec<QueueTitle>, QueueError> {
+        let today = today(self.inner_context());
+        let found = self.inner_catalog().queue_titles(access, works).await?;
+        let holds = |work: &Uuid| {
+            found
+                .iter()
+                .any(|t| t.id == *work && (matches!(t.kind.as_str(), "show" | "season") || queueable(t, &today)))
+        };
+        let works: Vec<Uuid> = works.iter().copied().filter(holds).collect();
+        match self.titles_to_add(profile, access, group, &works).await {
+            // A show alone, with nothing to play.
+            Err(QueueError::NotQueueable) => Ok(Vec::new()),
+            titles => titles,
+        }
+    }
+
+    /// [`Playback::titles_then`]'s titles, for a player that keeps its own
+    /// queue.
+    pub async fn queue_titles(&self, profile: Uuid, access: Access, works: &[Uuid]) -> Result<Vec<Uuid>, QueueError> {
+        Ok(self.titles_then(profile, &access, &[], works).await?.iter().map(|t| t.id).collect())
+    }
+
+    /// Puts `works`, sent to follow the title `session` plays, last in its
+    /// queue, as [`Playback::titles_then`] takes them, as many as it has
+    /// room for. They're what it's played from now: a source it kept (the
+    /// same title played again) goes.
+    pub async fn queue_then(&self, session: Uuid, changer: &Changer, works: &[Uuid]) -> Result<(), QueueError> {
+        let Changer::Own { device: name } = changer else { return Err(QueueError::NotAllowed) };
+        let (profile, access, group) = self.queue_change_start(session, changer, true)?;
+        let access = self.queue_access(profile, access).await?;
+        let mut titles = self.titles_then(profile, &access, &group, works).await?;
+        let now = self.now_elapsed();
+        {
+            let mut state = self.queues();
+            let queue = state.queues.changeable(session, changer, true)?;
+            let (device, access, kind) = (queue.device, queue.access.clone(), queue.kind);
+            titles.truncate(QUEUE_AT_MOST.saturating_sub(queue.next.len()));
+            let added = self.entries_of(&titles, profile, name);
+            let at = Some(At::Last);
+            drop(state.queues.put_by_kind(profile, Some(session), device, &access, now, kind, added, at)?);
+            if let Some(queue) = state.queues.of_mut(session)
+                && queue.source.take().is_some()
+            {
+                queue.changed();
+            }
+        }
+        self.queue_changed(session);
+        Ok(())
+    }
+
+    /// Entries for `titles`, added by `profile` from `device`.
+    fn entries_of(&self, titles: &[QueueTitle], profile: Uuid, device: &str) -> Vec<Entry> {
+        titles
+            .iter()
+            .map(|t| Entry::of(self.new_id(), t, Some(AddedBy { profile, device: device.to_owned() })))
+            .collect()
+    }
+
+    /// Puts `works` first in the queue, to follow a title about to be sent
+    /// to play in place of what `session` plays (Jellyfin's `PlayNow` with
+    /// several titles): as [`Playback::queue_stage`] with [`At::Next`], but
+    /// those of the other kind go in the queue of theirs its device takes
+    /// up next, rather than being refused.
+    pub async fn queue_to_follow(
+        &self,
+        session: Uuid,
+        changer: &Changer,
+        works: &[Uuid],
+    ) -> Result<QueueUndo, QueueError> {
+        self.queue_beside(session, changer, works, At::Next).await
+    }
+
+    async fn queue_beside(
+        &self,
+        session: Uuid,
+        changer: &Changer,
+        works: &[Uuid],
+        at: At,
+    ) -> Result<QueueUndo, QueueError> {
+        let (profile, access, group) = self.queue_change_start(session, changer, true)?;
+        let access = self.queue_access(profile, access).await?;
+        let titles = self.titles_to_add(profile, &access, &group, works).await?;
+        self.put_beside(session, changer, None, &titles, Some(at))
+    }
+
+    /// Puts `titles` in `session`'s queue and the one of the other kind its
+    /// device takes up next ([`Queues::put_by_kind`]), `kind` (else the
+    /// session's queue's) first.
+    fn put_beside(
+        &self,
+        session: Uuid,
+        changer: &Changer,
+        kind: Option<QueueKind>,
+        titles: &[QueueTitle],
+        at: Option<At>,
+    ) -> Result<QueueUndo, QueueError> {
+        let Changer::Own { device: name } = changer else { return Err(QueueError::NotAllowed) };
+        let now = self.now_elapsed();
         let undo = {
             let mut state = self.queues();
             let queue = state.queues.changeable(session, changer, true)?;
-            let kind = titles.iter().filter_map(|t| QueueKind::of(&t.kind)).try_fold(None, |kind, k| match kind {
-                Some(was) if was != k => Err(QueueError::Kind),
-                _ => Ok(Some(k)),
-            })?;
-            if kind.is_some_and(|k| k != queue.kind) {
-                return Err(QueueError::Kind);
-            }
-            let added: Vec<Entry> = titles
-                .iter()
-                .map(|t| Entry::of(self.new_id(), t, Some(AddedBy { profile, device: device.clone() })))
-                .collect();
-            queue.put(added, Some(at))?
+            let (profile, device, access) = (queue.profile, queue.device, queue.access.clone());
+            let kind = kind.unwrap_or(queue.kind);
+            let added = self.entries_of(titles, profile, name);
+            state.queues.put_by_kind(profile, Some(session), device, &access, now, kind, added, at)?
         };
-        if undo.key.is_some() {
+        if !undo.0.is_empty() {
             self.queue_changed(session);
         }
         Ok(undo)
@@ -1282,11 +1515,13 @@ impl Playback {
     /// unanswered, which may or may not have played: it stays, and a queue
     /// it made quiet for an idle device is said by its next session.
     pub fn queue_unanswered(&self, undo: QueueUndo) {
-        let (Some(key), Some((_, _, set))) = (undo.key, undo.kept) else { return };
         let mut state = self.queues();
-        if let Some(queue) = state.queues.all.iter_mut().find(|q| q.key == key && q.session.is_none() && q.stamp == set)
-        {
-            queue.quiet = false;
+        for change in undo.0 {
+            let Some((_, _, set)) = change.kept else { continue };
+            let kept = |q: &&mut Queue| q.key == change.key && q.session.is_none() && q.stamp == set;
+            if let Some(queue) = state.queues.all.iter_mut().find(kept) {
+                queue.quiet = false;
+            }
         }
     }
 
@@ -1294,39 +1529,8 @@ impl Playback {
     /// that are still there, and Play shuffled's queue put back if nothing
     /// changed it since.
     pub fn queue_undo(&self, undo: QueueUndo) {
-        let Some(key) = undo.key else { return };
-        let session = {
-            let mut state = self.queues();
-            let Some(queue) = state.queues.all.iter_mut().find(|q| q.key == key) else { return };
-            let changed = match undo.replaced {
-                Some(replaced) if replaced.version == queue.version => {
-                    queue.next = replaced.next;
-                    queue.source = replaced.source;
-                    true
-                }
-                _ => {
-                    let before = queue.next.len();
-                    queue.next.retain(|e| !undo.added.contains(&e.id));
-                    queue.next.len() != before
-                }
-            };
-            // Unless something since left it again (another add, a
-            // session that took it up and ended).
-            if let Some((quiet, left, set)) = undo.kept
-                && queue.session.is_none()
-                && queue.stamp == set
-            {
-                queue.quiet = quiet;
-                queue.left = left;
-                queue.stamp = 0;
-            }
-            if !changed {
-                return;
-            }
-            queue.changed();
-            queue.session
-        };
-        if let Some(session) = session {
+        let changed = self.queues().queues.undo(undo);
+        for session in changed {
             self.queue_changed(session);
         }
     }
@@ -1438,8 +1642,10 @@ impl Playback {
 
     /// Play shuffled (Jellyfin's `PlayShuffle`): replaces `session`'s queue
     /// with `works`' titles in a random order and no source. The first is
-    /// what the caller plays now, given back; the rest are Up next. By the
-    /// session's profile. With what it replaced, for
+    /// what the caller plays now, given back; the rest are Up next. Titles
+    /// of the other kind (tracks, to one that plays a film) make a new
+    /// queue, which the device's next session of that kind takes up. By
+    /// the session's profile. With what it replaced, for
     /// [`Playback::queue_undo`].
     pub async fn queue_replace_shuffled(
         &self,
@@ -1449,36 +1655,14 @@ impl Playback {
     ) -> Result<(Uuid, QueueUndo), QueueError> {
         let (profile, access, group) = self.queue_change_start(session, changer, true)?;
         let access = self.queue_access(profile, access).await?;
-        let titles = self.titles_to_add(profile, &access, &group, works).await?;
-        let device = match changer {
-            Changer::Own { device } => device.clone(),
-            Changer::Admin { .. } => return Err(QueueError::NotAllowed),
-        };
-        let (first, undo) = {
-            let mut state = self.queues();
-            let queue = state.queues.changeable(session, changer, true)?;
-            let mut entries: Vec<Entry> = titles
-                .iter()
-                .map(|t| Entry::of(self.new_id(), t, Some(AddedBy { profile, device: device.clone() })))
-                .collect();
-            shuffle(&mut entries, self.inner_context());
-            if entries.is_empty() {
-                return Err(QueueError::NotFound);
-            }
-            let first = entries.remove(0);
-            if QueueKind::of(kind_name(first.kind)) != Some(queue.kind) {
-                return Err(QueueError::Kind);
-            }
-            (first.work, queue.put(entries, None)?)
-        };
-        self.queue_changed(session);
-        Ok((first, undo))
+        let titles = self.titles_of(profile, &access, &group, works, true).await?;
+        let (first, rest) = titles.split_first().ok_or(QueueError::NotFound)?;
+        Ok((first.id, self.put_beside(session, changer, QueueKind::of(&first.kind), rest, None)?))
     }
 
-    /// The titles `works` add for `profile` (as with
-    /// [`Playback::queue_add`]), in a random order: Play shuffled to a
-    /// player with no queue the server holds (an idle cast device). The
-    /// change is counted.
+    /// The titles Play shuffled plays of `works` for `profile`, in a random
+    /// order, for a player with no queue the server holds (an idle cast
+    /// device). The change is counted.
     pub async fn queue_shuffled(&self, profile: Uuid, works: &[Uuid], access: Access) -> Result<Vec<Uuid>, QueueError> {
         Ok(self.shuffled_titles(profile, works, access).await?.into_iter().map(|t| t.id).collect())
     }
@@ -1494,8 +1678,7 @@ impl Playback {
             self.queues().queues.count_change(profile, now)?;
         }
         let access = self.queue_access(profile, access).await?;
-        let mut titles = self.titles_to_add(profile, &access, &[], works).await?;
-        shuffle(&mut titles, self.inner_context());
+        let titles = self.titles_of(profile, &access, &[], works, true).await?;
         if titles.is_empty() {
             return Err(QueueError::NotFound);
         }
@@ -1519,18 +1702,12 @@ impl Playback {
             let changer = Changer::Own { device: device_name.to_owned() };
             return self.queue_replace_shuffled(session, &changer, works).await;
         }
-        let mut titles = self.shuffled_titles(profile, works, access.clone()).await?;
-        let first = titles.remove(0);
+        let titles = self.shuffled_titles(profile, works, access.clone()).await?;
+        let (first, rest) = titles.split_first().ok_or(QueueError::NotFound)?;
         let kind = QueueKind::of(&first.kind).ok_or(QueueError::NotQueueable)?;
-        if titles.iter().any(|t| QueueKind::of(&t.kind) != Some(kind)) {
-            return Err(QueueError::Kind);
-        }
-        let added = titles
-            .iter()
-            .map(|t| Entry::of(self.new_id(), t, Some(AddedBy { profile, device: device_name.to_owned() })))
-            .collect();
+        let added = self.entries_of(rest, profile, device_name);
         let now = self.now_elapsed();
-        let undo = self.queues().queues.put_for_device(profile, device, kind, access, now, added, None)?;
+        let undo = self.queues().queues.put_by_kind(profile, None, device, &access, now, kind, added, None)?;
         Ok((first.id, undo))
     }
 
@@ -1539,7 +1716,8 @@ impl Playback {
     /// kept for it, else a new one kept for it, which its next session
     /// picks up without saying so unless what it was for went unanswered
     /// (Jellyfin's `PlayNow` with several titles, or `PlayNext`, to an
-    /// idle player). What it added, for
+    /// idle player). Titles of both kinds go each in their kind's queue, as
+    /// each is picked up by a play of its kind. What it added, for
     /// [`Playback::queue_undo`].
     pub async fn queue_for_device(
         &self,
@@ -1550,82 +1728,19 @@ impl Playback {
         access: Access,
         at: At,
     ) -> Result<QueueUndo, QueueError> {
-        self.queue_for_device_after(profile, device, device_name, None, works, access, at).await
-    }
-
-    /// Puts `works` first in the queue the device `device` takes up next
-    /// for `profile`, to follow `playing`, which it's about to be sent to
-    /// play (Jellyfin's `PlayNow` with several titles): as
-    /// [`Playback::queue_for_device`], but the queue is of `playing`'s
-    /// kind, the one its session picks up. Titles of the other kind are
-    /// refused ([`QueueError::Kind`]), as they are by a live session's
-    /// queue.
-    pub async fn queue_for_device_next_to(
-        &self,
-        profile: Uuid,
-        device: Uuid,
-        device_name: &str,
-        playing: Uuid,
-        works: &[Uuid],
-        access: Access,
-    ) -> Result<QueueUndo, QueueError> {
-        self.queue_for_device_after(profile, device, device_name, Some(playing), works, access, At::Next).await
-    }
-
-    /// [`Playback::queue_for_device`]'s work: the queue is of `playing`'s
-    /// kind, and titles of another kind are refused; without one (or for
-    /// one a queue doesn't hold), of the first title's, and titles of
-    /// another kind are left out.
-    #[allow(clippy::too_many_arguments)]
-    async fn queue_for_device_after(
-        &self,
-        profile: Uuid,
-        device: Uuid,
-        device_name: &str,
-        playing: Option<Uuid>,
-        works: &[Uuid],
-        access: Access,
-        at: At,
-    ) -> Result<QueueUndo, QueueError> {
         if let Some(session) = self.live_session_of(profile, device) {
             let changer = Changer::Own { device: device_name.to_owned() };
-            return self.queue_stage(session, &changer, works, at).await;
+            return self.queue_beside(session, &changer, works, at).await;
         }
         {
             let now = self.now_elapsed();
             self.queues().queues.count_change(profile, now)?;
         }
         let access = self.queue_access(profile, access).await?;
-        let titles = self.titles_to_add(profile, &access, &[], works).await?;
-        // One a queue doesn't hold (an extra) isn't added, so it's refused:
-        // it has no kind here.
-        let played = match playing {
-            Some(playing) => match self.titles_to_add(profile, &access, &[], &[playing]).await {
-                Ok(played) => played,
-                Err(QueueError::NotQueueable | QueueError::NotFound) => Vec::new(),
-                Err(err) => return Err(err),
-            },
-            None => Vec::new(),
-        };
-        let kind = match played.first().and_then(|t| QueueKind::of(&t.kind)) {
-            Some(kind) if titles.iter().any(|t| QueueKind::of(&t.kind).is_some_and(|k| k != kind)) => {
-                return Err(QueueError::Kind);
-            }
-            Some(kind) => kind,
-            // Nothing played that a queue holds (an extra): the first
-            // title's kind.
-            None => match titles.first().and_then(|t| QueueKind::of(&t.kind)) {
-                Some(kind) => kind,
-                None => return Ok(QueueUndo::default()),
-            },
-        };
-        let added = titles
-            .iter()
-            .filter(|t| QueueKind::of(&t.kind) == Some(kind))
-            .map(|t| Entry::of(self.new_id(), t, Some(AddedBy { profile, device: device_name.to_owned() })))
-            .collect();
+        let added = self.entries_of(&self.titles_to_add(profile, &access, &[], works).await?, profile, device_name);
+        let Some(kind) = added.first().map(Entry::queue_kind) else { return Ok(QueueUndo::default()) };
         let now = self.now_elapsed();
-        self.queues().queues.put_for_device(profile, device, kind, access, now, added, Some(at))
+        self.queues().queues.put_by_kind(profile, None, device, &access, now, kind, added, Some(at))
     }
 
     /// Makes `session`'s queue a watching-together group's (phase 1e): the
@@ -1795,15 +1910,6 @@ fn unseen(works: &[Uuid], seen: impl Fn(&Uuid) -> bool) -> Vec<Uuid> {
     hidden
 }
 
-/// The name of an entry's kind as a work's.
-fn kind_name(kind: EntryKind) -> &'static str {
-    match kind {
-        EntryKind::Film => "movie",
-        EntryKind::Episode => "episode",
-        EntryKind::Track => "track",
-    }
-}
-
 fn shuffle<T>(entries: &mut [T], context: &context::Context) {
     for i in (1..entries.len()).rev() {
         let j = usize::try_from(context.random().u64() % (i as u64 + 1)).unwrap_or(0);
@@ -1949,6 +2055,49 @@ mod tests {
         let queue = queues.of(Uuid::from_u128(11)).unwrap();
         assert!(queue.source.is_none(), "a film played from its page has no source");
         assert_eq!(queue.next.len(), 1);
+    }
+
+    #[test]
+    fn an_extra_keeps_the_source_for_the_title_after_it() {
+        let mut queues = Queues::default();
+        let now = Duration::from_secs(1);
+        let mut first = takeover(10, 1, 100);
+        let collection = SourceRef { kind: SourceKind::Collection, id: Uuid::from_u128(50), at: Some(4) };
+        first.from = Some((collection, "Heat and more".into()));
+        queues.take_over(first, now, ids());
+        let mut trailer = takeover(11, 1, 200);
+        trailer.extra = true;
+        trailer.from_sessions = vec![Uuid::from_u128(10)];
+        queues.take_over(trailer, now, ids());
+        // The source is where it was: after the title before the extra.
+        let place = |queues: &Queues, session: u128| {
+            queues.of(Uuid::from_u128(session)).unwrap().source.as_ref().map(|s| (s.id, s.last))
+        };
+        let before = Some((Uuid::from_u128(50), Some((Uuid::from_u128(100), Some(4)))));
+        assert_eq!(place(&queues, 11), before);
+        // The source's next title carries on with it.
+        let source = queues.of_mut(Uuid::from_u128(11)).unwrap().source.as_mut().unwrap();
+        (source.shown, source.shown_at) = (vec![entry(1, 101)], vec![5]);
+        let mut next = takeover(12, 1, 101);
+        next.entry = Some(Uuid::from_u128(1));
+        next.from_sessions = vec![Uuid::from_u128(11)];
+        queues.take_over(next, now, ids());
+        let next = Some((Uuid::from_u128(50), Some((Uuid::from_u128(101), Some(5)))));
+        assert_eq!(place(&queues, 12), next);
+        // Two trailers, then the title they interrupted, played from its
+        // page: it's still the source's.
+        for (session, work, extra) in [(20, 200, true), (21, 201, true), (22, 101, false)] {
+            let mut play = takeover(session, 1, work);
+            play.extra = extra;
+            play.from_sessions = vec![Uuid::from_u128(if session == 20 { 12 } else { session - 1 })];
+            queues.take_over(play, now, ids());
+            assert_eq!(place(&queues, session), next, "{session}");
+        }
+        // A film played from its page still leaves it with none.
+        let mut film = takeover(13, 1, 300);
+        film.from_sessions = vec![Uuid::from_u128(22)];
+        queues.take_over(film, now, ids());
+        assert_eq!(place(&queues, 13), None);
     }
 
     #[test]
@@ -2160,7 +2309,7 @@ mod tests {
         let added = vec![entry(2, 102)];
         let undo =
             queues.put_for_device(sam, device, QueueKind::Video, Access::everything(), now, added, Some(At::Last));
-        assert!(undo.unwrap().kept.is_some());
+        assert!(undo.unwrap().unwrap().kept.is_some());
         assert_eq!(queues.all.len(), 2, "the track's stays, and no new one");
         assert_eq!(queues.take_over(takeover(11, 1, 105), now, ids()), None);
         let queue = queues.of(Uuid::from_u128(11)).unwrap();
@@ -2173,9 +2322,8 @@ mod tests {
         queues.take_over(takeover(10, 1, 100), Duration::from_secs(1), ids());
         let queue = queues.of_mut(Uuid::from_u128(10)).unwrap();
         let version = queue.version;
-        let undo = queue.put(Vec::new(), Some(At::Next)).unwrap();
-        assert!(undo.key.is_none());
-        assert!(queue.put(Vec::new(), None).unwrap().key.is_none(), "an empty queue replaced by nothing");
+        assert!(queue.put(Vec::new(), Some(At::Next)).unwrap().is_none());
+        assert!(queue.put(Vec::new(), None).unwrap().is_none(), "an empty queue replaced by nothing");
         assert_eq!(queue.version, version);
         assert!(matches!(queue.put(vec![entry(1, 101); QUEUE_AT_MOST + 1], Some(At::Last)), Err(QueueError::Full)));
         let track = Entry { kind: EntryKind::Track, ..entry(1, 101) };

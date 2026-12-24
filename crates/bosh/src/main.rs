@@ -627,14 +627,14 @@ fn run_once(
                 ..cast::Options::new(cast::Listening { address: listen, loopback: false })
             },
         );
-        // A change of owner changes who reaches the devices at once
-        // (casting.md#who-may-cast): followed from before they're loaded,
-        // so none is missed between.
-        let owner_changes = accounts.owner_changes();
+        // An account marked home, or no longer, reaches the devices or not
+        // at once (casting.md#who-may-cast): followed from before they're
+        // loaded, so no change is missed between.
+        let home_changes = accounts.home_changes();
         if let Err(err) = casting.load().await {
             tracing::error!("casting's settings can't be read, so casting is off for now: {err}");
         }
-        casting.follow_owners(owner_changes);
+        casting.follow_home(home_changes);
         // Channels cast as viewers of Live TV's (casting.md#live-tv).
         casting.serve_live(tuning.clone());
         // The reverse proxies whose forwarded headers are believed

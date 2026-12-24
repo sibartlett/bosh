@@ -197,6 +197,23 @@ impl AppName {
         let both = targets::cut(both.trim().to_owned());
         (!both.is_empty()).then_some(both)
     }
+
+    /// Whether the app runs on a TV, by its own name ("Swiftfin tvOS",
+    /// "Jellyfin for Tizen"), else by its device's as it says it ("Apple
+    /// TV", "AppleTV14,1"), which on a phone may be what its owner calls
+    /// it: apps send nothing else that tells.
+    fn on_tv(&self) -> bool {
+        let says = |name: &str, one_of: &[&str]| {
+            let name = name.to_lowercase();
+            name.split(|c: char| !c.is_alphanumeric()).any(|word| one_of.contains(&word))
+        };
+        let phone = |name: &str| says(name, &["ios", "ipados", "iphone", "ipad", "mobile", "phone", "tablet"]);
+        let tv = |name: &str| {
+            says(name, &["tv", "tvos", "androidtv", "googletv", "firetv", "tizen", "webos", "roku"])
+                || name.to_lowercase().contains("appletv")
+        };
+        !phone(&self.app) && (tv(&self.app) || (tv(&self.device) && !phone(&self.device)))
+    }
 }
 
 /// An app's sign-in, as its target knows it.
@@ -423,11 +440,27 @@ impl Plays {
             self.stopped = None;
         }
         if let Some(before) = self.started.replace(work).filter(|w| *w != work) {
-            if self.replaced.len() >= REPLACED_AT_MOST {
-                self.replaced.remove(0);
-            }
-            self.replaced.push(before);
+            self.over(before);
         }
+    }
+
+    /// Notes that its cast receiver started something: what it played last
+    /// is over, wherever a late report says it was, until it starts it
+    /// again.
+    fn handed_over(&mut self) {
+        if let Some((_, at)) = &mut self.stopped {
+            *at = None;
+        }
+        if let Some(work) = self.started.take() {
+            self.over(work);
+        }
+    }
+
+    fn over(&mut self, work: Uuid) {
+        if self.replaced.len() >= REPLACED_AT_MOST {
+            self.replaced.remove(0);
+        }
+        self.replaced.push(work);
     }
 
     /// Notes a stop that was taken.
@@ -470,6 +503,7 @@ impl AppTarget {
                 browser: None,
                 system: None,
                 app: None,
+                on_tv: false,
             }),
             name: Mutex::new(AppName::default()),
             state: Mutex::new(TargetState::default()),
@@ -492,9 +526,11 @@ impl AppTarget {
         let named = if name.device.trim().is_empty() { &name.app } else { &name.device };
         let named = targets::cut(named.trim().to_owned());
         let app = name.app_and_version();
-        let changed = description.name != named || description.app != app;
+        let on_tv = name.on_tv();
+        let changed = description.name != named || description.app != app || description.on_tv != on_tv;
         description.name = named;
         description.app = app;
+        description.on_tv = on_tv;
         changed
     }
 
@@ -555,6 +591,12 @@ impl AppTarget {
         }
         *held = state;
         true
+    }
+
+    /// Its cast receiver plays in its place: whether its state changed.
+    fn handed_over(&self) -> bool {
+        lock(&self.plays).handed_over();
+        std::mem::take(&mut *lock(&self.state)).playing != Playing::Idle
     }
 
     /// Whether a report would be taken, as [`AppTarget::reported`] takes
@@ -708,6 +750,11 @@ impl targets::Target for AppTarget {
     }
 
     fn session(&self) -> Option<Uuid> {
+        // While it plays nothing, one there is its cast receiver's, which
+        // plays with its token.
+        if lock(&self.state).playing == Playing::Idle {
+            return None;
+        }
         self.inner.upgrade()?.playback.live_session(self.who.profile, self.device)
     }
 
@@ -769,18 +816,15 @@ async fn command_messages(
         }
     };
     let messages = match command {
-        Command::Play { work, start_ms, copy, audio, subtitles, from: played_from, .. } => {
-            let play = Play {
-                work,
-                start_ms,
-                copy,
-                audio,
-                subtitles,
-                by,
-                then: Vec::new(),
-                from: played_from,
-                command: PlayCommand::Now,
+        Command::Play { work, start_ms, copy, audio, subtitles, from: played_from, then, .. } => {
+            // An app keeps its own queue: it's sent what would go in Up
+            // next here, a whole show as its next episode.
+            let then = match then.is_empty() {
+                true => then,
+                false => titles_after(jellyfin, app, &then).await,
             };
+            let play =
+                Play { work, start_ms, copy, audio, subtitles, by, then, from: played_from, command: PlayCommand::Now };
             vec![play_message(jellyfin, app, play).await?]
         }
         Command::Pause => vec![playstate_message(inner, "Pause", None, by)],
@@ -819,6 +863,18 @@ async fn command_messages(
         return Err(TargetError::NotSupported(needs));
     }
     Ok(messages)
+}
+
+/// `works` as `app`'s own queue takes them, within its profile's limits;
+/// none where they can't be: the title they follow plays all the same.
+async fn titles_after(jellyfin: &Jellyfin, app: &AppTarget, works: &[Uuid]) -> Vec<Uuid> {
+    let inner = &jellyfin.inner;
+    let profile = app.who.profile;
+    let Ok(limits) = inner.seer.effective(profile, app.admin.load(Ordering::Relaxed)).await else { return Vec::new() };
+    inner.playback.queue_titles(profile, limits.access, works).await.unwrap_or_else(|err| {
+        tracing::debug!("titles after the one played aren't sent to a Jellyfin app: {err}");
+        Vec::new()
+    })
 }
 
 fn index(index: i64) -> serde_json::Map<String, Value> {
@@ -1067,7 +1123,9 @@ impl Jellyfin {
 
     /// A report from `caller`'s app, for its state as a target. `copy`: the
     /// copy it plays, where its play is known; `order`, the order of the
-    /// play it named, where it named one known.
+    /// play it named, where it named one known. Not a cast receiver's with
+    /// the app's token: the app plays nothing then, and would be the one
+    /// paused.
     pub(crate) async fn app_reported(
         &self,
         caller: &Caller,
@@ -1075,6 +1133,17 @@ impl Jellyfin {
         order: Option<u64>,
         reported: AppReported,
     ) {
+        if caller.receiver {
+            // A sign-in's device plays one thing at a time: what the app
+            // played there is over, whether or not it says so.
+            if matches!(reported, AppReported::Started(_))
+                && let Some(target) = self.apps().target(caller.token.id)
+                && target.handed_over()
+            {
+                self.targets().changed(target.id);
+            }
+            return;
+        }
         let Some(target) = self.apps().target(caller.token.id) else { return };
         // A start is noted though what it plays can't be read: what it
         // replaced is over all the same.
@@ -1161,7 +1230,7 @@ async fn capabilities_full(
 /// that signed in with `token`: a cast receiver, handed its app's
 /// (Jellyfin's and Streamyfin's name themselves `Chromecast`). An app
 /// that only changed its name or its device's id is still itself.
-fn handed_on(token: &accounts::TokenViewer, client: &Client) -> bool {
+pub(crate) fn handed_on(token: &accounts::TokenViewer, client: &Client) -> bool {
     let differs = |said: &Option<String>, signed_in: &str| {
         !signed_in.is_empty() && said.as_deref().is_some_and(|said| !said.eq_ignore_ascii_case(signed_in))
     };
@@ -1174,12 +1243,11 @@ fn handed_on(token: &accounts::TokenViewer, client: &Client) -> bool {
 /// kept in memory all the same. A cast receiver says its own with its
 /// app's token: taken, but the app's stay as they were.
 async fn said(jellyfin: &Jellyfin, caller: &Caller, headers: &HeaderMap, capabilities: Capabilities) -> StatusCode {
-    let client = Client::of(headers);
-    if handed_on(&caller.token, &client) {
+    if caller.receiver {
         jellyfin.app_known(&caller.token);
         return StatusCode::NO_CONTENT;
     }
-    jellyfin.said_capabilities(&caller.token, &client, capabilities);
+    jellyfin.said_capabilities(&caller.token, &Client::of(headers), capabilities);
     jellyfin.app_device_named(&caller.token).await;
     let _one_at_a_time = jellyfin.inner.capabilities_written.lock().await;
     let held = jellyfin.apps().by_token.get(&caller.token.id).and_then(|a| a.capabilities.clone());
@@ -1749,7 +1817,7 @@ async fn send_to(jellyfin: &Jellyfin, caller: &Caller, id: Uuid, command: Comman
 fn refused(err: TargetError) -> JfError {
     match err {
         TargetError::NotFound | TargetError::Gone | TargetError::Lost => JfError::NotFound,
-        TargetError::OtherProfile => JfError::Forbidden,
+        TargetError::OtherProfile | TargetError::Switched => JfError::Forbidden,
         TargetError::NotSupported(_) | TargetError::NotPlayable => JfError::BadRequest("jellyfin.notSupported"),
         TargetError::Said(targets::Refusal::NotFound, _) => JfError::NotFound,
         TargetError::Said(targets::Refusal::NotAllowed, _) => JfError::Forbidden,
@@ -1909,18 +1977,16 @@ async fn play(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
         return Err(seen.err().map_or(JfError::NotFound, JfError::from));
     }
     // The rest go first in Up next before the first plays: the session
-    // that plays it takes the queue of the one it replaces, or the one kept
-    // for its device. A cast device, idle, has neither: its are added once
-    // it plays.
+    // that plays it takes the queue of the one it replaces, or the one of
+    // its kind kept for its device. A cast device, idle, has neither: its
+    // are added once it plays.
     let queued = !rest.is_empty() && (session.is_some() || device.is_some());
     if queued {
         let staged = match (session, device) {
-            (Some(session), _) => playback.queue_stage(session, &changer, &rest, playback::At::Next).await,
-            // Of the played title's kind, the queue its session picks up.
+            (Some(session), _) => playback.queue_to_follow(session, &changer, &rest).await,
             (None, Some(device)) => {
-                playback
-                    .queue_for_device_next_to(caller.token.profile, device, &name, play, &rest, access.clone())
-                    .await
+                let at = playback::At::Next;
+                playback.queue_for_device(caller.token.profile, device, &name, &rest, access.clone(), at).await
             }
             (None, None) => Ok(playback::QueueUndo::default()),
         };
@@ -1938,10 +2004,11 @@ async fn play(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
         }
     };
     if let Err(err) = send_to(&jellyfin, &caller, id, command).await {
-        // A player that didn't answer in time, or went after it was given
-        // it, may have played it: what's queued stays for it, said when
-        // it's picked up. One that went before it was given it didn't.
-        if matches!(err, TargetError::NoAnswer | TargetError::Lost) {
+        // A player that didn't answer in time, or went or switched profile
+        // after it was given it, may have played it: what's queued stays
+        // for it, said when it's picked up. One that went before it was
+        // given it didn't.
+        if err.maybe_done() {
             undo.into_iter().for_each(|u| playback.queue_unanswered(u));
         } else {
             undo.into_iter().for_each(|u| playback.queue_undo(u));
@@ -1952,9 +2019,11 @@ async fn play(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
         && !rest.is_empty()
         && let Some(session) = jellyfin.targets().session_of(&who, id)
         && playback.queue_owner(session) == Some(caller.token.profile)
-        && let Err(err) = playback.queue_add(session, &changer, &rest, playback::At::Next).await
     {
-        tracing::debug!("titles after the one cast aren't queued: {err}");
+        match playback.queue_to_follow(session, &changer, &rest).await {
+            Ok(queued) => drop(queued),
+            Err(err) => tracing::debug!("titles after the one cast aren't queued: {err}"),
+        }
     }
     Ok(StatusCode::NO_CONTENT)
 }
@@ -1984,6 +2053,8 @@ async fn play_command(
         subtitles: q.number("SubtitleStreamIndex").filter(|_| now).map(|i| (i >= 0).then_some(i)),
         queue_from: None,
         from: None,
+        // Queued by the caller, as added by the app that asked.
+        then: Vec::new(),
     };
     Ok(command)
 }
@@ -2227,6 +2298,24 @@ fn show(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_app_is_on_a_tv_where_it_or_its_device_says_so() {
+        let on_tv =
+            |app: &str, device: &str| AppName { app: app.into(), device: device.into(), ..AppName::default() }.on_tv();
+        assert!(on_tv("Swiftfin tvOS", "Living room"));
+        assert!(on_tv("Android TV", "Shield"));
+        assert!(on_tv("Moonfin", "Apple TV"));
+        assert!(on_tv("Jellyfin for WebOS", "LG"));
+        assert!(on_tv("Moonfin", "AppleTV14,1"));
+        assert!(on_tv("Moonfin AppleTV", "Living room"));
+        assert!(!on_tv("Moonfin", "TV room iPhone"));
+        assert!(!on_tv("Swiftfin iOS", "iPhone"));
+        assert!(!on_tv("Swiftfin iOS", "TV room phone"), "the app's own word goes first");
+        assert!(!on_tv("Moonfin", "Pixel"));
+        assert!(!on_tv("Moonfin", "Tvs"), "a word of its own");
+        assert!(!on_tv("", ""));
+    }
 
     #[test]
     fn a_lists_titles_after_one_played_are_those_after_its_place() {

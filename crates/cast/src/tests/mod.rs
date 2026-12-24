@@ -215,6 +215,7 @@ impl Setup {
             subtitles: SubtitlesAsked::Unasked,
             queue_from: None,
             from: None,
+            then: Vec::new(),
         }
     }
 
@@ -599,12 +600,15 @@ async fn an_airplay_device_that_wants_a_pin_is_paired_with_five_wrong_pins_in_15
     s.casting.ask_for_pin(&tv.key()).await.unwrap();
 
     for _ in 0..5 {
-        assert!(matches!(s.casting.pair(&tv.key(), "1111").await, Err(CastError::WrongPin)));
+        assert!(matches!(s.casting.pair(SAM.account, &tv.key(), "1111").await, Err(CastError::WrongPin)));
     }
-    assert!(matches!(s.casting.pair(&tv.key(), "4821").await, Err(CastError::TooMany(_))), "even the right one");
-    assert!(matches!(s.casting.pair(&tv.key(), "").await, Err(CastError::Invalid(_))));
+    assert!(
+        matches!(s.casting.pair(SAM.account, &tv.key(), "4821").await, Err(CastError::TooMany(_))),
+        "even the right one"
+    );
+    assert!(matches!(s.casting.pair(SAM.account, &tv.key(), "").await, Err(CastError::Invalid(_))));
     s.clock.advance(Duration::from_secs(15 * 60));
-    s.casting.pair(&tv.key(), "4821").await.unwrap();
+    s.casting.pair(SAM.account, &tv.key(), "4821").await.unwrap();
     let pairings = s.casting.pairings().await.unwrap();
     assert_eq!(
         pairings.iter().map(|p| (p.device_id.as_str(), p.name.as_str())).collect::<Vec<_>>(),
@@ -634,8 +638,8 @@ async fn pin_and_pairing_are_for_airplay_devices_only() {
     let tv = cast_device("127.0.0.1:8009".parse().unwrap(), "Chromecast");
     s.sees(vec![tv.clone()]);
     assert!(matches!(s.casting.ask_for_pin(&tv.key()).await, Err(CastError::NotFound)));
-    assert!(matches!(s.casting.pair(&tv.key(), "1234").await, Err(CastError::NotFound)));
-    assert!(matches!(s.casting.pair("airplay:nothere", "1234").await, Err(CastError::NotFound)));
+    assert!(matches!(s.casting.pair(SAM.account, &tv.key(), "1234").await, Err(CastError::NotFound)));
+    assert!(matches!(s.casting.pair(SAM.account, "airplay:nothere", "1234").await, Err(CastError::NotFound)));
 }
 
 #[tokio::test]
@@ -809,7 +813,7 @@ async fn pins_tried_at_once_count_toward_the_limit_together() {
     let mut tries: Vec<_> = (0..10)
         .map(|_| {
             let (casting, key) = (s.casting.clone(), tv.key());
-            tokio::spawn(async move { casting.pair(&key, "1111").await })
+            tokio::spawn(async move { casting.pair(SAM.account, &key, "1111").await })
         })
         .collect();
     let mut refused = 0;
@@ -864,56 +868,67 @@ async fn an_airplay_cast_takes_no_volume() {
     assert_eq!(received.recv().await, Some(Control::Pause));
 }
 
+/// A device's count stays whatever else is tried, even while the device
+/// isn't listed: 256 others used to make it go (#482).
 #[tokio::test]
-async fn with_every_count_kept_fresh_a_gone_devices_goes_first() {
-    let s = setup().await;
-    let tv = airplay(airplay_device("4821").await);
-    let other = Found { id: "112233445566".into(), ..airplay(airplay_device("1234").await) };
-    s.sees(vec![tv.clone(), other.clone()]);
-    s.casting.devices().await.unwrap();
-    s.clock.advance(Duration::from_secs(10));
-    {
-        let now = s.casting.now();
-        let mut state = s.casting.state();
-        // A device still listed, tried longest ago, and others gone.
-        state.wrong.insert(other.key(), [now - Duration::from_secs(10)].into());
-        for n in 1..crate::KNOWN_AT_MOST {
-            let at = now - Duration::from_secs(if n == 1 { 5 } else { 1 });
-            state.wrong.insert(format!("airplay:gone{n}"), [at].into());
-        }
-    }
-    s.casting.pair(&tv.key(), "4821").await.unwrap();
-    let state = s.casting.state();
-    assert!(!state.wrong.contains_key("airplay:gone1"), "the gone one tried longest ago went");
-    assert!(state.wrong.contains_key(&other.key()), "a listed device's count stays");
-    assert!(state.wrong.contains_key("airplay:gone2"));
-}
-
-#[tokio::test]
-async fn no_pin_is_tried_uncounted_while_every_count_kept_is_a_listed_devices() {
+async fn a_devices_wrong_pins_stay_counted_however_many_others_are_tried() {
     let s = setup().await;
     let tv = airplay(airplay_device("4821").await);
     s.sees(vec![tv.clone()]);
     s.casting.devices().await.unwrap();
-    {
-        let now = s.casting.now();
-        let mut state = s.casting.state();
-        let others: Vec<Found> = (0..crate::KNOWN_AT_MOST)
-            .map(|n| Found {
-                id: format!("other{n}"),
-                address: SocketAddr::from(([10, 0, 9, 1], 7000 + n as u16)),
-                ..tv.clone()
-            })
-            .collect();
-        for other in others {
-            state.wrong.insert(other.key(), [now].into());
-            state.kept.add(other);
-        }
+    for _ in 0..4 {
+        assert!(matches!(s.casting.pair(SAM.account, &tv.key(), "1111").await, Err(CastError::WrongPin)));
     }
-    assert!(matches!(s.casting.pair(&tv.key(), "4821").await, Err(CastError::TooMany(_))));
-    // Once they expire, it is.
+    // Gone from the network, while others come and are tried.
+    s.sees(Vec::new());
+    s.clock.advance(Duration::from_secs(6 * 60));
+    let others: Vec<Found> = (0..300)
+        .map(|n| Found {
+            id: format!("other{n}"),
+            address: SocketAddr::from(([10, 0, 9, 1], 7000 + n as u16)),
+            ..tv.clone()
+        })
+        .collect();
+    for (n, other) in others.into_iter().enumerate() {
+        let who = Uuid::from_u128(1000 + n as u128);
+        s.casting.try_pin(who, &other.key()).unwrap().keep();
+        s.casting.state().kept.add(other);
+    }
+    s.sees(vec![tv.clone()]);
+    s.casting.devices().await.unwrap();
+    // Its fifth wrong PIN, then no more; nor were the others a reason to
+    // refuse it.
+    assert!(matches!(s.casting.pair(SAM.account, &tv.key(), "1111").await, Err(CastError::WrongPin)));
+    let Err(CastError::TooMany(wait)) = s.casting.pair(FRIEND.account, &tv.key(), "4821").await else { panic!() };
+    assert_eq!(wait, Duration::from_secs(9 * 60), "until its first try expires");
+    s.clock.advance(wait);
+    s.casting.pair(FRIEND.account, &tv.key(), "4821").await.unwrap();
+}
+
+/// An account that types wrong PINs for one device after another is
+/// refused, and it alone.
+#[tokio::test]
+async fn an_account_past_its_own_wrong_pins_locks_no_one_else_out() {
+    let s = setup().await;
+    let address = airplay_device("4821").await;
+    let tv = |n: usize| Found { id: format!("tv{n}"), ..airplay(address) };
+    s.sees((0..6).map(tv).collect());
+    s.casting.devices().await.unwrap();
+    for n in 0..6 {
+        s.casting.state().kept.add(tv(n));
+    }
+    for n in 0..20 {
+        assert!(
+            matches!(s.casting.pair(FRIEND.account, &tv(n % 5).key(), "1111").await, Err(CastError::WrongPin)),
+            "try {n}"
+        );
+    }
+    let real = tv(5).key();
+    assert!(matches!(s.casting.pair(FRIEND.account, &real, "4821").await, Err(CastError::TooMany(_))));
+    s.casting.pair(SAM.account, &real, "4821").await.unwrap();
     s.clock.advance(Duration::from_secs(15 * 60));
-    s.casting.pair(&tv.key(), "4821").await.unwrap();
+    s.casting.state().kept.add(tv(0));
+    s.casting.pair(FRIEND.account, &tv(0).key(), "4821").await.unwrap();
 }
 
 /// The device menu's target for `device`, as `caster` sees it.
@@ -944,10 +959,10 @@ async fn devices_are_the_households_targets_and_go_when_casting_does() {
 }
 
 #[tokio::test]
-async fn a_change_of_owner_changes_who_reaches_the_devices_at_once() {
+async fn a_change_of_home_changes_who_reaches_the_devices_at_once() {
     let s = setup().await;
-    let (owner_changed, changes) = tokio::sync::watch::channel(());
-    s.casting.follow_owners(changes);
+    let (home_changed, changes) = tokio::sync::watch::channel(());
+    s.casting.follow_home(changes);
     let tv = cast_device("127.0.0.1:8009".parse().unwrap(), "Chromecast");
     s.sees(vec![tv.clone()]);
     s.casting.devices().await.unwrap();
@@ -966,7 +981,7 @@ async fn a_change_of_owner_changes_who_reaches_the_devices_at_once() {
             .unwrap();
     }
     tx.commit().await.unwrap();
-    owner_changed.send_replace(());
+    home_changed.send_replace(());
     let id = crate::menu::target_id(&tv.key());
     let changed = tokio::time::timeout(Duration::from_secs(5), told.recv()).await.unwrap().unwrap();
     assert_eq!(changed, targets::Change::Changed(id), "remotes are told");
@@ -976,9 +991,9 @@ async fn a_change_of_owner_changes_who_reaches_the_devices_at_once() {
     // A read begun before a change noted since isn't kept.
     {
         let mut state = s.casting.state();
-        let read_at = state.owners_read.wrapping_sub(1);
-        crate::menu::set_owners(&mut state, read_at, vec![SAM.account]);
-        assert_eq!(state.owners, [FRIEND.account].into_iter().collect());
+        let read_at = state.home_read.wrapping_sub(1);
+        crate::menu::set_home(&mut state, read_at, vec![SAM.account]);
+        assert_eq!(state.home, [FRIEND.account].into_iter().collect());
     }
 
     // A change the sync finds by itself is told too.
@@ -996,6 +1011,84 @@ async fn a_change_of_owner_changes_who_reaches_the_devices_at_once() {
     s.casting.sync_targets().await;
     assert_eq!(told.try_recv().unwrap(), targets::Change::Changed(id));
     assert!(listed(&s, SAM, &tv).await.is_some());
+}
+
+/// Accounts marked home cast as the owner's does, within each profile's own
+/// limits; one no longer marked, or disabled, doesn't (#482).
+#[tokio::test]
+async fn an_account_marked_home_casts_within_its_profiles_limits() {
+    let s = setup().await;
+    let (home_changed, changes) = tokio::sync::watch::channel(());
+    s.casting.follow_home(changes);
+    let (address, mut sent, _say, _) = fake_device().await;
+    let tv = cast_device(address, "Chromecast");
+    s.sees(vec![tv.clone()]);
+    s.casting.devices().await.unwrap();
+    let mut told = s.targets.changes();
+    let id = crate::menu::target_id(&tv.key());
+    let play = targets::Command::Play {
+        work: s.work,
+        start_ms: None,
+        title: None,
+        copy: None,
+        audio: None,
+        subtitles: None,
+        queue_from: None,
+        from: None,
+        then: Vec::new(),
+    };
+    let mark = async |home: i64, disabled: i64| {
+        let mut tx = s.casting.inner.db.write().await.unwrap();
+        sqlx::query("UPDATE accounts SET home = ?2, disabled = ?3 WHERE id = ?1")
+            .bind(FRIEND.account)
+            .bind(home)
+            .bind(disabled)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        home_changed.send_replace(());
+    };
+    assert_eq!(s.targets.send(&who(FRIEND), id, play.clone()).await, Err(targets::TargetError::NotFound));
+
+    mark(1, 0).await;
+    tokio::time::timeout(Duration::from_secs(5), told.recv()).await.unwrap().unwrap();
+    assert!(listed(&s, FRIEND, &tv).await.is_some());
+    assert!(listed(&s, SAM, &tv).await.is_some(), "the owner's account is always home");
+
+    // Limits that hide the movie: it can't be cast.
+    let limits = limits::ProfileLimits::new(s.casting.inner.context.clone(), s.db.clone());
+    let kids = limits::Limits { age: Some(limits::AgeLimit::Age { age: 12 }), ..limits::Limits::default() };
+    limits.set(FRIEND.profile, kids).await.unwrap();
+    assert!(matches!(
+        s.targets.send(&who(FRIEND), id, play.clone()).await,
+        Err(targets::TargetError::Said(targets::Refusal::NotFound, _))
+    ));
+    limits.set(FRIEND.profile, limits::Limits::default()).await.unwrap();
+    s.targets.send(&who(FRIEND), id, play.clone()).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    let playing = s.casting.sessions(FRIEND.account);
+    assert_eq!(playing[0].profile, FRIEND.profile, "it plays as the sender's profile");
+
+    for (home, disabled) in [(0, 0), (1, 1)] {
+        mark(1, 0).await;
+        reached(&s, &tv, true).await;
+        mark(home, disabled).await;
+        reached(&s, &tv, false).await;
+        assert_eq!(s.targets.send(&who(FRIEND), id, play.clone()).await, Err(targets::TargetError::NotFound));
+    }
+}
+
+/// Waits until the friend's account reaches `device`, or no longer does.
+async fn reached(s: &Setup, device: &Found, reaches: bool) {
+    let mut told = s.targets.changes();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while listed(s, FRIEND, device).await.is_some() != reaches {
+            told.recv().await.unwrap();
+        }
+    })
+    .await
+    .unwrap();
 }
 
 /// Play from a playlist, sent from a remote: the cast's queue carries on
@@ -1022,6 +1115,7 @@ async fn play_from_a_list_sent_to_a_cast_carries_on_through_the_list() {
         subtitles: None,
         queue_from: None,
         from: Some(targets::PlayedFrom { kind: targets::FromKind::Playlist, id: list.id, at: Some(0) }),
+        then: Vec::new(),
     };
     s.targets.send(&who(SAM), id, play).await.unwrap();
     next(&mut sent, "LOAD").await;
@@ -1031,6 +1125,44 @@ async fn play_from_a_list_sent_to_a_cast_carries_on_through_the_list() {
     assert_eq!((source.kind, source.id), (playback::SourceKind::Playlist, list.id));
     // Played from its first place: its second comes next.
     assert_eq!(source.next.iter().map(|e| e.work).collect::<Vec<_>>(), [s.work]);
+}
+
+/// A list shuffled, or played in another order than its own, sent from a
+/// remote: what follows goes in the cast's Up next, within the limits of who
+/// cast it (#482).
+#[tokio::test]
+async fn titles_sent_to_follow_a_cast_go_in_its_up_next() {
+    assert_eq!(targets::THEN_AT_MOST, playback::ADD_AT_MOST);
+    let gone = Uuid::from_u128(77);
+    // In order; as many as a queue takes at once; one that's gone left out
+    // alone.
+    for (sent_after, gone_first, follow) in [(2, false, 2), (150, false, targets::THEN_AT_MOST), (1, true, 1)] {
+        let s = setup().await;
+        let (address, mut sent, _say, _) = fake_device().await;
+        let tv = cast_device(address, "Chromecast");
+        s.sees(vec![tv.clone()]);
+        s.casting.devices().await.unwrap();
+        let mut then = vec![s.work; sent_after];
+        if gone_first {
+            then.insert(0, gone);
+        }
+        let play = targets::Command::Play {
+            work: s.work,
+            start_ms: Some(0),
+            title: None,
+            copy: None,
+            audio: None,
+            subtitles: None,
+            queue_from: None,
+            from: None,
+            then,
+        };
+        s.targets.send(&who(SAM), crate::menu::target_id(&tv.key()), play).await.unwrap();
+        next(&mut sent, "LOAD").await;
+        let session = s.casting.sessions(SAM.account)[0].session;
+        let queue = s.playback.queue(session).await.unwrap();
+        assert_eq!(queue.next.iter().map(|e| e.work).collect::<Vec<_>>(), vec![s.work; follow]);
+    }
 }
 
 /// The basic one takes the queue, once the device refuses the first try.
@@ -1056,6 +1188,7 @@ async fn a_queue_moved_to_a_cast_stays_with_it_when_the_first_stream_is_refused(
         subtitles: None,
         queue_from,
         from,
+        then: Vec::new(),
     };
     let id = crate::menu::target_id(&tv.key());
     s.targets.send(&who(SAM), id, play(None, Some(from))).await.unwrap();
@@ -1154,6 +1287,7 @@ async fn play_from_the_menu_casts_as_the_sender_and_shows_the_work_only_to_who_m
         subtitles: None,
         queue_from: None,
         from: None,
+        then: Vec::new(),
     };
     s.targets.send(&who(SAM), id, play).await.unwrap();
     let (_, load) = next(&mut sent, "LOAD").await;
@@ -1181,6 +1315,7 @@ async fn play_from_the_menu_casts_as_the_sender_and_shows_the_work_only_to_who_m
         subtitles: None,
         queue_from: None,
         from: None,
+        then: Vec::new(),
     };
     // As one the profile may not see: not found, as over HTTP.
     assert!(matches!(
@@ -1246,6 +1381,7 @@ async fn a_device_playing_and_added_by_address_too_is_listed_once() {
         subtitles: None,
         queue_from: None,
         from: None,
+        then: Vec::new(),
     };
     s.targets.send(&who(SAM), id, play).await.unwrap();
     next(&mut sent, "LOAD").await;
@@ -1273,6 +1409,7 @@ async fn an_airplay_device_wanting_a_pin_says_so_to_the_menu() {
         subtitles: None,
         queue_from: None,
         from: None,
+        then: Vec::new(),
     };
     assert_eq!(s.targets.send(&who(SAM), id, play).await, Err(targets::TargetError::PairingNeeded));
     // The PIN routes know it by its target id too.

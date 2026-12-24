@@ -1,7 +1,7 @@
 // Play, one button everywhere a title has one (DESIGN.md#hero-and-banner):
 // the verb alone ("Play", "Resume"), split with its ▾ holding the other ways
 // to play it just this time (From the start), and the place hanging from
-// it: a bar and the time left. Play and Resume go where the casting and
+// it: a bar and the time left. Play goes where the casting and
 // remote control menu says (specs/web.md#casting-and-remote-control): this
 // browser, or another player of the account, named on the button. A work
 // none of whose copies can be reached says so beneath, and that nothing has

@@ -7,7 +7,7 @@
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
 
-use accounts::household::{Languages, ProfileChange};
+use accounts::household::{AccountChange, Languages, ProfileChange};
 use accounts::invitations::NewInvitation;
 use accounts::{
     Accounts, AccountsError, AgeLimit, Device, InvitationLimits, LimitsFuture, MovedPin, ProfileLimitsSink, Role,
@@ -156,9 +156,9 @@ async fn an_invitations_limits_become_the_new_main_profiles() {
 }
 
 #[tokio::test]
-async fn a_change_of_owner_is_told_once_saved() {
+async fn a_change_of_the_household_is_told_once_saved() {
     let s = setup().await;
-    let mut changes = s.accounts.owner_changes();
+    let mut changes = s.accounts.home_changes();
     let sam = owner(&s).await;
     assert!(changes.has_changed().unwrap(), "the first account's main profile owns the server");
     changes.mark_unchanged();
@@ -180,6 +180,29 @@ async fn a_change_of_owner_is_told_once_saved() {
     let wrong = s.accounts.hand_over(&sam, alex.me.profile, "not the password", None, &device()).await;
     assert!(wrong.is_err());
     assert!(!changes.has_changed().unwrap(), "nor is a hand-over refused");
+    // An account marked home, no longer, disabled, and gone.
+    let home = |home| AccountChange { home: Some(home), ..AccountChange::default() };
+    let disabled = AccountChange { disabled: Some(true), ..AccountChange::default() };
+    let friend = s.accounts.make_account(&sam, "friend", PASSWORD, None).await.unwrap().id;
+    assert!(!changes.has_changed().unwrap(), "a new account isn't home");
+    assert!(!s.accounts.is_home(friend).await.unwrap());
+    for (change, is_home) in [(home(true), true), (home(false), false), (home(true), true), (disabled, false)] {
+        s.accounts.change_account(&sam, friend, change).await.unwrap();
+        assert!(changes.has_changed().unwrap());
+        assert_eq!(s.accounts.is_home(friend).await.unwrap(), is_home);
+        changes.mark_unchanged();
+    }
+    s.accounts.delete_account(&sam, friend).await.unwrap();
+    assert!(changes.has_changed().unwrap());
+    changes.mark_unchanged();
+    // One who joins as home.
+    let (_, code) = s.accounts.make_invitation(&sam, NewInvitation { home: true, ..member_like() }).await.unwrap();
+    let profile = accounts::invitations::JoinProfile::default();
+    let joined =
+        s.accounts.accept_invitation(code.expose(), "robin", PASSWORD, profile, &device(), None).await.unwrap();
+    assert!(changes.has_changed().unwrap());
+    assert!(s.accounts.is_home(joined.me.account).await.unwrap());
+    changes.mark_unchanged();
     s.accounts.hand_over(&sam, alex.me.profile, PASSWORD, None, &device()).await.unwrap();
     assert!(changes.has_changed().unwrap());
 }

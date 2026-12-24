@@ -478,7 +478,7 @@ test("the program dialog's Watch has a ▾ for just this time, and goes where Pl
   const where = await screen.findByRole("dialog", { name: "Where to watch" });
   expect(where.textContent).toContain("Just this time");
   expect(within(where).getByRole("button", { name: /Watch on Living Room Apple TV/ })).toBeTruthy();
-  expect(where.textContent).toContain("Play and Resume go to Kitchen TV");
+  expect(where.textContent).toContain("Play goes to Kitchen TV");
   await userEvent.click(within(where).getByRole("button", { name: /Watch here/ }));
   await waitFor(() => expect(at.current).toBe("/live/watch/ch101?here"));
   await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/live/channels/ch101/watch")).toBe(true));

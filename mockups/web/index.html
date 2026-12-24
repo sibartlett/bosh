@@ -4301,7 +4301,7 @@
         <button type="button" class="dp-done" popovertarget="device-picker" popovertargetaction="hide">Done</button>
       </div>
       <div id="remote" aria-live="polite"></div>
-      <p class="menu-head dp-label">Play and Resume go to</p>
+      <p class="menu-head dp-label">Play goes to</p>
       <div id="device-list"></div>
     </div>
     <main id="view" tabindex="-1"></main>
@@ -8846,7 +8846,7 @@
       menu.innerHTML = `<p class="menu-head">Just this time</p>${startSpec ? `<button type="button" data-where-start="${startSpec}">${icon("restart")}<span>From the start<small>${on ? `On ${escapeText(on)}` : downloaded ? "Here, downloaded" : "Here"}</small></span></button>` : ""}${other}
  ${downloaded ? "" : `<button type="button" data-where="here"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${symbols.Computer}"/></svg><span>${verb} here<small>This browser</small></span></button>`}
  ${devices.map(([name, kind, type], i) => `<button type="button" data-where="${i}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${symbols[type]}"/></svg><span>${verb} on ${escapeText(name)}<small>${kind}${playing(i)}</small></span></button>`).join("")}
- <div class="where-default"><p>Play and Resume go to <strong>${on ? escapeText(on) : "This browser"}</strong></p><button type="button" data-where-change aria-label="Change where Play and Resume go">Change</button></div>`;
+ <div class="where-default"><p>Play goes to <strong>${on ? escapeText(on) : "This browser"}</strong></p><button type="button" data-where-change aria-label="Change where Play goes">Change</button></div>`;
     }
     // Under a work's Play: where this title is playing now, on other devices,
     // with Stop. The cast menu keeps the full controls.

@@ -47,6 +47,7 @@ use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
 use axum::http::{HeaderMap, header};
 use axum::response::{IntoResponse, Response};
+use futures_util::{Sink, SinkExt};
 use i18n::Text;
 use playback::downloads::{Naming, OpenDevice};
 use serde::{Deserialize, Serialize};
@@ -103,14 +104,16 @@ const ANSWER_ON_ITS_WAY_PART: u32 = 5;
 /// of the same tab takes its place: one that answers is a live tab's, and
 /// the newcomer is its copy.
 const STILL_THERE_WITHIN: Duration = Duration::from_secs(2);
-/// How long a socket the server closes may take to send its close to a
-/// client that doesn't read, before it's let go without.
-const CLOSE_SENT_WITHIN: Duration = Duration::from_secs(10);
-/// How long a socket the server closes then waits for the client's close in
-/// answer, reading (and dropping) what it sent meanwhile. Let go with the
-/// client's messages unread, the connection is reset, not closed, and the
-/// client can lose what it hadn't read yet: the last messages, and the
-/// close's code.
+/// How long a client may take to take in one message: past it, it doesn't
+/// read, and its socket is given up rather than left to hold its loop and
+/// its player on the list. One that reads slowly has this long for each.
+const SENT_WITHIN: Duration = Duration::from_secs(10);
+/// How long a socket that closes is read on, dropping what comes, until its
+/// connection ends. One the server closes waits so for the client's close
+/// in answer: let go with the client's messages unread, the connection is
+/// reset, not closed, and the client can lose what it hadn't read yet, the
+/// last messages and the close's code. One the client closes is sent its
+/// answer so, without which its browser takes the close for a failure.
 const CLOSE_ANSWERED_WITHIN: Duration = Duration::from_secs(1);
 /// How far when a browser was last used moves, in milliseconds, before
 /// remotes are told: a minute.
@@ -231,6 +234,11 @@ pub(crate) struct TargetInfo {
     /// Its name, in the remote's language where it's worded from
     /// `browser` and `system`.
     name: String,
+    /// Whether it's a player given no name, whose `name` is worded from its
+    /// `browser` and `system`, or is only "A browser" where it said neither
+    /// this server knows.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    unnamed: bool,
     /// A player's browser, where its name is worded from it and `system`
     /// (it was given none): a client may word the name itself.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -250,6 +258,9 @@ pub(crate) struct TargetInfo {
     /// ("Swiftfin 1.3"); its `name` is its device's.
     #[serde(skip_serializing_if = "Option::is_none")]
     app: Option<String>,
+    /// Whether a Jellyfin app runs on a TV, by what the app says of itself.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    on_tv: bool,
     /// When a player was last used: a tab of its browser focused, shown or
     /// playing, as its browser's record keeps it
     /// (playback.md#an-accounts-devices). RFC 3339.
@@ -294,12 +305,14 @@ impl TargetInfo {
         Self {
             id: listed.id,
             name: description.worded(language.0),
+            unnamed: worded,
             browser: description.browser.filter(|_| worded),
             system: description.system.filter(|_| worded),
             kind: description.kind,
             can: description.can,
             device: description.device,
             app: description.app,
+            on_tv: description.on_tv,
             used_at: listed.used.map(context::time::rfc3339),
             reachable: listed.reachable,
             state: listed.state,
@@ -394,7 +407,9 @@ impl RemoteOut {
         let mut retry_after_s = None;
         let (code, message) = match err {
             TargetError::NotFound => (ErrorCode::NotFound, Text::new("remote.notThere")),
-            TargetError::OtherProfile => (ErrorCode::OtherProfile, Text::new("remote.otherProfile")),
+            TargetError::OtherProfile | TargetError::Switched => {
+                (ErrorCode::OtherProfile, Text::new("remote.otherProfile"))
+            }
             TargetError::NotSupported(_) => (ErrorCode::NotSupported, Text::new("remote.notSupported")),
             TargetError::Gone | TargetError::Lost => (ErrorCode::Gone, Text::new("remote.wentAway")),
             TargetError::Busy => (ErrorCode::Unavailable, Text::new("remote.busy")),
@@ -544,7 +559,7 @@ impl SocketPlayer {
         // Commands waiting are answered: the player is another profile's
         // now. One it was passed may have been carried out all the same.
         for (_, wait) in self.waiting().drain() {
-            let _ = wait.answer.send(Err(if wait.passed { TargetError::Lost } else { TargetError::OtherProfile }));
+            let _ = wait.answer.send(Err(if wait.passed { TargetError::Switched } else { TargetError::OtherProfile }));
         }
         *self.state.lock().unwrap_or_else(PoisonError::into_inner) = TargetState::default();
     }
@@ -845,6 +860,8 @@ enum Next {
     /// Says this, then carries on.
     Say(Box<RemoteOut>),
     Close(u16, &'static str),
+    /// The client closed it: the close is answered.
+    Closed,
     /// Asks the socket that announced this `hello`'s tab whether it's
     /// still there, carrying on meanwhile, then announces it or closes.
     Ask(Box<Asking>),
@@ -915,10 +932,7 @@ impl Remote {
             let me = self.player.as_ref().map(|(_, player)| player.clone());
             let waiting = if asking.is_none() { held.pop_front() } else { None };
             let next = if let Some(message) = waiting {
-                match self.heard_from_client(message, me.as_ref(), &commands, &mut answers).await {
-                    Some(next) => next,
-                    None => return,
-                }
+                self.heard_from_client(message, me.as_ref(), &commands, &mut answers).await
             } else {
                 tokio::select! {
                 answered = async {
@@ -948,10 +962,7 @@ impl Remote {
                             Next::Carry
                         }
                     }
-                    Some(Ok(message)) => match self.heard_from_client(message, me.as_ref(), &commands, &mut answers).await {
-                        Some(next) => next,
-                        None => return,
-                    },
+                    Some(Ok(message)) => self.heard_from_client(message, me.as_ref(), &commands, &mut answers).await,
                     None | Some(Err(_)) => return,
                 },
                 // A command its sender gave up waiting for isn't sent: the
@@ -977,9 +988,10 @@ impl Remote {
                         Some(player) => player.probe.notified().await,
                         None => std::future::pending().await,
                     }
-                } => match socket.send(Message::Ping(Default::default())).await {
-                    Ok(()) => Next::Carry,
-                    Err(_) => return,
+                } => if send_within(&mut socket, Message::Ping(Default::default())).await {
+                    Next::Carry
+                } else {
+                    return;
                 },
                 Some(answer) = answers.join_next() => match answer {
                     Ok(answer) => Next::say(answer),
@@ -1030,12 +1042,15 @@ impl Remote {
                     drop(self);
                     drop(answers);
                     let frame = CloseFrame { code, reason: Utf8Bytes::from_static(reason) };
-                    let sent = tokio::time::timeout(CLOSE_SENT_WITHIN, socket.send(Message::Close(Some(frame)))).await;
-                    if matches!(sent, Ok(Ok(()))) {
-                        let answered = async { while let Some(Ok(_)) = socket.recv().await {} };
-                        let _ = tokio::time::timeout(CLOSE_ANSWERED_WITHIN, answered).await;
+                    if send_within(&mut socket, Message::Close(Some(frame))).await {
+                        read_out(&mut socket).await;
                     }
                     return;
+                }
+                Next::Closed => {
+                    drop(self);
+                    drop(answers);
+                    return read_out(&mut socket).await;
                 }
                 Next::Ask(pending) => {
                     let targets = self.state.targets.clone();
@@ -1047,29 +1062,29 @@ impl Remote {
         }
     }
 
-    /// What the client sent; `None` when it closed.
+    /// What the client sent.
     async fn heard_from_client(
         &mut self,
         message: Message,
         me: Option<&Arc<SocketPlayer>>,
         commands: &mpsc::Sender<(u64, Command)>,
         answers: &mut JoinSet<RemoteOut>,
-    ) -> Option<Next> {
+    ) -> Next {
         self.silent = 0;
         // Only a pong answers the ping that asks whether it's still there:
         // a message the page sent before it went doesn't.
         if let Some(player) = me.filter(|_| matches!(message, Message::Pong(_))) {
             player.heard.notify_waiters();
         }
-        Some(match message {
+        match message {
             Message::Text(text) => self.message(&text, commands, answers).await,
             Message::Binary(_) => self.paced(None).unwrap_or_else(|| {
                 Next::say(RemoteOut::error(self.language, None, ErrorCode::BadRequest, "remote.notText"))
             }),
-            Message::Close(_) => return None,
+            Message::Close(_) => Next::Closed,
             // Pings are answered by the socket itself.
             Message::Ping(_) | Message::Pong(_) => Next::Carry,
-        })
+        }
     }
 
     /// Every target this client sees, noted as shown.
@@ -1103,7 +1118,7 @@ impl Remote {
             return close;
         }
         self.silent += 1;
-        if self.silent >= SILENT_CHECKS || socket.send(Message::Ping(Default::default())).await.is_err() {
+        if self.silent >= SILENT_CHECKS || !send_within(socket, Message::Ping(Default::default())).await {
             return Next::Close(CLOSE_NO_ANSWER, "No answer.");
         }
         // A player is told the socket's clock now and then, so it always
@@ -1390,6 +1405,7 @@ impl Remote {
                     browser: hello.browser,
                     system: hello.system,
                     app: None,
+                    on_tv: false,
                 },
             }),
             state: Mutex::new(TargetState::default()),
@@ -1517,10 +1533,24 @@ fn derived_id(tag: &[u8], parts: &[Uuid]) -> Uuid {
     uuid::Builder::from_custom_bytes(bytes).into_uuid()
 }
 
-/// Sends `message`; false when the socket is gone.
+/// Reads `socket` on, dropping what comes, until its connection ends
+/// ([`CLOSE_ANSWERED_WITHIN`] at most): reading sends the answer to a close
+/// the client sent.
+async fn read_out(socket: &mut WebSocket) {
+    let read = async { while let Some(Ok(_)) = socket.recv().await {} };
+    let _ = tokio::time::timeout(CLOSE_ANSWERED_WITHIN, read).await;
+}
+
+/// Sends `message`; false when the socket is gone or its client doesn't
+/// take it in within [`SENT_WITHIN`].
+async fn send_within<S: Sink<Message> + Unpin>(socket: &mut S, message: Message) -> bool {
+    matches!(tokio::time::timeout(SENT_WITHIN, socket.send(message)).await, Ok(Ok(())))
+}
+
+/// [`send_within`], for `message` as JSON.
 async fn send(socket: &mut WebSocket, message: &RemoteOut) -> bool {
     match serde_json::to_string(message) {
-        Ok(text) => socket.send(Message::Text(text.into())).await.is_ok(),
+        Ok(text) => send_within(socket, Message::Text(text.into())).await,
         Err(err) => {
             tracing::error!("a remote message can't be written: {err}");
             true
@@ -1548,6 +1578,7 @@ mod tests {
                 browser: None,
                 system: None,
                 app: None,
+                on_tv: false,
             },
             named: false,
             state: TargetState { problem: Some(Text::new("remote.notCastable")), ..TargetState::default() },
@@ -1687,6 +1718,7 @@ mod tests {
                     browser: None,
                     system: None,
                     app: None,
+                    on_tv: false,
                 },
             }),
             state: Mutex::new(TargetState::default()),
@@ -1732,7 +1764,32 @@ mod tests {
         let (id, _) = for_me.try_recv().unwrap();
         player.pass(id);
         player.switch(Who { account: who.account, profile: Uuid::from_u128(2) });
-        assert_eq!(sent.await, Err(TargetError::Lost));
+        let switched = sent.await.unwrap_err();
+        assert!(switched.maybe_done(), "{switched:?}");
+        // And its remote is told it's on another profile, not that it went.
+        let told = serde_json::to_value(RemoteOut::refused(Lang("en"), Some(1), &switched)).unwrap();
+        assert_eq!(told["code"], "other_profile", "{told}");
+    }
+
+    /// A client that takes `each` to take a message in.
+    fn client_taking(each: Duration) -> std::pin::Pin<Box<impl Sink<Message>>> {
+        Box::pin(futures_util::sink::unfold((), move |(), _: Message| async move {
+            tokio::time::sleep(each).await;
+            Ok::<(), std::convert::Infallible>(())
+        }))
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_client_that_doesnt_read_is_given_up_and_a_slow_one_isnt() {
+        for too_long in [SENT_WITHIN + Duration::from_millis(1), Duration::MAX] {
+            let mut stuck = client_taking(too_long);
+            assert!(!send_within(&mut stuck, Message::Ping(Default::default())).await);
+        }
+        // Just within it each time, however long it takes them all.
+        let mut slow = client_taking(SENT_WITHIN - Duration::from_millis(1));
+        for _ in 0..5 {
+            assert!(send_within(&mut slow, Message::Ping(Default::default())).await);
+        }
     }
 
     #[tokio::test]

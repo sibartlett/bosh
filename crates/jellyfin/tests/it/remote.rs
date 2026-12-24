@@ -393,6 +393,55 @@ async fn moonfin(s: &Server) -> (String, Socket, String) {
     (token, socket, as_target(&id))
 }
 
+/// A Google Cast receiver plays with its app's token: what it plays isn't
+/// the app's, whose pause and seek would reach the phone (#482).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cast_receivers_play_isnt_shown_as_its_apps() {
+    let s = server().await;
+    let (token, mut app, _) = moonfin(&s).await;
+    let receiver = r#"MediaBrowser Client="Chromecast", Device="Living Room TV", DeviceId="cast-1", Version="3.0.0""#;
+    let report = |ms: i64| json!({ "ItemId": s.id(), "PositionTicks": ms * TICKS_PER_MS, "IsPaused": false });
+    let info = format!("/Items/{}/PlaybackInfo", s.id());
+    let playing = async || {
+        let sessions = json(s.app(MOONFIN, &token, Method::GET, "/Sessions?DeviceId=pixel-1", None).await).await;
+        let plays = sessions[0]["NowPlayingItem"]["Id"] == s.id();
+        let queued = sessions[0]["NowPlayingQueue"].as_array().is_some_and(|q| !q.is_empty());
+        assert!(plays || !queued, "nor what the receiver's queue holds: {sessions}");
+        plays
+    };
+    for (by, shown) in [(receiver, false), (MOONFIN, true)] {
+        s.app(by, &token, Method::POST, &info, Some(json!({}))).await;
+        for (uri, ms) in [("/Sessions/Playing", 0), ("/Sessions/Playing/Progress", 60_000)] {
+            let taken = s.app(by, &token, Method::POST, uri, Some(report(ms))).await;
+            assert_eq!(taken.status(), StatusCode::NO_CONTENT);
+            assert_eq!(playing().await, shown, "{uri}");
+        }
+        // Its place is kept as any play's.
+        assert_eq!(
+            s.app(by, &token, Method::POST, "/Sessions/Playing/Stopped", Some(report(90_000))).await.status(),
+            204
+        );
+        let item = json(s.app(MOONFIN, &token, Method::GET, &format!("/Items/{}", s.id()), None).await).await;
+        assert_eq!(item["UserData"]["PlaybackPositionTicks"], 90_000 * TICKS_PER_MS, "{item}");
+        assert!(!playing().await);
+    }
+    // One that hands over what it plays without saying it stopped plays
+    // nothing once its receiver starts it, whatever report of its comes
+    // late, until it starts something itself.
+    let (start, progress) = ("/Sessions/Playing", "/Sessions/Playing/Progress");
+    for (by, uri, ms, shown) in [
+        (MOONFIN, start, 0, true),
+        (receiver, start, 1_000, false),
+        (MOONFIN, progress, 2_000, false),
+        (receiver, progress, 3_000, false),
+        (MOONFIN, start, 4_000, true),
+    ] {
+        s.app(by, &token, Method::POST, uri, Some(report(ms))).await;
+        assert_eq!(playing().await, shown, "{uri} at {ms}");
+    }
+    let _ = app.close(None).await;
+}
+
 /// An app connected keeps its device's record, however long unseen, as
 /// others' come past the most an account keeps.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -568,6 +617,19 @@ async fn an_apps_socket_keeps_alive_as_jellyfins_does() {
 
     let refused = format!("ws://{}/socket?ApiKey={}", s.address, "0".repeat(64)).into_client_request().unwrap();
     assert!(tokio_tungstenite::connect_async(refused).await.is_err(), "no socket for a token that isn't one");
+}
+
+#[tokio::test]
+async fn a_close_the_app_sends_is_answered() {
+    let s = server().await;
+    let (_token, mut socket, _) = moonfin(&s).await;
+    socket.close(None).await.unwrap();
+    // The server's close comes in answer, then the connection's end.
+    let mut answered = false;
+    while let Some(message) = tokio::time::timeout(Duration::from_secs(5), socket.next()).await.unwrap() {
+        answered |= matches!(message.expect("closed cleanly"), Message::Close(_));
+    }
+    assert!(answered);
 }
 
 #[tokio::test]
@@ -768,6 +830,18 @@ async fn the_web_client_controls_an_app_with_its_socket_open() {
         until(&mut web, |m| m["type"] == "done" && m["id"] == n).await;
     }
 
+    // From a list shuffled: the titles that follow are sent as they come,
+    // 100 at most; one that can't be queued is left out alone.
+    for (n, then, after) in
+        [(64, vec![s.work; 2], 2), (65, vec![s.work; 150], 100), (66, vec![Uuid::from_u128(77), s.work], 1)]
+    {
+        let command = json!({ "type": "play", "work": s.work, "start_ms": 0, "then": then });
+        say(&mut web, json!({ "type": "command", "id": n, "target": id, "command": command })).await;
+        let play = next_of(&mut moonfin, "Play").await;
+        assert_eq!(play["Data"]["ItemIds"], json!(vec![s.id(); 1 + after]));
+        until(&mut web, |m| m["type"] == "done" && m["id"] == n).await;
+    }
+
     // Swiftfin takes no volume.
     let (swift, _) = s.sign_in(SWIFTFIN, "sam").await;
     assert_eq!(
@@ -883,6 +957,7 @@ impl targets::Target for CastDevice {
             browser: None,
             system: None,
             app: None,
+            on_tv: false,
         }
     }
     fn state(&self) -> targets::TargetState {
@@ -1407,6 +1482,33 @@ async fn an_apps_play_is_home_or_away_by_its_address() {
     let card = &list["items"][0];
     assert_eq!(card["address"], "203.0.113.9", "{card}");
     assert_eq!(card["home"], false, "{card}");
+}
+
+/// An app on a TV is listed as on one whatever the person calls its device,
+/// and one that isn't stays off it: the cast menu's icon is by it (#482).
+#[tokio::test]
+async fn an_app_on_a_tv_is_listed_as_on_one_whatever_its_device_is_called() {
+    let s = server().await;
+    let web = [("cookie", s.sam.as_str()), ("x-requested-with", "web")];
+    let on_tv = r#"MediaBrowser Client="Moonfin", Device="Android TV", DeviceId="tv-1", Version="1.0""#;
+    let mut remote = web_socket(&s, &s.sam).await;
+    for (app, own, given, tv) in
+        [(on_tv, "Android TV", "Den", json!(true)), (MOONFIN, "Pixel", "By the TV", json!(null))]
+    {
+        let (token, _) = s.sign_in(app, "sam").await;
+        let said = s.app(app, &token, Method::POST, "/Sessions/Capabilities/Full", Some(moonfin_capabilities())).await;
+        assert_eq!(said.status(), StatusCode::NO_CONTENT);
+        let _socket = app_socket(&s, &token).await;
+        let listed = until(&mut remote, |m| m["type"] == "target" && m["target"]["name"] == own).await;
+        assert_eq!(listed["target"]["on_tv"], tv, "{listed}");
+        let devices = json(s.send(Method::GET, "/api/v1/devices", None, &web).await).await;
+        let mut apps = devices["devices"].as_array().unwrap().iter().filter(|d| d["kind"] == "app");
+        let device = apps.find(|d| d["name"] != "Den").unwrap();
+        let path = format!("/api/v1/devices/{}", device["id"].as_str().unwrap());
+        assert_eq!(s.send(Method::PATCH, &path, Some(json!({ "name": given })), &web).await.status(), StatusCode::OK);
+        let listed = until(&mut remote, |m| m["type"] == "target" && m["target"]["name"] == given).await;
+        assert_eq!(listed["target"]["on_tv"], tv, "{listed}");
+    }
 }
 
 /// An app that has said nothing of itself since a restart is shown in

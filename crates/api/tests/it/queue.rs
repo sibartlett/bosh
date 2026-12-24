@@ -848,6 +848,30 @@ async fn playlist(s: &Server, works: &[Uuid]) -> Uuid {
     playlist
 }
 
+/// Titles sent to follow a play (a list shuffled, cast) take the place of
+/// the list it was played from, as many as Up next has room for, one that
+/// can't be queued left out.
+#[tokio::test]
+async fn titles_to_follow_a_play_take_its_lists_place() {
+    let s = server().await;
+    let [alien, brazil, fargo, ..] = s.films[..] else { unreachable!() };
+    let list = playlist(&s, &[alien, brazil, fargo]).await;
+    let from = json!({ "from": { "kind": "playlist", "id": list, "at": 0 } });
+    let session = s.play(alien, from).await["session"].as_str().unwrap().to_owned();
+    let changer = playback::Changer::Own { device: "Pixel".into() };
+    let follow = async |works: &[Uuid]| {
+        s.playback.queue_then(session.parse().unwrap(), &changer, works).await.unwrap();
+        s.queue(&session).await
+    };
+    let queue = follow(&[fargo, Uuid::from_u128(77), brazil]).await;
+    assert_eq!(next(&queue), [fargo, brazil]);
+    assert_eq!(queue["source"], json!(null), "{queue}");
+    for _ in 0..5 {
+        follow(&[brazil; 100]).await;
+    }
+    assert_eq!(next(&s.queue(&session).await).len(), 500);
+}
+
 #[tokio::test]
 async fn a_playlist_added_keeps_its_repeated_titles_and_starts_from_the_copy_played() {
     let s = server().await;
@@ -912,42 +936,64 @@ async fn an_idle_players_queue_takes_titles_first_or_last_and_says_nothing() {
 }
 
 #[tokio::test]
-async fn titles_to_follow_an_idle_players_play_are_of_the_played_titles_kind() {
+async fn titles_of_both_kinds_to_follow_a_play_go_each_in_their_kinds_queue() {
     let s = server().await;
     let [alien, brazil, fargo, heat, ronin] = s.films[..] else { unreachable!() };
     let device: Uuid = DEVICE.parse().unwrap();
-    let everything = catalog::Access::everything();
-    // Ronin, a track for this test.
-    run(&s.db, sqlx::query("UPDATE works SET kind = 'track' WHERE id = ?1").bind(ronin)).await;
+    let everything = catalog::Access::everything;
+    // Heat and Ronin, tracks for this test.
+    for track in [heat, ronin] {
+        run(&s.db, sqlx::query("UPDATE works SET kind = 'track' WHERE id = ?1").bind(track)).await;
+    }
 
-    // A track among the films to follow a film: refused, nothing kept.
-    let mixed = s
-        .playback
-        .queue_for_device_next_to(SAM.profile, device, "Pixel", alien, &[ronin, brazil], everything.clone())
-        .await;
-    assert!(matches!(mixed, Err(playback::QueueError::Kind)), "{mixed:?}");
-
-    // Films to follow a film: the queue the film's session picks up.
-    let undo = s
-        .playback
-        .queue_for_device_next_to(SAM.profile, device, "Pixel", alien, &[fargo, heat], everything.clone())
-        .await
-        .unwrap();
-    drop(undo);
-    let played = s.play(alien, json!({})).await;
-    let session = played["session"].as_str().unwrap().to_owned();
-    assert_eq!(next(&s.queue(&session).await), [fargo, heat]);
-    // An extra played, which no queue holds: the titles' own kind.
-    run(&s.db, sqlx::query("UPDATE works SET extra_type = 'trailer' WHERE id = ?1").bind(brazil)).await;
+    // Sent to an idle player, a film with a track and a film after it: the
+    // film's session picks the film up, and the track stays for the next
+    // track played.
+    let works = [ronin, brazil];
+    let next_to = playback::At::Next;
+    let undo = s.playback.queue_for_device(SAM.profile, device, "Pixel", &works, everything(), next_to).await.unwrap();
+    // Taken out of both when it can't be sent.
+    s.playback.queue_undo(undo);
+    let session = s.play(alien, json!({})).await["session"].as_str().unwrap().to_owned();
+    assert!(next(&s.queue(&session).await).is_empty());
     s.report(&session, 1_000, json!({ "state": "stopped" })).await;
-    let undo = s
-        .playback
-        .queue_for_device_next_to(SAM.profile, device, "Pixel", brazil, &[heat], everything.clone())
-        .await
-        .unwrap();
+    let undo = s.playback.queue_for_device(SAM.profile, device, "Pixel", &works, everything(), next_to).await.unwrap();
     drop(undo);
-    let played = s.play(alien, json!({})).await;
-    assert_eq!(next(&s.queue(played["session"].as_str().unwrap()).await), [heat, fargo, heat]);
+    let session = s.play(alien, json!({})).await["session"].as_str().unwrap().to_owned();
+    assert_eq!(next(&s.queue(&session).await), [brazil]);
+
+    // To one that plays, likewise.
+    let changer = playback::Changer::Own { device: "Pixel".into() };
+    let undo = s.playback.queue_to_follow(session.parse().unwrap(), &changer, &[fargo, heat]).await.unwrap();
+    drop(undo);
+    assert_eq!(next(&s.queue(&session).await), [fargo, brazil]);
+    let played = s.play(heat, json!({ "replaces": session })).await;
+    assert_eq!(next(&s.queue(played["session"].as_str().unwrap()).await), [heat, ronin]);
+    // Added by hand to one that plays, the other kind is still refused.
+    let refused = s.add(played["session"].as_str().unwrap(), &[fargo], "last").await;
+    assert_eq!(refused.status(), StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn play_shuffled_of_the_other_kind_starts_a_new_queue_on_a_live_session() {
+    let s = server().await;
+    let [alien, brazil, fargo, heat, ronin] = s.films[..] else { unreachable!() };
+    // Heat and Ronin, tracks for this test.
+    for track in [heat, ronin] {
+        run(&s.db, sqlx::query("UPDATE works SET kind = 'track' WHERE id = ?1").bind(track)).await;
+    }
+    let session = s.play(alien, json!({})).await["session"].as_str().unwrap().to_owned();
+    s.add(&session, &[brazil, fargo], "last").await;
+    let changer = playback::Changer::Own { device: "Pixel".into() };
+    let shuffled = s.playback.queue_replace_shuffled(session.parse().unwrap(), &changer, &[heat, ronin]).await;
+    let (first, undo) = shuffled.unwrap();
+    drop(undo);
+    // The films' queue is left as it was, and the tracks' is their
+    // session's.
+    assert_eq!(next(&s.queue(&session).await), [brazil, fargo]);
+    let other = if first == heat { ronin } else { heat };
+    let session = s.play(first, json!({ "replaces": session })).await["session"].as_str().unwrap().to_owned();
+    assert_eq!(next(&s.queue(&session).await), [other]);
 }
 
 #[tokio::test]

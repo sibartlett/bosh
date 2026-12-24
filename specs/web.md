@@ -84,7 +84,7 @@ play, pause, resume, seek, tracks, volume and stop; the casting and remote
 control menu in the top bar lists this browser, the account's other
 players and, for the household, its Cast and AirPlay devices (looked for
 as the menu opens; what a device plays shown only to a profile that may
-see it, else just "Playing") under "Play and Resume go to" (another profile's are listed but
+see it, else just "Playing") under "Play goes to" (another profile's are listed but
 can't be chosen until switching profile), with Now playing (Pause or
 Resume, and Stop) for the one chosen, whose name the trigger shows; and
 Play, Resume and From the start on a work go there, saying so (an AirPlay
@@ -1969,9 +1969,9 @@ the device name and playback protocol.
   Play and Resume send things: each says the device's name and casts
   there. A collection's, playlist's or box set's Play goes there too,
   naming the list, so the queue there carries on through it (a Jellyfin
-  app is sent the list's titles after it, for its own queue); Shuffle,
+  app is sent the list's titles after it, for its own queue). Shuffle,
   Play in another order than the list's own, and a hidden box set's Play
-  still play here. This browser (first in the list, and in a Play button's ▾), or
+  go there with the titles that follow, up to 100. This browser (first in the list, and in a Play button's ▾), or
   the same device chosen again, sends Play back here and stops nothing:
   the server casts, not the browser, and each cast is a session of its
   own ([casting.md](casting.md#the-cast-session)), so several devices
@@ -2014,7 +2014,12 @@ the device name and playback protocol.
   ([playback.md](playback.md#an-accounts-devices)), else by its
   browser and system ("Safari on Mac"), with when its record says it was
   last used under it ("Used 2 days ago") to tell browsers of the same kind
-  apart (Safari profiles, a private window, a web app, another Mac).
+  apart (Safari profiles, a private window, a web app, another Mac), or
+  "A browser" with the same where the server knows neither.
+- **Icons**: a computer for a browser, a TV for a Cast or AirPlay device,
+  and for a Jellyfin app a TV where the server says it's on one (by the
+  app's own name and its device's as it gives them, whatever the person
+  calls the device), else a phone.
 - **The order**: This browser; then what plays and the browsers used in
   the last day (and the one chosen), what plays first, then the latest
   used; then the household's Cast and AirPlay devices and Jellyfin apps,

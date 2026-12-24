@@ -698,7 +698,7 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   while Play goes there), then "Resume here" and "Resume on Kitchen TV",
   each with its icon, its kind and what's playing there,
   and, under a rule, where Play goes otherwise with a way to change it
-  ("Play and Resume go to **This browser**", and **Change**, which opens
+  ("Play goes to **This browser**", and **Change**, which opens
   Casting from its own button in the top bar, focus on the chosen
   device). Choosing one plays this title there at once and
   changes nothing else. On a TV, From the start is a quiet button of its own after Play.
@@ -743,7 +743,7 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   TV". To restart, choose From the start. The server casts, not the
   browser: each cast is its own session on its device, so two films can
   play on two TVs at once. The top bar's cast menu, **Casting**, opens on
-  **Now playing** when anything casts, then **Play and Resume go to**, which sets
+  **Now playing** when anything casts, then **Play goes to**, which sets
   where this browser's Play and Resume send things: This browser first,
   then each device as a toggle (`aria-pressed`, a check), with what's
   playing on it beside its kind. A browser is one row however many tabs
@@ -5300,14 +5300,14 @@ the device plays from live with no pause or seek. The mock's **Live TV
 (phase 3)** group has each state below, under "Casting a channel"
 (Kitchen TV is Google Cast, the Living Room Apple TV AirPlay).
 
-- **Watch goes where Play goes.** While Play and Resume go to a device,
+- **Watch goes where Play goes.** While Play goes to a device,
   every Watch says so and casts there: the program dialog's ("Watch on
   Kitchen TV" with the cast icon), the guide's channel cells and the
   channel grid's cards (their names: "Watch 7.1 Seven on Kitchen TV"),
   and the player's guide band. The dialog's Watch is split as a work's
   Play is: its ▾ holds **Just this time**, Watch here ("This browser,
   with pause and rewind") and Watch on each device (its kind and what
-  plays on it), then "Play and Resume go to **Kitchen TV**" with
+  plays on it), then "Play goes to **Kitchen TV**" with
   **Change**, which closes the dialog and opens Casting on the chosen
   device. A channel already playing on a device for this profile opens
   its remote instead: the dialog's button is "Open Kitchen TV's remote".

@@ -299,7 +299,7 @@ export function ProgramDialog(props: {
 /**
  * The dialog's Watch: where Play goes, split as a work's Play is, its ▾
  * holding Just this time (Watch here, Watch on each device) and where Play
- * and Resume go, with Change. A channel already playing on a device for
+ * goes, with Change. A channel already playing on a device for
  * this profile opens its remote instead.
  */
 function WatchButton(props: {

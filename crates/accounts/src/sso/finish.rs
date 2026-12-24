@@ -554,6 +554,9 @@ impl Accounts {
         }
         let token = self.insert_session_as(&mut tx, account, profile.id, device, start).await?;
         tx.commit().await?;
+        if first && provider.starting.home {
+            self.home_changed();
+        }
         audit(provider.id, Some(account), "signed in");
         let me = self.me(account, profile.id).await?.ok_or(AccountsError::NotFound)?;
         Ok(Finished::SignedIn { signed_in: SignedIn { token, me }, return_to })

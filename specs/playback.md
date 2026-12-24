@@ -1188,10 +1188,14 @@ all see and change the same one.
   phase, make a queue of their own kind: a queue is video or audio, never
   both, since a track would play over a dark screen and a speaker can't
   play a film. Adding the other kind is refused (`queue_kind`), and the
-  client offers to play it now instead, which starts a new queue. Extras,
-  trailers, audiobooks and Live TV channels are never queued: extras and
-  trailers play on their own, a book is never cut short (Music), and a
-  channel doesn't end. An episode still to air can't be added.
+  client offers to play it now instead, which starts a new queue. Titles
+  of both kinds sent to play together (Jellyfin's `PlayNow` and
+  `PlayShuffle`) go each in their own kind's queue: the first one's plays
+  now, and the other's waits for the next title of its kind played on that
+  device, as long as a queue left does (Ends, below), and is then picked up
+  without saying so. Extras, trailers, audiobooks and Live TV channels are
+  never queued: extras and trailers play on their own, a book is never cut
+  short (Music), and a channel doesn't end. An episode still to air can't be added.
 - **Entries**: each has its own id, so the same title can be in twice,
   and moves and removals name the entry, never a place in the list, which
   two remotes could see differently. An entry keeps who added it (the
@@ -1220,7 +1224,10 @@ all see and change the same one.
   or not. Started from the show on none of its episodes, it goes on
   from the show's place. Starting the session again from
   something else (Play on another page) changes the source and keeps Up
-  next, so a queue built by hand isn't lost to one Play.
+  next, so a queue built by hand isn't lost to one Play. An extra or a
+  trailer changes neither: nothing plays after it on its own, and the next
+  title from the queue, or the title it interrupted played again, goes on
+  with the same show or list.
 - **Actions**: **Play next** puts titles at the front of Up next, in the
   order given; **Add to queue** puts them at its end. **Remove** takes out
   one entry; **Move** puts one after another entry, or first; **Clear**
@@ -1229,14 +1236,16 @@ all see and change the same one.
   isn't a mode that stays on). **Play now** on an entry plays it at once,
   and the entries before it stay. **Play shuffled** (Jellyfin's
   `PlayShuffle`, below) replaces the queue: the titles in a random order,
-  the first playing now, and no source.
+  the first playing now, and no source. Tracks over a queue of films, or
+  the other way round, start a new queue.
 - **What a title adds**: a film or an episode, itself. A show, its next
   episode (what its Play would play: its episode part way, its next, or
-  its first). A season, a show for Play
-  shuffled, a playlist or a collection, its items, in order, up to the
-  queue's limit: aired episodes with a copy here, and only what the
+  its first). A season, a playlist or a collection, its items, in order,
+  up to 100 at a time: aired episodes with a copy here, and only what the
   profile sees; a whole show in a playlist or a collection, its next
-  episode, as a show added alone. A show or a season with nothing to play
+  episode, as a show added alone. For Play shuffled, a show is all its
+  episodes here, seen ones and specials too, and of more than 100 titles
+  any 100 are picked. A show or a season with nothing to play
   is refused alone, and passed over among other titles (a list played in
   another order puts its shows in Up next so).
 - **Autoplay**: at the credits marker (else 30 seconds before the end),
@@ -1340,7 +1349,12 @@ DELETE /api/v1/playback/{session}/queue                  → Queue   // clears U
   `queue_from` with the session whose queue it takes when what plays
   moves to another player (a cast: `POST /api/v1/cast` takes it too). A
   remote's Play command takes `from` too, for a player or a cast device
-  it's sent to (Play from a playlist while casting). Its
+  it's sent to (Play from a playlist while casting), and `then`, up to
+  100 titles that go in Up next once it plays (a list shuffled, or in
+  another order than its own, while casting): the player adds them, a cast
+  device's are added by the server within the caster's limits (what can't
+  be queued left out), and a Jellyfin app is sent them for its own queue. A
+  player that doesn't know `then` plays the title alone. Its
   decision says `queue_kept` when it picked up its device's queue from
   earlier, for the player to say so once; a play of one of that queue's
   entries knows it, and isn't told.

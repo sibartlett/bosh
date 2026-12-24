@@ -52,6 +52,9 @@ use uuid::Uuid;
 pub const TEXT_AT_MOST: usize = 200;
 /// The most tracks of a kind a state lists: more are left out.
 pub const TRACKS_AT_MOST: usize = 64;
+/// The most titles a Play carries to follow the one it plays: more are left
+/// out. As many as one change adds to a queue.
+pub const THEN_AT_MOST: usize = 100;
 /// How many changes a listener may fall behind before it's told it lagged
 /// (and lists again).
 const CHANGES_KEPT: usize = 256;
@@ -293,6 +296,13 @@ pub enum Command {
         /// (playback.md#the-queue).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         from: Option<PlayedFrom>,
+        /// The titles that follow it, in order, put in Up next once it
+        /// plays: a list shuffled, or in another order than its own. 100 at
+        /// most; more are left out. A player that doesn't know this plays
+        /// the work alone.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[schema(max_items = 100)]
+        then: Vec<Uuid>,
     },
     Pause,
     Resume,
@@ -353,10 +363,10 @@ impl Command {
     }
 
     /// The command within the crate's limits: a place not below zero, a
-    /// level not above 100, a title cut.
+    /// level not above 100, a title cut, [`THEN_AT_MOST`] titles to follow.
     pub fn bounded(self) -> Self {
         match self {
-            Self::Play { work, start_ms, title, copy, audio, subtitles, queue_from, from } => Self::Play {
+            Self::Play { work, start_ms, title, copy, audio, subtitles, queue_from, from, mut then } => Self::Play {
                 work,
                 start_ms: start_ms.map(|ms| ms.max(0)),
                 title: title.map(cut),
@@ -365,6 +375,10 @@ impl Command {
                 subtitles,
                 queue_from,
                 from,
+                then: {
+                    then.truncate(THEN_AT_MOST);
+                    then
+                },
             },
             Self::Seek { position_ms } => Self::Seek { position_ms: position_ms.max(0) },
             Self::Volume { level, muted } => Self::Volume { level: level.map(|l| l.min(100)), muted },
@@ -437,6 +451,9 @@ pub struct Description {
     /// A Jellyfin app's name and version, as it says them ("Swiftfin
     /// 1.3"): its name is its device's.
     pub app: Option<String>,
+    /// Whether it's a Jellyfin app on a TV, by what the app says of itself:
+    /// the name a person gives its device changes nothing.
+    pub on_tv: bool,
 }
 
 impl Description {
@@ -517,6 +534,9 @@ pub enum TargetError {
     /// The target went after the command was passed on to it, before it
     /// answered: it may have carried it out.
     Lost,
+    /// The player switched to another profile after the command was passed
+    /// on to it, before it answered: it may have carried it out.
+    Switched,
     /// The player is busy with the commands it has.
     Busy,
     /// The player didn't answer in time.
@@ -540,6 +560,14 @@ pub enum TargetError {
     Because(Reason),
 }
 
+impl TargetError {
+    /// Whether the command may have been carried out all the same: it was
+    /// passed on, and no answer came.
+    pub fn maybe_done(&self) -> bool {
+        matches!(self, Self::NoAnswer | Self::Lost | Self::Switched)
+    }
+}
+
 impl std::fmt::Display for TargetError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -548,6 +576,7 @@ impl std::fmt::Display for TargetError {
             Self::NotSupported(c) => write!(f, "the player can't {c:?}"),
             Self::Gone => f.write_str("the player went"),
             Self::Lost => f.write_str("the player went without answering"),
+            Self::Switched => f.write_str("the player switched profile without answering"),
             Self::Busy => f.write_str("the player is busy"),
             Self::NoAnswer => f.write_str("the player didn't answer"),
             Self::Refused => f.write_str("the player refused"),
@@ -1133,6 +1162,7 @@ mod tests {
                 browser: None,
                 system: None,
                 app: None,
+                on_tv: false,
             }
         }
         fn state(&self) -> TargetState {

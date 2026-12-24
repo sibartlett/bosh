@@ -12,9 +12,7 @@ its commands over the remote socket; the routes `/api/v1/cast…`
 devices fetch by key) and, for administrators, `/api/v1/network/…` with
 Settings → Network's casting part; in the web client, the device menu's
 cast devices and the PIN asked for where Play needs one; and Live TV
-channels ([Live TV](#live-tv)). Casting doesn't follow accounts marked
-home yet: the profiles of the owner's account are the household. Not
-yet: DLNA TVs, music, shows and seasons (Next Up), the end after 45
+channels ([Live TV](#live-tv)). Not yet: DLNA TVs, music, shows and seasons (Next Up), the end after 45
 seconds of nothing fetched (a channel's has it), commands sent while a
 cast loads, tracks and next from the menu (a channel's up and down have
 them), and the setup's question.
@@ -92,11 +90,10 @@ Contents: [Targets](#targets) · [Finding devices](#finding-devices) ·
   Accounts of friends elsewhere aren't home and see no devices, even while
   on the server's network; a visiting friend casts once their account is
   marked home. Where a request comes from never decides it, since proxies,
-  VPNs and Docker make that easy to get wrong. Not built yet: marking an
-  account home. For now the server counts the owner's account alone as
-  the household, so another account's profiles see no devices; a change
-  of owner (ownership handed over) changes who reaches the devices at
-  once.
+  VPNs and Docker make that easy to get wrong. The owner's account is
+  always home, and a disabled account never counts. Marking an account
+  home, or no longer, and handing the server over change who reaches the
+  devices at once; what an account already cast plays on.
 - In version 1, casting is from the web client. The native apps, later,
   cast the same way with the `remote` scope.
 - A cast plays as the **caster's profile**: its limits, its progress, its
@@ -111,6 +108,9 @@ Contents: [Targets](#targets) · [Finding devices](#finding-devices) ·
   household's, but not move it or change its volume, which the device's
   listing doesn't offer it either (its `can` leaves out `seek` and
   `volume` while what plays isn't that profile's to see). A profile can't cast what it can't see.
+- What's sent to one of the server's own players plays there as its own Play
+  would: its pause, seek and place stay that player's, whether pressed there
+  or sent from a remote. (Channels aren't sent to one yet: [Live TV](#live-tv).)
 - The server's own players are listed to profiles of the same account
   only; casting to another account's player is never offered. Casting to a
   player on another profile of the same account switches it to the
@@ -210,13 +210,12 @@ them by model, as Pley does. Each model is a device profile for playback:
   until an administrator forgets it or the device is unpaired or reset. Its
   keys are encrypted with `secret.key` ([ops.md](ops.md#keys)).
 - A wrong PIN answers `wrong_pin` (422). Wrong PINs: 5 in 15 minutes per
-  device, then `too_many_requests`; a new PIN is shown at most every 3
-  seconds. The server keeps the counts of 256 devices at most: with every
-  one recent, a device no longer listed loses its count first (the one
-  tried longest ago), since it can't be paired with until it's found
-  again; a device at its limit keeps its count, listed or not. Only when
-  every count is a listed device's or one at its limit is pairing refused
-  until counts expire.
+  device, and 20 in 15 minutes per account whatever the device, then
+  `too_many_requests`; a new PIN is shown at most every 3 seconds. A
+  device's count goes only with time or once it's paired with, never to make
+  room for another's: the accounts' limit is what keeps the counts few, so
+  devices made up on the network neither clear a real one's count nor keep
+  anyone else from pairing with it.
 - A device open to everyone on its network needs no PIN.
 
 ## DLNA TVs
@@ -371,9 +370,9 @@ Jellyfin's apps cast by themselves, without the server's devices:
 
 ## Security
 
-- Only home profiles see and cast to the household's devices (for now,
-  the owner's account's: [Who may cast](#who-may-cast)); a friend's
-  account never sees the network's devices.
+- Only home profiles see and cast to the household's devices
+  ([Who may cast](#who-may-cast)); a friend's account never sees the
+  network's devices.
 - The server talks to devices only on the local network, by the addresses
   mDNS, SSDP or an administrator gave; a device's answers are bounded and
   checked. A DLNA device description is read as XML with no DTDs and no

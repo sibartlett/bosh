@@ -304,7 +304,7 @@ export const topics: readonly Topic[] = [
       [
         "Google Cast and AirPlay",
         "implemented",
-        "Profiles on the server owner’s account can cast movies, episodes, or live channels to a compatible TV or receiver.",
+        "Profiles on the server owner’s account, and on accounts marked as living there, can cast movies, episodes, or live channels to a compatible TV or receiver.",
       ],
       ["Bosh apps for Apple devices", "planned", "First-party apps for iPhone, iPad, and Apple TV.", "horizon"],
       [

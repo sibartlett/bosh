@@ -941,7 +941,8 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   idle, starting, playing, paused or buffering; the work and its title,
   `position_ms`, `duration_ms`, `volume`, the audio and subtitles and the
   tracks to choose from). Every target takes the same commands: `play` (a
-  work, from `start_ms` or the place, with the copy and tracks chosen),
+  work, from `start_ms` or the place, with the copy and tracks chosen, and
+  what follows it, `from` a list or as titles, `then`),
   `pause`, `resume`, `seek`, `next`, `previous`, `tracks`, `stop`,
   `volume`.
 - **The interface** (`targets::Target`): a target describes itself, gives
@@ -987,7 +988,9 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   on the server then isn't sent: its sender is told at once that it
   wasn't carried out (`unavailable`). A player that goes, or switches profile, after a command was
   passed on to it may have carried it out: what a Jellyfin app's Play
-  queued for it stays, as for one that doesn't answer. A command sent says how long the player
+  queued for it stays, as for one that doesn't answer. The remote is told
+  which: that it went away (`gone`), or that it's on another profile
+  (`other_profile`). A command sent says how long the player
   may still carry it out (`within_ms`, the 5 seconds less one for the
   answer's way back) and the socket's clock (`at_ms`): a player takes how
   much later than its quickest message of the last 2 minutes a command
@@ -1014,8 +1017,8 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   play (kept at most once a minute). A browser's name is the one its
   record holds (`PATCH /api/v1/devices/{id}` with `{name}`, by any profile
   for the browser it's using; `GET /api/v1/devices/{id}` reads it),
-  listed at once wherever it's open; else its browser and system. A
-  tab's own id is never listed or reached.
+  listed at once wherever it's open; else its browser and system
+  (`unnamed` then). A tab's own id is never listed or reached.
 - **Switching profile**: when the socket's session switches profile (seen
   at the next check, or at once when the client sends `check`), the
   socket switches in place: it's sent `profile` with the new profile,
@@ -1051,11 +1054,16 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   closes with 4401 as if it had ended. Each check also pings, and a client
   silent for three checks is closed (4408), so a vanished player leaves
   the list.
-- **Closing**: a socket the server closes sends its close (within 10
-  seconds), then reads on, dropping what comes, until the client's close
+- **A client that stops reading** is let go: a message it doesn't take in
+  within 10 seconds ends its socket, and its player leaves the list. One
+  that reads slowly has that long for each.
+- **Closing**: a socket the server closes sends its close (within the same
+  10 seconds), then reads on, dropping what comes, until the client's close
   answers it (a second at most): let go with the client's messages
   unread, the connection would be reset, and the client could lose the
-  last messages and the close's code.
+  last messages and the close's code. A close the client sends is
+  answered, within that second, so its browser knows it closed cleanly;
+  its player leaves the list at once.
 
 ## Languages
 

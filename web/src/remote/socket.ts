@@ -86,7 +86,7 @@ export interface Remote {
   targets: Target[];
   /** This browser as listed while another of its tabs plays and this one doesn't: its controls reach that tab. */
   elsewhere: Target | null;
-  /** Where Play and Resume go: a target, or null for this browser. */
+  /** Where Play goes: a target, or null for this browser. */
   chosen: Chosen | null;
   /**
    * This browser's own queue, in short, as the server lists its player
@@ -97,7 +97,7 @@ export interface Remote {
 }
 
 /**
- * The target Play and Resume go to, as chosen: by its id, and by its
+ * The target Play goes to, as chosen: by its id, and by its
  * device, so a browser is the same choice whichever of its tabs is open.
  */
 export interface Chosen {
@@ -545,7 +545,7 @@ export function obey(run: Obeyer): () => void {
   };
 }
 
-/** Where Play and Resume go from now on: a target, or null for this browser. */
+/** Where Play goes from now on: a target, or null for this browser. */
 export function chooseTarget(target: Target | null) {
   const chosen = target ? { id: target.id, device: target.device ?? null, name: target.name } : null;
   try {
@@ -558,7 +558,7 @@ export function chooseTarget(target: Target | null) {
 }
 
 /**
- * The target Play and Resume go to now, while it's listed and reachable:
+ * The target Play goes to now, while it's listed and reachable:
  * the one chosen, or the player on its device since it reconnected. Null
  * for this browser, or while the one chosen isn't there (`away`).
  */

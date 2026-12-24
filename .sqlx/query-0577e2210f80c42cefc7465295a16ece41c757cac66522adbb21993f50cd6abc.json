@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id: Uuid\" FROM profiles\n           WHERE account_id IN (SELECT account_id FROM profiles WHERE role = 1)",
+  "query": "SELECT p.id AS \"id: Uuid\" FROM profiles p JOIN accounts a ON a.id = p.account_id\n           WHERE a.disabled = 0\n             AND (a.home = 1 OR EXISTS (SELECT 1 FROM profiles o WHERE o.account_id = a.id AND o.role = 1))",
   "describe": {
     "columns": [
       {
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "597d22c0fccdf2b384e36c6a8ad89c0216299f9fb14adf2d68e32628945f3982"
+  "hash": "0577e2210f80c42cefc7465295a16ece41c757cac66522adbb21993f50cd6abc"
 }

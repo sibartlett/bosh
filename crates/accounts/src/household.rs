@@ -819,6 +819,9 @@ impl Accounts {
         if change.disabled == Some(true) {
             self.sign_ins_may_have_ended();
         }
+        if change.home.is_some() || change.disabled.is_some() {
+            self.home_changed();
+        }
         let mut account = self.account_row(id).await?;
         hide_sessions_use(viewer, &mut account);
         Ok(account)
@@ -842,6 +845,7 @@ impl Accounts {
         sqlx::query!("DELETE FROM accounts WHERE id = ?1", id).execute(&mut *tx).await?;
         tx.commit().await?;
         self.sign_ins_may_have_ended();
+        self.home_changed();
         tracing::info!(account = %id, by = %viewer.account, "an account was deleted");
         Ok(())
     }
@@ -932,7 +936,7 @@ impl Accounts {
         // The old owner's account may now sign in only with a password.
         crate::two_step::password_sign_in_holds(&mut tx).await?;
         tx.commit().await?;
-        self.owner_changed();
+        self.home_changed();
         tracing::info!(from = %viewer.profile, to = %to, "ownership was handed over");
         Ok(())
     }

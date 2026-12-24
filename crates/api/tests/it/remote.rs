@@ -394,6 +394,21 @@ async fn a_player_that_disconnects_goes_from_the_list() {
 }
 
 #[tokio::test]
+async fn a_close_the_client_sends_is_answered() {
+    let server = server().await;
+    let mut socket = connect(&server, "sam").await;
+    hello(&mut socket, "Chrome on Mac").await;
+    socket.close(None).await.unwrap();
+    // The server's close comes in answer, then the connection's end: cut
+    // off without one, a browser says it closed badly.
+    let mut answered = false;
+    while let Some(message) = tokio::time::timeout(Duration::from_secs(5), socket.next()).await.unwrap() {
+        answered |= matches!(message.expect("closed cleanly"), Message::Close(_));
+    }
+    assert!(answered);
+}
+
+#[tokio::test]
 async fn the_socket_closes_when_its_sign_in_ends() {
     let server = server_checking(Duration::from_millis(100)).await;
     let mut phone = connect(&server, "sam").await;

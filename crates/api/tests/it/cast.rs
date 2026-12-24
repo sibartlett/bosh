@@ -1,5 +1,5 @@
-//! Casting through the API: who may cast (the owner's account's profiles,
-//! until accounts can be marked home), a server only its own computer
+//! Casting through the API: who may cast (the profiles of the owner's
+//! account and of those marked home), a server only its own computer
 //! reaches, and Settings → Network for administrators. Casts to fake
 //! devices are the `cast` crate's own tests.
 
@@ -34,6 +34,10 @@ const OWNER: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_
 const CHILD: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(3), admin: false };
 /// A friend's account elsewhere.
 const FRIEND: Viewer = Viewer { account: Uuid::from_u128(4), profile: Uuid::from_u128(5), admin: false };
+/// Another account, marked home.
+const HOME: Viewer = Viewer { account: Uuid::from_u128(6), profile: Uuid::from_u128(7), admin: false };
+/// One marked home that's disabled.
+const GONE: Viewer = Viewer { account: Uuid::from_u128(8), profile: Uuid::from_u128(10), admin: false };
 
 struct Server {
     _dir: tempfile::TempDir,
@@ -65,15 +69,22 @@ async fn server(viewer: Option<Viewer>, casting: bool) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = crate::database(dir.path()).await;
     let mut tx = db.write().await.unwrap();
-    for (account, name) in [(OWNER.account, "owner"), (FRIEND.account, "friend")] {
-        sqlx::query("INSERT INTO accounts (id, name, created) VALUES (?1, ?2, 0)")
+    for (account, name, home, disabled) in [
+        (OWNER.account, "owner", 0, 0),
+        (FRIEND.account, "friend", 0, 0),
+        (HOME.account, "home", 1, 0),
+        (GONE.account, "gone", 1, 1),
+    ] {
+        sqlx::query("INSERT INTO accounts (id, name, home, disabled, created) VALUES (?1, ?2, ?3, ?4, 0)")
             .bind(account)
             .bind(name)
+            .bind(home)
+            .bind(disabled)
             .execute(&mut *tx)
             .await
             .unwrap();
     }
-    for (viewer, role, main) in [(OWNER, 1, 1), (CHILD, 3, 0), (FRIEND, 3, 1)] {
+    for (viewer, role, main) in [(OWNER, 1, 1), (CHILD, 3, 0), (FRIEND, 3, 1), (HOME, 3, 1), (GONE, 3, 1)] {
         sqlx::query("INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (?1, ?2, 'p', ?3, ?4, 0)")
             .bind(viewer.profile)
             .bind(viewer.account)
@@ -132,27 +143,49 @@ fn a_cast() -> Value {
 }
 
 #[tokio::test]
-async fn the_owners_accounts_profiles_see_devices_and_others_dont() {
-    let child = server(Some(CHILD), true).await;
-    let (status, body) = child.send(Method::GET, "/api/v1/cast/devices", None).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["status"], json!({ "casting": false, "reachable": false, "docker_bridge": true }));
-    assert_eq!(body["devices"], json!([]));
-
-    let friend = server(Some(FRIEND), true).await;
+async fn home_accounts_profiles_see_devices_and_others_dont() {
+    for viewer in [CHILD, HOME] {
+        let household = server(Some(viewer), true).await;
+        let (status, body) = household.send(Method::GET, "/api/v1/cast/devices", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["status"], json!({ "casting": false, "reachable": false, "docker_bridge": true }));
+        assert_eq!(body["devices"], json!([]));
+        for (method, uri, body) in cast_routes() {
+            let (status, answer) = household.send(method, uri, body).await;
+            assert_ne!(status, StatusCode::FORBIDDEN, "{uri}: {answer}");
+        }
+    }
+    for viewer in [FRIEND, GONE] {
+        let elsewhere = server(Some(viewer), true).await;
+        for (method, uri, body) in cast_routes() {
+            let (status, answer) = elsewhere.send(method, uri, body).await;
+            assert_eq!((status, answer["code"].as_str()), (StatusCode::FORBIDDEN, Some("forbidden")), "{uri}");
+        }
+    }
+    // Home is a permission to cast, not to change casting's settings.
+    let home = server(Some(HOME), true).await;
     for (method, uri, body) in [
+        (Method::GET, "/api/v1/network/settings", None),
+        (Method::PATCH, "/api/v1/network/settings", Some(json!({ "casting": true }))),
+        (Method::GET, "/api/v1/network/devices", None),
+        (Method::GET, "/api/v1/network/airplay-pairings", None),
+    ] {
+        assert_eq!(home.send(method, uri, body).await.0, StatusCode::FORBIDDEN, "{uri}");
+    }
+    let nobody = server(None, true).await;
+    assert_eq!(nobody.send(Method::GET, "/api/v1/cast/devices", None).await.0, StatusCode::UNAUTHORIZED);
+}
+
+/// Every route casting has.
+fn cast_routes() -> [(Method, &'static str, Option<Value>); 6] {
+    [
         (Method::GET, "/api/v1/cast/devices", None),
         (Method::POST, "/api/v1/cast", Some(a_cast())),
         (Method::POST, "/api/v1/cast/devices/airplay:den/pin", None),
         (Method::POST, "/api/v1/cast/devices/airplay:den/pairing", Some(json!({ "pin": "1234" }))),
         (Method::POST, "/api/v1/cast/channel", Some(a_channel_cast())),
         (Method::POST, "/api/v1/cast/channel/step", Some(json!({ "device": "cast:tv", "direction": "next" }))),
-    ] {
-        let (status, answer) = friend.send(method, uri, body).await;
-        assert_eq!((status, answer["code"].as_str()), (StatusCode::FORBIDDEN, Some("forbidden")), "{uri}");
-    }
-    let nobody = server(None, true).await;
-    assert_eq!(nobody.send(Method::GET, "/api/v1/cast/devices", None).await.0, StatusCode::UNAUTHORIZED);
+    ]
 }
 
 fn a_channel_cast() -> Value {

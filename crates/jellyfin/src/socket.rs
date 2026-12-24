@@ -211,6 +211,8 @@ enum Next {
     /// Several messages, in turn.
     SayEach(Vec<String>),
     Close(u16, &'static str),
+    /// The app closed it: the close is answered.
+    Closed,
 }
 
 impl Next {
@@ -219,7 +221,7 @@ impl Next {
         match self {
             Self::Say(text) => vec![text],
             Self::SayEach(texts) => texts,
-            Self::Carry | Self::Close(..) => Vec::new(),
+            Self::Carry | Self::Close(..) | Self::Closed => Vec::new(),
         }
     }
 }
@@ -318,7 +320,7 @@ impl Socket {
                         match message {
                             Message::Text(text) => self.message(text.as_bytes()),
                             Message::Binary(bytes) => self.message(&bytes),
-                            Message::Close(_) => return,
+                            Message::Close(_) => Next::Closed,
                             Message::Ping(_) | Message::Pong(_) => Next::Carry,
                         }
                     }
@@ -405,10 +407,14 @@ impl Socket {
                     let frame = CloseFrame { code, reason: Utf8Bytes::from_static(reason) };
                     let sent = tokio::time::timeout(SEND_AT_MOST, ws.send(Message::Close(Some(frame)))).await;
                     if matches!(sent, Ok(Ok(()))) {
-                        let answered = async { while let Some(Ok(_)) = ws.recv().await {} };
-                        let _ = tokio::time::timeout(CLOSE_ANSWERED_WITHIN, answered).await;
+                        read_out(&mut ws).await;
                     }
                     return;
+                }
+                Next::Closed => {
+                    drop(opened);
+                    drop(self);
+                    return read_out(&mut ws).await;
                 }
             }
         }
@@ -493,6 +499,7 @@ impl Socket {
                         // Read only: nothing plays.
                         path_home: None,
                         address: None,
+                        receiver: false,
                     };
                     match crate::items::item_user_data(&self.jellyfin, &caller, work).await {
                         Ok(data) => list.push(data),
@@ -734,11 +741,20 @@ impl Socket {
 /// socket is given up rather than left to hold its loop.
 const SEND_AT_MOST: Duration = Duration::from_secs(10);
 
-/// How long a socket the server closes waits for the app's close in answer,
-/// reading (and dropping) what it sent meanwhile: let go with the app's
-/// messages unread, the connection is reset, and the app can lose the last
-/// messages and the close's code.
+/// How long a socket that closes is read on, dropping what comes, until its
+/// connection ends. One the server closes waits so for the app's close in
+/// answer: let go with the app's messages unread, the connection is reset,
+/// and the app can lose the last messages and the close's code. One the app
+/// closes is sent its answer so.
 const CLOSE_ANSWERED_WITHIN: Duration = Duration::from_secs(1);
+
+/// Reads `ws` on, dropping what comes, until its connection ends
+/// ([`CLOSE_ANSWERED_WITHIN`] at most): reading sends the answer to a close
+/// the app sent.
+async fn read_out(ws: &mut WebSocket) {
+    let read = async { while let Some(Ok(_)) = ws.recv().await {} };
+    let _ = tokio::time::timeout(CLOSE_ANSWERED_WITHIN, read).await;
+}
 
 /// Sends `text`; false when the socket is gone or doesn't take it in time.
 async fn say(ws: &mut WebSocket, text: String) -> bool {

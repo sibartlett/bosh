@@ -2,7 +2,7 @@
 // announcing itself as a player, obeying a remote's commands and reporting
 // what plays; the casting and remote control menu, its now-playing panel,
 // and Play going where it says.
-import { act, cleanup, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { SWITCHED } from "../askedAs";
@@ -19,6 +19,7 @@ import {
   type FakeSocket,
   type Handler,
 } from "../testing";
+import { Icon } from "../ui";
 import { browserCodes, wordedName } from "./socket";
 
 vi.mock("hls.js", () => ({
@@ -280,6 +281,30 @@ test("a remote's Play opens the player here, and it reports and obeys", async ()
   // Nothing plays now: what needs a player is answered as not done.
   socket.say({ type: "command", id: 7, command: { type: "pause" } });
   expect(answers(socket).at(-1)).toEqual({ type: "answer", id: 7, ok: false, reason: "nothing_plays" });
+});
+
+test("a player played to from a remote keeps its own pause and place, and says both to the remote", async () => {
+  const sockets = remoteSockets();
+  signedIn();
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
+  start("/");
+  const socket = await connected(sockets);
+  // Unlike a cast device on a channel, it offers both.
+  expect(socket.sent.find((m) => m.type === "hello")?.can).toEqual(expect.arrayContaining(["pause", "seek"]));
+  socket.say({ type: "command", id: 1, command: { type: "play", work: "w1", title: "Heat", start_ms: 0 } });
+  const video = await screen.findByLabelText("Video");
+  const told = (type: string, paused: boolean) => {
+    Object.defineProperty(video, "paused", { configurable: true, value: paused });
+    act(() => void video.dispatchEvent(new Event(type)));
+  };
+  told("playing", false);
+  await vi.waitFor(() => expect(states(socket).at(-1)).toMatchObject({ playing: "playing", work: "w1" }));
+  // Paused there, not from the remote.
+  told("pause", true);
+  await vi.waitFor(() => expect(states(socket).at(-1)).toMatchObject({ playing: "paused", work: "w1" }));
+  told("playing", false);
+  await vi.waitFor(() => expect(states(socket).at(-1)).toMatchObject({ playing: "playing", work: "w1" }));
 });
 
 test("a player that reached the end says nothing plays, and changes both tracks at once", async () => {
@@ -580,6 +605,21 @@ test("a remote's Play from a list plays here from that list, so the queue follow
   );
 });
 
+test("a remote's Play of a list shuffled plays here, with the titles that follow in Up next", async () => {
+  const sockets = remoteSockets();
+  const sent = signedIn();
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
+  start("/");
+  const socket = await connected(sockets);
+  const command = { type: "play", work: "w1", title: "Heat", start_ms: 0, then: ["w3", "w2"] };
+  socket.say({ type: "command", id: 1, command });
+  await vi.waitFor(() => expect(at.current).toBe("/play/w1"));
+  await vi.waitFor(() =>
+    expect(sent.find((s) => /^POST .*\/queue$/.test(s.route))?.body).toMatchObject({ works: ["w3", "w2"], at: "last" }),
+  );
+});
+
 test("a Jellyfin app is listed by its device, with its app's name, and paused from the menu", async () => {
   const sockets = remoteSockets();
   signedIn({});
@@ -604,6 +644,25 @@ test("a Jellyfin app is listed by its device, with its app's name, and paused fr
   expect(commands(socket).at(-1)).toMatchObject({ target: "t-phone", command: { type: "pause" } });
 });
 
+test("a Jellyfin app's icon is a TV where the server says it's on one, whatever its device is called", async () => {
+  const sockets = remoteSockets();
+  signedIn({});
+  const user = userEvent.setup();
+  start("/works/w1");
+  const app = { kind: "jellyfin_app", can: ["play"], reachable: true, state: { playing: "idle" } };
+  await connected(sockets, [
+    { ...app, id: "t-1", name: "Living room", app: "Swiftfin tvOS 1.3", on_tv: true },
+    { ...app, id: "t-2", name: "The phone by the TV", app: "Swiftfin iOS 1.3" },
+  ]);
+  await screen.findByRole("heading", { name: "Heat" });
+  await user.click(screen.getByRole("button", { name: "Casting and remote control" }));
+  const menu = within(screen.getByRole("dialog", { name: "Casting and remote control" }));
+  const icon = (name: RegExp) => menu.getByRole("button", { name }).querySelector("svg")!.innerHTML;
+  const drawn = (name: "tv" | "phone") => render(<Icon name={name} />).container.querySelector("svg")!.innerHTML;
+  expect(icon(/Living room/)).toBe(drawn("tv"));
+  expect(icon(/The phone by the TV/)).toBe(drawn("phone"));
+});
+
 test("one row a browser: this one's other tabs aren't listed but the one playing, and idle browsers fold under More", async () => {
   const sockets = remoteSockets();
   signedIn();
@@ -616,10 +675,20 @@ test("one row a browser: this one's other tabs aren't listed but the one playing
     ...laptop,
     id: "t-recent",
     name: "Safari on Mac",
+    unnamed: true,
     browser: "safari",
     system: "mac",
     state: { playing: "idle" },
     used_at: hours(50),
+  };
+  // One whose browser and system the server doesn't know.
+  const unknown = {
+    ...laptop,
+    id: "t-unknown",
+    name: "A browser",
+    unnamed: true,
+    state: { playing: "idle" },
+    used_at: hours(3),
   };
   const idle = { ...recent, id: "t-idle", used_at: hours(30) };
   const lately = { ...recent, id: "t-lately", used_at: hours(2) };
@@ -631,7 +700,7 @@ test("one row a browser: this one's other tabs aren't listed but the one playing
     reachable: true,
     state: { playing: "idle" },
   };
-  const socket = await connected(sockets, [named, recent, idle, lately, tv]);
+  const socket = await connected(sockets, [named, recent, idle, lately, unknown, tv]);
   await screen.findByRole("heading", { name: "Heat" });
   expect(socket.sent.find((m) => m.type === "hello")).not.toHaveProperty("used_at");
 
@@ -644,15 +713,17 @@ test("one row a browser: this one's other tabs aren't listed but the one playing
     "This browser",
     "StudioBosh p",
     "Safari on Ma",
+    "A browserUse",
     "KitchenAirPl",
     "More2 browse",
   ]);
   expect(rows()[2]).toContain("Used 2 hours ago");
+  expect(rows()[3]).toBe("A browserUsed 3 hours ago");
   expect(menu.queryByText(/Another tab/)).toBeNull();
   const more = menu.getByRole("button", { name: /More/ });
   expect(more.getAttribute("aria-expanded")).toBe("false");
   await user.click(more);
-  expect(rows().slice(5)).toEqual([
+  expect(rows().slice(6)).toEqual([
     expect.stringContaining("Used yesterday"),
     expect.stringContaining("Used 2 days ago"),
   ]);

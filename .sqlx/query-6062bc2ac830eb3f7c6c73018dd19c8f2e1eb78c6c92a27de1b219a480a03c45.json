@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"account: Uuid\" FROM accounts a\n           WHERE disabled = 0\n             AND (home = 1 OR EXISTS (SELECT 1 FROM profiles p WHERE p.account_id = a.id AND p.role = 1))",
+  "describe": {
+    "columns": [
+      {
+        "name": "account: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "6062bc2ac830eb3f7c6c73018dd19c8f2e1eb78c6c92a27de1b219a480a03c45"
+}

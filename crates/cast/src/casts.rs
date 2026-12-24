@@ -86,6 +86,9 @@ pub struct Cast {
     /// What it's played from (a playlist, say), whose next titles follow
     /// Up next.
     pub from: Option<playback::SourceRef>,
+    /// The titles that follow it, put in Up next once it plays: a list
+    /// shuffled, say.
+    pub then: Vec<Uuid>,
 }
 
 /// A cast that plays.
@@ -368,8 +371,6 @@ impl Casting {
             }
         };
         self.inner.playback.queue_taken(played.session);
-        // Said once it has its queue, to be shown with it.
-        menu::changed(&self.state(), &key);
         tracing::info!("a work is cast to a device ({:?})", device.protocol);
         let following = Following {
             casting: self.clone(),
@@ -382,6 +383,15 @@ impl Casting {
             cast_id,
         };
         tokio::spawn(following.follow(player, events, receiver, ours, stop));
+        if !cast.then.is_empty() {
+            // Within the caster's limits, as anything it queues.
+            let changer = playback::Changer::Own { device: device.name.clone() };
+            if let Err(err) = self.inner.playback.queue_then(played.session, &changer, &cast.then).await {
+                tracing::debug!("titles after the one cast aren't queued: {err}");
+            }
+        }
+        // Said once it has its queue, to be shown with it.
+        menu::changed(&self.state(), &key);
         Ok(Started { session: played.session, device, method: played.method, subtitles_left_out: left_out })
     }
 

@@ -12,12 +12,13 @@ Bosh in the [TV browser](#use-your-phone-as-a-remote) or [cast a movie](#cast-a-
 
 ## Cast a movie
 
-For now, only profiles on the server owner’s account can cast to Google
-Cast and AirPlay devices. If your TV is missing, ask the owner to check that
-casting is on in **Settings → Network** and that the server can reach it.
+Profiles on the server owner’s account can cast to Google Cast and
+AirPlay devices, and so can those on accounts with **Lives here** on in
+**Settings → Users**. If your TV is missing, ask an administrator to check
+that, that casting is on in **Settings → Network** and that the server can reach the TV.
 
 1. Open **Casting and remote control** in the top bar.
-2. Under **Play and Resume go to**, select your TV. If you’re already
+2. Under **Play goes to**, select your TV. If you’re already
    watching in this browser, playback moves to the TV.
 3. To start a new movie, open it and choose **Play**. The button shows
    the TV’s name.
@@ -34,14 +35,14 @@ If the TV has a browser, you can control Bosh there without casting.
 1. Open Bosh in the TV browser and on your phone. Use the same account
    and profile on both. Leave Bosh open on the TV.
 2. On your phone, open **Casting and remote control** and select the TV
-   browser under **Play and Resume go to**.
+   browser under **Play goes to**.
 3. Start a movie from your phone. If the TV asks you to allow playback,
    confirm on the TV.
 4. Open **Casting and remote control** again. Under **Now playing**,
    choose **Pause**, **Resume** or **Stop** for that TV.
 
 To play your next movie on your phone, choose **This browser** under
-**Play and Resume go to**. The TV keeps playing until you stop it.
+**Play goes to**. The TV keeps playing until you stop it.
 
 ## Find the right browser
 

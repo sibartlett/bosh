@@ -161,7 +161,9 @@ export function twoTabs(session: { who: typeof me } = { who: me }) {
       const body = JSON.stringify({ code: SWITCHED, message: "The server can't answer that now. Try again." });
       return new Response(body, { status: 409 });
     }
-    if (request.method !== "GET") done.push(`${session.who.profile.name}: ${route}`);
+    // Getting a title ready to play, as its page does after a moment, changes nothing.
+    if (request.method !== "GET" && route !== "POST /api/v1/play/ahead")
+      done.push(`${session.who.profile.name}: ${route}`);
     // Whose it is as it's asked; `me`, as the test's own route has it.
     const { who } = session;
     const answered = await answer(request);

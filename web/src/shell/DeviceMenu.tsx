@@ -43,7 +43,7 @@ export const IDLE_AFTER = 24 * 60 * 60 * 1000;
  * last used ("Used 2 days ago"), to tell it from others of the same kind.
  */
 function kindOf(target: Target): string {
-  if (target.kind === "player" && (target.browser || target.system) && target.used_at) {
+  if (target.kind === "player" && target.unnamed && target.used_at) {
     return t("shell:devices.used", { when: ago(usedAt(target)) });
   }
   if (target.kind === "jellyfin_app" && target.app) return target.app;
@@ -53,10 +53,10 @@ function kindOf(target: Target): string {
     : t("shell:devices.player");
 }
 
-/** A target's icon: a computer for a browser, a phone for a Jellyfin app but on a TV, else a TV. */
+/** A target's icon: a computer for a browser, a phone for a Jellyfin app the server doesn't say is on a TV, else a TV. */
 function iconOf(target: Target): "computer" | "phone" | "tv" {
   if (target.kind === "player") return "computer";
-  if (target.kind === "jellyfin_app" && !/\btv/i.test(`${target.app ?? ""} ${target.name}`)) return "phone";
+  if (target.kind === "jellyfin_app" && !target.on_tv) return "phone";
   return "tv";
 }
 
@@ -361,7 +361,8 @@ function ElsewhereRow({ target }: { target: Target }) {
   const line = playingLine(target);
   if (!line) return null;
   return (
-    <div className="flex min-h-[54px] items-center gap-1.5 px-2 pl-[54px]">
+    // Indented to the rows' names: past `row`'s padding, its icon and its gap.
+    <div className="flex min-h-[54px] items-center gap-1.5 pr-2 pl-[calc(34px+--spacing(5))]">
       <p className="min-w-0 flex-1 text-base">
         <span className="block truncate">{t("devices.anotherTab")}</span>
         <small className="block truncate text-xs text-muted">{line}</small>

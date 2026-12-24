@@ -3,8 +3,8 @@
 //! cast, AirPlay pairing, the casts playing and their commands, and an
 //! AirPlay cast's subtitled playlists.
 //!
-//! Who may cast: until accounts can be marked home, the profiles of the
-//! owner's account (casting.md#who-may-cast). Any other account sees no
+//! Who may cast: the profiles of the household's accounts, the owner's and
+//! those marked home (casting.md#who-may-cast). Any other account sees no
 //! devices and casts to none.
 
 use axum::Json;
@@ -129,7 +129,7 @@ pub(crate) struct PairingBody {
     pin: String,
 }
 
-/// The casting service, and who casts: a profile of the owner's account.
+/// The casting service, and who casts: a profile of a home account.
 async fn caster(state: &AppState, headers: &HeaderMap) -> Result<(Casting, Viewer), Box<Response>> {
     let Some(viewer) = state.auth.viewer(headers).await else {
         return Err(Box::new(ApiError::unauthorized().into_response()));
@@ -137,7 +137,7 @@ async fn caster(state: &AppState, headers: &HeaderMap) -> Result<(Casting, Viewe
     let Some(casting) = state.casting.get().cloned() else {
         return Err(Box::new(unavailable()));
     };
-    match state.accounts.is_owners(viewer.account).await {
+    match state.accounts.is_home(viewer.account).await {
         Ok(true) => Ok((casting, viewer)),
         Ok(false) => Err(Box::new(ApiError::new(ErrorCode::Forbidden, "casting.forHousehold").into_response())),
         Err(err) => {
@@ -257,6 +257,7 @@ pub(crate) async fn cast(
         },
         queue_from: body.queue_from,
         from: None,
+        then: Vec::new(),
     };
     let caster = Caster { account: viewer.account, profile: viewer.profile };
     match casting.cast(caster, request).await {
@@ -305,8 +306,8 @@ pub(crate) async fn show_pin(
 }
 
 /// Pairs with an AirPlay device, with the PIN it shows: the pairing is the
-/// server's, for every cast, until forgotten. 5 wrong PINs in 15 minutes
-/// at most.
+/// server's, for every cast, until forgotten. In 15 minutes, 5 wrong PINs
+/// for the device at most, and 20 of the account's.
 #[utoipa::path(
     post,
     path = "/cast/devices/{id}/pairing",
@@ -332,14 +333,14 @@ pub(crate) async fn pair(
     path: Result<Path<String>, PathRejection>,
     body: Result<Json<PairingBody>, JsonRejection>,
 ) -> Response {
-    let (casting, _) = take!(caster(&state, &headers).await);
+    let (casting, viewer) = take!(caster(&state, &headers).await);
     let Some(id) = device_path(path).map(|id| casting.device_key(&id)) else {
         return ApiError::not_found().into_response();
     };
     let Ok(Json(body)) = body else {
         return ApiError::new(ErrorCode::BadRequest, "casting.notAPin").into_response();
     };
-    match casting.pair(&id, &body.pin).await {
+    match casting.pair(viewer.account, &id, &body.pin).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(CastError::Invalid(why)) => crate::libraries::invalid("pin", i18n::Text::new(why)),
         Err(err) => cast_error(err),
@@ -433,8 +434,8 @@ pub(crate) struct ChannelCastStarted {
     channel: crate::live_watch::LiveChannelBrief,
 }
 
-/// Who casts a channel: a profile of the owner's account that watches
-/// Live TV, by its name.
+/// Who casts a channel: a home account's profile that watches Live TV, by
+/// its name.
 async fn channel_caster(
     state: &AppState,
     headers: &HeaderMap,
