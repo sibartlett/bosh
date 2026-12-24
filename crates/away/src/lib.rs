@@ -703,6 +703,16 @@ impl Away {
         Ok(())
     }
 
+    /// The owner trusted a proxy: a pass from before Bosh asked where its
+    /// phone was may have come through it, noticed or not, so it goes.
+    pub async fn forget_old_pass(&self) -> Result<(), StoreError> {
+        let kept = self.kept();
+        if kept.away.is_some_and(|away| away.unplaced_pass()) {
+            self.change(|kept| drop(kept.away.take_if(|away| away.unplaced_pass()))).await?;
+        }
+        Ok(())
+    }
+
     /// Whether there's such a pass, not set aside yet: asked of every
     /// request through a trusted proxy that gives no address.
     pub fn old_pass_stands(&self) -> bool {
@@ -794,7 +804,8 @@ impl Away {
             tracing::error!("the check from away's result can't be kept: {err}");
         } else if hidden && let Some(open) = lock(&self.0.open).as_mut().filter(|open| open.check.id == id) {
             // Another phone may have started the check meanwhile, or the owner shown its code again: that stands.
-            if (open.check.opened_at, open.check.phase) == was {
+            // One hidden too leaves the last result kept, so its proxy.
+            if open.check.opened_at == was.0 && [was.1, Phase::ThroughProxy].contains(&open.check.phase) {
                 open.check.phase = Phase::ThroughProxy;
                 open.check.again = true;
                 open.untrusted = if let PhoneAt::Untrusted(proxy) = at { Some(proxy) } else { None };

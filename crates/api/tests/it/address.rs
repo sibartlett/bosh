@@ -746,15 +746,13 @@ async fn a_pass_from_before_is_in_doubt_while_a_proxy_is_noticed_and_goes_once_i
     // The proxy gone for a day, nothing says it was behind one.
     server.clock.advance(std::time::Duration::from_secs(24 * 3600));
     assert_eq!(doubt(&server.view("owner", "192.168.1.20").await), (passed, Some(false)));
-    // Another noticed since doesn't stand in for it: trusted, either ends the pass for good.
-    server.send_with("", "10.0.0.8", Method::GET, "/api/v1/setup", None, &[("x-forwarded-for", "192.168.1.20")]).await;
-    assert_eq!(server.view("owner", "192.168.1.20").await["untrusted"]["address"], "10.0.0.8");
-    assert_eq!(server.trust("owner", "10.0.0.7", false).await.0, StatusCode::OK);
+    // Any proxy trusted since, noticed or not, may be the one its phone came through: it goes for good.
+    assert_eq!(server.trust("owner", "10.0.0.8", false).await.0, StatusCode::OK);
     assert_eq!(server.view("owner", "192.168.1.20").await["away"], Value::Null);
 
     // One the configuration trusts since goes too.
     let mut doubted = old_pass();
-    doubted["doubts"] = json!(["10.0.0.7"]);
+    doubted["doubts"] = json!(["10.0.0.7", "10.0.0.8"]);
     let server = server_as(None, Some(doubted), Some(("10.0.0.7", proxies::SetBy::File))).await;
     assert_eq!(server.view("admin", "192.168.1.21").await["away"], Value::Null);
 }

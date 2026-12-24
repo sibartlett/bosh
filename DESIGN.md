@@ -5807,7 +5807,7 @@ own address through the proxies listed here, and through no others."
   count as away." Bosh's address's checks offer the same trust
   ([Bosh's address](#boshs-address)).
 - **Docker's gateway** (`docker`): when Bosh runs in a container and the
-  address is its own default gateway, or Docker Desktop's 192.168.65.1,
+  address is its own default gateway, or Docker Desktop's or Podman's,
   other connections can arrive from it too, so one press doesn't trust it.
   There's no button: the words end at the guide's link. The field still
   takes it.
@@ -6114,7 +6114,8 @@ its notice's place while both ask about the same proxy (`home-proxy`), so
 the page asks once. Trusting it there runs a failed check from home again
 too. Alone (`lan-proxy`), the check from home keeps the notice, with its
 own reason: everyone who comes through it counts as away, and shares one
-address for sign-in limits.
+address for sign-in limits. Where trusting it shows this browser is away,
+neither runs it: the part says so instead.
 
 **The phone's page** (`?scene=proxy`): "Bosh can't tell where this phone
 is", "It came through a proxy Bosh doesn't trust, so it looks the same at

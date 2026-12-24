@@ -264,9 +264,10 @@ says.
   the same one.
 - **Docker's gateway**: when the server runs in a container and the address
   suggested is its own default gateway, read from the kernel's routing
-  tables, or Docker Desktop's 192.168.65.1, the suggestion says so
-  (`gateway`). Not on the host's own network (it sees the host's bridges),
-  where the default gateway is the home's router and a proxy may run. Docker can pass on other
+  tables, or Docker Desktop's 192.168.65.1 or the Podman machine's
+  192.168.127.1, the suggestion says so (`gateway`). On the host's own
+  network (it sees the host's bridges) the default gateway is the home's
+  router, where a proxy may run, so that one isn't. Docker can pass on other
   connections from that address as well as the proxy's, so Settings has no
   button to trust it, and links to
   [the guide](https://bosh.media/docs/managing-your-server/away-from-home/#trust-the-proxy).
@@ -478,8 +479,9 @@ home from one away, so the check doesn't run and can't pass.
   phone that does.
 - **A pass kept from before** this was built doesn't say how its phone
   arrived. While an unnamed proxy is noticed, it's shown as proving
-  nothing, and trusting any proxy noticed since (the last eight are kept)
-  drops it for good.
+  nothing. Trusting any proxy in Settings drops it for good, as its phone
+  may have come through that one; so does a configured list that names one
+  noticed since (the last eight are kept).
 - **Outside taken for home** is a different failure: that request carries
   no forwarded header and comes from an address at home, such as Docker
   Desktop's. There's no proxy to trust, so its fix is where the proxy runs.

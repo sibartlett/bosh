@@ -56,7 +56,7 @@ pub(crate) struct SuggestedProxy {
     #[serde(flatten)]
     at: ProxyAddress,
     /// Bosh runs in a container and this is its own default gateway, or
-    /// Docker Desktop's address, which other connections come from too:
+    /// Docker Desktop's (or Podman's) address, which other connections come from too:
     /// not to be trusted with one press.
     gateway: bool,
 }
@@ -355,8 +355,6 @@ pub(crate) async fn add_proxies(
     };
     let home = home_networks(&crate::places::home(&state));
     let internet = body.internet.then_some(viewer.profile);
-    // A pass in doubt for the proxy asked about goes with its trust.
-    to_trust(&state, &client, true).await;
     match proxies.add(&body.add, &home, internet, state.context.now_ms()).await {
         Ok(added) => {
             changed(&viewer, &client, "added", &added, &proxies);
@@ -364,6 +362,9 @@ pub(crate) async fn add_proxies(
             // through it gets its check's time again.
             if let Some(away) = state.away.get() {
                 away.proxy_trusted(|ip| added.iter().any(|network| network.contains(ip)));
+                if let Err(err) = away.forget_old_pass().await {
+                    tracing::warn!("an earlier check from away can't be forgotten: {err}");
+                }
             }
             // Seen again as the list now names proxies.
             let client = proxies.client_again(client.peer(), &headers);

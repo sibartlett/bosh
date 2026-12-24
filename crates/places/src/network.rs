@@ -67,7 +67,7 @@ pub struct Home {
     pub bridges: Vec<Subnet>,
     /// In a container not on its host's own network, where a published
     /// port's connections can come from: its default gateways, and Docker
-    /// Desktop's. Other computers' and the host's own software's come from
+    /// Desktop's and Podman's virtual machines'. Other computers' and the host's own software's come from
     /// there too, so a proxy seen at one isn't told from them.
     pub gateways: Vec<IpAddr>,
 }
@@ -155,9 +155,9 @@ struct Seen {
     tunnel: bool,
 }
 
-/// Where Docker Desktop's published ports pass connections on from, unless
-/// its network was changed in its settings.
-const DOCKER_DESKTOP: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 168, 65, 1));
+/// Where Docker Desktop and Podman's virtual machine pass connections on
+/// from, unless their networks were changed in their settings.
+const DESKTOPS: [IpAddr; 2] = [IpAddr::V4(Ipv4Addr::new(192, 168, 65, 1)), IpAddr::V4(Ipv4Addr::new(192, 168, 127, 1))];
 
 /// What the server runs in, when it's a container.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -208,18 +208,16 @@ fn on_link_routes() -> Vec<OnLink> {
 }
 
 /// Where a published port's connections come from, in a `container` whose
-/// default gateways are `defaults`. None when it sees its `hosts` bridges:
-/// it's on the host's own network, and that's the home's router. Not told
-/// by `bridged`, which knows only the networks Docker and Podman make by
-/// themselves: in doubt, a proxy there is added by hand.
+/// default gateways are `defaults`. Those are left out when it sees its
+/// `hosts` bridges: it's on the host's own network, and that's the home's
+/// router. Not told by `bridged`, which knows only the networks Docker and
+/// Podman make by themselves: in doubt, a proxy there is added by hand.
 fn passed_on_from(container: Option<Container>, hosts: bool, defaults: impl Fn() -> Vec<IpAddr>) -> Vec<IpAddr> {
-    if container.is_none() || hosts {
+    if container.is_none() {
         return Vec::new();
     }
-    let mut from = defaults();
-    if container == Some(Container::Docker) {
-        from.push(DOCKER_DESKTOP);
-    }
+    let mut from = if hosts { Vec::new() } else { defaults() };
+    from.extend(DESKTOPS);
     from
 }
 
@@ -616,10 +614,10 @@ fe800000000000000000000000000000 40 00000000000000000000000000000000 00 00000000
     fn a_published_ports_connections_come_from_the_gateways_of_a_containers_own_network() {
         let defaults = || vec!["172.17.0.1".parse().unwrap()];
         let from = |container, hosts| passed_on_from(container, hosts, defaults);
-        assert_eq!(from(Some(Container::Docker), false), [defaults(), vec![DOCKER_DESKTOP]].concat());
-        assert_eq!(from(Some(Container::Podman), false), defaults());
-        // On the host's own network, or in no container, it's the router, where a proxy may run.
-        assert!(from(Some(Container::Docker), true).is_empty() && from(None, false).is_empty());
+        assert_eq!(from(Some(Container::Docker), false), [defaults(), DESKTOPS.to_vec()].concat());
+        // On the host's own network it's the router, where a proxy may run, unless the host is a virtual machine.
+        assert_eq!(from(Some(Container::Docker), true), DESKTOPS);
+        assert!(from(None, false).is_empty());
     }
 
     #[test]
