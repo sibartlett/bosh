@@ -533,18 +533,28 @@ export function catalog(
    * Because you watched: the film last watched to the end that has
    * recommendations, and those of them not watched, begun or featured.
    */
-  function becauseYouWatched(continuing: string[]): Schema["HomeRow"][] {
+  function becauseYouWatched(continuing: string[], featured: string[]): Schema["HomeRow"][] {
     const when = (id: string) => state.watch[id]?.at ?? 0;
     const from = Object.keys(state.watch)
       .filter((id) => seen(id) && movieIds.includes(id) && related(id).length)
       .reduce<string | undefined>((last, id) => (last === undefined || when(id) >= when(last) ? id : last), undefined);
     if (!from) return [];
-    const featured = recentHere().slice(0, featuredLimit);
     const items = related(from)
       .filter((id) => isHere(lib, id) && !seen(id) && !continuing.includes(id) && !featured.includes(id))
       .map(card);
     if (items.length === 0) return [];
     return [{ kind: "because_you_watched", title: `Because you watched ${detail(from)!.title}`, from, items }];
+  }
+
+  /**
+   * Home's carousel: the latest titles not watched, taken off Continue
+   * Watching or on it (`continuing`), its libraries taking turns.
+   */
+  function featuredBeside(continuing: typeof playable): string[] {
+    const onTheRow = new Set(continuing.map((film) => film.episode?.id ?? film.id));
+    const fresh = recentHere().filter((id) => !onTheRow.has(id) && !detail(id)?.watched && !state.watch[id]?.hidden);
+    const queues = libraries.map(({ id }) => fresh.filter((work) => detail(work)?.library?.id === id));
+    return fresh.flatMap((_, turn) => queues.flatMap((queue) => queue.slice(turn, turn + 1))).slice(0, featuredLimit);
   }
 
   function home(library?: string, pinned: Schema["HomeRow"][] = []): Schema["Home"] {
@@ -556,20 +566,22 @@ export function catalog(
       const show = film.episode.id;
       return next.has(film) && !state.watch[show]?.hidden && (!!resume(film.id) || watchedEpisodes(show) > 0);
     });
+    const featured = library ? [] : featuredBeside(continuing);
     return {
-      featured: library
-        ? []
-        : recentHere()
-            .slice(0, featuredLimit)
-            .map((id) => ({
-              work: card(id),
-              ...(visibleShows.includes(id)
-                ? { library: shows.id, season: seasonNumbers(id).at(-1) }
-                : { library: movies.id }),
-            })),
+      featured: featured.map((id) => ({
+        work: card(id),
+        ...(visibleShows.includes(id)
+          ? { library: shows.id, season: seasonNumbers(id).at(-1) }
+          : { library: movies.id }),
+      })),
       rows: [
         { kind: "continue_watching", title: "Continue Watching", items: continuing.map((film) => card(film.id)) },
-        ...(!library ? becauseYouWatched(continuing.map((film) => film.id)) : []),
+        ...(!library
+          ? becauseYouWatched(
+              continuing.map((film) => film.id),
+              featured,
+            )
+          : []),
         ...(!library ? comingSoon() : []),
         ...(!library ? [{ kind: "my_list" as const, title: "My List", items: myList() }] : []),
         ...pinned,

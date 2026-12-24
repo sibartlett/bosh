@@ -9,8 +9,8 @@ from [DESIGN.md](../DESIGN.md#mapping-to-the-stack) (the tokens in
 Tailwind 4, the theme script, the shared components in `web/src/ui/`);
 the shell with its sidebar, top bar and bottom bar on phones, the user
 menu with profile switching and Sign out, [Settings](#administration), Skip to content, `/` to search and the server bar; Home's rows from
-`/api/v1/home` (a manual carousel of the newest playable arrivals across
-visible libraries, Continue Watching with a × and Undo for each work,
+`/api/v1/home` (a manual carousel of [recent arrivals](catalog.md#homes-carousel),
+Continue Watching with a × and Undo for each work,
 and each library's Recently Added), unknown row kinds skipped, and filling while
 a library is scanned, with a library's first scan above the rows (the
 files ready, the time left once known, See the scan in Settings for
@@ -911,8 +911,11 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
 
 - **Arrivals** follow Continue Watching in a compact carousel without a
   synopsis. When there is nothing to continue, the full carousel leads.
+  The server picks and orders them ([Home's carousel](catalog.md#homes-carousel)).
   Changing slides keeps the carousel height and the shelves below it
-  stable. While loading, use the optional `resume_layout` hints on the libraries
+  stable. When the title shown leaves the carousel (watched on another
+  screen, say), the one in its place is shown, or the first if the person
+  hasn't changed slides, and **Details** keeps focus if it had it. While loading, use the optional `resume_layout` hints on the libraries
   response and its items, then the last row shape saved on this device
   for that profile and library. Only the presence of a row is saved.
   With neither, or with an empty library, show just a heading placeholder. Only the current slide is available to focus and screen readers.

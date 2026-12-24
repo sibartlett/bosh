@@ -299,8 +299,6 @@ async fn each_librarys_works_are_counted_as_the_profile_sees_them() {
     assert_eq!((alone.libraries, alone.elsewhere), (Vec::new(), true), "a work in no library");
 }
 
-/// A work is in each library that holds it, as a row of its own: the
-/// newest in two libraries each take one candidate between them, not two.
 #[tokio::test]
 async fn home_looks_past_new_arrivals_in_several_libraries_it_cant_feature() {
     use catalog::Access;
@@ -382,12 +380,12 @@ async fn home_looks_past_new_arrivals_in_several_libraries_it_cant_feature() {
         .unwrap();
     tx.commit().await.unwrap();
 
-    // One asked for: four candidates, the three shows and the film.
-    let featured = catalog.home_arrivals(&Access::everything(), 1).await.unwrap();
+    let (nobody, films) = (Uuid::nil(), Uuid::from_u128(3));
+    let featured = catalog.home_arrivals(&Access::everything(), nobody, &[tv, tv_4k, films], &[], 1).await.unwrap();
     assert_eq!(featured.iter().map(|a| a.work).collect::<Vec<_>>(), [film]);
     // So for a profile that sees only those libraries.
-    let seeing = Access::new(Some(vec![tv, tv_4k, Uuid::from_u128(3)]), Vec::new());
-    let featured = catalog.home_arrivals(&seeing, 1).await.unwrap();
+    let seeing = Access::new(Some(vec![tv, tv_4k, films]), Vec::new());
+    let featured = catalog.home_arrivals(&seeing, nobody, &[tv, tv_4k, films], &[], 1).await.unwrap();
     assert_eq!(featured.iter().map(|a| a.work).collect::<Vec<_>>(), [film]);
 }
 
@@ -438,11 +436,11 @@ async fn home_features_what_the_profile_may_play_past_newer_arrivals_it_may_not(
     }
     tx.commit().await.unwrap();
 
-    let everyone = catalog.home_arrivals(&Access::everything(), 6).await.unwrap();
+    let everyone = catalog.home_arrivals(&Access::everything(), Uuid::nil(), &[library], &[], 6).await.unwrap();
     let newest: Vec<_> = (24..30).rev().map(|n| Uuid::from_u128(100 + n)).collect();
     assert_eq!(everyone.iter().map(|a| a.work).collect::<Vec<_>>(), newest, "the newest that play");
     let kids = Access::new(None, vec![Rule { age: Some(12), ..Rule::default() }]);
-    let featured = catalog.home_arrivals(&kids, 6).await.unwrap();
+    let featured = catalog.home_arrivals(&kids, Uuid::nil(), &[library], &[], 6).await.unwrap();
     assert_eq!(featured.iter().map(|a| a.work).collect::<Vec<_>>(), [family]);
     assert_eq!(featured[0].library, library);
 }

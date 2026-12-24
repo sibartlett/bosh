@@ -38478,7 +38478,7 @@
             "items": {
               "$ref": "#/components/schemas/HomeFeature"
             },
-            "description": "The latest playable arrivals across the profile's visible libraries."
+            "description": "The latest arrivals that play and that the profile hasn't watched or\ngot on Continue Watching, at most six, its libraries taking turns."
           },
           "moving_in": {
             "oneOf": [

@@ -586,7 +586,8 @@ new row needs no client change beyond drawing its type:
   watched, Coming soon, My List, Live TV now, the collections
   administrators put on Home, …), each with its type, title in the
   request's language, first items, and the address of its whole list
-  where it has one. It also returns up to six `featured` arrivals with
+  where it has one. It also returns up to six `featured` arrivals
+  ([Home's carousel](catalog.md#homes-carousel)) with
   their work, library ID, and latest added season where applicable.
   From RQ9 (built in RQ10), two row types more: `because_you_watched`,
   whose `title` names the work it's from (also given as `from`, the

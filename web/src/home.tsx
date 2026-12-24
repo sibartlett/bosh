@@ -7,7 +7,7 @@
 // what it finds arrives as it goes; its end brings the rest
 // (shell/events.tsx).
 import { type QueryClient, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type Dispatch, type SetStateAction, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type Dispatch, type SetStateAction, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call, type HomeRow, isAdmin, type Me, type WorkInfo } from "./api";
@@ -155,6 +155,9 @@ export function HomePage({ me }: { me: Me }) {
   const features = home.data.featured ?? [];
   const continuing = rows.find((row) => row.kind === "continue_watching");
   const empty = rows.length === 0 && features.length === 0 && !noting(removed, home.dataUpdatedAt);
+  // The carousel leaves out what's watched, so with its rows taken off, Home
+  // can be empty though its libraries aren't: the way to put rows back stays.
+  const arrangeable = !empty || libraries.data.items.some((library) => !library.hidden && library.works);
   // A library being added keeps its form as the first titles come.
   const emptyState = (empty || adding) && (
     <EmptyState
@@ -198,7 +201,7 @@ export function HomePage({ me }: { me: Me }) {
             arrived={arrived}
           />
         ))}
-      {!empty && isAdmin(me) && !onTv() && (
+      {arrangeable && isAdmin(me) && !onTv() && (
         <footer className="cl-arrange">
           <Link className={buttonClass("quiet", "home-arrange-link")} to="/rows/home">
             <Icon name="pencil" />
@@ -485,16 +488,17 @@ function HomeCarousel({
   libraries: { id: string; name: string }[];
 }) {
   const { t } = useTranslation("home");
-  // The work shown stays shown as arrivals come in during a scan.
-  const [selected, setSelected] = useState(() => items[0]?.work.id);
+  // The work shown stays shown as arrivals come in during a scan. Once it's
+  // off the carousel (watched, say), the one in its place is, if the person
+  // moved to it, else the first.
+  const [selected, setSelected] = useState(() => ({ work: items[0]?.work.id, index: 0, moved: false }));
   // Said only when the person moves, not when a scan brings a new one.
   const [said, setSaid] = useState<{ work: string; at: number; total: number; text: string } | null>(null);
   const touch = useRef<{ x: number; y: number } | null>(null);
-  const index = Math.max(
-    0,
-    items.findIndex(({ work }) => work.id === selected),
-  );
+  const found = items.findIndex(({ work }) => work.id === selected.work);
+  const index = found >= 0 ? found : selected.moved ? Math.min(selected.index, items.length - 1) : 0;
   const { work, library } = items[index]!;
+  if (work.id !== selected.work || index !== selected.index) setSelected({ ...selected, work: work.id, index });
   // Every slide's backdrop is fetched once the one shown has come (or
   // failed, or there's none, or kept it waiting too long), one at a time
   // from the shown one on, so moving doesn't wait for it, nor does what's
@@ -557,9 +561,16 @@ function HomeCarousel({
     [],
   );
   // Each slide has its own link. Transfer focus before the next paint
-  // only when the person changed slides from Details.
+  // only when the slide it leaves had it: the person changed slides from
+  // Details, or its title went.
   const detailsLink = useRef<HTMLAnchorElement>(null);
   const keepFocus = useRef(false);
+  const shownSlide = useCallback(
+    (slide: HTMLDivElement) => () => {
+      keepFocus.current = slide.contains(document.activeElement);
+    },
+    [],
+  );
   useLayoutEffect(() => {
     if (keepFocus.current) detailsLink.current?.focus({ preventScroll: true });
     keepFocus.current = false;
@@ -568,8 +579,7 @@ function HomeCarousel({
   const move = (step: number) => {
     const next = items[index + step];
     if (!next) return;
-    keepFocus.current = document.activeElement === detailsLink.current;
-    setSelected(next.work.id);
+    setSelected({ work: next.work.id, index: index + step, moved: true });
     const at = index + step + 1;
     setSaid({
       work: next.work.id,
@@ -656,7 +666,13 @@ function HomeCarousel({
           const facts =
             season === 0 ? t("hero.specialsAdded") : season != null ? t("hero.seasonAdded", { season }) : work.year;
           return (
-            <div key={work.id} className="hero-copy" inert={i !== index} aria-hidden={i !== index || undefined}>
+            <div
+              key={work.id}
+              ref={i === index ? shownSlide : undefined}
+              className="hero-copy"
+              inert={i !== index}
+              aria-hidden={i !== index || undefined}
+            >
               <TitleBox
                 as="h2"
                 className="hero-title"

@@ -9873,8 +9873,11 @@
     }
 
     // The fixture merges film arrivals with a sample batch of show additions.
-    // The profile's catalog is already trimmed by kids.js.
+    // The profile's catalog is already trimmed by kids.js. What it has watched
+    // is left out, and what it's watching, on Continue Watching instead. With
+    // ?fresh=1 it has watched nothing yet.
     function recentFeatures() {
+      const fresh = new URLSearchParams(location.search).has("fresh");
       const unavailable = new Set(serverSample.unavailable);
       const filmLibraries = new Map();
       for (const library of accessibleLibraries) {
@@ -9883,7 +9886,9 @@
       }
       const showLibrary = accessibleLibraries.find((library) => library.id === "shows");
       const movies = films
-        .filter((f) => filmLibraries.has(f[0]))
+        .filter(
+          (f) => filmLibraries.has(f[0]) && (fresh || (formats[f[0]][0] === "Unwatched" && f[0] !== featured?.[0])),
+        )
         .map((f, index) => ({
           order: index * 2,
           id: f[0],
@@ -9897,7 +9902,7 @@
       const series = showLibrary
         ? shows
             .map((show) => ({ show, latest: showSummary(show).aired.at(-1) }))
-            .filter(({ latest }) => latest)
+            .filter(({ show, latest }) => latest && (fresh || showWatch(show) === "Not started"))
             .sort((a, b) => b.latest.ep[3].localeCompare(a.latest.ep[3]))
             .map(({ show, latest }, index) => ({
               order: index * 2 + 1,
@@ -9924,10 +9929,14 @@
         {
           "film-6821732138": "After the Trojan War, Odysseus faces gods and monsters on his voyage home.",
           "show-stick": "A former golf pro bets his comeback on a teenage prodigy.",
-          "film-6808370288": "A veteran and his dog must survive the wilderness after a plane crash.",
           "show-dark-matter": "Jason Dessen wakes up in a life he could have lived.",
-          "film-6793590242": "Peter Parker fights crime in a city that has forgotten him.",
           "show-slow-horses": "A team of MI5 misfits works under the exasperating Jackson Lamb.",
+          "show-last-seen": "A dispatcher takes a frantic call from a girl who may be his missing daughter.",
+          "film-6808370288": "A veteran and his dog must survive the wilderness after a plane crash.",
+          "show-widows-bay": "A mayor courts tourists for a town the locals say is cursed.",
+          "film-6793590242": "Peter Parker fights crime in a city that has forgotten him.",
+          "film-6807575287": "A medical courier fights to survive one night of chaos.",
+          "show-silo": "Thousands live deep underground, and an engineer digs for the truth.",
         }[item.id] || item.summary;
       return `<div class="hero-copy"${index ? " inert" : ""}>
      <h2 class="hero-title">${escapeText(item.title)}</h2>

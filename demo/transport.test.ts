@@ -227,11 +227,11 @@ test("Maya's birthday limits browsing and playback without exposing the birthday
     ]);
     expect((await get("/home")).featured.map(({ work }) => work.id)).toEqual([
       "wing-it",
+      "caminandes",
       "singularity",
+      "short-takes",
       "spring",
       "big-buck-bunny",
-      "coffee-run",
-      "glass-half",
     ]);
     expect((await get("/search?q=sprite")).titles).toEqual([]);
     expect((await get("/collections/demo-open-movies")).count).toBe(7);
@@ -366,13 +366,15 @@ test("the expanded catalog supports browsing, genres and 720p playback", async (
   const fetch = transport();
   const get = async (path: string) => (await fetch(url(path))).json();
   const { featured, rows } = await get("/home");
+  // The latest film, the latest show, the next film…, without Wing It! and
+  // Big Buck Bunny (watched) or Caminandes (on Continue Watching).
   expect(featured.map(({ work }) => work.id)).toEqual([
-    "wing-it",
     "singularity",
+    "short-takes",
     "charge",
     "spring",
-    "big-buck-bunny",
     "sprite-fright",
+    "tears-of-steel",
   ]);
   const continuing = rows.find(({ kind }) => kind === "continue_watching").items;
   expect(continuing.map(({ id }) => id)).toEqual(["coffee-run", "sintel", "gran-dillama"]);

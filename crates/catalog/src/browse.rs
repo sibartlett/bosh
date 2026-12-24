@@ -5,11 +5,12 @@
 //! (catalog.md#access), and counts a work's copies in the libraries it
 //! sees.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 
+use futures_util::future::try_join_all;
 use uuid::Uuid;
 
-use crate::{Access, Catalog, CatalogError, Library, LibraryOf, WorkSummary};
+use crate::{Access, Catalog, CatalogError, Continuing, Library, LibraryOf, ShowWatch, WorkSummary};
 
 /// What changed in a library ([`Catalog::library_changes`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -34,12 +35,50 @@ impl LibraryChanges {
     }
 }
 
-/// A movie or a show's newest playable arrival, and the library it arrived in.
-#[derive(Clone)]
+/// A movie or a show that lately arrived, and the library it arrived in.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HomeArrival {
     pub work: Uuid,
     pub library: Uuid,
+    /// A show's newest episode's season, when numbered.
     pub season: Option<i64>,
+    /// When it came to `library`, in milliseconds since 1970.
+    pub added: i64,
+}
+
+/// Whose arrivals are read, and what's left out of them.
+#[derive(Clone, Copy)]
+struct Unseen<'a> {
+    access: &'a Access,
+    profile: Uuid,
+    /// The movies and shows on its Continue Watching, as JSON.
+    on_the_row: &'a str,
+}
+
+/// Before every arrival, newest first.
+const FIRST: (i64, Uuid) = (i64::MAX, Uuid::max());
+
+/// Newest first.
+fn newest_first(arrivals: &mut [HomeArrival]) {
+    arrivals.sort_by_key(|arrival| std::cmp::Reverse((arrival.added, arrival.work)));
+}
+
+/// Each library's next arrival in turn, in the libraries' order, until
+/// there are `limit`: a library with none left gives its turn to the rest,
+/// and a work in several is shown once, in the first turn that reaches it.
+fn take_turns(libraries: Vec<Vec<HomeArrival>>, limit: usize) -> Vec<HomeArrival> {
+    let mut libraries: VecDeque<_> = libraries.into_iter().map(Vec::into_iter).collect();
+    let mut taken = HashSet::new();
+    let mut turns = Vec::new();
+    while turns.len() < limit
+        && let Some(mut library) = libraries.pop_front()
+    {
+        if let Some(arrival) = library.find(|arrival| taken.insert(arrival.work)) {
+            turns.push(arrival);
+            libraries.push_back(library);
+        }
+    }
+    turns
 }
 
 impl Catalog {
@@ -95,55 +134,100 @@ impl Catalog {
         Ok(works)
     }
 
-    /// The latest playable movie and episode arrivals, with at most one
-    /// entry per show or movie and the library of its latest eligible copy.
+    /// Home's carousel (catalog.md#homes-carousel): the latest movies and
+    /// shows to arrive that play, at most `limit`, each once, `libraries`
+    /// (those `access` sees) taking turns in their order. Without what
+    /// `profile` has watched, taken off Continue Watching or has on it
+    /// (`continuing`, the row as Home shows it).
     ///
-    /// Only the movies and shows the profile may see, with a copy that
-    /// plays, that came in last are looked at, by their top-level rows (a
-    /// show's `added` is its newest episode's), so Home doesn't sort every
-    /// episode it can reach on each load. A show whose newest episode can't
-    /// play, hasn't aired or isn't allowed is ranked by an older one that
-    /// is, and may fall behind one past the candidates.
-    pub async fn home_arrivals(&self, access: &Access, limit: u32) -> Result<Vec<HomeArrival>, CatalogError> {
-        let (libraries, rules) = (access.libraries_json(), access.rules_json());
-        let today = self.context.today();
-        let rows = sqlx::query_as::<_, (Uuid, Uuid, Option<i64>)>(
-            r#"WITH candidates AS (
-                   -- The latest top-level rows, newest first, from
-                   -- `library_works_arrivals`: read until there are enough,
-                   -- not every movie and show grouped and sorted. A work has
-                   -- a row in each library it's in, so as many rows as there
-                   -- are libraries it sees are read for each candidate.
-                   SELECT root FROM (SELECT w.id AS root, lw.added FROM library_works lw JOIN works w ON w.id = lw.work_id
-                   WHERE lw.parent_id IS NULL AND lw.kind IN ('movie', 'show') AND lw.added IS NOT NULL
-                     AND lw.reachable > 0
-                     AND (?1 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?1)))
-                     AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?2) r WHERE NOT (
-    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
-                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
-    AND ((json_extract(r.value, '$.only') = 0
-          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
-               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
-         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
-                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
-                   ORDER BY lw.added DESC, lw.work_id DESC
-                   LIMIT ?5 * MAX(1, (SELECT COUNT(*) FROM libraries l
-                                        WHERE ?1 IS NULL OR l.id IN (SELECT unhex(value) FROM json_each(?1)))))
-                   GROUP BY root ORDER BY MAX(added) DESC, root DESC LIMIT ?5
-               ), arrivals AS (
-                   SELECT c.root AS work, lw.library_id AS library, season."index" AS season, lw.added,
+    /// Whether it has watched a show goes by all `access` sees, whichever
+    /// libraries are asked for.
+    pub async fn home_arrivals(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        libraries: &[Uuid],
+        continuing: &[Continuing],
+        limit: usize,
+    ) -> Result<Vec<HomeArrival>, CatalogError> {
+        let on_the_row: Vec<Uuid> = continuing.iter().map(|c| c.show.unwrap_or(c.work)).collect();
+        let on_the_row = crate::ids_json(&on_the_row);
+        let unseen = Unseen { access, profile, on_the_row: &on_the_row };
+        let libraries = libraries.iter().copied().filter(|library| access.sees_library(*library));
+        let arrivals = try_join_all(libraries.map(|library| async move {
+            let (movies, shows) = tokio::try_join!(
+                self.unseen_arrivals(unseen, library, "movie", FIRST, limit),
+                self.show_arrivals(unseen, library, limit)
+            )?;
+            let movies = movies.into_iter().map(|(added, work)| HomeArrival { work, library, season: None, added });
+            // A library that holds both has them as one list.
+            let mut both: Vec<HomeArrival> = movies.chain(shows).collect();
+            newest_first(&mut both);
+            Ok::<_, CatalogError>(both)
+        }))
+        .await?;
+        Ok(take_turns(arrivals, limit))
+    }
+
+    /// `library`'s latest shows to arrive for [`Catalog::home_arrivals`],
+    /// newest first, at most `limit`, each by its newest episode there that
+    /// `access` sees, has aired and plays.
+    ///
+    /// Read by the shows' own rows, newest first, a few at a time, so Home
+    /// doesn't sort every episode it can reach on each load. A show's
+    /// `added` there is its newest episode's, whether or not that one can be
+    /// featured, so none past those read can be newer than it says: once
+    /// `limit` found are as new, they're the ones.
+    async fn show_arrivals(
+        &self,
+        unseen: Unseen<'_>,
+        library: Uuid,
+        limit: usize,
+    ) -> Result<Vec<HomeArrival>, CatalogError> {
+        let mut found: Vec<HomeArrival> = Vec::new();
+        let mut from = FIRST;
+        // Twice as many each time, for a profile that has watched them all.
+        let mut page = limit.saturating_mul(2);
+        loop {
+            let mut shows = self.unseen_arrivals(unseen, library, "show", from, page).await?;
+            let Some(last) = shows.last().copied() else { return Ok(found) };
+            let ids: Vec<Uuid> = shows.iter().map(|(_, show)| *show).collect();
+            let watch = self.show_watch(unseen.access, unseen.profile, &ids).await?;
+            shows.retain(|(_, show)| !watch.get(show).is_some_and(ShowWatch::watched));
+            for few in shows.chunks(limit.max(1)) {
+                if found.get(limit.saturating_sub(1)).is_some_and(|last| (last.added, last.work) >= few[0]) {
+                    return Ok(found);
+                }
+                found.extend(self.newest_episodes(unseen.access, library, few).await?);
+                newest_first(&mut found);
+                found.truncate(limit);
+            }
+            (from, page) = (last, page.saturating_mul(2));
+        }
+    }
+
+    /// Each of `shows`' newest episode in `library` that `access` sees, has
+    /// aired and plays, for [`Catalog::show_arrivals`].
+    async fn newest_episodes(
+        &self,
+        access: &Access,
+        library: Uuid,
+        shows: &[(i64, Uuid)],
+    ) -> Result<Vec<HomeArrival>, CatalogError> {
+        let shows = crate::ids_json(&shows.iter().map(|(_, show)| *show).collect::<Vec<_>>());
+        let (rules, today) = (access.rules_json(), self.context.today());
+        let rows = sqlx::query!(
+            r#"SELECT show AS "show!: Uuid", season AS "season?: i64", added AS "added!: i64" FROM (
+                   SELECT lw.root_id AS show, season."index" AS season, lw.added,
                           ROW_NUMBER() OVER (
-                              PARTITION BY c.root
-                              ORDER BY lw.added DESC, season."index" DESC, w."index" DESC, lw.library_id
+                              PARTITION BY lw.root_id ORDER BY lw.added DESC, season."index" DESC, w."index" DESC, w.id
                           ) AS rank
-                   -- In this order: from the few candidates, not every episode.
-                   FROM candidates c CROSS JOIN libraries l
-                   CROSS JOIN library_works lw ON lw.library_id = l.id AND lw.root_id = c.root
+                   -- In this order: from the few shows, not every episode.
+                   FROM json_each(?3) x
+                   CROSS JOIN library_works lw ON lw.library_id = ?1 AND lw.root_id = unhex(x.value) AND lw.kind = 'episode'
                    CROSS JOIN works w ON w.id = lw.work_id
-                   LEFT JOIN works season ON w.kind = 'episode' AND season.id = w.parent_id
-                   WHERE w.kind IN ('movie', 'episode') AND lw.reachable > 0 AND lw.added IS NOT NULL
-                     AND (w.kind <> 'episode' OR w.date IS NULL OR w.date <= ?3)
-                     AND (?1 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?1)))
+                   LEFT JOIN works season ON season.id = w.parent_id
+                   WHERE lw.reachable > 0 AND lw.added IS NOT NULL AND (w.date IS NULL OR w.date <= ?4)
                      AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?2) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
@@ -151,19 +235,68 @@ impl Catalog {
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
-                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
-               )
-               SELECT work, library, season FROM arrivals WHERE rank = 1
-               ORDER BY added DESC, work DESC LIMIT ?4"#,
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))
+               WHERE rank = 1"#,
+            library,
+            rules,
+            shows,
+            today
         )
-        .bind(libraries)
-        .bind(rules)
-        .bind(today)
-        .bind(i64::from(limit))
-        .bind(i64::from(limit) * 4)
         .fetch_all(self.db.read())
         .await?;
-        Ok(rows.into_iter().map(|(work, library, season)| HomeArrival { work, library, season }).collect())
+        Ok(rows.into_iter().map(|r| HomeArrival { work: r.show, library, season: r.season, added: r.added }).collect())
+    }
+
+    /// `library`'s latest works of `kind` (`movie` or `show`) to arrive that
+    /// the profile sees and that play, with when they came, newest first, at
+    /// most `limit` past `from`: without the movies it has watched (a show's
+    /// watched mark is its episodes'), and what's on Continue Watching or was
+    /// taken off it.
+    async fn unseen_arrivals(
+        &self,
+        unseen: Unseen<'_>,
+        library: Uuid,
+        kind: &str,
+        from: (i64, Uuid),
+        limit: usize,
+    ) -> Result<Vec<(i64, Uuid)>, CatalogError> {
+        let Unseen { access, profile, on_the_row } = unseen;
+        let rules = access.rules_json();
+        let (from_added, from_work) = from;
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        // INDEXED BY: read newest first until there are enough. With
+        // statistics, SQLite sees that a library holds one kind, so reads and
+        // sorts every movie in it instead.
+        let rows = sqlx::query!(
+            r#"SELECT lw.work_id AS "work!: Uuid", lw.added AS "added!: i64"
+               FROM library_works lw INDEXED BY library_works_by_added CROSS JOIN works w ON w.id = lw.work_id
+               WHERE lw.library_id = ?1 AND lw.kind = ?3 AND lw.added <= ?6
+                 AND (lw.added < ?6 OR lw.work_id < ?7)
+                 AND lw.parent_id IS NULL AND lw.reachable > 0
+                 AND NOT EXISTS (SELECT 1 FROM work_states s WHERE s.profile_id = ?4 AND s.work_id = lw.work_id
+                                   AND (s.watched = 1 OR s.hidden = 1))
+                 AND lw.work_id NOT IN (SELECT unhex(value) FROM json_each(?5))
+                 AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?2) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
+               ORDER BY lw.added DESC, lw.work_id DESC LIMIT ?8"#,
+            library,
+            rules,
+            kind,
+            profile,
+            on_the_row,
+            from_added,
+            from_work,
+            limit
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows.into_iter().map(|r| (r.added, r.work)).collect())
     }
 
     /// Each of `works` that's there and that `access` sees, with its
