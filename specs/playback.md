@@ -963,8 +963,11 @@ them read before the play is asked for.
   storage) is finished in the background and the stream converts the
   video meanwhile; the 2 seconds count from the file's first bytes read,
   so a disk waking from sleep doesn't turn a copy into a conversion.
-- It can run on another computer; the server reaches it by address and
-  token, and reads go through the read proxy over that address.
+- It can run on another computer (planned); the server reaches it by address and
+  token, and reads go through the read proxy over that address. Settings →
+  Playback shows FFmpeg's version alone for the one the server runs, whose
+  own version is always Bosh's, and will show both for one on another
+  computer (decided by the owner, #492).
 - **Fenced in**, since FFmpeg parses files from anywhere: it reads media
   only, writes only its own scratch folder, and talks on the network only
   to the server. On Linux, Landlock enforces the files (the `landlock`
