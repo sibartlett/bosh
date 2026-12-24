@@ -847,8 +847,9 @@ impl Encoder {
                 i += 2;
             } else if text[i] == b'{' {
                 // To the first code, past what a tag that is closed has before it.
-                let before = &text[i + 1..];
-                let words = if i < last_closed { span_until(before, b"\\}") } else { 0 };
+                // `\{` starts none.
+                let words =
+                    if i < last_closed && !text[..i].ends_with(b"\\") { span_until(&text[i + 1..], b"\\}") } else { 0 };
                 if at(i + 1 + words) != b'\\' {
                     if !drawing {
                         out.extend_from_slice(&text[i..=i + words]);
@@ -1230,6 +1231,7 @@ mod tests {
             ("{=0\\i1 }slanted{=0\\i0 }, not".to_owned(), "<i>slanted</i>, not"),
             ("{a note}Said{=0".to_owned(), "{a note}Said{=0"),
             ("{=0 said \\p1".to_owned(), "{=0 said \\p1"),
+            ("\\{laughs\\} Hello".to_owned(), "\\{laughs\\} Hello"),
             // Nothing but a shape. Each line starts with none.
             (format!("{{\\p1}}{shape}{{\\p0}}"), ""),
             (format!("{{\\an8\\p1}}{shape}{{\\p0}} \\N\\h"), ""),

@@ -144,7 +144,8 @@ Errors are `{"code": "...", "message": "..."}`:
 | 404 | `job_not_found` | unknown job (expired, deleted, or the transcoder restarted) |
 | 404 | `not_found` | unknown file, or segment out of range |
 | 500 | `ffmpeg_failed` | FFmpeg or FFprobe could not process the file |
-| 500 | `internal` | anything else (FFprobe could not be started, or the file can't be read now, say) |
+| 500 | `unread` | the file can't be read now, or not to its end (its share dropped, a disk's read error, no permission): worth asking again later |
+| 500 | `internal` | anything else (FFprobe could not be started, say) |
 | 503 | `busy` | every transcode slot is in use, or the transcoder is shutting down |
 | 504 | `timeout` | the operation took too long (a segment not ready in 45 s, say) |
 
@@ -271,7 +272,7 @@ segment was out.
 FFprobe fails alike on a damaged file and on one that can't be read now (its
 share dropped, a disk's read error, no permission). So when it fails, a little
 of the file is read, in 16 places from its start to its end. If that fails, or
-takes more than a minute, the probe answers `internal`: the file may be fine,
+takes more than a minute, the probe answers `unread`: the file may be fine,
 and is asked for again later. If it can be read, FFprobe is run once more, as
 a share that reconnects fails only the reads under way. A file it fails on
 again, and that can still be read, is damaged, and answers `ffmpeg_failed`.
@@ -282,7 +283,7 @@ FFprobe also exits as if all were well when a file can't be read past its
 start, and an MPEG-TS file, whose length is read off its end, then seems
 shorter. So a little is read of the middle of a file it has read. If that
 fails, and does in two places more (a bad sector alone doesn't count), the
-probe answers `internal` and isn't cached.
+probe answers `unread` and isn't cached.
 
 A Matroska or MP4 file, which says how long it is, isn't tried in its middle
 while files that don't answer hold every such read of its drive. An address
@@ -336,10 +337,10 @@ transcoder does at once, and files on the others go on:
   is stopped after two minutes.
 - A file that isn't told of within a minute, the wait for a turn included, or
   that the system can't tell of now (its share dropped, no permission),
-  answers `internal`: it may be fine, and isn't taken for missing. Seek
+  answers `unread`: it may be fine, and isn't taken for missing. Seek
   previews answer `not_found`, and reading ahead skips it after 10 seconds
   (13 where the drive stops answering part way).
-- A job, a conversion or the subtitles someone waits for answer `internal`
+- A job, a conversion or the subtitles someone waits for answer `unread`
   within 55 seconds where the drive of a file they read doesn't answer. The
   server waits 60 (`DRIVE_WAIT` and `ANSWER_WAIT` in `transcoder-api`), so it
   hears of it, and plays another copy where there is one, rather than say that
@@ -444,8 +445,8 @@ each sheet holds `columns × rows` of them, left to right, top to bottom.
   otherwise FFmpeg chooses.
 - A file FFprobe or FFmpeg fails on answers `ffmpeg_failed`, unless it
   can't be read: a little of it is read then, as for `POST /v1/probe`
-  ([Media](#media)). If that fails too, the answer is `internal`, as for a
-  probe that timed out (a share whose disks sleep) or couldn't start: the
+  ([Media](#media)). If that fails too, the answer is `unread`, or `internal`
+  for a probe that timed out (a share whose disks sleep) or couldn't start: the
   file may be fine. One FFmpeg couldn't open, and that can be read after, is
   tried once more. A file that isn't there, or whose share doesn't answer within a
   minute ([Drives that don't answer](#drives-that-dont-answer)), answers
@@ -453,14 +454,14 @@ each sheet holds `columns × rows` of them, left to right, top to bottom.
 - A set whose file can't be read to its end (its share drops, a bad sector,
   a cloud mount that errors) is cut short, though FFmpeg exits as if it were
   whole, once it has a picture: its log tells (FFmpeg 6.1 and later).
-  - The first two times, the answer is `internal`, and the next request
+  - The first two times, the answer is `unread`, and the next request
     goes on from its whole sheets, as after a run that was stopped.
   - The third time, the set is kept as far as it goes, with a warning in the
     log and `cut_short` set, so that a bad sector isn't read again at every
     pass. Its last sheet, black past the read error, is left out unless it's
     the only one. `count` stays the whole file's, more than `sheets` hold: a
     time with no sheet has no thumbnail, rather than the last one's. With no
-    sheet at all, the answer stays `internal`.
+    sheet at all, the answer stays `unread`.
   - For 10 minutes, a file that couldn't be read answers `internal` without
     being read again, however often it is asked for. It is probed again for
     the next try, as its length may be wrong too.
@@ -509,7 +510,7 @@ subtitle file, without `stream_index`) copied as it is into a Matroska file
 of its own. It is for players that show picture subtitles (PGS, VobSub with
 its palette, DVB) next to an HLS stream.
 
-A file FFmpeg fails on answers `ffmpeg_failed`, or `internal` if it can't be
+A file FFmpeg fails on answers `ffmpeg_failed`, or `unread` if it can't be
 read now ([Media](#media)). A track that took a pass over the whole file
 answers with its failure for 30 minutes rather than start another, or for a
 minute if the file couldn't be read. One that a read error
@@ -564,7 +565,8 @@ minute if the file couldn't be read. One that a read error
   with those while FFmpeg copies the track, until FFmpeg's copy comes past
   them; then with that copy. Where a read error cuts that copy short before
   there, players keep the blocks around them, those at the latest seek too,
-  while the file is read again as well. Players elsewhere have the copy.
+  while the file is read again as well, and are told to ask on. Players
+  elsewhere have the copy, as do those with `rest`.
   Requests at seeks are still answered with the blocks there while FFmpeg
   copies, read through the Cues: those gave the blocks around the player.
 - Whole tracks are cached in `subtitles/`.
@@ -2339,7 +2341,7 @@ episodes' fingerprints to find shared intros and credits.
   priority, paused while a playback starts, a transcode runs or a player's
   subtitles are read ([Background work and playback](#background-work-and-playback)).
 - A part that can't be read to its end (a share drops, a bad sector) answers
-  `internal`, to be asked for again later, though FFmpeg exits as if what it
+  `unread`, to be asked for again later, though FFmpeg exits as if what it
   has read were all of it: its log tells, as for [seek previews](#media). So
   does a file FFmpeg fails on that can't be read. A damaged one answers
   `ffmpeg_failed`.
@@ -2367,7 +2369,7 @@ after them.
   a shortened list would lose the last cues.
 - Shares the fingerprints' limit and priority, and answers a file that can't
   be read as they do. One whose text track alone meets a read error answers
-  `internal` only if the file can't be read now.
+  `unread` only if the file can't be read now.
 
 ## Reading ahead
 

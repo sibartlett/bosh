@@ -38,6 +38,8 @@ const LOOK_EVERY: Duration = Duration::from_secs(2);
 /// two writes of its progress: about every 6 seconds, as the queue is
 /// shown, rather than at every look.
 const QUEUE_EVERY: u32 = 3;
+/// How often a download whose subtitles are read out looks whether to stop.
+const STOP_LOOK_EVERY: Duration = Duration::from_secs(1);
 /// How long a conversion that gave way waits before it's tried again.
 const GIVE_WAY: Duration = Duration::from_secs(60);
 /// A share of progress worth telling.
@@ -190,13 +192,10 @@ impl Downloads {
         }
         // Before the conversion, which takes far longer: one of a file that
         // can't be read to its end would be for nothing.
-        let subtitles = match self.read_out_subtitles(&transcoder, file, &input, &media).await {
+        let subtitles = match self.read_out_subtitles(job, &transcoder, file, &input, &media).await? {
             Ok(subtitles) => subtitles,
-            Err(err) => return Err(self.unread(file, err).await),
+            Err(stopped) => return Ok(stopped),
         };
-        if job.should_stop() || self.streams_need_it() {
-            return Ok(Done::GaveWay(GIVE_WAY));
-        }
         let request = request(&row, &input, &media);
         let status = match transcoder.create_conversion(&request).await {
             Ok(status) => status,
@@ -204,7 +203,7 @@ impl Downloads {
                 self.failed(file, why::CONVERSION, Some(&err.to_string())).await.map_err(retry)?;
                 return Ok(Done::Finished);
             }
-            Err(err) if err.may_pass() => return Err(self.unread(file, err).await),
+            Err(err) if err.is_unread() => return Err(self.unread(file, err).await),
             Err(err) => return Err(JobError::retry(err.to_string())),
         };
         let id = status.id;
@@ -564,15 +563,17 @@ impl Downloads {
     }
 
     /// Reads the copy's text subtitles out as WebVTT, each as streaming makes
-    /// them, for the file about to be made. One that can't be is left out; one
-    /// that may be later, its file not read to its end now, is an error.
+    /// them, for the file about to be made; or how it stopped, as a conversion
+    /// does ([`Downloads::follow`]). One that can't be made is left out; a file
+    /// that can't be read to its end now is an error.
     async fn read_out_subtitles(
         &self,
+        job: &JobCx,
         transcoder: &Transcoder,
         file: Uuid,
         input: &str,
         media: &MediaInfo,
-    ) -> Result<ReadOut, TranscoderError> {
+    ) -> Result<Result<ReadOut, Done>, JobError> {
         let tracks = media.streams.iter().filter(|s| s.kind == StreamKind::Subtitle && crate::subtitles::is_text(s));
         let mut read = ReadOut::default();
         for track in tracks.take(SUBTITLES_AT_MOST) {
@@ -581,9 +582,24 @@ impl Downloads {
                 stream_index: Some(track.index),
                 ..SubtitleRequest::default()
             };
-            let text = match transcoder.whole_subtitles(&request).await {
+            // The transcoder goes on reading for whoever asks next.
+            let answer = transcoder.whole_subtitles(&request);
+            tokio::pin!(answer);
+            let answer = loop {
+                tokio::select! {
+                    answer = &mut answer => break answer,
+                    () = tokio::time::sleep(STOP_LOOK_EVERY) => {}
+                }
+                if self.let_go_unneeded(file).await? {
+                    return Ok(Err(Done::Finished));
+                }
+                if job.should_stop() || self.streams_need_it() {
+                    return Ok(Err(Done::GaveWay(GIVE_WAY)));
+                }
+            };
+            let text = match answer {
                 Ok(text) => text,
-                Err(err) if err.may_pass() => return Err(err),
+                Err(err) if err.is_unread() => return Err(self.unread(file, err).await),
                 Err(err) => {
                     tracing::warn!(%file, track = track.index, "a converted download's subtitles can't be read out: {err}");
                     continue;
@@ -593,7 +609,7 @@ impl Downloads {
                 tracing::warn!(%file, "a converted download's subtitles can't be written: {err}");
             }
         }
-        Ok(read)
+        Ok(Ok(read))
     }
 
     /// The file is converting, this far: so are its downloads waiting on it.
@@ -645,9 +661,9 @@ impl Downloads {
         Ok(())
     }
 
-    /// The copy's file can't be read now, or not to its end, `why`: tried again
-    /// as often as any that fails. Its person's other downloads go on meanwhile
-    /// (queue_next): a bad spot on a disk may be there for good.
+    /// The copy's file can't be read now, or not to its end, `why`: queued, and
+    /// tried again as often as any that fails. Its person's next download goes on
+    /// meanwhile (queue_next): a bad spot on a disk may be there for good.
     async fn unread(&self, file: Uuid, why: impl std::fmt::Display) -> JobError {
         let marked = async {
             let mut tx = self.db().write().await?;
@@ -655,10 +671,10 @@ impl Downloads {
                 .execute(&mut *tx)
                 .await?;
             tx.commit().await?;
-            Ok::<_, db::DbError>(())
+            self.queued_again(file).await
         };
         if let Err(err) = marked.await {
-            tracing::warn!(%file, "a converted download that can't be read holds up its person's others: {err}");
+            tracing::warn!(%file, "a converted download that can't be read can't be queued again: {err}");
         }
         JobError::retry(format!("the copy's file can't be read: {why}"))
     }
@@ -835,8 +851,13 @@ impl ReadOut {
 
 impl Drop for ReadOut {
     fn drop(&mut self) {
-        for (_, path) in &self.0 {
-            let _ = std::fs::remove_file(part(path));
+        let left = std::mem::take(&mut self.0);
+        if let (false, Ok(runtime)) = (left.is_empty(), tokio::runtime::Handle::try_current()) {
+            runtime.spawn_blocking(move || {
+                for (_, path) in left {
+                    let _ = std::fs::remove_file(part(&path));
+                }
+            });
         }
     }
 }

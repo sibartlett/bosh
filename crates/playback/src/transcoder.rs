@@ -103,11 +103,9 @@ impl TranscoderError {
         }
     }
 
-    /// Whether the transcoder answered that something was in its way, such as
-    /// a file it can't read now, rather than that the file is at fault: worth
-    /// asking again later. Not `timeout`: what takes too long would again.
-    pub fn may_pass(&self) -> bool {
-        matches!(self, Self::CutShort) || self.code() == Some("internal")
+    /// Whether the file couldn't be read, or not to its end: it may be later.
+    pub fn is_unread(&self) -> bool {
+        matches!(self, Self::CutShort) || self.code() == Some("unread")
     }
 }
 

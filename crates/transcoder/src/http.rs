@@ -1115,7 +1115,7 @@ mod tests {
             assert_eq!((damaged.status, damaged.code()), (500, "ffmpeg_failed".into()), "{endpoint}: {}", damaged.body);
             std::fs::write(&drops, b"").unwrap();
             let dropped = ask().await;
-            assert_eq!((dropped.status, dropped.code()), (500, "internal".into()), "{endpoint}: {}", dropped.body);
+            assert_eq!((dropped.status, dropped.code()), (500, "unread".into()), "{endpoint}: {}", dropped.body);
             std::fs::remove_file(&drops).unwrap();
             std::fs::rename(&away, &movie).unwrap();
         }

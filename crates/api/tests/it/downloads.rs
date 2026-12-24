@@ -105,6 +105,8 @@ enum Wrong {
     FilmCut,
     /// A read error cuts its subtitles short.
     SubtitlesCut,
+    /// Its subtitles never come.
+    SubtitlesHang,
     /// The transcoder can't make it.
     Film,
 }
@@ -206,7 +208,11 @@ async fn file(State(fake): State<Fake>) -> Response {
 
 async fn subtitles(State(fake): State<Fake>, Json(request): Json<SubtitleRequest>) -> Response {
     fake.subtitles.lock().unwrap().push(request.clone());
-    let whole = if fake.goes_wrong(&[Wrong::SubtitlesCut]).is_some() { "0" } else { "1" };
+    let whole = match fake.goes_wrong(&[Wrong::SubtitlesCut, Wrong::SubtitlesHang]) {
+        Some(Wrong::SubtitlesHang) => std::future::pending().await,
+        Some(_) => "0",
+        None => "1",
+    };
     let text = format!("WEBVTT\n\n00:00.000 --> 00:01.000\nTrack {}\n", request.stream_index.unwrap_or(-1));
     ([(SUBTITLES_COMPLETE_HEADER, whole)], text).into_response()
 }
@@ -487,6 +493,17 @@ impl Server {
             self.look(&list).await;
         }
         panic!("never {state}: {}", self.list("sam").await);
+    }
+
+    /// Waits for `conversions/` to hold just `files`.
+    async fn holds(&self, files: &[String]) {
+        for _ in 0..200 {
+            if files_in(&self.conversions) == files {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(files_in(&self.conversions), files);
     }
 
     fn state_of(&self, list: &Value, download: &str) -> String {
@@ -2062,7 +2079,7 @@ async fn a_download_cut_short_by_a_read_error_is_tried_again_and_the_next_goes_o
         s.downloads.resume().await.unwrap();
         let list = s.until(&next.to_string(), "ready").await;
         assert_eq!(s.state_of(&list, &cut.to_string()), "queued", "{wrong:?}");
-        assert_eq!(files_in(&s.conversions), made_of(next_file), "{wrong:?}");
+        s.holds(&made_of(next_file)).await;
         // One whose subtitles can't be read isn't converted for nothing.
         assert_eq!(s.fake.conversions.lock().unwrap().len(), conversions, "{wrong:?}");
 
@@ -2071,8 +2088,55 @@ async fn a_download_cut_short_by_a_read_error_is_tried_again_and_the_next_goes_o
         s.until(&cut.to_string(), "ready").await;
         let mut made = [made_of(cut_file), made_of(next_file)].concat();
         made.sort();
-        assert_eq!(files_in(&s.conversions), made, "{wrong:?}");
+        s.holds(&made).await;
     }
+}
+
+/// Where none of a person's can be read, two are in line at most, whatever they
+/// asked for: others' turns come as well.
+#[tokio::test]
+async fn two_downloads_of_a_person_that_cannot_be_read_are_in_line_at_most() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    *s.fake.wrong.lock().unwrap() = vec![Wrong::SubtitlesCut; 3];
+    for (n, size) in [(1, "720p"), (2, "540p"), (3, "360p")] {
+        download_left(&s, n, size, "queued").await;
+    }
+    s.downloads.resume().await.unwrap();
+    let failed = async || s.jobs.list(9).await.unwrap().iter().filter(|job| job.attempts == 1 && !job.running).count();
+    for _ in 0..2_000 {
+        if failed().await == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(failed().await, 2);
+    // The second's failure is written after it would have queued a third.
+    assert_eq!(s.jobs.list(9).await.unwrap().len(), 2);
+    s.fake.wrong.lock().unwrap().clear();
+    s.clock.advance(Duration::from_secs(60));
+    s.jobs.wake();
+    s.ready("sam").await;
+}
+
+/// One canceled while its subtitles are read out lets the next go on.
+#[tokio::test]
+async fn a_download_canceled_while_its_subtitles_are_read_makes_way() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    s.fake.wrong.lock().unwrap().push(Wrong::SubtitlesHang);
+    let first = s.ask_size("720p").await;
+    for _ in 0..2_000 {
+        if !s.fake.subtitles.lock().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let next = s.ask_size("540p").await;
+    let canceled = s.send("sam", Method::DELETE, &format!("/api/v1/conversions/{first}"), None, None).await;
+    assert_eq!(canceled.status(), StatusCode::NO_CONTENT);
+    s.until(&next, "ready").await;
+    assert_eq!(s.fake.conversions.lock().unwrap().len(), 1);
 }
 
 /// One whose file can't be read to its end at the last try either is given up
@@ -2102,7 +2166,7 @@ async fn a_download_cut_short_at_every_try_fails_in_the_end() {
     assert_eq!(list["downloads"][0]["error"], "gave_up");
     assert_eq!(s.fake.subtitles.lock().unwrap().len(), 2);
     assert!(s.fake.conversions.lock().unwrap().is_empty());
-    assert!(files_in(&s.conversions).is_empty());
+    s.holds(&[]).await;
 }
 
 /// One the transcoder can't make, its file read, fails at once.
@@ -2115,7 +2179,7 @@ async fn a_download_that_cannot_be_made_is_not_tried_again() {
     let list = s.until(&download, "failed").await;
     assert_eq!(list["downloads"][0]["error"], "conversion");
     assert_eq!(s.fake.conversions.lock().unwrap().len(), 1);
-    assert!(files_in(&s.conversions).is_empty(), "its subtitles neither");
+    s.holds(&[]).await;
 }
 
 #[tokio::test]

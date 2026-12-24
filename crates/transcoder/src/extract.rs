@@ -427,7 +427,7 @@ impl Extractor {
                 result = &mut done => {
                     return match result {
                         Ok(()) => Ok((tokio::fs::read(&target).await?, true)),
-                        Err(err) => self.unkept_pictures(&track, at_ms).await.ok_or_else(|| err.again()),
+                        Err(err) => self.unkept_pictures(&track, at_ms, rest).await.ok_or_else(|| err.again()),
                     };
                 }
                 () = tokio::time::sleep(PICTURE_LOOK_EVERY) => {}
@@ -464,18 +464,23 @@ impl Extractor {
                 }
             }
             // What the player wants first is there: no need to wait for more.
-            let window_until_ms = extraction.from_ms.saturating_add(PICTURES_AFTER_MS);
             if ready {
                 // Or what a pass before this one copied, until this one has more.
                 let before = self.unkept(&failed_pictures(&track)).map(|(read, _)| read);
                 let copy = longer(&part, before.as_ref().map(|read| read.path.as_path())).await;
-                // As are the blocks around the player, until this one has those.
-                let around = match read_window(&window).await {
-                    Some(bytes) => Some((bytes, window_until_ms)),
-                    None => match self.window_left(&track, at_ms) {
-                        Some(left) => read_window(&left.file.path).await.map(|bytes| (bytes, left.until_ms)),
-                        None => None,
-                    },
+                // As are the blocks around the player, until this one has those: its
+                // own, which may be around another player, or a pass's before it.
+                let from_ms = extraction.from_ms.saturating_sub(PICTURES_BEFORE_MS);
+                let until_ms = extraction.from_ms.saturating_add(PICTURES_AFTER_MS);
+                let left = match self.window_left(&track, at_ms) {
+                    Some(left) if !(from_ms..until_ms).contains(&at_ms) || !is_there(&window).await => {
+                        read_window(&left.file.path).await.map(|bytes| (bytes, left.until_ms))
+                    }
+                    _ => None,
+                };
+                let around = match left {
+                    Some(left) => Some(left),
+                    None => read_window(&window).await.map(|bytes| (bytes, until_ms)),
                 };
                 if let Some(so_far) = picture_track_so_far(around, copy).await {
                     return Ok((so_far, false));
@@ -1109,8 +1114,8 @@ impl Extractor {
 
     /// Sets aside the blocks of picture track `track` that reads through the Cues
     /// got around players, as its pass failed: those from `from_ms` that its own
-    /// read left, and those of the latest `seek`. Not where the pass copied as
-    /// much.
+    /// read left, and those of the latest `seek`, waited for if it is under way.
+    /// Not where the pass copied as much.
     async fn keep_windows(&self, track: &str, from_ms: i64, seek: Option<Seek>) {
         let key = failed_pictures(track);
         let copied_ms = match self.unkept(&key) {
@@ -1126,8 +1131,10 @@ impl Extractor {
         let window = self.subs_dir.join(window_name(track));
         let own = is_there(&window).await.then(|| aside(from_ms, AROUND_START));
         windows.extend(own.clone());
-        if let Some((at_ms, read)) = seek.and_then(|seek| Some((seek.at_ms, seek.read.peek()?.clone()?))) {
-            let around_seek = aside(at_ms, AROUND_SEEK);
+        if let Some(seek) = seek
+            && let Ok(Some(read)) = tokio::time::timeout(self.seek_wait, seek.read).await
+        {
+            let around_seek = aside(seek.at_ms, AROUND_SEEK);
             if tokio::fs::write(&around_seek.file.path, &*read).await.is_ok() {
                 windows.push(around_seek);
             }
@@ -1135,6 +1142,9 @@ impl Extractor {
         // Known before its own is there: an answer looks for that where it was
         // first.
         if let Some(pass) = self.failed_passes.lock().iter_mut().find(|pass| pass.track == key) {
+            let covered =
+                |old: &Window| windows.iter().any(|new| new.from_ms <= old.from_ms && old.until_ms <= new.until_ms);
+            pass.windows.retain(|old| !covered(old));
             pass.windows.append(&mut windows);
             pass.windows.retain(|window| copied_ms.is_none_or(|copied_ms| copied_ms < window.until_ms));
             let over = pass.windows.len().saturating_sub(WINDOWS_KEPT);
@@ -1153,8 +1163,10 @@ impl Extractor {
     }
 
     /// What failed passes over picture track `track` leave a player at `at_ms`,
-    /// and whether no more is to be had for now.
-    async fn unkept_pictures(&self, track: &str, at_ms: i64) -> Option<(Vec<u8>, bool)> {
+    /// and whether no more is to be had for now. A window says there is: the
+    /// player asks on, for what was copied once it is elsewhere. One that reads
+    /// the track once (`rest`) has that at once, where there is any.
+    async fn unkept_pictures(&self, track: &str, at_ms: i64, rest: bool) -> Option<(Vec<u8>, bool)> {
         let key = failed_pictures(track);
         let (copy, window, all) = {
             let failed = self.failed_passes.lock();
@@ -1162,9 +1174,10 @@ impl Extractor {
             (pass.read.clone(), pass.window_around(at_ms), pass.is_last_for_now())
         };
         if let Some(window) = window
+            && !(rest && copy.is_some())
             && let Some(around) = read_window(&window.file.path).await
         {
-            return Some((around, all));
+            return Some((around, false));
         }
         Some((readable_mks(&copy?.path).await?.0, all))
     }
@@ -5639,14 +5652,42 @@ Hi
         assert_eq!(picture_seconds(&elsewhere)[0], (290 % 256) as u8);
         drop(passes);
         eventually(over).await;
-        assert_eq!(ask(100_000, wait).await, (around, true), "no more for now");
-        assert_eq!(ask(310_000, wait).await, (elsewhere, true));
+        assert_eq!(ask(100_000, wait).await, (around, false));
+        assert_eq!(ask(310_000, wait).await, (elsewhere, false));
+        // Elsewhere, or for a player that asks once, there is what FFmpeg copied,
+        // and no more for now.
+        assert_eq!(ask(1_000, wait).await, (copied("half.mks"), true));
+        let start = PictureStart { from_ms: 100_000, waits: Waits::Player, ..PictureStart::default() };
+        let once = extractor.subtitle_matroska_so_far(&name, Some(3), wait, start, true).await.unwrap();
+        assert_eq!(once, (copied("half.mks"), true));
         assert_eq!(ffmpeg_runs(dir.path()).len(), 2);
 
         std::fs::remove_file(dir.path().join("cut")).unwrap();
         set_back(&extractor, FAILED_PASS_KEPT);
         assert_eq!(ask(100_000, wait).await, (copied("whole.mks"), true));
         assert_eq!(parts(dir.path()), 0);
+    }
+
+    /// The pictures at a seek still being read as the track's pass fails are kept
+    /// for the player there; and a window goes once another covers it.
+    #[tokio::test]
+    async fn a_seek_under_way_as_a_pass_fails_is_kept_for_its_player() {
+        let dir = crate::testing::tempdir();
+        let extractor = extractor_without_ffmpeg(dir.path());
+        std::fs::create_dir_all(&extractor.subs_dir).unwrap();
+        let failed = || Arc::new(ApiError::Failed("cut short".into()));
+        extractor.remember_failed_pass("film_3.mks", failed(), None);
+        for data in [1u8, 2] {
+            let block = mks::Block { time_ms: 3_000_000, duration_ms: 500, data: vec![0x16, 0, data] };
+            let pictures = Arc::new(mks::to_bytes("S_HDMV/PGS", &[], &[block]));
+            let (read, on) = tokio::sync::oneshot::channel();
+            let seek = seek_read(3_000_000, async { on.await.ok() }.boxed(), false);
+            let keep = extractor.keep_windows("film_3", 0, Some(seek));
+            let (_, _) = tokio::join!(keep, async { read.send(pictures.clone()).unwrap() });
+            assert_eq!(extractor.unkept_pictures("film_3", 3_001_000, false).await, Some((pictures.to_vec(), false)));
+            assert_eq!(parts(dir.path()), 1);
+        }
+        assert_eq!(extractor.unkept_pictures("film_3", 1_000, false).await, None);
     }
 
     /// The most that was read of a track is served, though the next pass was cut

@@ -1182,6 +1182,11 @@ impl Unread {
             None => Some(Self("ffmpeg's log couldn't be read to its end".into())),
         }
     }
+
+    /// `err`, which one is behind, as one.
+    pub fn again(err: &anyhow::Error) -> Self {
+        Self(format!("{err:#}"))
+    }
 }
 
 impl std::fmt::Display for Unread {

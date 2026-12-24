@@ -1723,7 +1723,9 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
   subtitles are read out before the film is converted, so one whose
   subtitles a read error cuts short isn't converted for nothing. The
   download is `queued` again, and tried again as any job that fails is, up to
-  `gave_up`; the person's next goes on meanwhile. A file that is read but ends
+  `gave_up`; the person's next goes on meanwhile, though not past a second such
+  download, so that a share that is gone doesn't put all of theirs in line at
+  once. A file that is read but ends
   early, or that the transcoder can't convert, fails at once (`conversion`). A
   subtitle track that can't be made for another reason is left out.
 - **Collecting**: a device checks in

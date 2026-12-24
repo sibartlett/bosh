@@ -1075,13 +1075,16 @@ impl Downloads {
     /// Queues `profile`'s next conversion as Upkeep, unless one holds its
     /// turn already: each person has one in line at a time, queued as the
     /// last ended, so people take turns, oldest asked first. One whose copy
-    /// couldn't be read ([`UNREAD`]) waits to be tried again out of turn.
+    /// couldn't be read ([`UNREAD`]) lets the next go on while it waits to be
+    /// tried again, but not a second: a share that is gone would have all of a
+    /// person's in line at once.
     async fn queue_next(&self, profile: Uuid) -> Result<(), DbError> {
         let Some(jobs) = self.inner.jobs.get() else { return Ok(()) };
         let mut tx = self.db().write().await?;
         let holding = sqlx::query_scalar!(
             r#"SELECT 1 AS "x!: i64" FROM download_files
-               WHERE turn_of = ?1 AND state IN ('queued', 'converting') AND error IS NULL LIMIT 1"#,
+               WHERE turn_of = ?1 AND state IN ('queued', 'converting')
+               GROUP BY turn_of HAVING COUNT(*) > COUNT(error) OR COUNT(*) > 1"#,
             profile
         )
         .fetch_optional(&mut *tx)
