@@ -14,13 +14,18 @@ function notLoaded(error: unknown): boolean {
 }
 
 export class LoadBoundary extends Component<
-  { what: string; children: ReactNode },
+  /** `at`: the address. A failure is left behind on moving to another, without drawing what works again. */
+  { what: string; at?: string; children: ReactNode },
   { failed: "load" | "fault" | null }
 > {
   state: { failed: "load" | "fault" | null } = { failed: null };
 
   static getDerivedStateFromError(error: unknown) {
     return { failed: notLoaded(error) ? "load" : "fault" };
+  }
+
+  componentDidUpdate(before: { at?: string }) {
+    if (this.state.failed && before.at !== this.props.at) this.setState({ failed: null });
   }
 
   render() {

@@ -7,13 +7,12 @@ import { NotificationsArea } from "./NotificationsArea";
 // beside the one open, or on phones the list as a page of its own, as
 // Settings has. Loaded on demand.
 import { useQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, Navigate, NavLink, Route, Routes, useLocation, useParams } from "react-router";
+import { Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useParams } from "react-router";
 import type { Me } from "../api";
 import { Announcer } from "../settings/common";
 import { useAreaList } from "../shell/areaList";
-import { buttonClass, cx, EmptyState, Icon, PHONE, useMediaQuery, usePageTitle } from "../ui";
+import { buttonClass, cx, EmptyState, Icon, LoadBoundary, PHONE, useMediaQuery, usePageTitle } from "../ui";
 import { EmailArea, VerifyEmail } from "./EmailArea";
 import { keepEmailLink } from "./emailLink";
 import { AppsArea } from "./AppsArea";
@@ -29,39 +28,22 @@ export default function AccountPage({ me }: { me: Me }) {
   const { hash } = useLocation();
   usePageTitle(t("title"));
   return (
-    <Announcer>
-      <Routes>
-        <Route index element={<Index me={me} />} />
-        {/* Its tab, when not Sees: the same page, so a tab's change is kept. */}
+    <Routes>
+      <Route index element={<Index me={me} />} />
+      <Route element={<Beside me={me} />}>
         <Route path="profiles/:id/:tab?" element={<ProfileById me={me} />} />
         {/* A direct link to the Appearance section of Profile. */}
-        <Route
-          path="profile/appearance"
-          element={
-            <Beside me={me} area="appearance">
-              {body(me, "appearance")}
-            </Beside>
-          }
-        />
+        <Route path="profile/appearance" element={<ProfileArea me={me} />} />
         <Route
           path="email/verify"
-          element={
-            <Beside me={me} area={me.profile.main ? "email" : null}>
-              {me.profile.main ? <VerifyEmail key={hash} me={me} /> : <VerifyElsewhere />}
-            </Beside>
-          }
+          element={me.profile.main ? <VerifyEmail key={hash} me={me} /> : <VerifyElsewhere />}
         />
         <Route path=":area" element={<AreaById me={me} />} />
-        <Route
-          path="*"
-          element={
-            <Beside me={me} area={null}>
-              <NothingHere />
-            </Beside>
-          }
-        />
-      </Routes>
-    </Announcer>
+      </Route>
+      <Route element={<Beside me={me} nowhere />}>
+        <Route path="*" element={<NothingHere />} />
+      </Route>
+    </Routes>
   );
 }
 
@@ -82,42 +64,18 @@ function Index({ me }: { me: Me }) {
   );
 }
 
-function AreaById({ me }: { me: Me }) {
-  const { area } = useParams();
-  if (area === "appearance") return <Navigate to="/account/profile/appearance" replace />;
-  if (!opens(me, area)) {
-    return (
-      <Beside me={me} area={null}>
-        <NothingHere />
-      </Beside>
-    );
-  }
-  return (
-    <Beside me={me} area={area}>
-      {body(me, area)}
-    </Beside>
-  );
-}
-
 function ProfileById({ me }: { me: Me }) {
   const { id, tab } = useParams();
-  if (!me.profile.main || !id) {
-    return (
-      <Beside me={me} area={null}>
-        <NothingHere />
-      </Beside>
-    );
-  }
-  return (
-    <Beside me={me} area="profiles">
-      <ProfileEdit me={me} id={id} tab={tab} />
-    </Beside>
-  );
+  if (!me.profile.main || !id) return <NothingHere />;
+  return <ProfileEdit me={me} id={id} tab={tab} />;
 }
 
-function body(me: Me, area: AreaId): ReactNode {
+function AreaById({ me }: { me: Me }) {
+  const { area } = useParams();
+  if (!opens(me, area)) return <NothingHere />;
   switch (area) {
     case "appearance":
+      return <Navigate to="/account/profile/appearance" replace />;
     case "profile":
       return <ProfileArea me={me} />;
     case "profiles":
@@ -137,19 +95,28 @@ function body(me: Me, area: AreaId): ReactNode {
   }
 }
 
-/** The side list beside an area; on phones, the area alone. */
-function Beside({ me, area, children }: { me: Me; area: AreaId | null; children: ReactNode }) {
+/** The side list, kept, beside the page open, which starts afresh at each address, as Settings'; on phones, the page alone. */
+function Beside({ me, nowhere = false }: { me: Me; nowhere?: boolean }) {
+  const { t } = useTranslation("shell");
+  const { pathname } = useLocation();
+  // As the routes match, whatever the case.
+  const [, , first, second] = pathname.toLowerCase().split("/");
+  const area = first === "profile" && second === "appearance" ? second : first;
   return (
     <div className="grid gap-section wide:grid-cols-[15rem_minmax(0,1fr)]">
       <div className="max-wide:hidden">
-        <Nav me={me} current={area} compact />
+        <Nav me={me} current={!nowhere && opens(me, area) ? area : null} compact />
       </div>
       {/* The first section under a page's head has no rule above it (the mock's .pb-section). */}
       <div
         className="min-w-0 [&>div>section:first-of-type]:border-t-0 [&>div>section:first-of-type]:pt-0"
         data-nav-rows=""
       >
-        {children}
+        <LoadBoundary key={pathname} what={t("loads.account")}>
+          <Announcer>
+            <Outlet />
+          </Announcer>
+        </LoadBoundary>
       </div>
     </div>
   );
@@ -157,7 +124,7 @@ function Beside({ me, area, children }: { me: Me; area: AreaId | null; children:
 
 function Nav({ me, current, compact }: { me: Me; current: AreaId | null; compact?: boolean }) {
   const { t } = useTranslation("account");
-  const list = useAreaList();
+  const list = useAreaList(current);
   return (
     <nav ref={list} aria-label={t("title")} data-tv={compact ? "list" : undefined} className="flex flex-col gap-5">
       {groups

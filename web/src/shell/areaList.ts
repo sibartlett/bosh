@@ -6,18 +6,13 @@ import { currentList } from "../navigation/rows";
 import { showInAreaList } from "../navigation/scroll";
 import { useTvMode } from "./tv";
 
-// Every address draws its page anew (App.tsx), the list with it: it keeps its place from one to the next.
-let left: { list: string | null; at: number } | undefined;
-
-/** For the list: keeps it as tall as the screen has room for, with the area you're in, or the one with focus, in sight. */
-export function useAreaList() {
+/** For the list, on area `current`: keeps it as tall as the screen has room for, with the area you're in, or the one with focus, in sight. */
+export function useAreaList(current: string | null) {
   const ref = useRef<HTMLElement>(null);
   const tv = useTvMode();
   useLayoutEffect(() => {
     const list = ref.current;
     if (!list || !tv) return;
-    const name = list.getAttribute("aria-label");
-    if (left?.list === name) list.scrollTop = left.at;
     const reveal = () => {
       const here = document.activeElement;
       const link = here instanceof HTMLElement && list.contains(here) ? here : currentList();
@@ -47,9 +42,7 @@ export function useAreaList() {
       changed.disconnect();
       window.removeEventListener("resize", show);
       list.removeEventListener("focusout", away);
-      left = { list: name, at: list.scrollTop };
-      queueMicrotask(() => (left = undefined));
     };
-  }, [tv]);
+  }, [tv, current]);
   return ref;
 }
