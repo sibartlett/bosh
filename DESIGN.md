@@ -5807,7 +5807,7 @@ own address through the proxies listed here, and through no others."
   BOSH_TRUSTED_PROXIES in the server's environment.", "Set by
   --trusted-proxies where Bosh is started."). The suggestion stays, and
   says where to add it ("To trust it, add it to trusted_proxies in
-  bosh.toml."); so does the item under Needs attention.
+  bosh.toml. Then restart Bosh."); so does the item under Needs attention.
 - **Another administrator** sees the list read-only, with "Only Simon,
   the owner, changes these." in the lock's place, and the suggestion
   without its button ("Simon, the owner, can trust it here."). The

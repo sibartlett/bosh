@@ -241,10 +241,10 @@ test("a proxy in use asks before it's removed; an unused one goes at once", asyn
 });
 
 test("set by the configuration, the list is read-only and names where", async () => {
-  for (const [set_by, line] of [
-    ["file", "Set in bosh.toml, as trusted_proxies."],
-    ["environment", "Set by BOSH_TRUSTED_PROXIES in the server’s environment."],
-    ["flag", "Set by --trusted-proxies where Bosh is started."],
+  for (const [set_by, line, where] of [
+    ["file", "Set in bosh.toml, as trusted_proxies.", "trusted_proxies in bosh.toml"],
+    ["environment", "Set by BOSH_TRUSTED_PROXIES in the server’s environment.", "BOSH_TRUSTED_PROXIES"],
+    ["flag", "Set by --trusted-proxies where Bosh is started.", "--trusted-proxies"],
   ] as const) {
     signedIn(() => ({
       status: 200,
@@ -262,7 +262,9 @@ test("set by the configuration, the list is read-only and names where", async ()
     expect(rp.queryByRole("button", { name: /Remove/ })).toBeNull();
     expect(rp.queryByLabelText("Add an address or network")).toBeNull();
     expect(rp.queryByRole("button", { name: /^Trust/ })).toBeNull();
-    expect(rp.getByText(/To trust it, add it to/)).toBeTruthy();
+    expect(rp.getByText(/To trust it, add it to/).textContent).toBe(
+      `To trust it, add it to ${where}. Then restart Bosh.`,
+    );
     cleanup();
     forgetShellShown();
   }

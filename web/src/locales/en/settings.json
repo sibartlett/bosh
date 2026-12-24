@@ -232,9 +232,9 @@
         "addThereInternet": "To trust it, add it in <proxies>Reverse proxies</proxies>. A service in front of Bosh has many addresses, so add them all."
       },
       "theOwnerTrusts": "The owner can trust it here.",
-      "addToFile": "To trust it, add it to <key/> in <file/>.",
-      "addToEnvironment": "To trust it, add it to <key/>.",
-      "addToFlag": "To trust it, add it to <key/>.",
+      "addToFile": "To trust it, add it to <key/> in <file/>. Then restart Bosh.",
+      "addToEnvironment": "To trust it, add it to <key/>. Then restart Bosh.",
+      "addToFlag": "To trust it, add it to <key/>. Then restart Bosh.",
       "setByFile": "Set in <file/>, as <key/>.",
       "setByFlag": "Set by <key/> where Bosh is started.",
       "ownerOnly": "Only {{owner}}, the owner, changes these.",
