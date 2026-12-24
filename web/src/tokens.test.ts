@@ -149,6 +149,8 @@ test("no focus ring is thinner than the one ring, 3px", () => {
   });
   expect(rings.length).toBeGreaterThan(0);
   expect(rings.filter((ring) => !(ring.width >= 3))).toEqual([]);
+  // And those drawn by Tailwind's classes.
+  expect(sources(/\.tsx$/).filter(({ text }) => /\boutline-[12]\b/.test(text))).toEqual([]);
 });
 
 test("a button's color comes from its kind: a caller's own loses to it by the stylesheet's order", () => {
