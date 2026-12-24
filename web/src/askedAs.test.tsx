@@ -331,6 +331,20 @@ describe("a change made before a switch", () => {
     expect(screen.queryByRole("region", { name: "Continue Watching" })).toBeNull();
   });
 
+  test("the editor's, saved before this tab hears of the switch", async () => {
+    const { session, done, refused } = household({ "POST /api/v1/playlists": () => ({ status: 201, body: {} }) });
+    start("/playlists/new");
+    const user = userEvent.setup();
+    await user.type(await screen.findByRole("textbox", { name: "Name" }), "Rainy days");
+    session.who = kid;
+    await user.click(screen.getByRole("button", { name: "Make the playlist" }));
+    await screen.findByRole("button", { name: "User menu for Kid" });
+    expect(refused).toContain("POST /api/v1/playlists");
+    expect(done).toEqual([]);
+    // Nor left for the kid to save as theirs.
+    expect((await screen.findByRole<HTMLInputElement>("textbox", { name: "Name" })).value).toBe("");
+  });
+
   test("a backup sent again once the password is given", async () => {
     let asked = false;
     const { session, done } = household({
