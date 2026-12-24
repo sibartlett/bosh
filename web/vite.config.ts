@@ -115,8 +115,8 @@ export default defineConfig({
   server: {
     // `ws`: the remote control socket goes through too.
     proxy: { "/api": { target: "http://127.0.0.1:2674", ws: true } },
-    // The server's words for limits, beside this folder (src/limits/data.ts).
-    fs: { allow: [".", "../crates/i18n/locales"] },
+    // The server's words for limits (src/limits/data.ts) and its countries (src/live/region.tsx), beside this folder.
+    fs: { allow: [".", "../crates/i18n/locales", "../crates/live/src"] },
   },
   build: {
     // No inline script for the preload polyfill: the server's

@@ -338,16 +338,6 @@
   position: relative;
   width: calc(var(--chw) + var(--w));
 }
-.lv-now-line {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  z-index: 2;
-  width: 2px;
-  margin-left: -1px;
-  background: var(--color-accent);
-  pointer-events: none;
-}
 .lv-sect-head {
   position: sticky;
   left: 0;
@@ -815,6 +805,12 @@ dialog.lv-dialog p {
   left: 0;
   width: calc(var(--chw) + var(--w));
 }
+/* Each row is laid out and layered by itself, so one drawn as the guide
+   scrolls down leaves the others alone. Not on a TV, where a lifted cell's
+   shadow falls on the rows either side. */
+html:not(.tv) .lv-item {
+  contain: layout style;
+}
 .lv-row.is-loading .lv-chan-link {
   gap: 12px;
 }
@@ -849,9 +845,19 @@ dialog.lv-dialog p {
   align-items: center;
 }
 
-/* After the critique: the now line runs behind the programs, so what's on keeps its words */
-.lv-now-line {
+/* The now line runs behind the programs, so what's on keeps its words: a
+   length of it in each row, which is layered by itself (above). */
+.lv-rows.has-now .lv-item::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--chw) + var(--now));
   z-index: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--color-accent);
+  pointer-events: none;
 }
 .lv-cell {
   z-index: 1;

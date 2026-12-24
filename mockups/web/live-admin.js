@@ -871,7 +871,7 @@
     }).join("");
     return `<section class="pb-section lva-sec lvc-gsec" aria-labelledby="lvc-gh">
         <div class="pb-head"><h2 id="lvc-gh">Globe IPTV’s groups</h2><span class="pill">${num(counts.shown)} of ${num(counts.all)} shown</span></div>
-        <p class="area-sub">${num(sumCh(shownGs))} of ${num(sumCh(B.groups))} channels shown, by region from the start of each group’s name. A hidden group is kept: nobody sees it until it’s shown. New groups this provider adds arrive hidden. <a href="#settings/live-tv/providers/globe/choose">Choose them region by region, as on import</a></p>
+        <p class="area-sub">${num(sumCh(shownGs))} of ${num(sumCh(B.groups))} channels shown, by region from the start of each group’s name. A hidden group is kept: nobody sees it until it’s shown. New groups from a large lineup wait here for you to look over. <a href="#settings/live-tv/providers/globe/choose">Choose them region by region, as on import</a></p>
         <div class="lvc-startbox">
           <h3 id="lvc-start-h" tabindex="-1">Start here</h3>
           <p class="hint">Where a profile’s guide starts until it pins groups of its own. Up to ${START_MAX}, from the shown groups.</p>

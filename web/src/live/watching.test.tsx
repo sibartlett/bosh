@@ -846,3 +846,31 @@ test("twins from two regions show their region beside the name, except under tha
   expect(tags("CA")).toBe(3); // ENGLISH's pill and heading, and the favorite
   expect(tags("UK")).toBe(3); // GENERAL's pill and heading, and the favorite
 });
+
+test.each([
+  ["CAN", "CA", false],
+  ["CA", "CAN", false],
+  ["GBR", "UK", false],
+  ["GB", "UK", false],
+  ["CAN", "US", true],
+  // A heading's SD may be a quality, so it isn't taken for Sudan's.
+  ["SDN", "SD", true],
+])("a twin from %s under a heading of %s shows its region: %s", async (region, heading, shown) => {
+  const twin = channel(101, { name: "World 24", region, twin: true });
+  signedIn(
+    {
+      "GET /api/v1/live/groups": () => ({
+        status: 200,
+        body: { favorites: 0, recent: 0, items: [groupView("g1", "News", 1, { region: heading })] },
+      }),
+      "GET /api/v1/live/guide": () => ({
+        status: 200,
+        body: { rows: [{ channel: twin, programs: [] }], total: 1, next: null },
+      }),
+    },
+    member,
+  );
+  start("/live");
+  const link = await screen.findByRole("link", { name: /^Watch 101 World 24/ });
+  expect(within(link).queryByText(region, { selector: "abbr" }) !== null).toBe(shown);
+});

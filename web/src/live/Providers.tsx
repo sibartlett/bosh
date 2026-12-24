@@ -329,7 +329,7 @@ function ProviderCard(props: {
               <span>
                 {t("providers.newGroups", { count: p.new_groups, shown: count(p.new_groups) })}{" "}
                 <Link to="/settings/live-tv/groups" className="font-semibold text-primary-strong underline">
-                  {t("providers.lookOver")}
+                  {t("providers.lookOver", { count: p.new_groups })}
                 </Link>
               </span>
             ) : (

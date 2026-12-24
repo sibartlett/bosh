@@ -227,6 +227,12 @@ export default function CastRemote(props: {
   const [help, setHelp] = useState(false);
   const castButton = useRef<HTMLButtonElement>(null);
   const guideButton = useRef<HTMLButtonElement>(null);
+  // A card takes an open menu's place: it isn't left open behind, to come back by itself.
+  useEffect(() => {
+    if (!carded) return;
+    setPanel((open) => (open === "cast" ? null : open));
+    setRecording(false);
+  }, [carded]);
   const step = (direction: "next" | "previous", takeOver: string | null = null) => {
     if (phase.kind !== "playing" && phase.kind !== "busy") return;
     setPanel(null);
@@ -510,7 +516,7 @@ export default function CastRemote(props: {
                 ref={castButton}
                 device={device}
                 open={panel === "cast"}
-                onClick={() => (panel === "cast" ? closePanel() : setPanel("cast"))}
+                onClick={() => (panel === "cast" ? closePanel() : setPanel(carded ? null : "cast"))}
               />
             )}
             <button
@@ -665,15 +671,13 @@ export default function CastRemote(props: {
           </div>
           {panel !== "guide" && overlay}
           {phase.kind === "pairing" && target && (
-            <div className="p-overlay">
-              <div className="p-card">
-                <CastPin
-                  target={target}
-                  onPaired={() => setAttempt((a) => ({ n: a.n + 1, takeOver: null }))}
-                  onCancel={props.onClose}
-                />
-              </div>
-            </div>
+            <PairingCard
+              target={target}
+              hidden={panel === "guide"}
+              behind={help}
+              onPaired={() => setAttempt((a) => ({ n: a.n + 1, takeOver: null }))}
+              onCancel={props.onClose}
+            />
           )}
           {panel === "guide" && (
             <GuideBand
@@ -889,4 +893,30 @@ function StoppedCard(props: {
         />
       );
   }
+}
+
+/**
+ * The PIN's card. The guide hides it, as it does the other cards, and it keeps
+ * the PIN typed so far. It has the focus when it's shown and when what was
+ * over it (the guide, or the keyboard help) closes.
+ */
+function PairingCard(props: {
+  target: { id: string; name: string };
+  hidden: boolean;
+  behind: boolean;
+  onPaired: () => void;
+  onCancel: () => void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const front = !props.hidden && !props.behind;
+  useEffect(() => {
+    if (front) box.current?.querySelector<HTMLElement>("input, button")?.focus({ preventScroll: true });
+  }, [front]);
+  return (
+    <div ref={box} className="p-overlay" hidden={props.hidden}>
+      <div className="p-card">
+        <CastPin target={props.target} onPaired={props.onPaired} onCancel={props.onCancel} />
+      </div>
+    </div>
+  );
 }
