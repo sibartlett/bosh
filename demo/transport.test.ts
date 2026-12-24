@@ -7,22 +7,18 @@ import { artworkMedia } from "./series";
 import { liveLineup } from "./schedule";
 import { ownerId, profileAge } from "./household";
 import { load, save } from "./state";
+import { assets, timed, url, withStorage } from "./testing";
+import type { LiveCasting } from "./cast-controls";
 import { createDemoClock, demoStorageKey, hour, type DemoClock } from "./clock";
 
-const assets = Object.fromEntries(
-  media.map(({ id }) => [
-    id,
-    {
-      duration: 100_000,
-      width: 1280,
-      height: 720,
-      segments: liveLineup.includes(id) ? Array(50).fill(2000) : undefined,
-      previews: id === "spring" ? { interval: 2000, width: 320, height: 180, count: 50, sheets: 1 } : undefined,
-    },
-  ]),
-);
 const transport = (clock?: DemoClock) => createTransport(assets, Promise.resolve(true), undefined, clock);
-const url = (path: string) => `https://demo.example/api/v1${path}`;
+/** A stand-in for the devices, which plays only channels. */
+const channelsOn = (casting: Pick<LiveCasting, "start" | "step">): LiveCasting => ({
+  connect: () => {},
+  queued: () => {},
+  clear: () => {},
+  ...casting,
+});
 
 test("the demo opens as the owner and exposes the household profiles", async () => {
   const fetch = transport();
@@ -429,11 +425,14 @@ test("casting a channel takes over local playback and channel stepping wraps", a
   const device = "cast:demo-den";
   const channel = { id: "animation-shorts", name: "Animation Shorts", number: "101" };
   const started = { device, channel, session: "demo-cast" };
-  const fetch = createTransport(assets, Promise.resolve(true), {
-    start: (id, channelId) => (id === device && channelId === channel.id ? started : undefined),
-    step: (id) => (id === device ? started : undefined),
-    clear: () => {},
-  });
+  const fetch = createTransport(
+    assets,
+    Promise.resolve(true),
+    channelsOn({
+      start: (id, channelId) => (id === device && channelId === channel.id ? started : undefined),
+      step: (id) => (id === device ? started : undefined),
+    }),
+  );
   const post = (path: string, body: object) => fetch(url(path), { method: "POST", body: JSON.stringify(body) });
   const watching = await (await post(`/live/channels/${channel.id}/watch`, {})).json();
   const invalid = await post("/cast/channel", { device: "missing", channel: channel.id, replaces: watching.session });
@@ -443,6 +442,16 @@ test("casting a channel takes over local playback and channel stepping wraps", a
   expect(await cast.json()).toEqual(started);
   expect((await post(`/live/sessions/${watching.session}/report`, { state: "playing" })).status).toBe(410);
   expect(await (await post("/cast/channel/step", { device, direction: "next" })).json()).toEqual(started);
+});
+
+test("a shuffled list in the browser takes the place of the list its first title played from", async () => {
+  const { change } = libraryVisit();
+  const list = await change("/playlists", "POST", { title: "Friday", works: ["sintel", "spring", "charge"] });
+  const from = { kind: "playlist", id: list.id, at: 0 };
+  const { session } = await change("/play", "POST", { work: "sintel", device: "laptop", from });
+  const queue = await change(`/playback/${session}/queue`, "POST", { works: ["charge", "gone", "spring"], at: "then" });
+  expect(queue.next.map((entry) => entry.work)).toEqual(["charge", "spring"]);
+  expect(queue.source).toBeNull();
 });
 
 test("every title has an age rating and credits that link back to its work", async () => {
@@ -699,11 +708,11 @@ test("the guide's filters and stars answer as the server does", async () => {
 test("casting a channel puts it in Recently watched, and a step must say which way", async () => {
   const device = "cast:demo-den";
   const started = { device, channel: { id: "llama-land", name: "Llama Land", number: "203" }, session: "demo-cast" };
-  const fetch = createTransport(assets, Promise.resolve(true), {
-    start: () => started,
-    step: () => started,
-    clear: () => {},
-  });
+  const fetch = createTransport(
+    assets,
+    Promise.resolve(true),
+    channelsOn({ start: () => started, step: () => started }),
+  );
   const post = (path: string, body: object) => fetch(url(path), { method: "POST", body: JSON.stringify(body) });
   await post("/cast/channel", { device, channel: "llama-land" });
   expect((await (await fetch(url("/live/channels?recent=true"))).json()).items[0].id).toBe("llama-land");
@@ -1001,23 +1010,6 @@ test("Alex can edit movie and show labels, which stay private to the main profil
   expect((await fetch(url("/labels"))).status).toBe(403);
   expect((await put("spring", [])).status).toBe(403);
 });
-
-async function withStorage(kept: Map<string, string>, run: () => Promise<void>) {
-  const before = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
-  Object.defineProperty(globalThis, "localStorage", {
-    configurable: true,
-    value: {
-      getItem: (key: string) => kept.get(key) ?? null,
-      setItem: (key: string, value: string) => kept.set(key, value),
-    },
-  });
-  try {
-    await run();
-  } finally {
-    if (before) Object.defineProperty(globalThis, "localStorage", before);
-    else Reflect.deleteProperty(globalThis, "localStorage");
-  }
-}
 
 test("an open visit picks up limit and label changes saved by another tab", async () => {
   await withStorage(new Map(), async () => {
@@ -1558,15 +1550,6 @@ test("a profile's subtitle default changes after a play but never overrides an e
   });
 });
 
-/** Runs `run` with a clock it moves on by `later(ms)` from its start, and with storage. */
-async function timed(run: (later: (ms: number) => void) => Promise<void>, start = Date.now()) {
-  try {
-    setSystemTime(new Date(start));
-    await withStorage(new Map(), () => run((ms) => setSystemTime(new Date(start + ms))));
-  } finally {
-    setSystemTime();
-  }
-}
 const requestable = "the-daily-dweebs";
 
 test("a movie that isn't here stays off Home until it arrives, then leads Recently Added", async () => {

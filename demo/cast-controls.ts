@@ -1,5 +1,5 @@
 import { api, call } from "../web/src/api";
-import { setLocalTargets, type Command, type Target } from "../web/src/remote/socket";
+import { setLocalTargets, type Command, type PlayCommand, type Target } from "../web/src/remote/socket";
 import type { components } from "../web/src/schema";
 import { newUuid } from "../web/src/profile";
 import type { Assets } from "./catalog";
@@ -20,7 +20,18 @@ const targets = devices.map((device, index): Target => ({
   queue: null,
 }));
 
+/** The queues of what the devices play, kept with the other sessions' (transport.ts). */
+export interface DeviceQueues {
+  /** A title plays on `device`: its queue carries on there, with what the command brings. */
+  play(device: string, command: PlayCommand): Schema["QueueInfo"];
+  /** The title of `session` stopped: its queue waits for the device's next one. */
+  ended(session: string): void;
+}
+
 export interface LiveCasting {
+  connect(queues: DeviceQueues): void;
+  /** A queue changed: the device playing its session shows it. */
+  queued(queue: Schema["QueueInfo"]): void;
   start(device: string, channelId: string): Schema["ChannelCastStarted"] | undefined;
   step(device: string, direction: Schema["StepDirection"]): Schema["ChannelCastStarted"] | undefined;
   clear(): void;
@@ -31,6 +42,7 @@ export function startDevices(assets: Assets): LiveCasting {
   let listed = targets;
   const casting = new Map<string, Schema["ChannelCastStarted"]>();
   const findTarget = (device: string) => listed.find((target) => target.id === device || target.device === device);
+  let queues: DeviceQueues | undefined;
   let boundary: ReturnType<typeof setTimeout> | undefined;
 
   function publish() {
@@ -51,8 +63,8 @@ export function startDevices(assets: Assets): LiveCasting {
     setLocalTargets(listed, commandHandler);
   }
 
-  function update(id: string, state: Target["state"], can: Target["can"]) {
-    listed = listed.map((target) => (target.id === id ? { ...target, can, state } : target));
+  function update(id: string, change: Partial<Target>) {
+    listed = listed.map((target) => (target.id === id ? { ...target, ...change } : target));
     publish();
   }
 
@@ -63,43 +75,42 @@ export function startDevices(assets: Assets): LiveCasting {
       case "play": {
         const work = await call(api.GET("/api/v1/works/{id}", { params: { path: { id: command.work } } }));
         casting.delete(id);
-        update(
-          id,
-          {
+        update(id, {
+          state: {
             playing: "playing",
             work: work.id,
             title: command.title ?? work.title,
             duration_ms: work.duration_ms,
             position_ms: command.start_ms ?? work.resume?.position_ms ?? 0,
           },
-          onDemand,
-        );
+          can: onDemand,
+          queue: queues?.play(id, command) ?? null,
+        });
         return;
       }
       case "stop":
         casting.delete(id);
-        update(id, { playing: "idle" }, onDemand);
+        if (target.queue) queues?.ended(target.queue.session);
+        update(id, { state: { playing: "idle" }, can: onDemand, queue: null });
         return;
       case "volume":
         if (target.can.includes("volume")) {
-          update(
-            id,
-            {
+          update(id, {
+            state: {
               ...target.state,
               volume: {
                 level: Math.min(100, Math.max(0, command.level ?? target.state.volume?.level ?? 65)),
                 muted: command.muted ?? target.state.volume?.muted ?? false,
               },
             },
-            target.can,
-          );
+          });
           return;
         }
         break;
       case "pause":
       case "resume":
         if (!casting.has(id)) {
-          update(id, { ...target.state, playing: command.type === "pause" ? "paused" : "playing" }, onDemand);
+          update(id, { state: { ...target.state, playing: command.type === "pause" ? "paused" : "playing" } });
           return;
         }
         break;
@@ -109,6 +120,13 @@ export function startDevices(assets: Assets): LiveCasting {
 
   publish();
   return {
+    connect(kept) {
+      queues = kept;
+    },
+    queued(queue) {
+      const target = listed.find((target) => target.queue?.session === queue.session);
+      if (target) update(target.id, { queue });
+    },
     start(device, channelId) {
       const target = findTarget(device);
       const channel = lineup.find((c) => c.id === channelId);
@@ -121,16 +139,17 @@ export function startDevices(assets: Assets): LiveCasting {
         session: newUuid(),
       };
       casting.set(target.id, started);
+      if (target.queue) queues?.ended(target.queue.session);
       const google = target.kind === "google_cast";
-      update(
-        target.id,
-        {
+      update(target.id, {
+        state: {
           playing: "playing",
           channel: started.channel,
           ...(google ? { volume: target.state.volume ?? { level: 65, muted: false } } : {}),
         },
-        google ? ["stop", "volume"] : ["stop"],
-      );
+        can: google ? ["stop", "volume"] : ["stop"],
+        queue: null,
+      });
       return started;
     },
     step(device, direction) {
@@ -140,8 +159,10 @@ export function startDevices(assets: Assets): LiveCasting {
       return next && this.start(target.id, next.id);
     },
     clear() {
-      if (casting.size === 0) return;
-      listed = listed.map((target) => (casting.has(target.id) ? targets.find(({ id }) => id === target.id)! : target));
+      // What plays stays on, without the queue: it's the profile's before.
+      listed = listed.map((target) =>
+        casting.has(target.id) ? targets.find(({ id }) => id === target.id)! : { ...target, queue: null },
+      );
       casting.clear();
       publish();
     },

@@ -18,7 +18,7 @@ import { demoLogs } from "./logs";
 import { liveApi } from "./live";
 import { demoRecordings } from "./recordings";
 import { createPlaylist, playlistPath, playlistRequest, playlistsOf, visibleEntries } from "./playlists";
-import { changeQueue, queuePath, queueView, type DemoQueue } from "./queue";
+import { changeQueue, follow, queueInfo, queuePath, queueView, type DemoQueue } from "./queue";
 import { history, noticesRequest } from "./notices";
 import { requestArrivals, requests } from "./requests";
 import { badRequest, invalid, isObject, json, noContent } from "./respond";
@@ -184,6 +184,8 @@ export function createTransport(
   const sessions = new Map<string, DemoQueue>();
   // Each device's latest session: a Play on it keeps that queue's Up next, as the server does.
   const deviceSessions = new Map<string, string>();
+  // When each title cast to a device stopped there.
+  const castEnded = new Map<string, number>();
   const entry = (id: string, key = id): Schema["EntryAnswer"] => {
     const film = data.filmById(id)!;
     return {
@@ -255,11 +257,13 @@ export function createTransport(
     const previous = sessionQueue(body.replaces ?? body.queue_from ?? undefined);
     const last = deviceSessions.get(body.device ?? "") ?? "";
     // One still going hands its queue on, and that isn't said. One that ended keeps it only so long.
-    const ended = plays.ended(last);
+    const ended = plays.ended(last) ?? castEnded.get(last);
     const expired = ended !== undefined && Date.now() - ended >= queueKeptFor;
     const earlier = previous ?? (expired ? undefined : sessionQueue(last));
     const pickedUp = !previous && ended !== undefined && !body.entry;
-    let source = previous ? previous.source : sourceOf(body.from, body.work);
+    // The same title again keeps what it's played from, unless it's played from something now.
+    const again = !body.from && earlier?.now?.work === body.work;
+    let source = previous || again ? earlier!.source : sourceOf(body.from, body.work);
     let next = earlier?.next ?? [];
     const chosen = next.findIndex(({ id, work }) => id === body.entry && work === body.work);
     if (chosen >= 0) next = next.filter((_, index) => index !== chosen);
@@ -279,6 +283,20 @@ export function createTransport(
     };
     return { queue, kept: (pickedUp && next.length) || undefined };
   }
+  channelCasting?.connect({
+    play(device, { work, from, then, queue_from }) {
+      const session = newUuid();
+      const { queue } = playbackQueue(session, { work, from, queue_from, device });
+      // What moved here from this browser's player is no longer there.
+      const moved = sessions.get(queue_from ?? "");
+      if (moved) Object.assign(moved, { next: [], source: null });
+      if (then?.length) follow(queue, then, queueEntry);
+      sessions.set(session, queue);
+      deviceSessions.set(device, session);
+      return queueInfo(queue);
+    },
+    ended: (session) => void castEnded.set(session, Date.now()),
+  });
   const markOf = (id: string) => {
     const { watched = false, at } = state.watch[id] ?? {};
     return { watched, times: timesWatched(state.watch[id]), at };
@@ -482,6 +500,7 @@ export function createTransport(
           return createPlaylist(lists(), body.title, works, data, () => keepState());
         }
         const answer = changeQueue(found, queue, method, body, autoplaying(), queueEntry);
+        if (answer?.ok) channelCasting?.queued(queueInfo(found));
         if (answer) return answer;
       }
     }

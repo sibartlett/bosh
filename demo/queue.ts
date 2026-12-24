@@ -17,6 +17,17 @@ export function queueView(queue: DemoQueue, autoplay: boolean): DemoQueue {
   return { ...queue, autoplay, source };
 }
 
+/** A queue as a device's target carries it: how many are in Up next, and the first of them. */
+export function queueInfo({ session, version, next }: DemoQueue): Schema["QueueInfo"] {
+  return { session, version, count: next.length, first: next[0] ?? null };
+}
+
+/** Puts the rest of a list in Up next, in place of the list played from, and leaves out what can't be queued. */
+export function follow(queue: DemoQueue, works: string[], makeEntry: (work: string) => Schema["EntryAnswer"] | null) {
+  queue.next = [...queue.next, ...works.flatMap((work) => makeEntry(work) ?? [])];
+  queue.source = null;
+}
+
 export function changeQueue(
   queue: DemoQueue,
   match: RegExpExecArray,
@@ -30,8 +41,11 @@ export function changeQueue(
   if (method === "POST" && !id) {
     if (!Array.isArray(body.works) || body.works.length > 100 || !body.works.every((work) => typeof work === "string"))
       return bad();
-    const added = body.works.flatMap((work) => makeEntry(work) ?? []);
-    queue.next.splice(body.at === "next" ? 0 : queue.next.length, 0, ...added);
+    if (body.at === "then") follow(queue, body.works, makeEntry);
+    else {
+      const added = body.works.flatMap((work) => makeEntry(work) ?? []);
+      queue.next.splice(body.at === "next" ? 0 : queue.next.length, 0, ...added);
+    }
   } else if (method === "DELETE" && !id) {
     queue.next = [];
   } else if (method === "POST" && id === "shuffle") {

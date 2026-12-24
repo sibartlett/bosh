@@ -161,7 +161,9 @@ progress and My List.
 Den TV (Google Cast) and Living Room Apple TV (AirPlay) simulate on-demand
 Play, Pause, Resume, and Stop for on-demand media. They also simulate tuning
 Live TV, following program changes, moving playback between devices, and
-stopping. Choose This browser or Watch here to play the actual media. Admin
+stopping. Each device keeps its own queue, which carries a whole playlist or
+a shuffled one and can be changed from the cast menu. A title cast there never
+ends on its own. Choose This browser or Watch here to play the actual media. Admin
 actions that would change a server, contact a service, or manage accounts
 return a demo-only message.
 
