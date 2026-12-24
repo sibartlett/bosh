@@ -7,8 +7,8 @@
 
 use accounts::Clash;
 use accounts::sso::{
-    Binding, Finished, KindError, LinkView, NewAccounts, NewAccountsChange, ProviderChange, ProviderForm, ProviderView,
-    Refusal, Start, StartingLimits, Tried,
+    Binding, Finished, KindError, LinkView, NewAccounts, NewAccountsChange, OnlyWayInFor, ProviderChange, ProviderForm,
+    ProviderView, Refusal, Start, StartingLimits, Tried,
 };
 use axum::Json;
 use axum::extract::{Path, Query, RawQuery, State};
@@ -923,13 +923,16 @@ pub(crate) struct ProviderSettingsView {
     state: Option<ProviderStateView>,
     /// How many accounts are linked through it.
     linked: i64,
-    /// The accounts linked through it with no password, by name: they sign
-    /// in only through it.
+    /// The accounts linked through it with no password, by name.
     without_password: Vec<String>,
+    /// Those of them it's the only way in for, by name: without it, they
+    /// can't sign in. One with a passkey that works, or a Tailscale link
+    /// while Tailscale signs people in, isn't among them.
+    only_way_in_for: Vec<String>,
 }
 
-impl From<ProviderView> for ProviderSettingsView {
-    fn from(p: ProviderView) -> Self {
+impl ProviderSettingsView {
+    fn new(p: ProviderView, only_way_in_for: Vec<String>) -> Self {
         let setting = |name: &str| p.settings.get(name).and_then(|v| v.as_str()).unwrap_or_default().to_owned();
         Self {
             issuer: setting("issuer"),
@@ -956,7 +959,26 @@ impl From<ProviderView> for ProviderSettingsView {
             state: p.state.map(|(state, at)| ProviderStateView { state: state.name().to_owned(), at: rfc3339(at) }),
             linked: p.linked,
             without_password: p.without_password,
+            only_way_in_for,
         }
+    }
+}
+
+/// Who the provider of `kind` is the only way in for, now.
+async fn only_way_in_for(state: &AppState, kind: &str) -> Result<OnlyWayInFor, accounts::AccountsError> {
+    state.accounts.only_way_in_for(kind, crate::tailscale::signs_people_in(state).await?).await
+}
+
+/// The provider as a change or a check left it.
+async fn shown(state: &AppState, provider: Result<ProviderView, accounts::AccountsError>) -> Response {
+    let shown = async {
+        let provider = provider?;
+        let only = only_way_in_for(state, &provider.kind).await?;
+        Ok(ProviderSettingsView::new(provider, only.used))
+    };
+    match shown.await {
+        Ok(shown) => Json(shown).into_response(),
+        Err(err) => error(err),
     }
 }
 
@@ -992,12 +1014,15 @@ pub(crate) async fn get_provider(
 ) -> Response {
     let viewer = with_session!(state, headers);
     let provider = match state.accounts.sign_in_provider(&viewer, &kind).await {
-        Ok(provider) => provider.map(Into::into),
+        Ok(provider) => provider,
         Err(err) => return error(err),
     };
     take!(only_oidc(&kind));
-    match state.accounts.stranded(&viewer, &kind).await {
-        Ok(stranded) => Json(MaybeProvider { provider, stranded }).into_response(),
+    match only_way_in_for(&state, &kind).await {
+        Ok(only) => {
+            let provider = provider.map(|p| ProviderSettingsView::new(p, only.used));
+            Json(MaybeProvider { provider, stranded: only.unused }).into_response()
+        }
         Err(err) => error(err),
     }
 }
@@ -1060,7 +1085,6 @@ pub(crate) async fn save_provider(
         unlink: request.unlink,
     };
     match state.accounts.save_sign_in_provider(&viewer, form).await {
-        Ok(p) => Json(ProviderSettingsView::from(p)).into_response(),
         Err(accounts::AccountsError::Conflict(Clash::IssuerChange)) => {
             let now = state.accounts.sign_in_provider(&viewer, OIDC).await.ok().flatten();
             let (linked, without) = now.map(|p| (p.linked, p.without_password)).unwrap_or_default();
@@ -1070,7 +1094,7 @@ pub(crate) async fn save_provider(
                 }))
                 .into_response()
         }
-        Err(err) => error(err),
+        saved => shown(&state, saved).await,
     }
 }
 
@@ -1142,10 +1166,7 @@ pub(crate) async fn change_provider(
         admin_group: request.admin_group.map(|g| Some(g).filter(|g| !g.trim().is_empty())),
         sign_out_there: request.sign_out_there,
     };
-    match state.accounts.change_sign_in_provider(&viewer, id, change).await {
-        Ok(p) => Json(ProviderSettingsView::from(p)).into_response(),
-        Err(err) => error(err),
-    }
+    shown(&state, state.accounts.change_sign_in_provider(&viewer, id, change).await).await
 }
 
 /// Checks the provider again as it's set, whatever sets it: its issuer
@@ -1171,10 +1192,7 @@ pub(crate) async fn check_provider(
 ) -> Response {
     let viewer = with_session!(state, headers);
     let id = take!(provider_id(&state, &viewer, &kind).await);
-    match state.accounts.check_sign_in_provider(&viewer, id).await {
-        Ok(p) => Json(ProviderSettingsView::from(p)).into_response(),
-        Err(err) => error(err),
-    }
+    shown(&state, state.accounts.check_sign_in_provider(&viewer, id).await).await
 }
 
 /// Removes the provider: it unlinks everyone linked through it. The

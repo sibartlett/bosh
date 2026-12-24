@@ -337,6 +337,16 @@ async fn running_status(state: &AppState) -> Option<Status> {
     }
 }
 
+/// Whether Tailscale signs people in now: it's on, and `tailscaled` is
+/// signed in to the tailnet it was turned on for. Not asked while it's off
+/// or nobody is linked.
+pub(crate) async fn signs_people_in(state: &AppState) -> Result<bool, accounts::AccountsError> {
+    let provider = state.accounts.tailscale_provider().await?;
+    let Some(provider) = provider.filter(|p| p.enabled && p.linked > 0) else { return Ok(false) };
+    let status = running_status(state).await;
+    Ok(status.is_some_and(|status| !another_tailnet(provider.tailnet.as_deref(), status.tailnet.as_deref())))
+}
+
 async fn read(state: &AppState, connection: &Connection, headers: &HeaderMap) -> Result<Reading, Box<Response>> {
     let provider = match state.accounts.tailscale_provider().await {
         Ok(Some(p)) if p.enabled => p,

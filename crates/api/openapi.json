@@ -46225,7 +46225,8 @@
           "new_accounts",
           "sign_out_there",
           "linked",
-          "without_password"
+          "without_password",
+          "only_way_in_for"
         ],
         "properties": {
           "address": {
@@ -46272,6 +46273,13 @@
           "new_accounts": {
             "$ref": "#/components/schemas/NewAccountsView"
           },
+          "only_way_in_for": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Those of them it's the only way in for, by name: without it, they\ncan't sign in. One with a passkey that works, or a Tailscale link\nwhile Tailscale signs people in, isn't among them."
+          },
           "redirect": {
             "type": "string",
             "description": "The redirect address, to copy to the provider; empty as `address`."
@@ -46306,7 +46314,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The accounts linked through it with no password, by name: they sign\nin only through it."
+            "description": "The accounts linked through it with no password, by name."
           }
         }
       },

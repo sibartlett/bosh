@@ -239,6 +239,68 @@ async fn the_owner_sets_a_provider_up_and_people_sign_in_through_it() {
     assert_eq!(own["links"][0]["can_unlink"], false);
 }
 
+/// Who the provider is the only way in for, in every answer that shows it:
+/// a Tailscale link counts only while Tailscale signs people in.
+#[tokio::test]
+async fn it_names_who_it_is_the_only_way_in_for() {
+    let mut s = setup().await;
+    let stub = tailscale::stub::Stub::start().await;
+    s.api = s.api.with(|api| api.with_tailscale(stub.api()));
+    let (owner, provider) = s.owner_with_provider().await;
+    let change = async |at: &str, change: Value| {
+        let changed = send(&s.api, Method::PATCH, at, &[&owner], Some(change)).await;
+        assert_eq!(changed.status(), StatusCode::OK);
+        json(changed).await
+    };
+    let (oidc, tailscale) = ("/api/v1/sign-in/providers/oidc", "/api/v1/sign-in/providers/tailscale");
+    change(oidc, json!({ "new_accounts": { "who": "anyone", "confirm_anyone": true } })).await;
+    let mut sessions = Vec::new();
+    for name in ["ada", "ben"] {
+        s.signs_in(name, name, &[]);
+        let signed_in = s.through_provider(&provider, "sign_in", None).await;
+        let session = cookies(&signed_in).into_iter().find(|c| c.starts_with("__Host-bosh_session=")).unwrap();
+        sessions.push(session.split_once('=').unwrap().1.to_owned());
+    }
+    assert_eq!(change(oidc, json!({ "enabled": false })).await["only_way_in_for"], json!(["ada", "ben"]));
+    assert!(stub.asked().is_empty(), "Tailscale is asked only once somebody may sign in with it");
+
+    // Ada links their Tailscale user.
+    change(tailscale, json!({ "enabled": true })).await;
+    let on = s.accounts.tailscale_provider().await.unwrap().unwrap().id;
+    let ada = s.accounts.session(&sessions[0]).await.unwrap().unwrap();
+    let person = VerifiedIdentity {
+        subject: "4242".into(),
+        name: Some("ada@example.com".into()),
+        groups: Vec::new(),
+        second_factor: false,
+        auth_time: None,
+        sign_out_hint: None,
+    };
+    s.accounts.direct_link(&ada, on, person).await.unwrap().unwrap();
+    let only = async || {
+        let shown = json(send(&s.api, Method::GET, oidc, &[&owner], None).await).await;
+        shown["provider"]["only_way_in_for"].clone()
+    };
+    assert_eq!(only().await, json!(["ben"]));
+    assert_eq!(change(oidc, json!({ "enabled": true })).await["only_way_in_for"], json!(["ben"]));
+    let checked = send(&s.api, Method::POST, &format!("{oidc}/check"), &[&owner], None).await;
+    assert_eq!(json(checked).await["only_way_in_for"], json!(["ben"]));
+    let form = json!({ "name": "Authelia", "address": ADDRESS, "issuer": "https://id.example", "client_id": "bosh" });
+    let saved = send(&s.api, Method::PUT, oidc, &[&owner], Some(form)).await;
+    assert_eq!(json(saved).await["only_way_in_for"], json!(["ben"]));
+
+    // Not signed in to its tailnet, on another one, or turned off, it signs nobody in.
+    stub.stopped(true);
+    assert_eq!(only().await, json!(["ada", "ben"]));
+    stub.stopped(false);
+    assert_eq!(only().await, json!(["ben"]));
+    stub.moved_to("another.example");
+    assert_eq!(only().await, json!(["ada", "ben"]));
+    stub.moved_to(tailscale::stub::TAILNET);
+    change(tailscale, json!({ "enabled": false })).await;
+    assert_eq!(only().await, json!(["ada", "ben"]));
+}
+
 #[tokio::test]
 async fn a_provider_from_the_environment_is_shown_checked_and_not_changed_here() {
     let s = setup().await;

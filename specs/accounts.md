@@ -833,7 +833,11 @@ Every way in besides a password feeds one layer, written once:
   can't be reached, or turned down the client (from the last sign-in's
   answer), each with what to check; **Check again** asks it once more. Only the server's own calls to the
   provider say so: an `error` in the callback comes through the browser,
-  which anyone can send, so it only refuses that sign-in.
+  which anyone can send, so it only refuses that sign-in. While it checks,
+  the form's fields are read-only. Leaving the form stops the check, so
+  nothing is saved, unless the server had saved it by then; either way
+  the person stays where they went, and Settings shows what the server
+  has.
 - **Try a sign-in** goes through the provider as the administrator and
   shows what came back (the subject, name, groups, whether a second
   factor was used, and what that would mean here), so group names can be
@@ -949,9 +953,10 @@ Every way in besides a password feeds one layer, written once:
 - **Turning it off** keeps the settings and the links: the button goes,
   and nobody signs in through it until it's on again. **Removing** the
   provider unlinks everyone. Either way, accounts with a password sign in
-  with it, and a linked Tailscale user still signs in; the rest get a
-  password from an administrator or `reset-password`, and both pages
-  name them first.
+  with it, one with a passkey that works signs in with that, and a linked
+  Tailscale user still signs in while [Tailscale](#tailscale) signs people
+  in; the rest get a password from an administrator or `reset-password`,
+  and both pages name them first.
 
 ### From the environment
 
@@ -979,10 +984,9 @@ environment](ops.md#settings-from-the-environment) is. All four or none.
   old one's links are kept, unused: they sign nobody in, give no
   administration and aren't shown on accounts. Settings names the
   accounts that can't sign in for it (no password, no passkey that works
-  and no link through a provider that's on), with a provider set up or
-  none. The links are used
-  again when that provider is, from the variables, from Settings, or by
-  taking the variables out.
+  and no link through another provider that signs people in now), with a
+  provider set up or none. The links are used again when that provider
+  is, from the variables, from Settings, or by taking the variables out.
 - **Password sign-in** turns back on when an account is left with only its
   password, as when the provider is turned off, and stays on until the
   owner turns it off again.

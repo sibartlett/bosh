@@ -6,7 +6,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use super::{
-    KindError, NewAccounts, ProviderState, StartingLimits, audit,
+    KindError, NewAccounts, ProviderState, StartingLimits, TAILSCALE, audit,
     flows::{lock, own_account},
     redirect_address, saved_address,
 };
@@ -71,9 +71,19 @@ pub struct ProviderView {
     pub state: Option<(ProviderState, i64)>,
     /// How many accounts are linked through it.
     pub linked: i64,
-    /// The accounts linked through it with no password, by name: they sign
-    /// in only through it.
+    /// The accounts linked through it with no password, by name.
     pub without_password: Vec<String>,
+}
+
+/// Who a provider's kind is the only way in for, by name: accounts with no
+/// password, no passkey that works and no other link that signs them in.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OnlyWayInFor {
+    /// Linked to the provider in use, on or off: without it, they can't
+    /// sign in.
+    pub used: Vec<String>,
+    /// Linked only to one that isn't used now, so they can't sign in.
+    pub unused: Vec<String>,
 }
 
 /// A provider set up or changed by the owner: Check and save.
@@ -281,29 +291,41 @@ impl Accounts {
         })
     }
 
-    /// The accounts that can't sign in as the provider of `kind` they're
-    /// linked through isn't used now, by name: they have no password, no
-    /// passkey and no link through a provider that's on. One linked to the
-    /// provider in use too waits for that one, on or off.
-    pub async fn stranded(&self, viewer: &SessionViewer, kind: &str) -> Result<Vec<String>, AccountsError> {
-        self.administration(viewer).await?;
-        Ok(sqlx::query_scalar!(
-            "SELECT a.name FROM accounts a
-             WHERE a.password_hash IS NULL AND a.disabled = 0
-               AND EXISTS (SELECT 1 FROM sign_in_links l JOIN sign_in_providers p ON p.id = l.provider_id
-                           WHERE l.account_id = a.id AND p.kind = ?1 AND p.in_use = 0)
-               AND NOT EXISTS (SELECT 1 FROM sign_in_links l JOIN sign_in_providers p ON p.id = l.provider_id
-                               WHERE l.account_id = a.id AND p.in_use = 1 AND (p.enabled = 1 OR p.kind = ?1))
-               AND NOT EXISTS (SELECT 1 FROM working_passkeys k WHERE k.account_id = a.id)
-             ORDER BY a.name",
-            kind
+    /// Who the provider of `kind` is the only way in for: for
+    /// administrators, whom the caller has checked. A Tailscale link counts
+    /// as another way in only while Tailscale signs people in
+    /// (`tailscale`), which the API asks it.
+    pub async fn only_way_in_for(&self, kind: &str, tailscale: bool) -> Result<OnlyWayInFor, AccountsError> {
+        let rows = sqlx::query!(
+            r#"SELECT a.name AS "name!", a.disabled AS "disabled!: bool", MAX(p.in_use) AS "used!: bool"
+               FROM accounts a
+               JOIN sign_in_links l ON l.account_id = a.id
+               JOIN sign_in_providers p ON p.id = l.provider_id AND p.kind = ?1
+               WHERE a.password_hash IS NULL
+                 AND NOT EXISTS (SELECT 1 FROM working_passkeys k WHERE k.account_id = a.id)
+                 AND NOT EXISTS (SELECT 1 FROM sign_in_links ol JOIN sign_in_providers o ON o.id = ol.provider_id
+                                 WHERE ol.account_id = a.id AND o.kind <> ?1 AND o.in_use = 1 AND o.enabled = 1
+                                   AND (o.kind <> ?2 OR ?3))
+               GROUP BY a.id ORDER BY a.name"#,
+            kind,
+            TAILSCALE,
+            tailscale
         )
         .fetch_all(self.inner.db.read())
-        .await?)
+        .await?;
+        let mut only = OnlyWayInFor::default();
+        for row in rows {
+            if row.used {
+                only.used.push(row.name);
+            } else if !row.disabled {
+                only.unused.push(row.name);
+            }
+        }
+        Ok(only)
     }
 
     /// The accounts linked through `provider` that have no password, by
-    /// name: they sign in only through it.
+    /// name.
     async fn passwordless_linked(&self, provider: Uuid) -> Result<Vec<String>, AccountsError> {
         Ok(sqlx::query_scalar!(
             "SELECT a.name FROM sign_in_links l JOIN accounts a ON a.id = l.account_id
