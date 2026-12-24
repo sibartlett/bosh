@@ -18,7 +18,7 @@ use anyhow::{Context, bail};
 use futures::stream::{FuturesUnordered, StreamExt as _};
 use parking_lot::Mutex;
 use serde::Deserialize;
-use tokio::sync::{AcquireError, OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{AcquireError, OwnedSemaphorePermit, Semaphore, watch};
 use transcoder_api::{
     Chapter, DRIVE_WAIT, DolbyVisionLayer, DynamicRange, MediaInfo, MediaStream, StreamKind, is_text_subtitle_codec,
 };
@@ -27,7 +27,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::ffmpeg::Ffmpeg;
 use crate::metrics::Metrics;
 use crate::plan::MAX_DURATION_MS;
-use crate::trickplay::{FILE_LOOK, bounded, read_error, read_midway, read_throughout};
+use crate::trickplay::{FILE_LOOK, bounded, read_anywhere, read_error, read_midway, read_throughout};
 use crate::util::{file_key, file_key_of, input_arg, input_options};
 
 /// The version of what a probe reads ([`transcoder_api::Capabilities::probe_version`]):
@@ -102,6 +102,44 @@ impl Waits {
     /// Who waits for a request that says whether it is `urgent`.
     pub fn of(urgent: bool) -> Self {
         if urgent { Self::Player } else { Self::Background }
+    }
+}
+
+/// Who waits for work that others may join: a player from when one does.
+#[derive(Clone, Default)]
+pub struct Waiting(Arc<watch::Sender<Waits>>);
+
+impl Waiting {
+    pub fn new(waits: Waits) -> Self {
+        Self(Arc::new(watch::Sender::new(waits)))
+    }
+
+    pub fn now(&self) -> Waits {
+        *self.0.borrow()
+    }
+
+    /// Another waits for the work too.
+    pub fn join(&self, waits: Waits) {
+        if waits == Waits::Player {
+            self.0.send_replace(waits);
+        }
+    }
+
+    /// `ask`, which waits in line, for who waits: in the players' line too
+    /// once one joins.
+    pub async fn first<T, F: Future<Output = T>>(&self, ask: impl Fn(Waits) -> F) -> T {
+        if self.now() == Waits::Player {
+            return ask(Waits::Player).await;
+        }
+        let joined = async {
+            let _ = self.0.subscribe().wait_for(|waits| *waits == Waits::Player).await;
+            ask(Waits::Player).await
+        };
+        tokio::select! {
+            biased;
+            done = ask(Waits::Background) => done,
+            done = joined => done,
+        }
     }
 }
 
@@ -581,12 +619,12 @@ impl Prober {
     pub async fn unless_unread<T>(
         &self,
         file: &Found,
-        waits: Waits,
+        waiting: &Waiting,
         run: impl Future<Output = ApiResult<T>>,
     ) -> ApiResult<T> {
         let ran = run.await;
         if matches!(ran, Err(ApiError::Failed(_)))
-            && let Some(unread) = self.unread(file, waits).await
+            && let Some(unread) = waiting.first(|waits| self.unread(file, waits)).await
         {
             return Err(ApiError::Internal(unread.into()));
         }
@@ -625,11 +663,12 @@ impl Prober {
     }
 
     /// Why the file at `path` can't be read now, where it can't: from a look
-    /// at its middle, which nothing has read yet. One that isn't there is for
-    /// the work on it to say.
+    /// at a place in it nothing is likely to have read lately: what the system
+    /// keeps of it answers for a drive that doesn't. One that isn't there is
+    /// for the work on it to say.
     async fn unanswered(&self, path: &Path) -> Option<Unread> {
         match self.look_up(path, Waits::Player).await {
-            Ok(found) => look_at(path, &self.looks.of(&found.drive, Waits::Player), read_midway).await,
+            Ok(found) => look_at(path, &self.looks.of(&found.drive, Waits::Player), read_anywhere).await,
             Err(LookUpError::Missing(_)) => None,
             Err(LookUpError::Unread(unread)) => Some(unread),
         }
@@ -1054,7 +1093,7 @@ fn enhancement_layer(metadata: &serde_json::Value) -> Option<DolbyVisionLayer> {
 pub struct Unread(String);
 
 impl Unread {
-    fn because(path: &Path, why: &dyn std::fmt::Display) -> Self {
+    pub fn because(path: &Path, why: &dyn std::fmt::Display) -> Self {
         Self(format!("{} couldn't be read: {why}", path.display()))
     }
 

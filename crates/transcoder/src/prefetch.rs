@@ -53,7 +53,7 @@ const READERS: usize = 4;
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// How much longer an answer waits for the reads under way to end: those of a
 /// drive that doesn't answer never do, and keep its turn meanwhile.
-const LAST_READS: Duration = Duration::from_secs(2);
+const LAST_READS: Duration = Duration::from_secs(3);
 /// No prefetch starts this soon after a job creation began.
 const YIELD: Duration = Duration::from_secs(5);
 /// How far past the position the start is read.

@@ -366,6 +366,15 @@ pub fn read_midway(file: &mut (impl Read + Seek), size: u64) -> io::Result<()> {
         .or_else(|_| read_at(file, size, middle + middle / 2))
 }
 
+/// Reads a little of `file`, of `size` bytes, at a place that differs each
+/// time.
+pub fn read_anywhere(file: &mut (impl Read + Seek), size: u64) -> io::Result<()> {
+    let at = uuid::Uuid::new_v4().as_u64_pair().1 % size.max(1);
+    file.seek(SeekFrom::Start(at))?;
+    io::copy(&mut file.take(READ_AT_EACH), &mut io::sink())?;
+    Ok(())
+}
+
 /// Marks a set's folder as being written, for the cache's pruning: a marker
 /// made and removed in it changes the folder's time on every system.
 fn freshen(part: &Path) {

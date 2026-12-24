@@ -928,8 +928,8 @@ them read before the play is asked for.
   refused as too many, and may be asked again at once). A file at an
   address isn't read ahead.
 - The transcoder reads ahead as background work: one file at a time on each
-  drive, ten seconds at most, and never while a playback starts (it puts the read
-  off).
+  drive and two in all, ten seconds at most, and never while a playback starts
+  (it puts the read off).
 - The copy and start are chosen as a play would choose them: a copy named
   that can't be reached leaves the choice to the server, and limits that
   allow no conversion keep to copies played as they are.

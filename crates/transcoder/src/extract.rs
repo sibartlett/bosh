@@ -29,7 +29,7 @@ use crate::plan::{
     MAX_DURATION_MS, PLACEBO_CURVE, PLACEBO_FALLBACK_PEAK, PLACEBO_STATIC_PEAK, TextSource, ZSCALE_TONEMAP,
     placebo_still_options, untagged_hdr_fix,
 };
-use crate::probe::{ASKED_AT_ONCE, Asks, Drive, Found, Prober, Reads, Unread, Waits, probe_error};
+use crate::probe::{ASKED_AT_ONCE, Asks, Drive, Found, Prober, Reads, Unread, Waiting, Waits, probe_error};
 use crate::source::Source;
 use crate::trickplay::{FILE_LOOK, bounded};
 use crate::util::{MEDIA_INPUT_OPTIONS, input_arg, input_options, secs, touch, write_atomically};
@@ -55,8 +55,9 @@ pub struct Extractor {
     small_reads: Asks<Drive>,
     /// Reads at players elsewhere in a picture track under way
     /// ([`Extractor::seek`]): the rest of tracks' reads waits for them, as
-    /// they read the same disks. How many there are on each drive with any.
-    seeking: Arc<watch::Sender<HashMap<Drive, usize>>>,
+    /// they read the same disks, which drives and shares apart may too: for
+    /// the second or so such a read takes ([`SEEK_WAIT`] at most).
+    seeking: Arc<watch::Sender<usize>>,
     /// FFmpeg passes over whole files for their text tracks, which take
     /// hours for a big file on a slow share: apart from the quick runs, so
     /// they never hold those up.
@@ -434,11 +435,12 @@ impl Extractor {
     ) -> PictureExtraction {
         let mut extractions = self.pictures.lock();
         if let Some(running) = extractions.get(track) {
+            running.waiting.join(start.waits);
             return running.clone();
         }
         let failed_key = format!("{track}.mks");
         let from_ms = start.from_ms;
-        let read = PictureRead::default();
+        let read = PictureRead { waiting: Waiting::new(start.waits), ..PictureRead::default() };
         if let Some(err) = self.failed_pass(&failed_key) {
             let failed = async move { Err(err) };
             return PictureExtraction::new(u64::MAX, from_ms, failed.boxed().shared(), read);
@@ -486,6 +488,7 @@ impl Extractor {
         let before = latest.as_ref().map(|seek| seek.read.clone());
         let this_one = seeks.fetch_add(1, Ordering::Relaxed) + 1;
         let (at_ms, asked, path_name) = (start.from_ms, Instant::now(), file.path.display().to_string());
+        let hold = self.seek_wait;
         let ran_out = Arc::new(AtomicBool::new(false));
         let over_time = ran_out.clone();
         let read = async move {
@@ -506,16 +509,22 @@ impl Extractor {
             if seeks.load(Ordering::Relaxed) != this_one {
                 return None;
             }
-            let _seeking = Seeking::new(seeking, &file.drive);
+            let seeking = Seeking::new(seeking);
             // A player waits for these: background work makes way.
             let _reading = background.as_ref().map(|background| background.subtitles());
-            let read = tokio::task::spawn_blocking(move || {
+            let mut read = tokio::task::spawn_blocking(move || {
                 let _turn = turn;
                 window_through_cues(&file.path, &media, index, at_ms)
-            })
-            .await
-            .ok()?;
-            match read {
+            });
+            // One whose drive doesn't answer holds up other tracks no longer
+            // than a read may take.
+            let in_time = tokio::time::timeout(hold, &mut read).await;
+            drop(seeking);
+            let read = match in_time {
+                Ok(read) => read,
+                Err(_) => read.await,
+            };
+            match read.ok()? {
                 Ok(window) => {
                     let took = asked.elapsed().as_millis();
                     tracing::debug!("picture subtitles of {path_name} at {at_ms} ms read in {took} ms");
@@ -563,7 +572,10 @@ impl Extractor {
         if let Some(index) = stream {
             let media = match start.media {
                 Some(media) => media,
-                None => self.prober.probe_found(file, start.waits).await.map_err(probe_error)?,
+                None => {
+                    let probed = read.waiting.first(|waits| self.prober.probe_found(file, waits)).await;
+                    probed.map_err(probe_error)?
+                }
             };
             let picture = media
                 .streams
@@ -572,8 +584,7 @@ impl Extractor {
             if !picture {
                 return Err(ApiError::BadRequest(format!("stream {index} is not a picture subtitle track")));
             }
-            let (from_ms, waits) = (start.from_ms, start.waits);
-            if self.pictures_through_cues(file, track, &media, index, from_ms, waits, read, &target).await? {
+            if self.pictures_through_cues(file, track, &media, index, start.from_ms, read, &target).await? {
                 return Ok(());
             }
         }
@@ -581,7 +592,7 @@ impl Extractor {
             background.wait_for_starts().await;
         }
         *by_ffmpeg = true;
-        let copied = self.pictures_through_ffmpeg(file, track, stream, start.waits, &target).await;
+        let copied = self.pictures_through_ffmpeg(file, track, stream, &read.waiting, &target).await;
         // A window a failed read through the Cues left stood in till now.
         let _ = tokio::fs::remove_file(&window).await;
         copied
@@ -590,8 +601,7 @@ impl Extractor {
     /// Picture track `index` of a Matroska file read through its Cues (from
     /// around `from_ms` first, written whole to its window, then `first`
     /// set; each stretch into `so_far` as it is read) and written to
-    /// `target`, for who `waits`: whether the file allowed it (else FFmpeg
-    /// has to read it).
+    /// `target`: whether the file allowed it (else FFmpeg has to read it).
     #[allow(clippy::too_many_arguments)]
     async fn pictures_through_cues(
         &self,
@@ -600,7 +610,6 @@ impl Extractor {
         media: &Arc<MediaInfo>,
         index: i64,
         from_ms: i64,
-        waits: Waits,
         read: &PictureRead,
         target: &Path,
     ) -> ApiResult<bool> {
@@ -608,7 +617,8 @@ impl Extractor {
             return Ok(false);
         }
         let (cue_reads, drive) = (self.cue_reads.clone(), file.drive.clone());
-        let turn = cue_reads.take(&drive, waits).await.map_err(closed)?;
+        let waiting = read.waiting.clone();
+        let turn = waiting.first(|waits| cue_reads.take(&drive, waits)).await.map_err(closed)?;
         // A player waits for these: background work makes way.
         let reading = self.background.as_ref().map(|background| background.subtitles());
         let window = self.subs_dir.join(window_name(track));
@@ -624,7 +634,7 @@ impl Extractor {
             let turn = Mutex::new(Some(turn));
             // What a player waits for, which may read the same disks: a
             // playback starting, the pictures at a player's seek.
-            let busy = || seeking.borrow().contains_key(&drive) || background.as_ref().is_some_and(|b| b.starting());
+            let busy = || *seeking.borrow() > 0 || background.as_ref().is_some_and(|b| b.starting());
             // Its turn let go of until that is over and the turn comes back:
             // one that starts while it waits for the turn goes first too, the
             // turn given back. How long it waited.
@@ -637,8 +647,8 @@ impl Extractor {
                         if let Some(background) = &background {
                             background.wait_for_starts().await;
                         }
-                        let _ = seeking.wait_for(|reads| !reads.contains_key(&drive)).await;
-                        let again = cue_reads.take(&drive, waits).await.ok();
+                        let _ = seeking.wait_for(|reads| *reads == 0).await;
+                        let again = waiting.first(|waits| cue_reads.take(&drive, waits)).await.ok();
                         if !busy() {
                             *turn.lock() = again;
                             break;
@@ -702,7 +712,7 @@ impl Extractor {
         file: &Found,
         track: &str,
         stream: Option<i64>,
-        waits: Waits,
+        waiting: &Waiting,
         target: &Path,
     ) -> ApiResult<()> {
         let path = file.path.as_path();
@@ -725,10 +735,11 @@ impl Extractor {
         let written = || mark_written(&[part.as_path(), window.as_path()]);
         let time = self.whole_file_time(file);
         let pass = async {
-            let _turn = self.passes.take(&file.drive, waits).await.map_err(closed)?;
+            let turn = waiting.first(|waits| self.passes.take(&file.drive, waits));
+            let _turn = turn.await.map_err(closed)?;
             kept_fresh(run_capture(cmd, time), self.keep_fresh, written).await
         };
-        let result = self.prober.unless_unread(file, waits, pass).await;
+        let result = self.prober.unless_unread(file, waiting, pass).await;
         let result = match result {
             Ok(_) => match tokio::fs::metadata(&part).await {
                 Ok(made) if made.len() > MAX_EXTRACTED => {
@@ -852,7 +863,7 @@ impl Extractor {
             let _turn = self.limiter.take(&file.drive, waits).await.map_err(closed)?;
             run_capture(cmd, Duration::from_secs(60)).await
         };
-        let (out, _) = self.prober.unless_unread(file, waits, run).await?;
+        let (out, _) = self.prober.unless_unread(file, &Waiting::new(waits), run).await?;
         let text = String::from_utf8_lossy(&out).into_owned();
         if !text.starts_with("WEBVTT") {
             return Err(ApiError::Failed("subtitle conversion produced no output".into()));
@@ -876,27 +887,40 @@ impl Extractor {
 
     /// The extraction of text track `index` of a file version under
     /// way, or one started now. It runs on its own, to the cache: requests
-    /// waiting for it may go away. `waits` says who the one that starts it is
-    /// for. A track whose pass over the file failed lately has that failure for
-    /// an answer.
+    /// waiting for it may go away. `waits` says who this one is for: once a
+    /// player waits, it has a player's turns. A track whose pass over the file
+    /// failed lately has that failure for an answer.
     fn extraction(self: &Arc<Self>, file: &Found, index: i64, waits: Waits) -> Extraction {
         let track = format!("{}_{index}", file.key);
         let mut extractions = self.extractions.lock();
+        // Those of the file's other tracks too: the pass this one may wait for
+        // is theirs.
+        let of_file = format!("{}_", file.key);
+        for (_, running) in extractions.iter().filter(|(track, _)| track.starts_with(&of_file)) {
+            running.waiting.join(waits);
+        }
         if let Some(running) = extractions.get(&track) {
             return running.clone();
         }
         if let Some(err) = self.failed_pass(&track) {
             let failed = async move { Err(err) };
-            return Extraction { id: u64::MAX, by_ffmpeg: Arc::default(), result: failed.boxed().shared() };
+            return Extraction {
+                id: u64::MAX,
+                by_ffmpeg: Arc::default(),
+                waiting: Waiting::default(),
+                result: failed.boxed().shared(),
+            };
         }
         Metrics::inc(&self.metrics.subtitle_extractions);
         let id = self.next_extraction.fetch_add(1, Ordering::Relaxed);
         let by_ffmpeg = Arc::new(AtomicBool::new(false));
         let (this, file, entry) = (self.clone(), file.clone(), track.clone());
+        let waiting = Waiting::new(waits);
+        let joined = waiting.clone();
         let passing = by_ffmpeg.clone();
         let task = tokio::spawn(async move {
             let over = Forget { extractor: this.clone(), track: entry, id };
-            let result = this.extract(&file, index, waits, &passing).await.map(Arc::new).map_err(Arc::new);
+            let result = this.extract(&file, index, &joined, &passing).await.map(Arc::new).map_err(Arc::new);
             // Before the extraction is over: no request in between starts
             // another pass.
             if let Err(err) = &result
@@ -907,7 +931,7 @@ impl Extractor {
             result
         });
         let result = async move { task.await.unwrap_or_else(|err| Err(Arc::new(ApiError::Internal(err.into())))) };
-        let extraction = Extraction { id, by_ffmpeg, result: result.boxed().shared() };
+        let extraction = Extraction { id, by_ffmpeg, waiting, result: result.boxed().shared() };
         extractions.insert(track, extraction.clone());
         extraction
     }
@@ -934,17 +958,17 @@ impl Extractor {
     /// list its blocks (the track asked for alone: each read is a seek), and
     /// otherwise with every other text track of the file in a single pass of
     /// FFmpeg over it (`by_ffmpeg` is set then).
-    async fn extract(&self, file: &Found, index: i64, waits: Waits, by_ffmpeg: &AtomicBool) -> ApiResult<String> {
+    async fn extract(&self, file: &Found, index: i64, waiting: &Waiting, by_ffmpeg: &AtomicBool) -> ApiResult<String> {
         // Made meanwhile: by an extraction just over, or another track's pass.
         if let Some(text) = cached_vtt(&self.subs_dir.join(format!("{}_{index}.vtt", file.key))).await {
             return Ok(text);
         }
-        let media = self.text_track(file, index, waits).await?;
-        match self.through_cues(file, &media, index, waits).await? {
+        let media = self.text_track(file, index, waiting).await?;
+        match self.through_cues(file, &media, index, waiting).await? {
             Some(text) => Ok(text),
             None => {
                 by_ffmpeg.store(true, Ordering::Relaxed);
-                self.through_ffmpeg(file, &media, index, waits).await
+                self.through_ffmpeg(file, &media, index, waiting).await
             }
         }
     }
@@ -956,7 +980,7 @@ impl Extractor {
         file: &Found,
         media: &Arc<MediaInfo>,
         index: i64,
-        waits: Waits,
+        waiting: &Waiting,
     ) -> ApiResult<Option<String>> {
         let track = format!("{}_{index}", file.key);
         // Only Matroska files have Cues, and a track they couldn't give isn't
@@ -964,7 +988,7 @@ impl Extractor {
         if !is_matroska(media) || self.left_to_ffmpeg(&track) {
             return Ok(None);
         }
-        let turn = self.cue_reads.take(&file.drive, waits).await.map_err(closed)?;
+        let turn = waiting.first(|waits| self.cue_reads.take(&file.drive, waits)).await.map_err(closed)?;
         // A player waits for these: background work makes way.
         let reading = self.background.as_ref().map(|background| background.subtitles());
         let (path, media, target) = (file.path.clone(), media.clone(), self.subs_dir.join(format!("{track}.vtt")));
@@ -1024,13 +1048,22 @@ impl Extractor {
         let read = bounded(self.small_reads.of(&file.drive, waits), wait, move || read(&path));
         match read.await.map_err(|err| ApiError::Internal(err.into()))? {
             Some(read) => Ok(read?),
-            None => Err(ApiError::Internal(Unread::no_answer(&file.path).into())),
+            None => {
+                let why = format!("no answer within {} seconds", wait.as_secs());
+                Err(ApiError::Internal(Unread::because(&file.path, &why).into()))
+            }
         }
     }
 
     /// Text track `index` of a file as FFmpeg extracts it, with every other
     /// text track of the file in the same pass over it.
-    async fn through_ffmpeg(&self, file: &Found, media: &MediaInfo, index: i64, waits: Waits) -> ApiResult<String> {
+    async fn through_ffmpeg(
+        &self,
+        file: &Found,
+        media: &MediaInfo,
+        index: i64,
+        waiting: &Waiting,
+    ) -> ApiResult<String> {
         let key = &file.key;
         let target = self.subs_dir.join(format!("{key}_{index}.vtt"));
         let entry = Lock::acquire(&self.file_locks, key);
@@ -1039,10 +1072,10 @@ impl Extractor {
             return Ok(text);
         }
         let text_streams: Vec<i64> = media.streams.iter().filter(|s| s.is_text_subtitle()).map(|s| s.index).collect();
-        match self.extract_vtt(file, &text_streams, waits).await {
+        match self.extract_vtt(file, &text_streams, waiting).await {
             Err(err) if retry_alone(&err, text_streams.len()) => {
                 tracing::debug!("subtitles of {} extracted alone: {err:?}", file.path.display());
-                self.extract_vtt(file, &[index], waits).await?;
+                self.extract_vtt(file, &[index], waiting).await?;
             }
             all => all?,
         }
@@ -1056,15 +1089,16 @@ impl Extractor {
 
     /// The media facts of a file (cached per file version), checking that
     /// stream `index` is a text track.
-    async fn text_track(&self, file: &Found, index: i64, waits: Waits) -> ApiResult<Arc<MediaInfo>> {
-        let media = self.prober.probe_found(file, waits).await.map_err(probe_error)?;
+    async fn text_track(&self, file: &Found, index: i64, waiting: &Waiting) -> ApiResult<Arc<MediaInfo>> {
+        let probed = waiting.first(|waits| self.prober.probe_found(file, waits)).await;
+        let media = probed.map_err(probe_error)?;
         if !media.streams.iter().any(|s| s.index == index && s.is_text_subtitle()) {
             return Err(ApiError::BadRequest(format!("stream {index} is not a text subtitle track")));
         }
         Ok(media)
     }
 
-    async fn extract_vtt(&self, file: &Found, streams: &[i64], waits: Waits) -> ApiResult<()> {
+    async fn extract_vtt(&self, file: &Found, streams: &[i64], waiting: &Waiting) -> ApiResult<()> {
         let (path, key) = (&file.path, &file.key);
         let mut cmd = self.ff.command();
         cmd.args(["-loglevel", "error", "-y"]).args(input_options(path)).arg("-i").arg(input_arg(path));
@@ -1079,10 +1113,11 @@ impl Extractor {
         let parts: Vec<&Path> = outputs.iter().map(|(part, _)| part.as_path()).collect();
         let time = self.whole_file_time(file);
         let pass = async {
-            let _turn = self.passes.take(&file.drive, waits).await.map_err(closed)?;
+            let turn = waiting.first(|waits| self.passes.take(&file.drive, waits));
+            let _turn = turn.await.map_err(closed)?;
             kept_fresh(run_capture(cmd, time), self.keep_fresh, || mark_written(&parts)).await
         };
-        let result = self.prober.unless_unread(file, waits, pass).await;
+        let result = self.prober.unless_unread(file, waiting, pass).await;
         for (part, done) in &outputs {
             // Only complete files, flushed to disk, get their final name.
             if result.is_ok() && flush(part).await.is_ok() {
@@ -1126,7 +1161,7 @@ impl Extractor {
         }
         cmd.args(["-c:s", "ass", "-f", "ass"]).arg(out);
         let run = run_capture(cmd, Duration::from_secs(20 * 60));
-        self.prober.unless_unread(beside.as_ref().unwrap_or(input), Waits::Player, run).await.map(|_| ())
+        self.prober.unless_unread(beside.as_ref().unwrap_or(input), &Waiting::new(Waits::Player), run).await.map(|_| ())
     }
 
     /// The folder of the fonts attached to `input` (a Matroska file), for
@@ -1221,6 +1256,8 @@ struct Extraction {
     /// Set once FFmpeg reads the whole file for the track: that may take
     /// hours, and the cues it has found are in the track's `.part` file.
     by_ffmpeg: Arc<AtomicBool>,
+    /// Who waits for the track, or for another of the file's.
+    waiting: Waiting,
     result: Shared<BoxFuture<'static, Result<Arc<String>, Arc<ApiError>>>>,
 }
 
@@ -1271,6 +1308,8 @@ struct PictureExtraction {
     first: Arc<AtomicBool>,
     /// The track read through the Cues so far.
     so_far: Arc<Mutex<SoFar>>,
+    /// Who waits for the track.
+    waiting: Waiting,
     /// The latest read at a player elsewhere...
     seek: Arc<Mutex<Option<Seek>>>,
     /// ...and how many there have been.
@@ -1282,6 +1321,8 @@ struct PictureExtraction {
 struct PictureRead {
     first: Arc<AtomicBool>,
     so_far: Arc<Mutex<SoFar>>,
+    /// Who waits for the track.
+    waiting: Waiting,
 }
 
 impl PictureExtraction {
@@ -1291,8 +1332,8 @@ impl PictureExtraction {
         result: Shared<BoxFuture<'static, Result<(), Arc<ApiError>>>>,
         read: PictureRead,
     ) -> Self {
-        let PictureRead { first, so_far } = read;
-        Self { id, from_ms, result, first, so_far, seek: Arc::default(), seeks: Arc::default() }
+        let PictureRead { first, so_far, waiting } = read;
+        Self { id, from_ms, result, first, so_far, waiting, seek: Arc::default(), seeks: Arc::default() }
     }
 }
 
@@ -1366,25 +1407,20 @@ fn closed(err: AcquireError) -> ApiError {
     ApiError::Internal(err.into())
 }
 
-/// A read at a player elsewhere under way on a drive, counted in
+/// A read at a player elsewhere under way, counted in
 /// [`Extractor::seeking`] while it lasts.
-struct Seeking(Arc<watch::Sender<HashMap<Drive, usize>>>, Drive);
+struct Seeking(Arc<watch::Sender<usize>>);
 
 impl Seeking {
-    fn new(reads: Arc<watch::Sender<HashMap<Drive, usize>>>, drive: &Drive) -> Self {
-        reads.send_modify(|reads| *reads.entry(drive.clone()).or_default() += 1);
-        Self(reads, drive.clone())
+    fn new(reads: Arc<watch::Sender<usize>>) -> Self {
+        reads.send_modify(|n| *n += 1);
+        Self(reads)
     }
 }
 
 impl Drop for Seeking {
     fn drop(&mut self) {
-        self.0.send_modify(|reads| {
-            if let Some(n) = reads.get_mut(&self.1) {
-                *n -= 1;
-            }
-            reads.retain(|_, n| *n > 0);
-        });
+        self.0.send_modify(|n| *n -= 1);
     }
 }
 
@@ -2591,7 +2627,12 @@ Hi
         // While stream 2 is being extracted...
         let (finish, finished) = tokio::sync::oneshot::channel::<String>();
         let result = async move { Ok::<_, Arc<ApiError>>(Arc::new(finished.await.unwrap_or_default())) };
-        let running = Extraction { id: u64::MAX, by_ffmpeg: Arc::default(), result: result.boxed().shared() };
+        let running = Extraction {
+            id: u64::MAX,
+            by_ffmpeg: Arc::default(),
+            waiting: Waiting::default(),
+            result: result.boxed().shared(),
+        };
         extractor.extractions.lock().insert(format!("{key}_2"), running);
         // ...stream 4 is read all the same,
         let ass =
@@ -2772,7 +2813,7 @@ Hi
 
         let file = Found::now(&movie);
         std::fs::rename(&movie, &away).unwrap();
-        assert!(extractor.through_cues(&file, &media, 2, Waits::Player).await.unwrap().is_none());
+        assert!(extractor.through_cues(&file, &media, 2, &Waiting::new(Waits::Player)).await.unwrap().is_none());
         let track = format!("{key}_3");
         assert!(extractor.picture_extraction(&file, &track, Some(3), pictures()).result.await.is_err());
         assert!(extractor.unreadable.lock().is_empty());
@@ -2780,14 +2821,18 @@ Hi
         // FFmpeg isn't here to read them.
         std::fs::rename(&away, &movie).unwrap();
         extractor.failed_passes.lock().clear();
-        let text = extractor.through_cues(&file, &media, 2, Waits::Player).await.unwrap();
+        let text = extractor.through_cues(&file, &media, 2, &Waiting::new(Waits::Player)).await.unwrap();
         assert!(text.is_some_and(|text| text.contains("Hello")));
         extractor.picture_extraction(&file, &track, Some(3), pictures()).result.await.unwrap();
 
         // Cues that say nothing of where the blocks are never do.
         let (name, key) = movie_in(&extractor, dir.path(), &unplaced_movie());
         assert!(
-            extractor.through_cues(&Found::now(Path::new(&name)), &media, 2, Waits::Player).await.unwrap().is_none()
+            extractor
+                .through_cues(&Found::now(Path::new(&name)), &media, 2, &Waiting::new(Waits::Player))
+                .await
+                .unwrap()
+                .is_none()
         );
         assert_eq!(*extractor.unreadable.lock(), [(format!("{key}_2"), None)]);
     }
@@ -3054,7 +3099,7 @@ Hi
         let at = |from_ms: i64| PictureStart { from_ms, media: None, asked: true, waits: Waits::Player };
         let wait = Duration::from_secs(20);
         // The track's read holds up after the pictures around the player.
-        let _seeking = Seeking::new(extractor.seeking.clone(), &Found::now(Path::new(&name)).drive);
+        let _seeking = Seeking::new(extractor.seeking.clone());
         extractor.subtitle_matroska_so_far(&name, Some(3), wait, at(0), false).await.unwrap();
         let extraction = extractor.pictures.lock().get(&format!("{key}_3")).cloned().unwrap();
         let latest = || extraction.seek.lock().as_ref().map(|seek| seek.at_ms);
@@ -3172,7 +3217,7 @@ Hi
         // A seek holds the rest up after the pictures around the player, a
         // playback starts meanwhile, and the rest waits for that too once the
         // seek is over.
-        let seek = Seeking::new(extractor.seeking.clone(), &Found::now(Path::new(&name)).drive);
+        let seek = Seeking::new(extractor.seeking.clone());
         let start = PictureStart { from_ms: 0, media: None, asked: true, waits: Waits::Player };
         let wait = Duration::from_secs(20);
         let (around, complete) = extractor.subtitle_matroska_so_far(&name, Some(3), wait, start, false).await.unwrap();
@@ -3199,7 +3244,7 @@ Hi
         // turn again at once, behind the reads that asked for it meanwhile:
         // a test file's rest is read too quickly to tell that from keeping
         // it.)
-        let seeking = Seeking::new(extractor.seeking.clone(), &Found::now(Path::new(&name)).drive);
+        let seeking = Seeking::new(extractor.seeking.clone());
         let start = PictureStart { from_ms: 0, media: None, asked: true, waits: Waits::Player };
         let wait = Duration::from_secs(20);
         let (_, complete) = extractor.subtitle_matroska_so_far(&name, Some(3), wait, start, false).await.unwrap();
@@ -3220,7 +3265,7 @@ Hi
         // One turn for reads through the Cues.
         let extractor = extractor_without_ffmpeg(dir.path());
         let (name, key) = movie_in(&extractor, dir.path(), &matroska::tests::pictures_every_second(1_000));
-        let first_seek = Seeking::new(extractor.seeking.clone(), &Found::now(Path::new(&name)).drive);
+        let first_seek = Seeking::new(extractor.seeking.clone());
         let start = PictureStart { from_ms: 0, media: None, asked: true, waits: Waits::Player };
         let wait = Duration::from_secs(20);
         let (around, complete) = extractor.subtitle_matroska_so_far(&name, Some(3), wait, start, false).await.unwrap();
@@ -3236,7 +3281,7 @@ Hi
         // back, and reads nothing more while that one lasts.
         drop(first_seek);
         tokio::time::sleep(Duration::from_millis(500)).await;
-        let second_seek = Seeking::new(extractor.seeking.clone(), &Found::now(Path::new(&name)).drive);
+        let second_seek = Seeking::new(extractor.seeking.clone());
         drop(turn);
         tokio::time::sleep(Duration::from_millis(500)).await;
         assert_eq!(so_far.lock().blocks.len(), read);
@@ -3684,7 +3729,7 @@ Hi
         let extractor = Extractor::new(ff, prober, metrics, dir.path().join("subtitles"), 1);
         let started = Instant::now();
         extractor
-            .extract_vtt(&Found { key: "ffmpeg".into(), ..Found::now(&path) }, &streams, Waits::Player)
+            .extract_vtt(&Found { key: "ffmpeg".into(), ..Found::now(&path) }, &streams, &Waiting::new(Waits::Player))
             .await
             .expect("ffmpeg extracts them");
         println!("{} tracks by ffmpeg in {:?}", streams.len(), started.elapsed());
@@ -3927,13 +3972,15 @@ Hi
         }
     }
 
-    /// The rest of picture tracks waits for a read at a player elsewhere on
-    /// their own drive alone: one that hangs never ends.
+    /// The rest of picture tracks waits for a read at a player elsewhere, but
+    /// not for good where that one's drive doesn't answer.
     #[tokio::test]
-    async fn a_seek_on_a_share_that_hangs_holds_up_no_track_of_other_drives() {
+    async fn a_seek_on_a_share_that_hangs_holds_up_other_tracks_for_a_moment() {
         let dir = crate::testing::tempdir();
         let (share, _) = crate::probe::HungShare::reads(dir.path());
-        let extractor = extractor_without_ffmpeg(dir.path());
+        let mut extractor = extractor_with(dir.path(), dir.path().join("no-ffmpeg"));
+        extractor.seek_wait = Duration::from_millis(300);
+        let extractor = Arc::new(extractor);
         let pictures = matroska::tests::pictures_every_second(1_000);
         let (stuck, _) = movie_at(&extractor, dir.path(), "hung/a", &pictures);
         let at = |from_ms| PictureStart { from_ms, media: None, asked: true, waits: Waits::Player };
@@ -3946,7 +3993,7 @@ Hi
         ask(0);
         eventually(|| share.held() == 1).await;
         ask(600_000);
-        eventually(|| share.held() == 2 && !extractor.seeking.borrow().is_empty()).await;
+        eventually(|| share.held() == 2).await;
 
         let (name, key) = movie_in(&extractor, dir.path(), &pictures);
         extractor.subtitle_matroska_so_far(&name, Some(3), Duration::from_secs(5), at(0), false).await.unwrap();
@@ -3967,8 +4014,9 @@ Hi
         extractor.cue_read_time = Duration::ZERO;
         let (name, key) = movie_at(&extractor, dir.path(), "hung", &matroska::tests::movie());
         let (file, media) = (Found::now(Path::new(&name)), Arc::new(matroska::tests::movie_media()));
+        let player = Waiting::new(Waits::Player);
         {
-            let read = extractor.through_cues(&file, &media, 2, Waits::Player);
+            let read = extractor.through_cues(&file, &media, 2, &player);
             tokio::pin!(read);
             // The share answers only once the read is past its time.
             let slow = async {
@@ -3985,9 +4033,9 @@ Hi
         tokio::time::pause();
         tokio::time::advance(OUT_OF_TIME_KEPT - Duration::from_secs(1)).await;
         assert!(extractor.left_to_ffmpeg(&track));
-        assert!(extractor.through_cues(&file, &media, 2, Waits::Player).await.unwrap().is_none());
+        assert!(extractor.through_cues(&file, &media, 2, &player).await.unwrap().is_none());
         tokio::time::advance(Duration::from_secs(1)).await;
-        let text = extractor.through_cues(&file, &media, 2, Waits::Player).await.unwrap();
+        let text = extractor.through_cues(&file, &media, 2, &player).await.unwrap();
         assert!(text.is_some_and(|text| text.contains("Hello")));
     }
 
@@ -4024,5 +4072,53 @@ Hi
         let kept = dir.path().join("subtitles").join(format!("{}.fonts", found.key));
         eventually(|| kept.exists()).await;
         assert_eq!(extractor.attached_fonts(&found).await, Some(kept.join("fonts")));
+    }
+
+    /// A player who asks for a track, or for another of the same file, that
+    /// waits for its turn behind work in the background, has a player's turn.
+    #[tokio::test]
+    async fn a_player_who_joins_a_track_does_not_wait_behind_the_background() {
+        let dir = crate::testing::tempdir();
+        let extractor = Arc::new(extractor_with(dir.path(), stand_in_ffmpeg(dir.path(), true)));
+        let movie = |name| movie_at(&extractor, dir.path(), name, &unplaced_movie()).0;
+        let ask = |name: &str, stream, waits| {
+            let (extractor, name) = (extractor.clone(), name.to_owned());
+            tokio::spawn(async move { extractor.subtitle(&name, Some(stream), waits).await })
+        };
+        let [first, same, other] = ["first", "same", "other"].map(movie);
+        // The background's one pass is taken, for ten seconds.
+        ask(&first, 2, Waits::Background);
+        eventually(|| ffmpeg_runs(dir.path()).len() == 1).await;
+        for (runs, name, stream) in [(2, &same, 2), (3, &other, 4)] {
+            ask(name, 2, Waits::Background);
+            let key = Found::now(Path::new(name)).key;
+            eventually(|| extractor.file_locks.lock().get(&key).is_some_and(|lock| lock.try_lock().is_err())).await;
+            assert_eq!(ffmpeg_runs(dir.path()).len(), runs - 1, "in line");
+            ask(name, stream, Waits::Player);
+            let ran = eventually(|| ffmpeg_runs(dir.path()).len() == runs);
+            tokio::time::timeout(Duration::from_secs(8), ran).await.expect("not in line");
+        }
+    }
+
+    /// So does one who asks for a picture track that waits for its turn.
+    #[tokio::test]
+    async fn a_player_who_joins_a_picture_track_does_not_wait_behind_the_background() {
+        let dir = crate::testing::tempdir();
+        let extractor = extractor_without_ffmpeg(dir.path());
+        let (name, key) = movie_in(&extractor, dir.path(), &matroska::tests::pictures_every_second(10));
+        let drive = Found::now(Path::new(&name)).drive;
+        let mut turns = Vec::new();
+        while let Some(turn) = extractor.cue_reads.take(&drive, Waits::Background).now_or_never() {
+            turns.push(turn.unwrap());
+        }
+        let ask = |waits| {
+            let start = PictureStart { from_ms: 0, media: None, asked: waits == Waits::Player, waits };
+            extractor.subtitle_matroska_so_far(&name, Some(3), Duration::from_millis(50), start, false)
+        };
+        assert!(!ask(Waits::Background).await.is_ok_and(|(_, complete)| complete), "in line");
+        let _ = ask(Waits::Player).await;
+        let whole = dir.path().join("subtitles").join(format!("{key}_3.mks"));
+        let read = eventually(|| whole.exists());
+        tokio::time::timeout(Duration::from_secs(10), read).await.expect("not in line");
     }
 }

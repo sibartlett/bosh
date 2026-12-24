@@ -362,11 +362,26 @@ async fn cover(State(state): Shared, Json(req): Json<CoverRequest>) -> ApiResult
     Ok(([(header::CONTENT_TYPE, image.content_type)], image.bytes).into_response())
 }
 
+/// What comes of `work` on the subtitles of the file at `path`, or that its
+/// drive doesn't answer, where a player `waits`: the server waits for those a
+/// minute, and for a download's much longer.
+async fn in_time<T>(
+    state: &AppState,
+    path: &str,
+    waits: Waits,
+    work: impl Future<Output = ApiResult<T>>,
+) -> ApiResult<T> {
+    match waits {
+        Waits::Player => state.prober.unless_silent([path], work).await,
+        Waits::Background => work.await,
+    }
+}
+
 async fn subtitles(State(state): Shared, Json(req): Json<SubtitleRequest>) -> ApiResult<Response> {
     let waits = Waits::of(req.urgent);
     if let (true, Some(index)) = (req.partial, req.stream_index) {
         let so_far = state.extractor.subtitle_so_far(&req.path, index, Duration::from_secs(2), waits);
-        let (text, complete) = state.prober.unless_silent([&req.path], so_far).await?;
+        let (text, complete) = in_time(&state, &req.path, waits, so_far).await?;
         let text = past(text, req.after)?;
         let complete = if complete { "1" } else { "0" };
         return Ok((
@@ -380,9 +395,7 @@ async fn subtitles(State(state): Shared, Json(req): Json<SubtitleRequest>) -> Ap
             .into_response());
     }
     let text = state.extractor.subtitle(&req.path, req.stream_index, waits);
-    // The server waits for a player's a minute, and for a download's much
-    // longer.
-    let text = if req.urgent { state.prober.unless_silent([&req.path], text).await? } else { text.await? };
+    let text = in_time(&state, &req.path, waits, text).await?;
     Ok(([(header::CONTENT_TYPE, "text/vtt; charset=utf-8")], text).into_response())
 }
 
@@ -410,8 +423,8 @@ async fn subtitles_matroska(State(state): Shared, Json(req): Json<SubtitleReques
         // A player that reads the track once waits as long for the whole of
         // it as the server waits for Kodi's `.sup`.
         let wait = Duration::from_secs(if req.rest { 8 } else { 2 });
-        let (bytes, complete) =
-            state.extractor.subtitle_matroska_so_far(&req.path, req.stream_index, wait, start, req.rest).await?;
+        let so_far = state.extractor.subtitle_matroska_so_far(&req.path, req.stream_index, wait, start, req.rest);
+        let (bytes, complete) = in_time(&state, &req.path, waits, so_far).await?;
         let complete = if complete { "1" } else { "0" };
         return Ok((
             [
@@ -422,7 +435,8 @@ async fn subtitles_matroska(State(state): Shared, Json(req): Json<SubtitleReques
         )
             .into_response());
     }
-    let bytes = state.extractor.subtitle_matroska(&req.path, req.stream_index, waits).await?;
+    let bytes = state.extractor.subtitle_matroska(&req.path, req.stream_index, waits);
+    let bytes = in_time(&state, &req.path, waits, bytes).await?;
     Ok(([(header::CONTENT_TYPE, "video/x-matroska")], bytes).into_response())
 }
 
@@ -1391,11 +1405,14 @@ mod tests {
         let ff = Arc::new(Ffmpeg { ffmpeg, ffprobe, caps, segment_times_relative: true });
         let state = state_with(dir.path(), None, ff.clone(), Arc::new(Prober::new(ff, Arc::default(), 1)));
         let job: JobRequest = serde_json::from_value(serde_json::json!({"input": film, "audio": {}})).unwrap();
+        let pictures =
+            SubtitleRequest { path: film.clone(), stream_index: Some(3), urgent: true, ..Default::default() };
         let track = SubtitleRequest { path: film, stream_index: Some(2), urgent: true, ..Default::default() };
         tokio::time::pause();
         for ask in [
             create_job(State(state.clone()), Json(job)).map(|made| made.map(|_| ())).boxed(),
             subtitles(State(state.clone()), Json(track)).map(|text| text.map(|_| ())).boxed(),
+            subtitles_matroska(State(state.clone()), Json(pictures)).map(|made| made.map(|_| ())).boxed(),
         ] {
             let told = crate::testing::within(transcoder_api::ANSWER_WAIT, ask).await;
             assert!(matches!(told, Err(ApiError::Internal(_))), "{told:?}");

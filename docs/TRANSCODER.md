@@ -46,7 +46,7 @@ bosh-transcoder [OPTIONS]
 | `--max-jobs <N>` | `BOSH_TRANSCODER_MAX_JOBS` | 8 | Concurrent FFmpeg transcodes (transcode slots). |
 | `--max-hw-jobs <N>` | `BOSH_TRANSCODER_MAX_HW_JOBS` | 8 | Concurrent hardware encoder sessions. Extra jobs encode in software. |
 | `--cpu-decode <auto\|never>` | `BOSH_TRANSCODER_CPU_DECODE` | `auto` | Whether the CPU may decode jobs the GPU can't keep ahead ([Sharing the GPU](#sharing-the-gpu)). |
-| `--probe-concurrency <N>` | – | 8 | Concurrent probes and extractions. Files on one drive take a part of them at most ([Drives that don't answer](#drives-that-dont-answer)). |
+| `--probe-concurrency <N>` | – | 8 | Concurrent probes, half of them at most for files on one drive. Subtitle extractions and other quick FFmpeg runs take half as many for each drive, and as many again for players ([Drives that don't answer](#drives-that-dont-answer)). |
 | `--max-previews <N>` | `BOSH_TRANSCODER_MAX_PREVIEWS` | 5 (1 where runs can't be paused: macOS) | Seek-preview sets made at once, 1 to 16 ([Media](#media)). Pley's server sent no more: one for a title someone opens, four for the libraries. 1 makes them one at a time. |
 | `--announce` | – | off | Print `{"event":"listening","addr":"…"}` on stdout once ready. |
 | `--exit-with-parent` | – | off | Exit when stdin closes (managed mode). |
@@ -317,7 +317,10 @@ transcoder does at once, and files on the others go on:
   FFmpeg that hangs is stopped at its time limit.
 - From subtitle tracks on, all drives together have twice what one has: one
   drive alone loses nothing, and one that hangs leaves the others as much.
-  Two that hang can hold all of a row.
+  Two that hang can hold all of a row. Subtitle files, fonts and a file's own
+  index have no limit for all drives.
+- Two shares count apart, on one NAS too.
+- An extraction that a player joins has a player's turns from then on.
 - What waits for a turn holds no other: the drive's comes first, then the one
   all drives share.
 - Two shares that hang at once can take every slot for probes, until FFprobe
@@ -326,7 +329,7 @@ transcoder does at once, and files on the others go on:
   that the system can't tell of now (its share dropped, no permission),
   answers `internal`: it may be fine, and isn't taken for missing. Seek
   previews answer `not_found`, and reading ahead skips it after 10 seconds
-  (12 where the drive stops answering part way).
+  (13 where the drive stops answering part way).
 - A job, a conversion or the subtitles someone waits for answer `internal`
   within 55 seconds where the drive of a file they read doesn't answer. The
   server waits 60 (`DRIVE_WAIT` and `ANSWER_WAIT` in `transcoder-api`), so it
@@ -481,7 +484,7 @@ each sheet holds `columns × rows` of them, left to right, top to bottom.
 | `path` | the file |
 | `stream_index?` | the embedded text track. Without it, `path` is itself a subtitle file. |
 | `partial?` | embedded tracks: answer within a few seconds (below) |
-| `urgent?` | someone waits for it: the probe an embedded track may need takes the slots of a playback's ([Media](#media)), rather than wait in line behind a library scan's. Missing, it waits in line. The request that starts the track's extraction decides. |
+| `urgent?` | someone waits for it: the probe an embedded track may need takes the slots of a playback's ([Media](#media)), rather than wait in line behind a library scan's. Missing, it waits in line. An extraction started without it takes a playback's slots once a request with it joins. |
 
 With `partial`, the answer is the whole track when it is done within a few
 seconds (as a rule, when it can be read through the file's Cues). Otherwise it
@@ -2315,8 +2318,8 @@ It reads, in this order, each byte once:
 - Reads go in 2 MB pieces, four at a time. The keyframe index read here is
   kept for remuxing; files with none get their head only.
 - One file at a time on each drive and two in all, one request per file (another
-  answers `skipped`), ten seconds at most, and two more for reads under way to
-  end.
+  answers `skipped`), ten seconds at most, and three more for reads under
+  way to end.
 - None starts within 5 s of a job creation or while a playback starts
   (`skipped`). A playback that begins meanwhile, or the request going away,
   stops it (`stopped`).

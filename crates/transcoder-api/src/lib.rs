@@ -2046,8 +2046,8 @@ pub struct Prefetched {
     /// Bytes read in all.
     pub bytes: u64,
     pub elapsed_ms: u64,
-    /// Why nothing was read: a playback is starting, or the file is being
-    /// read already.
+    /// Why nothing was read, as far as is known: a playback is starting, the
+    /// file is being read already, or its drive or other files took the time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skipped: Option<String>,
     /// Stopped before the end: a playback started, or time ran out.
