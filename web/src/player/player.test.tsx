@@ -24,6 +24,7 @@ import {
   useUpNext,
   type Markers,
 } from "./markers";
+import { Details } from "./panels";
 import { SeekBar } from "./SeekBar";
 import type { Entry, NextUp } from "../queue/data";
 
@@ -1139,6 +1140,21 @@ test("the quality menu lists what the copy offers, and a pick takes over once it
   await vi.waitFor(() =>
     expect(sent.find((s) => s.route === "POST /api/v1/playback/s1/report")?.body).toMatchObject({ state: "stopped" }),
   );
+});
+
+test("How it plays, drawn afresh for a new stream, leaves focus on a control in use", () => {
+  const props = { copy: undefined, audio: null, subtitles: null, lastStep: null, loadedAhead: null, frames: null };
+  const player = (drawn: number) => (
+    <section className="player">
+      <button type="button">Pause</button>
+      <Details key={drawn} decision={decision as never} waiting={false} onClose={() => {}} {...props} />
+    </section>
+  );
+  const { rerender } = render(player(1));
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Close details" }));
+  screen.getByText("Pause").focus();
+  rerender(player(2));
+  expect(document.activeElement).toBe(screen.getByText("Pause"));
 });
 
 test("the badge says how it plays, opens How it plays, and follows a new stream", async () => {

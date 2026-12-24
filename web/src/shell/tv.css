@@ -92,8 +92,11 @@ html:is(.tv, [data-pad-focus]) .face:focus strong {
 html[data-pad-focus] :is(a, button):hover:not(:focus) strong {
   text-decoration: none;
 }
-html[data-pad-focus] .entry:hover:not(:focus) .cover img {
+html[data-pad-focus] :is(.entry:hover:not(:focus) .cover, .episode-still:hover:not(:focus)) img {
   transform: none;
+}
+html[data-pad-focus] .episode-still:hover:not(:focus) .play-mark {
+  opacity: 0;
 }
 @media (prefers-reduced-motion: no-preference) {
   html:is(.tv, [data-pad-focus]) .entry:focus .cover img {

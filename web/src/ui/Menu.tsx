@@ -123,7 +123,10 @@ export function Menu(props: {
       found?.focus({ preventScroll: moves });
       if (found && document.activeElement === found) break;
     }
-    if (!moves) return;
+    // The page's own length back, however the menu came to be shown whole (shell/tv.ts too).
+    const shell = menu.closest<HTMLElement>(".shell");
+    const shorten = () => void shell?.style.removeProperty("min-height");
+    if (!moves) return shorten;
     // The menu whole, then the focused choice within the menu's own scroll.
     const show = () => {
       showMenu(menu);
@@ -132,7 +135,6 @@ export function Menu(props: {
         focused.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     };
     show();
-    const shell = menu.closest<HTMLElement>(".shell");
     // A menu that grows while open (another level, another view) is shown whole
     // again. So is one a bar comes down over (the server out of reach).
     let sized = false;
@@ -144,7 +146,7 @@ export function Menu(props: {
     for (const el of [menu, ...document.querySelectorAll("[data-tv=bar]")]) grown?.observe(el);
     return () => {
       grown?.disconnect();
-      shell?.style.removeProperty("min-height");
+      shorten();
     };
   }, [props.open]);
   if (!props.open) return null;

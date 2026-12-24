@@ -22,7 +22,7 @@ import { navigate } from "../navigation";
 import { across, outward } from "../navigation/direction";
 import { besideGrid } from "../navigation/library";
 import { currentList, currentOf, scrolledAway } from "../navigation/rows";
-import { scrollStep } from "../navigation/scroll";
+import { readBack, scrollStep } from "../navigation/scroll";
 import { segmentInput } from "../navigation/segments";
 import { useEffect, useSyncExternalStore } from "react";
 import { useLocation } from "react-router";
@@ -383,9 +383,9 @@ function pageStart() {
   return currentOf(markedStart(main, available) ?? pageControls(main)[0]);
 }
 
-/** Calls `then` once the person acts: a key, a click, a wheel or a touch. Returns how to stop waiting. */
+/** Calls `then` once the person acts: a key, a click (a controller's A sends only that), a wheel or a touch. Returns how to stop waiting. */
 function onceActed(then: () => void) {
-  const acts = ["keydown", "pointerdown", "wheel", "touchstart"] as const;
+  const acts = ["keydown", "pointerdown", "click", "wheel", "touchstart"] as const;
   const stop = () => {
     for (const type of acts) window.removeEventListener(type, acted, true);
   };
@@ -407,12 +407,14 @@ function ringOf(el: HTMLElement) {
   return Math.max(0, (parseFloat(outlineWidth) || 0) + (parseFloat(outlineOffset) || 0)) * drawnScale(el);
 }
 
-/** Scrolls the page no further than shows `el` and its ring whole, so what's at its top (its heading) stays. */
+/** Scrolls the page no further than shows `el` and its ring whole below the top bar, so what's at its top (its heading) stays. */
 function showWhole(el: HTMLElement) {
   const box = el.getBoundingClientRect();
   const ring = ringOf(el);
-  const by = Math.max(box.bottom + ring - window.innerHeight, 0) || Math.min(box.top - ring, 0);
-  if (by) window.scrollBy?.({ top: Math.ceil(by), behavior: "instant" });
+  const below = Math.ceil(box.bottom + ring - window.innerHeight);
+  const above = Math.floor(box.top - ring - topOfPage());
+  const by = Math.max(below, 0) || Math.min(above, 0);
+  if (by) window.scrollBy?.({ top: by, behavior: "instant" });
 }
 
 /**
@@ -487,7 +489,7 @@ function focusFirst(key?: string) {
   const kept = landing(main);
   const sight = (el: HTMLElement) => {
     const box = el.getBoundingClientRect();
-    return box.top >= 0 && box.bottom <= window.innerHeight;
+    return box.top >= topOfPage() && box.bottom <= window.innerHeight;
   };
   const page = () => pageControls(main);
   // A page scrolled down (come back to its place): the first thing in
@@ -551,6 +553,7 @@ function focusFirst(key?: string) {
         if (!start) return;
         cancelPending();
         start.focus({ preventScroll: true });
+        showWhole(start);
       });
       pending.observe(main, { childList: true, subtree: true });
     }
@@ -606,8 +609,9 @@ function onKey(e: KeyboardEvent) {
       e.preventDefault();
       return;
     }
-    const next = nearest(here, e.key);
     e.preventDefault();
+    if (readBack(here, e.key)) return;
+    const next = nearest(here, e.key);
     if (next) move(next, e.key);
     else scrollStep(here, e.key);
     return;

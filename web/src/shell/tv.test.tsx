@@ -163,7 +163,7 @@ test("a choice outside the page is found in it, but the list beside the page com
   expect(focused()).toBe("c-users");
 });
 
-test("focus waiting in the sidebar for a page with nothing yet goes on to the page, unless a key was pressed", () => {
+test("focus waiting in the sidebar for a page with nothing yet goes on to the page, unless the person acted", () => {
   const settings = (
     <nav data-tv="rail">
       <a id="settings" href="/settings" aria-current="page">
@@ -171,12 +171,12 @@ test("focus waiting in the sidebar for a page with nothing yet goes on to the pa
       </a>
     </nav>
   );
-  for (const acted of [false, true]) {
+  for (const acted of [undefined, "keydown", "click"]) {
     // Outside the page that changes, as the sidebar is.
     render(settings);
     start(<main />);
     expect(focused()).toBe("settings");
-    if (acted) window.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift" }));
+    if (acted) window.dispatchEvent(new Event(acted));
     show(<main>{areas("a", "live")}</main>);
     act(() => go("/settings/live"));
     expect(focused()).toBe(acted ? "settings" : "a-live");

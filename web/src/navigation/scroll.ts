@@ -77,7 +77,6 @@ export function outOfSight(el: Element, down: boolean) {
 }
 
 /** Back toward the control reading began from, scrolled out of sight since. */
-export const reading: Handler = ({ from, key }) => {
-  if (from !== readFrom || across(key)) return;
-  return outOfSight(from, key === "ArrowDown") && scrollStep(from, key) ? "handled" : undefined;
-};
+export const readBack = (from: Element, key: string) =>
+  from === readFrom && !across(key) && outOfSight(from, key === "ArrowDown") && scrollStep(from, key);
+export const reading: Handler = ({ from, key }) => (readBack(from, key) ? "handled" : undefined);
