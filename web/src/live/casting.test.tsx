@@ -9,7 +9,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { closeLive } from "../player/store";
-import { chooseTarget, type Target } from "../remote/socket";
+import { chooseTarget, currentRemote, type Target } from "../remote/socket";
 import {
   at,
   events,
@@ -598,9 +598,11 @@ test("a small channel sent to a device from the cast menu asks before leaving un
   await userEvent.click(within(question).getByRole("button", { name: "Cancel" }));
   expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Picks");
   expect(sent.some((s) => s.route === "POST /api/v1/cast/channel")).toBe(false);
-  playGoesTo(den);
+  expect(currentRemote().chosen).toBeNull();
+  // So the same device can be chosen again.
+  playGoesTo(kitchen);
   await userEvent.click(await screen.findByRole("button", { name: "Leave without saving" }));
-  await waitFor(() => expect(at.current).toBe("/live/watch/ch101?on=t-den"));
+  await waitFor(() => expect(at.current).toBe("/live/watch/ch101?on=t-kitchen"));
 });
 
 test("Watch here stops the device and plays the channel in this browser, which becomes where Play goes", async () => {
