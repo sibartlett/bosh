@@ -445,6 +445,7 @@ test("a PIN is set in a dialog that checks it first", async () => {
   start("/account/profile");
   await userEvent.click(await screen.findByRole("button", { name: "Set a PIN…" }));
   const dialog = await screen.findByRole("dialog", { name: "Set Simon's PIN" });
+  expect(within(dialog).getByRole("button", { name: "Save the PIN" }).getAttribute("aria-disabled")).toBe("true");
   await userEvent.type(within(dialog).getByLabelText("New PIN"), "12a");
   await userEvent.click(within(dialog).getByRole("button", { name: "Save the PIN" }));
   expect(await within(dialog).findByText("Use 4 to 6 digits.")).toBeTruthy();
@@ -474,7 +475,9 @@ test("the account's profiles: a new one starts at the main profile's limits, and
   expect(
     within(dialog).getByText(/Its limits start as yours \(every library and rating\), so narrow them on the next page/),
   ).toBeTruthy();
-  await userEvent.click(within(dialog).getByRole("button", { name: "Add, then set limits" }));
+  const add = within(dialog).getByRole("button", { name: "Add, then set limits" });
+  expect(add.getAttribute("aria-disabled")).toBe("true");
+  await userEvent.type(within(dialog).getByLabelText("Name"), " {Enter}");
   expect(await within(dialog).findByText("Give the profile a name.")).toBeTruthy();
   await userEvent.type(within(dialog).getByLabelText("Name"), "Priya");
   await userEvent.click(within(dialog).getByRole("button", { name: "Add, then set limits" }));
@@ -940,7 +943,10 @@ test("a new app password is named, shown once with where to type it, and forgott
   start("/account/apps");
   await userEvent.click(await screen.findByRole("button", { name: "New app password…" }));
   const dialog = await screen.findByRole("dialog", { name: "New app password" });
-  await userEvent.click(within(dialog).getByRole("button", { name: "Make the password" }));
+  // Nothing to save yet; then only a space, which isn't a name.
+  const make = within(dialog).getByRole("button", { name: "Make the password" });
+  expect(make.getAttribute("aria-disabled")).toBe("true");
+  await userEvent.type(within(dialog).getByLabelText("What's it for?"), " {Enter}");
   expect(await within(dialog).findByText("Name it for the app it's for.")).toBeTruthy();
   expect(sentTo(sent, "POST /api/v1/account/app-passwords")).toHaveLength(0);
   expect((within(dialog).getByLabelText("What's it for?") as HTMLInputElement).placeholder).toBe("");

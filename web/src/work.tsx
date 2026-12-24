@@ -77,6 +77,7 @@ import {
   Dialog,
   DialogCancel,
   DialogFoot,
+  DialogSave,
   Field,
   fieldsOf,
   Icon,
@@ -2022,33 +2023,11 @@ function EditDialog({ work, onClose }: { work: WorkDetail; onClose: () => void }
       {otherProblem && <Problem error={save.error} />}
       <DialogFoot sticky>
         <DialogCancel>{t("cancel")}</DialogCancel>
-        <SaveButton changed={changes.length > 0} saving={save.isPending} onSave={press} />
+        <DialogSave type="button" busy={save.isPending && t("saving")} onClick={press}>
+          {t("save")}
+        </DialogSave>
       </DialogFoot>
     </Dialog>
-  );
-}
-
-/** Save: grayed out but still focusable until something changes; "Saving…" while it works. */
-function SaveButton(props: { changed: boolean; saving: boolean; onSave: () => void }) {
-  const { t } = useTranslation("work");
-  return (
-    <Button
-      kind="primary"
-      aria-disabled={!props.changed || props.saving}
-      aria-busy={props.saving || undefined}
-      onClick={() => {
-        if (props.changed && !props.saving) props.onSave();
-      }}
-    >
-      {props.saving ? (
-        <>
-          <Spinner />
-          {t("saving")}
-        </>
-      ) : (
-        t("save")
-      )}
-    </Button>
   );
 }
 
@@ -2305,7 +2284,9 @@ function ArtworkDialog({ work, onClose }: { work: WorkDetail; onClose: () => voi
       {save.error && <Problem error={save.error} />}
       <DialogFoot sticky>
         <DialogCancel>{t("cancel")}</DialogCancel>
-        <SaveButton changed={changed.length > 0} saving={save.isPending} onSave={() => save.mutate()} />
+        <DialogSave type="button" busy={save.isPending && t("saving")} onClick={() => save.mutate()}>
+          {t("save")}
+        </DialogSave>
       </DialogFoot>
     </Dialog>
   );

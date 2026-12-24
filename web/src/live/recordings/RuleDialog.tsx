@@ -170,7 +170,7 @@ export function RuleDialog(props: {
   const out = useBackOut(dialog, true, { dirty, saving: busy, onClose: props.onClose });
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!library || save.isPending) return;
+    if (!library || save.isPending || (!isNew && !dirty)) return;
     save.mutate();
   };
 
@@ -430,7 +430,13 @@ export function RuleDialog(props: {
           <button type="button" className="lv-btn quiet" onClick={out.backOut} disabled={busy}>
             {t("cancel")}
           </button>
-          <button type="submit" className="lv-btn primary" disabled={!library || save.isPending}>
+          <button
+            type="submit"
+            className="lv-btn primary"
+            disabled={!library || save.isPending}
+            // A new one can be recorded as it opens; one being edited is saved once it's changed.
+            aria-disabled={!isNew && !dirty ? true : undefined}
+          >
             {save.isPending ? <Spinner /> : null}
             {isNew ? (series ? t("rule.recordSeries") : t("rule.recordOne")) : t("rule.save")}
           </button>

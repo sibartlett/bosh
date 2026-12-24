@@ -11,7 +11,7 @@ import { useLocation, useNavigate } from "react-router";
 import { api, call } from "../api";
 import { daysFrom, size, timeOfDay, when } from "../format";
 import { locale, t as translate } from "../i18n";
-import { Badge, Button, cx, Dialog, DialogCancel, Field, Icon, Notice, Problem, Skeleton } from "../ui";
+import { Badge, Button, cx, Dialog, DialogCancel, DialogSave, Field, Icon, Notice, Problem, Skeleton } from "../ui";
 import {
   backupsQuery,
   madeAt,
@@ -703,9 +703,9 @@ function PassphraseDialog(props: { changing: boolean; onClose: () => void; onSet
         actions={
           <>
             <DialogCancel kind="secondary">{t("cancel")}</DialogCancel>
-            <Button type="submit" form={formId} kind="primary" busy={set.isPending && t("passphrase.setting")}>
+            <DialogSave form={formId} busy={set.isPending && t("passphrase.setting")}>
               {props.changing ? t("passphrase.useNew") : t("passphrase.set")}
-            </Button>
+            </DialogSave>
           </>
         }
       >

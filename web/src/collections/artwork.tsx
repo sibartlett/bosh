@@ -9,7 +9,7 @@ import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call } from "../api";
 import type { components } from "../schema";
-import { Button, Dialog, DialogCancel, DialogFoot, Icon, Problem, Spinner } from "../ui";
+import { Button, Dialog, DialogCancel, DialogFoot, DialogSave, Icon, Problem, Spinner } from "../ui";
 import { collectionQuery, refreshCollections, type Collection } from "./data";
 import "../work.css";
 
@@ -425,27 +425,13 @@ export function CollectionArtworkDialog({
       {save.error && <Problem error={save.error} />}
       <DialogFoot sticky>
         <DialogCancel>{t("art.cancel")}</DialogCancel>
-        <Button
-          kind="primary"
-          aria-disabled={!dirty || save.isPending}
-          aria-busy={save.isPending || undefined}
-          onClick={() => {
-            if (!dirty || save.isPending) return;
-            if (onUse) use();
-            else save.mutate();
-          }}
+        <DialogSave
+          type="button"
+          busy={save.isPending && t("art.saving")}
+          onClick={() => (onUse ? use() : save.mutate())}
         >
-          {save.isPending ? (
-            <>
-              <Spinner />
-              {t("art.saving")}
-            </>
-          ) : onUse ? (
-            t("art.use")
-          ) : (
-            t("art.save")
-          )}
-        </Button>
+          {onUse ? t("art.use") : t("art.save")}
+        </DialogSave>
       </DialogFoot>
     </Dialog>
   );

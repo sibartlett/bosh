@@ -25,7 +25,20 @@ import { t as translate } from "../i18n";
 import { deviceId } from "../profile";
 import { browserCodes, wordedName } from "../remote/socket";
 import { aboutFields, asError, fieldError, Section, useEdited, useSaving, useSay } from "../settings/common";
-import { AskFirst, Button, Dialog, DialogCancel, Field, Icon, type IconName, Problem, Skeleton, Stale } from "../ui";
+import {
+  AskFirst,
+  Button,
+  Dialog,
+  DialogCancel,
+  DialogFoot,
+  DialogSave,
+  Field,
+  Icon,
+  type IconName,
+  Problem,
+  Skeleton,
+  Stale,
+} from "../ui";
 import { appsQuery, type AppPassword, type Apps, type JellyfinApp } from "./data";
 import { AccountHead, useHeldOpen } from "./parts";
 
@@ -474,12 +487,10 @@ function NewAppPassword({ me, onClose, onMade }: { me: Me; onClose: () => void; 
           onChange={(event) => setName(event.target.value)}
         />
         {make.error && !aboutFields(make.error) && <Problem error={asError(make.error)} />}
-        <div className="flex flex-wrap justify-end gap-3">
+        <DialogFoot sticky>
           <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
-          <Button type="submit" kind="primary" busy={make.isPending && t("apps.making")}>
-            {t("apps.make")}
-          </Button>
-        </div>
+          <DialogSave busy={make.isPending && t("apps.making")}>{t("apps.make")}</DialogSave>
+        </DialogFoot>
       </form>
     </Dialog>
   );

@@ -22,6 +22,7 @@ import {
   controlClass,
   Dialog,
   DialogCancel,
+  DialogSave,
   Field,
   Icon,
   Notice,
@@ -364,12 +365,13 @@ function ChangeTarget({
       narrow
       onClose={onClose}
       title={t("automation.changeTitle", { library: library.name })}
+      editor={{ saving: save.isPending }}
       actions={
         <>
           <DialogCancel kind="secondary">{t("automation.cancel")}</DialogCancel>
-          <Button type="submit" form={formId} kind="primary" busy={save.isPending && t("automation.saving")}>
+          <DialogSave form={formId} busy={save.isPending && t("automation.saving")}>
             {t("automation.save")}
-          </Button>
+          </DialogSave>
         </>
       }
     >

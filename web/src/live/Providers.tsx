@@ -21,6 +21,9 @@ import {
   cx,
   Dialog,
   DialogCancel,
+  DialogFoot,
+  DialogRemove,
+  DialogSave,
   EmptyState,
   Field,
   Icon,
@@ -644,16 +647,11 @@ function EditProvider({
           </select>
         </div>
         {save.error != null && <Problem error={asError(save.error)} />}
-        <div className="flex flex-wrap items-center gap-3">
-          <Button kind="quiet" className="text-danger hover:text-danger" onClick={() => setRemoving(true)}>
-            {t("providers.remove")}
-          </Button>
-          <span className="flex-1" />
+        <DialogFoot sticky>
+          <DialogRemove onClick={() => setRemoving(true)}>{t("providers.remove")}</DialogRemove>
           <DialogCancel kind="secondary">{t("cancel")}</DialogCancel>
-          <Button type="submit" kind="primary" busy={save.isPending && t("saving")}>
-            {t("save")}
-          </Button>
-        </div>
+          <DialogSave busy={save.isPending && t("saving")}>{t("save")}</DialogSave>
+        </DialogFoot>
       </form>
     </Dialog>
   );

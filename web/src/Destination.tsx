@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { api, call } from "./api";
 import { destinations } from "./notices";
 import type { components } from "./schema";
-import { AskFirst, Button, Dialog, DialogCancel, Field } from "./ui";
+import { AskFirst, Button, Dialog, DialogCancel, DialogFoot, DialogSave, Field } from "./ui";
 
 export type Service = components["schemas"]["ServiceView"];
 export function Destination({ view, shared = false }: { view: Service; shared?: boolean }) {
@@ -145,17 +145,17 @@ export function Destination({ view, shared = false }: { view: Service; shared?: 
               </Field>
             )}
             {result}
-            <div className="flex flex-wrap gap-2">
+            <DialogFoot sticky>
               <DialogCancel>{t("notify.cancel")}</DialogCancel>
-              <Button type="submit" disabled={send.isPending}>
+              <DialogSave kind="secondary" ready={!!destination && !send.isPending}>
                 {shared ? t("notify.testSave") : t("notify.save")}
-              </Button>
+              </DialogSave>
               {!shared && (
                 <Button kind="secondary" disabled={!destination || send.isPending} onClick={() => send.mutate("test")}>
                   {t("notify.test")}
                 </Button>
               )}
-            </div>
+            </DialogFoot>
           </form>
         </Dialog>
       )}
