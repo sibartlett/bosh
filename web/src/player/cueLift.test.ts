@@ -65,8 +65,16 @@ describe("subtitles clear of the controls (#97)", () => {
     const track = Object.assign(new EventTarget(), { cues, activeCues: [], mode: "showing" });
     Object.defineProperty(video, "textTracks", { value: Object.assign(new EventTarget(), { 0: track, length: 1 }) });
     const undo = keepCuesClear(video, controls, true, true);
-    // 128 px clear, then its own height; the second over the first; the third once the first has gone.
-    expect(cues.map((c) => c.line)).toEqual([83.2, 75.1, 75.1]);
+    // 128 px clear, then its own height; the second over the first, and the third over that.
+    expect(cues.map((c) => c.line)).toEqual([83.2, 75.1, 71]);
+    // The first over, the second stays where it's being read, and the third clears it.
+    let now = 0;
+    Object.defineProperty(video, "currentTime", { get: () => now });
+    for (now of [1, 3.5]) video.dispatchEvent(new Event("timeupdate"));
+    expect(cues.map((c) => c.line)).toEqual([83.2, 75.1, 71]);
+    // Sought there, it's placed as if it had always been alone.
+    video.dispatchEvent(new Event("seeking"));
+    expect(cues.map((c) => c.line)).toEqual([83.2, 79.2, 75.1]);
     undo();
     expect(video.parentElement!.querySelector(".p-cue-ruler")).toBeNull();
     vi.restoreAllMocks();

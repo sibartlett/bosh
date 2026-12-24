@@ -191,6 +191,7 @@
   min-height: 1.3em;
   text-align: center;
   white-space: pre-line;
+  overflow-wrap: break-word;
   visibility: hidden;
   pointer-events: none;
 }

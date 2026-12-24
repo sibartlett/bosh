@@ -58,19 +58,21 @@ export function outputAt(decision: { output?: Output | null; parts?: readonly Pa
 
 /**
  * What a stream playing at `ms` and read as far as `read` had been sent, by
- * part, the furthest first: a part is read, and its codecs refused, while the
- * one before still plays.
+ * part and from where on, the furthest first: a part is read, and its codecs
+ * refused, while the one before still plays.
  */
 export function outputsRead(
   decision: { output?: Output | null; parts?: readonly Part[] },
   ms: number,
   read: number,
-): Output[] {
+): { from: number; output: Output }[] {
   const known = placed(decision.parts ?? []);
   const from = partAt(known, ms).index;
   const to = partAt(known, read + JOIN_WITHIN_MS).index;
-  const sent = known.slice(from, to + 1).flatMap((part) => part.output ?? []);
-  return sent.length ? sent.reverse() : decision.output ? [decision.output] : [];
+  const sent = known
+    .slice(from, to + 1)
+    .flatMap(({ start_ms, output }) => (output ? { from: Math.max(ms, start_ms), output } : []));
+  return sent.length ? sent.reverse() : decision.output ? [{ from: ms, output: decision.output }] : [];
 }
 
 /** The cues of the copy's timeline that show in `part`, at its own times, in seconds. */

@@ -38,12 +38,13 @@ test("a stream read into the next part had been sent what both do, the furthest 
     output: output(codec),
   }));
   const read = (ms: number, to: number, of: { start_ms: number; duration_ms: number | null }[] = joined) =>
-    outputsRead({ output: output("ac3"), parts: of }, ms, to).map((sent) => sent.audio?.codec);
+    outputsRead({ output: output("ac3"), parts: of }, ms, to).map((sent) => sent.output.audio?.codec);
   expect(read(10_000, 20_000)).toEqual(["aac"]);
   expect(read(10_000, 45_000)).toEqual(["mp3", "aac"]);
   // Read to the join, or as good as: what failed is the next part's.
   expect(read(10_000, 30_000)).toEqual(["mp3", "aac"]);
   expect(read(10_000, 29_500)).toEqual(["mp3", "aac"]);
+  expect(outputsRead({ parts: joined }, 10_000, 45_000).map((sent) => sent.from)).toEqual([30_000, 10_000]);
   // Playing the second, the first has nothing to do with it.
   expect(read(31_000, 45_000)).toEqual(["mp3"]);
   // Where the second starts isn't known.

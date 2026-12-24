@@ -154,7 +154,7 @@ export function keepCuesClear(
   const tracks = video.textTracks;
   // Places cues now, by `place` as they show and at `events` of the video,
   // and by `measured` as the picture, the controls or `also` change size.
-  const follow = (place: () => void, measured: () => void, events: string[], also?: HTMLElement) => {
+  const follow = (place: (event?: Event) => void, measured: () => void, events: string[], also?: HTMLElement) => {
     const listening = new Set<TextTrack>();
     const listen = () => {
       for (let i = 0; i < (tracks?.length ?? 0); i++) {
@@ -207,25 +207,33 @@ export function keepCuesClear(
   const ruler = lifted ? cueRuler(video) : null;
   let clear = 0;
   let height = 0;
+  // How far up each cue's top is, in px. One showing stays there as others end.
+  let tops = new WeakMap<object, number>();
   // A film has some 1,500 cues: only those showing or about to are placed,
   // the rest as it gets to them.
-  const placeNear = () => {
+  const placeNear = (event?: Event) => {
+    if (event && event.type !== "timeupdate" && event.type !== "cuechange") tops = new WeakMap();
     const now = video.currentTime;
     for (let i = 0; i < (tracks?.length ?? 0); i++) {
       const near = tracks![i] ? cuesNear(tracks![i]!, now).filter(browserPlaces) : [];
       near.forEach((cue, n) => {
         if (!ruler || clear <= 0) return liftCue(cue, null);
-        // Above those before it that show with it, now or as it comes.
-        const at = Math.max(now, cue.startTime);
-        const under = near.slice(0, n).filter((other) => other.endTime > at);
-        const up = under.reduce((sum, other) => sum + ruler.height(other) + APART_PX, clear + ruler.height(cue));
-        liftCue(cue, 1 - up / height);
+        let top = cue.startTime <= now ? tops.get(cue) : undefined;
+        if (top === undefined) {
+          // Above those before it that show with it, now or as it comes.
+          const at = Math.max(now, cue.startTime);
+          const under = near.slice(0, n).filter((other) => other.endTime > at);
+          top = Math.max(clear, ...under.map((other) => (tops.get(other) ?? 0) + APART_PX)) + ruler.height(cue);
+          tops.set(cue, top);
+        }
+        liftCue(cue, 1 - top / height);
       });
     }
   };
   const measured = () => {
     ({ by: clear, height } = measure());
     ruler?.check();
+    tops = new WeakMap();
     placeNear();
   };
   // As it plays, and at once on a seek: before the cues there show.

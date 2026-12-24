@@ -194,7 +194,8 @@ Where profiles come from:
   codec is looked up in the part it was in: of files played one after the
   other, the one playing; of parts joined into one stream, the furthest
   the browser had read, then back to the one playing, as it refuses a
-  part's codec while the part before still plays. A stream asked for
+  part's codec while the part before still plays. What the one playing
+  sends too comes last: it plays there. A stream asked for
   because a codec was left out doesn't count towards the failures it gives
   up after. There are only so many codecs, so this ends in a stream that
   plays or in "The stream keeps failing".

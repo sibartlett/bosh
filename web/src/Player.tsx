@@ -176,6 +176,8 @@ interface Refused {
   video: string[];
   /** Of `audio`, those left out though the browser didn't say whose track it refused. */
   guessed: string[];
+  /** Where the furthest of them was, in ms: played past it without them, they're what was refused. */
+  guessedFrom: number;
 }
 
 /** hls.js's errors for a codec the browser won't take. */
@@ -432,8 +434,10 @@ export function PlayerPage(props: {
   const failures = useRef(0);
   // Codecs this browser failed to decode in this work: left out of the
   // profile asked with from then on, so the server converts them.
-  const refused = useRef<Refused>({ work, audio: [], video: [], guessed: [] });
-  if (refused.current.work !== work) refused.current = { work, audio: [], video: [], guessed: [] };
+  const refused = useRef<Refused>({ work, audio: [], video: [], guessed: [], guessedFrom: 0 });
+  if (refused.current.work !== work) {
+    refused.current = { work, audio: [], video: [], guessed: [], guessedFrom: 0 };
+  }
   // Where the stream playing now is, in ms; and where the next one takes over.
   const position = useRef<() => number>(() => 0);
   const [handoff, setHandoff] = useState<number | null>(null);
@@ -619,9 +623,10 @@ export function PlayerPage(props: {
    * work, and the server converts to another. The track the browser named,
    * else the audio first, then the video; never AAC or H.264, the last the
    * server converts to. Of several parts joined, those read by then, the
-   * furthest first: the next is read while this one plays. With the video
-   * left out, the audio left out on a guess before it wasn't it, and comes
-   * back. Whether there was one to leave out.
+   * furthest first: the next is read while this one plays. What the one
+   * playing sends too comes last, as it plays there. With the video left
+   * out, the audio left out on a guess before it wasn't it, and comes back.
+   * Whether there was one to leave out.
    */
   const refuse = (d: Decision, why: Failed, copy: CopyInfo | undefined, at: number): boolean => {
     const r = refused.current;
@@ -630,17 +635,22 @@ export function PlayerPage(props: {
     const audioTrack = copy?.audio_tracks.find((t) => t.id === (d.audio ?? copy.audio));
     const sent =
       d.method === "direct"
-        ? [{ audio: source?.audio ?? audioTrack, video: source?.video ?? { codec: copy?.video_codec } }]
+        ? [{ from: at, output: source ?? { audio: audioTrack, video: { codec: copy?.video_codec } } }]
         : outputsRead(d, at, why.read ?? at);
-    const candidates = sent.flatMap((out) =>
+    const playing = sent.at(-1);
+    const candidates = sent.flatMap(({ from, output }) =>
       (["audio", "video"] as const)
         .filter((kind) => !track || kind === track)
-        .map((kind) => [kind, out[kind]?.codec] as const),
+        .map((kind) => ({ kind, from, codec: output[kind]?.codec }))
+        .filter(({ kind, codec }) => output === playing?.output || codec !== playing?.output[kind]?.codec),
     );
-    for (const [kind, codec] of candidates) {
+    for (const { kind, from, codec } of candidates) {
       if (!canLeaveOut(kind, codec) || r[kind].includes(codec)) continue;
       if (kind === "audio") {
-        if (!track) r.guessed = [...r.guessed, codec];
+        if (!track) {
+          r.guessedFrom = r.guessed.length ? Math.max(r.guessedFrom, from) : from;
+          r.guessed = [...r.guessed, codec];
+        }
       } else {
         r.audio = r.audio.filter((c) => !r.guessed.includes(c));
         r.guessed = [];
@@ -1496,8 +1506,8 @@ export function PlayerPage(props: {
               }}
               onRecovered={(played) => {
                 failures.current = 0;
-                // It plays without them: guessed right.
-                if (active && played) refused.current.guessed = [];
+                // It plays without them, there: guessed right.
+                if (active && played && position.current() >= refused.current.guessedFrom) refused.current.guessed = [];
               }}
               onFailed={(at, why) => (active ? failed(at, d, why) : notReady())}
               onChange={stepped}
@@ -1948,7 +1958,7 @@ export function PlayerPage(props: {
               copy={copy}
               picture={source?.video ?? copy}
               audio={
-                audioTrack
+                audioTrack && (!source || source.audio)
                   ? audioLabel({
                       ...audioTrack,
                       language: source?.audio?.language ?? audioTrack.language,
@@ -2203,16 +2213,16 @@ function Playing(props: {
     let placed = decision.start_ms;
     // The furthest it had played, in ms, for the same reason as below.
     let playedTo = decision.start_ms;
-    // The furthest it had loaded, in seconds: an error can leave the browser saying nothing of it.
+    // The furthest it had loaded since it was last sought, in seconds: an error can leave the browser saying nothing of it.
     let loadedTo = 0;
     const partStart = () => (parts ? (parts[current]?.start_ms ?? 0) : 0);
     const position = () =>
       early ?? (started ? partStart() + (pending ?? Math.round(video.currentTime * 1000)) : decision.start_ms);
     where.current = position;
-    /** How far the stream has been read past where it plays, in ms: as the browser has it, else as it last said, if it's been nowhere else. */
+    /** How far the stream has been read past where it plays, in ms: as the browser has it, else as it last said. */
     const readTo = () => {
       const at = position();
-      const end = parts ? null : (bufferedEnd(video) ?? (sought ? null : loadedTo));
+      const end = parts ? null : (bufferedEnd(video) ?? loadedTo);
       return end === null ? at : Math.max(at, end * 1000);
     };
     /** Plays part `index` from `offset` ms into it. */
@@ -2422,7 +2432,7 @@ function Playing(props: {
       const stream = decision.method !== "direct";
       const read = readTo();
       const countable = outputsRead(decision, at, read).some(
-        (out) => canLeaveOut("audio", out.audio?.codec) || canLeaveOut("video", out.video?.codec),
+        ({ output }) => canLeaveOut("audio", output.audio?.codec) || canLeaveOut("video", output.video?.codec),
       );
       const justPlayed = Math.max(at, playedTo) - decision.start_ms < JUST_PLAYED_MS;
       const known = !sought && (!started || (!decision.adaptive && justPlayed));
@@ -2446,6 +2456,7 @@ function Playing(props: {
     const seeking = () => {
       // By the browser's own controls too, as in full screen on an iPhone.
       if (started && Math.abs(position() - placed) >= 1_000) sought = true;
+      loadedTo = bufferedEnd(video) ?? 0;
       measurer.interrupted();
     };
     const seeked = () => report(video.paused ? "paused" : "playing");
