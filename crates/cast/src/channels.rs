@@ -364,7 +364,9 @@ impl Casting {
         let channel = OnChannel::of(&row);
         let base = self.inner.listening.base_url(device.address).ok_or(CastError::Unreachable)?;
         let key = device.key();
-        if let Some(session) = self.moved_back(&key, row.id, caster.profile, asked) {
+        if cast.replaces.is_none()
+            && let Some(session) = self.moved_back(&key, row.id, caster.profile, asked)
+        {
             return Ok(ChannelStarted { session, device, channel });
         }
         // What the profile casts on the device now gives way to this: its
