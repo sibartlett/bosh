@@ -268,15 +268,64 @@ impl Casting {
     /// it until it ends. Should it not start, what played on the device
     /// goes on.
     pub async fn cast_channel(&self, who: ChannelCaster, cast: ChannelCast) -> Result<ChannelStarted, ChannelError> {
-        let casting = self.clone();
-        tokio::spawn(async move { casting.cast_channel_here(who, cast).await })
-            .await
-            .unwrap_or(Err(ChannelError::Cast(CastError::Failed("casting.failed.stopped"))))
+        let asked = Asked::note(self, &cast.device, who.caster.profile);
+        self.cast_asked(who, cast, asked).await
     }
 
-    /// Whether a newer cast than `cast_id` is starting on the device.
+    async fn cast_asked(
+        &self,
+        who: ChannelCaster,
+        cast: ChannelCast,
+        asked: Asked,
+    ) -> Result<ChannelStarted, ChannelError> {
+        let casting = self.clone();
+        let given_up = asked.given_up.clone();
+        tokio::spawn(async move { casting.cast_channel_here(who, cast, &asked).await })
+            .await
+            .unwrap_or(Err(CastError::Failed("casting.failed.stopped").into()))
+            // Whatever else kept it from playing, its caster stopped it.
+            .map_err(|err| if given_up.is_cancelled() { CastError::Stopped.into() } else { err })
+    }
+
+    /// Stop, from `profile`, where channels it cast to the device of `key`
+    /// haven't started: they're given up, however far they got, and what
+    /// the profile plays there meanwhile stops, as the channel one of them
+    /// was changing from. Whether there were any, given up before even: Stop
+    /// pressed again is no Stop of what another profile plays there. Another
+    /// profile's casts, starting or playing, are left alone.
+    pub(crate) fn stop_channels_asked(&self, key: &str, profile: Uuid) -> bool {
+        // In one look: none of them starts to play meanwhile.
+        let state = self.state();
+        let theirs = || state.asked_for.values().filter(|a| a.key == key && a.profile == profile);
+        if theirs().next().is_none() {
+            return false;
+        }
+        // What plays first, so it's stopped before its change is over, not
+        // told that its change failed.
+        for live in state.sessions.values() {
+            if live.device.key() == key && live.caster.profile == profile {
+                live.stop.cancel();
+            }
+        }
+        for asked in theirs() {
+            asked.given_up.cancel();
+        }
+        true
+    }
+
+    /// Whether a newer cast than `cast_id` is starting on the device, but
+    /// one stopped already.
     fn newer_starting(&self, key: &str, cast_id: u64) -> bool {
-        self.state().pending.get(key).is_some_and(|(id, _)| *id != cast_id)
+        self.state().pending.get(key).is_some_and(|(id, starting)| *id != cast_id && !starting.is_cancelled())
+    }
+
+    /// How a cast of `caster`'s that was stopped ends: the device is
+    /// stopped, unless a newer cast is starting there, as that may share
+    /// its app. That a film of the caster's own is loading there closes it
+    /// all the same, and ends the film: nothing else gives that up.
+    fn over_stopped(&self, key: &str, cast_id: u64, caster: Uuid) -> Over {
+        let own_film = self.state().starting.get(key).is_some_and(|(_, s)| s.channel.is_none() && s.caster == caster);
+        Over::Stopped(own_film || !self.newer_starting(key, cast_id))
     }
 
     /// The channel the cast of `session` is changing to on its device, and
@@ -313,6 +362,7 @@ impl Casting {
     ) -> Result<ChannelStarted, ChannelError> {
         let tuning = self.tuning()?;
         let (_, on) = self.channel_on(key, who.caster.profile).ok_or(CastError::NotFound)?;
+        let asked = Asked::note(self, key, who.caster.profile);
         let limit = self.inner.live_rules.live_limit(who.caster.profile, who.admin).await;
         if !limit.watch {
             return Err(ChannelError::NotAllowed);
@@ -325,10 +375,15 @@ impl Casting {
             .map_err(|err| ChannelError::Tune(TuneError::Live(err)))?
             .ok_or(CastError::NotFound)?;
         let cast = ChannelCast { device: key.to_owned(), channel: next, take_over, replaces: None };
-        self.cast_channel(who, cast).await
+        self.cast_asked(who, cast, asked).await
     }
 
-    async fn cast_channel_here(&self, who: ChannelCaster, cast: ChannelCast) -> Result<ChannelStarted, ChannelError> {
+    async fn cast_channel_here(
+        &self,
+        who: ChannelCaster,
+        cast: ChannelCast,
+        asked: &Asked,
+    ) -> Result<ChannelStarted, ChannelError> {
         let turned_off = self.state().turned_off;
         let tuning = self.tuning()?;
         if !self.inner.listening.reachable() {
@@ -440,6 +495,10 @@ impl Casting {
         // The device's own channel cast changing channel waits, should its
         // media or viewer end meanwhile, to see whether this one plays.
         let mut changing = Changing::mark(self, replaces, &key, caster.profile, &channel.name);
+        // Stopped already: nothing is tuned, or taken over, for it.
+        if asked.given_up.is_cancelled() {
+            return Err(CastError::Stopped.into());
+        }
         let watching = match tuning.watch(watch).await {
             Ok(watching) => watching,
             Err(TuneError::NoConnectionFree(busy)) => return Err(ChannelError::NoConnectionFree { channel, busy }),
@@ -454,13 +513,17 @@ impl Casting {
             return Err(CastError::Failed("casting.failed.noConversion").into());
         }
         let shown_to = Arc::new(HashSet::from([caster.profile]));
-        let ours = CancellationToken::new();
+        // Cancelled by a newer cast there, or as it's given up.
+        let ours = asked.given_up.child_token();
         let cast_id = {
             let mut state = self.state();
-            if state.casting != Some(true) || state.turned_off != turned_off {
+            let off = state.casting != Some(true) || state.turned_off != turned_off;
+            // Stopped while it was tuned: its connection goes at once.
+            if off || ours.is_cancelled() {
                 drop(state);
                 let _ = tuning.leave(caster.profile, session, true);
-                return Err(CastError::Failed("casting.failed.turnedOff").into());
+                let why = if off { CastError::Failed("casting.failed.turnedOff") } else { CastError::Stopped };
+                return Err(why.into());
             }
             state.next_cast += 1;
             let id = state.next_cast;
@@ -468,6 +531,7 @@ impl Casting {
                 before.cancel();
             }
             let starting = Starting {
+                caster: caster.profile,
                 work: Uuid::nil(),
                 title: channel.label(),
                 shown_to: shown_to.clone(),
@@ -519,12 +583,28 @@ impl Casting {
                 state.starting.remove(&key);
             }
             let off = state.casting != Some(true) || state.turned_off != turned_off;
-            let loaded = match loaded {
-                Ok((player, _)) if off => {
-                    stopping = Some(player);
-                    Err(Some(CastError::Failed("casting.failed.turnedOff")))
+            // Stopped, or casting turned off, before it played: as the
+            // device answered, even.
+            let ended = if off {
+                Some(CastError::Failed("casting.failed.turnedOff"))
+            } else {
+                asked.given_up.is_cancelled().then_some(CastError::Stopped)
+            };
+            let loaded = match (loaded, ended) {
+                (Ok((player, _)), Some(why)) => {
+                    // A newer cast loading there may share its app: left to it.
+                    if off || !state.pending.contains_key(&key) {
+                        stopping = Some(player);
+                    } else {
+                        player.leave();
+                    }
+                    Err(Some(why))
                 }
-                Ok(loaded) => {
+                (Err(_), Some(why)) => Err(Some(why)),
+                (Err(err), None) => Err(err),
+                (Ok(loaded), None) => {
+                    // It plays: Stop is its follower's from here.
+                    state.asked_for.remove(&asked.id);
                     if let Some((_, before)) = state.playing.insert(key.clone(), (cast_id, ours.clone())) {
                         before.cancel();
                     }
@@ -550,8 +630,6 @@ impl Casting {
                     );
                     Ok(loaded)
                 }
-                Err(_) if off => Err(Some(CastError::Failed("casting.failed.turnedOff"))),
-                Err(err) => Err(err),
             };
             menu::changed(&state, &key);
             loaded
@@ -564,12 +642,16 @@ impl Casting {
             Err(err) => {
                 let _ = tuning.leave(caster.profile, session, true);
                 // Google's player left open by a try that didn't play is
-                // closed, unless a cast plays there or a newer one comes.
+                // closed, unless a cast plays there or a newer one comes. One
+                // that was stopped may play yet, in place of what played
+                // there before: only a newer one keeps it open.
+                let given_up = asked.given_up.is_cancelled();
                 let app = launched.lock().unwrap_or_else(PoisonError::into_inner).clone();
                 if let Some(app) = app {
                     let free = || {
                         let state = self.state();
-                        !state.playing.contains_key(&key) && !state.pending.contains_key(&key)
+                        let plays = state.playing.get(&key).is_some_and(|(id, _)| !given_up || *id > cast_id);
+                        !plays && !state.pending.contains_key(&key)
                     };
                     if free() {
                         crate::googlecast::player::close(device.address, &app, free).await;
@@ -641,6 +723,39 @@ impl Casting {
                 }
             }
         })
+    }
+}
+
+/// A channel cast asked for, until it plays.
+pub(crate) struct AskedFor {
+    key: String,
+    profile: Uuid,
+    given_up: CancellationToken,
+}
+
+/// Notes a channel cast from the moment it's asked for until it plays or
+/// fails, so a Stop meanwhile finds it.
+struct Asked {
+    casting: Casting,
+    id: u64,
+    /// Cancelled by its caster's Stop.
+    given_up: CancellationToken,
+}
+
+impl Asked {
+    fn note(casting: &Casting, key: &str, profile: Uuid) -> Self {
+        let given_up = CancellationToken::new();
+        let mut state = casting.state();
+        state.next_cast += 1;
+        let id = state.next_cast;
+        state.asked_for.insert(id, AskedFor { key: key.to_owned(), profile, given_up: given_up.clone() });
+        Self { casting: casting.clone(), id, given_up }
+    }
+}
+
+impl Drop for Asked {
+    fn drop(&mut self) {
+        self.casting.state().asked_for.remove(&self.id);
     }
 }
 
@@ -789,6 +904,11 @@ async fn settle(
     let mut to = None;
     let mut settle = tokio::time::interval(SETTLE_EVERY);
     loop {
+        // Stopped with its change, which is over as it's given up: it didn't
+        // fail.
+        if stop.is_cancelled() {
+            return Settled::Over(casting.over_stopped(&f.key, f.cast_id, f.caster.profile));
+        }
         match casting.changing_to(f.session) {
             // Its change is over: read once.
             Some((changing, Some(played))) => {
@@ -814,7 +934,7 @@ async fn settle(
         tokio::select! {
             biased;
             () = superseded.cancelled() => return Settled::Over(Over::Superseded),
-            () = stop.cancelled() => return Settled::Over(Over::Stopped(true)),
+            () = stop.cancelled() => {}
             ending = waiting.endings.recv() => match ending {
                 // Its change took its place: it waits on, ended.
                 Ok(ending) if ending.session == f.session && ending.reason == EndReason::Replaced && to.is_some() => ended = true,
@@ -823,7 +943,7 @@ async fn settle(
                 Err(broadcast::error::RecvError::Closed) => return Settled::Over(Over::Why(StopReason::Lost, ended)),
             },
             command = waiting.commands.recv(), if *waiting.commanded => match command {
-                Some(Control::Stop) => return Settled::Over(Over::Stopped(true)),
+                Some(Control::Stop) => return Settled::Over(casting.over_stopped(&f.key, f.cast_id, f.caster.profile)),
                 Some(_) => {}
                 None => *waiting.commanded = false,
             },
@@ -851,12 +971,12 @@ impl ChannelFollowing {
         let mut ask = tokio::time::interval(ASK_EVERY);
         player.ask_volume().await;
         let mut commanded = true;
+        let stopped = || casting.over_stopped(&following.key, cast_id, caster.profile);
         // Why the viewer ended, once it's known: `true`, it's ended.
         let ended_why = |gone: Gone| match gone {
             // Its caster ended the session itself: its remote's Stop,
-            // without the device menu. A newer cast loading there may share
-            // its app: the device is left to it.
-            Gone::Ended(EndReason::Left) => Over::Stopped(!casting.newer_starting(&following.key, cast_id)),
+            // without the device menu.
+            Gone::Ended(EndReason::Left) => stopped(),
             Gone::Ended(reason) => match StopReason::of(&reason, caster.profile) {
                 Some(why) => Over::Why(why, true),
                 // Ended by another viewer of the caster's on the device:
@@ -869,7 +989,7 @@ impl ChannelFollowing {
             tokio::select! {
                 biased;
                 () = superseded.cancelled() => break Over::Superseded,
-                () = stop.cancelled() => break Over::Stopped(true),
+                () = stop.cancelled() => break stopped(),
                 ending = endings.recv() => match ending {
                     // Replaced by its own change of channel, which hasn't
                     // played yet: whether it does says what this one was.
@@ -941,7 +1061,7 @@ impl ChannelFollowing {
                 },
                 command = commands.recv(), if commanded => match command {
                     Some(Control::Volume(percent)) => { player.set_volume(percent.min(100)).await; }
-                    Some(Control::Stop) => break Over::Stopped(true),
+                    Some(Control::Stop) => break stopped(),
                     // A channel plays from live: no pause or seek.
                     Some(Control::Play | Control::Pause | Control::Seek(_)) => {}
                     None => commanded = false,

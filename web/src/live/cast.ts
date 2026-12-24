@@ -77,6 +77,8 @@ export type Cast =
   | { kind: "busy"; connections: Busy[]; channel: CastChannel | null }
   | { kind: "offline" }
   | { kind: "pairing"; device: string }
+  /** This profile's Stop gave it up, from here or another remote. */
+  | { kind: "stopped" }
   | { kind: "failed"; message: string; status: number };
 
 type Failure =
@@ -98,6 +100,7 @@ function answered(
     return { kind: "busy", connections: failure.details?.connections ?? [], channel: failure.details?.channel ?? null };
   if (failure?.code === "pairing_needed") return { kind: "pairing", device: failure.details?.device?.name ?? "" };
   if (response.status === 503 && failure?.details?.reason === "offline") return { kind: "offline" };
+  if (failure?.code === "cast_failed" && failure.details?.reason === "stopped") return { kind: "stopped" };
   return { kind: "failed", message: failure?.message ?? response.statusText, status: response.status };
 }
 

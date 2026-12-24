@@ -3487,6 +3487,16 @@ html.tv .lv-jump {
   opacity: 1;
   pointer-events: auto;
 }
+/* Why Stop didn't stop it is said over the guide too. */
+.lv-player.is-remote .lv-cornered {
+  z-index: 6;
+}
+/* On a phone what's under it wraps onto rows of its own. */
+@media (max-width: 680px) {
+  .lv-player.is-remote:not(.mini) .lv-cornered {
+    bottom: 200px;
+  }
+}
 .lv-castframe-mark {
   display: none;
 }

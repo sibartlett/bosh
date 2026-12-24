@@ -159,6 +159,8 @@ impl Target for CastTarget {
                 Command::Seek { position_ms } => {
                     casting.control_device(&self.key, Control::Seek(position_ms), from).await
                 }
+                // A channel of theirs still starting there is given up.
+                Command::Stop if casting.stop_channels_asked(&self.key, from.profile) => Ok(()),
                 Command::Stop => casting.control_device(&self.key, Control::Stop, from).await,
                 // On a channel, channel up and down.
                 Command::Next | Command::Previous if casting.channel_caster(&self.key).is_some() => {
@@ -185,9 +187,11 @@ pub(crate) fn target_error(err: CastError) -> TargetError {
         CastError::NotFound => TargetError::Said(Refusal::NotFound, said(&err)),
         CastError::TooMany(wait) => TargetError::Said(Refusal::TooMany(wait), said(&err)),
         CastError::Store(_) => TargetError::Said(Refusal::Broken, said(&err)),
-        CastError::Failed(_) | CastError::Superseded | CastError::WrongPin | CastError::Invalid(_) => {
-            TargetError::Said(Refusal::Failed, said(&err))
-        }
+        CastError::Failed(_)
+        | CastError::Superseded
+        | CastError::Stopped
+        | CastError::WrongPin
+        | CastError::Invalid(_) => TargetError::Said(Refusal::Failed, said(&err)),
     }
 }
 
@@ -201,6 +205,9 @@ pub(crate) fn said(err: &CastError) -> Text {
         CastError::Failed(why) => Text::new("casting.said.didntPlay").with_words("why", Text::new(why)),
         CastError::Superseded => {
             Text::new("casting.said.didntPlay").with_words("why", Text::new("casting.failed.replaced"))
+        }
+        CastError::Stopped => {
+            Text::new("casting.said.didntPlay").with_words("why", Text::new("casting.failed.stopped"))
         }
         CastError::TooMany(_) => Text::new("casting.tooManyTries"),
         CastError::KeepsVolume => Text::new("casting.keepsVolume"),

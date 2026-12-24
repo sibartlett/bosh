@@ -161,6 +161,10 @@ pub(crate) fn cast_error(err: CastError) -> Response {
             .into_response(),
         CastError::Unreachable => ApiError::new(ErrorCode::CastUnreachable, "casting.unreachable").into_response(),
         CastError::Superseded => ApiError::new(ErrorCode::CastFailed, "casting.didntPlay").into_response(),
+        // Not a failure: its caster's Stop, from any of their remotes.
+        CastError::Stopped => ApiError::new(ErrorCode::CastFailed, "casting.didntPlay")
+            .with_details(serde_json::json!({ "reason": "stopped" }))
+            .into_response(),
         CastError::Failed(why) => {
             tracing::info!("a cast didn't play: {}", i18n::Text::new(why));
             ApiError::new(ErrorCode::CastFailed, "casting.didntPlay").into_response()
@@ -517,7 +521,7 @@ fn channel_started(started: cast::ChannelStarted) -> Response {
         (status = 409, description = "`no_connection_free`: `details.connections` says what holds each, and `details.channel` what was asked for; or `pairing_needed`: `details.device` names the device", body = ApiError),
         (status = 422, description = "There's no transcoder to send the channel", body = ApiError),
         (status = 429, description = "Too many casts to the device", body = ApiError),
-        (status = 503, description = "`cast_unreachable`, `cast_failed`, the channel is offline (`details.reason`: `offline`), or the transcoder can't make its HLS", body = ApiError),
+        (status = 503, description = "`cast_unreachable`, `cast_failed` (`details.reason`: `stopped`, when its caster stopped it), the channel is offline (`details.reason`: `offline`), or the transcoder can't make its HLS", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
@@ -563,7 +567,7 @@ pub(crate) async fn cast_channel(
         (status = 403, description = "Not the household's account, or the profile doesn't watch Live TV", body = ApiError),
         (status = 404, description = "No channel the profile cast plays on that device", body = ApiError),
         (status = 409, description = "`no_connection_free`: the device stays on its channel; or `pairing_needed`: `details.device` names the device", body = ApiError),
-        (status = 503, description = "`cast_failed`, or the channel is offline", body = ApiError),
+        (status = 503, description = "`cast_failed` (`details.reason`: `stopped`, when its caster stopped it), or the channel is offline", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
@@ -653,5 +657,14 @@ mod tests {
         let body = response.into_body().collect().await.unwrap().to_bytes();
         let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!((&body["code"], &body["details"]["device"]["name"]), (&"pairing_needed".into(), &"Den".into()));
+    }
+
+    #[tokio::test]
+    async fn a_cast_its_caster_stopped_says_so() {
+        let response = cast_error(CastError::Stopped);
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!((&body["code"], &body["details"]["reason"]), (&"cast_failed".into(), &"stopped".into()));
     }
 }

@@ -2453,6 +2453,7 @@
     cast: null,
     changing: false,
     changeT: 0,
+    notice: "",
   };
   const lp = document.createElement("section");
   lp.className = "player lv-player";
@@ -2922,6 +2923,7 @@
     LP.behind = 0;
     LP.failedOver = false;
     LP.smallHolds = false;
+    LP.notice = "";
     clearInterval(LP.timer);
     if (!S.recent.includes(c.id)) S.recent = [c.id, ...S.recent].slice(0, 6);
     if (["cast-taken-over", "cast-taken-back", "cast-offline", "cast-lost", "cast-change-failed"].includes(sample)) {
@@ -2940,7 +2942,12 @@
     else if (c.offline) LP.state = "offline";
     else if (noConnFor(c)) LP.state = "no-connection";
     else if (sample === "cast-changing") castStarting(c.id, to, true);
-    else if (!plays) castStarting(c.id, to);
+    // It plays on, as Stop (or Watch here) didn't stop it: the remote stays and says why (the client, for 8 seconds).
+    else if (sample === "cast-stop-failed") {
+      startCast(c.id, to);
+      LP.notice = "Can’t reach the server. Check that it’s running, then try again.";
+      say(LP.notice);
+    } else if (!plays) castStarting(c.id, to);
     document.body.classList.add("player-full");
     lp.hidden = false;
     drawPlayer();
@@ -3008,6 +3015,7 @@
       <div class="p-center lv-onair">
         <div class="lv-onair-box">${onairInner()}</div>
       </div>
+      <div class="p-cornered lv-cornered"><p class="p-notice"${LP.notice ? "" : " hidden"}>${esc(LP.notice)}</p></div>
       <div class="p-bottom">
         <div class="lv-castbar">
           <span class="lv-islive"><i aria-hidden="true"></i>Live</span>
@@ -4203,6 +4211,7 @@
     <a href="#live/watch/seven/on-1">The player as Kitchen TV’s remote</a>
     <a href="#live/watch/seven/on-0">The remote for an Apple TV (no volume)</a>
     <a href="#live/watch/public/on-1/state-cast-changing">Channel up: starting 13.1 Public 13</a>
+    <a href="#live/watch/seven/on-1/state-cast-stop-failed">Stop or Watch here that didn’t stop Kitchen TV</a>
     <a href="#live/watch/seven/on-1" data-lv-mock-menu>The cast menu with a channel in Now playing</a>
     <a href="#live/watch/seven/on-1" data-lv-mock-mini="0">The small player as the remote</a>
     <a href="#live/watch/seven/on-1" data-lv-mock-castguide>The guide while Seven plays on Kitchen TV</a>

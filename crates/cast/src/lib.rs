@@ -106,6 +106,9 @@ pub enum CastError {
     /// A newer cast to the device took its place before it played.
     #[error("a newer cast to the device took its place")]
     Superseded,
+    /// Its caster stopped it before it played.
+    #[error("it was stopped before it played")]
+    Stopped,
     #[error("the device keeps its volume to itself")]
     KeepsVolume,
     #[error("the PIN was wrong")]
@@ -354,6 +357,9 @@ pub(crate) struct State {
     playing: HashMap<String, (u64, CancellationToken)>,
     /// The casts playing, by their session.
     sessions: HashMap<Uuid, casts::Live>,
+    /// Channel casts asked for that don't play yet, by a number of their
+    /// own: Stop gives them up ([`Casting::stop_channels_asked`]).
+    asked_for: HashMap<u64, channels::AskedFor>,
     /// Channel casts changing channel on their device, by their session:
     /// the change, until the cast's follower has read how it came out.
     changing: HashMap<Uuid, channels::Change>,
@@ -458,20 +464,19 @@ impl Casting {
     /// casts playing stop and those starting give up.
     pub async fn set_casting(&self, on: bool) -> Result<(), CastError> {
         store::set_casting(&self.inner.db, on).await?;
-        let stopping: Vec<CancellationToken> = {
+        {
             let mut state = self.state();
             state.casting = Some(on);
-            if on {
-                Vec::new()
-            } else {
+            if !on {
                 state.kept.forget_found();
                 state.turned_off += 1;
-                let starting = state.pending.values().map(|(_, token)| token.clone());
-                state.sessions.values().map(|live| live.stop.clone()).chain(starting).collect()
+                // In one look: what plays stops its device only where
+                // nothing newer is starting there.
+                let starting = state.pending.values().map(|(_, token)| token);
+                for stop in state.sessions.values().map(|live| &live.stop).chain(starting) {
+                    stop.cancel();
+                }
             }
-        };
-        for stop in stopping {
-            stop.cancel();
         }
         self.sync_targets().await;
         Ok(())
