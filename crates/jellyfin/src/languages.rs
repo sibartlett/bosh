@@ -149,10 +149,17 @@ pub(crate) fn code_of(code: &str) -> String {
     language(code).map_or_else(|| code.to_owned(), |(_, _, b, _)| (*b).to_owned())
 }
 
+/// Every code of each language asked for, as files' tracks and subtitle
+/// files' names may have it, in lower case, each with the region asked
+/// (`pt-BR` is `por-br` too); one that isn't in the list, as it is.
+pub(crate) fn every_code(asked: &[String]) -> Vec<String> {
+    asked.iter().flat_map(|code| codes_of(code)).collect()
+}
+
 /// Every code of the language `code` is one of, in lower case, each with
 /// `code`'s region (`pt-BR` is `por-br` too); `code` alone where it isn't
 /// in the list.
-pub(crate) fn codes_of(code: &str) -> Vec<String> {
+fn codes_of(code: &str) -> Vec<String> {
     let code = code.trim().to_lowercase();
     let (base, region) = code.split_at(code.find('-').unwrap_or(code.len()));
     match language(base) {

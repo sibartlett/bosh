@@ -616,7 +616,7 @@ pub struct Hub {
 /// a row, and each would have every client ask for Home again.
 pub const HOME_CHANGED_EVERY: Duration = Duration::from_secs(10);
 
-/// How often edits to works' details and pictures are told at most: a tool
+/// How often edits to works' details, labels and pictures are told at most: a tool
 /// that goes through a library edits one after another, and each telling
 /// has every open page read its titles again.
 pub const EDITS_TOLD_EVERY: Duration = Duration::from_secs(10);
@@ -744,8 +744,8 @@ impl Hub {
         seq
     }
 
-    /// Tells of a work in `libraries` (none: in no library) whose details
-    /// or pictures an administrator edited, as [`Hub::works_settled`] does:
+    /// Tells of a work in `libraries` (none: in no library) whose details,
+    /// labels or pictures an administrator edited, as [`Hub::works_settled`] does:
     /// at once, unless one was told less than [`EDITS_TOLD_EVERY`] ago, when
     /// all that are edited until that's passed are told as one.
     pub(crate) fn works_edited(&self, libraries: &[Uuid]) {

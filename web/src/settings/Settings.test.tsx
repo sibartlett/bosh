@@ -1527,11 +1527,12 @@ test("on a TV the list of settings ends at the screen's foot, and keeps its plac
     const link = await screen.findByRole("link", { name: "Network" });
     await waitFor(() => expect(document.activeElement).toBe(link));
     expect(list().style.getPropertyValue("--list-top")).toBe("76px");
-    // A page with addresses of its own draws the list anew.
+    // Kept as it is, on the area gone to.
     list().scrollTop = 130;
     const before = list();
     await userEvent.click(screen.getByRole("link", { name: "Moving in" }));
-    await waitFor(() => expect(list()).not.toBe(before));
+    await waitFor(() => expect(document.querySelector("[data-tv=list] [aria-current]")?.textContent).toBe("Moving in"));
+    expect(list()).toBe(before);
     // Its link, 50 down the list, whole with room for its ring.
     expect(list().scrollTop).toBe(38);
     // Out of it with nothing chosen, it's back to the page's own link.

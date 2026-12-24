@@ -125,6 +125,10 @@ pub enum ErrorCode {
     /// A request for what's here already, or that the profile already
     /// asked for (automation.md#errors).
     AlreadyHere,
+    /// A smart collection or playlist can't be made a list: this version
+    /// of the server can't read its rule, which stays as it is
+    /// (catalog.md#smart-rules).
+    RuleUnreadable,
     /// Radarr or Sonarr can't be reached, so nothing was done;
     /// `details.connection` names it (automation.md#errors).
     ConnectionDown,
@@ -148,6 +152,7 @@ impl ErrorCode {
             | Self::PasskeyRefused
             | Self::PlexRefused
             | Self::PlexNotOwned
+            | Self::RuleUnreadable
             | Self::NoLibrary => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Unauthorized | Self::TwoStep => StatusCode::UNAUTHORIZED,
             Self::Forbidden
@@ -242,12 +247,15 @@ impl ApiError {
     }
 
     /// A catalog's refusal as the API says it: a field or a smart rule
-    /// that can't be used is `invalid` (422), said where it's wrong; `None`
-    /// for the server's own failure, which the caller logs and words.
+    /// that can't be used is `invalid` (422), said where it's wrong, and one
+    /// this version can't read `rule_unreadable`; `None` for the server's own failure, which the caller logs and words.
     pub fn from_catalog(err: &catalog::CatalogError) -> Option<Self> {
         match err {
             catalog::CatalogError::Invalid { field, why } => Some(Self::invalid(field, *why)),
             catalog::CatalogError::Rule(problem) => Some(Self::rule(problem)),
+            catalog::CatalogError::RuleUnreadable => {
+                Some(Self::new(ErrorCode::RuleUnreadable, "catalog.rules.unreadable"))
+            }
             _ => None,
         }
     }

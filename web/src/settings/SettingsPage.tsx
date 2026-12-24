@@ -3,13 +3,12 @@
 // area open, or on phones the list as a page of its own. Loaded on demand.
 // Only areas that are built are listed: Settings → Logs reads the server's
 // and the transcoder's logs (settings/logs).
-import type { ReactNode } from "react";
-import { Navigate, NavLink, Route, Routes, useLocation, useParams } from "react-router";
+import { Navigate, NavLink, Outlet, Route, Routes, useLocation, useParams } from "react-router";
 import { DnsNotice } from "./DnsNotice";
 import { useQuery } from "@tanstack/react-query";
 import { isAdmin, type Me } from "../api";
 import { useTranslation } from "react-i18next";
-import { cx, EmptyState, Icon, PHONE, useMediaQuery, usePageTitle } from "../ui";
+import { cx, EmptyState, Icon, LoadBoundary, PHONE, useMediaQuery, usePageTitle } from "../ui";
 import { areaLine, areaName, groupName, groups, isArea, type AreaId } from "./areas";
 import { Announcer } from "./common";
 import { LogsArea } from "./logs/LogsArea";
@@ -42,113 +41,31 @@ export default function SettingsPage({ me }: { me: Me }) {
     );
   }
   return (
-    <Announcer>
+    <>
       <DnsNotice />
       <Routes>
         <Route index element={<Index />} />
-        <Route
-          path="connections/smtp"
-          element={
-            <Beside area="connections">
-              <MailPage />
-            </Beside>
-          }
-        />
-        <Route
-          path="connections/smtp/edit"
-          element={
-            <Beside area="connections">
-              <MailPage edit />
-            </Beside>
-          }
-        />
-        <Route
-          path="libraries/new"
-          element={
-            <Beside area="libraries">
-              <LibraryPage id={null} />
-            </Beside>
-          }
-        />
-        <Route
-          path="libraries/match"
-          element={
-            <Beside area="libraries">
-              <NeedsMatchPage />
-            </Beside>
-          }
-        />
-        <Route
-          path="libraries/problems"
-          element={
-            <Beside area="libraries">
-              <ProblemsPage />
-            </Beside>
-          }
-        />
-        <Route path="libraries/:id" element={<LibraryById />} />
-        <Route
-          path="users/*"
-          element={
-            <Beside area="users">
-              <UsersArea me={me} />
-            </Beside>
-          }
-        />
-        <Route
-          path="live-tv/*"
-          element={
-            <Beside area="live-tv">
-              <LiveSettings />
-            </Beside>
-          }
-        />
-        <Route
-          path="notifications/new/:service"
-          element={
-            <Beside area="notifications">
-              <NotifierArea />
-            </Beside>
-          }
-        />
-        <Route
-          path="automation/*"
-          element={
-            <Beside area="automation">
-              <AutomationArea />
-            </Beside>
-          }
-        />
-        <Route
-          path="moving-in/*"
-          element={
-            <Beside area="moving-in">
-              <MovingInArea me={me} />
-            </Beside>
-          }
-        />
-        <Route
-          path="logs/*"
-          element={
-            <Beside area="logs">
-              <LogsArea />
-            </Beside>
-          }
-        />
-        <Route
-          path="network/address"
-          element={
-            <Beside area="network">
-              <AddressPage />
-            </Beside>
-          }
-        />
         {/* Activity was an area here once: its old addresses still find it. */}
         <Route path="activity/*" element={<ActivityMoved />} />
-        <Route path=":area" element={<AreaById />} />
+        <Route element={<Beside />}>
+          <Route path="connections/smtp" element={<MailPage />} />
+          <Route path="connections/smtp/edit" element={<MailPage edit />} />
+          <Route path="libraries/new" element={<LibraryPage id={null} />} />
+          <Route path="libraries/match" element={<NeedsMatchPage />} />
+          <Route path="libraries/problems" element={<ProblemsPage />} />
+          <Route path="libraries/:id" element={<LibraryById />} />
+          <Route path="users/*" element={<UsersArea me={me} />} />
+          <Route path="live-tv/*" element={<LiveSettings />} />
+          <Route path="notifications/new/:service" element={<NotifierArea />} />
+          <Route path="automation/*" element={<AutomationArea />} />
+          <Route path="moving-in/*" element={<MovingInArea me={me} />} />
+          <Route path="logs/*" element={<LogsArea />} />
+          <Route path="network/address" element={<AddressPage />} />
+          <Route path=":area" element={<AreaById />} />
+        </Route>
         <Route path="*" element={<Navigate to="/settings" replace />} />
       </Routes>
-    </Announcer>
+    </>
   );
 }
 
@@ -175,23 +92,13 @@ function ActivityMoved() {
   return <Navigate to={`${rest ? `/activity/${rest}` : "/activity"}${search}${hash}`} replace />;
 }
 
-function AreaById() {
-  const { area } = useParams();
-  if (!isArea(area)) return <Navigate to="/settings" replace />;
-  return <Beside area={area}>{body(area)}</Beside>;
-}
-
 function LibraryById() {
   const { id } = useParams();
-  return (
-    <Beside area="libraries">
-      <LibraryPage id={id ?? null} />
-    </Beside>
-  );
+  return <LibraryPage id={id ?? null} />;
 }
 
-function body(area: AreaId): ReactNode {
-  switch (area) {
+function AreaById() {
+  switch (useParams().area) {
     case "libraries":
       return <LibrariesArea />;
     case "playback":
@@ -209,22 +116,34 @@ function body(area: AreaId): ReactNode {
     case "other-apps":
       return <OtherAppsArea />;
     default:
-      // Areas with routes of their own.
+      // No area. Those not here have routes of their own.
       return <Navigate to="/settings" replace />;
   }
 }
 
-/** The side list beside an area; on phones, the area alone. */
-function Beside({ area, children }: { area: AreaId; children: ReactNode }) {
-  const { t } = useTranslation("settings");
-  usePageTitle(t("window", { area: areaName(area) }));
+/**
+ * The side list, kept from one page to the next, beside the page open; on
+ * phones, the page alone. Each address starts its page afresh, so a failure
+ * shown for one is left behind on moving to another.
+ */
+function Beside() {
+  const { t } = useTranslation(["settings", "shell"]);
+  const { pathname } = useLocation();
+  // As the routes match, whatever the case.
+  const area = pathname.split("/")[2]?.toLowerCase();
+  const current = isArea(area) ? area : null;
+  usePageTitle(current ? t("window", { area: areaName(current) }) : t("title"));
   return (
     <div className="grid gap-section wide:grid-cols-[15rem_minmax(0,1fr)]">
       <div className="max-wide:hidden">
-        <Nav current={area} />
+        <Nav current={current} />
       </div>
       <div className="min-w-0" data-nav-rows="">
-        {children}
+        <LoadBoundary key={pathname} what={t("shell:loads.settings")}>
+          <Announcer>
+            <Outlet />
+          </Announcer>
+        </LoadBoundary>
       </div>
     </div>
   );
@@ -235,7 +154,7 @@ function Nav({ current }: { current: AreaId | null }) {
   // Automation is listed once Radarr or Sonarr is connected (Connections offers the first), or while it's open.
   const connections = useQuery(connectionsQuery);
   const services = useQuery(policies);
-  const list = useAreaList();
+  const list = useAreaList(current);
   const listed = (id: AreaId) =>
     id === "notifications"
       ? current === id || services.data?.some((v) => v.configured || v.audience !== "off")

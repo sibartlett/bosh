@@ -1,7 +1,8 @@
 //! What moving in from Plex writes beyond what an administrator can
 //! (moving-in.md#the-librarys-care): a picture chosen or uploaded on Plex,
 //! as the owner's choice with no address to fetch it from again; a
-//! collection's sort title; Plex's intro and credits markers on
+//! collection's titles, but for those gone meanwhile, and its sort title;
+//! Plex's intro and credits markers on
 //! a copy's file, where it has none of its own; a work's date added, where
 //! Plex's is earlier; and the lookups the move needs to find shows, seasons
 //! and works in a library.
@@ -68,6 +69,27 @@ impl Catalog {
             out.extend(rows);
         }
         Ok(out)
+    }
+
+    /// Those of `works` in any library here.
+    pub async fn works_here(&self, works: &[Uuid]) -> Result<HashSet<Uuid>, CatalogError> {
+        let ids = ids_json(works);
+        let here = sqlx::query_scalar!(
+            r#"SELECT DISTINCT work_id AS "w!: Uuid" FROM library_works
+               WHERE work_id IN (SELECT unhex(value) FROM json_each(?1))"#,
+            ids
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(here.into_iter().collect())
+    }
+
+    /// [`Catalog::add_to_collection`], leaving out those of `works` gone
+    /// from the collection's library by now, the write held, rather than
+    /// refusing them all. `None` if there's no such collection. How many
+    /// were left out.
+    pub async fn bring_to_collection(&self, id: Uuid, works: &[Uuid]) -> Result<Option<usize>, CatalogError> {
+        Ok(self.add_those(id, works, None, true).await?.map(|(_, left_out)| left_out))
     }
 
     /// Makes `value` the owner's for `work`'s `field`, as

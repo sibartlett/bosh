@@ -11,6 +11,10 @@
 // chosen on its row, focus on the first); then the server checks the rule,
 // and what it refuses is a notice at the rule's head in its words, with
 // its fix when it has one, and the row itself marked with the same words.
+//
+// A rule this version of the server can't read stays as it is: a notice is
+// in the builder's place, and Save leaves the rule alone, until Give it a
+// new rule.
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -42,6 +46,7 @@ import {
   change,
   collectionQuery,
   libraryCollectionsQuery,
+  madeKind,
   playlistQuery,
   refreshCollections,
   refreshPlaylists,
@@ -68,6 +73,7 @@ import {
   complete,
   type Rule,
 } from "./rules";
+import { UnreadableRule } from "./UnreadableRule";
 import "./collections.css";
 
 /** What the editor makes or changes. */
@@ -81,13 +87,20 @@ export function NewCollectionPage({ me }: { me: Me }) {
 
 export function EditCollectionPage({ me }: { me: Me }) {
   const { id = "" } = useParams();
+  const [search] = useSearchParams();
   const info = useQuery(collectionQuery(id));
   if (!isAdmin(me) || (info.error instanceof Failure && info.error.status === 404)) return <NothingHere />;
   // Read again while it's edited, a failure leaves what's typed where it is.
   if (info.error && !info.data) return <Problem error={info.error} retry={() => void info.refetch()} />;
   if (!info.data) return <Spinner />;
   return (
-    <Editor key={id} me={me} target={{ kind: "collection", library: info.data.library, id }} collection={info.data} />
+    <Editor
+      key={id}
+      me={me}
+      target={{ kind: "collection", library: info.data.library, id }}
+      collection={info.data}
+      startSmart={search.get("rule") === "1"}
+    />
   );
 }
 
@@ -130,7 +143,7 @@ function Editor(props: {
   target: Target;
   collection?: Collection;
   playlist?: Playlist;
-  /** Opens on Whatever a rule finds (Make it update itself). */ startSmart?: boolean;
+  /** Opens on Whatever a rule finds (Make it update itself, Give it a new rule). */ startSmart?: boolean;
 }) {
   const { t } = useTranslation("collections");
   const { me, target } = props;
@@ -152,13 +165,17 @@ function Editor(props: {
     enabled: pinnable,
   });
   const existingRule = props.collection?.made?.rule ?? props.playlist?.rule;
+  const wasSmart = props.collection ? madeKind(props.collection) === "smart" : !!props.playlist?.smart;
+  const unreadable = !!(props.collection?.made ?? props.playlist)?.rule_unreadable;
+  // A rule that can't be read is kept as it is, whatever else is saved, till it's given a new one here.
+  const [keepsRule, setKeepsRule] = useState(unreadable && !props.startSmart);
   // A tool that keeps the collection puts back what's changed here.
   const keptBy = props.collection ? toolName(props.collection, t) : null;
   const kinds = kindsFor(target, library?.kind);
   const [name, setName] = useState(existing?.title ?? "");
   const [summary, setSummary] = useState(props.collection?.summary ?? "");
   const [smart, setSmart] = useState<boolean>(
-    props.startSmart || (existing ? !!existingRule : target.kind === "collection" && usesServerTransport()),
+    props.startSmart || (existing ? wasSmart : target.kind === "collection" && usesServerTransport()),
   );
   const [rule, setRule] = useState<Rule>(() => (existingRule ? readRule(existingRule) : newRule(kinds[0] ?? "movie")));
   const [onHome, setOnHome] = useState(!!props.collection?.made?.home_row);
@@ -169,18 +186,32 @@ function Editor(props: {
   const [problems, setProblems] = useState<Record<string, string>>({});
   const [refused, setRefused] = useState<{ message: string; key?: string; suggestion?: string } | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  // Why it can't be made a list, in the server's words.
+  const [notAList, setNotAList] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [seeAs, setSeeAs] = useState<string>("");
   const [profilesWanted, setProfilesWanted] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
   const ruleHead = useRef<HTMLHeadingElement>(null);
+  const newRuleButton = useRef<HTMLButtonElement>(null);
+  // Set as Give it a new rule goes, having had focus.
+  const ruleFocus = useRef(false);
+  // The way on from the refusal, once it's drawn, clear of a phone's Save bar.
+  useEffect(() => {
+    if (!notAList) return;
+    newRuleButton.current?.focus();
+    newRuleButton.current?.scrollIntoView?.({ block: "center" });
+  }, [notAList]);
   const formId = useId();
+  // What's shown under Whatever a rule finds: the kept rule's notice, or the builder.
+  const keeping = smart && keepsRule;
+  const building = smart && !keepsRule;
   // What's on the page, to tell whether anything has changed since it opened.
   const shown = JSON.stringify({
     name: name.trim(),
     summary: summary.trim(),
     smart,
-    rule: smart ? writeRule(rule).json : null,
+    rule: building ? writeRule(rule).json : null,
     onHome,
     onLibrary,
     art,
@@ -196,6 +227,31 @@ function Editor(props: {
       if (was.rule) opened.current = JSON.stringify({ ...was, rule: { ...was.rule, kind } });
     }
   }, [library?.kind]);
+  // Read again and the rule can be read (the server was updated, or it was
+  // given a new one elsewhere): it takes the notice's place. A new one
+  // begun here stays.
+  useEffect(() => {
+    if (unreadable) return;
+    ruleFocus.current = !!newRuleButton.current && document.activeElement === newRuleButton.current;
+    setNotAList(null);
+    if (!keepsRule) return;
+    const now = existingRule ? readRule(existingRule) : null;
+    setKeepsRule(false);
+    if (now) {
+      setRule(now);
+      setAsked(writeRule(now, true));
+    }
+    setSmart((chosen) => chosen && wasSmart);
+    // What it is now: not a change of the person's.
+    const was = JSON.parse(opened.current) as object;
+    opened.current = JSON.stringify({ ...was, smart: wasSmart, rule: now ? writeRule(now).json : null });
+  }, [unreadable]);
+  // Where Give it a new rule was: the builder in its place, or the choice made.
+  useEffect(() => {
+    if (!ruleFocus.current) return;
+    ruleFocus.current = false;
+    (ruleHead.current ?? document.querySelector<HTMLElement>(".cl-seg input:checked"))?.focus();
+  }, [building, keepsRule, notAList]);
   const back =
     target.kind === "collection"
       ? target.id
@@ -240,7 +296,7 @@ function Editor(props: {
         ...(target.kind === "collection" ? { library: target.library } : {}),
         ...(seeAs ? { profile: seeAs } : {}),
       }),
-    enabled: smart,
+    enabled: building,
     placeholderData: keepPreviousData,
     retry: false,
   });
@@ -286,12 +342,12 @@ function Editor(props: {
     event.preventDefault();
     setFailed(null);
     setRefused(null);
+    setNotAList(null);
     const title = name.trim();
     const next: typeof errors = {};
     if (!title) next.name = t("editor.nameNeeded");
     setErrors(next);
-    const usingRule = smart;
-    const incomplete = usingRule ? firstIncomplete(rule.match) : undefined;
+    const incomplete = building ? firstIncomplete(rule.match) : undefined;
     const rowProblems: Record<string, string> = {};
     if (incomplete) {
       for (const { condition } of conditions(rule.match))
@@ -315,17 +371,16 @@ function Editor(props: {
           const made = await change.newCollection(target.library, {
             title,
             ...(summary.trim() ? { summary: summary.trim() } : {}),
-            ...(usingRule ? { rule: written.json as never } : { works: [] }),
+            ...(building ? { rule: written.json as never } : { works: [] }),
             on_home: onHome,
             on_library_home: onLibrary,
           });
           return `/collections/${made.id}`;
         }
-        const wasSmart = !!existingRule;
         await change.collection(target.id, {
           title,
           summary: summary.trim() || null,
-          ...(usingRule ? { rule: written.json as never } : wasSmart ? { rule: null } : {}),
+          ...(building ? { rule: written.json as never } : wasSmart && !smart ? { rule: null } : {}),
           ...(onHome !== !!props.collection?.made?.home_row ? { on_home: onHome } : {}),
           ...(onLibrary !== !!props.collection?.made?.library_row ? { on_library_home: onLibrary } : {}),
         });
@@ -339,13 +394,13 @@ function Editor(props: {
       if (!target.id) {
         const made = await change.newPlaylist({
           title,
-          ...(usingRule ? { rule: written.json as never } : { works: [] }),
+          ...(building ? { rule: written.json as never } : { works: [] }),
         });
         return `/playlists/${made.id}`;
       }
       await change.playlist(target.id, {
         title,
-        ...(usingRule ? { rule: written.json as never } : props.playlist?.smart ? { rule: null } : {}),
+        ...(building ? { rule: written.json as never } : wasSmart && !smart ? { rule: null } : {}),
       });
       return `/playlists/${target.id}`;
     };
@@ -364,6 +419,10 @@ function Editor(props: {
         setRefused({ message: error.message, ...(key ? { key } : {}), ...(suggestion ? { suggestion } : {}) });
         if (key) setProblems({ [key]: error.message });
         setTimeout(() => ruleHead.current?.focus(), 0);
+      } else if (error instanceof Failure && error.code === "rule_unreadable") {
+        // The list it's about, whatever was chosen as it was saved.
+        setSmart(false);
+        setNotAList(error.message);
       } else if (error instanceof Failure && error.fields.title) {
         setErrors({ name: error.fields.title });
         nameRef.current?.focus();
@@ -374,6 +433,22 @@ function Editor(props: {
       setSaving(false);
     }
   };
+
+  /** Give it a new rule: the builder, in place of the rule that can't be read. */
+  const newRuleAction = (
+    <Button
+      ref={newRuleButton}
+      kind="secondary"
+      onClick={() => {
+        setKeepsRule(false);
+        setSmart(true);
+        setNotAList(null);
+        ruleFocus.current = true;
+      }}
+    >
+      {t("unreadable.newRule")}
+    </Button>
+  );
 
   /** The refused condition's place in words: "Director, condition 3". */
   const refusedPlace = (() => {
@@ -403,7 +478,6 @@ function Editor(props: {
   // A new collection's library named in the title once it's known.
   usePageTitle(target.kind === "collection" && !target.id && !library ? undefined : heading);
   if (target.kind === "collection" && libraries.data && !library) return <NothingHere />;
-  const showPreview = smart;
   const sortOptions: { by: string; descending: boolean }[] = SORTS.flatMap(
     (by): { by: string; descending: boolean }[] =>
       by === "random"
@@ -474,7 +548,7 @@ function Editor(props: {
     </>
   );
   return (
-    <div className={showPreview ? "cl-editor has-preview" : "cl-editor"}>
+    <div className={building ? "cl-editor has-preview" : "cl-editor"}>
       {leaving}
       <form id={formId} className="cl-ed-main" onSubmit={(event) => void save(event)} noValidate>
         <Link className="cl-back" to={back} data-discards>
@@ -523,20 +597,40 @@ function Editor(props: {
           <legend className="sr-only">{t("editor.whatsInIt")}</legend>
           {[false, true].map((rule) => (
             <label key={String(rule)}>
-              <input type="radio" name={`${formId}-what`} checked={smart === rule} onChange={() => setSmart(rule)} />
+              <input
+                type="radio"
+                name={`${formId}-what`}
+                checked={smart === rule}
+                onChange={() => {
+                  setSmart(rule);
+                  setNotAList(null);
+                }}
+              />
               <span>{rule ? t("editor.byRule") : t("editor.byHand")}</span>
             </label>
           ))}
         </fieldset>
-        <p className="cl-what-hint">
-          {smart
-            ? t("editor.byRuleHint")
-            : target.kind === "collection"
-              ? t("editor.byHandHintCollection")
-              : t("editor.byHandHintPlaylist")}
-          {existingRule && !smart && ` ${t("editor.becomesList")}`}
-        </p>
-        {smart && (
+        {!keeping && !notAList && (
+          <p className="cl-what-hint">
+            {smart
+              ? t("editor.byRuleHint")
+              : target.kind === "collection"
+                ? t("editor.byHandHintCollection")
+                : t("editor.byHandHintPlaylist")}
+            {existingRule && !smart && ` ${t("editor.becomesList")}`}
+          </p>
+        )}
+        {notAList && <Notice tone="problem" alert title={notAList} action={newRuleAction} />}
+        {/* Heard as it comes; no box of its own, so empty it leaves no gap. */}
+        <div role="status" className="contents">
+          {keeping && (
+            <section className="cl-rule" aria-labelledby={`${formId}-rule`}>
+              <h2 id={`${formId}-rule`}>{t("editor.theRule")}</h2>
+              <UnreadableRule action={newRuleAction} />
+            </section>
+          )}
+        </div>
+        {building && (
           <section className="cl-rule" aria-labelledby={`${formId}-rule`}>
             <h2 id={`${formId}-rule`} ref={ruleHead} tabIndex={-1}>
               {t("editor.theRule")}
@@ -696,14 +790,14 @@ function Editor(props: {
           <Link className={buttonClass("quiet")} to={back} data-discards>
             {t("editor.cancel")}
           </Link>
-          {showPreview && (
+          {building && (
             <span className="cl-ed-count" aria-hidden="true">
               {countWords && <b>{countWords}</b>}
             </span>
           )}
         </div>
       </form>
-      {showPreview && (
+      {building && (
         <aside className="cl-preview" aria-label={t("preview.label")}>
           <h2>{t("preview.title")}</h2>
           {previewBody}

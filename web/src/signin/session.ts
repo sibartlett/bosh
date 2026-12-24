@@ -15,6 +15,7 @@ import {
   takeUp,
   takingUp,
 } from "../askedAs";
+import { endAsking } from "../confirm/confirmation";
 import { forgetGone, goneOf } from "../downloads/gone";
 import { forgetRefusal } from "../downloads/push";
 import { t } from "../i18n";
@@ -237,10 +238,12 @@ async function switchTo(profile: string, pin: string | undefined): Promise<{ me:
  * plays stops, and everything asked as the one before is forgotten, so
  * nothing it saw shows to the one now. `inAnotherTab`: the switch was made
  * there, so what was removed on Downloads, Undo still offered, is dropped.
+ * What waits on the password is too, and the prompt for it closes.
  */
 export function nowWatching(client: QueryClient, me: Me, inAnotherTab = false) {
   takeUp(me.profile.id, inAnotherTab);
   if (forgetGone()) noteDropped();
+  endAsking();
   forgetRefusal();
   closePlayer();
   closeLive();

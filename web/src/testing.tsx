@@ -1,7 +1,7 @@
 // What the client's tests share: a server answering from a list of
 // routes, and the client started at an address.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { Fragment, StrictMode, useLayoutEffect } from "react";
 import { expect, vi } from "vitest";
 import { MemoryRouter, useLocation, useNavigate } from "react-router";
@@ -11,7 +11,7 @@ import { forgetPins } from "./live/guide/pins";
 import { forgetListWait } from "./player/layer";
 import { Changes } from "./queries";
 import { forgetRemote } from "./remote/socket";
-import { forgetTakenUp } from "./askedAs";
+import { forgetTakenUp, PROFILE, SWITCHED } from "./askedAs";
 
 type Answer = { status: number; body?: unknown; raw?: string; headers?: Record<string, string> };
 
@@ -131,6 +131,69 @@ export function itemNames(menu: HTMLElement): string[] {
 }
 
 export const me = { account: { id: "a", name: "Sam" }, profile: { id: "p", name: "Sam", role: "owner" } };
+/** Another profile of Sam's account. */
+export const kid = { ...me, profile: { id: "kid", name: "Kid", role: "member" } };
+
+/** What's said of a change another tab's switch of profile dropped (specs/web.md#two-tabs-one-session). */
+export const DROPPED = "Bosh switched to another profile in another tab, so this wasn't saved.";
+
+/**
+ * The session this tab shares with another, over the server `serve` stood
+ * in for: whose it is (`who`), which the other tab switches. As the server
+ * does, a request naming another profile is refused before anything's
+ * done. `done` is each change that was made, and for whom.
+ */
+export function twoTabs(session: { who: typeof me } = { who: me }) {
+  const done: string[] = [];
+  const refused: string[] = [];
+  let after: { route: string; client: QueryClient } | null = null;
+  let before: string | null = null;
+  const answer = globalThis.fetch;
+  vi.stubGlobal("fetch", async (request: Request) => {
+    const route = `${request.method} ${new URL(request.url).pathname}`;
+    if (before === route) {
+      before = null;
+      session.who = kid;
+    }
+    const named = request.headers.get(PROFILE);
+    if (named && named !== session.who.profile.id) {
+      refused.push(route);
+      const body = JSON.stringify({ code: SWITCHED, message: "The server can't answer that now. Try again." });
+      return new Response(body, { status: 409 });
+    }
+    if (request.method !== "GET") done.push(`${session.who.profile.name}: ${route}`);
+    // Whose it is as it's asked; `me`, as the test's own route has it.
+    const { who } = session;
+    const answered = await answer(request);
+    if (route === "GET /api/v1/me" && who !== me) return new Response(JSON.stringify(who));
+    if (after?.route === route) {
+      const { client } = after;
+      after = null;
+      session.who = kid;
+      await client.invalidateQueries({ queryKey: ["me"] });
+    }
+    return answered;
+  });
+  return {
+    session,
+    done,
+    refused,
+    /**
+     * The other tab switches to Kid once the server has done `route`, when
+     * it's next asked, and this tab has Kid before it hears the answer:
+     * exactly between that request and what comes after it.
+     */
+    switchAfter: (route: string, client: QueryClient) => void (after = { route, client }),
+    /** The other tab switches to `who`, and this one hears of it. */
+    switchTo: async (who: typeof me, client: QueryClient) => {
+      session.who = who;
+      await act(() => client.invalidateQueries({ queryKey: ["me"] }));
+      await screen.findByRole("button", { name: `User menu for ${who.profile.name}` });
+    },
+    /** The other tab switches to Kid just before `route`, when it's next asked, reaches the server. */
+    switchBefore: (route: string) => void (before = route),
+  };
+}
 
 /**
  * The event stream, stood in for: the streams the client opened (their

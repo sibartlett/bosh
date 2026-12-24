@@ -8,6 +8,7 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call } from "../api";
+import { inTurn } from "../askedAs";
 import { andList, count, size, when } from "../format";
 import { t } from "../i18n";
 import type { components } from "../schema";
@@ -486,6 +487,8 @@ function EditProvider({
   const [removing, setRemoving] = useState(false);
   // What it opened with, to tell a change; a refetch under it isn't one.
   const [opened] = useState(() => ({ name, own, limit, reserve, hours }));
+  const limitsChanged =
+    own !== opened.own || limit !== opened.limit || reserve !== opened.reserve || hours !== opened.hours;
   // An M3U playlist doesn't say how many it allows: its limit is always set here.
   const byHand = p.integration === "m3u" || !own;
   // Shown one that isn't set yet, Save sets it.
@@ -495,10 +498,10 @@ function EditProvider({
   const most = byHand ? limit : 1001;
   const kept = Math.min(reserve, Math.max(0, most - 1));
   const save = useMutation({
-    mutationFn: async () => {
+    mutationFn: () => {
       const typed = Object.fromEntries(Object.entries(secrets).filter(([, v]) => v.trim()));
-      if (name.trim() !== opened.name || Object.keys(typed).length > 0) {
-        await call(
+      const connection = () =>
+        call(
           api.PATCH("/api/v1/connections/{id}", {
             params: { path: { id: p.id } },
             body: {
@@ -507,14 +510,17 @@ function EditProvider({
             },
           }),
         );
-      }
-      return call(
-        api.PATCH("/api/v1/live/providers/{id}", {
-          params: { path: { id: p.id } },
-          // The reserve shown is held under the limit; so is the one saved.
-          body: { connection_limit: byHand ? limit : 0, reserve: kept, refresh_hours: hours },
-        }),
-      );
+      const limits = () =>
+        call(
+          api.PATCH("/api/v1/live/providers/{id}", {
+            params: { path: { id: p.id } },
+            // The reserve shown is held under the limit; so is the one saved.
+            body: { connection_limit: byHand ? limit : 0, reserve: kept, refresh_hours: hours },
+          }),
+        );
+      const connects = name.trim() !== opened.name || Object.keys(typed).length > 0;
+      // Not sent as they were after the rest: dropped, there'd be nothing of the change left to lose.
+      return inTurn([...(connects ? [connection] : []), ...(unset || limitsChanged ? [limits] : [])]);
     },
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: liveKey });
@@ -536,13 +542,7 @@ function EditProvider({
     event.preventDefault();
     if (!save.isPending) save.mutate();
   };
-  const dirty =
-    name !== opened.name ||
-    own !== opened.own ||
-    limit !== opened.limit ||
-    reserve !== opened.reserve ||
-    hours !== opened.hours ||
-    Object.values(secrets).some((v) => v.trim() !== "");
+  const dirty = name !== opened.name || limitsChanged || Object.values(secrets).some((v) => v.trim() !== "");
   if (removing) {
     return (
       <AskFirst

@@ -1,14 +1,16 @@
 // Setting the provider up, or changing it (DESIGN.md#single-sign-on): what
 // to give the provider, what to take from it, and its button's name.
 // Check and save asks the issuer before saving; a new issuer is another
-// provider, so the accounts linked now are unlinked once the owner agrees.
+// provider, so the accounts linked now are unlinked once the owner agrees,
+// asked only when the server has found nothing else wrong with the form.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useNavigate } from "react-router";
 import { api, Failure, type Me } from "../api";
 import { andList } from "../format";
 import { aboutFields, AreaHead, asError, callWithReason, fieldError, reasonOf, useSay } from "../settings/common";
+import { focusFirst } from "../setup/FirstAccount";
 import { AskFirst, Button, buttonClass, Field, Problem, Skeleton } from "../ui";
 import { isOwner } from "../users/data";
 import { providerChanged, providerPath, providerQuery, trimSlash, type Provider } from "./data";
@@ -54,11 +56,11 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
     secret: "",
     name: saved?.name ?? "",
   }));
-  const [asking, setAsking] = useState<{ linked: number; without: string[] } | null>(null);
+  // The question, and which provider it's about replacing.
+  const [asking, setAsking] = useState<{ provider?: string; linked: number; without: string[] } | null>(null);
   const [copied, setCopied] = useState(false);
   const set = (change: Partial<Draft>) => setDraft((d) => ({ ...d, ...change }));
   const linked = saved?.linked ?? 0;
-  const changedIssuer = !fresh && trimSlash(draft.issuer) !== trimSlash(saved.issuer);
   const save = useMutation({
     mutationFn: (unlink: boolean) =>
       callWithReason(
@@ -74,15 +76,17 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
           },
         }),
       ),
-    onSuccess: (answer, unlink) => {
+    onSuccess: (answer) => {
       setAsking(null);
       providerChanged(client, answer);
       void client.invalidateQueries({ queryKey: ["accounts"] });
-      const flash = fresh
-        ? t("signIn.form.savedFresh", { name: answer.name })
-        : unlink || (changedIssuer && linked > 0)
+      // Agreed to, and another provider now: the accounts linked to the old one were unlinked.
+      const flash =
+        asking && answer.id !== asking.provider
           ? t("signIn.form.savedIssuer")
-          : t("signIn.form.saved");
+          : fresh
+            ? t("signIn.form.savedFresh", { name: answer.name })
+            : t("signIn.form.saved");
       say(flash);
       navigate(PAGE, { state: { flash } });
     },
@@ -93,18 +97,22 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
       }
       const details =
         error instanceof Failure ? (error.details as { linked?: number; without_password?: string[] }) : {};
-      setAsking({ linked: details.linked ?? saved?.linked ?? 0, without: details.without_password ?? [] });
+      setAsking({
+        provider: saved?.id,
+        linked: details.linked ?? linked,
+        without: details.without_password ?? [],
+      });
     },
   });
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    // A new issuer with accounts linked to the old one: asked first. The server refuses an empty one.
-    if (changedIssuer && draft.issuer.trim() && saved.linked > 0) {
-      setAsking({ linked: saved.linked, without: saved.without_password });
-      return;
-    }
-    save.mutate(false);
+    if (!save.isPending) save.mutate(false);
   };
+  // Refused, the question closed if it was open: to the first field in error.
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (save.error) focusFirst(form.current);
+  }, [save.error]);
   const copy = () => {
     void navigator.clipboard?.writeText(redirectFor(draft.address)).then(() => setCopied(true));
   };
@@ -124,7 +132,13 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
     save.error && reasonOf(save.error) !== "issuer_change" && !aboutFields(save.error) ? asError(save.error) : null;
   return (
     <>
-      <form noValidate onSubmit={submit} className="flex max-w-[44rem] flex-col gap-section">
+      {/* Room for the bars, a field's label and its error when focus brings the field into view. */}
+      <form
+        ref={form}
+        noValidate
+        onSubmit={submit}
+        className="flex max-w-[44rem] flex-col gap-section [&_input]:scroll-mt-24 [&_input]:scroll-mb-64"
+      >
         <Step legend={t("signIn.form.at", { where })}>
           <p className="text-base text-ink-soft">{t("signIn.form.atLine")}</p>
           <Field
@@ -218,7 +232,13 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
         </Step>
         {reasonShown && <Problem error={reasonShown} />}
         <div className="flex flex-wrap gap-3">
-          <Button type="submit" kind="primary" busy={save.isPending && !asking && t("signIn.checking")}>
+          {/* Focus stays on it while it checks, for the question to give back. */}
+          <Button
+            type="submit"
+            kind="primary"
+            busy={save.isPending && !asking && t("signIn.checking")}
+            aria-disabled={save.isPending || undefined}
+          >
             {t("signIn.form.checkAndSave")}
           </Button>
           <Link to={PAGE} className={buttonClass("quiet")}>

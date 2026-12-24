@@ -83,6 +83,11 @@
     "keptHow": "A tool makes this collection on its own schedule: what you change here lasts until its next run.",
     "anotherTool": "Another tool"
   },
+  "unreadable": {
+    "title": "This version of the server can’t read this rule.",
+    "how": "Update the server, or give it a new rule.",
+    "newRule": "Give it a new rule"
+  },
   "more": {
     "title": "More",
     "for": "More for {{name}}",

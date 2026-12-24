@@ -30,6 +30,7 @@ use uuid::Uuid;
 use crate::client::Q;
 use crate::ids::{hex, parse};
 use crate::items::{self, Fields, Item, Listed, QueryResult, check_user, page_limit};
+use crate::live_tv::{self, Asks};
 use crate::{Caller, Jellyfin, JfError, JfResult};
 
 /// Ids `ExcludeItemIds` takes at most.
@@ -611,9 +612,8 @@ async fn works_query(
         labels,
         years,
         ratings: q.names("OfficialRatings"),
-        audio_languages: q.list("AudioLanguages").iter().map(|l| l.to_lowercase()).collect(),
-        // A subtitle file's name gives its language in any of its codes.
-        subtitle_languages: items::subtitle_languages(q).iter().flat_map(|l| crate::languages::codes_of(l)).collect(),
+        audio_languages: crate::languages::every_code(&q.list("AudioLanguages")),
+        subtitle_languages: crate::languages::every_code(&items::subtitle_languages(q)),
         name_starts_with: names.starts_with,
         name_before: names.before,
         name_from: names.from,
@@ -898,23 +898,28 @@ struct QueryFiltersDto {
     subtitle_languages: Vec<NameValue>,
 }
 
-/// A language code with its English name, where it's known.
-fn language(code: String) -> NameValue {
-    NameValue { name: crate::languages::name_of(&code).map_or_else(|| code.clone(), str::to_owned), value: code }
+/// The languages of `codes`, each once whichever of its codes they are, with
+/// its English name where it's known.
+fn languages(codes: &[String]) -> Vec<NameValue> {
+    let codes: BTreeSet<String> = codes.iter().map(|code| crate::languages::code_of(code)).collect();
+    codes
+        .into_iter()
+        .map(|code| NameValue {
+            name: crate::languages::name_of(&code).map_or_else(|| code.clone(), str::to_owned),
+            value: code,
+        })
+        .collect()
 }
 
 /// `/Items/Filters2`: the genres, labels (as `Tags`, for a profile that
 /// sees them) and audio and subtitle languages there are to filter by.
 async fn filters(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Json<QueryFiltersDto>> {
     let filters = query_filters(&jellyfin, &caller, &q, items::kinds(&q)).await?;
-    // A subtitle file's `en` is the tracks' `eng`.
-    let subtitles: BTreeSet<String> =
-        filters.subtitle_languages.iter().map(|code| crate::languages::code_of(code)).collect();
     Ok(Json(QueryFiltersDto {
         genres: filters.genres.iter().map(|g| items::NameId::new(&jellyfin, "genre", g)).collect(),
         tags: filters.labels,
-        audio_languages: filters.audio_languages.into_iter().map(language).collect(),
-        subtitle_languages: subtitles.into_iter().map(language).collect(),
+        audio_languages: languages(&filters.audio_languages),
+        subtitle_languages: languages(&filters.subtitle_languages),
     }))
 }
 
@@ -1071,8 +1076,9 @@ pub(crate) async fn genre_or_studio(jellyfin: &Jellyfin, caller: &Caller, id: Uu
 
 /// `/Items`' search of Live TV: with `IncludeItemTypes` only `TvChannel`
 /// or only `LiveTvProgram` (`Program`) and a `SearchTerm`, channels or
-/// programs on now or later whose name has it, for a profile that watches
-/// Live TV. `None` for any other request.
+/// programs on now or later whose name has it and that meet its filters
+/// ([`Asks`]), for a profile that watches Live TV. `None` for any other
+/// request.
 pub(crate) async fn live_search(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResult<Option<Response>> {
     let types = q.list("IncludeItemTypes");
     let [one] = types.as_slice() else { return Ok(None) };
@@ -1081,11 +1087,18 @@ pub(crate) async fn live_search(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> 
     if !q.list("Ids").is_empty() {
         return Ok(None);
     }
-    let Some(term) = items::search_term(q).filter(|_| items::wants_media(q, "Video")) else {
-        return Ok(Some(Json(QueryResult::<Item>::new(Vec::new(), 0, items::start_index(q))).into_response()));
+    let found = if let Some(term) = items::search_term(q)
+        && let Some(asks) = Asks::of(jellyfin, q).await?
+    {
+        if kind == "program" {
+            live_tv::search_programs(jellyfin, caller, term, &asks).await?
+        } else {
+            live_tv::search_channels(jellyfin, caller, term, &asks).await?
+        }
+    } else {
+        QueryResult::new(Vec::new(), 0, items::start_index(q))
     };
-    let (start, limit) = items::offset_and_limit(q, items::LIMIT_AT_MOST);
-    Ok(Some(crate::live_tv::search(jellyfin, caller, kind == "program", term, start, limit).await?.into_response()))
+    Ok(Some(Json(found).into_response()))
 }
 
 #[cfg(test)]

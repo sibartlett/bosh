@@ -11,6 +11,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate } from "react-router";
 import { api, call, Failure, isAdmin, type Me } from "../api";
+import { noteIfMovedOn } from "../askedAs";
 import { meQuery } from "../signin/session";
 import { count, timeOfDay } from "../format";
 import { locale } from "../i18n";
@@ -313,7 +314,10 @@ function GuidePage({
       ]);
     };
     q.chain = q.chain.then(async () => {
-      if (switched()) return done(false);
+      if (switched()) {
+        noteIfMovedOn(profile);
+        return done(false);
+      }
       const next = pinned(q.taken ?? pinsOf(client.getQueryData<Start>(startQuery.queryKey)), asked);
       try {
         await call(api.PUT("/api/v1/live/pins", { body: { groups: next } }));

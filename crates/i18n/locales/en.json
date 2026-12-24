@@ -337,6 +337,7 @@
     "rules": {
       "notARule": "That isn't a rule.",
       "newer": "That rule is from a newer version of the server.",
+      "unreadable": "This version of the server can't read this rule. Update the server, or give it a new rule.",
       "kind": "A rule finds movies, shows or episodes.",
       "kindNotHere": "This library doesn't hold that kind of work.",
       "notAGroup": "A group is “all” or “any”, with a list of conditions.",

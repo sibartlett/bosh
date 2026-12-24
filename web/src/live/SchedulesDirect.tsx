@@ -7,7 +7,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
-import { api, call } from "../api";
+import { api, BACKGROUND, call } from "../api";
+import { forNow, inTurn } from "../askedAs";
 import { count } from "../format";
 import { countryName } from "../names";
 import { AreaHead, asError, fieldError, Section, useSay } from "../settings/common";
@@ -462,15 +463,27 @@ function Match({ sd }: { sd: Connection }) {
               : undefined;
         return station ? [{ id: r.channel.id, station }] : [];
       });
-      for (const change of changes) {
-        await call(
-          api.PATCH("/api/v1/live/lineup/{id}", {
-            params: { path: { id: change.id } },
-            body: { guide: sd.id, guide_channel: change.station },
+      // With matches to save, they're saved by then: the guide not fetched for them isn't a change lost.
+      const refresh = forNow(() =>
+        call(
+          api.POST("/api/v1/live/guides/{id}/refresh", {
+            params: { path: { id: sd.id } },
+            headers: changes.length > 0 ? { [BACKGROUND]: "1" } : {},
           }),
-        );
-      }
-      await call(api.POST("/api/v1/live/guides/{id}/refresh", { params: { path: { id: sd.id } } }));
+        ),
+      );
+      await inTurn(
+        changes.map(
+          (change) => () =>
+            call(
+              api.PATCH("/api/v1/live/lineup/{id}", {
+                params: { path: { id: change.id } },
+                body: { guide: sd.id, guide_channel: change.station },
+              }),
+            ),
+        ),
+      );
+      await refresh();
       // The channels that take Schedules Direct's guide now: those just set, and those already on it.
       return rows.filter((r) =>
         r.how === "ask" ? Boolean(picks[r.channel.id] && picks[r.channel.id] !== NONE) : Boolean(r.station),

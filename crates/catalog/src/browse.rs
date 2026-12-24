@@ -21,7 +21,8 @@ pub struct LibraryChanges {
     /// Whether more changed than are listed.
     pub more: bool,
     /// Whether something changed that isn't listed: a movie, show, season
-    /// or episode left it or lost a copy there (what left isn't kept), or
+    /// or episode left it or lost a copy there (what left isn't kept), one
+    /// that `access` doesn't see changed (it may have just been hidden), or
     /// a collection of it changed or went.
     pub unlisted: bool,
 }
@@ -312,8 +313,9 @@ impl Catalog {
     /// added, the rest updated, both by the change counter, so a write
     /// begun before `since` was read but made after is told as it is.
     /// What left the library isn't kept, so isn't among them; `unlisted`
-    /// says whether anything left it, or lost a copy there, or a collection
-    /// of it changed or went, after `since`.
+    /// says whether anything left it, or lost a copy there, or changed there
+    /// without `access` seeing it, as what an edited rating or label just hid,
+    /// or a collection of it changed or went, after `since`.
     /// `more` says whether more changed.
     pub async fn library_changes(
         &self,
@@ -347,13 +349,28 @@ impl Catalog {
         )
         .fetch_all(self.db.read())
         .await?;
+        // From the works changed, by their index: planned otherwise, it reads the whole library.
         let unlisted = sqlx::query_scalar!(
             r#"SELECT (l.removed_seq > ?2
-                       OR EXISTS (SELECT 1 FROM collections c WHERE c.library_id = l.id AND c.seq > ?2))
+                       OR EXISTS (SELECT 1 FROM collections c WHERE c.library_id = l.id AND c.seq > ?2)
+                       OR (?3 IS NOT NULL AND EXISTS (
+                           SELECT 1 FROM works w INDEXED BY works_by_seq
+                           CROSS JOIN library_works v ON v.work_id = w.id
+                           WHERE v.library_id = l.id AND w.kind IN ('movie', 'show', 'season', 'episode')
+                             AND w.seq > ?2
+                             AND NOT (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))))
                       AS "unlisted!: bool"
                FROM libraries l WHERE l.id = ?1"#,
             library,
-            since
+            since,
+            rules
         )
         .fetch_optional(self.db.read())
         .await?;

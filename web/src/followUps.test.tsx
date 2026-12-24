@@ -2,26 +2,31 @@
 // tokens, Settings' boundary left behind on moving on, the one folder
 // picker, and a page that couldn't be brought up to date.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Link, useLocation } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Failure } from "./api";
 import { forgetShellShown } from "./shell";
-import { me, serve, start } from "./testing";
+import { at, me, serve, start } from "./testing";
 import { withFirst } from "./library";
 import { FolderPicker, Logo, Stale } from "./ui";
 
-// Settings stood in for: an area that fails, beside ones that don't.
-vi.mock("./settings/SettingsPage", () => ({
-  default: function Areas() {
-    const { pathname } = useLocation();
-    if (pathname === "/settings/playback") throw new Error("Playback broke.");
-    return (
-      <p>
-        Showing {pathname} <Link to="/settings/server">Server</Link>
-      </p>
-    );
+// Areas that fail, beside ones that don't.
+vi.mock("./settings/PlaybackArea", () => ({
+  PlaybackArea: () => {
+    throw new Error("Playback broke.");
+  },
+}));
+const notice = vi.hoisted(() => ({ fails: false }));
+vi.mock("./settings/DnsNotice", () => ({
+  DnsNotice: () => {
+    if (notice.fails) throw new Error("The notice broke.");
+    return null;
+  },
+}));
+vi.mock("./account/SessionsArea", () => ({
+  SessionsArea: () => {
+    throw new Error("Sessions broke.");
   },
 }));
 
@@ -39,7 +44,7 @@ afterEach(() => {
 function signedIn() {
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
-    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "GET /api/v1/me": () => ({ status: 200, body: { ...me, profile: { ...me.profile, main: true } } }),
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
     "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
   });
@@ -63,15 +68,44 @@ test("the logo alone is named", () => {
   expect(screen.getByRole("img", { name: "Bosh" })).toBeTruthy();
 });
 
-test("Settings' failure is left behind on moving to another area", async () => {
+test.each([
+  ["Settings", "/settings/playback", "Server"],
+  ["Account", "/account/sessions", "Quick Connect"],
+])("%s: a failure is left behind on moving to another area, and its list stays as it is", async (page, path, other) => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   signedIn();
   const user = userEvent.setup();
-  start("/settings/playback");
+  start(path);
+  expect((await screen.findByRole("alert")).textContent).toContain(`Something went wrong showing ${page}.`);
+  const list = screen.getByRole("navigation", { name: page });
+  await user.click(within(list).getByRole("link", { name: other }));
+  expect(await screen.findByRole("heading", { level: 1, name: other })).toBeTruthy();
+  expect(screen.queryByText(/Something went wrong/)).toBeNull();
+  expect(screen.getByRole("navigation", { name: page })).toBe(list);
+});
+
+test("a failure around Settings' pages is left behind on moving to another too", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  signedIn();
+  notice.fails = true;
+  start("/settings/server");
   expect((await screen.findByRole("alert")).textContent).toContain("Something went wrong showing Settings.");
-  await user.click(screen.getByRole("link", { name: "Settings" }));
-  expect(await screen.findByText(/Showing \/settings/)).toBeTruthy();
-  expect(screen.queryByRole("alert")).toBeNull();
+  notice.fails = false;
+  act(() => at.navigate("/settings/network"));
+  expect(await screen.findByRole("heading", { level: 1, name: "Network" })).toBeTruthy();
+  expect(screen.queryByText(/Something went wrong/)).toBeNull();
+});
+
+test.each([
+  ["Settings", "/settings/Users", "Users"],
+  ["Account", "/account/Profile/Appearance", "Appearance"],
+  ["Account", "/account/profile/nope", null],
+])("%s: at %s the list marks the page open, if any", async (page, path, current) => {
+  signedIn();
+  start(path);
+  const list = await screen.findByRole("navigation", { name: page });
+  expect(list.querySelector("[aria-current]")?.textContent ?? null).toBe(current);
+  expect(list.dataset.tv).toBe("list");
 });
 
 function picker(node: React.ReactNode) {

@@ -821,6 +821,65 @@ async fn a_smart_collection_made_manual_keeps_what_its_rule_finds_then() {
     assert_eq!(holds(&kept).await, [heat, inception]);
 }
 
+/// Titles brought from Plex as one of them is removed: it's left out and
+/// counted, and the rest are added in order; brought again once it's back,
+/// it alone is added. Added by hand, they're all refused, as before.
+#[tokio::test]
+async fn titles_brought_as_one_is_removed_leave_it_out_alone() {
+    let (f, [inception, heat, up, _]) = movies().await;
+    let made = f.catalog.add_collection(manual("Favorites")).await.unwrap();
+    let holds =
+        async || f.catalog.collection_works(&Access::everything(), PROFILE, &made, None, 0, 10).await.unwrap().0;
+    let films = [up, heat, inception];
+    let mut other = f.db.write().await.unwrap();
+    sqlx::query("DELETE FROM library_works WHERE work_id = ?1").bind(heat).execute(&mut *other).await.unwrap();
+    let brought = f.catalog.bring_to_collection(made.id, &films);
+    let left_out = done_during(brought, f.commit_as_they_wait(other, 1)).await.unwrap();
+    assert_eq!(left_out, Some(1));
+    assert_eq!(holds().await, [up, inception]);
+    let by_hand = f.catalog.add_to_collection(made.id, &films, None).await;
+    assert!(matches!(by_hand, Err(CatalogError::Invalid { .. })), "{by_hand:?}");
+
+    f.sql(
+        "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable, added)
+         VALUES (?1, ?2, ?2, 'movie', 1, 1, 0)",
+        MOVIES,
+        heat,
+    )
+    .await;
+    for _ in 0..2 {
+        assert_eq!(f.catalog.bring_to_collection(made.id, &films).await.unwrap(), Some(0));
+        assert_eq!(holds().await, [up, inception, heat]);
+    }
+}
+
+/// A collection as full as it may be takes the titles it holds again,
+/// which add none, and refuses one more.
+#[tokio::test]
+async fn a_full_collection_has_room_for_what_it_holds() {
+    let (f, [inception, heat, ..]) = movies().await;
+    let made = f.catalog.add_collection(manual("Everything")).await.unwrap();
+    f.catalog.add_to_collection(made.id, &[inception], None).await.unwrap();
+    f.sql(
+        "WITH RECURSIVE n (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM n WHERE n < 9999)
+         INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
+         SELECT randomblob(16), 'movie', ?2, 'en', 'Filler', 'filler', 'provider', 0 FROM n WHERE ?1 IS NOT NULL",
+        made.id,
+        inception,
+    )
+    .await;
+    f.sql(
+        "INSERT INTO collection_works (collection_id, work_id, position, source)
+         SELECT ?1, id, 2, 'owner' FROM works WHERE title = 'Filler' AND id <> ?2",
+        made.id,
+        inception,
+    )
+    .await;
+    assert_eq!(f.catalog.add_to_collection(made.id, &[inception], None).await.unwrap(), Some(0));
+    let one_more = f.catalog.add_to_collection(made.id, &[inception, heat], None).await;
+    assert!(matches!(one_more, Err(CatalogError::Invalid { why: "catalog.collections.tooManyWorks", .. })));
+}
+
 /// What `change` returns, with `others` done while it runs. They're to be
 /// done before it is: it waits to write each time they commit.
 async fn done_during<T: std::fmt::Debug>(change: impl Future<Output = T>, others: impl Future<Output = ()>) -> T {
@@ -990,8 +1049,7 @@ async fn a_smart_list_made_manual_settles_as_titles_keep_going() {
 }
 
 /// A smart collection or playlist whose rule this version can't read isn't
-/// made a list, which would hold nothing: it's refused, saying what's wrong
-/// with the rule, and left as it was.
+/// made a list, which would hold nothing: it's refused, and left as it was.
 #[tokio::test]
 async fn a_rule_this_version_cant_read_isnt_made_an_empty_list() {
     let (f, _) = movies().await;
@@ -1000,11 +1058,7 @@ async fn a_rule_this_version_cant_read_isnt_made_an_empty_list() {
     let collection =
         f.catalog.add_collection(NewCollection { rule: Some(rule.clone()), ..manual("Later") }).await.unwrap();
     let playlist = f.catalog.add_playlist(&all, PROFILE, "Later", Some(&rule), &[]).await.unwrap();
-    for (unreadable, why) in [
-        (r#"{"version":2,"kind":"movie"}"#, "catalog.rules.newer"),
-        (r#"{"version":1,"kind":"podcast"}"#, "catalog.rules.kind"),
-        ("{", "catalog.rules.notARule"),
-    ] {
+    for unreadable in [r#"{"version":2,"kind":"movie"}"#, r#"{"version":1,"kind":"podcast"}"#, "{"] {
         let mut tx = f.db.write().await.unwrap();
         for table in ["collections", "playlists"] {
             sqlx::query(sqlx::AssertSqlSafe(format!("UPDATE {table} SET rule = ?1 WHERE title = 'Later'")))
@@ -1016,16 +1070,12 @@ async fn a_rule_this_version_cant_read_isnt_made_an_empty_list() {
         tx.commit().await.unwrap();
         let before = f.catalog.collection(collection.id).await.unwrap().unwrap();
         let change = CollectionChange { title: Some("Now".into()), ..made_manual() };
-        match f.catalog.change_collection(collection.id, change).await {
-            Err(CatalogError::Rule(problem)) => assert_eq!(problem.why.key(), why),
-            other => panic!("{other:?}"),
-        }
+        let refused = f.catalog.change_collection(collection.id, change).await;
+        assert!(matches!(refused, Err(CatalogError::RuleUnreadable)), "{refused:?}");
         assert_eq!(f.catalog.collection(collection.id).await.unwrap().unwrap(), before);
         assert_eq!(before.kind, CollectionKind::Smart);
-        match f.catalog.change_playlist(&all, PROFILE, playlist.id, Some("Now"), Some(None)).await {
-            Err(CatalogError::Rule(problem)) => assert_eq!(problem.why.key(), why),
-            other => panic!("{other:?}"),
-        }
+        let refused = f.catalog.change_playlist(&all, PROFILE, playlist.id, Some("Now"), Some(None)).await;
+        assert!(matches!(refused, Err(CatalogError::RuleUnreadable)), "{refused:?}");
         assert_eq!(f.catalog.playlist(PROFILE, playlist.id).await.unwrap().unwrap().title, "Later");
         for table in ["collections", "playlists"] {
             let kept: Option<String> =

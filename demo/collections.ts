@@ -33,6 +33,7 @@ export function collections(lib: LibraryState, data: ReturnType<typeof catalog>,
         ? {
             kind: "manual",
             renamed: false,
+            rule_unreadable: false,
             home_row: order("home").indexOf(c.id) + 1 || null,
             library_row: order(c.library).indexOf(c.id) + 1 || null,
           }

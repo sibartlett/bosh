@@ -2,7 +2,19 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { chooseTarget } from "../remote/socket";
-import { at, events, me, remoteSockets, serve, settled, start, type Handler } from "../testing";
+import {
+  at,
+  DROPPED,
+  events,
+  me,
+  remoteSockets,
+  serve,
+  settled,
+  start,
+  twoTabs,
+  type Handler,
+  type Route,
+} from "../testing";
 import { newCondition, newRule, readRule, ruleWords, writeRule, type Condition, type Group } from "./rules";
 
 vi.mock("hls.js", () => ({ default: class {} }));
@@ -13,6 +25,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  document.documentElement.classList.remove("tv");
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -68,7 +81,7 @@ const topUnwatched = {
   },
 };
 
-function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
+function signedIn(routes: Record<string, Route> = {}, who: unknown = me) {
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: who }),
@@ -1388,4 +1401,259 @@ test("unticking a playlist in the picker finds the title's entry on any page", a
   expect(sent.filter((s) => s.route.startsWith("DELETE")).map((s) => s.route)).toEqual([
     "DELETE /api/v1/playlists/p1/entries/e3",
   ]);
+});
+
+// A rule a newer version of the server wrote, which this one can't read.
+const cantRead = "This version of the server can’t read this rule.";
+const whatToDo = "Update the server, or give it a new rule.";
+const unreadable = {
+  ...topUnwatched,
+  for_whoever_is_looking: false,
+  made: { ...topUnwatched.made, kept_by: null, home_row: null, rule: null, rule_unreadable: true },
+};
+const unreadablePlaylist = {
+  id: "p3",
+  title: "Quiet nights",
+  count: 0,
+  covers: [],
+  smart: true,
+  rule_unreadable: true,
+  created: 1,
+  updated: 1,
+};
+/** The server's answer to making it a list. */
+const notAList = {
+  status: 422,
+  body: { code: "rule_unreadable", message: "The server's own words.", details: {} },
+};
+
+function withUnreadable(
+  patch: Route = () => ({ status: 200, body: unreadable }),
+  who: unknown = me,
+  collection: () => unknown = () => unreadable,
+) {
+  return signedIn(
+    {
+      "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { items: [unreadable] } }),
+      "GET /api/v1/collections/c2": () => ({ status: 200, body: collection() }),
+      "GET /api/v1/collections/c2/works": () => ({ status: 200, body: { items: [], total: 0 } }),
+      "PATCH /api/v1/collections/c2": patch,
+      "GET /api/v1/playlists": () => ({ status: 200, body: { items: [unreadablePlaylist] } }),
+      "GET /api/v1/playlists/p3": () => ({ status: 200, body: unreadablePlaylist }),
+      "GET /api/v1/playlists/p3/entries": () => ({ status: 200, body: { items: [] } }),
+      "PATCH /api/v1/playlists/p3": patch,
+      "GET /api/v1/rows/home": () => ({ status: 200, body: { items: [] } }),
+      "GET /api/v1/libraries/l1/rows": () => ({ status: 200, body: { items: [] } }),
+      "POST /api/v1/rules/count": () => ({ status: 200, body: { total: 0, items: [], for_whoever_is_looking: false } }),
+    },
+    who,
+  );
+}
+
+test.each([
+  ["collection", "/collections/c2", "Smart · 0 movies", me],
+  ["playlist", "/playlists/p3", "Your playlist · Updates itself · 0 titles", member],
+])("a smart %s whose rule can't be read says so, and leads to a new one", async (_, page, facts, who) => {
+  withUnreadable(undefined, who);
+  const user = userEvent.setup();
+  start(page);
+  const title = await screen.findByText(cantRead);
+  // Heard as it comes, from a region already there.
+  const region = title.closest<HTMLElement>("[role=status]")!;
+  expect(within(region).getByText(whatToDo)).toBeTruthy();
+  expect(document.querySelector(".cl-facts")?.textContent).toBe(facts);
+  // Neither an empty list picked by hand, nor a rule that finds nothing.
+  expect(screen.queryByText(/Nothing (here|matches)/)).toBeNull();
+  await user.click(within(region).getByRole("link", { name: "Give it a new rule" }));
+  expect(at.current).toBe(`${page}/edit?rule=1`);
+  // The builder is open on a rule of its own.
+  expect(await screen.findByRole("button", { name: "Add a condition" })).toBeTruthy();
+  expect(screen.queryByText(cantRead)).toBeNull();
+});
+
+test("on a TV, which edits none, a rule that can't be read is only said", async () => {
+  document.documentElement.classList.add("tv");
+  withUnreadable();
+  start("/collections/c2");
+  await screen.findByText(cantRead);
+  expect(screen.queryByRole("link", { name: "Give it a new rule" })).toBeNull();
+});
+
+test.each([
+  ["collection", "/collections/c2", { title: "Later", summary: null }],
+  ["playlist", "/playlists/p3", { title: "Later" }],
+])("a %s is renamed in the editor without touching a rule that can't be read", async (kind, page, sentBody) => {
+  const sent = withUnreadable();
+  const user = userEvent.setup();
+  start(`${page}/edit`);
+  // Still by rule, with the notice where the builder would be.
+  await screen.findByText(cantRead);
+  expect(screen.getByRole<HTMLInputElement>("radio", { name: "Whatever a rule finds" }).checked).toBe(true);
+  expect(screen.queryByRole("button", { name: "Add a condition" })).toBeNull();
+  const name = screen.getByLabelText("Name");
+  await user.clear(name);
+  await user.type(name, "Later");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(at.current).toBe(page));
+  expect(sent.find((s) => s.route.startsWith(`PATCH /api/v1/${kind}s/`))?.body).toEqual(sentBody);
+  expect(sent.some((s) => s.route === "POST /api/v1/rules/count")).toBe(false);
+});
+
+test.each([
+  ["collection", "/collections/c2"],
+  ["playlist", "/playlists/p3"],
+])("making a %s a list is refused in the server's words, with a new rule to give it", async (kind, page) => {
+  const sent = withUnreadable((body) =>
+    (body as { rule?: unknown }).rule === null ? notAList : { status: 200, body: unreadable },
+  );
+  const user = userEvent.setup();
+  start(`${page}/edit`);
+  await screen.findByText(cantRead);
+  await user.click(screen.getByRole("radio", { name: "Titles you choose" }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  const said = await screen.findByRole("alert");
+  expect(within(said).getByText("The server's own words.")).toBeTruthy();
+  // Nothing beside it says titles can be added.
+  expect(screen.queryByText(/^You add titles/)).toBeNull();
+  const fix = within(said).getByRole("button", { name: "Give it a new rule" });
+  await waitFor(() => expect(document.activeElement).toBe(fix));
+  await user.click(fix);
+  expect(screen.queryByRole("alert")).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "The rule" })));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(at.current).toBe(page));
+  const saves = sent.filter((s) => s.route.startsWith(`PATCH /api/v1/${kind}s/`)).map((s) => s.body);
+  expect(saves).toEqual([
+    expect.objectContaining({ rule: null }),
+    expect.objectContaining({ rule: expect.objectContaining({ kind: "movie" }) }),
+  ]);
+});
+
+/** The unreadable collection, till `update` is called: the server can read its rule then, or it's as given. */
+function readAgain(
+  patch: Handler,
+  then: unknown = { ...unreadable, made: { ...topUnwatched.made, rule_unreadable: false } },
+) {
+  let now: unknown = unreadable;
+  const stream = events();
+  const sent = withUnreadable(patch, me, () => now);
+  return {
+    sent,
+    update() {
+      now = then;
+      sent.length = 0;
+      stream.send("works_changed", { libraries: ["l1"], library: "l1" });
+      return waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/collections/c2")).toBe(true));
+    },
+  };
+}
+
+test("a rule that can be read again takes the notice's place in the editor, and Save keeps it", async () => {
+  const { sent, update } = readAgain(() => ({ status: 200, body: unreadable }));
+  const user = userEvent.setup();
+  const { client } = start("/collections/c2/edit");
+  await screen.findByText(cantRead);
+  const name = screen.getByLabelText("Name");
+  await user.type(name, "!");
+  screen.getByRole("button", { name: "Give it a new rule" }).focus();
+  await update();
+  await settled(client);
+  expect(screen.getAllByText("the person looking hasn’t watched it").length).toBeGreaterThan(0);
+  expect(screen.queryByText(cantRead)).toBeNull();
+  // Focus moves on from the button that went.
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "The rule" })));
+  // The blank rule isn't counted on the way.
+  expect(sent.find((s) => s.route === "POST /api/v1/rules/count")?.body).toMatchObject({ rule: { limit: 20 } });
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(at.current).toBe("/collections/c2"));
+  const saved = sent.find((s) => s.route === "PATCH /api/v1/collections/c2")?.body;
+  expect(saved).toMatchObject({ title: "Top Unwatched!", rule: topUnwatched.made.rule });
+});
+
+test("a new rule begun in the editor stays when the old one can be read again", async () => {
+  const { update } = readAgain(() => ({ status: 200, body: unreadable }));
+  const user = userEvent.setup();
+  const { client } = start("/collections/c2/edit");
+  await user.click(await screen.findByRole("button", { name: "Give it a new rule" }));
+  await user.click(screen.getByRole("button", { name: "Add a condition" }));
+  await user.selectOptions(screen.getByLabelText("Field"), "year");
+  await update();
+  await settled(client);
+  expect(screen.getByLabelText<HTMLSelectElement>("Field").value).toBe("year");
+  expect(screen.queryAllByText("the person looking hasn’t watched it")).toEqual([]);
+});
+
+test("a refusal to make it a list goes once the rule can be read, and focus with it", async () => {
+  const { update } = readAgain(() => notAList);
+  const user = userEvent.setup();
+  start("/collections/c2/edit");
+  await screen.findByText(cantRead);
+  const list = screen.getByRole<HTMLInputElement>("radio", { name: "Titles you choose" });
+  await user.click(list);
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  const said = await screen.findByRole("alert");
+  await waitFor(() => expect(said.contains(document.activeElement)).toBe(true));
+  await update();
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  expect(list.checked).toBe(true);
+  await waitFor(() => expect(document.activeElement).toBe(list));
+});
+
+test("one made a list elsewhere shows so in the editor, with focus on the choice", async () => {
+  const { update } = readAgain(() => ({ status: 200, body: lateNight }), { ...lateNight, id: "c2" });
+  start("/collections/c2/edit");
+  (await screen.findByRole("button", { name: "Give it a new rule" })).focus();
+  await update();
+  const list = screen.getByRole<HTMLInputElement>("radio", { name: "Titles you choose" });
+  await waitFor(() => expect(list.checked).toBe(true));
+  await waitFor(() => expect(document.activeElement).toBe(list));
+});
+
+test("a refusal to make it a list is said though the choice was changed as it was saved", async () => {
+  let answer: (value: ReturnType<Handler>) => void = () => {};
+  withUnreadable(() => new Promise((resolve) => (answer = resolve)));
+  const user = userEvent.setup();
+  start("/collections/c2/edit");
+  await screen.findByText(cantRead);
+  await user.click(screen.getByRole("radio", { name: "Titles you choose" }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await user.click(screen.getByRole("radio", { name: "Whatever a rule finds" }));
+  answer(notAList);
+  expect(within(await screen.findByRole("alert")).getByText("The server's own words.")).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: "Give it a new rule" }).length).toBe(1);
+});
+
+test("a playlist unticked as another tab switches profile, its entry found but not removed yet, says it wasn't", async () => {
+  signedIn({
+    "GET /api/v1/works/w1": () => ({
+      status: 200,
+      body: { ...card("w1", "Tenet"), genres: [], library: movies, credits: [], copies: [], rating: null },
+    }),
+    "GET /api/v1/works/w1/collections": () => ({ status: 200, body: [] }),
+    "GET /api/v1/works/w1/playlists": () => ({ status: 200, body: { playlists: ["p1"] } }),
+    "GET /api/v1/playlists": () => ({
+      status: 200,
+      body: {
+        items: [{ id: "p1", title: "Family Night", count: 1, covers: [], smart: false, created: 1, updated: 1 }],
+      },
+    }),
+    "GET /api/v1/playlists/p1/entries": () => ({
+      status: 200,
+      body: { items: [{ id: "e1", work: card("w1", "Tenet") }], total: 1 },
+    }),
+    "DELETE /api/v1/playlists/p1/entries/e1": () => ({ status: 204 }),
+  });
+  const { done, switchAfter } = twoTabs();
+  const user = userEvent.setup();
+  const { client } = start("/works/w1");
+  await user.click(await screen.findByRole("button", { name: "More" }));
+  const menu = await screen.findByRole("dialog", { name: "More for Tenet" });
+  await user.click(await within(menu).findByRole("button", { name: /Add to a playlist|In Family Night/ }));
+  const picker = await screen.findByRole("dialog", { name: "Add Tenet to a playlist" });
+  const box = await within(picker).findByRole("checkbox", { name: /Family Night/ });
+  await waitFor(() => expect((box as HTMLInputElement).checked).toBe(true));
+  switchAfter("GET /api/v1/playlists/p1/entries", client);
+  await user.click(box);
+  expect(await screen.findByText(DROPPED)).toBeTruthy();
+  expect(done).toEqual([]);
 });

@@ -66,10 +66,25 @@ export function settleConfirmation(confirmedNow: boolean) {
     // The cancelling itself asks for nothing.
     actedAt = -Infinity;
   }
-  const { settle } = asking;
+  end(confirmedNow);
+}
+
+/** Closes the asking open: every request waiting on it hears `confirmedNow`. */
+function end(confirmedNow: boolean) {
+  const settle = asking?.settle;
   asking = null;
-  settle(confirmedNow);
+  settle?.(confirmedNow);
   changed();
+}
+
+/**
+ * Another profile is in the page: the asking open was the one before's, and
+ * ends unanswered. What waited on it is dropped (`confirming` in api.ts).
+ * Nor does its cancelling an earlier one keep the next from being asked.
+ */
+export function endAsking() {
+  declinedAt = null;
+  if (asking) end(false);
 }
 
 /** The page shown, as the prompt in it hears it, and the account signed in. */
@@ -117,6 +132,11 @@ const ACTIONS = ["click", "submit", "input", "change"] as const;
 /** Whether a request is waiting on the password. */
 export function isAsking(): boolean {
   return asking !== null;
+}
+
+/** The asking open, if one is: another each time. */
+export function askingNow(): object | null {
+  return asking;
 }
 
 /** Hears when asking starts or ends (for useSyncExternalStore). */

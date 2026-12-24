@@ -8,7 +8,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Failure } from "../api";
-import { forNow, SWITCHED } from "../askedAs";
+import { forNow, inTurn, SWITCHED } from "../askedAs";
 import { change as lists, refreshPlaylists } from "../collections/data";
 import { PlaylistPicker } from "../collections/PlaylistPicker";
 import { duration } from "../format";
@@ -173,12 +173,18 @@ export function QueueView(props: {
         setNote({
           text: t("removed", { title: entry.kind === "episode" ? episodeLine(entry) : entry.title }),
           // Back where it was: added again, then put after the one it followed.
-          undo: async () => {
-            const added = await change.add(session, [entry.work], "last");
-            const again = added.next.filter((e) => e.work === entry.work).at(-1);
-            if (!again) return added;
-            const after = before && added.next.some((e) => e.id === before) ? before : index === 0 ? null : undefined;
-            return after === undefined ? added : change.move(session, again.id, after);
+          undo: () => {
+            let added: Queue;
+            return inTurn([
+              async () => void (added = await change.add(session, [entry.work], "last")),
+              async () => {
+                const again = added.next.filter((e) => e.work === entry.work).at(-1);
+                if (!again) return added;
+                const after =
+                  before && added.next.some((e) => e.id === before) ? before : index === 0 ? null : undefined;
+                return after === undefined ? added : change.move(session, again.id, after);
+              },
+            ]);
           },
         });
       },
@@ -200,16 +206,19 @@ export function QueueView(props: {
   /** Adds `works` back last, at most ADD_AT_ONCE a request; stopped partway, Undo stays for the rest. */
   const addBack = async (works: string[]): Promise<Queue> => {
     let answer: Queue | null = null;
+    let sent = 0;
     const add = forNow(change.add);
-    for (let at = 0, sent = 0; at < works.length; at += ADD_AT_ONCE, sent += 1) {
+    const step = async () => {
       if (sent > 0 && sent % CHANGES_AT_ONCE === 0) await wait(PACE_MS);
-      try {
-        answer = await add(session, works.slice(at, at + ADD_AT_ONCE), "last");
-      } catch (error) {
-        if (answer) keep(answer);
-        const rest = works.slice(at);
-        throw new PartlyUndone(error, () => addBack(rest));
-      }
+      answer = await add(session, works.slice(sent * ADD_AT_ONCE, (sent + 1) * ADD_AT_ONCE), "last");
+      sent += 1;
+    };
+    try {
+      await inTurn(Array.from({ length: Math.ceil(works.length / ADD_AT_ONCE) }, () => step));
+    } catch (error) {
+      if (answer) keep(answer);
+      const rest = works.slice(sent * ADD_AT_ONCE);
+      throw new PartlyUndone(error, () => addBack(rest));
     }
     return answer ?? client.getQueryData<Queue>(queueKey(session)) ?? queue;
   };
@@ -242,13 +251,17 @@ export function QueueView(props: {
             let after: string | null = null;
             let sent = 0;
             const move = forNow(change.move);
-            for (const key of was) {
-              if (!current.next.some((e) => e.id === key)) continue;
-              if (sent > 0 && sent % CHANGES_AT_ONCE === 0) await wait(PACE_MS);
-              current = await move(session, key, after);
-              sent += 1;
-              after = key;
-            }
+            const here = was.filter((key) => current.next.some((e) => e.id === key));
+            await inTurn(
+              here.map((key) => async () => {
+                // Gone since, played or removed elsewhere.
+                if (!current.next.some((e) => e.id === key)) return;
+                if (sent > 0 && sent % CHANGES_AT_ONCE === 0) await wait(PACE_MS);
+                current = await move(session, key, after);
+                sent += 1;
+                after = key;
+              }),
+            );
             return current;
           },
         });

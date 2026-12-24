@@ -285,6 +285,20 @@ impl Server {
         panic!("the move never got to {state:?}: {:?}", self.moving_in.state().await.unwrap());
     }
 
+    /// Waits for the move to ask Plex for the path held
+    /// ([`FakePlex::hold_path`]).
+    async fn asked_held(&self, fake: &FakePlex) {
+        for _ in 0..800 {
+            if fake.path_waiting() > 0 {
+                return;
+            }
+            self.clock.advance(Duration::from_secs(1));
+            self.jobs.wake();
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("never asked for the path held: {:?}", self.moving_in.state().await.unwrap());
+    }
+
     /// Waits for run `id`'s job to end, a stopped one's.
     async fn job_ended(&self, id: Uuid) {
         for _ in 0..400 {
@@ -1844,6 +1858,323 @@ async fn a_collection_made_as_the_move_halted_is_finished() {
     assert_eq!(evenings, 1);
 }
 
+/// Favorites and Evening, in Films and as Alex's, by Plex's order for a
+/// collection listed by title.
+fn favorites_and_evening(fake: &FakePlex) {
+    fake.add_collection(FakeCollection {
+        section: "1".into(),
+        rating_key: "501".into(),
+        title: "Favorites".into(),
+        items: vec!["101".into()],
+        extra: serde_json::json!({ "collectionSort": 1 }),
+        ..FakeCollection::default()
+    });
+    fake.add_playlist(FakePlaylist {
+        person: "1".into(),
+        rating_key: "601".into(),
+        title: "Evening".into(),
+        kind: "video".into(),
+        content: None,
+        items: vec!["101".into(), "202".into()],
+    });
+}
+
+/// A rule from a newer version of the server, as it's kept.
+const NEWER_RULE: &str = r#"{"version":99,"kind":"movie","match":{"all":[]}}"#;
+
+impl Server {
+    /// Makes `list` (the collection Favorites or the playlist Evening)
+    /// smart, by a rule this version can't read.
+    async fn give_newer_rule(&self, list: &str) {
+        let (smart, emptied) = match list {
+            "Favorites" => (
+                "UPDATE collections SET kind = 'smart', sort = 'custom', rule = ?1 WHERE title = 'Favorites'",
+                "DELETE FROM collection_works",
+            ),
+            _ => ("UPDATE playlists SET rule = ?1 WHERE title = 'Evening'", "DELETE FROM playlist_entries"),
+        };
+        let mut tx = self.db.write().await.unwrap();
+        assert_eq!(sqlx::query(smart).bind(NEWER_RULE).execute(&mut *tx).await.unwrap().rows_affected(), 1);
+        sqlx::query(emptied).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    /// `list` is there once, as [`Self::give_newer_rule`] left it.
+    async fn keeps_newer_rule(&self, list: &str) {
+        let (kept, held) = match list {
+            "Favorites" => (
+                "SELECT kind || ' ' || sort || ' ' || rule FROM collections WHERE title = 'Favorites'",
+                "SELECT COUNT(*) FROM collection_works",
+            ),
+            _ => (
+                "SELECT 'smart custom ' || rule FROM playlists WHERE title = 'Evening'",
+                "SELECT COUNT(*) FROM playlist_entries",
+            ),
+        };
+        let kept: Vec<String> = sqlx::query_scalar(kept).fetch_all(self.db.read()).await.unwrap();
+        assert_eq!(kept, [format!("smart custom {NEWER_RULE}")]);
+        assert_eq!(self.count(held).await, 0, "a smart one holds nothing itself");
+    }
+
+    /// Runs the move until it halts with `key` (a collection's, or a
+    /// person's playlist's) made and filled, but not yet kept as finished;
+    /// it's tried again once the clock moves.
+    async fn halted_finishing(&self, fake: &FakePlex, key: &str) {
+        let halts = format!(
+            "CREATE TRIGGER halts BEFORE UPDATE ON moving_in_brought
+             WHEN NEW.plex_key = '{key}' AND json_extract(NEW.value, '$.done')
+             BEGIN SELECT RAISE(ABORT, 'refused'); END"
+        );
+        self.execute_made(halts).await;
+        self.begin(fake, without_sam()).await;
+        self.refused().await;
+        self.execute("DROP TRIGGER halts").await;
+    }
+}
+
+/// A smart collection or playlist here with a Plex one's title, whose rule
+/// this version can't read, is found again and left as it is, like any
+/// smart one (moving-in.md#moving-in-again), and the move goes on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_smart_list_whose_rule_cant_be_read_is_found_again_and_left() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    favorites_and_evening(&fake);
+    let s = server(&fake).await;
+    let favorites = s.add_favorites(&[]).await;
+    let everything = catalog::Access::everything();
+    let evening = s.catalog.add_playlist(&everything, s.profile, "Evening", None, &[]).await.unwrap().id;
+    for list in ["Favorites", "Evening"] {
+        s.give_newer_rule(list).await;
+    }
+
+    for request in [without_sam(), StartRequest { again: true, ..StartRequest::default() }] {
+        s.begin(&fake, request).await;
+        let care = s.care().await;
+        let [collection] = &care.collections[..] else { panic!("{:?}", care.collections) };
+        assert_eq!((collection.collection, collection.how), (Some(favorites), moving_in::BroughtAs::FoundAgain));
+        assert_eq!(collection.problem, None);
+        let [playlist] = &care.playlists[..] else { panic!("{:?}", care.playlists) };
+        assert_eq!((playlist.playlist, playlist.how), (Some(evening), moving_in::BroughtAs::FoundAgain));
+        for list in ["Favorites", "Evening"] {
+            s.keeps_newer_rule(list).await;
+        }
+    }
+}
+
+/// The same for one this move was making as it halted.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_list_given_a_rule_that_cant_be_read_as_the_move_halted_is_left() {
+    for (key, list) in [("501", "Favorites"), ("1:601", "Evening")] {
+        let fake = FakePlex::start().await;
+        plex(&fake);
+        favorites_and_evening(&fake);
+        let s = server(&fake).await;
+        s.halted_finishing(&fake, key).await;
+        s.give_newer_rule(list).await;
+        assert_eq!(s.care().await.collections[0].problem, None);
+        s.keeps_newer_rule(list).await;
+    }
+}
+
+/// Heat, Up and Alien beside Arrival in Films, here and on Plex, where the
+/// collection Favorites holds Up, Arrival, Alien and Heat, in that order,
+/// with a poster chosen there. Alien's place in the library is kept in
+/// `was`, to put back.
+async fn four_films(fake: &FakePlex) -> (Server, [Uuid; 4]) {
+    plex(fake);
+    let s = server(fake).await;
+    for (key, name) in [("111", "Heat"), ("112", "Up"), ("113", "Alien")] {
+        let folder = s.media.path().join(format!("Films/{name}"));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(format!("{name}.mkv")), name).unwrap();
+        let file = format!("/plex/media/Films/{name}/{name}.mkv");
+        let size = i64::try_from(name.len()).unwrap();
+        fake.add_title(title("1", key, 1, name, &format!("tmdb://{key}"), Some((&file, size))));
+    }
+    s.scan("Films").await;
+    fake.add_picture("/library/collections/501/thumb/1", picture());
+    fake.add_collection(FakeCollection {
+        section: "1".into(),
+        rating_key: "501".into(),
+        title: "Favorites".into(),
+        items: ["112", "101", "113", "111"].map(str::to_owned).to_vec(),
+        extra: serde_json::json!({
+            "collectionSort": 2, "thumb": "/library/collections/501/thumb/1",
+            "Field": [{ "name": "thumb", "locked": true }],
+        }),
+        ..FakeCollection::default()
+    });
+    s.execute(
+        "CREATE TABLE was AS SELECT * FROM library_works WHERE work_id = (SELECT id FROM works WHERE title = 'Alien')",
+    )
+    .await;
+    let mut films = [Uuid::nil(); 4];
+    for (film, name) in films.iter_mut().zip(["Up", "Arrival", "Alien", "Heat"]) {
+        *film = sqlx::query_scalar("SELECT id FROM works WHERE title = ?1")
+            .bind(name)
+            .fetch_one(s.db.read())
+            .await
+            .unwrap();
+    }
+    (s, films)
+}
+
+impl Server {
+    /// Makes a collection of Films called Favorites, as if by hand.
+    async fn add_favorites(&self, works: &[Uuid]) -> Uuid {
+        let new = catalog::NewCollection {
+            library: self.library_named("Films").await,
+            title: "Favorites".into(),
+            summary: None,
+            rule: None,
+            works: works.to_vec(),
+            builtin: None,
+            kept_by: None,
+        };
+        self.catalog.add_collection(new).await.unwrap().id
+    }
+
+    /// A move as `request` asks, begun with a sign-in of its own.
+    async fn begin(&self, fake: &FakePlex, request: StartRequest) {
+        self.signed_in(fake).await;
+        let _ = self.plan().await;
+        self.moving_in.start(self.account, self.profile, request).await.unwrap();
+    }
+
+    /// What became of the library's care, once the move ends.
+    async fn care(&self) -> moving_in::Care {
+        self.until(MoveStateName::Finished).await.run.unwrap().progress.care
+    }
+
+    /// The only collection of Films, with its works in order.
+    async fn favorites(&self) -> (Uuid, Vec<Uuid>) {
+        let collections = self.collections(self.library_named("Films").await).await;
+        let [favorites] = &collections[..] else { panic!("{collections:?}") };
+        (favorites.id, self.works_of(favorites).await)
+    }
+}
+
+/// A title removed just as its collection is made is left out alone: the
+/// rest are added in Plex's order, and moving in again adds it once it's
+/// back, and nothing twice.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_title_gone_as_its_collection_is_made_is_left_out_alone() {
+    let fake = FakePlex::start().await;
+    let (s, [up, arrival, alien, heat]) = four_films(&fake).await;
+    // Removed once the move has found the titles, and before it adds them.
+    s.execute(
+        "CREATE TRIGGER alien_goes AFTER INSERT ON collections WHEN NEW.title = 'Favorites'
+         BEGIN DELETE FROM library_works WHERE work_id IN (SELECT work_id FROM was); END",
+    )
+    .await;
+    s.begin(&fake, without_sam()).await;
+    let care = s.care().await;
+    let brought = &care.collections[0];
+    let (favorites, works) = s.favorites().await;
+    assert_eq!(works, [up, arrival, heat], "{brought:?}");
+    assert_eq!((brought.collection, brought.how), (Some(favorites), moving_in::BroughtAs::Manual));
+    assert_eq!((brought.works, brought.not_found, &brought.problem), (3, 1, &None));
+
+    s.execute("INSERT INTO library_works SELECT * FROM was").await;
+    for _ in 0..2 {
+        s.begin(&fake, StartRequest { again: true, ..without_sam() }).await;
+        let care = s.care().await;
+        let brought = &care.collections[0];
+        assert_eq!((brought.works, brought.not_found, &brought.problem), (4, 0, &None));
+        assert_eq!(s.favorites().await, (favorites, vec![up, arrival, heat, alien]));
+    }
+}
+
+/// The same for a collection found again, which keeps what it held first.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_title_gone_as_a_collection_found_again_is_filled_is_left_out_alone() {
+    let fake = FakePlex::start().await;
+    let (s, [up, arrival, _, heat]) = four_films(&fake).await;
+    let favorites = s.add_favorites(&[heat]).await;
+    // It asks for the poster after finding the titles, and before it adds
+    // them.
+    fake.hold_path(Some("library/collections/501/thumb/1"));
+    s.begin(&fake, without_sam()).await;
+    s.asked_held(&fake).await;
+    s.execute("DELETE FROM library_works WHERE work_id IN (SELECT work_id FROM was)").await;
+    fake.hold_path(None);
+    let care = s.care().await;
+    let brought = &care.collections[0];
+    assert_eq!(s.favorites().await, (favorites, vec![heat, up, arrival]), "{brought:?}");
+    assert_eq!(brought.how, moving_in::BroughtAs::FoundAgain);
+    assert_eq!((brought.works, brought.not_found, &brought.problem), (3, 1, &None));
+}
+
+/// The episode is merged into Arrival, as a merge does it: its copies are
+/// another's, and it's gone.
+const EPISODE_MERGED: &str = "UPDATE copies SET work_id = (SELECT id FROM works WHERE title = 'Arrival')
+     WHERE work_id = (SELECT id FROM works WHERE kind = 'episode');
+     DELETE FROM works WHERE kind = 'episode';";
+/// The episode's files are gone, its record still kept.
+const EPISODE_REMOVED: &str = "DELETE FROM library_works WHERE kind = 'episode';";
+
+/// A title found and gone before the playlists are brought is left out of
+/// them alone, one made and one found again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_title_gone_before_its_playlist_is_left_out_alone() {
+    for (here_already, goes) in [(false, EPISODE_MERGED), (true, EPISODE_MERGED), (true, EPISODE_REMOVED)] {
+        let fake = FakePlex::start().await;
+        plex(&fake);
+        favorites_and_evening(&fake);
+        let s = server(&fake).await;
+        if here_already {
+            s.catalog.add_playlist(&catalog::Access::everything(), s.profile, "Evening", None, &[]).await.unwrap();
+        }
+        fake.hold_path(Some("playlists/601/items"));
+        s.begin(&fake, without_sam()).await;
+        s.asked_held(&fake).await;
+        s.execute(goes).await;
+        fake.hold_path(None);
+        let care = s.care().await;
+        let brought = &care.playlists[0];
+        assert_eq!((brought.works, brought.not_found, &brought.problem), (1, 1, &None));
+        assert_eq!(s.playlist(s.profile, "Evening").await.1, [s.arrival], "{brought:?}");
+        assert_eq!(s.count("SELECT COUNT(*) FROM playlist_entries").await, 1, "nor one that's hidden");
+    }
+}
+
+/// A move halted partway through adding a playlist's titles goes on from
+/// those it added, though one of them was merged into another meanwhile,
+/// and leaves out one gone of the rest.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_playlist_halted_partway_goes_on_though_titles_went() {
+    let fake = FakePlex::start().await;
+    let (s, [up, arrival, alien, heat]) = four_films(&fake).await;
+    fake.add_playlist(FakePlaylist {
+        person: "1".into(),
+        rating_key: "602".into(),
+        title: "Films".into(),
+        kind: "video".into(),
+        content: None,
+        items: ["112", "101", "113", "111", "101"].map(str::to_owned).to_vec(),
+    });
+    s.halted_finishing(&fake, "1:602").await;
+    assert_eq!(s.playlist(s.profile, "Films").await.1, [up, arrival, alien, heat, arrival]);
+
+    // As if halted with only the first two in, before Up was merged into
+    // Arrival and Alien was removed.
+    s.execute(
+        "DELETE FROM playlist_entries WHERE position > 2;
+         UPDATE playlist_entries SET work_id = (SELECT id FROM works WHERE title = 'Arrival');
+         UPDATE copies SET work_id = (SELECT id FROM works WHERE title = 'Arrival')
+             WHERE work_id = (SELECT id FROM works WHERE title = 'Up');
+         DELETE FROM works WHERE title = 'Up';
+         DELETE FROM library_works WHERE work_id IN (SELECT work_id FROM was);",
+    )
+    .await;
+    let care = s.care().await;
+    assert_eq!(s.playlist(s.profile, "Films").await.1, [arrival, arrival, heat, arrival]);
+    assert_eq!(s.count("SELECT COUNT(*) FROM playlist_entries").await, 4, "nor one that's hidden");
+    let films = care.playlists.iter().find(|p| p.plex_key == "602").unwrap();
+    assert_eq!((films.works, films.not_found), (3, 2));
+}
+
 /// What Plex refuses (a 403) to a token it takes for the rest stays
 /// behind, saying so, and the move goes on: only a refused sign-in (a
 /// 401) waits for one.
@@ -2112,15 +2443,7 @@ async fn a_stopped_job_brings_and_tells_nothing_once_picked_up(path: &str, step:
     let _ = s.plan().await;
     fake.hold_path(Some(path));
     let id = s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
-    for _ in 0..800 {
-        if fake.path_waiting() > 0 {
-            break;
-        }
-        s.clock.advance(Duration::from_secs(1));
-        s.jobs.wake();
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    assert!(fake.path_waiting() > 0, "never asked for {path}");
+    s.asked_held(&fake).await;
     assert_eq!(s.moving_in.state().await.unwrap().run.unwrap().step, step);
 
     s.moving_in.stop_run(id).await.unwrap();
@@ -2754,8 +3077,13 @@ fn without_sam() -> StartRequest {
 impl Server {
     /// Runs `sql` in a write of its own.
     async fn execute(&self, sql: &'static str) {
+        self.execute_made(sql.to_owned()).await;
+    }
+
+    /// [`Self::execute`], for SQL a test puts together.
+    async fn execute_made(&self, sql: String) {
         let mut tx = self.db.write().await.unwrap();
-        sqlx::query(sql).execute(&mut *tx).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&mut *tx).await.unwrap();
         tx.commit().await.unwrap();
     }
 

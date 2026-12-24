@@ -794,7 +794,7 @@ async fn a_work_made_the_owners_own_is_told_to_every_library_it_is_in() {
     assert_eq!(heard, both, "Jellyfin apps too");
 }
 
-/// Editing a title's details, or choosing its pictures, tells open pages
+/// Editing a title's details or labels, or choosing its pictures, tells open pages
 /// and Jellyfin apps of every library it's in, each profile of those it
 /// sees alone.
 #[tokio::test]
@@ -803,6 +803,7 @@ async fn an_edited_work_is_told_to_every_library_it_is_in() {
         (Method::PATCH, "fields", json!({ "set": { "title": "Our Day" } })),
         (Method::PUT, "artwork/poster", json!({ "option": null })),
         (Method::PATCH, "artwork", json!({ "choose": { "poster": null } })),
+        (Method::PUT, "labels", json!({ "labels": ["Family"] })),
     ];
     for (method, path, body) in edits {
         let s = server(OWNER).await;
@@ -834,6 +835,15 @@ async fn an_edited_work_is_told_to_every_library_it_is_in() {
         let mut heard = [others.try_recv().unwrap(), others.try_recv().unwrap()];
         heard.sort_unstable();
         assert_eq!(heard, both, "Jellyfin apps too");
+
+        // The next, soon after, waits to be told with those that follow.
+        let told = s.api.hub().latest();
+        for label in ["Kids", "Teens"] {
+            let labels = Some(json!({ "labels": [label] }));
+            let answer = s.send(Method::PUT, &format!("/api/v1/works/{wedding}/labels"), labels).await;
+            assert_eq!(answer.status(), StatusCode::OK);
+        }
+        assert_eq!(s.api.hub().latest(), told, "{method} {path}: not one each");
     }
 }
 

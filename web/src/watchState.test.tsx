@@ -2,7 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { act, cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { events, me, serve, settled, start, type Route } from "./testing";
+import { at, events, me, serve, settled, start, type Route } from "./testing";
 import { refreshWatchState } from "./watchState";
 
 // The player isn't tested here.
@@ -231,11 +231,14 @@ function slowContinue(...titles: string[]) {
   const off = new Set<string>();
   // Played on another device as its × is saved: on Home again.
   const played = new Set<string>();
+  // Refused, once the test answers them.
+  const refused = new Set<string>();
   const server = { hold: false, down: false, homes: [] as (() => void)[], saves: [] as (() => void)[] };
   const save = (id: string) => (body: unknown) =>
     new Promise<{ status: number; body: unknown }>((answer) => {
       const { hidden } = body as { hidden: boolean };
       server.saves.push(() => {
+        if (refused.has(id)) return answer({ status: 500, body: { code: "internal", message: `Not ${id}.` } });
         const was = off.has(id);
         if (hidden) off.add(id);
         else off.delete(id);
@@ -256,6 +259,7 @@ function slowContinue(...titles: string[]) {
     server,
     user,
     play: (id: string) => void played.add(id),
+    refuse: (id: string) => void refused.add(id),
     remove: async (title: string) =>
       user.click(await screen.findByRole("button", { name: `Remove ${title} from Continue Watching` })),
     undo: () => screen.getByRole("button", { name: "Undo" }),
@@ -332,6 +336,126 @@ test("a work taken off, then played elsewhere, is on Home again once it's read",
   await vi.waitFor(() => expect(cards()).toHaveLength(1));
   await settled(client);
   expect(cards()).toHaveLength(1);
+});
+
+test("a work saved as taken off once Home is left isn't brought back by a Home read before that", async () => {
+  const { server, remove, cards } = slowContinue("Heat", "Ronin", "Tenet");
+  const { client } = start();
+  await remove("Heat");
+  await remove("Ronin");
+  server.hold = true;
+  server.saves[0]!();
+  await vi.waitFor(() => expect(server.homes).toHaveLength(1));
+  act(() => at.navigate("/libraries/l1"));
+  await vi.waitFor(() => expect(cards()).toHaveLength(0));
+  server.saves[1]!();
+  await vi.waitFor(() => expect(client.getQueryData<{ size: number }>(["home-off"])?.size).toBeLessThan(2));
+  server.hold = false;
+  server.homes[0]!();
+  await settled(client);
+  act(() => at.navigate("/"));
+  await vi.waitFor(() => expect(cards().length).toBeGreaterThan(0));
+  await settled(client);
+  expect(cards()).toHaveLength(1);
+});
+
+test("two titles refused at once are both back, with no Undo for either", async () => {
+  const { server, remove, cards, refuse } = slowContinue("Heat", "Ronin");
+  const { client } = start();
+  await remove("Heat");
+  await remove("Ronin");
+  refuse("w1");
+  refuse("w2");
+  server.saves[1]!();
+  server.saves[0]!();
+  await vi.waitFor(() => expect(cards()).toHaveLength(2));
+  await settled(client);
+  expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  expect(screen.getByText(/^Not w[12]\.$/)).toBeTruthy();
+});
+
+test("a work whose Undo is refused stays off, even while Home can't be read", async () => {
+  const { server, user, remove, undo, cards, refuse } = slowContinue("Heat", "Ronin");
+  const { client } = start();
+  await remove("Ronin");
+  await user.click(undo());
+  server.down = true;
+  server.saves[0]!();
+  await vi.waitFor(() => expect(server.saves).toHaveLength(2));
+  refuse("w2");
+  server.saves[1]!();
+  expect(await screen.findByText("Not w2.")).toBeTruthy();
+  await settled(client);
+  expect(cards()).toHaveLength(1);
+});
+
+test.each([
+  ["scrolls to it", 0],
+  ["leaves the page where the viewer has scrolled meanwhile", 900],
+])("a work put back gets focus and %s", async (_, scrolled) => {
+  const { server, user, remove, undo } = slowContinue("Heat", "Ronin");
+  const { client } = start();
+  await remove("Ronin");
+  server.saves[0]!();
+  await settled(client);
+  await user.click(undo());
+  await vi.waitFor(() => expect(server.saves).toHaveLength(2));
+  vi.stubGlobal("scrollY", scrolled);
+  const focus = vi.spyOn(HTMLElement.prototype, "focus");
+  server.saves[1]!();
+  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Resume Ronin, / })));
+  expect(focus.mock.lastCall?.[0]?.preventScroll ?? false).toBe(scrolled > 0);
+});
+
+test("a work taken off stays off Home left and come back to before it's saved", async () => {
+  const { server, remove, cards, homes } = slowContinue("Heat", "Ronin", "Tenet");
+  const { client } = start();
+  await remove("Heat");
+  await remove("Ronin");
+  act(() => at.navigate("/libraries/l1"));
+  await vi.waitFor(() => expect(cards()).toHaveLength(0));
+  // Heat's is saved: Home is asked for again on coming back, and still lists Ronin.
+  server.saves[0]!();
+  await settled(client);
+  const before = homes();
+  act(() => at.navigate("/"));
+  await vi.waitFor(() => expect(homes()).toBe(before + 1));
+  await settled(client);
+  expect(cards()).toHaveLength(1);
+  server.saves[1]!();
+  await settled(client);
+  expect(cards()).toHaveLength(1);
+});
+
+test("a work whose × is refused is back even while Home can't be read", async () => {
+  const { server, remove, cards, refuse } = slowContinue("Ronin");
+  const { client } = start();
+  await remove("Ronin");
+  expect(cards()).toHaveLength(0);
+  refuse("w1");
+  server.down = true;
+  server.saves[0]!();
+  expect(await screen.findByText("Not w1.")).toBeTruthy();
+  await settled(client);
+  expect(cards()).toHaveLength(1);
+});
+
+test("the only work put back while Home can't be read keeps the row, with focus, until it can", async () => {
+  const { server, user, remove, undo, cards } = slowContinue("Ronin");
+  const { client } = start();
+  await remove("Ronin");
+  server.saves[0]!();
+  await settled(client);
+  await user.click(undo());
+  await vi.waitFor(() => expect(server.saves).toHaveLength(2));
+  server.down = true;
+  server.saves[1]!();
+  const retry = await screen.findByRole("button", { name: "Retry" });
+  await settled(client);
+  expect(document.activeElement).toBe(screen.getByText("Put back."));
+  server.down = false;
+  await user.click(retry);
+  await vi.waitFor(() => expect(cards()).toHaveLength(1));
 });
 
 test("Undo pressed twice keeps its line, with focus, until the work is back", async () => {

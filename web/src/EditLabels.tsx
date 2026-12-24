@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call, type WorkDetail, workQuery } from "./api";
+import { inTurn } from "./askedAs";
 import { labelsQuery } from "./limits/labelData";
 import { hasLabel, LABEL_AT_MOST, LABELS_AT_MOST, sameLabel } from "./limits/labelNames";
 import { announce, Dialog, DialogCancel, DialogFoot, DialogSave, Field, Problem } from "./ui";
@@ -53,17 +54,20 @@ function LabelDialog({ work, labels, close }: Props & { close: () => void }) {
     return next;
   };
   const save = useMutation({
-    mutationFn: async () => {
-      const [now, known] = await Promise.all([
-        client.fetchQuery({ ...workQuery(work.id), staleTime: 0 }),
-        client.ensureQueryData(labelsQuery).catch(() => ({ items: [] as string[] })),
-      ]);
-      // A label typed before the server's list came takes its spelling there too.
-      const labels = asked(now.labels ?? []).map((label) =>
-        known.items.includes(label) ? label : (known.items.find((other) => sameLabel(other, label)) ?? label),
-      );
-      return call(api.PUT("/api/v1/works/{id}/labels", { params: { path: { id: work.id } }, body: { labels } }));
-    },
+    mutationFn: () =>
+      inTurn([
+        async () => {
+          const [now, known] = await Promise.all([
+            client.fetchQuery({ ...workQuery(work.id), staleTime: 0 }),
+            client.ensureQueryData(labelsQuery).catch(() => ({ items: [] as string[] })),
+          ]);
+          // A label typed before the server's list came takes its spelling there too.
+          return asked(now.labels ?? []).map((label) =>
+            known.items.includes(label) ? label : (known.items.find((other) => sameLabel(other, label)) ?? label),
+          );
+        },
+        (labels) => call(api.PUT("/api/v1/works/{id}/labels", { params: { path: { id: work.id } }, body: { labels } })),
+      ]),
     onSuccess: async ({ items }) => {
       // A read already on its way may have the labels as they were.
       await client.cancelQueries({ queryKey: workQuery(work.id).queryKey, exact: true });

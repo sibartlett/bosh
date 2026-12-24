@@ -129,6 +129,10 @@ pub(crate) struct MadeInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<Object>)]
     rule: Option<serde_json::Value>,
+    /// Whether it's a smart one whose rule this version of the server can't
+    /// read (a newer one wrote it): it has no `rule` and holds nothing until
+    /// it's given a new rule, or a server that can read it.
+    rule_unreadable: bool,
     /// The tool that keeps it, as its token is named: what's changed here
     /// lasts until its next run. Empty when the token has no name.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -226,6 +230,7 @@ fn info(
         builtin: collection.builtin.clone(),
         renamed: collection.renamed,
         rule: collection.rule.as_ref().map(SmartRule::to_json),
+        rule_unreadable: collection.unreadable(),
         kept_by: collection.kept_by.map(|_| collection.kept_by_name.clone().unwrap_or_default()),
         home_row: collection.home_position,
         library_row: collection.library_position,
@@ -711,7 +716,7 @@ pub(crate) fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 404, description = "There's no such collection", body = ApiError),
-        (status = 422, description = "A field or the rule can't be used; `details` says where", body = ApiError),
+        (status = 422, description = "A field or the rule can't be used; `details` says where. `rule_unreadable` when its rule can't be read, so it can't be made a list", body = ApiError),
     ),
     extensions(("x-access" = json!("manager_session"))),
 )]

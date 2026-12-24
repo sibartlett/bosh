@@ -48,7 +48,7 @@ from each accessible library and filters the current profile’s playlists by
 name. A failed lookup can be retried without hiding the other results.
 The event stream, for libraries changed, their
 works changed (`works_changed`: found or lost by a scan, matched, by hand
-too, their details or artwork edited, their pictures fetched or refreshed in another language, or their
+too, their labels, details or artwork edited, their pictures fetched or refreshed in another language, or their
 files probed, forgotten or removed, asked for again wherever they
 show, once for an event however many libraries it names), the profile's own marks and place on a work (`work_changed`, from
 another tab, a play or a Jellyfin app: its watched badge and place are
@@ -951,8 +951,10 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
 - Each row scrolls sideways without a visible horizontal scrollbar and opens its whole list where it has one; Continue Watching
   items can be removed from it (hidden, [catalog.md](catalog.md#peoples-data)).
   One taken off goes at once and stays off while that saves, even if the page
-  reads Home again meanwhile. Focus goes to the next card, or to Undo after the
-  last. Undo keeps focus until the card is back, then the card gets it.
+  reads Home again meanwhile or is left and opened again. Focus goes to the next
+  card, or to Undo after the last. Undo keeps focus until the card is back, then
+  the card gets it, without scrolling to it if the person has scrolled since. The
+  row stays after an Undo while Home can't be read.
 - **Status** in one place above the rows. A move from Plex leads with
   its step and the first scan it waits on as its progress
   ([moving-in.md](moving-in.md#progress-and-the-report)). Otherwise
@@ -1093,6 +1095,12 @@ and its `logo_tone`.
   own data, sort and limit; [catalog.md](catalog.md#smart-rules)).
 - **Playlists**: the profile's, made and ordered here, smart ones with the
   same builder.
+- **A rule this version of the server can't read** is said on the page of
+  its collection or playlist, in place of what it holds, with a way to give
+  it a new one. The editor leaves the kept rule alone until then. If the
+  server can read it again while the editor is open, the rule takes the
+  notice's place, unless a new one was begun
+  (DESIGN.md → Collections and playlists › States).
 - **Box sets** ([catalog.md](catalog.md#box-sets), DESIGN.md → Box sets):
   a movie library's tab of the box sets with two of its films, each
   under the set's own poster from TMDB and "3 of 4 films"; a box set's
@@ -2908,20 +2916,26 @@ switch in all of them ([accounts.md](accounts.md#switching-profile)).
     the profile before that comes after the page has moved on.
   - **A change** is dropped, never sent as the next profile's: a list's
     edits, the next episode, a profile's settings, Home's Undo, a backup
-    being uploaded. The rest of a change made of several requests isn't
-    sent either, though the browser asked the person something meanwhile (a
-    passkey, whether to allow notifications: they stay as they were). What
-    the page showed ahead of the answer isn't put back over the next
-    profile's.
+    being uploaded. The rest of a change made of several requests
+    (`inTurn` in `web/src/askedAs.ts`) isn't sent either, though the
+    browser asked the person something meanwhile (a passkey, whether to
+    allow notifications: they stay as they were). What the page showed
+    ahead of the answer isn't put back over the next profile's.
   - **It's said**, at the top of the page, once however many drop
     together: "Bosh switched to another profile in another tab, so this
     wasn't saved." (`web/src/shell/Dropped.tsx`). It's the page's notice
     for a problem, heard by a screen reader, and names neither the
     profiles nor the change. It goes with the next page opened. Said too
     of what wasn't sent yet: the collection editor's changes, a dialog's,
-    a removal with Undo still offered, the rest of a collection's save.
-    Not said of what's read, or of what the page sends by itself (where a
-    film got to, a device's check-in).
+    a removal with Undo still offered, the rest of a change stopped
+    between two of its requests, a change the server refused for a reason
+    of its own that came after the switch. Not said of what's read, of a
+    change made whole before the switch, though its answer came after, or
+    of what the page sends by itself (where a film got to, a device's
+    check-in, a Plex server chosen again after a restart).
+  - **The question for the password** ([accounts.md](accounts.md#confirming-for-administration))
+    closes with the profile it was asked of, and what was typed goes. What
+    waited on it is dropped. Focus goes to the page.
   - Where the session turns out to be on the page's own profile after all
     (switched there and back), what was read is asked for again, three
     times at most, and a change is refused.

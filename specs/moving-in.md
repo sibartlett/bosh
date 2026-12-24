@@ -389,6 +389,8 @@ finds Plex's shows and seasons through their episodes found.
   summary, sort title and order (Plex's by release or by title, else its
   own order as Plex lists it), holding movies, shows and episodes (a
   season Plex holds stays behind, as collections here hold none). A
+  title removed here as they're added is left out like any not found
+  here, and the rest are added; moving in again adds it once it's back. A
   poster and a background chosen or uploaded on Plex (locked there) come
   too, as the collection's own poster and backdrop, shown unless an
   administrator chose another here since; moving in again brings them
@@ -408,7 +410,8 @@ finds Plex's shows and seasons through their episodes found.
 - **Playlists** (collections and playlists on): each person's video
   playlists, read as that person (a protected Home user's needs their
   PIN typed for the move; without it, the report says theirs weren't
-  read). Music and photo playlists stay behind.
+  read). A title gone from here since it was found is left out, and the
+  rest are added. Music and photo playlists stay behind.
 - **Edits** (matches and edits on): fields Plex locks, because someone
   edited them, become the owner's, so refreshes don't undo them: titles,
   sort titles, original titles, summaries, taglines, release dates,
@@ -588,8 +591,10 @@ anything away:
 - Overrides made here, and matches fixed here, stay.
 - A collection or playlist found again (the one an earlier move made from
   it, else one by its title) gets the titles it lacks; nothing is
-  reordered or removed, and a row it was taken off stays as it is. One
-  an earlier move made and that was removed here since stays removed.
+  reordered or removed, and a row it was taken off stays as it is. A
+  smart one here keeps its rule and gets no titles, even when this
+  version can't read the rule (it's from a newer one). One an earlier
+  move made and that was removed here since stays removed.
 - An edit, a picture or a marker brought before and changed here since
   stays as it was changed; one taken back here since isn't brought again.
   An edit or picture Plex locked that no move brought yet (an earlier move

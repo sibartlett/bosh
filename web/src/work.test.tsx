@@ -2,7 +2,20 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetReads } from "./player/ahead";
-import { at, events, itemNames, me, nextFrame, serve, settled, start, type Handler, type Route } from "./testing";
+import {
+  at,
+  DROPPED,
+  events,
+  itemNames,
+  me,
+  nextFrame,
+  serve,
+  settled,
+  start,
+  twoTabs,
+  type Handler,
+  type Route,
+} from "./testing";
 
 // The player isn't tested here.
 vi.mock("hls.js", () => ({ default: class {} }));
@@ -2095,4 +2108,21 @@ test("Choose the match marks a local candidate only when both provider and ID ma
   expect(within(local!).getByText("Current match")).toBeTruthy();
   expect(within(local!).queryByRole("button")).toBeNull();
   expect(within(other!).queryByText("Current match")).toBeNull();
+});
+
+test("labels saved as another tab switches profile, read but not sent yet, say they weren't", async () => {
+  signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, labels: ["Scary"] } }),
+    "GET /api/v1/labels": () => ({ status: 200, body: { items: ["Family", "Scary"] } }),
+    "PUT /api/v1/works/w1/labels": () => ({ status: 200, body: { items: ["Family", "Scary"] } }),
+  });
+  const { done, switchAfter } = twoTabs();
+  const user = userEvent.setup();
+  const { client } = start("/works/w1");
+  await user.click(await screen.findByRole("button", { name: "Edit labels" }));
+  await user.click(await screen.findByRole("checkbox", { name: "Family" }));
+  switchAfter("GET /api/v1/works/w1", client);
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(await screen.findByText(DROPPED)).toBeTruthy();
+  expect(done.filter((change) => change.endsWith("/labels"))).toEqual([]);
 });

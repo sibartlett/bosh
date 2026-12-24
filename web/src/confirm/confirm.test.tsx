@@ -1,9 +1,9 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { proxiesInBarQuery } from "../settings/proxies";
 import { forgetShellShown } from "../shell/Shell";
-import { at, me, serve, settled, start, type Handler } from "../testing";
+import { at, DROPPED, kid, me, serve, settled, start, twoTabs, type Handler, type Route } from "../testing";
 
 const status = { casting: false, reachable: true, docker_bridge: false };
 const refused = {
@@ -11,13 +11,19 @@ const refused = {
   body: { code: "confirmation_required", message: "Enter your password again to use Settings." },
 };
 
-/** Settings' Network area on a server that asks to confirm until the password is `right`. */
-function asking(more: Record<string, Handler> = {}) {
+/**
+ * Settings' Network area on a server that asks to confirm until the
+ * password is `right`, and refuses `session`'s profile when it's a member.
+ */
+function asking(more: Record<string, Route> = {}, session = { who: me }) {
   let confirmed = false;
   const admin =
     (answer: () => ReturnType<Handler>): Handler =>
-    () =>
-      confirmed ? answer() : refused;
+    () => {
+      if (session.who.profile.role === "member")
+        return { status: 403, body: { code: "forbidden", message: "Only administrators can do that." } };
+      return confirmed ? answer() : refused;
+    };
   const sent = serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: me }),
@@ -63,6 +69,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   forgetShellShown();
 });
@@ -280,4 +287,110 @@ test("confirming reads again what was refused before anything asked", async () =
   await userEvent.type(within(dialog).getByLabelText("Password"), "right");
   await userEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
   await waitFor(() => expect(screen.getByRole("button", { name: /^Notifications, .*1/ })).toBeTruthy());
+});
+
+describe("as another tab switches profile", () => {
+  /** Another administrator on the account. */
+  const alex = { ...me, profile: { id: "alex", name: "Alex", role: "admin" } };
+  const PATCH = "PATCH /api/v1/network/settings";
+
+  /** Sam's change to a setting, with the password asked for and typed but not sent. */
+  async function asked(more: Record<string, Route> = {}) {
+    const session = { who: me };
+    const { sent } = asking(
+      { "GET /api/v1/network/settings": () => ({ status: 200, body: status }), ...more },
+      session,
+    );
+    const tabs = twoTabs(session);
+    const { client } = start("/settings/network");
+    const cast = { name: /Cast to TVs on this network/ };
+    // What the page reads by itself asks first: not now.
+    const first = await screen.findByRole("dialog", { name: "Confirm it's you" });
+    await userEvent.click(within(first).getByRole("button", { name: "Cancel" }));
+    await userEvent.click(await screen.findByRole("switch", cast));
+    const dialog = await screen.findByRole("dialog", { name: "Confirm it's you" });
+    await userEvent.type(within(dialog).getByLabelText("Password"), "right");
+    return { ...tabs, sent, client, dialog };
+  }
+
+  const typed = () => [...document.querySelectorAll("input")].filter((input) => input.value === "right");
+
+  test("the question closes, what waited isn't sent and is said, and focus goes to the page", async () => {
+    const { sent, switchTo, client, done } = await asked();
+    await switchTo(kid, client);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText(DROPPED)).toBeTruthy();
+    await settled(client);
+    expect(typed()).toEqual([]);
+    expect(count(sent, PATCH)).toBe(1);
+    expect(done.filter((change) => change.startsWith("Kid"))).toEqual([]);
+    expect(count(sent, "POST /api/v1/auth/confirm")).toBe(0);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("main")));
+  });
+
+  test("the next profile's own question opens empty, and never sends the last one's change", async () => {
+    const { sent, switchTo, client, done } = await asked();
+    // Sam cancelled what the page read, a while ago: that isn't Alex's answer.
+    const later = Date.now() + 60_000;
+    vi.spyOn(Date, "now").mockReturnValue(later);
+    await switchTo(alex, client);
+    // The page asks for them as it reads for them.
+    const dialog = await screen.findByRole("dialog", { name: "Confirm it's you" });
+    const password = within(dialog).getByLabelText("Password");
+    expect((password as HTMLInputElement).value).toBe("");
+    await waitFor(() => expect(document.activeElement).toBe(password));
+    await userEvent.type(password, "right");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await settled(client);
+    expect(done.filter((change) => change.endsWith(PATCH))).toEqual([`Sam: ${PATCH}`]);
+    expect(count(sent, PATCH)).toBe(1);
+  });
+
+  test("a password being checked confirms nothing for the next", async () => {
+    let answer = () => {};
+    const checked = new Promise<void>((resolve) => (answer = resolve));
+    const { sent, switchTo, client, dialog } = await asked({
+      "POST /api/v1/auth/confirm": () =>
+        checked.then(() => ({ status: 422, body: { code: "wrong_password", message: "No." } })),
+    });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(count(sent, "POST /api/v1/auth/confirm")).toBe(1));
+    await switchTo(alex, client);
+    const next = await screen.findByRole("dialog", { name: "Confirm it's you" });
+    await act(async () => answer());
+    await settled(client).catch(() => undefined);
+    // Nor says to them how it went.
+    expect(within(next).getByRole("alert").textContent).toBe("");
+    expect(count(sent, PATCH)).toBe(1);
+  });
+
+  test("a read that waited closes it too, with nothing said to be lost", async () => {
+    const session = { who: me };
+    asking({}, session);
+    const { switchTo } = twoTabs(session);
+    const { client } = start("/settings/network");
+    await screen.findByRole("dialog", { name: "Confirm it's you" });
+    await switchTo(kid, client);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await settled(client);
+    expect(screen.queryByText(DROPPED)).toBeNull();
+  });
+
+  test("a refusal heard once the next profile is here asks them nothing", async () => {
+    asking({ "GET /api/v1/network/settings": () => ({ status: 200, body: status }) }).confirm();
+    const { client } = start("/settings/network");
+    const cast = await screen.findByRole("switch", { name: /Cast to TVs on this network/ });
+    await settled(client);
+    // Four hours later.
+    const session = { who: me };
+    asking({}, session);
+    const later = twoTabs(session);
+    later.switchAfter(PATCH, client);
+    await userEvent.click(cast);
+    expect(await screen.findByText(DROPPED)).toBeTruthy();
+    await settled(client);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(later.done.filter((change) => change.startsWith("Kid"))).toEqual([]);
+  });
 });
