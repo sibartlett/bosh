@@ -571,6 +571,19 @@ async fn an_apps_socket_keeps_alive_as_jellyfins_does() {
 }
 
 #[tokio::test]
+async fn a_close_the_app_sends_is_answered() {
+    let s = server().await;
+    let (_token, mut socket, _) = moonfin(&s).await;
+    socket.close(None).await.unwrap();
+    // The server's close comes in answer, then the connection's end.
+    let mut answered = false;
+    while let Some(message) = tokio::time::timeout(Duration::from_secs(5), socket.next()).await.unwrap() {
+        answered |= matches!(message.expect("closed cleanly"), Message::Close(_));
+    }
+    assert!(answered);
+}
+
+#[tokio::test]
 async fn an_apps_socket_closes_when_its_sign_in_ends() {
     let s = server().await;
     let (token, mut socket, id) = moonfin(&s).await;

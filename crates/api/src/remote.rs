@@ -106,11 +106,12 @@ const STILL_THERE_WITHIN: Duration = Duration::from_secs(2);
 /// How long a socket the server closes may take to send its close to a
 /// client that doesn't read, before it's let go without.
 const CLOSE_SENT_WITHIN: Duration = Duration::from_secs(10);
-/// How long a socket the server closes then waits for the client's close in
-/// answer, reading (and dropping) what it sent meanwhile. Let go with the
-/// client's messages unread, the connection is reset, not closed, and the
-/// client can lose what it hadn't read yet: the last messages, and the
-/// close's code.
+/// How long a socket that closes is read on, dropping what comes, until its
+/// connection ends. One the server closes waits so for the client's close
+/// in answer: let go with the client's messages unread, the connection is
+/// reset, not closed, and the client can lose what it hadn't read yet, the
+/// last messages and the close's code. One the client closes is sent its
+/// answer so, without which its browser takes the close for a failure.
 const CLOSE_ANSWERED_WITHIN: Duration = Duration::from_secs(1);
 /// How far when a browser was last used moves, in milliseconds, before
 /// remotes are told: a minute.
@@ -847,6 +848,8 @@ enum Next {
     /// Says this, then carries on.
     Say(Box<RemoteOut>),
     Close(u16, &'static str),
+    /// The client closed it: the close is answered.
+    Closed,
     /// Asks the socket that announced this `hello`'s tab whether it's
     /// still there, carrying on meanwhile, then announces it or closes.
     Ask(Box<Asking>),
@@ -917,10 +920,7 @@ impl Remote {
             let me = self.player.as_ref().map(|(_, player)| player.clone());
             let waiting = if asking.is_none() { held.pop_front() } else { None };
             let next = if let Some(message) = waiting {
-                match self.heard_from_client(message, me.as_ref(), &commands, &mut answers).await {
-                    Some(next) => next,
-                    None => return,
-                }
+                self.heard_from_client(message, me.as_ref(), &commands, &mut answers).await
             } else {
                 tokio::select! {
                 answered = async {
@@ -950,10 +950,7 @@ impl Remote {
                             Next::Carry
                         }
                     }
-                    Some(Ok(message)) => match self.heard_from_client(message, me.as_ref(), &commands, &mut answers).await {
-                        Some(next) => next,
-                        None => return,
-                    },
+                    Some(Ok(message)) => self.heard_from_client(message, me.as_ref(), &commands, &mut answers).await,
                     None | Some(Err(_)) => return,
                 },
                 // A command its sender gave up waiting for isn't sent: the
@@ -1034,10 +1031,14 @@ impl Remote {
                     let frame = CloseFrame { code, reason: Utf8Bytes::from_static(reason) };
                     let sent = tokio::time::timeout(CLOSE_SENT_WITHIN, socket.send(Message::Close(Some(frame)))).await;
                     if matches!(sent, Ok(Ok(()))) {
-                        let answered = async { while let Some(Ok(_)) = socket.recv().await {} };
-                        let _ = tokio::time::timeout(CLOSE_ANSWERED_WITHIN, answered).await;
+                        read_out(&mut socket).await;
                     }
                     return;
+                }
+                Next::Closed => {
+                    drop(self);
+                    drop(answers);
+                    return read_out(&mut socket).await;
                 }
                 Next::Ask(pending) => {
                     let targets = self.state.targets.clone();
@@ -1049,29 +1050,29 @@ impl Remote {
         }
     }
 
-    /// What the client sent; `None` when it closed.
+    /// What the client sent.
     async fn heard_from_client(
         &mut self,
         message: Message,
         me: Option<&Arc<SocketPlayer>>,
         commands: &mpsc::Sender<(u64, Command)>,
         answers: &mut JoinSet<RemoteOut>,
-    ) -> Option<Next> {
+    ) -> Next {
         self.silent = 0;
         // Only a pong answers the ping that asks whether it's still there:
         // a message the page sent before it went doesn't.
         if let Some(player) = me.filter(|_| matches!(message, Message::Pong(_))) {
             player.heard.notify_waiters();
         }
-        Some(match message {
+        match message {
             Message::Text(text) => self.message(&text, commands, answers).await,
             Message::Binary(_) => self.paced(None).unwrap_or_else(|| {
                 Next::say(RemoteOut::error(self.language, None, ErrorCode::BadRequest, "remote.notText"))
             }),
-            Message::Close(_) => return None,
+            Message::Close(_) => Next::Closed,
             // Pings are answered by the socket itself.
             Message::Ping(_) | Message::Pong(_) => Next::Carry,
-        })
+        }
     }
 
     /// Every target this client sees, noted as shown.
@@ -1517,6 +1518,14 @@ fn derived_id(tag: &[u8], parts: &[Uuid]) -> Uuid {
     let mut bytes = [0u8; 16];
     bytes.copy_from_slice(&digest.finalize()[..16]);
     uuid::Builder::from_custom_bytes(bytes).into_uuid()
+}
+
+/// Reads `socket` on, dropping what comes, until its connection ends
+/// ([`CLOSE_ANSWERED_WITHIN`] at most): reading sends the answer to a close
+/// the client sent.
+async fn read_out(socket: &mut WebSocket) {
+    let read = async { while let Some(Ok(_)) = socket.recv().await {} };
+    let _ = tokio::time::timeout(CLOSE_ANSWERED_WITHIN, read).await;
 }
 
 /// Sends `message`; false when the socket is gone.

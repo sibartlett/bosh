@@ -1057,7 +1057,9 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   seconds), then reads on, dropping what comes, until the client's close
   answers it (a second at most): let go with the client's messages
   unread, the connection would be reset, and the client could lose the
-  last messages and the close's code.
+  last messages and the close's code. A close the client sends is
+  answered, within that second, so its browser knows it closed cleanly;
+  its player leaves the list at once.
 
 ## Languages
 
