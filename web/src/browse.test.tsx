@@ -525,6 +525,97 @@ test("Home's carousel moves on past a backdrop that fails, and lets go of one wh
   expect(fetched).toHaveLength(2);
 });
 
+test("Home's carousel stays where it is, and keeps focus on Details, as the title shown leaves it", async () => {
+  const stream = events();
+  const titles = [heat, work("w2", "Ronin", 1998), work("w3", "Tenet", 2020), work("w4", "Sneakers", 1992)];
+  let featured = titles;
+  signedIn({
+    "GET /api/v1/home": () => ({
+      status: 200,
+      body: { rows: [], featured: featured.map((w) => ({ work: w, library: "l1" })) },
+    }),
+  });
+  start("/");
+  const hero = await screen.findByRole("region", { name: "Recently added" });
+  const details = (title: string) => within(hero).findByRole("link", { name: `Details for ${title}` });
+  const next = within(hero).getByRole("button", { name: "Next title" });
+  fireEvent.click(next);
+  (await details("Ronin")).focus();
+
+  // Ronin is watched on another screen: Tenet takes its place.
+  featured = titles.filter(({ id }) => id !== "w2");
+  stream.send("work_changed", { work: "w2", fields: ["watched"] });
+  let tenet = await details("Tenet");
+  expect(document.activeElement).toBe(tenet);
+  expect(within(hero).getByText("2 / 3")).toBeTruthy();
+
+  // Put back, it's back beside the one shown, which stays.
+  featured = titles;
+  stream.send("work_changed", { work: "w2", fields: ["watched"] });
+  await within(hero).findByText("3 / 4");
+  tenet = await details("Tenet");
+  expect(document.activeElement).toBe(tenet);
+
+  // The last to go gives way to the one before it, and takes no focus that's elsewhere.
+  fireEvent.click(next);
+  await details("Sneakers");
+  next.focus();
+  featured = titles.slice(0, 3);
+  stream.send("work_changed", { work: "w4", fields: ["watched"] });
+  await details("Tenet");
+  expect(document.activeElement).toBe(next);
+
+  // Two go at once, and an older one fills in: still the same place.
+  featured = [titles[1]!, titles[3]!, work("w5", "Gattaca", 1997)];
+  stream.send("work_changed", { work: "w3", fields: ["watched"] });
+  await details("Gattaca");
+  expect(within(hero).getByText("3 / 3")).toBeTruthy();
+});
+
+test("Home's carousel, left alone, goes back to the newest title once newer ones push the one shown off its end", async () => {
+  const stream = events();
+  const [first, ...rest] = [
+    work("w1", "Heat", 1995),
+    work("w2", "Ronin", 1998),
+    work("w3", "Tenet", 2020),
+    work("w4", "Sneakers", 1992),
+  ];
+  let featured = [first!];
+  signedIn({
+    "GET /api/v1/home": () => ({
+      status: 200,
+      body: { rows: [], featured: featured.map((w) => ({ work: w, library: "l1" })) },
+    }),
+  });
+  start("/");
+  const hero = await screen.findByRole("region", { name: "Recently added" });
+  const arrive = (count: number) => {
+    featured = [...rest.slice(0, count).reverse(), first!].slice(0, 3);
+    stream.send("work_changed", { work: "w1", fields: ["arrived"] });
+  };
+
+  // It stays shown while it's still on the carousel.
+  arrive(2);
+  await within(hero).findByText("3 / 3");
+  expect(within(hero).getByRole("link", { name: "Details for Heat" })).toBeTruthy();
+
+  arrive(3);
+  await within(hero).findByText("1 / 3");
+  expect(within(hero).getByRole("link", { name: "Details for Sneakers" })).toBeTruthy();
+});
+
+test("An administrator who has watched all there is, and taken Home's rows off, can still put them back", async () => {
+  signedIn({
+    "GET /api/v1/libraries": () => ({
+      status: 200,
+      body: { items: [{ id: "l1", name: "Movies", kind: "movies", works: 3 }], scan_kinds: ["movies", "shows"] },
+    }),
+    "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
+  });
+  start("/");
+  expect(await screen.findByRole("link", { name: /Arrange Home.s rows/ })).toBeTruthy();
+});
+
 test("Home's carousel lets go of a backdrop that's too slow, and waits while a slide moved to brings its own", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const fetched: HTMLImageElement[] = [];
