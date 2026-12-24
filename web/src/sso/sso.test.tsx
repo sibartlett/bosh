@@ -3,13 +3,13 @@
 // it, Account → Sign-in's link and an account with no password,
 // confirming for administration through it, and Settings → Users →
 // Sign-in with the provider's own form.
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetDoorShown } from "../signin/Door";
 import { forgetShellShown } from "../shell/Shell";
 import { ratings } from "../limits/testing";
-import { at, DROPPED, serve, start, twoTabs, type Handler } from "../testing";
+import { at, DROPPED, serve, start, twoTabs, type Handler, type Route } from "../testing";
 import { browser, forgetArrival } from "./data";
 
 const ACCOUNT = "a0000000-0000-4000-8000-000000000001";
@@ -90,7 +90,7 @@ const refused = (code: string, message: string, details?: unknown) => ({
 });
 
 /** A set-up server: signed in as `who` (or signed out), with the provider's way in on. */
-function server(more: Record<string, Handler> = {}, who: unknown = ownerMe) {
+function server(more: Record<string, Route> = {}, who: unknown = ownerMe) {
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () =>
@@ -620,12 +620,9 @@ test("back from the provider, confirming is done; someone else signed in confirm
 
 /* ---------- Settings → Users → Sign-in ---------- */
 
-const settings = (
-  answer: unknown,
-  more: Record<string, Handler> = {},
-  who: unknown = ownerMe,
-  stranded: string[] = [],
-) =>
+const PUT = "PUT /api/v1/sign-in/providers/oidc";
+
+const settings = (answer: unknown, more: Record<string, Route> = {}, who: unknown = ownerMe, stranded: string[] = []) =>
   server(
     { "GET /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: { provider: answer, stranded } }), ...more },
     who,
@@ -951,7 +948,7 @@ test("the administrators' group and signing out there are saved on their own", a
 
 test("setting up fills this server's address, builds the redirect address, and checks before saving", async () => {
   const sent = settings(null, {
-    "PUT /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: provider() }),
+    [PUT]: () => ({ status: 200, body: provider() }),
   });
   start("/settings/users/sign-in/provider");
   expect(await screen.findByRole("heading", { level: 1, name: "Set up single sign-on" })).toBeTruthy();
@@ -982,7 +979,7 @@ test("setting up fills this server's address, builds the redirect address, and c
       "Saved. Authentik answered, and its button is on the sign-in page. Try a sign-in to check the client id and secret.",
     ),
   ).toBeTruthy();
-  expect(sentTo(sent, "PUT /api/v1/sign-in/providers/oidc")[0]?.body).toEqual({
+  expect(sentTo(sent, PUT)[0]?.body).toEqual({
     name: "Authentik",
     address: "https://bosh.example.com/",
     issuer: "https://auth.example.com/application/o/bosh/",
@@ -994,7 +991,7 @@ test("setting up fills this server's address, builds the redirect address, and c
 
 test("an issuer that doesn't answer as itself is said beside it, and nothing is saved", async () => {
   settings(null, {
-    "PUT /api/v1/sign-in/providers/oidc": () => ({
+    [PUT]: () => ({
       status: 422,
       body: {
         code: "invalid",
@@ -1013,25 +1010,58 @@ test("an issuer that doesn't answer as itself is said beside it, and nothing is 
   expect(at.current).toBe("/settings/users/sign-in/provider");
 });
 
-test("changing the issuer asks first, saying who's unlinked and who has no password", async () => {
+/** The server, once nothing else is wrong with a form whose new issuer would unlink people. */
+const issuerChange = (linked: number, without: string[]) =>
+  refused("conflict", "A new issuer unlinks the accounts linked now.", {
+    reason: "issuer_change",
+    linked,
+    without_password: without,
+  });
+/** Whether a form sent agrees to unlink people. */
+const agrees = (body: unknown) => (body as { unlink: boolean }).unlink;
+/** Saved with another issuer: another provider, with nobody linked. */
+const unlinked = {
+  status: 200,
+  body: provider({ id: "f0000000-0000-4000-8000-000000000002", linked: 0, without_password: [] }),
+};
+
+/** The form, with another issuer typed. */
+async function otherIssuer() {
+  const issuer = (await screen.findByLabelText("Issuer address")) as HTMLInputElement;
+  await userEvent.clear(issuer);
+  await userEvent.type(issuer, "https://id.example.com/");
+  return issuer;
+}
+
+test("changing the issuer asks once the server finds nothing else wrong, saying who's unlinked by its counts", async () => {
+  // Since the form was opened, someone else linked their account.
   const sent = settings(provider(), {
-    "PUT /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: provider({ linked: 0, without_password: [] }) }),
+    [PUT]: (body) => (agrees(body) ? unlinked : issuerChange(3, ["Priya", "Sam"])),
   });
   start("/settings/users/sign-in/provider");
   expect(await screen.findByRole("heading", { level: 1, name: "Change single sign-on" })).toBeTruthy();
-  expect(await screen.findByLabelText("New client secret (optional)")).toBeTruthy();
-  const issuer = screen.getByLabelText("Issuer address");
-  await userEvent.clear(issuer);
-  await userEvent.type(issuer, "https://id.example.com/");
+  await otherIssuer();
   await userEvent.type(screen.getByLabelText("New client secret (optional)"), "new-secret");
-  await userEvent.click(screen.getByRole("button", { name: "Check and save" }));
+  const save = screen.getByRole("button", { name: "Check and save" });
+  await userEvent.click(save);
   const dialog = await screen.findByRole("dialog", { name: "Change the issuer?" });
-  expect(within(dialog).getByText(/the 2 accounts linked now are unlinked/)).toBeTruthy();
-  expect(within(dialog).getByText("Priya has no password")).toBeTruthy();
-  expect(sentTo(sent, "PUT /api/v1/sign-in/providers/oidc")).toHaveLength(0);
-  await userEvent.click(within(dialog).getByRole("button", { name: "Change it" }));
+  expect(within(dialog).getByText(/the 3 accounts linked now are unlinked/)).toBeTruthy();
+  expect(within(dialog).getByText("Priya and Sam have no password")).toBeTruthy();
+  // Nobody is unlinked before it's agreed to, and backing out goes back to the button.
+  expect(sentTo(sent, PUT).map((s) => agrees(s.body))).toEqual([false]);
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(save);
+  await userEvent.click(save);
+  await userEvent.click(
+    within(await screen.findByRole("dialog", { name: "Change the issuer?" })).getByRole("button", {
+      name: "Change it",
+    }),
+  );
   await waitFor(() => expect(at.current).toBe("/settings/users/sign-in"));
-  expect(sentTo(sent, "PUT /api/v1/sign-in/providers/oidc")[0]?.body).toMatchObject({
+  const puts = sentTo(sent, PUT);
+  expect(puts).toHaveLength(3);
+  expect(puts[2]?.body).toMatchObject({
     issuer: "https://id.example.com/",
     client_secret: "new-secret",
     unlink: true,
@@ -1039,36 +1069,119 @@ test("changing the issuer asks first, saying who's unlinked and who has no passw
   expect(await screen.findByText("Saved. Everyone linked before links again from their Account.")).toBeTruthy();
 });
 
-test("an issuer left empty is refused beside it without asking, and the question then carries no old error", async () => {
+test("a new issuer refused for something else isn't asked about, and focus goes to the field in error", async () => {
+  const words = "Enter the client secret for the new issuer. The old one is never sent to another provider.";
+  const sent = settings(provider(), {
+    [PUT]: () => refused("invalid", "Check the fields.", { fields: { secret: words } }),
+  });
+  start("/settings/users/sign-in/provider");
+  await otherIssuer();
+  await userEvent.click(screen.getByRole("button", { name: "Check and save" }));
+  const error = await screen.findByText(words);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(sentTo(sent, PUT).map((s) => agrees(s.body))).toEqual([false]);
+  const secret = screen.getByLabelText("New client secret (optional)");
+  expect(secret.getAttribute("aria-describedby")?.split(" ")).toContain(error.id);
+  await waitFor(() => expect(document.activeElement).toBe(secret));
+  // Heard once: with its field, not said by itself too.
+  expect(error.closest("[role=alert], [role=status], [aria-live]")).toBeNull();
+});
+
+test("an issuer left empty is refused, not asked about, and the question then carries no old error", async () => {
   const words = "The issuer can't be used. Check it and try again.";
   const sent = settings(provider(), {
-    "PUT /api/v1/sign-in/providers/oidc": () => refused("invalid", "Check the fields.", { fields: { issuer: words } }),
+    [PUT]: (body) =>
+      (body as { issuer: string }).issuer
+        ? issuerChange(2, ["Priya"])
+        : refused("invalid", "Check the fields.", { fields: { issuer: words } }),
   });
   start("/settings/users/sign-in/provider");
   const issuer = await screen.findByLabelText("Issuer address");
   await userEvent.clear(issuer);
   await userEvent.type(issuer, "   ");
   await userEvent.click(screen.getByRole("button", { name: "Check and save" }));
-  const error = await screen.findByText(words);
-  expect(issuer.getAttribute("aria-describedby")?.split(" ")).toContain(error.id);
+  expect(await screen.findByText(words)).toBeTruthy();
   expect(screen.queryByRole("dialog")).toBeNull();
-  // Sent without agreeing to unlink anyone.
-  expect(sentTo(sent, "PUT /api/v1/sign-in/providers/oidc")[0]?.body).toMatchObject({ issuer: "", unlink: false });
-  await userEvent.type(issuer, "https://id.example.com/");
+  expect(sentTo(sent, PUT)[0]?.body).toMatchObject({ issuer: "", unlink: false });
+  await otherIssuer();
   await userEvent.click(screen.getByRole("button", { name: "Check and save" }));
   const dialog = await screen.findByRole("dialog", { name: "Change the issuer?" });
   expect(within(dialog).queryByRole("alert")).toBeNull();
 });
 
-test("with nobody linked, changing the issuer isn't warned of, and nobody is said to link again", async () => {
-  settings(provider({ linked: 0, without_password: [] }), {
-    "PUT /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: provider({ linked: 0, without_password: [] }) }),
+test("an error after agreeing closes the question, and takes focus to its field", async () => {
+  const words = "The provider can't be reached.";
+  settings(provider(), {
+    [PUT]: (body) =>
+      agrees(body)
+        ? refused("invalid", "Check the fields.", { fields: { issuer: words } })
+        : issuerChange(2, ["Priya"]),
   });
   start("/settings/users/sign-in/provider");
-  const issuer = await screen.findByLabelText("Issuer address");
-  expect(screen.queryByText(/changing it unlinks/)).toBeNull();
+  const issuer = await otherIssuer();
+  await userEvent.click(screen.getByRole("button", { name: "Check and save" }));
+  const dialog = await screen.findByRole("dialog", { name: "Change the issuer?" });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Change it" }));
+  expect(await screen.findByText(words)).toBeTruthy();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(issuer));
+});
+
+/** A server that answers the form when the test says. */
+function slowly() {
+  let answer: (it: ReturnType<Handler>) => void = () => {};
+  const sent = settings(provider(), { [PUT]: () => new Promise((done) => (answer = done)) });
+  return { sent, answer: (it: ReturnType<Handler>) => act(async () => answer(it)) };
+}
+
+test("an issuer typed while it checks isn't what was saved, so nobody is said to link again", async () => {
+  const { sent, answer } = slowly();
+  start("/settings/users/sign-in/provider");
+  const name = await screen.findByLabelText("Provider's name");
+  await userEvent.type(name, " at home{Enter}");
+  const checking = await screen.findByRole("button", { name: "Checking…" });
+  await otherIssuer();
+  // Sent once, however often it's pressed.
+  await userEvent.click(checking);
+  await userEvent.type(name, "{Enter}");
+  expect(sentTo(sent, PUT)).toHaveLength(1);
+  await answer({ status: 200, body: provider() });
+  expect(await screen.findByText("Saved.")).toBeTruthy();
+  expect(screen.queryByText(/links again/)).toBeNull();
+});
+
+test.each([
+  [
+    "another issuer",
+    "https://elsewhere.example.com/",
+    unlinked,
+    "Saved. Everyone linked before links again from their Account.",
+  ],
+  ["the old one, which unlinks nobody", provider().issuer, { status: 200, body: provider() }, "Saved."],
+])("agreeing sends the form as it shows, typed over while it checked: %s", async (_, typed, saved, said) => {
+  const { sent, answer } = slowly();
+  start("/settings/users/sign-in/provider");
+  const issuer = await otherIssuer();
+  await userEvent.click(screen.getByRole("button", { name: "Check and save" }));
+  await screen.findByRole("button", { name: "Checking…" });
   await userEvent.clear(issuer);
-  await userEvent.type(issuer, "https://id.example.com/");
+  await userEvent.type(issuer, typed);
+  await answer(issuerChange(2, ["Priya"]));
+  const dialog = await screen.findByRole("dialog", { name: "Change the issuer?" });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Change it" }));
+  await waitFor(() => expect(sentTo(sent, PUT)).toHaveLength(2));
+  expect(sentTo(sent, PUT)[1]?.body).toMatchObject({ issuer: typed, unlink: true });
+  await answer(saved);
+  expect(await screen.findByText(said)).toBeTruthy();
+});
+
+test("with nobody linked, changing the issuer isn't warned of, and nobody is said to link again", async () => {
+  settings(provider({ linked: 0, without_password: [] }), {
+    [PUT]: () => unlinked,
+  });
+  start("/settings/users/sign-in/provider");
+  await otherIssuer();
+  expect(screen.queryByText(/changing it unlinks/)).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Check and save" }));
   await waitFor(() => expect(at.current).toBe("/settings/users/sign-in"));
   expect(screen.queryByText("Saved. Everyone linked before links again from their Account.")).toBeNull();
