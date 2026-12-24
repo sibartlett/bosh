@@ -159,6 +159,19 @@ const started = (on = seven, device = "t-kitchen") => ({
   status: 200,
   body: { session: "c1", device, channel: { ...on, logo: false, offline: false, group: null } },
 });
+/** Casting to a device that wants a PIN (`den`), until it's paired. */
+function wantsPin(): Record<string, Handler> {
+  let paired = false;
+  return {
+    "POST /api/v1/cast/channel": () =>
+      paired ? started(seven, "t-den") : { status: 409, body: { code: "pairing_needed", message: "It wants a PIN." } },
+    "POST /api/v1/cast/devices/t-den/pin": () => ({ status: 204 }),
+    "POST /api/v1/cast/devices/t-den/pairing": () => {
+      paired = true;
+      return { status: 204 };
+    },
+  };
+}
 const busy = (on = seven) => ({
   status: 409,
   body: {
@@ -629,16 +642,7 @@ test("devices never listed hold up only the first channel a page opens", async (
 
 test("the guide over a device's PIN hides its card as it does the others, and closed, gives it back as it was", async () => {
   const sockets = remoteSockets();
-  let paired = false;
-  signedIn({
-    "POST /api/v1/cast/channel": () =>
-      paired ? started(seven, "t-den") : { status: 409, body: { code: "pairing_needed", message: "It wants a PIN." } },
-    "POST /api/v1/cast/devices/t-den/pin": () => ({ status: 204 }),
-    "POST /api/v1/cast/devices/t-den/pairing": () => {
-      paired = true;
-      return { status: 204 };
-    },
-  });
+  signedIn(wantsPin());
   playGoesTo(den);
   start("/live/watch/ch101?on=t-den");
   await connected(sockets, [den]);
@@ -669,4 +673,29 @@ test("the guide over a device's PIN hides its card as it does the others, and cl
   await userEvent.keyboard("34{Enter}");
   expect(await screen.findByText("Playing on")).toBeTruthy();
   expect(screen.queryByRole("dialog", { name: "Watch Seven on" })).toBeNull();
+});
+
+test("a TV that wants a PIN has its card though the devices were never listed, by the name it was chosen by", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    remoteSockets();
+    const sent = signedIn(wantsPin());
+    start("/live/watch/ch101?on=t-den");
+    playGoesTo(den);
+    await act(() => vi.advanceTimersByTimeAsync(LIST_WITHIN_MS));
+    expect(
+      await screen.findByText(
+        "Living Room Apple TV wants a PIN before Bosh plays on it. It shows one when asked.",
+        {},
+        { timeout: 3 * LIST_WITHIN_MS },
+      ),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show a PIN on the TV" }));
+    fireEvent.change(await screen.findByRole("textbox", { name: "PIN" }), { target: { value: "1234" } });
+    fireEvent.click(screen.getByRole("button", { name: "Pair and play" }));
+    expect(await screen.findByText("Playing on")).toBeTruthy();
+    await waitFor(() => expect(sent.filter((s) => s.route === "POST /api/v1/cast/channel")).toHaveLength(2));
+  } finally {
+    vi.useRealTimers();
+  }
 });
