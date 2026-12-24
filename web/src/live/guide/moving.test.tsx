@@ -431,6 +431,19 @@ test("a day chosen that is today where the device moves to keeps its hour too", 
     await waitFor(() => expect(focused()).toBe("At 24T23 on 2"));
   }));
 
+test("a day chosen that has begun since keeps its date where the device moves to, a day behind", () =>
+  // 11:50 PM on Thursday in New York.
+  guideIn("America/New_York", NEW_YORK + 23 * HOUR + 50 * 60_000, async () => {
+    await labeled("At 25T04 on 2");
+    fireEvent.click(screen.getByRole("button", { name: "Next day" }));
+    guide().scrollLeft = 8 * 60 * 5.2;
+    // 12:30 AM on Friday there, still Thursday in Chicago.
+    vi.setSystemTime(NEW_YORK + 24 * HOUR + 30 * 60_000);
+    await moveTo("America/Chicago");
+    await waitFor(() => expect(dayName()).toBe("TomorrowDecember 25"));
+    expect(guide().scrollLeft).toBeCloseTo(8 * 60 * 5.2);
+  }));
+
 test("Next day pressed before the guide has heard of the new time zone goes to the day after the one shown", () =>
   guideIn("America/New_York", NOW, async () => {
     await labeled("At 24T22 on 2");

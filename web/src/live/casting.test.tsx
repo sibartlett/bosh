@@ -967,3 +967,18 @@ test("a remote opened from the cast menu has the session, and the next channel's
   await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/live/sessions/c8")).toBe(true));
   await waitFor(() => expect(screen.queryByText("Playing on")).toBeNull());
 });
+
+test("Stop before the devices are listed closes the remote, and nothing is cast", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    remoteSockets();
+    const sent = signedIn({ "POST /api/v1/cast/channel": () => started() });
+    start("/live/watch/ch101?on=t-kitchen");
+    fireEvent.click(await screen.findByRole("button", { name: /^Stop/ }));
+    await waitFor(() => expect(at.current).toBe("/live"));
+    await act(() => vi.advanceTimersByTimeAsync(2 * LIST_WITHIN_MS));
+    expect(sent.some((s) => s.route === "POST /api/v1/cast/channel")).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});

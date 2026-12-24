@@ -220,7 +220,8 @@ function GuidePage({
   // By the clock: midnight passing changes the day's name, and nothing of what's shown.
   const day = daysTo(window.date);
   // The day drawn already keeps its rows as they are.
-  const showDay = (next: Day) => setWindow((was) => (was.from === next.from && was.to === next.to ? was : next));
+  const showDay = (next: Day) =>
+    setWindow((was) => (was.asToday === next.asToday && was.from === next.from && was.to === next.to ? was : next));
   const [findText, setFindText] = useState("");
   const [find, setFind] = useState("");
   useEffect(() => {

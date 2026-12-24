@@ -472,24 +472,24 @@ export function Guide(props: {
   };
   const placed = useRef(props.window);
   useLayoutEffect(() => {
-    const { movedFrom } = props.window;
-    const kept = movedFrom !== undefined && placed.current !== props.window;
+    const { moved } = props.window;
+    const kept = moved && placed.current !== props.window;
     placed.current = props.window;
     const scroll = scroller.current;
     if (!scroll) return;
-    if (kept) keepHour(scroll, movedFrom);
+    if (kept) keepHour(scroll, moved);
     else scroll.scrollLeft = openingLeft();
   }, [props.window.from, ppm]);
   /**
    * The device's time zone moved this day's midnight: today stays at the same time, with what was on, and another day,
    * or today where it hasn't got that time, at the same hour of the day. Focus goes with it.
    */
-  const keepHour = (scroll: HTMLElement, was: number) => {
+  const keepHour = (scroll: HTMLElement, was: NonNullable<Day["moved"]>) => {
     const { from, to } = props.window;
-    const left = was + (scroll.scrollLeft / ppm) * MINUTE;
+    const left = was.from + (scroll.scrollLeft / ppm) * MINUTE;
     // Today opens up to an hour before now: a midnight between the two is where it starts.
-    const same = was <= Date.now() && left > from - 60 * MINUTE && left < to;
-    const by = same ? 0 : from - was;
+    const same = was.asToday && left > from - 60 * MINUTE && left < to;
+    const by = same ? 0 : from - was.from;
     const edge = Math.max(left + by, from);
     scroll.scrollLeft = xOf(edge);
     const last = held.current;

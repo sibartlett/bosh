@@ -319,7 +319,9 @@ As built (`crates/cast/src/channels.rs`; `POST /cast/channel` and
   when paired servers share Live TV (phase 2); nothing sends it yet.
 - Only the caster's profile sees the channel in the cast menu's targets,
   with the live session it plays as (`state.channel.session`), and only it
-  can change channel or volume there.
+  can change channel or volume there. Its caster ending that session (`DELETE
+  /live/sessions/{id}`, as a remote without its connection does) stops the
+  device as Stop does.
 - Channels cast to Google Cast and AirPlay devices only: the account's own
   Bosh players aren't offered one yet, so Watch plays here when Play goes
   to one.

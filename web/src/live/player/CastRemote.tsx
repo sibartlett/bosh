@@ -18,6 +18,7 @@ import { useRemote, type Target } from "../../remote/socket";
 import {
   CAST_STOPPED_EVENT,
   kindName,
+  nothingToStop,
   useCastStopsWhileAlone,
   castChannel,
   channelDevices,
@@ -329,9 +330,23 @@ export default function CastRemote(props: {
   // The remote may have been left or opened by the time Stop is answered.
   const latest = useRef(props);
   latest.current = props;
+  const closeStopped = () => {
+    const { mini, onClose } = latest.current;
+    say(t("cast.said.stopped", { name, device }));
+    const at = document.activeElement;
+    const refocus = mini && (at === document.body || at?.closest(".lv-player"));
+    onClose();
+    if (refocus) document.querySelector<HTMLElement>("main")?.focus({ preventScroll: true });
+  };
   const stopping = useRef(false);
   const stopHere = async () => {
     if (stopping.current) return;
+    // Until the channel plays, the server has nothing of it to stop: the remote just closes.
+    if (phase.kind !== "playing") {
+      void stopDevice().catch(() => undefined);
+      closeStopped();
+      return;
+    }
     stopping.current = true;
     setNotice(null);
     const failed = await stopDevice().then(
@@ -340,19 +355,14 @@ export default function CastRemote(props: {
     );
     stopping.current = false;
     if (!mounted.current) return;
-    const { mini, onExpand, onClose } = latest.current;
-    if (failed) {
-      say(failed.message);
-      setNotice(failed.message);
-      // As a card does, it opens the small remote to be seen.
-      if (mini) onExpand();
+    if (!failed || nothingToStop(failed)) {
+      closeStopped();
       return;
     }
-    say(t("cast.said.stopped", { name, device }));
-    const at = document.activeElement;
-    const refocus = mini && (at === document.body || at?.closest(".lv-player"));
-    onClose();
-    if (refocus) document.querySelector<HTMLElement>("main")?.focus({ preventScroll: true });
+    say(failed.message);
+    setNotice(failed.message);
+    // As a card does, it opens the small remote to be seen.
+    if (latest.current.mini) latest.current.onExpand();
   };
   const watchHere = () => {
     void stopDevice()

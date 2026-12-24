@@ -721,8 +721,9 @@ struct ChannelFollowing {
 enum Over {
     /// Another cast took the device: it plays on.
     Superseded,
-    /// Its caster stopped it, or casting was turned off.
-    Stopped,
+    /// Its caster stopped it, or casting was turned off: whether its media
+    /// is on the device still, to be stopped there.
+    Stopped(bool),
     /// It stopped by itself, its caster told why; its viewer had ended, or
     /// is ended.
     Why(StopReason, bool),
@@ -730,6 +731,18 @@ enum Over {
     /// may share its app, and its caster told why; its viewer had ended,
     /// or is ended.
     Left(StopReason, bool),
+}
+
+impl Over {
+    /// The same, its media having ended already: the device is left, not
+    /// stopped, as a newer cast may be loading in the same app.
+    fn media_ended(self) -> Self {
+        match self {
+            Self::Stopped(_) => Self::Stopped(false),
+            Self::Why(reason, ended) => Self::Left(reason, ended),
+            over => over,
+        }
+    }
 }
 
 /// What a cast waiting on a newer one or its own change of channel is.
@@ -801,7 +814,7 @@ async fn settle(
         tokio::select! {
             biased;
             () = superseded.cancelled() => return Settled::Over(Over::Superseded),
-            () = stop.cancelled() => return Settled::Over(Over::Stopped),
+            () = stop.cancelled() => return Settled::Over(Over::Stopped(true)),
             ending = waiting.endings.recv() => match ending {
                 // Its change took its place: it waits on, ended.
                 Ok(ending) if ending.session == f.session && ending.reason == EndReason::Replaced && to.is_some() => ended = true,
@@ -810,7 +823,7 @@ async fn settle(
                 Err(broadcast::error::RecvError::Closed) => return Settled::Over(Over::Why(StopReason::Lost, ended)),
             },
             command = waiting.commands.recv(), if *waiting.commanded => match command {
-                Some(Control::Stop) => return Settled::Over(Over::Stopped),
+                Some(Control::Stop) => return Settled::Over(Over::Stopped(true)),
                 Some(_) => {}
                 None => *waiting.commanded = false,
             },
@@ -840,6 +853,10 @@ impl ChannelFollowing {
         let mut commanded = true;
         // Why the viewer ended, once it's known: `true`, it's ended.
         let ended_why = |gone: Gone| match gone {
+            // Its caster ended the session itself: its remote's Stop,
+            // without the device menu. A newer cast loading there may share
+            // its app: the device is left to it.
+            Gone::Ended(EndReason::Left) => Over::Stopped(!casting.newer_starting(&following.key, cast_id)),
             Gone::Ended(reason) => match StopReason::of(&reason, caster.profile) {
                 Some(why) => Over::Why(why, true),
                 // Ended by another viewer of the caster's on the device:
@@ -852,10 +869,7 @@ impl ChannelFollowing {
             tokio::select! {
                 biased;
                 () = superseded.cancelled() => break Over::Superseded,
-                () = stop.cancelled() => {
-                    player.stop().await;
-                    break Over::Stopped;
-                }
+                () = stop.cancelled() => break Over::Stopped(true),
                 ending = endings.recv() => match ending {
                     // Replaced by its own change of channel, which hasn't
                     // played yet: whether it does says what this one was.
@@ -864,11 +878,6 @@ impl ChannelFollowing {
                     {
                         let mut waiting = Waiting { endings: &mut endings, commands: &mut commands, commanded: &mut commanded };
                         break match settle(&casting, &tuning, &following, &superseded, &stop, &mut waiting, true).await {
-                            // Its media is on the device still: stopped, it's stopped there.
-                            Settled::Over(Over::Stopped) => {
-                                player.stop().await;
-                                Over::Stopped
-                            }
                             Settled::Over(over) => over,
                             Settled::Ended(gone) => ended_why(gone),
                             Settled::Newer => Over::Superseded,
@@ -920,12 +929,8 @@ impl ChannelFollowing {
                     Some(Event::Ended(_)) | None => {
                         let mut waiting = Waiting { endings: &mut endings, commands: &mut commands, commanded: &mut commanded };
                         break match settle(&casting, &tuning, &following, &superseded, &stop, &mut waiting, false).await {
-                            Settled::Over(over) => over,
-                            // Its media has ended: the device is left, not stopped.
-                            Settled::Ended(gone) => match ended_why(gone) {
-                                Over::Why(reason, ended) => Over::Left(reason, ended),
-                                over => over,
-                            },
+                            Settled::Over(over) => over.media_ended(),
+                            Settled::Ended(gone) => ended_why(gone).media_ended(),
                             Settled::Newer => Over::Superseded,
                             // Its connection went to a change that didn't start.
                             Settled::Failed { to: Some(to), ended: true } => Over::Left(StopReason::ChangeFailed { to }, true),
@@ -936,10 +941,7 @@ impl ChannelFollowing {
                 },
                 command = commands.recv(), if commanded => match command {
                     Some(Control::Volume(percent)) => { player.set_volume(percent.min(100)).await; }
-                    Some(Control::Stop) => {
-                        player.stop().await;
-                        break Over::Stopped;
-                    }
+                    Some(Control::Stop) => break Over::Stopped(true),
                     // A channel plays from live: no pause or seek.
                     Some(Control::Play | Control::Pause | Control::Seek(_)) => {}
                     None => commanded = false,
@@ -963,7 +965,12 @@ impl ChannelFollowing {
             }
             // Stopped as its channel moved to another device, its caster
             // is told so; by its caster, or casting turned off, not.
-            Over::Stopped => {
+            Over::Stopped(there) => {
+                if there {
+                    player.stop().await;
+                } else {
+                    player.leave();
+                }
                 let _ = tuning.leave(caster.profile, session, true);
                 casting.state().moved.remove(&session)
             }
@@ -1006,5 +1013,17 @@ impl ChannelFollowing {
         } else {
             tracing::info!("a channel cast ended");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_device_whose_media_ended_is_left_whatever_ended_the_cast() {
+        assert!(matches!(Over::Stopped(true).media_ended(), Over::Stopped(false)));
+        assert!(matches!(Over::Why(StopReason::Lost, true).media_ended(), Over::Left(StopReason::Lost, true)));
+        assert!(matches!(Over::Superseded.media_ended(), Over::Superseded));
     }
 }

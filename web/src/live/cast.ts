@@ -146,16 +146,14 @@ export async function stepChannel(
   }
 }
 
-/** The server's codes for a Stop with nothing left to stop: nothing plays there, or the device is gone. */
-const NOTHING_TO_STOP = ["conflict", "not_found", "gone"];
-
 /** Stops the channel on `device`, freeing its connection. Fails, saying why, while it may still play. */
-export async function stopOn(device: string): Promise<void> {
-  try {
-    await sendCommand(device, { type: "stop" });
-  } catch (failed) {
-    if (!(failed instanceof Refused && NOTHING_TO_STOP.includes(failed.code))) throw failed;
-  }
+export function stopOn(device: string): Promise<void> {
+  return sendCommand(device, { type: "stop" });
+}
+
+/** Whether a Stop failed as there was nothing left to stop: nothing plays there, or the device is gone. */
+export function nothingToStop(failed: Error): boolean {
+  return failed instanceof Refused && ["conflict", "not_found", "gone"].includes(failed.code);
 }
 
 /** Sets `device`'s own volume (Google Cast). */

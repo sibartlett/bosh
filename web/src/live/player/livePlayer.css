@@ -677,6 +677,16 @@ html.tv .lv-pg-row:focus-visible {
   width: 14px;
   height: 14px;
 }
+/* Why Stop didn't stop it is said over the guide too. */
+.lv-player.is-remote .p-cornered {
+  z-index: 6;
+}
+/* On a phone what's under it wraps onto rows of its own. */
+@media (max-width: 680px) {
+  .lv-player.is-remote:not(.mini) .p-cornered {
+    bottom: 200px;
+  }
+}
 .lv-castvol input {
   accent-color: var(--color-spring);
 }

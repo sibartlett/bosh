@@ -152,8 +152,10 @@ export interface Day {
   /** The guide's window: from its midnight to 2 AM the next night. */
   from: number;
   to: number;
-  /** Its midnight before the device's time zone moved it, while it was shown: the guide keeps its place. */
-  movedFrom?: number;
+  /** Whether it was shown as today, which follows the device's time zone: a day chosen keeps its date. */
+  asToday: boolean;
+  /** What it was before the device's time zone moved its midnight, while it was shown: the guide keeps its place. */
+  moved?: Pick<Day, "asToday" | "from">;
 }
 
 /** The day `offset` days from today. */
@@ -165,7 +167,7 @@ export function dayAt(offset: number): Day {
   const end = new Date(from);
   end.setDate(end.getDate() + 1);
   end.setHours(2, 0, 0, 0);
-  return { date: dayKey(from), from, to: end.getTime() };
+  return { date: dayKey(from), from, to: end.getTime(), asToday: offset === 0 };
 }
 
 /** A date's noon: an hour every day has, wherever the device is. */
@@ -189,7 +191,7 @@ export function dayOn(date: string, by = 0): Day {
  */
 export function dayHere(day: Day): Day {
   if (startOfDay(noonOf(day.date)) === day.from) return day;
-  return { ...(day.from <= Date.now() ? dayAt(0) : dayOn(day.date)), movedFrom: day.from };
+  return { ...(day.asToday ? dayAt(0) : dayOn(day.date)), moved: { asToday: day.asToday, from: day.from } };
 }
 
 /** A block of a section's rows, for a day. */

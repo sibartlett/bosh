@@ -179,6 +179,9 @@ export async function stop(session: string, onPurpose: boolean): Promise<void> {
   await end(session, onPurpose).catch(() => undefined);
 }
 
+/** How long a stop waits for its answer, as a command to a device does. */
+const STOP_WITHIN_MS = 10_000;
+
 /** Stops a session as `stop` does, and fails, saying why, while it may still play: not when it had ended already. */
 export async function end(session: string, onPurpose: boolean): Promise<void> {
   try {
@@ -186,6 +189,8 @@ export async function end(session: string, onPurpose: boolean): Promise<void> {
       api.DELETE("/api/v1/live/sessions/{id}", {
         params: { path: { id: session }, query: onPurpose ? { on_purpose: true } : {} },
         keepalive: true,
+        // A server that's gone may never refuse it.
+        signal: AbortSignal.timeout(STOP_WITHIN_MS),
       }),
     );
   } catch (failed) {
