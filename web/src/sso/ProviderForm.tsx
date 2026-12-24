@@ -90,7 +90,7 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
       setAsking(null);
       providerChanged(client, answer);
       void client.invalidateQueries({ queryKey: ["accounts"] });
-      if (left()) return;
+      if (left()) return void client.invalidateQueries({ queryKey: ["sso"] });
       // Agreed to, and another provider now: the accounts linked to the old one were unlinked.
       const flash =
         asking && answer.id !== asking.provider
