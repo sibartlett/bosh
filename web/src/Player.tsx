@@ -1501,6 +1501,7 @@ export function PlayerPage(props: {
         .filter(Boolean)
         .join(" ")}
       style={pipSize === null ? undefined : ({ "--p-cue-size": `${pipSize}px` } as CSSProperties)}
+      role={mini ? undefined : "main"}
       aria-labelledby="p-title"
       data-sub-size={style.size}
       data-sub-color={style.color}
@@ -1602,7 +1603,7 @@ export function PlayerPage(props: {
               <PIcon name="minimize" />
             </button>
             <div className="p-titles">
-              <h2 id="p-title">{place?.title ?? title ?? t("player:ui.playing")}</h2>
+              <h1 id="p-title">{place?.title ?? title ?? t("player:ui.playing")}</h1>
               {episodeLine && <p className="p-episode">{episodeLine}</p>}
               {part && <p>{t("player:ui.part", { n: part.index + 1, of: part.of })}</p>}
             </div>

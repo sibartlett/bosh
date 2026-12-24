@@ -2,7 +2,7 @@
 // way Play plays, what it says, what its ▾ offers, and what plays after an
 // episode played from the download.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
@@ -438,6 +438,7 @@ describe("what plays after an episode played from its download", () => {
       return new DOMRect(0, this.classList.contains("p-bottom") ? 780 : 0, 1600, 900);
     });
     const { video } = await player([one], { online: false });
+    expect(within(screen.getByRole("main")).getByRole("heading", { level: 1 })).toBeTruthy();
     const lift = () => video.style.getPropertyValue("--p-cue-lift");
     expect(lift()).toBe("128px");
     // They go back down as the controls hide while it plays, and up again as they come back.

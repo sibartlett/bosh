@@ -388,6 +388,7 @@ export function OfflinePlayer(props: {
     <section
       ref={root}
       className={["player", media.paused && "is-paused", idle && "p-idle"].filter(Boolean).join(" ")}
+      role="main"
       aria-labelledby="p-title"
       data-sub-size={style.size}
       data-sub-color={style.color}
@@ -430,7 +431,7 @@ export function OfflinePlayer(props: {
           <PIcon name="close" />
         </button>
         <div className="p-titles">
-          <h2 id="p-title">{kept.title}</h2>
+          <h1 id="p-title">{kept.title}</h1>
           {episode && <p className="p-episode">{episode}</p>}
         </div>
       </div>

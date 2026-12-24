@@ -2611,13 +2611,15 @@
     const rec = p && isRecorded(p);
     lp.className =
       "player lv-player" + (LP.mini ? " mini" : "") + (LP.paused ? " is-paused" : "") + (LP.state ? " is-blocked" : "");
+    if (LP.mini) lp.removeAttribute("role");
+    else lp.setAttribute("role", "main");
     const pct = p ? Math.round(((NOW - p.at) / p.len) * 100) : 0;
     lp.innerHTML = `
       <div class="p-frame">${frameFor(c, p)}</div>
       <div class="p-scrim" aria-hidden="true"></div>
       <div class="p-top">
         <button class="p-button" data-lv-p="leave" aria-label="${LP.state ? "Back to the guide" : "Leave the player (it keeps playing)"}" title="${LP.state ? "Back to the guide" : "Leave the player"}">${icon(LP.state ? "left" : "minimize")}</button>
-        <div class="p-titles lv-ptitles">${logo(c)}<div><h2><span class="lv-program-title">${esc(p?.title || c.name)}</span>${rec ? ` <span class="lv-prec">${recMark(recNow(p) ? "Recording" : "Will record")}</span>` : ""}</h2><p>${esc(chLabel(c))}${p ? ` · ${progLine(p) ? esc(progLine(p)) + " · " : ""}${span(p.at, p.at + p.len)}` : ""}</p></div></div>
+        <div class="p-titles lv-ptitles">${logo(c)}<div><h1><span class="lv-program-title">${esc(p?.title || c.name)}</span>${rec ? ` <span class="lv-prec">${recMark(recNow(p) ? "Recording" : "Will record")}</span>` : ""}</h1><p>${esc(chLabel(c))}${p ? ` · ${progLine(p) ? esc(progLine(p)) + " · " : ""}${span(p.at, p.at + p.len)}` : ""}</p></div></div>
         ${LP.state ? "" : castButton()}
         <button class="p-button" data-lv-p="help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">${icon("keyboard")}</button>
         ${LP.state ? "" : `<button class="p-button" data-lv-p="stop" aria-label="Stop watching ${esc(c.name)}" title="Stop watching: frees the connection">${icon("close")}</button>`}
@@ -2981,6 +2983,8 @@
       (LP.mini ? " mini" : "") +
       (LP.state ? " is-blocked" : "") +
       (LP.changing ? " is-starting" : "");
+    if (LP.mini) lp.removeAttribute("role");
+    else lp.setAttribute("role", "main");
     const was = LP.state.startsWith("cast-");
     const card =
       LP.state && LP.panel !== "guide"
@@ -2996,7 +3000,7 @@
       <div class="p-scrim" aria-hidden="true"></div>
       <div class="p-top">
         <button class="p-button" data-lv-p="leave" aria-label="${LP.state ? "Back to the guide" : `Leave the remote (${d} keeps playing)`}" title="${LP.state ? "Back to the guide" : "Leave the remote"}">${icon(LP.state ? "left" : "minimize")}</button>
-        <div class="p-titles lv-ptitles">${logo(c)}<div><h2><span class="lv-program-title">${esc(p?.title || c.name)}</span>${rec ? ` <span class="lv-prec">${recMark(recNow(p) ? "Recording" : "Will record")}</span>` : ""}</h2><p>${esc(chLabel(c))}${p ? ` · ${progLine(p) ? esc(progLine(p)) + " · " : ""}${span(p.at, p.at + p.len)}` : ""}</p></div></div>
+        <div class="p-titles lv-ptitles">${logo(c)}<div><h1><span class="lv-program-title">${esc(p?.title || c.name)}</span>${rec ? ` <span class="lv-prec">${recMark(recNow(p) ? "Recording" : "Will record")}</span>` : ""}</h1><p>${esc(chLabel(c))}${p ? ` · ${progLine(p) ? esc(progLine(p)) + " · " : ""}${span(p.at, p.at + p.len)}` : ""}</p></div></div>
         ${LP.state ? "" : castButton()}
         <button class="p-button" data-lv-p="help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">${icon("keyboard")}</button>
         ${LP.state ? "" : `<button class="p-button" data-lv-p="stop" aria-label="Stop ${esc(c.name)} on ${d}" title="Stop on ${d}: frees the connection">${icon("stop")}</button>`}

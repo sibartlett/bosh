@@ -410,7 +410,7 @@
   <div class="p-spinner" aria-hidden="true" hidden><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="20"/></svg></div>
   <div class="p-top">
     <button class="p-button" data-p="leave" aria-label="Leave the player (it keeps playing)" title="Leave the player">${pIcon("minimize")}</button>
-    <div class="p-titles"><h2 id="p-title"${titleLangOf(it.id)}>${titleText(it.id, escapeText(it.title))}</h2>${it.line ? `<p>${escapeText(it.line)}</p>` : ""}</div>
+    <div class="p-titles"><h1 id="p-title"${titleLangOf(it.id)}>${titleText(it.id, escapeText(it.title))}</h1>${it.line ? `<p>${escapeText(it.line)}</p>` : ""}</div>
     <button class="p-button" data-p="help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">${pIcon("keyboard")}</button>
     <button class="p-button" data-p="close" aria-label="Stop and close the player" title="Stop and close">${pIcon("close")}</button>
   </div>
@@ -650,6 +650,8 @@
     const it = P.item,
       pct = it.duration ? (P.time / it.duration) * 100 : 0;
     root.classList.toggle("mini", P.mini);
+    if (P.mini) root.removeAttribute("role");
+    else root.setAttribute("role", "main");
     root.classList.toggle("is-paused", !P.playing);
     root.classList.toggle("is-blocked", ["ask", "error", "starting", "converting", "ended"].includes(P.state));
     root.classList.toggle("p-idle", P.idle && !P.mini);

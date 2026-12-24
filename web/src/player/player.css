@@ -28,6 +28,7 @@
 .player:not(.mini) .p-mode:focus-visible > span {
   box-shadow: 0 0 0 7px var(--color-night);
 }
+.player h1,
 .player h2,
 .player h3,
 .player h4,
@@ -233,7 +234,7 @@
   flex: 1;
   min-width: 0;
 }
-.p-titles h2 {
+.p-titles h1 {
   font: var(--font-display-weight) var(--text-subheading)/var(--text-subheading--line-height) var(--font-display);
   letter-spacing: calc(-0.01em * var(--font-display-tracking));
   overflow: hidden;
@@ -1428,7 +1429,7 @@ body.has-mini main {
   .p-top {
     padding: 12px 8px;
   }
-  .p-titles h2 {
+  .p-titles h1 {
     font-size: var(--text-lg);
     font-family: var(--font-sans);
     font-weight: 600;

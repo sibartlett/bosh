@@ -734,6 +734,7 @@ export default function LivePlayer(props: {
       ]
         .filter(Boolean)
         .join(" ")}
+      role={mini ? undefined : "main"}
       aria-labelledby="lv-p-title"
       onPointerMove={() => !mini && poke()}
     >
@@ -777,10 +778,10 @@ export default function LivePlayer(props: {
             <div className="p-titles lv-ptitles">
               <ChannelLogo {...logo} className="lv-ptitle-logo" />
               <div>
-                <h2 id="lv-p-title">
+                <h1 id="lv-p-title">
                   <span className="lv-program-title">{programTitle ?? name}</span>
                   <RecordingPill channel={view} program={now.now} />
-                </h2>
+                </h1>
                 <p>
                   <RegionTag region={view ? twinRegion(view) : null} className="lv-region lv-pregion" />
                   {[
