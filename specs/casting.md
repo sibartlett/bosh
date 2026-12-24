@@ -317,6 +317,15 @@ As built (`crates/cast/src/channels.rs`; `POST /cast/channel` and
   start, its old channel ended for it, stops the device as
   `change_failed` (with `changed_to`). `taken_back` is in the event for
   when paired servers share Live TV (phase 2); nothing sends it yet.
+- Stop, from the caster's profile, gives up a channel still starting on the
+  device, from the moment it's cast: while it's tuned, while the device
+  loads it, or as a change of channel, when what played there stops too.
+  Its connection is let go (one still being tuned, once the feed answers),
+  Activity no longer lists it, and the device's player is closed if it was
+  given the stream. The cast answers `cast_failed` with `reason` `stopped`,
+  so no remote of the profile's calls it a failure, and `cast_stopped` says
+  nothing. Another profile's cast, starting or playing there, is left
+  alone, also when Stop is pressed again before the one given up has gone.
 - Only the caster's profile sees the channel in the cast menu's targets,
   with the live session it plays as (`state.channel.session`), and only it
   can change channel or volume there. Its caster ending that session (`DELETE

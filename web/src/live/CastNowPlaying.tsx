@@ -104,6 +104,10 @@ export function ChannelNowPlaying(props: { target: Target; onRemote: () => void;
             }),
             who: null,
           });
+          return;
+        case "stopped":
+          // Asked for, and Stop says so itself.
+          return;
       }
     });
   };

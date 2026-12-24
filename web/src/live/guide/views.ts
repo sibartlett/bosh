@@ -194,11 +194,18 @@ export function dayHere(day: Day): Day {
   return { ...(day.asToday ? dayAt(0) : dayOn(day.date)), moved: { asToday: day.asToday, from: day.from } };
 }
 
+/** `day` as the guide is come back to: today once it's past, as Earlier day never goes there, else where the device is. */
+export function dayOnReturn(day: Day): Day {
+  return daysTo(day.date) < 0 ? dayAt(0) : dayHere(day);
+}
+
 /** A block of a section's rows, for a day. */
 export function blockQuery(filter: Filter, block: number, window: { from: number; to: number }) {
   return {
     queryKey: ["live", "guide", "rows", filter, block, window.from, window.to],
     staleTime: 60_000,
+    // Come back to after the day has gone, the guide turns to the new one: the old isn't read again first.
+    refetchOnWindowFocus: () => window.to > Date.now(),
     queryFn: () =>
       call(
         api.GET("/api/v1/live/guide", {

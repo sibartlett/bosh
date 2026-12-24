@@ -58,6 +58,8 @@ pub(crate) enum Control {
 
 /// A cast starting on a device, for the device menu.
 pub(crate) struct Starting {
+    /// The profile casting it.
+    pub caster: Uuid,
     pub work: Uuid,
     pub title: String,
     /// The household's profiles that may see the work.
@@ -257,6 +259,7 @@ impl Casting {
                 before.cancel();
             }
             let starting = Starting {
+                caster: caster.profile,
                 work: work.id,
                 title: work.title.clone(),
                 shown_to: shown_to.clone(),

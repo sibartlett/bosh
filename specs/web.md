@@ -1647,10 +1647,16 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   - The days are the device's. When its time zone changes with the guide
     open, Today is today there, at the same time and with focus on the same
     program; a day chosen keeps its date and the hour of the day it was at,
-    as does Today when it hasn't got that time. Midnight passing with the
-    guide open changes only the day's name: Today becomes the day before,
-    by its weekday, with its rows, place and focus as they were, and Next
-    day or Now goes to the new day; a day chosen keeps its date.
+    as does Today when it hasn't got that time. Midnight passing while the
+    guide is looked at changes only the day's name: Today becomes the day
+    before, by its weekday, with its rows, place and focus as they were, and
+    Next day or Now goes to the new day; a day chosen keeps its date.
+  - Coming back to a guide left open overnight turns it to the new day, at
+    now, with focus in a row on what's on there: when the browser shows the
+    page again (its tab, its window, a screen woken) or the guide is opened
+    from the channels. A screensaver the browser doesn't tell the page of
+    changes nothing. A day chosen stays, where it was, until it's past.
+    Anything open over the guide, such as a program's details, stays open.
   - A program matched to a work shows the work's picture where the cell
     is wide enough; a program a rule will record has the recording mark
     (a red dot, [DESIGN.md](../DESIGN.md#live-tv)); New and Live as tags.
@@ -1818,9 +1824,12 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   live session it plays as, asked for every 5 seconds, has ended; listed, it
   closes when its device is gone or plays no channel of the profile's. It
   knows the session from the cast's answer or the devices' list. Stop closes
-  the remote of a channel that plays once the server has it; when it can't
-  be reached within 10 seconds, or refuses, the remote stays and says why, a
-  small one opening to say it.
+  the remote once the server has it, also while the channel starts or the
+  device changes channel, which it gives up; Watch here plays the channel
+  here only then. When the server can't be reached within 10 seconds, or
+  refuses, the remote stays and says why, a small one opening to say it.
+  Pressed before the devices are listed, when the remote has cast nothing,
+  both go ahead.
   Show channel casting controls when the server lists a reachable Google
   Cast or AirPlay device, including in TV layout.
 - **Recording**: from a program, record this or the series, with padding

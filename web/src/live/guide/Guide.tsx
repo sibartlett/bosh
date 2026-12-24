@@ -154,6 +154,8 @@ export function Guide(props: {
   /** How many channels there are and how far the guide reaches: after the last row on phones. */
   foot: string;
   window: Day;
+  /** The time, by the page's clock. */
+  now: number;
   /** Whether the window holds now: today's, and until 2 AM the day before's. */
   hasNow: boolean;
   /** How far down the guide has scrolled, for a view returned to. */
@@ -225,11 +227,7 @@ export function Guide(props: {
   const [headH, setHeadH] = useState(() => (filling() ? HEAD_H_FILLING : HEAD_H));
   const [view, setView] = useState({ top: 0, height: 600 });
   const [timesH, setTimesH] = useState(40);
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const every = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(every);
-  }, []);
+  const { now } = props;
 
   // Measured: the row's height as the page's CSS has it (phones, TVs), and a section heading's width.
   useLayoutEffect(() => {
@@ -470,15 +468,17 @@ export function Guide(props: {
     six.setHours(18, 0, 0, 0);
     return xOf(six.getTime());
   };
-  const placed = useRef(props.window);
+  const placed = useRef(props.window.from);
   useLayoutEffect(() => {
     const { moved } = props.window;
-    const kept = moved && placed.current !== props.window;
-    placed.current = props.window;
+    const another = placed.current !== props.window.from;
+    placed.current = props.window.from;
     const scroll = scroller.current;
     if (!scroll) return;
-    if (kept) keepHour(scroll, moved);
-    else scroll.scrollLeft = openingLeft();
+    if (another && moved) return keepHour(scroll, moved);
+    scroll.scrollLeft = openingLeft();
+    // Another day, as when come back to overnight: a program focus was on gives way to what's on now in its row.
+    if (another) refocus(() => (props.hasNow ? now : leftTime()));
   }, [props.window.from, ppm]);
   /**
    * The device's time zone moved this day's midnight: today stays at the same time, with what was on, and another day,
@@ -492,11 +492,15 @@ export function Guide(props: {
     const by = same ? 0 : from - was.from;
     const edge = Math.max(left + by, from);
     scroll.scrollLeft = xOf(edge);
+    // A program out of view behind the left edge gives way to the one at it.
+    refocus((at) => (same && at >= from ? at : Math.max(at + by, edge)));
+  };
+  /** Focus on a program, or to go back to one, goes to the time `to` gives in its row as the day drawn changes. */
+  const refocus = (to: (at: number) => number) => {
     const last = held.current;
     if (!last) return;
-    // A program out of view behind the left edge gives way to the one at it.
-    const keep = (at: Active["at"]) => (typeof at !== "number" || (same && at >= from) ? at : Math.max(at + by, edge));
-    held.current = { ...last, at: keep(active?.row === last.row ? active.at : last.at) };
+    const was = active?.row === last.row ? active.at : last.at;
+    held.current = { ...last, at: typeof was === "number" ? to(was) : was };
     const focus = document.activeElement ?? document.body;
     if (props.covered || (focus !== document.body && !rowsBox.current?.contains(focus))) return;
     // The day's rows load again: focus waits for its own, which stays where it is on the screen.
