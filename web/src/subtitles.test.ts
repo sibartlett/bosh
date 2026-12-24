@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { addCues, parseCues, subtitleLabel, type Shown, type SubtitleTrack } from "./subtitles";
 
 const track = (given: Partial<SubtitleTrack>): SubtitleTrack => ({
@@ -67,17 +67,57 @@ test("cues are read from WebVTT, with or without hours, and what isn't a cue is 
   ]);
 });
 
-test("cues read again are added once, and one whose text changed replaces the one before", () => {
+/** A text track that keeps its cues' text, and what adds WebVTT to it as it's read. */
+function textTrack() {
   const cues: string[] = [];
   const track = {
-    addCue: (cue: string) => cues.push(cue),
+    addCue: vi.fn((cue: string) => cues.push(cue)),
     removeCue: (cue: string) => cues.splice(cues.indexOf(cue), 1),
   };
   const shown: Shown<string> = new Map();
-  const add = (vtt: string) => addCues(track, shown, parseCues(vtt), (cue) => cue.text);
+  return { cues, track, add: (vtt: string) => addCues(track, shown, parseCues(vtt), (cue) => cue.text) };
+}
+
+test("what an ASS script draws a sign with isn't shown beside its text: shapes, and copies in other styles", () => {
+  const texts = (...said: string[]) =>
+    parseCues(`WEBVTT\n\n${said.map((text) => `00:01.000 --> 00:02.000\n${text}\n`).join("\n")}`).map(
+      (cue) => cue.text,
+    );
+  expect(texts("m 0 0 l 100 0 100 100", "<b>m -4.5 0 b 1 2 3 4 5 6 c</b>", "m .5 0l 10 0", "<i>", "HARBOR")).toEqual([
+    "HARBOR",
+  ]);
+  expect(texts("<b>Hello</b>", "Hello ", "Hello\nthere", "Hello there")).toEqual(["<b>Hello</b>", "Hello\nthere"]);
+  // Words that only start as a shape does.
+  expect(texts("m 0 0 means the start", "n 1", "m")).toEqual(["m 0 0 means the start", "n 1", "m"]);
+});
+
+test("cues read again are added once, and one whose text changed replaces the one before", () => {
+  const { cues, add } = textTrack();
   add("WEBVTT\n\n00:01.000 --> 00:02.000\nHello\n\n00:03.000 --> 00:04.000\nI'm go\n");
   add(
     "WEBVTT\n\n00:01.000 --> 00:02.000\nHello\n\n00:03.000 --> 00:04.000\nI'm going\n\n00:05.000 --> 00:06.000\nhome\n",
   );
   expect(cues).toEqual(["Hello", "I'm going", "home"]);
+});
+
+test("cues that show at exactly the same time are all added, in the file's order", () => {
+  const { cues, track, add } = textTrack();
+  const together = (...texts: string[]) =>
+    add(`WEBVTT\n\n${texts.map((text) => `00:01.000 --> 00:02.000\n${text}\n`).join("\n")}`);
+  // One said twice shows once.
+  together("Hello", "HARBOR", "Hello");
+  expect(cues).toEqual(["Hello", "HARBOR"]);
+  // Read again, with one more: those there stay as they are.
+  track.addCue.mockClear();
+  together("Hello", "HARBOR", "OPEN");
+  expect(track.addCue.mock.calls).toEqual([["OPEN"]]);
+  // One whose text changed is replaced where it was, not put after the rest.
+  together("Hello there", "HARBOR", "OPEN");
+  expect(cues).toEqual(["Hello there", "HARBOR", "OPEN"]);
+  // One no longer there goes.
+  together("Hello there", "HARBOR");
+  expect(cues).toEqual(["Hello there", "HARBOR"]);
+  // Only so many at once, of a file with thousands.
+  together(...Array.from({ length: 3000 }, (_, n) => `Line ${n}`));
+  expect(cues).toHaveLength(50);
 });
