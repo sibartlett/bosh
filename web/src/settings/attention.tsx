@@ -11,6 +11,7 @@ import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, NavLink } from "react-router";
 import { api, call } from "../api";
+import { useFocusNearby } from "../focusNearby";
 import { count, when } from "../format";
 import { t as translate } from "../i18n";
 import type { components } from "../schema";
@@ -943,6 +944,8 @@ function ProblemRow({ file, updatedAt, onTried }: { file: ProblemFile; updatedAt
       say(t(now?.needs_transcoder ? "attention.problem.needsTranscoder" : "attention.problem.tryingSaid"));
     },
   });
+  // The file leaves the list once it reads, its button with it.
+  useFocusNearby(retry.isPending);
   const trying = file.retrying || retry.isPending || (askedAt !== null && updatedAt < askedAt);
   const later = file.needs_transcoder
     ? t("attention.problem.needsTranscoder")
@@ -969,8 +972,12 @@ function ProblemRow({ file, updatedAt, onTried }: { file: ProblemFile; updatedAt
         icon="refresh"
         className="self-center"
         busy={retry.isPending && t("attention.problem.asking")}
+        // Not disabled, which would let focus go.
+        aria-disabled={retry.isPending || undefined}
         aria-label={t("attention.problem.tryNamed", { name: split(file.path)[1] })}
-        onClick={() => retry.mutate()}
+        onClick={() => {
+          if (!retry.isPending) retry.mutate();
+        }}
       >
         {t("attention.problem.tryNow")}
       </Button>

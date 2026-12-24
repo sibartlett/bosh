@@ -2255,7 +2255,10 @@ See [notifier settings](notifications.md#the-notifier-role).
   where the work was. A work to be looked up again (its library changed
   language) says so, or "Waiting for a metadata provider (Settings →
   Connections)" while none is set up. Its search, look-up and choice are
-  Fix the match's routes. Seek previews' progress is one line under Libraries' tabs
+  Fix the match's routes. Try again now, on a file with problems, keeps
+  focus while it asks and while the file is tried; once the file leaves
+  the list, focus goes to the next file's, the one above, or the tab with
+  no file left. Seek previews' progress is one line under Libraries' tabs
   ("Seek previews: 941 of 7,162 made, about 47 nights to go." with See
   Tasks); how the work goes is Activity → Tasks', quiet hours are
   Settings → Server's, and each library's kinds are on its Edit page
@@ -2429,7 +2432,8 @@ as an unknown one does.
     shows its subject's path
     and why, with Try again while its job waits to try again, which gives
     way to "Trying again…" and hands focus to it; a run some
-    of whose files failed (reading) opens to them with why, and Try them
+    of whose files failed (reading) opens to them with why ("Heat (1995):
+    the file couldn't be read…"), and Try them
     again; seek previews that couldn't be made show as rows of their own,
     each with Try again, which gives way in the row to how it's going
     ("Trying again: next in line", "Trying again · 38 %", the button's
