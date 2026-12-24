@@ -21,8 +21,8 @@
 use uuid::Uuid;
 
 use crate::{
-    Accounts, AccountsError, Clash, Device, Forbid, PROFILES_AT_MOST, Refused, Role, SessionViewer, check_name,
-    check_password, ms,
+    Accounts, AccountsError, Clash, Device, Forbid, PROFILES_AT_MOST, Refused, Role, SessionViewer, TokenViewer,
+    check_name, check_password, ms,
 };
 
 /// The most bytes a profile's picture has.
@@ -299,6 +299,16 @@ pub struct ProfileChange {
     pub autoplay: Option<bool>,
 }
 
+/// A change to a profile's audio and subtitle settings alone, each a
+/// language or a mode chosen.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TracksChange {
+    /// A language's tag, or [`ORIGINAL_LANGUAGE`].
+    pub audio_language: Option<String>,
+    pub subtitle_language: Option<String>,
+    pub subtitles: Option<Subtitles>,
+}
+
 /// A picture to keep for a profile.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Picture {
@@ -324,7 +334,7 @@ pub fn picture_type(bytes: &[u8]) -> Option<&'static str> {
 /// The audio language that stands for each work's original language
 /// (catalog keeps the same word, `catalog::ORIGINAL_LANGUAGE`): no
 /// language tag is written so.
-const ORIGINAL_LANGUAGE: &str = "original";
+pub const ORIGINAL_LANGUAGE: &str = "original";
 
 /// An audio language: [`ORIGINAL_LANGUAGE`], else a language tag as
 /// [`check_language`] takes it.
@@ -348,6 +358,29 @@ fn check_language(field: &'static str, tag: Option<String>) -> Result<Option<Str
         return Err(AccountsError::Invalid { field, why: Refused::Language });
     }
     Ok(Some(tag.to_owned()))
+}
+
+/// Sets of a profile's audio and subtitle settings those there are, once
+/// checked ([`check_audio_language`], [`check_language`]).
+async fn set_tracks(
+    tx: &mut Tx,
+    id: Uuid,
+    audio: Option<Option<String>>,
+    subtitle: Option<Option<String>>,
+    subtitles: Option<Subtitles>,
+) -> Result<(), AccountsError> {
+    if let Some(audio) = audio {
+        sqlx::query!("UPDATE profiles SET audio_language = ?2 WHERE id = ?1", id, audio).execute(&mut **tx).await?;
+    }
+    if let Some(subtitle) = subtitle {
+        sqlx::query!("UPDATE profiles SET subtitle_language = ?2 WHERE id = ?1", id, subtitle)
+            .execute(&mut **tx)
+            .await?;
+    }
+    if let Some(subtitles) = subtitles.map(Subtitles::name) {
+        sqlx::query!("UPDATE profiles SET subtitles = ?2 WHERE id = ?1", id, subtitles).execute(&mut **tx).await?;
+    }
+    Ok(())
 }
 
 /// A name from one of the appearance's lists, as kept; refused as `field`
@@ -1038,7 +1071,6 @@ impl Accounts {
         let interface = change.interface_language.map(|l| check_language("interface_language", l)).transpose()?;
         let audio = change.audio_language.map(check_audio_language).transpose()?;
         let subtitle = change.subtitle_language.map(|l| check_language("subtitle_language", l)).transpose()?;
-        let subtitles = change.subtitles.map(Subtitles::name);
         let mut tx = self.inner.db.write().await?;
         if let Some(name) = name {
             sqlx::query!("UPDATE profiles SET name = ?2 WHERE id = ?1", id, name).execute(&mut *tx).await?;
@@ -1051,17 +1083,7 @@ impl Accounts {
                 .execute(&mut *tx)
                 .await?;
         }
-        if let Some(audio) = audio {
-            sqlx::query!("UPDATE profiles SET audio_language = ?2 WHERE id = ?1", id, audio).execute(&mut *tx).await?;
-        }
-        if let Some(subtitle) = subtitle {
-            sqlx::query!("UPDATE profiles SET subtitle_language = ?2 WHERE id = ?1", id, subtitle)
-                .execute(&mut *tx)
-                .await?;
-        }
-        if let Some(subtitles) = subtitles {
-            sqlx::query!("UPDATE profiles SET subtitles = ?2 WHERE id = ?1", id, subtitles).execute(&mut *tx).await?;
-        }
+        set_tracks(&mut tx, id, audio, subtitle, change.subtitles).await?;
         if let Some(theme) = theme {
             sqlx::query!("UPDATE profiles SET theme = ?2 WHERE id = ?1", id, theme).execute(&mut *tx).await?;
         }
@@ -1076,6 +1098,17 @@ impl Accounts {
         }
         tx.commit().await?;
         self.profile_row(id).await?.ok_or(AccountsError::NotFound)
+    }
+
+    /// Changes the audio and subtitle settings of a Jellyfin token's own
+    /// profile, as [`Self::change_profile`] does for the profile itself.
+    pub async fn jellyfin_change_tracks(&self, token: &TokenViewer, change: TracksChange) -> Result<(), AccountsError> {
+        let audio = change.audio_language.map(|l| check_audio_language(Some(l))).transpose()?;
+        let subtitle = change.subtitle_language.map(|l| check_language("subtitle_language", Some(l))).transpose()?;
+        let mut tx = self.inner.db.write().await?;
+        set_tracks(&mut tx, token.profile, audio, subtitle, change.subtitles).await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     /// Makes a profile an administrator or a member: the owner's alone

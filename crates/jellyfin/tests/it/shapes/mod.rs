@@ -472,6 +472,7 @@ pub(crate) const MODELS: &[(&str, &[Field])] = &[
     (
         "UserConfiguration",
         &[
+            ("AudioLanguagePreference", "string", None),
             ("CastReceiverId", "string", None),
             ("DisplayCollectionsView", "bool", None),
             ("DisplayMissingEpisodes", "bool", None),
@@ -485,6 +486,7 @@ pub(crate) const MODELS: &[(&str, &[Field])] = &[
             ("PlayDefaultAudioTrack", "bool", None),
             ("RememberAudioSelections", "bool", None),
             ("RememberSubtitleSelections", "bool", None),
+            ("SubtitleLanguagePreference", "string", None),
             ("SubtitleMode", "string", Some("SubtitlePlaybackMode")),
         ],
     ),

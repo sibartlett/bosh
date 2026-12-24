@@ -310,7 +310,7 @@ to pick. The server can list profiles there, Plex-style:
 
 `POST /Users/{id}/Configuration` and `POST /Users/Configuration` take the
 whole `UserConfiguration`, which jellyfin-web sends back for any change to
-its settings. One thing in it is saved:
+its settings. These are saved, as the profile's own:
 
 - **`OrderedViews`**: the order of the libraries, as the profile's own
   ([catalog.md](catalog.md#peoples-data)), so the web client has it too.
@@ -320,13 +320,35 @@ its settings. One thing in it is saved:
   the order there is, changes nothing. It's read back empty while the
   profile follows the shared order, so saving another setting doesn't make
   that order its own.
+- **`AudioLanguagePreference`**, **`SubtitleLanguagePreference`** and
+  **`SubtitleMode`**: the profile's Audio, Subtitle language and Subtitles
+  ([playback.md](playback.md#audio)), in the web client too, where they mean
+  the same:
 
-The rest is accepted and not kept: languages and subtitles are chosen in
-the web client. `MyMediaExcludes` is among it, and always reads empty.
+  | Jellyfin | Bosh |
+  | --- | --- |
+  | A language of `/Localization/Cultures`, by any of its codes | That language |
+  | Audio in `OriginalLanguage` | The original language |
+  | `Smart` | Subtitles when it isn't my language |
+  | `Always` | Subtitles always |
+  | `OnlyForced` | Subtitles off, which still shows forced ones |
+
+  They're read back as Bosh has them, a language by its bibliographic code
+  (`fre`) with no region, and "Your language" as the language it is. What
+  has no equal changes nothing, and the app reads what's there: no language
+  ("Any language"), and the modes `Default` (by the file's flags) and `None`
+  (not even forced ones). Nor does a value sent back as it was read, so
+  saving another setting keeps a language's region, and doesn't turn
+  "Your language" into a choice of one.
+
+The rest is accepted and not kept. `PlayDefaultAudioTrack`, the default track
+"regardless of language", always reads false, as Bosh looks for the profile's
+language first. `MyMediaExcludes` always reads empty.
 jellyfin-web's page has no box for a library in it, only for collections
 and the like, so it always sends every library as shown, and saving that
-would show the ones the profile hides. `POST /DisplayPreferences` is
-accepted and not kept too.
+would show the ones the profile hides. `POST /DisplayPreferences`, which has
+jellyfin-web's Home sections, is accepted and not kept too: Home's rows are
+Bosh's own.
 
 jellyfin-web reads `/System/Configuration/encoding` before it draws ASS
 subtitles. It's told there is no fallback font; every other part of the
@@ -395,6 +417,7 @@ server's configuration is `404`.
 | Home's Coming soon, then the calendar's coming episodes | `/Shows/Upcoming` ([Home's rows](#homes-rows)) |
 | Home's Because you watched | `/Movies/Recommendations` ([Home's rows](#homes-rows)) |
 | A profile's library order | `UserConfiguration.OrderedViews` (read, and saved when an app changes it), and the order `/UserViews` and `/Items` list the libraries in ([Settings apps save](#settings-apps-save)) |
+| A profile's audio and subtitle settings | `UserConfiguration`'s `AudioLanguagePreference`, `SubtitleLanguagePreference` and `SubtitleMode` ([Settings apps save](#settings-apps-save)) |
 | Credits | `People`, and `Person` items |
 | Intro and credits markers | `/MediaSegments/{id}`: `Intro`, `Outro` |
 | Ad breaks (under consideration) | `/MediaSegments/{id}`: `Commercial` |
