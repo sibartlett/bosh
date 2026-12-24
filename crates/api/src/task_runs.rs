@@ -12,7 +12,6 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use context::time::rfc3339;
 use jobs::{Again, Bucket, KindState, KindStats, Outcome, RetryError, Run, RunFilter, StopWhy};
-use playback::previews::PREVIEWS;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -342,8 +341,7 @@ async fn listed(
         let runs = state.jobs.runs(&filter, limit + 1).await?;
         let last = runs.len() <= page;
         filter.before = runs.last().map(|r| (r.ended, r.id));
-        // Only seek previews' runs are shown by the night.
-        let mut again = state.jobs.named_again(runs.iter().filter(|r| r.kind == PREVIEWS)).await?;
+        let mut again = state.jobs.named_again(&runs).await?;
         listed.extend(
             runs.into_iter()
                 .map(|run| {
@@ -426,10 +424,9 @@ pub(crate) struct KindStatsView {
     /// Each day of the window, the oldest first (runs count in the day
     /// they started).
     days: Vec<StatsBucketView>,
-    /// For work that waits for quiet hours (seek previews' backlog): the
-    /// last 7 nights, noon to noon, the oldest first, counting only the
-    /// backlog's runs, and an item several of them named once. Null for
-    /// other kinds.
+    /// For a backlog (seek previews'): the last 7 nights, noon to noon, the
+    /// oldest first, counting only the backlog's runs, asked to run now or
+    /// not, and an item several of them named once. Null for other kinds.
     nights: Option<Vec<StatsBucketView>>,
 }
 
@@ -638,7 +635,7 @@ pub(crate) async fn items(
         Err(err) => return internal(err),
     };
     // As the runs' list counts them.
-    let again = match state.jobs.named_again(Some(&run).filter(|r| r.kind == PREVIEWS)).await {
+    let again = match state.jobs.named_again([&run]).await {
         Ok(mut again) => again.remove(&run.id).unwrap_or_default(),
         Err(err) => return internal(err),
     };

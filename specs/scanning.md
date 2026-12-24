@@ -1093,13 +1093,14 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
   new library, and turning one off stops its work there and keeps what
   was made, so turning it on again shows it at once. Removing what was
   made is a separate choice, which says how much space it frees.
-- **Copies that get no seek previews**: `.strm` copies, and copies whose
+- **Copies that get no seek previews**: `.strm` copies, copies in
+  several files ([playback.md](playback.md)), and copies whose
   locations aren't folders the transcoder reads by path (network servers'
   and buckets'), whatever their library's switches: the transcoder reads
-  local paths only (decided in #467). Their locations are never queued,
-  they're left out of the backlog's numbers, and the copy says so
-  ("None: …"). The library's `strm` switch is kept in the API but not
-  offered.
+  local paths only (decided in #467). The locations it can't read are
+  never queued, and `.strm` copies and theirs are left out of the
+  backlog's numbers. Each such copy says so ("None: …"). The library's
+  `strm` switch is kept in the API but not offered.
 - **Quiet hours** are learned (above), or the administrator's own: from
   and to, on the server's clock. One choice for the whole server.
 - **Make them now**: an administrator can start a kind's backlog at once,
@@ -1143,7 +1144,8 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
   once for a title someone opened is a run too, in the Waiting class.
   Tasks' numbers for a kind are its items a day, the time an item takes
   on average, its failures, and for the backlog what each of the last 7
-  nights made (noon to noon, counting only the backlog's Idle runs). The
+  nights made (noon to noon, counting only the backlog's runs, those
+  asked to run now too, as Past runs lists them). The
   hourly look for a backlog is a check: it's kept only as a time, and the
   kind's next time is quiet hours' start.
 - **What Activity → Tasks shows** for each kind (Settings keeps the
@@ -1355,7 +1357,10 @@ its first episode.
   couldn't open, with how many times and when it tries again, each with
   Try again now, which keeps it listed, marked as being tried, until the
   probe has read it or failed again, and can't while its location is
-  offline.
+  offline. With no transcoder to read it, Try again now is accepted and
+  the file says it's tried once a transcoder is available
+  (`needs_transcoder`; decided in #492), as does one whose own time to be
+  tried has come.
 - Background work shows what it is doing and why the rest waits
   ("Waits for quiet hours, 2–6 AM"), in Activity → Tasks.
 

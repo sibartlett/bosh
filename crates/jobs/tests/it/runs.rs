@@ -99,6 +99,10 @@ impl Handler for Backlog {
         })
     }
 
+    fn is_backlog(&self, subject: &str) -> bool {
+        subject == "backlog"
+    }
+
     fn next_time<'a>(&'a self, now: i64) -> BoxFuture<'a, Option<i64>> {
         Box::pin(async move { Some(now + 5 * HOUR) })
     }

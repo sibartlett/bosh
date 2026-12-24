@@ -77,6 +77,9 @@ pub struct ProblemFile {
     /// prober's to read, with its location online; it keeps its problem
     /// until the probe has read it.
     pub retrying: bool,
+    /// Whether it would be due now but that nothing can probe: it's tried
+    /// once a prober can.
+    pub waits_for_prober: bool,
 }
 
 /// A page of the files with problems, how many there are in all, and
@@ -274,7 +277,8 @@ impl Catalog {
     /// path: rejected for good, or not readable now. `version` is the
     /// prober's now, if there's one: a file an older prober read is due
     /// again by it, as [`Catalog::files_to_probe`] has it. Without one,
-    /// none is being tried.
+    /// none is being tried: those due wait for one, one that couldn't be
+    /// opened keeping the older prober's version that last read it.
     pub async fn problem_files(&self, version: Option<u32>) -> Result<ProblemList, CatalogError> {
         self.problem_files_after(version, None, PROBLEMS_AT_MOST).await
     }
@@ -302,10 +306,11 @@ impl Catalog {
         let items = sqlx::query!(
             r#"SELECT f.id AS "id!: Uuid", l.library_id AS "library!: Uuid", lib.name AS library_name,
                       l.id AS "location!: Uuid", l.root, f.path, f.probe_error, f.probe_error_code, f.probe_tries, f.probe_retry_at,
-                      (?2 IS NOT NULL AND l.reachable = 1 AND (f.probe_version IS NULL OR f.probe_version < ?2)
+                      (l.reachable = 1 AND (f.probe_version IS NULL OR f.probe_version < coalesce(?2, 0)
+                                                OR (?2 IS NULL AND f.probe_tries > 0))
                        AND (f.probe_retry_at IS NULL OR f.probe_retry_at <= ?3 OR f.probe_retry_seq IS NOT f.change_seq
                             OR f.probe_retry_at > ?3 + 86400000))
-                          AS "retrying!: bool"
+                          AS "due!: bool"
                       , lib.position AS library_position, l.position AS location_position
                FROM files f JOIN locations l ON l.id = f.location_id JOIN libraries lib ON lib.id = l.library_id
                WHERE f.missing_since IS NULL AND (f.probe_error IS NOT NULL OR f.probe_tries > 0)
@@ -342,7 +347,8 @@ impl Catalog {
                 error: row.probe_error,
                 tries: row.probe_tries,
                 retry_at: row.probe_retry_at,
-                retrying: row.retrying,
+                retrying: row.due && version.is_some(),
+                waits_for_prober: row.due && version.is_none(),
             })
             .collect();
         Ok(ProblemList { items, total, next })

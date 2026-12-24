@@ -486,6 +486,10 @@ test.each([
   [{ state: "later" }, /^Not made yet: in the backlog$/],
   [{ state: "none", strm: true }, /^None: \.strm copies don't get them\. The seek bar shows the time and chapter/],
   [{ state: "none" }, /^None: only copies in folders on this server get them\./],
+  [
+    { state: "none", several_files: true },
+    /^None: copies in several files don't get them\. The seek bar shows the time and chapter, without a picture\.$/,
+  ],
 ])("a copy's seek previews say where they are: %o", async (state, words) => {
   const { row } = await copyPreviews(state);
   expect(row.textContent).toMatch(words);
@@ -508,6 +512,14 @@ test("a copy's seek previews that failed again say so, the same way, with Try ag
   });
   expect(row.textContent).toMatch(/^Failed again just now, the same way: /);
   expect(within(row).getByRole("button", { name: "Try making this copy's seek previews again" })).toBeTruthy();
+});
+
+test.each([
+  ["unreadable", "Couldn't be made: the file looks damaged: its video couldn't be read."],
+  ["refused", "Couldn't be made: the transcoder found no video in it, or couldn't tell how long it runs."],
+])("why a copy's seek previews couldn't be made goes on from the colon: %s", async (reason, words) => {
+  const { row } = await copyPreviews({ state: "failed", reason });
+  expect(row.querySelector("span")?.textContent).toBe(words);
 });
 
 test("Try again on a copy's seek previews keeps it marked as being tried again, focus on the copy", async () => {

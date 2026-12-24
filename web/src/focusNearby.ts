@@ -6,7 +6,7 @@ import { putThere } from "./shell/tv";
 import { focusable } from "./ui/focusable";
 
 /** Whether nobody chose where focus is: nowhere, or where a TV's page put it when what had it went. */
-function lost(): boolean {
+export function lost(): boolean {
   const at = document.activeElement;
   return !at || at === document.body || putThere(at);
 }

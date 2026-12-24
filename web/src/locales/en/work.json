@@ -175,6 +175,7 @@
     "previewsOffline": "Waiting for its folder to come back",
     "previewsStrm": "None: .strm copies don't get them. The seek bar shows the time and chapter, without a picture.",
     "previewsRemote": "None: only copies in folders on this server get them. The seek bar shows the time and chapter, without a picture.",
+    "previewsSeveralFiles": "None: copies in several files don't get them. The seek bar shows the time and chapter, without a picture.",
     "previewsNoTranscoder": "Not made yet: they need the transcoder",
     "previewsTryAgain": "Try again",
     "previewsTryAgainLabel": "Try making this copy's seek previews again",
@@ -183,11 +184,11 @@
     "previewsAgainSaid": "They failed again, the same way.",
     "previewsAgainOtherSaid": "They failed again.",
     "reasons": {
-      "unreadable": "The file looks damaged: its video couldn't be read.",
-      "refused": "The transcoder found no video in it, or couldn't tell how long it runs.",
-      "answerUnreadable": "The transcoder's answer couldn't be read.",
-      "transcoderRefused": "The transcoder wouldn't read it.",
-      "other": "It couldn't be made."
+      "unreadable": "the file looks damaged: its video couldn't be read.",
+      "refused": "the transcoder found no video in it, or couldn't tell how long it runs.",
+      "answerUnreadable": "the transcoder's answer couldn't be read.",
+      "transcoderRefused": "the transcoder wouldn't read it.",
+      "other": "it couldn't be made."
     },
     "previewsLater": "Not made yet: in the backlog"
   },

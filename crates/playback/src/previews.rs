@@ -1338,6 +1338,12 @@ impl Handler for Previews {
         })
     }
 
+    /// A location's is; a title opened, or tried again, has a job of its
+    /// own.
+    fn is_backlog(&self, subject: &str) -> bool {
+        matches!(Subject::parse(subject), Some(Subject::Location(_)))
+    }
+
     fn retries_items(&self) -> bool {
         true
     }
