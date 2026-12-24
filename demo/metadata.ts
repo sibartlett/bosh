@@ -81,6 +81,8 @@ function crew(name: string, ...roles: CrewRole[]): Credit[] {
 
 export const showMetadata: Record<string, TitleMetadata> = {
   caminandes: {
+    // Llama Drama's, as its page on Wikimedia Commons (below) gives it.
+    date: "2013-11-16",
     contentRating: "7+",
     credits: [
       ...crew("Pablo Vazquez", "creator"),
@@ -90,7 +92,7 @@ export const showMetadata: Record<string, TitleMetadata> = {
       ...crew("Torin Borrowdale", "composer"),
     ],
   },
-  "short-takes": { contentRating: "7+", credits: [] },
+  "short-takes": { date: "2020-05-29", contentRating: "7+", credits: [] },
 };
 
 // Principal credits come from the films' credit rolls and the linked project credits.

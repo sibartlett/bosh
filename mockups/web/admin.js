@@ -1071,6 +1071,11 @@
 
   /* Needs a match */
 
+  // With no TMDB key (?tmdb=off), what no provider has looked up waits for one.
+  const waitingFor = (sc) =>
+    sc.list.length || S.tmdb.key !== "none"
+      ? sc.waiting || ""
+      : "Waiting for a metadata provider (Settings → Connections).";
   function matchItem(n) {
     const lib = libs.find((l) => l.id === n.library);
     const sc = scoring[n.id] || { list: [] };
@@ -1086,7 +1091,7 @@
         <h2 class="match-name">${svg(kind === "Show" ? "tv" : "film")}${esc(n.parsed.title)}${n.parsed.year ? ` <span class="media-meta">${n.parsed.year}</span>` : ""}${n.parsed.season ? ` <span class="media-meta">S${n.parsed.season} E${n.parsed.episode}</span>` : ""}</h2>
         <p class="path"><span class="dir">${esc(folder)}</span>${esc(fileName)}</p>
         <p class="parsed" aria-label="Parsed from the path">${parsedBits}</p>
-        <p class="match-why">${esc(lib?.name || "")} · ${esc(sc.waiting || "")} Meanwhile it's in the library as “${esc(n.parsed.title)}”, marked as waiting, and plays like any other.</p>
+        <p class="match-why">${esc(lib?.name || "")} · ${esc(waitingFor(sc))} Meanwhile it's in the library as “${esc(n.parsed.title)}”, marked as waiting, and plays like any other.</p>
       </div>
       ${
         done
