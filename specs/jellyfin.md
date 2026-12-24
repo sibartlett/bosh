@@ -1438,8 +1438,9 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
     up.
   - At most 100 ids are read, as many as an add takes, and with
     `PlayNow` the one played besides; those past it are left out.
-  - `PlayShuffle` is Play shuffled: the ids' titles (a show's or season's
-    aired episodes, a playlist's or collection's items) in a random order,
+  - `PlayShuffle` is Play shuffled: the ids' titles (all of a show's or a
+    season's aired episodes, a playlist's or collection's items), 100 at most
+    and picked from them all, in a random order,
     the first playing now, replacing the queue. To a player playing
     nothing, the rest go first in the queue its next session picks up.
   - Each title is checked against the session's profile; one it can't

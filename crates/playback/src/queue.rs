@@ -1138,19 +1138,23 @@ impl Playback {
     }
 
     /// The episodes a show or a season adds to a queue, as `access` sees
-    /// them: a show, what its Play plays; a season, its aired episodes
-    /// with a copy here, in order (a double episode once). `None` for a
-    /// work that's neither.
+    /// them: a show, what its Play plays, or with `whole` (Play shuffled)
+    /// all its episodes; a season, its episodes. Those with a copy here, in
+    /// order (a double episode once). `None` for a work that's neither.
     async fn episodes_added(
         &self,
         profile: Uuid,
         access: &Access,
         title: &QueueTitle,
+        whole: bool,
     ) -> Result<Option<Vec<Uuid>>, QueueError> {
         let catalog = self.inner_catalog();
         match title.kind.as_str() {
             "show" => {
                 let episodes = catalog.show_episodes(access, profile, title.id).await?;
+                if whole {
+                    return Ok(Some(episodes.into_iter().filter(|e| e.playable()).map(|e| e.id).collect()));
+                }
                 Ok(Some(catalog::show_next(&episodes).map(|next| next.episode.id).into_iter().collect()))
             }
             "season" => {
@@ -1177,19 +1181,36 @@ impl Playback {
         group: &[Uuid],
         works: &[Uuid],
     ) -> Result<Vec<QueueTitle>, QueueError> {
+        self.titles_of(profile, access, group, works, false).await
+    }
+
+    /// [`Playback::titles_to_add`]'s titles; or with `shuffled`, what Play
+    /// shuffled plays of `works`, in a random order: a show is all its
+    /// episodes, and of more titles than an add takes, any of them.
+    async fn titles_of(
+        &self,
+        profile: Uuid,
+        access: &Access,
+        group: &[Uuid],
+        works: &[Uuid],
+        shuffled: bool,
+    ) -> Result<Vec<QueueTitle>, QueueError> {
         let catalog = self.inner_catalog();
         let today = today(self.inner_context());
         let found = catalog.queue_titles(access, works).await?;
         let mut titles: Vec<QueueTitle> = Vec::new();
         for work in works {
-            if titles.len() >= ADD_AT_MOST {
+            // Shuffled, each may give as many as an add takes, and those
+            // that go in are picked from them all.
+            let room = if shuffled { ADD_AT_MOST } else { ADD_AT_MOST - titles.len() };
+            if room == 0 {
                 break;
             }
             if let Some(title) = found.iter().find(|t| t.id == *work) {
-                // A show adds its next episode, a season its aired
-                // episodes here.
-                if let Some(episodes) = self.episodes_added(profile, access, title).await? {
-                    let room = ADD_AT_MOST - titles.len();
+                if let Some(mut episodes) = self.episodes_added(profile, access, title, shuffled).await? {
+                    if shuffled {
+                        shuffle(&mut episodes, self.inner_context());
+                    }
                     let items = catalog.queue_titles(access, &episodes).await?;
                     let before = titles.len();
                     titles.extend(items.into_iter().filter(|t| queueable(t, &today)).take(room));
@@ -1207,7 +1228,7 @@ impl Playback {
                 titles.push(title.clone());
                 continue;
             }
-            let list = match catalog.list_items(access, profile, ListKind::Collection, *work).await? {
+            let mut list = match catalog.list_items(access, profile, ListKind::Collection, *work).await? {
                 Some(list) => list,
                 None => match catalog.list_items(access, profile, ListKind::Playlist, *work).await? {
                     Some(list) => list,
@@ -1219,12 +1240,18 @@ impl Playback {
             };
             // In its order, a title in it twice added twice, a whole show
             // as its next episode.
-            let room = ADD_AT_MOST - titles.len();
+            if shuffled {
+                shuffle(&mut list.works, self.inner_context());
+            }
             let items = catalog.queue_titles(access, &list.works).await?;
             let items: Vec<&QueueTitle> = items.iter().filter(|t| queueable(t, &today)).collect();
             titles.extend(
                 list.works.iter().filter_map(|w| items.iter().find(|t| t.id == *w)).map(|t| (*t).clone()).take(room),
             );
+        }
+        if shuffled {
+            shuffle(&mut titles, self.inner_context());
+            titles.truncate(ADD_AT_MOST);
         }
         // A group's queue takes only what every profile in it sees.
         for other in group {
@@ -1462,7 +1489,7 @@ impl Playback {
     ) -> Result<(Uuid, QueueUndo), QueueError> {
         let (profile, access, group) = self.queue_change_start(session, changer, true)?;
         let access = self.queue_access(profile, access).await?;
-        let titles = self.titles_to_add(profile, &access, &group, works).await?;
+        let titles = self.titles_of(profile, &access, &group, works, true).await?;
         let device = match changer {
             Changer::Own { device } => device.clone(),
             Changer::Admin { .. } => return Err(QueueError::NotAllowed),
@@ -1474,7 +1501,6 @@ impl Playback {
                 .iter()
                 .map(|t| Entry::of(self.new_id(), t, Some(AddedBy { profile, device: device.clone() })))
                 .collect();
-            shuffle(&mut entries, self.inner_context());
             if entries.is_empty() {
                 return Err(QueueError::NotFound);
             }
@@ -1488,10 +1514,9 @@ impl Playback {
         Ok((first, undo))
     }
 
-    /// The titles `works` add for `profile` (as with
-    /// [`Playback::queue_add`]), in a random order: Play shuffled to a
-    /// player with no queue the server holds (an idle cast device). The
-    /// change is counted.
+    /// The titles Play shuffled plays of `works` for `profile`, in a random
+    /// order, for a player with no queue the server holds (an idle cast
+    /// device). The change is counted.
     pub async fn queue_shuffled(&self, profile: Uuid, works: &[Uuid], access: Access) -> Result<Vec<Uuid>, QueueError> {
         Ok(self.shuffled_titles(profile, works, access).await?.into_iter().map(|t| t.id).collect())
     }
@@ -1507,8 +1532,7 @@ impl Playback {
             self.queues().queues.count_change(profile, now)?;
         }
         let access = self.queue_access(profile, access).await?;
-        let mut titles = self.titles_to_add(profile, &access, &[], works).await?;
-        shuffle(&mut titles, self.inner_context());
+        let titles = self.titles_of(profile, &access, &[], works, true).await?;
         if titles.is_empty() {
             return Err(QueueError::NotFound);
         }

@@ -1235,11 +1235,12 @@ all see and change the same one.
   the first playing now, and no source.
 - **What a title adds**: a film or an episode, itself. A show, its next
   episode (what its Play would play: its episode part way, its next, or
-  its first). A season, a show for Play
-  shuffled, a playlist or a collection, its items, in order, up to the
-  queue's limit: aired episodes with a copy here, and only what the
+  its first). A season, a playlist or a collection, its items, in order,
+  up to 100 at a time: aired episodes with a copy here, and only what the
   profile sees; a whole show in a playlist or a collection, its next
-  episode, as a show added alone. A show or a season with nothing to play
+  episode, as a show added alone. For Play shuffled, a show is all its
+  episodes here, seen ones and specials too, and of more than 100 titles
+  any 100 are picked. A show or a season with nothing to play
   is refused alone, and passed over among other titles (a list played in
   another order puts its shows in Up next so).
 - **Autoplay**: at the credits marker (else 30 seconds before the end),
