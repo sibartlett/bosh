@@ -53,10 +53,10 @@ function kindOf(target: Target): string {
     : t("shell:devices.player");
 }
 
-/** A target's icon: a computer for a browser, a phone for a Jellyfin app but on a TV, else a TV. */
+/** A target's icon: a computer for a browser, a phone for a Jellyfin app the server doesn't say is on a TV, else a TV. */
 function iconOf(target: Target): "computer" | "phone" | "tv" {
   if (target.kind === "player") return "computer";
-  if (target.kind === "jellyfin_app" && !/\btv/i.test(`${target.app ?? ""} ${target.name}`)) return "phone";
+  if (target.kind === "jellyfin_app" && !target.on_tv) return "phone";
   return "tv";
 }
 

@@ -197,6 +197,23 @@ impl AppName {
         let both = targets::cut(both.trim().to_owned());
         (!both.is_empty()).then_some(both)
     }
+
+    /// Whether the app runs on a TV, by its own name ("Swiftfin tvOS",
+    /// "Jellyfin for Tizen"), else by its device's as it says it ("Apple
+    /// TV", "AppleTV14,1"), which on a phone may be what its owner calls
+    /// it: apps send nothing else that tells.
+    fn on_tv(&self) -> bool {
+        let says = |name: &str, one_of: &[&str]| {
+            let name = name.to_lowercase();
+            name.split(|c: char| !c.is_alphanumeric()).any(|word| one_of.contains(&word))
+        };
+        let phone = |name: &str| says(name, &["ios", "ipados", "iphone", "ipad", "mobile", "phone", "tablet"]);
+        let tv = |name: &str| {
+            says(name, &["tv", "tvos", "androidtv", "googletv", "firetv", "tizen", "webos", "roku"])
+                || name.to_lowercase().contains("appletv")
+        };
+        !phone(&self.app) && (tv(&self.app) || (tv(&self.device) && !phone(&self.device)))
+    }
 }
 
 /// An app's sign-in, as its target knows it.
@@ -486,6 +503,7 @@ impl AppTarget {
                 browser: None,
                 system: None,
                 app: None,
+                on_tv: false,
             }),
             name: Mutex::new(AppName::default()),
             state: Mutex::new(TargetState::default()),
@@ -508,9 +526,11 @@ impl AppTarget {
         let named = if name.device.trim().is_empty() { &name.app } else { &name.device };
         let named = targets::cut(named.trim().to_owned());
         let app = name.app_and_version();
-        let changed = description.name != named || description.app != app;
+        let on_tv = name.on_tv();
+        let changed = description.name != named || description.app != app || description.on_tv != on_tv;
         description.name = named;
         description.app = app;
+        description.on_tv = on_tv;
         changed
     }
 
@@ -2278,6 +2298,24 @@ fn show(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_app_is_on_a_tv_where_it_or_its_device_says_so() {
+        let on_tv =
+            |app: &str, device: &str| AppName { app: app.into(), device: device.into(), ..AppName::default() }.on_tv();
+        assert!(on_tv("Swiftfin tvOS", "Living room"));
+        assert!(on_tv("Android TV", "Shield"));
+        assert!(on_tv("Moonfin", "Apple TV"));
+        assert!(on_tv("Jellyfin for WebOS", "LG"));
+        assert!(on_tv("Moonfin", "AppleTV14,1"));
+        assert!(on_tv("Moonfin AppleTV", "Living room"));
+        assert!(!on_tv("Moonfin", "TV room iPhone"));
+        assert!(!on_tv("Swiftfin iOS", "iPhone"));
+        assert!(!on_tv("Swiftfin iOS", "TV room phone"), "the app's own word goes first");
+        assert!(!on_tv("Moonfin", "Pixel"));
+        assert!(!on_tv("Moonfin", "Tvs"), "a word of its own");
+        assert!(!on_tv("", ""));
+    }
 
     #[test]
     fn a_lists_titles_after_one_played_are_those_after_its_place() {

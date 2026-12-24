@@ -2014,7 +2014,12 @@ the device name and playback protocol.
   ([playback.md](playback.md#an-accounts-devices)), else by its
   browser and system ("Safari on Mac"), with when its record says it was
   last used under it ("Used 2 days ago") to tell browsers of the same kind
-  apart (Safari profiles, a private window, a web app, another Mac).
+  apart (Safari profiles, a private window, a web app, another Mac), or
+  "A browser" with the same where the server knows neither.
+- **Icons**: a computer for a browser, a TV for a Cast or AirPlay device,
+  and for a Jellyfin app a TV where the server says it's on one (by the
+  app's own name and its device's as it gives them, whatever the person
+  calls the device), else a phone.
 - **The order**: This browser; then what plays and the browsers used in
   the last day (and the one chosen), what plays first, then the latest
   used; then the household's Cast and AirPlay devices and Jellyfin apps,

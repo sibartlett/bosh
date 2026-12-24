@@ -258,6 +258,9 @@ pub(crate) struct TargetInfo {
     /// ("Swiftfin 1.3"); its `name` is its device's.
     #[serde(skip_serializing_if = "Option::is_none")]
     app: Option<String>,
+    /// Whether a Jellyfin app runs on a TV, by what the app says of itself.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    on_tv: bool,
     /// When a player was last used: a tab of its browser focused, shown or
     /// playing, as its browser's record keeps it
     /// (playback.md#an-accounts-devices). RFC 3339.
@@ -309,6 +312,7 @@ impl TargetInfo {
             can: description.can,
             device: description.device,
             app: description.app,
+            on_tv: description.on_tv,
             used_at: listed.used.map(context::time::rfc3339),
             reachable: listed.reachable,
             state: listed.state,
@@ -1401,6 +1405,7 @@ impl Remote {
                     browser: hello.browser,
                     system: hello.system,
                     app: None,
+                    on_tv: false,
                 },
             }),
             state: Mutex::new(TargetState::default()),
@@ -1573,6 +1578,7 @@ mod tests {
                 browser: None,
                 system: None,
                 app: None,
+                on_tv: false,
             },
             named: false,
             state: TargetState { problem: Some(Text::new("remote.notCastable")), ..TargetState::default() },
@@ -1712,6 +1718,7 @@ mod tests {
                     browser: None,
                     system: None,
                     app: None,
+                    on_tv: false,
                 },
             }),
             state: Mutex::new(TargetState::default()),

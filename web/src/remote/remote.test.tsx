@@ -2,7 +2,7 @@
 // announcing itself as a player, obeying a remote's commands and reporting
 // what plays; the casting and remote control menu, its now-playing panel,
 // and Play going where it says.
-import { act, cleanup, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { SWITCHED } from "../askedAs";
@@ -19,6 +19,7 @@ import {
   type FakeSocket,
   type Handler,
 } from "../testing";
+import { Icon } from "../ui";
 import { browserCodes, wordedName } from "./socket";
 
 vi.mock("hls.js", () => ({
@@ -641,6 +642,25 @@ test("a Jellyfin app is listed by its device, with its app's name, and paused fr
   await user.click(menu.getByRole("button", { name: /Sam's iPhone/ }));
   await user.click(menu.getByRole("button", { name: "Pause Heat on Sam's iPhone" }));
   expect(commands(socket).at(-1)).toMatchObject({ target: "t-phone", command: { type: "pause" } });
+});
+
+test("a Jellyfin app's icon is a TV where the server says it's on one, whatever its device is called", async () => {
+  const sockets = remoteSockets();
+  signedIn({});
+  const user = userEvent.setup();
+  start("/works/w1");
+  const app = { kind: "jellyfin_app", can: ["play"], reachable: true, state: { playing: "idle" } };
+  await connected(sockets, [
+    { ...app, id: "t-1", name: "Living room", app: "Swiftfin tvOS 1.3", on_tv: true },
+    { ...app, id: "t-2", name: "The phone by the TV", app: "Swiftfin iOS 1.3" },
+  ]);
+  await screen.findByRole("heading", { name: "Heat" });
+  await user.click(screen.getByRole("button", { name: "Casting and remote control" }));
+  const menu = within(screen.getByRole("dialog", { name: "Casting and remote control" }));
+  const icon = (name: RegExp) => menu.getByRole("button", { name }).querySelector("svg")!.innerHTML;
+  const drawn = (name: "tv" | "phone") => render(<Icon name={name} />).container.querySelector("svg")!.innerHTML;
+  expect(icon(/Living room/)).toBe(drawn("tv"));
+  expect(icon(/The phone by the TV/)).toBe(drawn("phone"));
 });
 
 test("one row a browser: this one's other tabs aren't listed but the one playing, and idle browsers fold under More", async () => {

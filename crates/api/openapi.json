@@ -52680,6 +52680,10 @@
             "type": "string",
             "description": "Its name, in the remote's language where it's worded from\n`browser` and `system`."
           },
+          "on_tv": {
+            "type": "boolean",
+            "description": "Whether a Jellyfin app runs on a TV, by what the app says of itself."
+          },
           "problem": {
             "type": [
               "string",

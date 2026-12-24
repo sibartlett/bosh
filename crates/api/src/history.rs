@@ -507,6 +507,7 @@ pub(crate) fn browser_words(
         browser,
         system,
         app: None,
+        on_tv: false,
     };
     described.worded(language)
 }

@@ -1017,8 +1017,8 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   play (kept at most once a minute). A browser's name is the one its
   record holds (`PATCH /api/v1/devices/{id}` with `{name}`, by any profile
   for the browser it's using; `GET /api/v1/devices/{id}` reads it),
-  listed at once wherever it's open; else its browser and system. A
-  tab's own id is never listed or reached.
+  listed at once wherever it's open; else its browser and system
+  (`unnamed` then). A tab's own id is never listed or reached.
 - **Switching profile**: when the socket's session switches profile (seen
   at the next check, or at once when the client sends `check`), the
   socket switches in place: it's sent `profile` with the new profile,

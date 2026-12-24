@@ -957,6 +957,7 @@ impl targets::Target for CastDevice {
             browser: None,
             system: None,
             app: None,
+            on_tv: false,
         }
     }
     fn state(&self) -> targets::TargetState {
@@ -1481,6 +1482,33 @@ async fn an_apps_play_is_home_or_away_by_its_address() {
     let card = &list["items"][0];
     assert_eq!(card["address"], "203.0.113.9", "{card}");
     assert_eq!(card["home"], false, "{card}");
+}
+
+/// An app on a TV is listed as on one whatever the person calls its device,
+/// and one that isn't stays off it: the cast menu's icon is by it (#482).
+#[tokio::test]
+async fn an_app_on_a_tv_is_listed_as_on_one_whatever_its_device_is_called() {
+    let s = server().await;
+    let web = [("cookie", s.sam.as_str()), ("x-requested-with", "web")];
+    let on_tv = r#"MediaBrowser Client="Moonfin", Device="Android TV", DeviceId="tv-1", Version="1.0""#;
+    let mut remote = web_socket(&s, &s.sam).await;
+    for (app, own, given, tv) in
+        [(on_tv, "Android TV", "Den", json!(true)), (MOONFIN, "Pixel", "By the TV", json!(null))]
+    {
+        let (token, _) = s.sign_in(app, "sam").await;
+        let said = s.app(app, &token, Method::POST, "/Sessions/Capabilities/Full", Some(moonfin_capabilities())).await;
+        assert_eq!(said.status(), StatusCode::NO_CONTENT);
+        let _socket = app_socket(&s, &token).await;
+        let listed = until(&mut remote, |m| m["type"] == "target" && m["target"]["name"] == own).await;
+        assert_eq!(listed["target"]["on_tv"], tv, "{listed}");
+        let devices = json(s.send(Method::GET, "/api/v1/devices", None, &web).await).await;
+        let mut apps = devices["devices"].as_array().unwrap().iter().filter(|d| d["kind"] == "app");
+        let device = apps.find(|d| d["name"] != "Den").unwrap();
+        let path = format!("/api/v1/devices/{}", device["id"].as_str().unwrap());
+        assert_eq!(s.send(Method::PATCH, &path, Some(json!({ "name": given })), &web).await.status(), StatusCode::OK);
+        let listed = until(&mut remote, |m| m["type"] == "target" && m["target"]["name"] == given).await;
+        assert_eq!(listed["target"]["on_tv"], tv, "{listed}");
+    }
 }
 
 /// An app that has said nothing of itself since a restart is shown in

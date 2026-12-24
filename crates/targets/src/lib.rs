@@ -451,6 +451,9 @@ pub struct Description {
     /// A Jellyfin app's name and version, as it says them ("Swiftfin
     /// 1.3"): its name is its device's.
     pub app: Option<String>,
+    /// Whether it's a Jellyfin app on a TV, by what the app says of itself:
+    /// the name a person gives its device changes nothing.
+    pub on_tv: bool,
 }
 
 impl Description {
@@ -1159,6 +1162,7 @@ mod tests {
                 browser: None,
                 system: None,
                 app: None,
+                on_tv: false,
             }
         }
         fn state(&self) -> TargetState {
