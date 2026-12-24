@@ -1077,7 +1077,7 @@ export function CopiesAndFiles({ work, copies }: { work: string; copies: CopyInf
 
 type CopyPreviewsView = components["schemas"]["CopyPreviewsView"];
 
-/** Why a copy's seek previews couldn't be made, in plain words, as Activity → Tasks says it. */
+/** Why a copy's seek previews couldn't be made, as Activity → Tasks says it, but going on from "Couldn't be made:". */
 function previewsReason(reason: string): string {
   switch (reason) {
     case "unreadable":
@@ -1181,7 +1181,13 @@ function CopyPreviews({ work, state: p }: { work: string; state: CopyPreviewsVie
       return (
         <>
           <Icon name="minus" />
-          <span>{p.strm ? t("files.previewsStrm") : t("files.previewsRemote")}</span>
+          <span>
+            {p.several_files
+              ? t("files.previewsSeveralFiles")
+              : p.strm
+                ? t("files.previewsStrm")
+                : t("files.previewsRemote")}
+          </span>
         </>
       );
     case "off":

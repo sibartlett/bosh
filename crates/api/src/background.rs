@@ -739,8 +739,8 @@ pub(crate) async fn remove(
 /// Each copy's seek previews, as Copies and files shows them.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct CopyPreviewsList {
-    /// The work's copies of one file that can have them, in no order;
-    /// those that can't be told (several files, not a video) aren't there.
+    /// The work's copies in libraries that have them, in no order; one that
+    /// can't be told (not a video) isn't there.
     items: Vec<CopyPreviewsView>,
 }
 
@@ -749,17 +749,19 @@ pub(crate) struct CopyPreviewsList {
 pub(crate) struct CopyPreviewsView {
     /// The copy, as the work names it.
     copy: Uuid,
-    /// Its file, for Try again.
+    /// Its file, for Try again; the first of several.
     file: Uuid,
-    /// `none` (it gets none: `strm`, or not in a folder on this server),
-    /// `off` (for `library`), `offline`, `made`, `making`, `waiting` (in
-    /// line, a job of its own queued), `later` (for the backlog, in quiet
-    /// hours), `no_transcoder`, or `failed`.
+    /// `none` (it gets none: `strm`, `several_files`, or not in a folder on
+    /// this server), `off` (for `library`), `offline`, `made`, `making`,
+    /// `waiting` (in line, a job of its own queued), `later` (for the
+    /// backlog, in quiet hours), `no_transcoder`, or `failed`.
     state: CopyPreviewsState,
-    /// For `none`: it's a `.strm` copy (else its location isn't a folder
-    /// on this server).
+    /// For `none`: it's a `.strm` copy, or one in several files (else its
+    /// location isn't a folder on this server).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     strm: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    several_files: bool,
     /// For `off`: the library that has them off.
     #[serde(skip_serializing_if = "Option::is_none")]
     library: Option<BackgroundLibrary>,
@@ -811,6 +813,7 @@ impl CopyPreviewsView {
             file,
             state,
             strm: false,
+            several_files: false,
             library: None,
             sheets: None,
             bytes: None,
@@ -895,23 +898,26 @@ pub(crate) async fn work(
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     };
-    // A copy of several files gets none yet (playback.md#progress-and-markers).
-    let files: Vec<(Uuid, Uuid)> = work
-        .copies
-        .iter()
-        .filter_map(|c| match c.parts.as_slice() {
-            [part] => Some((c.id, part.file)),
-            _ => None,
-        })
-        .collect();
-    let ids: Vec<Uuid> = files.iter().map(|(_, file)| *file).collect();
+    let ids: Vec<Uuid> = work.copies.iter().filter_map(|c| c.parts.first()).map(|part| part.file).collect();
     let mut states = match made.copies(&ids).await {
         Ok(states) => states,
         Err(err) => return internal(&err),
     };
-    let items = files
-        .into_iter()
-        .filter_map(|(copy, file)| states.remove(&file).map(|p| CopyPreviewsView::of(copy, file, p)))
+    let items = work
+        .copies
+        .iter()
+        .filter_map(|copy| {
+            let file = copy.parts.first()?.file;
+            let view = CopyPreviewsView::of(copy.id, file, states.remove(&file)?);
+            // A copy in several files gets none yet, whatever was made for
+            // each (playback.md#progress-and-markers).
+            Some(if copy.parts.len() > 1 && view.state != CopyPreviewsState::None {
+                let none = CopyPreviewsView::new(copy.id, file, CopyPreviewsState::None);
+                CopyPreviewsView { several_files: true, ..none }
+            } else {
+                view
+            })
+        })
         .collect();
     Json(CopyPreviewsList { items }).into_response()
 }

@@ -37,8 +37,8 @@ written together on Save) and
 Scan its folder, and Copies and files folded at the foot (each copy's
 files, and its seek previews: made, being made and how far, in line,
 not made yet (in the backlog), couldn't be made with Try again and then what came of it, off for its
-library with Change, waiting for its folder, or none for a `.strm` copy
-or one not in a folder on this server); a person's
+library with Change, waiting for its folder, or none for a `.strm` copy,
+one in several files or one not in a folder on this server); a person's
 page (photo or initials, what they're known for, born, a biography
 clamped to three lines, and their works here with their part, narrowed
 by job with counts in the address); and search as it's typed, titles,
@@ -2399,21 +2399,27 @@ as an unknown one does.
     newest first by day, filtered by kind and by Everything or Failed (the
     address keeps both: `?kind=previews&show=failed`). A night of a
     backlog's runs is one row, each file counted once however many of them
-    named it (of the 500 made and 500 failed each run keeps; a run still
-    going is matched once it ends), Which opening
+    named it, asked to run now or not (of the 500 made and 500 failed
+    each run keeps; a run still going is matched once it ends), Which opening
     the videos the row counts ("And 129 more" past those kept). Failed
     leaves out a run whose failures a later run of the night all named
     again, as its count does, and Show earlier shows only while there's
-    more to list, reading on until it brings a row; a run that failed
+    more to list, reading on until it brings a row. It keeps focus while
+    it reads and when it can't, then gives it to the first row it
+    brought (to its button, if it has one, with a remote or arrow keys),
+    to the last row if it brought none, or to the heading with no row at
+    all; a page scrolled elsewhere meanwhile stays there. A run that failed
     shows its subject's path
-    and why, with Try again while its job waits to try again; a run some
+    and why, with Try again while its job waits to try again, which gives
+    way to "Trying again…" and hands focus to it; a run some
     of whose files failed (reading) opens to them with why, and Try them
     again; seek previews that couldn't be made show as rows of their own,
     each with Try again, which gives way in the row to how it's going
-    ("Trying again: next in line", "Trying again · 38 %", focus staying
-    on the row) and then what came of it in place: "Made when tried
+    ("Trying again: next in line", "Trying again · 38 %", the button's
+    focus going to it) and then what came of it in place: "Made when tried
     again, 9:02 PM", or "Failed again at 9:02 PM, the same way." with Try
-    again back. Checks that found nothing, and runs that only waited,
+    again back. A row that leaves the list with focus in it (one made,
+    with Failed chosen) hands it to the next row. Checks that found nothing, and runs that only waited,
     fold into a line at the foot of each day shown ("And 118 checks that
     found nothing new."), a day with nothing else too, but not with
     Failed. Try them again keeps focus in its row: on See which (Which, in
@@ -2546,9 +2552,10 @@ confirmed web-client session:
   server's time zone, the runs and failed runs, items done, failed and
   skipped, `busy_ms`, `per_item_ms`, `checks` (those that found
   nothing), a bucket a day, and `nights` (the last 7, noon to noon) for
-  work that waits for quiet hours, a run still going counted in its
-  night, and a file that several of a night's runs named counted once, as
-  the last had it.
+  a backlog (seek previews'), its runs asked to run now among them, a run
+  still going counted in its night, and a file that several of a night's
+  runs named counted once, as the last had it. The failed runs are those
+  `failures=true` lists, and one still going once a file of it failed.
 - `GET /api/v1/jobs/busy`: the last 24 hours by half hour
   (`half_hours`, on the server's clock, `time_zone`): `busy_minutes`, the
   minutes background work ran, and `playing_minutes`, the minutes

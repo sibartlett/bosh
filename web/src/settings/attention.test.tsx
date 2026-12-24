@@ -712,6 +712,40 @@ test("a file that fails again says so, and can be tried again", async () => {
   expect(screen.getByRole("button", { name: "Try Ronin.avi again now" })).toHaveProperty("disabled", false);
 });
 
+test("a file tried again with no transcoder says it's tried once there's one, aloud too", async () => {
+  let retried = false;
+  signedIn({
+    "GET /api/v1/libraries/problems": () => ({
+      status: 200,
+      body: {
+        items: [
+          retried ? { ...unreadable, retry_at: null, needs_transcoder: true } : unreadable,
+          // One whose own time came with no transcoder: not a time gone by, with no reason.
+          { ...unreadable, id: "p3", path: "/media/Movies/Casino.mkv", needs_transcoder: true },
+        ],
+        total: 2,
+      },
+    }),
+    "POST /api/v1/libraries/problems/p1/retry": () => {
+      retried = true;
+      return { status: 202 };
+    },
+  });
+  start("/settings/libraries/problems");
+  const row = (await screen.findByText("/media/Movies/Heat (1995)/Heat.mkv")).closest("li") as HTMLElement;
+  expect(within(row).getByText(/Tried again by itself/)).toBeTruthy();
+  const other = screen.getByText("/media/Movies/Casino.mkv").closest("li") as HTMLElement;
+  expect(within(other).getByText("Movies · Tried again once a transcoder is available")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Try Heat.mkv again now" }));
+  expect(await within(row).findByText("Movies · Tried again once a transcoder is available")).toBeTruthy();
+  await waitFor(() =>
+    expect(screen.getAllByRole("status").map((s) => s.textContent)).toContain(
+      "Tried again once a transcoder is available",
+    ),
+  );
+  expect(screen.queryByText("Trying it again. It leaves the list once it reads.")).toBeNull();
+});
+
 test("a file tried again stays trying when the list can't be read again", async () => {
   let retried = false;
   signedIn({
