@@ -585,7 +585,7 @@ export function WorkCardMenu({ work, more, onDone }: CardMenuProps & { work: Wor
       (error: Error) => asked.current === mine && said(error.message),
     );
   };
-  // A placeholder's card has only Choose the match (while it waits) and Scan; its page's More has them all.
+  // A placeholder has only Choose the match (while it waits) and Scan, as its page's More.
   const manage = admin ? (
     <WorkManageItems
       ids={detail.data?.ids}

@@ -1410,6 +1410,30 @@ test("a work not yet tried with the provider is on its way, even to an administr
   expect(screen.queryByText("Named from its file")).toBeNull();
 });
 
+test("a placeholder's More offers administrators Choose the match while it waits, and Scan its folder", async () => {
+  const user = userEvent.setup();
+  const fixes = async (waits: boolean, work: object = { origin: "unidentified", ids: [] }) => {
+    signedIn({
+      "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, ...work } }),
+      "GET /api/v1/libraries/needs-match": () => ({
+        status: 200,
+        body: { total: Number(waits), items: waits ? [waitingTenet] : [] },
+      }),
+    });
+    const { client } = start("/works/w1");
+    await user.click(await screen.findByRole("button", { name: "More" }));
+    await settled(client);
+    const names = within(screen.getByRole("dialog", { name: /More/ }))
+      .getAllByRole("button")
+      .map((button) => button.querySelector("span")?.firstChild?.textContent);
+    cleanup();
+    return names.filter((name) => /match|details|artwork|folder/.test(name ?? ""));
+  };
+  expect(await fixes(true)).toEqual(["Choose the match", "Scan its folder"]);
+  expect(await fixes(false)).toEqual(["Scan its folder"]);
+  expect(await fixes(false, {})).toEqual(["Fix the match", "Edit details", "Choose artwork", "Scan its folder"]);
+});
+
 test("when Needs a match can't be had, an administrator is told the work's details are on the way", async () => {
   signedIn({
     "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, origin: "unidentified", ids: [] } }),

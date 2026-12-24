@@ -1362,6 +1362,9 @@ export function MoreMenu(props: {
   const cantPlay = unplayable.missing + unplayable.offline;
   const [forgetting, setForgetting] = useState(false);
   useFocusNearby(forgetting, trigger);
+  // A placeholder has a match to choose only while it waits for one, and no details yet.
+  const unidentified = work.origin === "unidentified";
+  const waiting = useWaiting(props.admin)(work.id) === true;
   return (
     <div className="more-group">
       <MenuButton
@@ -1443,6 +1446,8 @@ export function MoreMenu(props: {
             <p className="menu-head">{t("more.forAdmins")}</p>
             <WorkManageItems
               ids={work.ids}
+              match={!unidentified || waiting}
+              details={!unidentified}
               onOpen={openDialog}
               scanning={scan.isPending}
               onScan={() => {
