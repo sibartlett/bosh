@@ -16,6 +16,7 @@ import { Labels, orList, quoted } from "../limits/Labels";
 import {
   AGE_AT_MOST,
   birthdayAge,
+  birthdayFor,
   shownApply,
   labelsQuery,
   ratingChoice,
@@ -721,7 +722,7 @@ export function InviteAge(props: {
     const was = left.current.get(how);
     if (was) props.onChange({ how, ...was });
     else if (how === "rating") props.onChange({ how, ...rate(ratedAt(systems, country, age)) });
-    else if (how === "birthday") props.onChange({ how, month: now.month, year: now.year - age });
+    else if (how === "birthday") props.onChange({ how, ...birthdayFor(age, now) });
     else props.onChange({ how });
   };
   return (

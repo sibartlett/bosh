@@ -17,6 +17,7 @@ import { cx, Notice, NumberStepper, Problem, Skeleton, Switch, Segmented } from 
 import {
   AGE_AT_MOST,
   ageOf,
+  birthdayFor,
   birthdayWords,
   awayQualities,
   BORN_SINCE,
@@ -571,7 +572,7 @@ function AgePart(props: {
       const country = startingCountry(systems, limits.age?.how === "rating" ? limits.age.country : null, server);
       return rate(ratedAt(systems, country, base));
     }
-    return set({ how: "birthday", month: now.month, year: now.year - base });
+    return set({ how: "birthday", ...birthdayFor(base, now) });
   };
   const above = props.main ? (n: number) => topAge !== null && n > topAge : () => false;
   return (
@@ -587,7 +588,7 @@ function AgePart(props: {
           { value: "birthday", label: t("age.birthday") },
         ]}
       />
-      {topAge !== null && how === "none" && (
+      {topAge !== null && !limits.age && (
         <p className="text-sm text-muted">{t("age.noneCapped", { main: props.main })}</p>
       )}
       {picked && (
@@ -620,7 +621,16 @@ function AgePart(props: {
           onChange={(value, words) => set(value, words)}
         />
       )}
-      {limits.age && <Held age={age} limit={limits.age} name={name} systems={systems} now={now} />}
+      {limits.age && (
+        // None picked: the age alone, not the rating of the country left.
+        <Held
+          age={age}
+          limit={unpicked !== null && age !== null ? { how: "age", age } : limits.age}
+          name={name}
+          systems={systems}
+          now={now}
+        />
+      )}
       {limits.age && (
         <Switch
           label={t("age.unrated")}

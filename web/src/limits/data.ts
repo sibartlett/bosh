@@ -83,6 +83,11 @@ export function birthdayAge(month: number, year: number, now: Month): number | n
   return age < AGE_AT_MOST ? age : null;
 }
 
+/** This month's birthday for an age, as a birthday limit starts: 20 at most, as one of 21 is no limit. */
+export function birthdayFor(age: number, now: Month): Month {
+  return { month: now.month, year: now.year - Math.min(age, AGE_AT_MOST - 1) };
+}
+
 /** The age a limit holds a profile to, or null for none. A rating the table doesn't know holds to all ages, as the server reads it. */
 export function ageOf(age: AgeLimit | null | undefined, systems: readonly RatingSystem[], now: Month): number | null {
   if (!age) return null;

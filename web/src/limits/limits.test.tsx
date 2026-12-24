@@ -7,6 +7,7 @@ import { events, serve, start, type Handler } from "../testing";
 import {
   ageOf,
   birthdayAge,
+  birthdayFor,
   countryInWords,
   nextBirthday,
   ratingAge,
@@ -112,6 +113,10 @@ test("an age limit comes down to an age, however it's set", () => {
   expect(birthdayAge(11, 2017, now)).toBe(9);
   expect(birthdayAge(12, 2017, now)).toBe(8);
   expect(birthdayAge(1, 2005, now)).toBe(null);
+  // One made for an age gives it, short of 21, which would be no limit.
+  expect([0, 9, 20, 21].map((age) => ageOf({ how: "birthday", ...birthdayFor(age, now) }, systems, now))).toEqual([
+    0, 9, 20, 20,
+  ]);
   expect(nextBirthday(3, 2017, now)).toEqual({ at: new Date(Date.UTC(2027, 2, 1)), to: 10 });
   expect(nextBirthday(3, 2006, now)).toEqual({ at: new Date(Date.UTC(2027, 2, 1)), to: null });
   expect(ratingWithin(systems[0], 13)).toBe("12A");
@@ -232,7 +237,7 @@ test("with no rating within a profile's age, none is chosen and nothing is saved
   await screen.findByText("Kids is held to age 0.");
   await userEvent.selectOptions(screen.getByLabelText("Ratings of"), "PT");
   expect(rating().value).toBe("");
-  expect(screen.getByText("Kids is held to age 0.")).toBeTruthy();
+  expect(screen.getByText("Kids is held to age 0.").parentElement?.textContent?.trim()).toBe("Kids is held to age 0.");
   await userEvent.selectOptions(screen.getByLabelText("Ratings of"), "GB");
   expect(rating().value).toBe("U");
   await userEvent.selectOptions(screen.getByLabelText("Ratings of"), "PT");
@@ -242,6 +247,22 @@ test("with no rating within a profile's age, none is chosen and nothing is saved
   await waitFor(() => expect(puts(sent).at(-1)?.age).toEqual({ how: "rating", country: "PT", rating: "M/3" }));
   expect(await screen.findByText("Kids is held to age 3.")).toBeTruthy();
   expect(within(rating()).queryByText("Choose…")).toBeNull();
+});
+
+test("with no rating within the main profile's age either, the need for a limit is still said (#491)", async () => {
+  const main = { profile: SIMON, name: "Simon", limits: { age: { how: "age", age: 2 } as const } };
+  const sent = signedIn(
+    {
+      ...limitsServer(KIDS, {}, { within: main }).routes,
+      "GET /api/v1/limits/ratings": () => ({ status: 200, body: { items: [...ratings.items, portugal] } }),
+    },
+    { ...owner, server: { country: "PT" } },
+  );
+  start(kidsPage);
+  await userEvent.click(within(await screen.findByRole("group", { name: "Set it by" })).getByLabelText("A rating"));
+  expect(screen.getByLabelText<HTMLSelectElement>("Up to").value).toBe("");
+  expect(screen.getByText("Simon has an age limit, so this one needs one too.")).toBeTruthy();
+  expect(puts(sent)).toEqual([]);
 });
 
 test("an age's readout names no rating where a country's youngest is past it (#491)", async () => {
