@@ -282,6 +282,30 @@ test("a remote's Play opens the player here, and it reports and obeys", async ()
   expect(answers(socket).at(-1)).toEqual({ type: "answer", id: 7, ok: false, reason: "nothing_plays" });
 });
 
+test("a player played to from a remote keeps its own pause and place, and says both to the remote", async () => {
+  const sockets = remoteSockets();
+  signedIn();
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
+  start("/");
+  const socket = await connected(sockets);
+  // Unlike a cast device on a channel, it offers both.
+  expect(socket.sent.find((m) => m.type === "hello")?.can).toEqual(expect.arrayContaining(["pause", "seek"]));
+  socket.say({ type: "command", id: 1, command: { type: "play", work: "w1", title: "Heat", start_ms: 0 } });
+  const video = await screen.findByLabelText("Video");
+  const told = (type: string, paused: boolean) => {
+    Object.defineProperty(video, "paused", { configurable: true, value: paused });
+    act(() => void video.dispatchEvent(new Event(type)));
+  };
+  told("playing", false);
+  await vi.waitFor(() => expect(states(socket).at(-1)).toMatchObject({ playing: "playing", work: "w1" }));
+  // Paused there, not from the remote.
+  told("pause", true);
+  await vi.waitFor(() => expect(states(socket).at(-1)).toMatchObject({ playing: "paused", work: "w1" }));
+  told("playing", false);
+  await vi.waitFor(() => expect(states(socket).at(-1)).toMatchObject({ playing: "playing", work: "w1" }));
+});
+
 test("a player that reached the end says nothing plays, and changes both tracks at once", async () => {
   const sockets = remoteSockets();
   const sent = signedIn();

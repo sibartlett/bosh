@@ -108,6 +108,9 @@ Contents: [Targets](#targets) · [Finding devices](#finding-devices) ·
   household's, but not move it or change its volume, which the device's
   listing doesn't offer it either (its `can` leaves out `seek` and
   `volume` while what plays isn't that profile's to see). A profile can't cast what it can't see.
+- What's sent to one of the server's own players plays there as its own Play
+  would: its pause, seek and place stay that player's, whether pressed there
+  or sent from a remote. (Channels aren't sent to one yet: [Live TV](#live-tv).)
 - The server's own players are listed to profiles of the same account
   only; casting to another account's player is never offered. Casting to a
   player on another profile of the same account switches it to the
