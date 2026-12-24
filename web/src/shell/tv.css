@@ -113,9 +113,7 @@ html:is(.tv, [data-pad-focus]) .face:focus strong {
 html:is(.tv, [data-pad-focus]) :is(.credit-search, .lv-find, .cl-tags) input:focus {
   outline: 0;
 }
-html:is(.tv, [data-pad-focus]) .credit-search:focus-within,
-html:is(.tv, [data-pad-focus]) .lv-find:focus-within,
-html:is(.tv, [data-pad-focus]) .cl-tags:focus-within {
+html:is(.tv, [data-pad-focus]) :is(.credit-search, .lv-find, .cl-tags):focus-within {
   outline: 4px solid var(--color-focus);
   outline-offset: 4px;
 }

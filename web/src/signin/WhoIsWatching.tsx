@@ -12,8 +12,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router";
-import { Button, Icon, Notice, Problem, Spinner, WindowTitle } from "../ui";
-import { Door, Panel, Title } from "./Door";
+import { Button, Notice, Problem, Spinner, WindowTitle } from "../ui";
+import { BackTo, Door, Panel, Title } from "./Door";
 import { Face } from "./Face";
 import { PinPad, pinRefusal, refusedWords, restingFor, usePinSwitch } from "./pin";
 import { useSignOut } from "./signOut";
@@ -160,15 +160,7 @@ function PinScreen({ pick, main }: { pick: Pick; main?: Pick }) {
   const navigate = useNavigate();
   const pin = usePinSwitch(pick.id, (me) => navigate(landing(me.profile.main), { replace: true }));
   const titleId = useId();
-  const back = (
-    <Link
-      to="/profiles"
-      className="tap-room mt-8 inline-flex items-center gap-1.5 text-base font-medium text-primary-strong no-underline hover:underline"
-    >
-      <Icon name="left" className="size-5" />
-      {t("pin.back")}
-    </Link>
-  );
+  const back = <BackTo to="/profiles">{t("pin.back")}</BackTo>;
   const head = (title: string) => (
     <div className="flex items-center gap-4">
       <Face id={pick.id} name={pick.name} picture={pick.picture} className="pin-face" />

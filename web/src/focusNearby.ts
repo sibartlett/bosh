@@ -5,6 +5,12 @@ import { useLayoutEffect, type RefObject } from "react";
 import { putThere } from "./shell/tv";
 import { focusable } from "./ui/focusable";
 
+/** What's near the one `at` in a list, for when that goes: those after it, then those before, nearest first. */
+export const nearby = <T>(list: readonly T[], at: number): T[] => [
+  ...list.slice(at + 1),
+  ...list.slice(0, Math.max(at, 0)).reverse(),
+];
+
 /** Whether nobody chose where focus is: nowhere, or where a TV's page put it when what had it went. */
 export function lost(): boolean {
   const at = document.activeElement;
@@ -29,8 +35,7 @@ export function useFocusNearby(asking: boolean, from?: RefObject<HTMLElement | n
     const main = opener?.closest("main");
     if (!(opener instanceof HTMLElement) || !main) return;
     const controls = [...main.querySelectorAll<HTMLElement>(focusable)];
-    const at = controls.indexOf(opener);
-    const nearest = [...controls.slice(at + 1), ...controls.slice(0, at).reverse()];
+    const nearest = nearby(controls, controls.indexOf(opener));
     const around: Element[] = [];
     for (let el = opener.parentElement; el && main.contains(el); el = el.parentElement) around.push(el);
     const moveOn = (preventScroll: boolean) => {

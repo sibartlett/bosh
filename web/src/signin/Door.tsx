@@ -6,7 +6,7 @@
 // on the server's art.
 import { Children, createContext, useContext, useEffect, useId, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { useLocation } from "react-router";
+import { Link, useLocation } from "react-router";
 import { HeaderActions } from "../shell/headerActions";
 import { useBeforeProfile } from "../shell/look";
 import { applyTheme, themes, useTheme } from "../shell/theme";
@@ -213,5 +213,26 @@ export function Ways({ children, or = true }: { children: ReactNode; or?: boolea
         {t("or")}
       </p>
     </>
+  );
+}
+
+/** The way back under a panel: a link, or a button where it's back to this same address. */
+export function BackTo({ to, onClick, children }: { to?: string; onClick?: () => void; children: ReactNode }) {
+  const look =
+    "tap-room mt-8 inline-flex cursor-pointer items-center gap-1.5 text-base font-medium text-primary-strong no-underline hover:underline";
+  const inner = (
+    <>
+      <Icon name="left" className="size-5" />
+      {children}
+    </>
+  );
+  return to ? (
+    <Link to={to} className={look}>
+      {inner}
+    </Link>
+  ) : (
+    <button type="button" className={look} onClick={onClick}>
+      {inner}
+    </button>
   );
 }

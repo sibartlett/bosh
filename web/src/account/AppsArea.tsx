@@ -19,6 +19,7 @@ import {
   thisDeviceQuery,
   tidyName,
 } from "../downloads/data";
+import { nearby } from "../focusNearby";
 import { when } from "../format";
 import { PlaceLine, PlacesCredit } from "../places";
 import { t as translate } from "../i18n";
@@ -67,7 +68,7 @@ export function AppsArea({ me }: { me: Me }) {
       // Focus stays in the list: on the next row's End (else the one before), or the section's heading.
       const rows = [...(page.current?.querySelectorAll<HTMLElement>("li[data-app]") ?? [])];
       const at = rows.findIndex((row) => row.dataset.app === id);
-      const near = [...rows.slice(at + 1), ...rows.slice(0, Math.max(at, 0)).reverse()].map((row) => row.dataset.app);
+      const near = nearby(rows, at).map((row) => row.dataset.app);
       client.setQueryData<Apps>(
         appsQuery.queryKey,
         (was) =>

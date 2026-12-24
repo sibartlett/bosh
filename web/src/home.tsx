@@ -6,7 +6,7 @@
 // then My List's newest, then the rows administrators place. While a library is scanned,
 // what it finds arrives as it goes; its end brings the rest
 // (shell/events.tsx).
-import { type QueryClient, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, type QueryClient, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type Dispatch,
   type RefObject,
@@ -14,6 +14,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  type ReactNode,
   useRef,
   useState,
 } from "react";
@@ -22,6 +23,7 @@ import { Link } from "react-router";
 import { api, call, type HomeRow, isAdmin, type Me, type WorkInfo } from "./api";
 import { forNow } from "./askedAs";
 import { AddLibrary } from "./addLibrary";
+import { nearby } from "./focusNearby";
 import { librariesQuery, useScanning } from "./shell";
 import {
   fillEvery,
@@ -84,6 +86,8 @@ function useAllWatched(empty: boolean, libraries: Libraries = []): boolean | und
       return all.every(Boolean);
     },
     enabled: ask,
+    // As the libraries' counts change, Home says what it did until the next answer.
+    placeholderData: keepPreviousData,
   });
   return ask && !isError ? data : false;
 }
@@ -201,24 +205,17 @@ export function HomePage({ me }: { me: Me }) {
   // can be empty though its libraries aren't: the way to put rows back stays.
   const arrangeable = !empty || libraries.data.items.some((library) => !library.hidden && library.works);
   // A library being added keeps its form as the first titles come.
-  const emptyState =
-    empty && !adding && allWatched === undefined ? (
-      <span hidden data-start-wait />
-    ) : (
-      (empty || adding) && (
-        <EmptyState
-          icon="movie"
-          title={!empty ? t("shell:addLibrary.title") : allWatched ? t("empty.allWatched") : t("empty.title")}
-          action={isAdmin(me) && <AddLibrary onForm={setAdding} />}
-        >
-          {!empty || allWatched
-            ? null
-            : libraries.data.items.some((library) => scanKinds(libraries.data).includes(library.kind))
-              ? t("empty.body")
-              : t("empty.unsupported")}
-        </EmptyState>
-      )
-    );
+  const nothing = (title: string, body?: string) => (
+    <EmptyState icon="movie" title={title} action={isAdmin(me) && <AddLibrary onForm={setAdding} />}>
+      {body}
+    </EmptyState>
+  );
+  const scans = libraries.data.items.some((library) => scanKinds(libraries.data).includes(library.kind));
+  let emptyState: ReactNode;
+  if (!empty) emptyState = adding && nothing(t("shell:addLibrary.title"));
+  else if (allWatched) emptyState = nothing(t("empty.allWatched"));
+  else if (allWatched === undefined && !adding) emptyState = <span hidden data-start-wait />;
+  else emptyState = nothing(t("empty.title"), scans ? t("empty.body") : t("empty.unsupported"));
   return (
     <div className="home" ref={page}>
       <h1 className="sr-only">{t("title")}</h1>
@@ -493,7 +490,7 @@ function ContinueRow({
     left.current = null;
     if (!gone || !shelf.current || focusNext !== null) return;
     const at = was.indexOf(gone.work);
-    const next = [...was.slice(at + 1), ...was.slice(0, at).reverse()].find((id) => before.current.includes(id));
+    const next = nearby(was, at).find((id) => before.current.includes(id));
     // Out of sight, the page isn't brought back to it.
     pressedAt.current = gone.seen ? window.scrollY : NaN;
     setFocusNext(next ?? onward);

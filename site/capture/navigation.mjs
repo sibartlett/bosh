@@ -161,7 +161,7 @@ async function accessibility(page) {
   });
 }
 
-async function journey(browser, scenario, path, tv, run) {
+async function journey(browser, scenario, path, tv, run, options = {}) {
   // `ONLY=appearance,settings` runs those alone, while working on one.
   if (process.env.ONLY && !process.env.ONLY.split(",").includes(scenario)) return;
   const page = await browser.newPage({
@@ -170,6 +170,7 @@ async function journey(browser, scenario, path, tv, run) {
     locale: "en-US",
     timezoneId: "UTC",
     reducedMotion: tv ? "reduce" : "no-preference",
+    ...options,
   });
   const errors = [];
   const said = [];
@@ -415,32 +416,14 @@ async function guideUnderPlayer(at) {
   await wholeRows(at, [911, 433], false);
 }
 
-/** Opens each page in a context of its own and looks at it, once `ready` is there. */
+/** Runs one look at each page, given what's there once it's ready, in a window of its own size. */
 async function look(browser, scenario, options, pages, run) {
-  if (process.env.ONLY && !process.env.ONLY.split(",").includes(scenario)) return;
-  const context = await browser.newContext({
-    serviceWorkers: "block",
-    locale: "en-US",
-    timezoneId: "UTC",
-    reducedMotion: "reduce",
-    ...options,
-  });
-  try {
-    await context.route("**/*", serve);
-    for (const [path, ready] of pages) {
-      const page = await context.newPage();
-      page.setDefaultTimeout(8000);
-      await page.clock.setFixedTime(new Date("2026-12-15T08:55:00Z"));
-      await page.addInitScript(setup, { tv: false, scenario });
-      await page.goto(new URL(path, base).href);
+  for (const [path, ready] of pages) {
+    const at = async ({ page }) => {
       await page.locator(ready).first().waitFor();
-      await page.locator(".demo-tools-trigger").evaluate((el) => el.remove());
       await run(page, path);
-      await page.close();
-    }
-    console.log(browser.browserType().name(), scenario, "passed");
-  } finally {
-    await context.close();
+    };
+    await journey(browser, scenario, path, false, at, options);
   }
 }
 
