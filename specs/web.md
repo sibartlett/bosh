@@ -1292,7 +1292,9 @@ value when it showed.
 Its foot stays in view as it scrolls. Save (`DialogSave`) is off, still
 focusable, until something changes, except where the dialog opens with
 something to save already: a password made up for someone, a new recording,
-raising logging. Refused, by the form's own check or by the server, focus
+raising logging, a playlist with no connection limit set yet (Save sets the
+one shown). It waits while what a dialog starts from loads. A number counts
+as it's typed. Refused, by the form's own check or by the server, focus
 goes to the first field in error.
 
 Any dialog, editing or not, gives focus back to what opened it as it

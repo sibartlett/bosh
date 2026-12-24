@@ -183,6 +183,12 @@ test("a number typed in a dialog that edits is a change at once, and Enter sends
   await userEvent.keyboard("{Enter}");
   await waitFor(() => expect(pressed).toHaveBeenCalledTimes(1));
   expect(sent).not.toHaveBeenCalled();
+  // Emptied after a digit, it goes back to what it was, not to the digit.
+  await userEvent.clear(field);
+  await userEvent.type(field, "9{Backspace}");
+  expect(save.getAttribute("aria-disabled")).toBe("true");
+  await userEvent.tab();
+  expect(field.value).toBe("2");
   // On the way to 15, "1" isn't put right under the person typing.
   await userEvent.clear(field);
   await userEvent.type(field, "15");

@@ -870,17 +870,18 @@ test("a connection's page gives its webhook's address to copy, and makes a new o
   expect(writeText).toHaveBeenLastCalledWith("http://192.168.1.5:2674/api/v1/automation/hooks/c1/new");
 });
 
+const radarr = (id: string, name: string) => ({
+  id,
+  integration: "radarr",
+  name,
+  roles: ["fulfiller"],
+  config: { address: "http://radarr.example.invalid", root_folder: "/movies" },
+  secrets_set: ["api_key"],
+  secret_endings: {},
+  health: { state: "online" },
+});
+
 test("choosing where a library's requests go sets the folder too, so another connection's own folder can be saved", async () => {
-  const radarr = (id: string, name: string) => ({
-    id,
-    integration: "radarr",
-    name,
-    roles: ["fulfiller"],
-    config: { address: "http://radarr.example.invalid", root_folder: "/movies" },
-    secrets_set: ["api_key"],
-    secret_endings: {},
-    health: { state: "online" },
-  });
   const sent = signedIn({
     "GET /api/v1/connections": () => ({
       status: 200,
@@ -911,4 +912,40 @@ test("choosing where a library's requests go sets the folder too, so another con
   await userEvent.click(save);
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(sent.filter((s) => s.route.startsWith("PUT")).map((s) => s.body)).toEqual([{ connection: "c1" }]);
+});
+
+test("where requests go shows once it's known, and can be set to nowhere when it can't be had", async () => {
+  let answer: () => void = () => undefined;
+  let known = true;
+  const sent = signedIn({
+    "GET /api/v1/connections": () => ({ status: 200, body: { items: [radarr("c1", "Radarr")] } }),
+    "GET /api/v1/libraries/l1/import-target": async () => {
+      if (!known) return { status: 400, body: { error: { code: "bad", message: "It couldn't be read." } } };
+      await new Promise<void>((done) => (answer = done));
+      return { status: 200, body: { import_target: { connection: "c1", root_folder: null } } };
+    },
+    "GET /api/v1/connections/c1/fulfiller": () => ({ status: 200, body: { root_folders: [], quality_profiles: [] } }),
+    "DELETE /api/v1/libraries/l1/import-target": () => ({ status: 204, body: undefined }),
+  });
+  const save = () => screen.getByRole("button", { name: "Save" });
+  start("/settings/automation");
+  await userEvent.click(await screen.findByRole("button", { name: /Movies/ }));
+  await screen.findByRole("dialog");
+  expect(save().getAttribute("aria-disabled")).toBe("true");
+  answer();
+  await waitFor(() => expect(screen.getAllByRole<HTMLSelectElement>("combobox")[0]!.value).toBe("c1"));
+  expect(save().getAttribute("aria-disabled")).toBe("true");
+  await userEvent.selectOptions(screen.getAllByRole("combobox")[0]!, "");
+  expect(save().getAttribute("aria-disabled")).toBe("false");
+  cleanup();
+
+  known = false;
+  start("/settings/automation");
+  await userEvent.click(await screen.findByRole("button", { name: /Movies/ }));
+  await waitFor(() => expect(save().getAttribute("aria-disabled")).toBe("false"));
+  await userEvent.click(save());
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(sent.filter((s) => !s.route.startsWith("GET")).map((s) => s.route)).toEqual([
+    "DELETE /api/v1/libraries/l1/import-target",
+  ]);
 });

@@ -4,6 +4,7 @@
 // take (tv.ts), so focus moves exactly as the arrows move it. The first
 // controller input turns TV mode on for the tab, as `?tv` does.
 import { openPlayer, playOnOK, showPlayerControls, playerCommand, type PlayerButton } from "../navigation/player";
+import { pressSubmit } from "../ui/pressSubmit";
 import { focusIsNowhere, focusPageStart, padPress, turnOnTv } from "./tv";
 
 type Press = "up" | "down" | "left" | "right" | "a" | "b" | PlayerButton | "start";
@@ -126,7 +127,7 @@ function ok() {
   // A field's own Enter first (adding a tag, saving a name), then its form,
   // as a keyboard's Enter would.
   if (here instanceof HTMLInputElement && TYPED.has(here.type)) {
-    if (!padPress("Enter").defaultPrevented && here.isConnected) here.form?.requestSubmit();
+    if (!padPress("Enter").defaultPrevented && here.isConnected && here.form) pressSubmit(here.form);
     return;
   }
   // A control of our own (the seek bar, a row's cell) takes OK as Enter.

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { IconButton } from "./Button";
 import { controlClass } from "./Field";
 import { cx } from "./cx";
+import { pressSubmit } from "./pressSubmit";
 
 /** How many decimal places a number is written with, exponents too. */
 function decimals(n: number): number {
@@ -44,13 +45,17 @@ export function NumberStepper(props: {
   const [typed, setTyped] = useState(String(props.value));
   /** What was typed has been told as this; the field keeps what's typed till it's left. */
   const told = useRef<number | null>(null);
+  /** The value before any of it was typed, for a field emptied again. */
+  const before = useRef<number | null>(null);
   useEffect(() => {
-    if (props.value !== told.current) setTyped(String(props.value));
+    if (props.value === told.current) return;
+    before.current = null;
+    setTyped(String(props.value));
   }, [props.value, props.revision]);
   const within = (n: number) => Math.min(max, Math.max(min, n));
   const set = (n: number) => {
     const next = within(n);
-    told.current = null;
+    told.current = before.current = null;
     setTyped(String(next));
     if (next !== props.value) props.onChange(next);
   };
@@ -61,14 +66,16 @@ export function NumberStepper(props: {
   };
   const commit = () => {
     const n = read(typed);
-    if (n === null) setTyped(String(props.value));
-    else set(n);
+    if (n !== null) return set(n);
+    told.current = before.current = null;
+    setTyped(String(props.value));
   };
   const type = (text: string) => {
     setTyped(text);
-    const n = props.asTyped ? read(text) : null;
-    if (n === null) return;
-    told.current = within(n);
+    if (!props.asTyped) return;
+    before.current ??= props.value;
+    const n = read(text);
+    told.current = n === null ? before.current : within(n);
     if (told.current !== props.value) props.onChange(told.current);
   };
   return (
@@ -98,14 +105,12 @@ export function NumberStepper(props: {
           onBlur={commit}
           onKeyDown={(e) => {
             // Enter submits the form before the field is left: what's typed
-            // is set first, and the form submitted once it has it, by its
-            // own button as the browser would: one that's off sends nothing.
+            // is set first, and the form submitted once it has it.
             if (e.key !== "Enter" || !e.currentTarget.form) return;
             e.preventDefault();
             const form = e.currentTarget.form;
             commit();
-            const send = [...form.elements].find((c) => c instanceof HTMLButtonElement && c.type === "submit");
-            setTimeout(() => (send instanceof HTMLButtonElement ? send.click() : form.requestSubmit()));
+            setTimeout(() => pressSubmit(form));
           }}
           className={cx(controlClass, "w-22 max-w-22 text-center tabular-nums")}
         />
