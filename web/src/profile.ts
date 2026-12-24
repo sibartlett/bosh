@@ -88,6 +88,9 @@ export function deviceProfile(video: HTMLVideoElement = document.createElement("
     inStreams('audio/mp4; codecs="opus"') && "opus",
     "aac",
   ].filter((c): c is string => !!c);
+  // MP3 comes in MPEG-TS too, where H.264 is copied. In fMP4 no browser asked so far takes it, whatever it says of
+  // the names above: asked by the one the server's playlist gives it there, each says so.
+  const inFmp4 = streamed.filter((codec) => codec !== "mp3" || inStreams('audio/mp4; codecs="mp4a.40.34"'));
   const scale = globalThis.devicePixelRatio || 1;
   const screen = globalThis.screen?.width
     ? { width: Math.round(globalThis.screen.width * scale), height: Math.round(globalThis.screen.height * scale) }
@@ -109,7 +112,7 @@ export function deviceProfile(video: HTMLVideoElement = document.createElement("
     audio_track_switching: false,
     // It plays the next stream beside this one, and moves over on the last picture.
     seamless_switch: hls,
-    hls: hls ? { segments: ["ts", "fmp4"], variants: true, audio: streamed } : null,
+    hls: hls ? { segments: ["ts", "fmp4"], variants: true, audio: streamed, fmp4_audio: inFmp4 } : null,
     screen,
     // A copy of several parts plays as it is, file after file (Player.tsx).
     part_lists: true,

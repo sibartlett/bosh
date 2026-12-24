@@ -39,6 +39,19 @@ pub fn starts(lengths: &[i64]) -> Vec<i64> {
         .collect()
 }
 
+/// How many parts start at a known place: up to the first of unknown
+/// length, and it.
+pub fn known(lengths: impl IntoIterator<Item = Option<i64>>) -> usize {
+    let mut known = 0;
+    for length in lengths {
+        known += 1;
+        if length.is_none() {
+            break;
+        }
+    }
+    known
+}
+
 /// The name of part `index`'s (0-based) file `name` in the joined stream.
 pub fn joined_name(index: usize, name: &str) -> String {
     format!("p{}-{name}", index + 1)

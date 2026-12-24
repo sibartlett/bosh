@@ -160,7 +160,7 @@
 .player [data-color="Spring"] {
   --p-cue-color: var(--color-spring);
 }
-/* Where cues can't be anchored by their bottom (Chrome), the text-track box rises clear of the controls (cueLift.ts) */
+/* The text-track box rises clear of the controls (cueLift.ts), in browsers that have one (Chrome, Safari) */
 .player video::-webkit-media-text-track-container {
   transform: translateY(calc(-1 * var(--p-cue-lift, 0px)));
   transition: transform 0.25s;
@@ -183,6 +183,17 @@
 .p-cue-look {
   font: 600 var(--p-cue-size)/1.3 var(--font-sans);
   color: var(--p-cue-color);
+}
+/* Measures cues where they're placed one by one (Firefox): as wide as the picture, one line at least */
+.p-cue-ruler {
+  position: absolute;
+  inset: 0 0 auto;
+  min-height: 1.3em;
+  text-align: center;
+  white-space: pre-line;
+  overflow-wrap: break-word;
+  visibility: hidden;
+  pointer-events: none;
 }
 .p-cue-look[data-back="Box"] {
   padding: 2px 12px;

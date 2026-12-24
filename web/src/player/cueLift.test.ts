@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
-import { keepCuesClear, liftCue, type Liftable } from "./cueLift";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { CUES_CHANGED, keepCuesClear, liftCue, placesCues, type Liftable } from "./cueLift";
 
-const cue = (line: Liftable["line"] = "auto"): Liftable => ({ line, snapToLines: true, lineAlign: "start" });
+const cue = (line: Liftable["line"] = "auto"): Liftable => ({ line, snapToLines: true });
 
 /** A video `height` px tall at the window's top, and controls whose top is `top` px down. */
 function stage(height: number, top: number) {
@@ -13,27 +13,110 @@ function stage(height: number, top: number) {
 }
 
 describe("subtitles clear of the controls (#97)", () => {
-  it("anchors a cue the browser places by its bottom above the controls, and puts it back as they hide", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("places a cue the browser would by its top, and gives it back as the controls hide", () => {
     const c = cue();
-    liftCue(c, 0.2);
-    expect(c).toEqual({ line: 80, snapToLines: false, lineAlign: "end" });
-    liftCue(c, 0);
-    expect(c).toEqual({ line: "auto", snapToLines: true, lineAlign: "start" });
+    liftCue(c, 0.8);
+    expect(c).toEqual({ line: 80, snapToLines: false });
+    liftCue(c, null);
+    expect(c).toEqual({ line: "auto", snapToLines: true });
   });
 
   it("leaves a cue its file placed where the file put it", () => {
     const c = cue(10);
-    liftCue(c, 0.2);
-    expect(c).toEqual({ line: 10, snapToLines: true, lineAlign: "start" });
+    liftCue(c, 0.8);
+    expect(c).toEqual({ line: 10, snapToLines: true });
   });
 
-  it("keeps it on the picture when the controls would take most of it", () => {
+  it("keeps it on the picture when the controls and what it's over take it all", () => {
     const c = cue();
-    liftCue(c, 1.5);
-    expect(c.line).toBe(10);
+    liftCue(c, -0.5);
+    expect(c.line).toBe(0);
   });
 
-  it("where cues can't be anchored by their bottom, moves the text-track box up by the controls' height, in px", () => {
+  it("places cues one by one only where there's no text-track box to move: Firefox, not Safari or Chrome", () => {
+    const browser = (lineAlign: boolean, box: boolean) => {
+      vi.stubGlobal("VTTCue", class {});
+      if (lineAlign) Object.assign(VTTCue.prototype, { lineAlign: "start" });
+      vi.stubGlobal("CSS", { supports: (rule: string) => box && rule.includes("text-track-container") });
+      return placesCues();
+    };
+    expect(browser(true, false)).toBe(true);
+    expect(browser(true, true)).toBe(false);
+    expect(browser(false, true)).toBe(false);
+  });
+
+  it("stacks cues that show at once above the controls, each by its own height, the first lowest", () => {
+    const { video, controls } = stage(1000, 880);
+    document.createElement("div").append(video);
+    const heights: Record<string, number> = { one: 40, two: 80, three: 40 };
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return { height: heights[this.textContent ?? ""] ?? 0 } as DOMRect;
+    });
+    const said = (text: string, startTime: number, endTime: number) => ({
+      ...cue(),
+      startTime,
+      endTime,
+      getCueAsHTML: () => document.createTextNode(text),
+    });
+    const [one, two, three] = [said("one", 1, 3), said("two", 1, 5), said("three", 4, 6)];
+    const cues = [one!, two!, three!];
+    const track = Object.assign(new EventTarget(), { cues, activeCues: [] as object[], mode: "showing" });
+    Object.defineProperty(video, "textTracks", { value: Object.assign(new EventTarget(), { 0: track, length: 1 }) });
+    const undo = keepCuesClear(video, controls, true, true);
+    // 128 px clear, then its own height; the second over the first; the third, once that has gone, in its place.
+    const lines = () => cues.map((c) => c.line);
+    expect(lines()).toEqual([83.2, 75.1, 83.2]);
+    // The first over, the second stays where it's being read, though more cues have come.
+    let now = 0;
+    Object.defineProperty(video, "currentTime", { get: () => now });
+    for (now of [1, 3.5, 4.5]) video.dispatchEvent(new Event("timeupdate"));
+    video.dispatchEvent(new Event(CUES_CHANGED));
+    expect(lines()).toEqual([83.2, 75.1, 83.2]);
+    // Sought there, they're placed as those showing need; the browser may still say one from before shows.
+    now = 3.5;
+    track.activeCues = [three!];
+    video.dispatchEvent(new Event("seeking"));
+    expect(lines()).toEqual([83.2, 79.2, 75.1]);
+    // Timed later, the first shows again beside the second: it's placed anew, over it.
+    for (const c of cues) Object.assign(c, { startTime: c.startTime + 1, endTime: c.endTime + 1 });
+    video.dispatchEvent(new Event(CUES_CHANGED));
+    expect(lines().slice(0, 2)).toEqual([75.1, 79.2]);
+    undo();
+    expect(video.parentElement!.querySelector(".p-cue-ruler")).toBeNull();
+    vi.restoreAllMocks();
+  });
+
+  it("doesn't climb the picture as each cue runs into the next", () => {
+    const { video, controls } = stage(1000, 880);
+    document.createElement("div").append(video);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ height: 40 } as DOMRect);
+    const cues = Array.from({ length: 30 }, (_, n) => ({ ...cue(), startTime: n * 2, endTime: n * 2 + 2.1 }));
+    const track = Object.assign(new EventTarget(), { cues, activeCues: [], mode: "showing" });
+    Object.defineProperty(video, "textTracks", { value: Object.assign(new EventTarget(), { 0: track, length: 1 }) });
+    let now = 0;
+    Object.defineProperty(video, "currentTime", { get: () => now });
+    const undo = keepCuesClear(video, controls, true, true);
+    for (; now < 60; now += 0.25) video.dispatchEvent(new Event("timeupdate"));
+    expect(new Set(cues.map((c) => c.line))).toEqual(new Set([83.2, 79.1]));
+    undo();
+    vi.restoreAllMocks();
+  });
+
+  it("places only so many cues at once, of a file with thousands", () => {
+    const { video, controls } = stage(1000, 880);
+    const cues = Array.from({ length: 3000 }, () => ({ ...cue(), startTime: 0, endTime: 9 }));
+    const track = Object.assign(new EventTarget(), { cues, activeCues: cues, mode: "showing" });
+    Object.defineProperty(video, "textTracks", { value: Object.assign(new EventTarget(), { 0: track, length: 1 }) });
+    const undo = keepCuesClear(video, controls, true, true);
+    expect(cues.filter((c) => c.line !== "auto")).toHaveLength(50);
+    undo();
+    keepCuesClear(video, controls, false, true)();
+    expect(cues.every((c) => c.line === "auto")).toBe(true);
+  });
+
+  it("where there's a text-track box, moves it up whole by the controls' height, in px", () => {
     const { video, controls } = stage(1000, 880);
     const undo = keepCuesClear(video, controls, true, false);
     expect(video.style.getPropertyValue("--p-cue-lift")).toBe("128px");
@@ -65,10 +148,10 @@ describe("subtitles clear of the controls (#97)", () => {
     now = 5000;
     video.dispatchEvent(new Event("seeking"));
     expect(at(5000).line).toBe(87.2);
-    // One that started long ago, once the browser says it shows.
+    // One that started long ago, once the browser says it shows: over the one there.
     track.activeCues = [at(400)];
     track.dispatchEvent(new Event("cuechange"));
-    expect(at(400).line).toBe(87.2);
+    expect(at(400).line).toBe(87.1);
     track.activeCues = [];
     undo();
 

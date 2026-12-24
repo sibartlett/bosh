@@ -153,6 +153,7 @@ fn browser() -> DeviceProfile {
             variants: true,
             subtitles: false,
             audio: Vec::new(),
+            ..Hls::default()
         }),
         ..DeviceProfile::default()
     }
@@ -2043,6 +2044,51 @@ async fn each_part_of_a_stream_says_what_it_sends() {
     let one = setup(Some(Fake::new(TOKEN))).await;
     let played = one.play(sam_on(PHONE), browser()).await.unwrap();
     assert!(played.output.is_some() && played.parts.iter().all(|p| p.output.is_none()));
+}
+
+#[tokio::test]
+async fn activity_shows_the_part_playing() {
+    let fake = Fake::new(TOKEN);
+    fake.videos.lock().unwrap().push(("cd2.mkv".into(), "hevc".into(), 1280, 720));
+    fake.audios.lock().unwrap().push(("cd2.mkv".into(), "ac3".into(), 6, None));
+    let s = two_parts(&fake).await;
+    // What goes in, what comes out and at what bitrate.
+    let shown = || {
+        let live = s.playback.live().remove(0);
+        let source = live.source.unwrap();
+        let (video, audio) = (source.video.unwrap(), source.audio.unwrap());
+        let out = live.output.map(|o| o.video.unwrap()).map(|v| (v.height, v.kbps));
+        ((video.height, audio.codec), out, live.kbps)
+    };
+    let original = |profile| s.playback.play(sam_on(PHONE), s.at(profile, Some(Quality::Original)));
+    let played = original(browser()).await.unwrap();
+    let said = |part: &playback::PlayedPart| {
+        let source = part.source.clone().unwrap();
+        (source.video.unwrap().height, source.audio.unwrap().codec)
+    };
+    assert_eq!(said(&played.parts[1]), (Some(720), "ac3".to_owned()), "the decision says each part's file");
+    let of = |n: usize| {
+        let video = played.parts[n].output.clone().unwrap().video.unwrap();
+        (said(&played.parts[n]), Some((video.height, video.kbps)), video.kbps)
+    };
+    assert_ne!(of(0), of(1));
+    s.report(sam_on(PHONE), &played, HOUR - 5_000, PlayState::Playing).await.unwrap();
+    assert_eq!(shown(), of(0));
+    // Played on past the join, before the next report says so.
+    s.later(6);
+    assert_eq!(shown(), of(1));
+    // Sought back.
+    s.report(sam_on(PHONE), &played, 60_000, PlayState::Playing).await.unwrap();
+    assert_eq!(shown(), of(0));
+    s.report(sam_on(PHONE), &played, 60_000, PlayState::Stopped).await.unwrap();
+
+    // Played as they are, one after the other.
+    let takes_all =
+        DeviceProfile { audio_decode: vec!["aac".into(), "ac3".into()], audio_channels: 6, ..plays_lists() };
+    let played = original(takes_all).await.unwrap();
+    assert_eq!(played.method, Method::Direct);
+    s.report(sam_on(PHONE), &played, HOUR + 5_000, PlayState::Playing).await.unwrap();
+    assert_eq!(shown().0, (Some(720), "ac3".to_owned()));
 }
 
 #[tokio::test]

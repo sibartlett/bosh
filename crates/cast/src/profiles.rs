@@ -187,7 +187,7 @@ impl Model {
             subtitles: vec!["webvtt".into()],
             audio_track_switching: false,
             seamless_switch: false,
-            hls: Some(Hls { segments: row.segments.to_vec(), variants: true, subtitles: false, audio: Vec::new() }),
+            hls: Some(Hls { segments: row.segments.to_vec(), variants: true, ..Hls::default() }),
             screen: Some(Screen { width, height: row.lines }),
             part_lists: false,
         }
