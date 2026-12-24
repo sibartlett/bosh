@@ -388,7 +388,15 @@ async fn tracks_are_found_by_any_code_of_their_language() {
             ("fr", "fre", [("fr", true), ("fre", true), ("fra", true), ("fr-CA", false), ("ger", false)]),
             ("pt-BR", "por", [("por", true), ("pt", true), ("pt-BR", true), ("por-br", true), ("pt-PT", false)]),
             ("por-BR", "por", [("por", true), ("pt", true), ("pt-BR", true), ("por-br", true), ("p", false)]),
-            // One Jellyfin's list doesn't have, as it is.
+            // As downloaders tag Brazil's.
+            ("pob", "por", [("por", true), ("pt-BR", true), ("pb", true), ("pob", true), ("pt-PT", false)]),
+            // By a code withdrawn since, and the one it became.
+            ("iw", "heb", [("he", true), ("heb", true), ("iw", true), ("he-IL", false), ("yi", false)]),
+            ("in-ID", "ind", [("id", true), ("ind", true), ("id-ID", true), ("ms", false), ("it", false)]),
+            ("mol", "rum", [("ro", true), ("rum", true), ("ron", true), ("mo", true), ("scr", false)]),
+            ("srp", "srp", [("scc", true), ("sr", true), ("srp", true), ("scr", false), ("hr", false)]),
+            // One Jellyfin's list doesn't have, and one not known, as it is.
+            ("kj", "kua", [("kj", true), ("kua", true), ("kj-NA", false), ("kur", false), ("k", false)]),
             (
                 "yue-Hant",
                 "yue",

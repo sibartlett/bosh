@@ -40,9 +40,9 @@ use crate::browse::{self, Held};
 use crate::client::{Body, Q};
 use crate::ids::{hex, parse};
 use crate::items::{
-    Fields, Folder, Item, LIMIT_AT_MOST, LISTED_KINDS, NameBounds, QueryResult, asks_episodes, build, check_user,
-    excluded, kinds_of_media, listed_kinds, named, of_folders, offset_and_limit, page_limit, search_term, start_index,
-    wants_media,
+    Fields, Folder, Item, LIMIT_AT_MOST, LISTED_KINDS, QueryResult, asks_episodes, build, check_user, excluded,
+    kinds_of_media, listed_kinds, name_bounds, named, of_folders, offset_and_limit, page_limit, search_term,
+    start_index, wants_media,
 };
 use crate::{Caller, Jellyfin, JfError, JfResult};
 
@@ -621,7 +621,7 @@ fn lists_kept(jellyfin: &Jellyfin, caller: &Caller, mut items: Vec<Item>, q: &Q)
     let pictures = browse::having_of(q).map(|having| having.pictures).unwrap_or_default();
     items.retain(|i| pictures.is_empty() || i.has_picture(&pictures));
     // By their sort names, as titles are.
-    let bounds = NameBounds::of(q);
+    let bounds = name_bounds(q);
     items.retain(|i| bounds.keep(&catalog::sort_title(i.name())));
     let mut items: Vec<(Uuid, Item)> = items.into_iter().filter_map(|i| Some((parse(i.hex_id())?, i))).collect();
     let mut sorts = browse::sorts_of(q);

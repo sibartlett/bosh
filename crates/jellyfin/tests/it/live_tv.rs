@@ -1203,7 +1203,6 @@ async fn a_search_for_programs_keeps_to_its_filters() {
         ("filters=IsResumable".to_owned(), &[]),
         ("filters=Likes".to_owned(), &[]),
         ("filters=IsFolder".to_owned(), &[]),
-        ("nameStartsWith=E".to_owned(), &[]),
         ("studios=BBC".to_owned(), &[]),
         ("audioLanguages=eng".to_owned(), &[]),
         ("hasThemeSong=true".to_owned(), &[]),
@@ -1266,6 +1265,61 @@ async fn a_search_for_programs_keeps_to_its_filters() {
     let table = [(live, &["BBC One"][..]), (bluey, &[])];
     s.finds(WEB, &token, &table.map(|(parent, found)| (format!("/Items?ids={bbc}&parentId={parent}"), found))).await;
 
+    // By where a name starts, with a search or alone: a program's as a
+    // title's sort name, a channel's by its number, then its name.
+    let programs_named = "/Items?recursive=true&includeItemTypes=LiveTvProgram";
+    let table = [
+        ("nameStartsWith=e", &["EastEnders"][..]),
+        // "The Great Escape" is under G, as in Jellyfin.
+        ("nameStartsWith=G", &["The Great Escape"]),
+        ("nameStartsWith=The%20Great", &["The Great Escape"]),
+        ("nameStartsWith=T", &[]),
+        ("nameStartsWith=E&isSports=true", &[]),
+        ("nameLessThan=E", &["Bluey"]),
+        ("nameStartsWithOrGreater=F", &["Football Live", "The Great Escape"]),
+        ("nameStartsWithOrGreater=E&nameLessThan=G", &["Football Live", "EastEnders"]),
+        ("nameLessThan=A", &[]),
+        ("nameStartsWith=%20", all),
+    ];
+    s.finds(WEB, &token, &table.map(|(asked, found)| (format!("{programs}&{asked}"), found))).await;
+    let named: Vec<&str> = guide.iter().map(|p| p["Id"].as_str().unwrap()).collect();
+    let by_id = format!("/Items?ids={}", named.join(","));
+    s.finds(WEB, &token, &table.map(|(asked, found)| (format!("{by_id}&{asked}"), found))).await;
+    let table = [
+        ("nameStartsWith=E", &["EastEnders"][..]),
+        ("nameStartsWith=Z", &["Zulu"]),
+        // Nothing asked: nothing searched.
+        ("nameStartsWith=", &[]),
+    ];
+    s.finds(WEB, &token, &table.map(|(asked, found)| (format!("{programs_named}&{asked}"), found))).await;
+    let page = format!("{programs_named}&nameStartsWithOrGreater=F&limit=1&startIndex=2");
+    let page = s.get(WEB, &token, &page).await;
+    assert_eq!(names(page["Items"].as_array().unwrap()), ["Zulu"]);
+    assert_eq!(page["TotalRecordCount"], 3);
+    let table = [
+        // BBC One is 1, News 24 is 501.
+        ("nameStartsWith=1", &["BBC One"][..]),
+        ("nameStartsWith=5", &["News 24"]),
+        ("nameStartsWith=N", &[]),
+        ("nameLessThan=501", &["BBC One"]),
+        ("nameStartsWithOrGreater=12", &["News 24"]),
+        ("nameLessThan=A", &["BBC One", "News 24"]),
+        ("nameStartsWithOrGreater=A", &[]),
+    ];
+    s.finds(WEB, &token, &table.map(|(asked, found)| (format!("{channels}&{asked}"), found))).await;
+    let news = s.channel("News 24").await;
+    let by_id = format!("/Items?ids={bbc},{news}");
+    s.finds(WEB, &token, &table.map(|(asked, found)| (format!("{by_id}&{asked}"), found))).await;
+    let table = [
+        ("nameStartsWithOrGreater=200", &["Sky Sports", "CBeebies", "News 24"][..]),
+        ("nameStartsWithOrGreater=200&isMovie=true", &[]),
+    ];
+    let channels = "/Items?recursive=true&includeItemTypes=TvChannel";
+    s.finds(WEB, &token, &table.map(|(asked, found)| (format!("{channels}&{asked}"), found))).await;
+    let answer = s.get(WEB, &token, &format!("{channels}&nameStartsWithOrGreater=200&startIndex=1&limit=1")).await;
+    assert_eq!(names(answer["Items"].as_array().unwrap()), ["CBeebies"]);
+    assert_eq!((&answer["TotalRecordCount"], &answer["StartIndex"]), (&json!(3), &json!(1)));
+
     // What the profile's groups keep from it is never found, whatever's asked.
     let kids = limits::Limits { live_groups: Some(vec![s.group("Kids").await]), ..limits::Limits::default() };
     s.limits.set(Uuid::parse_str(&user).unwrap(), kids).await.unwrap();
@@ -1274,6 +1328,77 @@ async fn a_search_for_programs_keeps_to_its_filters() {
         ("isMovie=false", &["Bluey"]),
         ("maxOfficialRating=99", &["Bluey"]),
         ("minOfficialRating=G&hasParentalRating=false", &["Bluey"]),
+        ("nameStartsWithOrGreater=A", &["Bluey"]),
+        ("nameStartsWith=E", &[]),
     ];
     s.finds(WEB, &token, &table.map(|(asked, found)| (format!("{programs}&{asked}"), found))).await;
+    let table = [("nameStartsWith=E", &[][..]), ("nameLessThan=Z", &["Bluey"])];
+    s.finds(WEB, &token, &table.map(|(asked, found)| (format!("{programs_named}&{asked}"), found))).await;
+    s.finds(WEB, &token, &[(format!("{channels}&nameLessThan=A"), &["CBeebies"])]).await;
+}
+
+/// A search looks at the guide of every channel the profile is listed, past
+/// the 500 a guide is read for, and of no other.
+#[tokio::test]
+async fn a_search_for_programs_covers_the_whole_lineup_the_profile_sees() {
+    let s = server().await;
+    let (news, kids) = (s.group("News").await, s.group("Kids").await);
+    let hidden = Uuid::from_u128(77);
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE profiles SET role = 3").execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO live_groups (id, name, hidden, rank) SELECT ?1, 'Hidden', 1, 99")
+        .bind(hidden)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    // 700 more after the four, one in seven hidden: those in a hidden group
+    // aren't shown. Each has one program on now, "Late 0" to "Late 699".
+    let sql = "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 699)
+         INSERT INTO live_channels (id, name, search_name, number, group_id, shown, rank, created, guide, guide_channel)
+         SELECT randomblob(16), 'More ' || i, 'more ' || i, CAST(1000 + i AS TEXT),
+                CASE WHEN i % 7 = 0 THEN ?1 WHEN i % 2 = 0 THEN ?2 ELSE ?3 END, i % 7 != 0, 1000 + i, 0, g.guide, 'more' || i
+         FROM n, (SELECT guide FROM live_channels WHERE name = 'BBC One') g";
+    sqlx::query(sql).bind(hidden).bind(news).bind(kids).execute(&mut *tx).await.unwrap();
+    let sql = "INSERT INTO live_programs (guide, channel, start, stop, title, search_title)
+         SELECT guide, guide_channel, ?1 - 60000, ?1 + 60000, 'Late ' || substr(name, 6), 'late ' || substr(name, 6)
+         FROM live_channels WHERE name LIKE 'More %'";
+    let now = i64::try_from(NOW_SECS).unwrap() * 1000;
+    sqlx::query(sql).bind(now).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let (token, user) = s.sign_in(WEB).await;
+    let profile = Uuid::parse_str(&user).unwrap();
+    let programs = "/Items?recursive=true&includeItemTypes=LiveTvProgram";
+    let counted = async |asked: &str| s.get(WEB, &token, &format!("{programs}&limit=3&{asked}")).await;
+
+    // 693 is hidden. 699 is odd (Kids), 698 even (News).
+    let table = |found: [&'static [&'static str]; 3]| {
+        let asked = ["searchTerm=late%20698", "searchTerm=late%20699", "searchTerm=late%20693"];
+        asked.into_iter().zip(found).map(|(asked, found)| (format!("{programs}&{asked}"), found)).collect::<Vec<_>>()
+    };
+    s.finds(WEB, &token, &table([&["Late 698"], &["Late 699"], &[]])).await;
+    assert_eq!(counted("searchTerm=late").await["TotalRecordCount"], 600);
+    assert_eq!(counted("nameStartsWith=L").await["TotalRecordCount"], 600);
+    assert_eq!(counted("searchTerm=late&hasParentalRating=false").await["TotalRecordCount"], 600, "judged");
+    // Not counted where the app says not to: up to the page's last.
+    let page = counted("searchTerm=late&enableTotalRecordCount=false&startIndex=2").await;
+    assert_eq!((&page["TotalRecordCount"], page["Items"].as_array().unwrap().len()), (&json!(5), 3));
+
+    // A favorite's come first of those on at once, as a guide lists them.
+    let seeing = Seeing { profile, groups: None };
+    let sql = "SELECT id FROM live_channels WHERE name = 'More 698'";
+    let last: Uuid = sqlx::query_scalar(sql).fetch_one(s.db.read()).await.unwrap();
+    s.live.set_favorite(&seeing, last, true).await.unwrap();
+    assert_eq!(names(counted("searchTerm=late").await["Items"].as_array().unwrap()), ["Late 698", "Late 1", "Late 2"]);
+
+    // Only its groups', whatever's asked, and only those the setting lists.
+    let limited = limits::Limits { live_groups: Some(vec![kids]), ..limits::Limits::default() };
+    s.limits.set(profile, limited).await.unwrap();
+    s.finds(WEB, &token, &table([&[], &["Late 699"], &[]])).await;
+    assert_eq!(counted("searchTerm=late").await["TotalRecordCount"], 300);
+    s.limits.set(profile, limits::Limits::default()).await.unwrap();
+    let chosen = SettingsChange { jellyfin_channels: Some(AppChannels::FavoritesAndPins), ..SettingsChange::default() };
+    s.live.set_settings(chosen).await.unwrap();
+    s.finds(WEB, &token, &table([&["Late 698"], &[], &[]])).await;
+    s.live.set_pins(&seeing, &[kids]).await.unwrap();
+    s.finds(WEB, &token, &table([&["Late 698"], &["Late 699"], &[]])).await;
 }

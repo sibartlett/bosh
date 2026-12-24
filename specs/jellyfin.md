@@ -565,10 +565,14 @@ finds none.
   sort title), `ExcludeItemIds`, `SearchTerm`, `IsMovie` and `IsSeries`, and
   `IsKids`, `IsNews` and `IsSports` set true (a genre that would make a
   guide's program of that kind: "Kids", "Animation", "News", "Sport").
-  A double file's episode, one item, is found by its second's title and
-  people too. A language is found by any of its codes, two letters or three
-  (`fr`, `fre`, `fra`), and whatever region a track or a subtitle file is
-  tagged with: `por` finds `pt-BR`, which itself finds only that.
+  A double file's episode, one item, is found by its second's title and people
+  too. A language is found by any of its codes, two letters or three (`fr`,
+  `fre`, `fra`), those withdrawn since among them (`iw` for Hebrew, `in` for
+  Indonesian, `mo` and `mol` for Romanian), and whatever region a track or a
+  subtitle file is tagged with: `por` finds `pt-BR`, which itself finds only
+  that (and `pob` and `pb`, as downloaders tag Brazil's). Languages beyond
+  those in `/Localization/Cultures` are found the same way, but one with no
+  two-letter code (`yue`) only by the code its tracks have.
   Names are joined by `|` or the parameter repeated, as Jellyfin takes
   them (a name may hold a comma): Jellyfin's web client joins them by
   `|`, and its Kotlin and Swift SDKs repeat the parameter. A genre asked for by name and by id (or
@@ -591,15 +595,24 @@ finds none.
   its item says: `IsMovie`, `IsSeries`, `IsNews`, `IsKids` and `IsSports` by
   the guide's flags, `Genres`, `Years` and `OfficialRatings` by the guide's
   own, `ParentIndexNumber` by its season, `ImageTypes` by its picture,
-  `IsFavorite`, `IsPlayed`, `IsResumable` and `Filters` by its user data, and
-  `MaxOfficialRating`, `MinOfficialRating` and `HasParentalRating` by its age
-  rating, read as one of the server's country. A rating that can't be read
-  is none, and stays within any limit, as a title's does. A channel is none
-  of these kinds, is never watched, and has no genre, year, rating or
-  season; only a channel is a favorite. What only titles have (a person, a
-  studio, a label, a language, a date, a sort title to go by its first
-  letters) keeps neither, nor does a `ParentId` other than the Live TV
-  view's. This only narrows what the profile's own limits leave.
+  `IsFavorite`, `IsPlayed`, `IsResumable` and `Filters` by its user data,
+  `NameStartsWith`, `NameStartsWithOrGreater` and `NameLessThan` by its sort
+  name (below), and `MaxOfficialRating`, `MinOfficialRating` and
+  `HasParentalRating` by its age rating, read as one of the server's country.
+  A rating that can't be read is none, and stays within any limit, as a
+  title's does. A channel is none of these kinds, is never watched, and has no
+  genre, year, rating or season; only a channel is a favorite. What only
+  titles have (a person, a studio, a label, a language, a date) keeps neither,
+  nor does a `ParentId` other than the Live TV view's. This only narrows what
+  the profile's own limits leave.
+- **Sort names in Live TV** are made as Jellyfin's are. A program's is its
+  title's, as a movie's is: "The Great Escape" is under G. A channel's is its
+  number, a hyphen, then its name, so `NameStartsWith=B` finds none, with a
+  number or without, as in Jellyfin. `NameStartsWith=1` finds channels 1 and 12,
+  and `NameLessThan=200` those before 200, as in Jellyfin's development version
+  (10.11 compares the number with zeros before it).
+- **Live TV searched for, or filtered by name, isn't sorted by `SortBy`**:
+  programs come by when they start, and channels in Group order.
 - **A filter never lists everything because it can't be met.**
   `HasTrailer`, `HasSpecialFeature`, `HasThemeSong`, `HasThemeVideo`, `Is3D`
   and `IsPlaceHolder` set true, `VideoTypes` without `VideoFile`,
@@ -685,9 +698,12 @@ finds none.
   movies, shows, episodes, and (for profiles that watch Live TV) channels
   and programs; `BoxSet` finds collections and box sets, and `Playlist`
   the profile's playlists, by name. Programs are those on now or later,
-  on the first 500 channels the profile lists (its Favorites first). A
-  search for them that asks for more than their kinds looks through the
-  first 20,000 whose names match.
+  on every channel the profile lists. A search for them that asks for more
+  than their kinds and names looks through the first 20,000 whose names match.
+  Channels and programs are also found by `NameStartsWith`,
+  `NameStartsWithOrGreater` or `NameLessThan` with no `SearchTerm`; with none of
+  these, none are listed here. `EnableTotalRecordCount=false` spares counting
+  programs: the total is then those up to the page's last.
 - **Not yet**: extras and trailers (`SpecialFeatures`, `LocalTrailers`,
   `RemoteTrailers`) answer none, since the catalog has none yet.
   `IsKids`, `IsNews` and `IsSports` set false keep every work (a guide's

@@ -19,6 +19,7 @@ use axum::{Extension, Json, Router};
 use catalog::{
     CopyToPlay, EpisodesOf, Having, Library, PeopleData, PersonDetail, ShowCounts, SortKey, WorkSummary, WorksSort,
 };
+use live::NameBounds;
 use serde::Serialize;
 use transcoder_api::{DynamicRange, MediaInfo, MediaStream, StreamKind};
 use uuid::Uuid;
@@ -41,9 +42,6 @@ pub(crate) const LIMIT_AT_MOST: usize = 2000;
 /// What `/Items` filters on that only works have: channels and programs
 /// never match it ([`of_works_only`]).
 const WORKS_ONLY: &[&str] = &[
-    "NameStartsWith",
-    "NameStartsWithOrGreater",
-    "NameLessThan",
     "GenreIds",
     "PersonIds",
     "Person",
@@ -981,7 +979,7 @@ pub(crate) fn filters_titles(q: &Q) -> bool {
         || ["Years", "ExcludeItemIds"].iter().any(|name| !q.list(name).is_empty())
         || ["IsMovie", "IsSeries"].iter().any(|name| q.flag(name).is_some())
         || search_term(q).is_some()
-        || NameBounds::of(q) != NameBounds::default()
+        || name_bounds(q) != NameBounds::default()
 }
 
 /// Live TV's kinds of items as `/Items` names them, `tvchannel` and
@@ -1250,28 +1248,22 @@ pub(crate) fn search_term(q: &Q) -> Option<String> {
 /// Where a sort name starts (`NameStartsWith`) and the names it's before
 /// (`NameLessThan`) or from (`NameStartsWithOrGreater`), as sort names are
 /// compared. A blank one asks nothing, as in Jellyfin.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub(crate) struct NameBounds {
-    pub(crate) starts_with: Option<String>,
-    pub(crate) before: Option<String>,
-    pub(crate) from: Option<String>,
+pub(crate) fn name_bounds(q: &Q) -> NameBounds {
+    bounds_by(q, catalog::sort_title, catalog::alike)
 }
 
-impl NameBounds {
-    pub(crate) fn of(q: &Q) -> Self {
-        let bound = |name: &str, key: fn(&str) -> String| q.get(name).map(|v| key(v.trim())).filter(|v| !v.is_empty());
-        Self {
-            starts_with: bound("NameStartsWith", catalog::sort_title),
-            before: bound("NameLessThan", catalog::alike),
-            from: bound("NameStartsWithOrGreater", catalog::alike),
-        }
-    }
+/// [`name_bounds`] as asked, which channels are kept by
+/// ([`NameBounds::keep_channel`]).
+pub(crate) fn channel_bounds(q: &Q) -> NameBounds {
+    bounds_by(q, str::to_owned, str::to_owned)
+}
 
-    /// Whether what sorts by `name` is within them.
-    pub(crate) fn keep(&self, name: &str) -> bool {
-        self.starts_with.as_ref().is_none_or(|s| name.starts_with(s))
-            && self.before.as_ref().is_none_or(|b| name < b.as_str())
-            && self.from.as_ref().is_none_or(|f| name >= f.as_str())
+fn bounds_by(q: &Q, start: fn(&str) -> String, other: fn(&str) -> String) -> NameBounds {
+    let bound = |name: &str, key: fn(&str) -> String| q.get(name).map(|v| key(v.trim())).filter(|v| !v.is_empty());
+    NameBounds {
+        starts_with: bound("NameStartsWith", start),
+        before: bound("NameLessThan", other),
+        from: bound("NameStartsWithOrGreater", other),
     }
 }
 
@@ -1361,7 +1353,7 @@ async fn gathered(
         "movie" | "show" => catalog::alike(&w.sort_title),
         _ => catalog::sort_title(&w.title),
     };
-    let bounds = NameBounds::of(q);
+    let bounds = name_bounds(q);
     if bounds != NameBounds::default() {
         works.retain(|w| bounds.keep(&name(w)));
     }

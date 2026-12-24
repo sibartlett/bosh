@@ -24,6 +24,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use catalog::{Having, Library, PictureSize, Queried, SortKey, WorksQuery, WorksSort};
+use live::NameBounds;
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -601,7 +602,7 @@ async fn works_query(
     if !q.list("Years").is_empty() && years.is_empty() {
         return Ok(None);
     }
-    let names = items::NameBounds::of(q);
+    let names = items::name_bounds(q);
     let (offset, limit) = items::offset_and_limit(q, items::LIMIT_AT_MOST);
     Ok(Some(WorksQuery {
         kinds: kinds.into_iter().map(str::to_owned).collect(),
@@ -1075,10 +1076,10 @@ pub(crate) async fn genre_or_studio(jellyfin: &Jellyfin, caller: &Caller, id: Uu
 }
 
 /// `/Items`' search of Live TV: with `IncludeItemTypes` only `TvChannel`
-/// or only `LiveTvProgram` (`Program`) and a `SearchTerm`, channels or
-/// programs on now or later whose name has it and that meet its filters
-/// ([`Asks`]), for a profile that watches Live TV. `None` for any other
-/// request.
+/// or only `LiveTvProgram` (`Program`) and a `SearchTerm`, or where names
+/// start (`NameStartsWith` and the like), channels or programs on now or
+/// later whose name has it and that meet its filters ([`Asks`]), for a
+/// profile that watches Live TV. `None` for any other request.
 pub(crate) async fn live_search(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResult<Option<Response>> {
     let types = q.list("IncludeItemTypes");
     let [one] = types.as_slice() else { return Ok(None) };
@@ -1087,9 +1088,9 @@ pub(crate) async fn live_search(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> 
     if !q.list("Ids").is_empty() {
         return Ok(None);
     }
-    let found = if let Some(term) = items::search_term(q)
-        && let Some(asks) = Asks::of(jellyfin, q).await?
-    {
+    let term = items::search_term(q);
+    let by_name = term.is_some() || items::name_bounds(q) != NameBounds::default();
+    let found = if by_name && let Some(asks) = Asks::of(jellyfin, q).await? {
         if kind == "program" {
             live_tv::search_programs(jellyfin, caller, term, &asks).await?
         } else {
