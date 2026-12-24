@@ -341,7 +341,10 @@ async fn a_channel_cast_joins_the_tuner_its_caster_watches_and_the_device_never_
     let state = s.casting.target_state(&tv.key(), Some(SAM.profile));
     assert_eq!(state.channel.as_ref().map(|c| c.name.as_str()), Some("Seven"));
     assert_eq!(state.work, None);
+    // Its session goes to its caster alone.
     let session = started.session;
+    assert_eq!(state.channel.and_then(|c| c.session), Some(session));
+    assert_eq!(s.casting.target_state(&tv.key(), Some(ALEX.profile)).channel, None);
     assert!(matches!(s.casting.control(session, crate::casts::Control::Pause).await, Err(CastError::NotCastable)));
     s.casting.control(session, crate::casts::Control::Volume(40)).await.unwrap();
     next(&mut sent, "SET_VOLUME").await;
@@ -354,6 +357,47 @@ async fn a_channel_cast_joins_the_tuner_its_caster_watches_and_the_device_never_
     s.casts_become(0).await;
     assert!(matches!(s.tuning.state_of(SAM.profile, session), Err(Gone::Ended(EndReason::Left))));
     assert!(told.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn a_cast_whose_caster_ends_its_session_stops_the_device() {
+    let s = setup().await;
+    s.provider("Antenna", &["Seven"], 1).await;
+    let (tv, mut sent, _say) = s.device().await;
+    let started = s.cast(&sam(), &tv, s.channel("Seven").await).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    let mut told = s.casting.channels_stopped();
+    // Its remote's Stop, with no connection to the device menu.
+    s.tuning.leave(SAM.profile, started.session, true).unwrap();
+    next(&mut sent, "STOP").await;
+    s.casts_become(0).await;
+    assert!(told.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn a_cast_whose_caster_ends_its_session_leaves_the_device_to_one_loading_there() {
+    let s = setup().await;
+    s.provider("Antenna", &["Seven", "Nine"], 2).await;
+    let (seven, nine) = (s.channel("Seven").await, s.channel("Nine").await);
+    let (tv, mut sent, _say, knobs) = s.device_and_knobs().await;
+    let started = s.cast(&sam(), &tv, seven).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    // Alex's is loading in the same app for as long as this goes on.
+    knobs.silent.store(true, Ordering::SeqCst);
+    let theirs = alex();
+    let ended = async {
+        next(&mut sent, "LOAD").await;
+        s.tuning.leave(SAM.profile, started.session, true).unwrap();
+        s.casts_become(0).await;
+    };
+    tokio::select! {
+        _ = s.cast(&theirs, &tv, nine) => panic!("the device never answers"),
+        () = ended => {}
+    }
+    // Sam's cast waits for the device's answer to a STOP before it goes.
+    while let Ok((_, payload)) = sent.try_recv() {
+        assert_ne!(payload["type"], "STOP");
+    }
 }
 
 #[tokio::test]

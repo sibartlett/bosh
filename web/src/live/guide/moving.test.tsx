@@ -431,6 +431,19 @@ test("a day chosen that is today where the device moves to keeps its hour too", 
     await waitFor(() => expect(focused()).toBe("At 24T23 on 2"));
   }));
 
+test("a day chosen that has begun since keeps its date where the device moves to, a day behind", () =>
+  // 11:50 PM on Thursday in New York.
+  guideIn("America/New_York", NEW_YORK + 23 * HOUR + 50 * 60_000, async () => {
+    await labeled("At 25T04 on 2");
+    fireEvent.click(screen.getByRole("button", { name: "Next day" }));
+    guide().scrollLeft = 8 * 60 * 5.2;
+    // 12:30 AM on Friday there, still Thursday in Chicago.
+    vi.setSystemTime(NEW_YORK + 24 * HOUR + 30 * 60_000);
+    await moveTo("America/Chicago");
+    await waitFor(() => expect(dayName()).toBe("TomorrowDecember 25"));
+    expect(guide().scrollLeft).toBeCloseTo(8 * 60 * 5.2);
+  }));
+
 test("Next day pressed before the guide has heard of the new time zone goes to the day after the one shown", () =>
   guideIn("America/New_York", NOW, async () => {
     await labeled("At 24T22 on 2");
@@ -473,4 +486,65 @@ test("a day after one whose clocks go forward at midnight starts at its own midn
     await act(() => vi.advanceTimersByTimeAsync(30_000));
     expect(guide().scrollLeft).toBe(333);
     expect(dayName()).toBe("TomorrowApril 25");
+  }));
+
+// ---- Midnight passes ----
+
+/** The clock at `now`, and the guide's next look at it. */
+const itBecomes = async (now: number) => {
+  vi.setSystemTime(now - 30_000);
+  await act(() => vi.advanceTimersByTimeAsync(30_000));
+};
+const MIDNIGHT = NEW_YORK + 24 * HOUR;
+
+test("today left open past midnight goes by its own day's name, where it was, and the next day is today", () =>
+  guideIn("America/New_York", MIDNIGHT - HOUR / 6, async (asked) => {
+    const cell = await labeled("At 25T04 on 2");
+    cell.focus();
+    const left = guide().scrollLeft;
+    expect(dayName()).toBe("TodayDecember 24");
+    await itBecomes(MIDNIGHT + HOUR / 2);
+    expect(dayName()).toBe("ThursdayDecember 24");
+    // The same rows at the same place, focus where it was and the line at now, half an hour into the night.
+    expect(guide().scrollLeft).toBe(left);
+    expect(document.activeElement).toBe(cell);
+    expect(new Set(asked)).toEqual(new Set([NEW_YORK]));
+    expect(Number(document.querySelector<HTMLElement>(".lv-now-flag")!.dataset.x)).toBeCloseTo(24.5 * 60 * 5.2);
+    expect(screen.getByRole("button", { name: "Earlier day" }).getAttribute("aria-disabled")).toBe("true");
+    // Its rows end at 2 AM: past that it holds no now, and still doesn't move.
+    await itBecomes(MIDNIGHT + 3 * HOUR);
+    expect(document.querySelector(".lv-now-flag")).toBeNull();
+    expect(guide().scrollLeft).toBe(left);
+    expect(document.activeElement).toBe(cell);
+    fireEvent.click(screen.getByRole("button", { name: "Next day" }));
+    expect(dayName()).toBe("TodayDecember 25");
+    await waitFor(() => expect(asked.at(-1)).toBe(MIDNIGHT));
+  }));
+
+test("a day chosen is today once midnight passes, where it was", () =>
+  guideIn("America/New_York", MIDNIGHT - HOUR / 6, async (asked) => {
+    await labeled("At 25T04 on 2");
+    fireEvent.click(screen.getByRole("button", { name: "Next day" }));
+    expect(dayName()).toBe("TomorrowDecember 25");
+    guide().scrollLeft = 8 * 60 * 5.2;
+    const cell = await labeled("At 25T13 on 2");
+    cell.focus();
+    await itBecomes(MIDNIGHT + HOUR / 2);
+    expect(dayName()).toBe("TodayDecember 25");
+    expect(guide().scrollLeft).toBeCloseTo(8 * 60 * 5.2);
+    expect(document.activeElement).toBe(cell);
+    expect(asked.at(-1)).toBe(MIDNIGHT);
+  }));
+
+test("yesterday's guide, where the device moves to and it's still that day, is today's at the same time", () =>
+  guideIn("America/New_York", MIDNIGHT - HOUR / 6, async () => {
+    (await labeled("At 25T04 on 2")).focus();
+    const left = guide().scrollLeft;
+    await itBecomes(MIDNIGHT + HOUR / 2);
+    expect(dayName()).toBe("ThursdayDecember 24");
+    // 11:30 PM on Thursday in Chicago, an hour behind.
+    await moveTo("America/Chicago");
+    await waitFor(() => expect(dayName()).toBe("TodayDecember 24"));
+    expect(guide().scrollLeft).toBeCloseTo(left - 60 * 5.2);
+    await waitFor(() => expect(focused()).toBe("At 25T04 on 2"));
   }));

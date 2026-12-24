@@ -18,6 +18,7 @@ import { useRemote, type Target } from "../../remote/socket";
 import {
   CAST_STOPPED_EVENT,
   kindName,
+  nothingToStop,
   useCastStopsWhileAlone,
   castChannel,
   channelDevices,
@@ -30,7 +31,7 @@ import {
 } from "../cast";
 import { ChannelLogo } from "../logo";
 import { PlayerRecord, RecordingPill, useRecorder } from "../recordings/PlayerRecord";
-import { channelLabel, stop as stopSession, type Busy } from "../watch";
+import { channelLabel, end as endSession, stop as stopSession, type Busy } from "../watch";
 import { BusyCard, Card, EndedCard, FailedCard, OfflineCard } from "./cards";
 import { CastButton, CastPanel } from "./CastPanel";
 import {
@@ -47,6 +48,7 @@ import { GuideBand } from "./GuideBand";
 import { Failure } from "../../api";
 import { usePageTitle } from "../../ui";
 import { LiveHelp } from "./LiveHelp";
+import { useNotice } from "./notice";
 import { timeOfDay } from "../../format";
 import "../../player/player.css";
 import "./livePlayer.css";
@@ -116,8 +118,12 @@ export default function CastRemote(props: {
     };
   const device = known.current.name;
 
-  /** The live session it plays as on the device, where an answer said it. */
+  /** The live session it plays as on the device, where an answer or the devices' list said it: kept without them. */
   const session = useRef(props.opened?.started ? props.opened.session : undefined);
+  const listedSession = target?.state.channel?.id === channel ? target.state.channel.session : null;
+  useEffect(() => {
+    if (listedSession) session.current = listedSession;
+  }, [listedSession]);
   const [phase, setPhase] = useState<Phase>(props.opened?.started ? { kind: "playing" } : { kind: "listing" });
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
@@ -318,17 +324,50 @@ export default function CastRemote(props: {
     props.onSwitch(to.id, { name: to.name, number: to.number, logo: to.logo, group: to.group, device });
   };
   // With no connection to send Stop over, its live session is ended: the device has nothing more to play.
-  const stopDevice = () =>
-    remote.online || !session.current ? stopOn(on).catch(() => undefined) : stopSession(session.current, true);
-  const stopHere = () => {
-    const wasMini = mini;
-    void stopDevice();
+  const stopDevice = () => (remote.online || !session.current ? stopOn(on) : endSession(session.current, true));
+  // Why Stop didn't stop it: the remote stays, as the device may play on.
+  const [notice, setNotice] = useNotice();
+  // The remote may have been left or opened by the time Stop is answered.
+  const latest = useRef(props);
+  latest.current = props;
+  const closeStopped = () => {
+    const { mini, onClose } = latest.current;
     say(t("cast.said.stopped", { name, device }));
-    props.onClose();
-    if (wasMini) document.querySelector<HTMLElement>("main")?.focus({ preventScroll: true });
+    const at = document.activeElement;
+    const refocus = mini && (at === document.body || at?.closest(".lv-player"));
+    onClose();
+    if (refocus) document.querySelector<HTMLElement>("main")?.focus({ preventScroll: true });
+  };
+  const stopping = useRef(false);
+  const stopHere = async () => {
+    if (stopping.current) return;
+    // Until the channel plays, the server has nothing of it to stop: the remote just closes.
+    if (phase.kind !== "playing") {
+      void stopDevice().catch(() => undefined);
+      closeStopped();
+      return;
+    }
+    stopping.current = true;
+    setNotice(null);
+    const failed = await stopDevice().then(
+      () => null,
+      (error: Error) => error,
+    );
+    stopping.current = false;
+    if (!mounted.current) return;
+    if (!failed || nothingToStop(failed)) {
+      closeStopped();
+      return;
+    }
+    say(failed.message);
+    setNotice(failed.message);
+    // As a card does, it opens the small remote to be seen.
+    if (latest.current.mini) latest.current.onExpand();
   };
   const watchHere = () => {
-    void stopDevice().finally(() => props.onHere());
+    void stopDevice()
+      .catch(() => undefined)
+      .finally(() => props.onHere());
   };
   const whyNot = () => say(t("cast.said.noPause", { device }));
 
@@ -581,7 +620,7 @@ export default function CastRemote(props: {
                 className="p-button"
                 aria-label={stopLabel}
                 title={t("cast.stopTitle", { device })}
-                onClick={stopHere}
+                onClick={() => void stopHere()}
               >
                 <PIcon name="stop" />
               </button>
@@ -602,6 +641,11 @@ export default function CastRemote(props: {
               <p className="lv-onair-device">{device}</p>
               <p className="lv-onair-kind">{known.current.kind}</p>
             </div>
+          </div>
+          <div className="p-cornered lv-cornered">
+            <p className="p-notice" hidden={!notice}>
+              {notice}
+            </p>
           </div>
           <div className="p-bottom">
             <div className="lv-castbar">
@@ -778,7 +822,7 @@ export default function CastRemote(props: {
             className="p-button"
             aria-label={stopLabel}
             title={t("cast.stopTitle", { device })}
-            onClick={stopHere}
+            onClick={() => void stopHere()}
           >
             <PIcon name="stop" />
           </button>

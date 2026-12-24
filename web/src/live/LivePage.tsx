@@ -27,6 +27,7 @@ import {
   dayAt,
   dayHere,
   dayOn,
+  daysTo,
   DAYS,
   firstView,
   PINS_AT_MOST,
@@ -216,10 +217,11 @@ function GuidePage({
   const many = isMany(groups);
   const [view, setView] = useState<View>(() => firstView(groups));
   const [window, setWindow] = useState(() => dayAt(0));
-  const day = window.offset;
+  // By the clock: midnight passing changes the day's name, and nothing of what's shown.
+  const day = daysTo(window.date);
   // The day drawn already keeps its rows as they are.
   const showDay = (next: Day) =>
-    setWindow((was) => (was.offset === next.offset && was.from === next.from && was.to === next.to ? was : next));
+    setWindow((was) => (was.asToday === next.asToday && was.from === next.from && was.to === next.to ? was : next));
   const [findText, setFindText] = useState("");
   const [find, setFind] = useState("");
   useEffect(() => {
@@ -747,7 +749,7 @@ function GuidePage({
                   type="button"
                   className="lv-icon-btn"
                   aria-label={t("guide.earlier")}
-                  aria-disabled={day === 0 || undefined}
+                  aria-disabled={day <= 0 || undefined}
                   onClick={() => day > 0 && showDay(dayOn(window.date, -1))}
                 >
                   <Icon name="left" className="lv-icon" />
@@ -883,7 +885,7 @@ function GuidePage({
           <Guide
             sections={sections}
             window={window}
-            today={day === 0}
+            hasNow={window.from <= Date.now() && Date.now() < window.to}
             onProgram={(channel, p) => setProgram({ channel, program: p })}
             onRun={(channel, programs) => setMenu({ kind: "run", channel, programs })}
             foot={foot}

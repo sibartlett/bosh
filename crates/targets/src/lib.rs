@@ -143,6 +143,10 @@ pub struct TargetChannel {
     pub id: Uuid,
     pub name: String,
     pub number: Option<String>,
+    /// The live session it plays as, once it plays, so its caster's remote
+    /// can still ask for it and end it without the remote socket.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<Uuid>,
 }
 
 /// What a target plays now, as it last said.

@@ -147,15 +147,15 @@ export function pinsOf(start: Start | undefined): string[] {
 
 /** A day the guide shows. */
 export interface Day {
-  /** How many days from today it was when it was chosen, or the device's time zone last changed. */
-  offset: number;
   /** "2026-12-27". */
   date: string;
   /** The guide's window: from its midnight to 2 AM the next night. */
   from: number;
   to: number;
+  /** Whether it was shown as today, which follows the device's time zone: a day chosen keeps its date. */
+  asToday: boolean;
   /** What it was before the device's time zone moved its midnight, while it was shown: the guide keeps its place. */
-  moved?: Pick<Day, "offset" | "from">;
+  moved?: Pick<Day, "asToday" | "from">;
 }
 
 /** The day `offset` days from today. */
@@ -167,7 +167,7 @@ export function dayAt(offset: number): Day {
   const end = new Date(from);
   end.setDate(end.getDate() + 1);
   end.setHours(2, 0, 0, 0);
-  return { offset, date: dayKey(from), from, to: end.getTime() };
+  return { date: dayKey(from), from, to: end.getTime(), asToday: offset === 0 };
 }
 
 /** A date's noon: an hour every day has, wherever the device is. */
@@ -175,9 +175,14 @@ export function noonOf(date: string): Date {
   return new Date(`${date}T12:00`);
 }
 
+/** How many days from today `date` is: below zero once it's past, as today's guide is with midnight gone by. */
+export function daysTo(date: string): number {
+  return daysFrom(Date.now(), noonOf(date));
+}
+
 /** The day `by` days from `date`, as the guide shows it: by the dates, as today may have moved. Today if it's past. */
 export function dayOn(date: string, by = 0): Day {
-  return dayAt(Math.max(0, daysFrom(Date.now(), noonOf(date)) + by));
+  return dayAt(Math.max(0, daysTo(date) + by));
 }
 
 /**
@@ -186,7 +191,7 @@ export function dayOn(date: string, by = 0): Day {
  */
 export function dayHere(day: Day): Day {
   if (startOfDay(noonOf(day.date)) === day.from) return day;
-  return { ...(day.offset === 0 ? dayAt(0) : dayOn(day.date)), moved: { offset: day.offset, from: day.from } };
+  return { ...(day.asToday ? dayAt(0) : dayOn(day.date)), moved: { asToday: day.asToday, from: day.from } };
 }
 
 /** A block of a section's rows, for a day. */

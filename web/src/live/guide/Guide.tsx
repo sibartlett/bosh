@@ -154,7 +154,8 @@ export function Guide(props: {
   /** How many channels there are and how far the guide reaches: after the last row on phones. */
   foot: string;
   window: Day;
-  today: boolean;
+  /** Whether the window holds now: today's, and until 2 AM the day before's. */
+  hasNow: boolean;
   /** How far down the guide has scrolled, for a view returned to. */
   onProgram: (channel: ChannelView, program: ProgramView) => void;
   onStar: (channel: ChannelView, on: boolean) => void;
@@ -461,7 +462,7 @@ export function Guide(props: {
   const width = ((props.window.to - props.window.from) / MINUTE) * ppm;
   const xOf = (ms: number) => ((ms - props.window.from) / MINUTE) * ppm;
   const openingLeft = () => {
-    if (props.today) {
+    if (props.hasNow) {
       const half = Math.floor((now - (phone ? 0 : 30 * MINUTE)) / (30 * MINUTE)) * 30 * MINUTE;
       return Math.max(0, xOf(half));
     }
@@ -487,7 +488,7 @@ export function Guide(props: {
     const { from, to } = props.window;
     const left = was.from + (scroll.scrollLeft / ppm) * MINUTE;
     // Today opens up to an hour before now: a midnight between the two is where it starts.
-    const same = was.offset === 0 && left > from - 60 * MINUTE && left < to;
+    const same = was.asToday && left > from - 60 * MINUTE && left < to;
     const by = same ? 0 : from - was.from;
     const edge = Math.max(left + by, from);
     scroll.scrollLeft = xOf(edge);
@@ -525,7 +526,7 @@ export function Guide(props: {
   }, [l, props.window.from]);
   /** The time at the left of what's in view. */
   const leftTime = () => props.window.from + ((scroller.current?.scrollLeft ?? 0) / ppm) * MINUTE;
-  const at = props.today ? now : leftTime();
+  const at = props.hasNow ? now : leftTime();
   /** What's drawn in a row: its programs, short ones run together. */
   const unitsIn = (programs: readonly ProgramView[]) => unitsOf(programs, props.window, ppm);
   /** What's drawn of `row` at `time`: the one on then, else the next, else the last. */
@@ -642,7 +643,10 @@ export function Guide(props: {
   // Asked to go to a row (a number typed, Now).
   useEffect(() => {
     if (!props.goTo) return;
-    moveTo({ row: Math.max(0, Math.min(l.rows - 1, props.goTo.row)), at: props.today ? Date.now() : leftTime() }, true);
+    moveTo(
+      { row: Math.max(0, Math.min(l.rows - 1, props.goTo.row)), at: props.hasNow ? Date.now() : leftTime() },
+      true,
+    );
   }, [props.goTo?.n]);
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -709,7 +713,7 @@ export function Guide(props: {
 
   // ---- Drawn ----
   const ticks: { x: number; label: string }[] = [];
-  const nowX = props.today ? xOf(now) : null;
+  const nowX = props.hasNow ? xOf(now) : null;
   for (let ms = props.window.from; ms < props.window.to; ms += 30 * MINUTE)
     ticks.push({ x: xOf(ms), label: timeOfDay(ms) });
 
@@ -742,7 +746,7 @@ export function Guide(props: {
     }
   }
   // Again as the time, the scale or the day changes, not each time rows are drawn: it measures.
-  useLayoutEffect(placeClock, [now, ppm, props.window.from, props.window.to, props.today]);
+  useLayoutEffect(placeClock, [now, ppm, props.window.from, props.window.to, props.hasNow]);
   useLayoutEffect(() => {
     const scroll = scroller.current;
     if (!scroll || typeof ResizeObserver === "undefined") return;
@@ -751,7 +755,7 @@ export function Guide(props: {
     const flag = ticksBox.current?.querySelector(".lv-now-flag");
     if (flag) observer.observe(flag);
     return () => observer.disconnect();
-  }, [props.today]);
+  }, [props.hasNow]);
 
   return (
     <>
@@ -845,7 +849,7 @@ export function Guide(props: {
                   window={props.window}
                   ppm={ppm}
                   now={now}
-                  today={props.today}
+                  today={props.hasNow}
                   width={width}
                   stop={stop?.startsWith(`${item.row}:`) ? stop : null}
                   star={data ? (props.stars.get(data.channel.id) ?? data.channel.favorite) : false}

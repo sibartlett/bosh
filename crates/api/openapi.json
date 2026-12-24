@@ -52701,6 +52701,14 @@
               "string",
               "null"
             ]
+          },
+          "session": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The live session it plays as, once it plays, so its caster's remote\ncan still ask for it and end it without the remote socket."
           }
         }
       },

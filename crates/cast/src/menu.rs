@@ -216,14 +216,15 @@ impl Casting {
         let state = self.state();
         let problem = state.problems.get(key).cloned();
         let sees = |shown_to: &HashSet<Uuid>| profile.is_some_and(|p| shown_to.contains(&p));
-        let channel_of = |channel: &Option<crate::channels::OnChannel>| {
+        let channel_of = |channel: &Option<crate::channels::OnChannel>, session: Option<Uuid>| {
             channel.as_ref().map(|c| targets::TargetChannel {
                 id: c.id,
                 name: c.name.clone(),
                 number: c.number.clone(),
+                session,
             })
         };
-        if let Some(live) = state.sessions.values().find(|live| live.device.key() == key) {
+        if let Some((session, live)) = state.sessions.iter().find(|(_, live)| live.device.key() == key) {
             let playing = match live.state {
                 PlayerState::Playing => Playing::Playing,
                 PlayerState::Paused => Playing::Paused,
@@ -239,7 +240,7 @@ impl Casting {
                 return TargetState {
                     playing,
                     title: Some(live.title.clone()),
-                    channel: channel_of(&live.channel),
+                    channel: channel_of(&live.channel, Some(*session)),
                     volume,
                     problem,
                     ..TargetState::default()
@@ -264,7 +265,7 @@ impl Casting {
                 playing: Playing::Starting,
                 work: starting.channel.is_none().then_some(starting.work),
                 title: Some(starting.title.clone()),
-                channel: channel_of(&starting.channel),
+                channel: channel_of(&starting.channel, None),
                 problem,
                 ..TargetState::default()
             };
