@@ -147,7 +147,7 @@ export function Destination({ view, shared = false }: { view: Service; shared?: 
             {result}
             <DialogFoot sticky>
               <DialogCancel>{t("notify.cancel")}</DialogCancel>
-              <DialogSave kind="secondary" ready={!!destination && !send.isPending}>
+              <DialogSave kind="secondary" ready={!!destination}>
                 {shared ? t("notify.testSave") : t("notify.save")}
               </DialogSave>
               {!shared && (

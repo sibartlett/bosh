@@ -35,7 +35,11 @@ export function buttonClass(kind: ButtonKind = "secondary", className?: string):
 type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> & {
   kind?: ButtonKind;
   icon?: IconName;
-  /** While it works: what it's doing ("Signing in…"), said in its place beside a spinner. */
+  /**
+   * While it works: what it's doing ("Signing in…"), said in its place
+   * beside a spinner. It can't be pressed, nor have focus, unless it says
+   * `aria-disabled` itself (DialogSave).
+   */
   busy?: string | false;
   ref?: Ref<HTMLButtonElement>;
   children: ReactNode;
@@ -57,7 +61,7 @@ export function Button({
       {...rest}
       type={type}
       className={buttonClass(kind, className)}
-      disabled={disabled || !!busy}
+      disabled={disabled || (!!busy && rest["aria-disabled"] === undefined)}
       aria-busy={busy ? true : rest["aria-busy"]}
     >
       {busy ? <Spinner /> : icon && <Icon name={icon} className="size-5" />}

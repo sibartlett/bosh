@@ -10,7 +10,7 @@ import { useModal } from "../ui/Dialog";
 import { routerWindow } from "./dialogHistory";
 
 /** The tab is on the entry a dialog adds. */
-const onDialogs = () => Boolean((history.state as { dialog?: string } | null)?.dialog);
+const onDialogs = () => Boolean((history.state as { dialog?: boolean } | null)?.dialog);
 /** Goes `times` through the history at once, until the first of them lands. */
 const go = (delta: number, times = 1) =>
   act(async () => {

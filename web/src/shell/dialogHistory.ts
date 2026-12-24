@@ -44,12 +44,12 @@ const onTop = () => Boolean((history.state as State)?.[MARK]);
 function here(): Entry {
   const state = history.state as State;
   if (!onTop()) return { state, url: location.href };
-  const { [MARK]: own, ...rest } = state!;
-  return { state: own === "bare" ? null : rest, url: location.href };
+  const { [MARK]: _, ...rest } = state!;
+  return { state: rest, url: location.href };
 }
 
-/** The dialog's entry over `state`, which a link within the page leaves with none. */
-const marked = (state: State) => ({ ...state, [MARK]: state ? "over" : "bare" });
+/** The dialog's entry over a page's with `state`. */
+const marked = (state: State) => ({ ...state, [MARK]: true });
 
 /** What tells an entry from its neighbors. */
 const keyOf = ({ state, url }: Entry) => JSON.stringify([state?.key, state?.idx, url]);
@@ -74,11 +74,10 @@ function overHistory() {
   let used = onTop();
   /** The page's entry under it, by `keyOf`; not known after a reload. */
   let under: string | null = null;
-  /** A step of ours on its way: off the dialog's entry, or on towards it. */
-  let moving: "off" | "on" | null = null;
-  /** A step the router asked for that waits, and whether one is on its way, for it to hear of. */
+  /** A step on its way: off the dialog's entry, on towards it, or one the router asked for and is to hear of. */
+  let moving: "off" | "on" | "through" | null = null;
+  /** A step the router asked for that waits. */
   let onward = 0;
-  let passing = false;
   const listeners = new Set<Pop>();
 
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -87,15 +86,14 @@ function overHistory() {
     clearTimeout(timer);
     timer = setTimeout(settle, ms);
   };
-  const still = () => !used && moving === null;
-
-  function step(way: "off" | "on") {
+  function step(way: "off" | "on" | "through", delta: number) {
     moving = way;
-    history.go(way === "off" ? -1 : 1);
+    history.go(delta);
     clearTimeout(lost);
     lost = setTimeout(() => {
-      // Never landed: the entry shown is the page's from here on.
       moving = null;
+      if (way === "through") return;
+      // Never landed: the entry shown is the page's from here on.
       stale = true;
       arrive();
     }, LOST_MS);
@@ -109,16 +107,15 @@ function overHistory() {
     pages = pages.slice(-1);
     stale = used = false;
     if (onward === 0) return;
-    passing = true;
-    history.go(onward);
+    const by = onward;
     onward = 0;
-    setTimeout(() => (passing = false), LOST_MS);
+    step("through", by);
   }
 
   /** Puts the history as what's open wants it: on the dialog's entry, or on the page's own. */
   function settle() {
     clearTimeout(timer);
-    if (moving !== null || passing) return;
+    if (moving !== null) return;
     const open = isOpen();
     if (onTop()) {
       used = true;
@@ -128,12 +125,12 @@ function overHistory() {
         stale = true;
         arrive();
         if (open) settleSoon(DRAWN_MS);
-      } else if (!open || pages.length > 1 || onward !== 0) step("off");
+      } else if (!open || pages.length > 1 || onward !== 0) step("off", -1);
     } else if (!used) {
       if (open) cover();
     } else if ((under !== null && keyOf(here()) !== under) || (open && pages.length === 1 && onward === 0)) {
       // A Back that skipped the page, or two quick ones: a step at a time, as how many isn't known.
-      step("on");
+      step("on", 1);
     } else arrive();
   }
 
@@ -164,10 +161,8 @@ function overHistory() {
     clearTimeout(lost);
     const ours = moving;
     moving = null;
-    if (passing) {
-      passing = false;
-      heard(event);
-    } else if (ours === "on" || onTop()) {
+    if (ours === "through") heard(event);
+    else if (ours === "on" || onTop()) {
       // On its way back to a dialog, or onto the entry of one long closed.
       settle();
     } else if (ours === "off") {
@@ -200,7 +195,7 @@ function overHistory() {
       },
       pushState(state: State, _: string, url?: string | URL | null) {
         const next = { state, url: full(url) };
-        if (still()) {
+        if (!used) {
           write("pushState", next);
           pages = [next];
           if (isOpen()) settleSoon(DRAWN_MS);
@@ -212,19 +207,19 @@ function overHistory() {
       replaceState(state: State, _: string, url?: string | URL | null) {
         const next = { state, url: full(url) };
         pages[pages.length - 1] = next;
-        if (still()) return write("replaceState", next);
+        if (!used) return write("replaceState", next);
         if (pages.length > 1) return;
         stale = true;
         if (onTop() && moving === null) write("replaceState", { ...next, state: marked(state) });
       },
       go(delta: number) {
-        if (still()) return history.go(delta);
+        if (!used) return history.go(delta);
         onward = delta;
         settle();
       },
     },
     get location() {
-      return still() ? location : new URL(now().url);
+      return !used ? location : new URL(now().url);
     },
     addEventListener: (_: "popstate", listener: Pop) => void listeners.add(listener),
     removeEventListener: (_: "popstate", listener: Pop) => void listeners.delete(listener),

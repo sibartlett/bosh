@@ -24,7 +24,6 @@ import { Button, IconButton } from "./Button";
 import { cx } from "./cx";
 import { Icon, type IconName } from "./Icon";
 import { closeModal, isOwn, showModal } from "./modal";
-import { Spinner } from "./Spinner";
 
 /** What a dialog that edits says of its changes. */
 export type Editor = {
@@ -275,28 +274,21 @@ export function DialogSave({
   ready?: boolean;
 }) {
   const dialog = use(InDialog);
-  const off = Boolean(busy) || !(ready ?? dialog?.dirty ?? true);
+  const off = Boolean(busy || dialog?.saving) || !(ready ?? dialog?.dirty ?? true);
   return (
     <Button
       kind="primary"
       type="submit"
       {...rest}
+      busy={busy}
       aria-disabled={off}
-      aria-busy={busy ? true : undefined}
       onClick={(event) => {
         // Enter in a field presses it too, so the form isn't sent either.
         if (off) event.preventDefault();
         else rest.onClick?.(event);
       }}
     >
-      {busy ? (
-        <>
-          <Spinner />
-          {busy}
-        </>
-      ) : (
-        children
-      )}
+      {children}
     </Button>
   );
 }

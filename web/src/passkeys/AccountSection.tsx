@@ -462,7 +462,6 @@ function NameDialog(props: { passkey: Passkey; onClose: () => void; onDone: (sai
       if (error instanceof Failure && error.fields.name) setProblem(error.fields.name);
     },
   });
-  const held = useHeldOpen(rename.isPending, props.onClose);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (rename.isPending) return;
@@ -472,9 +471,8 @@ function NameDialog(props: { passkey: Passkey; onClose: () => void; onDone: (sai
   const other = rename.error && !(rename.error instanceof Failure && rename.error.fields.name) ? rename.error : null;
   return (
     <Dialog
-      key={held.key}
       open
-      onClose={held.onClose}
+      onClose={props.onClose}
       title={t("passkeys.renameTitle", { name: props.passkey.name })}
       editor={{ saving: rename.isPending }}
       narrow

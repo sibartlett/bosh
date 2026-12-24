@@ -120,8 +120,6 @@ function AddProfile({ admin, onClose }: { admin: boolean; onClose: () => void })
     const value = name.trim();
     if (!value) {
       setProblem(t("profiles.addNameNeeded"));
-      const input = event.currentTarget.querySelector("input");
-      requestAnimationFrame(() => input?.focus());
       return;
     }
     setProblem(undefined);

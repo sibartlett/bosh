@@ -382,8 +382,6 @@ function MakeAccount({ onClose }: { onClose: () => void }) {
     event.preventDefault();
     if (!sign.trim()) {
       setProblem(t("make.nameNeeded"));
-      const input = event.currentTarget.querySelector("input");
-      requestAnimationFrame(() => input?.focus());
       return;
     }
     setProblem(undefined);

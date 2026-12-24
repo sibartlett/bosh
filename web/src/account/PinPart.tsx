@@ -80,14 +80,9 @@ function PinDialog(props: { profile: Profile; own: boolean; onClose: () => void;
   });
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const form = event.currentTarget;
     const now = !/^\d{4,6}$/.test(pin) ? { pin: t("pin.digits") } : pin !== again ? { again: t("pin.noMatch") } : {};
     setProblems(now);
-    if (now.pin || now.again) {
-      requestAnimationFrame(() => form.querySelector<HTMLInputElement>("[aria-invalid=true]")?.focus());
-      return;
-    }
-    save.mutate(pin);
+    if (!now.pin && !now.again) save.mutate(pin);
   };
   const held = useHeldOpen(save.isPending, props.onClose);
   const digits = (text: string) => text.replace(/\D/g, "").slice(0, 6);

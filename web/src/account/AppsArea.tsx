@@ -459,8 +459,6 @@ function NewAppPassword({ me, onClose, onMade }: { me: Me; onClose: () => void; 
     const value = name.trim();
     if (!value) {
       setProblem(t("apps.nameNeeded"));
-      const input = event.currentTarget.querySelector("input");
-      requestAnimationFrame(() => input?.focus());
       return;
     }
     setProblem(undefined);

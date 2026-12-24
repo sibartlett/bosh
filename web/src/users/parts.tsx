@@ -162,8 +162,6 @@ export function AddProfileDialog({ account, onClose }: { account: Account; onClo
     const value = name.trim();
     if (!value) {
       setProblem(t("addProfile.nameNeeded"));
-      const input = event.currentTarget.querySelector("input");
-      requestAnimationFrame(() => input?.focus());
       return;
     }
     setProblem(undefined);

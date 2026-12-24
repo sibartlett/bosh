@@ -5,7 +5,7 @@ import { routerWindow } from "./dialogHistory";
 test("a page loaded again on a dialog's entry steps off it, and shows the router its own", async () => {
   history.replaceState({ key: "before", idx: 0 }, "", "/before");
   history.pushState({ key: "page", idx: 1 }, "", "/page");
-  history.pushState({ key: "page", idx: 1, dialog: "over" }, "", "/page");
+  history.pushState({ key: "page", idx: 1, dialog: true }, "", "/page");
   const window = routerWindow();
   expect(window.history.state).toEqual({ key: "page", idx: 1 });
   expect(window.location.pathname).toBe("/page");

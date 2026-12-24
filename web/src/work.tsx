@@ -1943,10 +1943,7 @@ function EditDialog({ work, onClose }: { work: WorkDetail; onClose: () => void }
       announce(t("edit.savedFields", { title, fields: named }));
     },
     onError: (error) => {
-      if (error instanceof Failure && Object.keys(error.fields).length > 0) {
-        setErrors(error.fields);
-        requestAnimationFrame(() => form.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus());
-      }
+      if (error instanceof Failure && Object.keys(error.fields).length > 0) setErrors(error.fields);
     },
   });
   const press = () => {

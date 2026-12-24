@@ -685,9 +685,7 @@ function PassphraseDialog(props: { changing: boolean; onClose: () => void; onSet
     };
     if (now.first) now.again = undefined;
     setProblems(now);
-    if (now.first || now.again)
-      return requestAnimationFrame(() => form.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus());
-    set.mutate(first);
+    if (!now.first && !now.again) set.mutate(first);
   };
   const serverSaid = fieldError(set.error, "passphrase");
   const held = useHeldOpen(set.isPending, props.onClose);
