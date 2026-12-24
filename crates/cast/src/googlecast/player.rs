@@ -269,52 +269,47 @@ pub async fn close(address: SocketAddr, launched: &Launched, still: impl Fn() ->
             return None;
         }
         connection.request(PLATFORM, NS_RECEIVER, json!({"type": "GET_STATUS"})).await?;
-        // What it runs, said again as that changes.
-        let (transport, session) = loop {
+        // The player it runs, said again as that changes: the first may be
+        // one still closing. And what it was asked, to say what it plays.
+        let mut player: Option<(String, String)> = None;
+        let mut asked = 0;
+        let session = loop {
             let message = incoming.recv().await?;
             let p = &message.payload;
-            if message.namespace != NS_RECEIVER || p["type"] != "RECEIVER_STATUS" {
-                continue;
-            }
-            match running(p) {
-                Some(player) => break player,
-                None if loaded.is_some() => return None,
-                None => {}
+            if message.namespace == NS_RECEIVER && p["type"] == "RECEIVER_STATUS" {
+                let runs = running(p);
+                if let Some(loaded) = loaded {
+                    break runs.map(|(_, session)| session).filter(|session| session == loaded)?;
+                }
+                if runs == player {
+                    continue;
+                }
+                player = runs;
+                if let Some((transport, _)) = &player {
+                    if !connection.open(transport).await {
+                        return None;
+                    }
+                    asked = connection.request(transport, NS_MEDIA, json!({"type": "GET_STATUS"})).await?;
+                }
+            } else if let Some((_, session)) = &player
+                && message.namespace == NS_MEDIA
+                && p["requestId"] == asked
+            {
+                // While it loads, its state is idle with another beside it.
+                let idle = |s: &Value| s["playerState"] == "IDLE" && s["extendedStatus"].is_null();
+                if p["type"] != "MEDIA_STATUS" || !statuses(p).all(idle) {
+                    return None;
+                }
+                break session.clone();
             }
         };
-        let ours = match loaded {
-            Some(loaded) => session == *loaded,
-            None => plays_nothing(&connection, &mut incoming, &transport).await?,
-        };
-        if ours && still() {
+        if still() {
             connection.request(PLATFORM, NS_RECEIVER, json!({"type": "STOP", "sessionId": session})).await;
         }
         connection.close();
         Some(())
     };
     let _ = tokio::time::timeout(within, closing).await;
-}
-
-/// Whether nothing plays or loads in the player at `transport`; `None` once
-/// the connection has ended.
-async fn plays_nothing(
-    connection: &Connection,
-    incoming: &mut mpsc::Receiver<Incoming>,
-    transport: &str,
-) -> Option<bool> {
-    if !connection.open(transport).await {
-        return None;
-    }
-    let asked = connection.request(transport, NS_MEDIA, json!({"type": "GET_STATUS"})).await?;
-    loop {
-        let message = incoming.recv().await?;
-        let p = &message.payload;
-        if message.namespace == NS_MEDIA && p["requestId"] == asked {
-            // While it loads, its state is idle with another beside it.
-            let idle = |s: &Value| s["playerState"] == "IDLE" && s["extendedStatus"].is_null();
-            return Some(p["type"] == "MEDIA_STATUS" && statuses(p).all(idle));
-        }
-    }
 }
 
 /// The LOAD request for `media`.

@@ -3998,10 +3998,9 @@ impl Playback {
         if !converting(&state).any(|s| s.id == session && holds(s)) {
             return false;
         }
-        // Past the streams' limit, whether the play converts video isn't
-        // known: there's room for it either way.
         let (others, video) = count_conversions(converting(&state).filter(|s| s.id != session));
-        others < streams && video < videos
+        // Past the streams' limit, the play converts no video or has room to.
+        others < streams && (limit == Limit::Conversions || video < videos)
     }
 
     /// How many people are watching now: the profiles with a live session,
@@ -4238,11 +4237,12 @@ fn conversions_limit(
             .map(|s| s.id)
             .collect()
     };
-    if running.len() >= streams {
-        return Err(PlayError::LimitReached { limit: Limit::Conversions, sessions: own(false) });
-    }
+    // The narrower first: past both, only a video conversion's end makes room.
     if method.converts_video() && running.iter().filter(|s| s.method.converts_video()).count() >= videos {
         return Err(PlayError::LimitReached { limit: Limit::VideoConversions, sessions: own(true) });
+    }
+    if running.len() >= streams {
+        return Err(PlayError::LimitReached { limit: Limit::Conversions, sessions: own(false) });
     }
     Ok(())
 }

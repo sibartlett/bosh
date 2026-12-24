@@ -310,6 +310,12 @@ impl Casting {
         true
     }
 
+    /// Gives up the titles `profile` is casting to the device of `key`, not
+    /// playing yet.
+    pub(crate) fn give_up_titles(&self, key: &str, profile: Uuid) {
+        give_up(&self.state(), key, profile, |_, channel| !channel);
+    }
+
     /// The channel `channel` that `profile` moves back to the device of
     /// `key`, by the cast `asked`, before it has gone from there: its session.
     /// It plays on, and what it was moving to is given up in the same look.

@@ -231,7 +231,9 @@ export default function CastRemote(props: {
     if (attempt.n === 0 && phaseRef.current.kind === "playing") return;
     // Moving, the server says whether it plays there still: its answer comes in one step with the other devices' stop.
     const playsThere = target?.state.channel?.id === channel && target.state.playing !== "idle";
-    if (attempt.n === 0 && playsThere && !leaving.current.length) {
+    // On a page reached again it has moved by then: what the others play since isn't this move's.
+    if (attempt.n === 0 && playsThere && (props.opened?.again || !leaving.current.length)) {
+      leaving.current = [];
       setPhase({ kind: "playing" });
       if (props.opened?.replaces) void stopSession(props.opened.replaces, true);
       return;
@@ -398,7 +400,9 @@ export default function CastRemote(props: {
     if (!to) return;
     setPanel(null);
     if (to.id === channel && phase.kind === "playing") return;
-    props.onSwitch(to.id, { name: to.name, number: to.number, logo: to.logo, group: to.group, device });
+    // Chosen as this one moves: it stops where that moved from.
+    const moveFrom = leaving.current.length ? { moveFrom: leaving.current } : {};
+    props.onSwitch(to.id, { name: to.name, number: to.number, logo: to.logo, group: to.group, device, ...moveFrom });
   };
   // With no connection to send Stop over, its live session is ended: the device has nothing more to play. Not while
   // it starts a channel, which has no session yet.
@@ -416,6 +420,10 @@ export default function CastRemote(props: {
     if (untold) tellWhy(untold);
     untold = null;
   }, []);
+  /** This browser's own session, handed over for the cast to end, which isn't made. */
+  const endReplaced = () => {
+    if (props.opened?.replaces) void stopSession(props.opened.replaces, true);
+  };
   /**
    * Stops the device, and those the channel moves here from, then does
    * `next`. While one may play on, the remote stays instead and says why.
@@ -440,6 +448,7 @@ export default function CastRemote(props: {
     stopping.current = false;
     const waiting = unshown.current;
     unshown.current = null;
+    if (uncast) endReplaced();
     if (!failed || (!leaving.current.length && (nothingToStop(failed) || waiting?.answer.kind === "stopped"))) {
       stopped.current = true;
       if (waiting) stopAgain(waiting.answer);
@@ -472,6 +481,7 @@ export default function CastRemote(props: {
     if (phase.kind !== "listing" || leaving.current.length) return void stopThen(closeStopped);
     // Nothing is cast yet, and closed, nothing will be.
     void stopDevice().catch(() => undefined);
+    endReplaced();
     closeStopped();
   };
   // Never both: it plays here once the device has stopped.

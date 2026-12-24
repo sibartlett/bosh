@@ -1416,6 +1416,28 @@ test("Stop as the connection is lost with a channel's move stays, as the first d
   expect(sent.some((s) => s.route === "POST /api/v1/cast/channel")).toBe(true);
 });
 
+/** The remote of the den, on a page loaded again after Seven was moved there from the kitchen. */
+async function movedThenLoaded(targets: object[]) {
+  const sockets = remoteSockets();
+  const sent = signedIn({ "POST /api/v1/cast/channel": () => started(seven, "t-den") });
+  start("/live/watch/ch101?on=t-den", { state: { moveFrom: ["t-kitchen"] } });
+  const socket = await connected(sockets, targets);
+  expect(await screen.findByText("Playing on")).toBeTruthy();
+  return { socket, casts: sent.filter((s) => s.route === "POST /api/v1/cast/channel") };
+}
+
+test("a page loaded again after a move that didn't come to be moves the channel still", async () => {
+  const { casts } = await movedThenLoaded([playing(kitchen), den]);
+  expect(casts.map((c) => c.body)).toEqual([{ device: "t-den", channel: "ch101", moves_from: ["t-kitchen"] }]);
+});
+
+test("a page loaded again after a move leaves alone what the first device plays since", async () => {
+  const { socket, casts } = await movedThenLoaded([playing(kitchen), playing(den)]);
+  expect(casts).toHaveLength(0);
+  await userEvent.click(screen.getByRole("button", { name: "Stop Seven on Living Room Apple TV" }));
+  expect(stopped(socket)).toEqual(["t-den"]);
+});
+
 test("a channel moved back before it has moved is the server's to keep at the first device, in one step", async () => {
   const { socket, move, sent } = await movingToTheDen();
   await userEvent.click(screen.getByRole("button", { name: "Playing on Living Room Apple TV: choose where it plays" }));

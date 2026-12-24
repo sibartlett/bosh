@@ -101,8 +101,7 @@ export function LiveRoute() {
     if (!channel) return;
     const search = new URLSearchParams(location.search);
     const state = (location.state as WatchOpened | null) ?? null;
-    // Reached again (a page loaded, back or forward), a move was made then: what its device plays since isn't its.
-    const opened = state && how === "POP" ? { ...state, moveFrom: undefined } : state;
+    const opened = state && how === "POP" ? { ...state, again: true } : state;
     const open = () => openLive(channel, opened, whereToWatch(channel, search, watching));
     if (!waitsForList(channel, search, watching)) {
       setWaiting(false);

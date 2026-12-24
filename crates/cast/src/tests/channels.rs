@@ -1061,6 +1061,43 @@ async fn a_channel_moved_back_before_it_has_moved_plays_on_and_the_second_device
 }
 
 #[tokio::test]
+async fn at_the_streams_limit_another_channel_takes_the_place_of_one_still_starting_on_the_device() {
+    let s = setup().await;
+    s.provider("Antenna", &["Seven", "Nine"], 2).await;
+    let (seven, nine) = (s.channel("Seven").await, s.channel("Nine").await);
+    let (tv, mut sent, _say, knobs) = s.device_and_knobs().await;
+    s.rules.0.lock().unwrap().insert(ALEX.profile, LiveLimit { streams: 1, ..LiveLimit::none() });
+    knobs.silent.store(true, Ordering::SeqCst);
+    let alex = alex();
+    let (first, second) = tokio::join!(s.cast(&alex, &tv, seven), async {
+        next(&mut sent, "LOAD").await;
+        knobs.silent.store(false, Ordering::SeqCst);
+        s.cast(&alex, &tv, nine).await
+    });
+    assert!(matches!(first, Err(ChannelError::Cast(CastError::Superseded))), "{first:?}");
+    assert_eq!(s.tuning.sessions_of(ALEX.profile), [second.unwrap().session]);
+}
+
+#[tokio::test]
+async fn a_remote_ending_its_channels_session_gives_up_no_channel_chosen_there_since() {
+    let s = setup().await;
+    s.provider("Antenna", &["Seven", "Nine"], 2).await;
+    let (seven, nine) = (s.channel("Seven").await, s.channel("Nine").await);
+    let (tv, mut sent, _say, knobs) = s.device_and_knobs().await;
+    let sam = sam();
+    let first = s.cast(&sam, &tv, seven).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    knobs.opening.send_replace(true);
+    let (second, ()) = tokio::join!(s.cast(&sam, &tv, nine), async {
+        next(&mut sent, "LAUNCH").await;
+        s.tuning.leave(SAM.profile, first.session, true).unwrap();
+        s.casts_become(0).await;
+        knobs.opening.send_replace(false);
+    });
+    assert_eq!(s.tuning.sessions_of(SAM.profile), [second.unwrap().session]);
+}
+
+#[tokio::test]
 async fn at_the_streams_limit_a_channel_still_starting_at_one_device_moves_to_another() {
     let s = setup().await;
     s.provider("Antenna", &["Seven"], 1).await;

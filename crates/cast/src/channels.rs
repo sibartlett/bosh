@@ -371,8 +371,8 @@ impl Casting {
         // viewer, unless the caller's own moves here.
         let replaces = cast.replaces.or_else(|| self.channel_on(&key, caster.profile).map(|(session, _)| session));
         // The profile's streams: its live sessions and its plays, but the
-        // ones this one takes the place of: the session it replaces and a
-        // film cast to this device. Over the limit, the same channel cast
+        // ones this one takes the place of: the session it replaces, a film
+        // cast to this device and a channel starting on it. Over the limit, the same channel cast
         // to another device counts as moving here: it stops once this plays.
         // So does what's on the devices it moves from, starting there even.
         let (same_channel, on_device): (HashMap<Uuid, String>, HashSet<Uuid>) = {
@@ -388,7 +388,12 @@ impl Casting {
                     .map(|(s, live)| (*s, live.device.key()))
                     .chain(Self::starting_on(&state, &cast.moves_from, caster.profile, asked.id))
                     .collect(),
-                mine.filter(|(_, live)| live.device.key() == key).map(|(s, _)| *s).collect(),
+                mine.filter(|(_, live)| live.device.key() == key)
+                    .map(|(s, _)| *s)
+                    .chain(
+                        Self::starting_on(&state, std::slice::from_ref(&key), caster.profile, asked.id).map(|(s, _)| s),
+                    )
+                    .collect(),
             )
         };
         let counted = |s: &Uuid| Some(*s) != replaces && !on_device.contains(s);
@@ -889,10 +894,11 @@ impl ChannelFollowing {
         // Why the viewer ended, once it's known: `true`, it's ended.
         let ended_why = |gone: Gone| match gone {
             // Its caster ended the session itself: its remote's Stop,
-            // without the device menu, which gives up what they start there
-            // too.
+            // without the device menu, which gives up a title they start
+            // there too. A channel there isn't: it may be one they chose
+            // after stopping this one.
             Gone::Ended(EndReason::Left) => {
-                casting.stop_asked(&following.key, caster.profile);
+                casting.give_up_titles(&following.key, caster.profile);
                 Over::Stopped(true)
             }
             Gone::Ended(reason) => match StopReason::of(&reason, caster.profile) {

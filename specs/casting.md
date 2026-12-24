@@ -150,7 +150,7 @@ home video, track, album, artist, playlist, show or season), or a channel:
   as the new one starts because the server has no room for both (one video
   conversion at a time).
 - A new cast the server has no conversion left for, by its limits
-  ([playback.md](playback.md#limits)), ends the device's old one first,
+  ([playback.md](playback.md#the-transcoder)), ends the device's old one first,
   whichever profile cast it, if that makes room. No other playback ends for
   it. The device stops then, and the old cast isn't put back should the new
   one not play.
@@ -354,7 +354,8 @@ As built (`crates/cast/src/channels.rs`; `POST /cast/channel` and
   with the live session it plays as (`state.channel.session`), and only it
   can change channel or volume there. Its caster ending that session (`DELETE
   /live/sessions/{id}`, as a remote without its connection does) stops the
-  device as Stop does, with what the profile starts there.
+  device as Stop does, but for a channel they start there meanwhile, which
+  goes on.
 - Channels cast to Google Cast and AirPlay devices only: the account's own
   Bosh players aren't offered one yet, so Watch plays here when Play goes
   to one.
