@@ -402,10 +402,9 @@ scripts.
 Each part has a narrow interface, in one Rust workspace. Phases 0 to 1b
 started with these crates: `db`, `context`, `catalog`, `scan`, `metadata`,
 `accounts`, `playback`, `jobs`, `api`, `integrations`, `sources-api`,
-`sources-local`, `transcoder-api` and `transcoder`. A later part starts as a
-module of the crate nearest it, when its phase begins, and becomes a
-crate of its own once its boundary has held through that phase, so
-interfaces settle before they're split.
+`sources-local`, `transcoder-api` and `transcoder`. A later part with a clear
+boundary starts as a crate of its own, as `live`, `cast`, `automation` and
+`moving-in` did.
 
 The table has every crate, and the parts still to come, marked
 *planned* or *under consideration*. "Talks to" names the main ones, not

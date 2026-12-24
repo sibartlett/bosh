@@ -384,8 +384,9 @@ The message's shape is in [api.md](api.md#web-push-messages).
 
 - Written in the profile's language, from the server's translations, at
   the time it's sent.
-- **Linked** to what it's about: the episode, the connection, the backup
-  page, the session to sign out.
+- **Linked** to the page for what it's about: the movie or show, a
+  finished move's report, the backup page or, for a connection, a
+  library's folder, an account or a session, the page that lists them.
 - **Never** a secret, a stream address, another profile's viewing, or a
   path a member couldn't see. Email, ntfy and Discord carry the title and
   body only. A push, encrypted for its browser, adds what the web client
