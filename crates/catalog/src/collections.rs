@@ -27,6 +27,10 @@ const READ_AT_ONCE: usize = 2;
 /// How many changes to rows are kept for a listener that's behind.
 pub(crate) const ROWS_KEPT: usize = 256;
 
+/// How many times a smart list made manual finds its titles again, as some
+/// go each time: a scan could take titles away for minutes.
+pub(crate) const FOUND_AGAIN_AT_MOST: usize = 5;
+
 /// The library of the collection `id`, when it's a row: on Home or its
 /// library's home.
 async fn row_of(tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>, id: Uuid) -> Result<Option<Uuid>, CatalogError> {
@@ -804,7 +808,7 @@ impl Catalog {
         let (by, access) = change.by.unwrap_or_default();
         let made_manual = matches!(change.rule, Some(None));
         let Some(mut before) = self.collection(id).await? else { return Ok(None) };
-        let mut looked_again = false;
+        let mut found_again = 0;
         let (mut tx, kept) = loop {
             // Made manual, it would hold nothing, and its rule be lost.
             if let Some(problem) = before.unreadable.take_if(|_| made_manual) {
@@ -843,11 +847,12 @@ impl Catalog {
                 let there = in_library(&mut tx, before.library, &kept).await?;
                 kept.retain(|w| there.contains(w));
                 // One gone may be here as another by now (merged into its
-                // duplicate): found again, once, then left out.
-                if looked_again || kept.len() == found {
+                // duplicate): found again, and left out only when titles go
+                // each time.
+                if found_again == FOUND_AGAIN_AT_MOST || kept.len() == found {
                     break (tx, kept);
                 }
-                looked_again = true;
+                found_again += 1;
             }
         };
         let now = self.context.now_ms();

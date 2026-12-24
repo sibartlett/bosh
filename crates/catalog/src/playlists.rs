@@ -11,6 +11,7 @@ use std::collections::HashSet;
 
 use uuid::Uuid;
 
+use crate::collections::FOUND_AGAIN_AT_MOST;
 use crate::rules::{RulePlace, RuleProblem, RuleScope, SmartRule};
 use crate::{Access, Catalog, CatalogError, MoveTo, invalid};
 
@@ -200,7 +201,7 @@ impl Catalog {
         let title = title.map(clean_title).transpose()?;
         let made_a_list = matches!(rule, Some(None));
         let Some(mut before) = self.playlist(profile, id).await? else { return Ok(None) };
-        let mut looked_again = false;
+        let mut found_again = 0;
         let (mut tx, kept) = loop {
             // Made a list, it would hold nothing, and its rule be lost.
             if let Some(problem) = before.unreadable.take_if(|_| made_a_list) {
@@ -223,11 +224,12 @@ impl Catalog {
             if same {
                 let kept = still_there(&mut tx, access, &found).await?;
                 // One gone may be here as another by now (merged into its
-                // duplicate): found again, once, then left out.
-                if looked_again || kept.len() == found.len() {
+                // duplicate): found again, and left out only when titles go
+                // each time.
+                if found_again == FOUND_AGAIN_AT_MOST || kept.len() == found.len() {
                     break (tx, kept);
                 }
-                looked_again = true;
+                found_again += 1;
             }
         };
         // It's that list already.
