@@ -45,6 +45,7 @@ import {
   recordingLine,
   recordingsKey,
   rulesQuery,
+  scheduledBy,
   scheduleQuery,
   unrecord,
   whenWords,
@@ -163,6 +164,12 @@ function undoOf(
 ): DoneNote["undo"] {
   const oneOff = rule && (rule.kind === "program" || rule.kind === "movie");
   const again = stopped ? t("rec.undoneStop", { title: r.title }) : t("rec.undoneRecord", { title: r.title });
+  /** What to say of what the schedule has for it now. */
+  const saidOf = (back: Recording | null) => {
+    // Nothing on the schedule for it (the library has it, or the schedule's still being worked out).
+    if (!back) return t("rec.undonePutBack", { title: r.title });
+    return back.state === "conflict" ? t("rec.undoneWillMiss", { title: r.title }) : again;
+  };
   if (oneOff) {
     if (rule.profile !== context.profile) return undefined;
     const was = rule;
@@ -170,7 +177,7 @@ function undoOf(
       said: again,
       run: async () => {
         if (stopped) await stopFinished(r);
-        return call(
+        const made = await call(
           api.POST("/api/v1/live/rules", {
             body: {
               kind: was.kind,
@@ -186,18 +193,14 @@ function undoOf(
             },
           }),
         );
+        return saidOf(await scheduledBy(made));
       },
     };
   }
   if (!r.rule) return undefined;
   return {
     said: again,
-    run: async () => {
-      const back = await putBack(r);
-      // Nothing on the schedule for it (the library has it, or the schedule's still being worked out).
-      if (!back) return t("rec.undonePutBack", { title: r.title });
-      return back.state === "conflict" ? t("rec.undoneWillMiss", { title: r.title }) : again;
-    },
+    run: async () => saidOf(await putBack(r)),
   };
 }
 

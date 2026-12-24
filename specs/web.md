@@ -1711,7 +1711,8 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   - Coming up's Don't record, Skip this one and Stop say so at its top
     with Undo: a one-off's rule is made again; a series' airing is put
     back (`POST /live/recordings/{id}/restore`), and a stopped one records
-    the rest. Undo waits a few seconds for a stop to finish.
+    the rest. Undo waits a few seconds for a stop to finish, and says so
+    when what it put back will be missed.
   - The recordings folder's field is empty while the folder is the
     default (`recordings_folder_set`), so saving it unchanged keeps the
     default rather than pinning its path.

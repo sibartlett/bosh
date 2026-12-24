@@ -185,6 +185,20 @@ export async function stopFinished(recording: Pick<Recording, "id">): Promise<vo
   }
 }
 
+/**
+ * What the schedule has for a rule just made, which the server works out
+ * before it answers; null for nothing, or a schedule that can't be read
+ * (the rule's made either way).
+ */
+export async function scheduledBy(rule: Pick<Rule, "id">): Promise<Recording | null> {
+  try {
+    const schedule = await scheduleQuery.queryFn();
+    return schedule.items.find((r) => r.rule === rule.id) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** A day as the schedule names it: "Today", "Tomorrow", "Thursday" or "Thursday, December 4". */
 export function dayName(ms: number, now = Date.now()): string {
   const days = daysFrom(now, ms);
