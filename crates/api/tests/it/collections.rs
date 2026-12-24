@@ -389,7 +389,7 @@ fn severance(number: i64) -> Guess {
 async fn a_rule_about_watching_judges_a_show_alike_wherever_its_read() {
     let s = server().await;
     // Severance's first two episodes in TV; those and its third in TV 4K.
-    let mut libraries = Vec::new();
+    let (mut libraries, mut locations) = (Vec::new(), Vec::new());
     for (n, name, episodes) in [(1_u8, "TV", 1..=2), (2, "TV 4K", 1..=3)] {
         let library = s
             .catalog
@@ -414,6 +414,7 @@ async fn a_rule_about_watching_judges_a_show_alike_wherever_its_read() {
             s.catalog.add_copy(library.locations[0].id, part, &severance(number)).await.unwrap();
         }
         libraries.push(library.library.id);
+        locations.push(library.locations[0].id);
     }
     let (tv, tv_4k) = (libraries[0], libraries[1]);
     let show: Uuid =
@@ -440,6 +441,8 @@ async fn a_rule_about_watching_judges_a_show_alike_wherever_its_read() {
     }
     let limits = format!("/api/v1/profiles/{}/limits", KID.profile);
     s.ok("sam", Method::PUT, &limits, Some(json!({ "hidden": ["Scary"] }))).await;
+    // TV's drive is away: the show still plays, from TV 4K.
+    s.catalog.set_reachable(locations[0], false).await.unwrap();
 
     // A collection of TV's for each state, on Home and on TV's home, and a
     // playlist of each profile's own.
@@ -477,6 +480,12 @@ async fn a_rule_about_watching_judges_a_show_alike_wherever_its_read() {
             let home = s.ok(who, Method::GET, "/api/v1/home", None).await;
             let my_list = home["rows"].as_array().unwrap().iter().find(|r| r["kind"] == "my_list").unwrap();
             assert_eq!(my_list["items"][0]["left"], left, "My List's badge for {who}, with {hidden:?} hidden");
+            let listing = s.ok(who, Method::GET, &format!("/api/v1/libraries/{tv}/works"), None).await;
+            // What a card says of the show here, a card says anywhere.
+            let card = |item: &Value| ["left", "copies", "available"].map(|said| item[said].clone());
+            let listed = card(&listing["items"][0]);
+            assert_eq!(listed[2], json!(true), "{listing}");
+            assert_eq!(card(&my_list["items"][0]), listed, "My List's card for {who}, with {hidden:?} hidden");
             for (n, (title, _, filter)) in states.into_iter().enumerate() {
                 let expected = if n == holds { names(&["Severance"]) } else { vec![] };
                 let at = format!("{title} for {who}, with {hidden:?} hidden");
@@ -494,6 +503,7 @@ async fn a_rule_about_watching_judges_a_show_alike_wherever_its_read() {
                     if let Some(row) = row {
                         assert_eq!(row["items"][0]["id"], json!(show));
                         assert_eq!(row["items"][0]["left"], left, "its badge in {uri}: {at}");
+                        assert_eq!(card(&row["items"][0]), listed, "its card in {uri}: {at}");
                     }
                 }
             }

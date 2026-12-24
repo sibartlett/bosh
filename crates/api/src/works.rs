@@ -215,10 +215,11 @@ struct RowAccess {
     /// The libraries whose works the rows hold: those Home doesn't hide,
     /// or the one whose home it is.
     here: Access,
-    /// All the profile sees. A show is judged by its episodes in every
-    /// library seen, whichever rows it's in, so a smart collection finds
-    /// what its own page does and a card says what it says elsewhere
-    /// (catalog.md#a-shows-watch-state).
+    /// All the profile sees, by which a work in them is judged, whichever
+    /// rows it's in: a smart collection finds what its own page does
+    /// (catalog.md#a-shows-watch-state), and a card says what it says
+    /// elsewhere, of what's been watched and whether it plays
+    /// (catalog.md#availability-and-wants).
     all: Access,
 }
 
@@ -243,7 +244,7 @@ async fn home_features(
         return Ok(Vec::new());
     }
     let ids: Vec<_> = arrivals.iter().map(|arrival| arrival.work).collect();
-    let mut summaries = state.catalog.work_summaries(&access.here, &ids).await?;
+    let mut summaries = state.catalog.work_summaries(&access.all, &ids).await?;
     let works = ids.iter().filter_map(|id| summaries.remove(id)).collect();
     let mut items: HashMap<_, _> =
         cards(state, profile, &access.all, works, true).await?.into_iter().map(|work| (work.id, work)).collect();
@@ -314,7 +315,8 @@ async fn my_list(
     beyond: bool,
 ) -> Result<Option<HomeRow>, CatalogError> {
     let listed = state.catalog.my_list(&access.here, profile, None, MY_LIST_ON_HOME, false).await?;
-    let items = cards(state, profile, &access.all, listed.items, false).await?;
+    let listed: Vec<Uuid> = listed.items.iter().map(|w| w.id).collect();
+    let items = crate::collections::in_order(state, profile, &access.all, &listed).await?;
     let room = usize::try_from(MY_LIST_ON_HOME).unwrap_or(usize::MAX).saturating_sub(items.len());
     let not_here: Vec<_> = if beyond && room > 0 {
         state.catalog.listed_titles(profile).await?.into_iter().take(room).map(crate::not_here::card).collect()
@@ -368,7 +370,7 @@ async fn coming_soon(
     }
     let shows: Vec<Uuid> = coming.iter().map(|c| c.show).collect();
     // Shows' cards with their backdrops: a card is 16:9, as Continue Watching's.
-    let summaries = state.catalog.work_summaries(&access.here, &shows).await?.into_values().collect();
+    let summaries = state.catalog.work_summaries(&access.all, &shows).await?.into_values().collect();
     let shows: HashMap<Uuid, WorkInfo> = crate::libraries::cards(state, profile, &access.all, summaries, true)
         .await?
         .into_iter()
@@ -426,7 +428,7 @@ async fn pinned_rows(
     let with_recent = libraries.iter().filter(|l| untouched_in.contains(&l.id) || without_built_in(l));
     let others: Vec<catalog::Collection> = pinned.iter().filter(|c| !untouched(c)).cloned().collect();
     let ((mut recent, read), mut works) = tokio::try_join!(
-        recently_added(state, language, &access.here, with_recent),
+        recently_added(state, language, &access.all, with_recent),
         state.catalog.row_works(&access.all, profile, &others, ROW_AT_MOST),
     )?;
     let mut rows = Vec::new();
@@ -511,7 +513,7 @@ async fn with_cards(
         rows.iter().flat_map(|(_, works)| works).copied().filter(|id| !read.contains_key(id)).collect();
     if !unread.is_empty() {
         let unread: Vec<Uuid> = unread.into_iter().collect();
-        read.extend(state.catalog.work_summaries(&access.here, &unread).await?);
+        read.extend(state.catalog.work_summaries(&access.all, &unread).await?);
     }
     if read.is_empty() {
         return Ok(Vec::new());
