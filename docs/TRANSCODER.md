@@ -2002,7 +2002,8 @@ that went away, say), the frame is grabbed as it is.
     it.
   - After 12 seconds of that (3 for an address), FFmpeg reads the whole file beside it, and the
     first to be done counts: each block is a seek, which a cloud's drive or an
-    address may take longer over than the file.
+    address may take longer over than the file. A whole read that an error
+    cuts short is used only where the Cues give nothing.
   - Where the Cues can't give it ([FFmpeg fallback](#ffmpeg-fallback)),
     FFmpeg reads the whole file at once. That ends with the job's request, so
     the job fails where it takes more than the minute: a big file on a slow

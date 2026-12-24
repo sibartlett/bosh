@@ -1184,29 +1184,32 @@ impl Extractor {
         source: &TextSource,
         out: &Path,
     ) -> ApiResult<()> {
-        let TextSource::Embedded(index) = *source else { return self.whole_ass(input, source, out).await };
+        let TextSource::Embedded(index) = *source else {
+            return self.whole_ass(input, source, out).await.map(|_| ());
+        };
         // Not `out`: a run that is stopped may still write for a moment.
         let part = out.with_extension("whole");
-        let whole = async {
-            self.whole_ass(input, source, &part).await?;
-            Ok(tokio::fs::rename(&part, out).await?)
+        let whole = self.whole_ass(input, source, &part);
+        let made = match self.sooner_ass(input, self.text_track_alone(input, media, index), whole, out).await {
+            Ok(true) => tokio::fs::rename(&part, out).await.map_err(ApiError::from),
+            made => made.map(|_| ()),
         };
-        let made = self.sooner_ass(input, self.text_track_alone(input, media, index), whole, out).await;
         let _ = tokio::fs::remove_file(&part).await;
         made
     }
 
-    /// The ASS of a track of `input` at `out`: FFmpeg's of the track `alone`,
-    /// or that `whole` makes, whichever is there first ([`Self::extract_ass`]).
+    /// Whichever is there first ([`Self::extract_ass`]): the ASS of the track
+    /// `alone`, written to `out`, or the one `whole` writes ([`Self::whole_ass`];
+    /// `true`). One a read error cut short is used only where there is no other.
     async fn sooner_ass(
         &self,
         input: &Found,
         alone: impl Future<Output = ApiResult<Option<PathBuf>>>,
-        whole: impl Future<Output = ApiResult<()>>,
+        whole: impl Future<Output = ApiResult<bool>>,
         out: &Path,
-    ) -> ApiResult<()> {
+    ) -> ApiResult<bool> {
         tokio::pin!(whole, alone);
-        let mut failed = None;
+        let mut over = None;
         // Its blocks are asked for one at a time there.
         let wait = if crate::source::is_remote(&input.path) { self.alone_wait / 4 } else { self.alone_wait };
         let track = match tokio::time::timeout(wait, &mut alone).await {
@@ -1215,9 +1218,9 @@ impl Extractor {
                 biased;
                 track = &mut alone => track?,
                 read = &mut whole => match read {
-                    Ok(()) => return Ok(()),
-                    Err(err) => {
-                        failed = Some(err);
+                    Ok(true) => return Ok(true),
+                    read => {
+                        over = Some(read);
                         alone.await?
                     }
                 },
@@ -1229,19 +1232,20 @@ impl Extractor {
             cmd.args(["-loglevel", "error", "-y", "-copyts"]).args(MEDIA_INPUT_OPTIONS);
             cmd.arg("-i").arg(input_arg(&track)).args(["-map", "0:0", "-c:s", "ass", "-f", "ass"]).arg(out);
             match run_capture(cmd, ALONE_TIME).await {
-                Ok(_) => return Ok(()),
+                Ok(_) => return Ok(false),
                 Err(err) => tracing::debug!("subtitles of {} read whole: {err:?}", input.path.display()),
             }
         }
-        match failed {
-            Some(err) => Err(err),
-            None => whole.await,
+        match over {
+            Some(read) => read.map(|_| true),
+            None => whole.await.map(|_| true),
         }
     }
 
     /// The subtitle track `source` of `input` written as ASS to `out` by
-    /// FFmpeg, which reads the whole file the track is in.
-    async fn whole_ass(&self, input: &Found, source: &TextSource, out: &Path) -> ApiResult<()> {
+    /// FFmpeg, which reads the whole file the track is in: whether it read it to
+    /// its end (it exits as if all were well where a read error cuts it short).
+    async fn whole_ass(&self, input: &Found, source: &TextSource, out: &Path) -> ApiResult<bool> {
         let beside = match source {
             TextSource::Embedded(_) => None,
             TextSource::File(path) => {
@@ -1269,7 +1273,8 @@ impl Extractor {
         }
         cmd.args(["-c:s", "ass", "-f", "ass"]).arg(out);
         let run = run_capture(cmd, Duration::from_secs(20 * 60));
-        self.prober.unless_unread(beside.as_ref().unwrap_or(input), &Waiting::new(Waits::Player), run).await.map(|_| ())
+        let ran = self.prober.unless_unread(beside.as_ref().unwrap_or(input), &Waiting::new(Waits::Player), run).await;
+        ran.map(|(_, log)| Unread::in_log(&log).is_none())
     }
 
     /// Text track `index` of a Matroska file, read through its Cues and copied
@@ -1501,17 +1506,18 @@ fn add_fonts(part: &Path, dir: &Path) -> std::io::Result<()> {
     let mut names: Vec<_> =
         kept.iter().filter_map(|font| Some(font.file_name()?.to_string_lossy().into_owned())).collect();
     for font in fonts(part)? {
-        let data = std::fs::read(&font)?;
-        if !kept.iter().any(|kept| std::fs::read(kept).is_ok_and(|kept| kept == data)) {
+        let (size, data) = (std::fs::metadata(&font)?.len(), std::fs::read(&font)?);
+        let same = |kept: &PathBuf| {
+            std::fs::metadata(kept).is_ok_and(|kept| kept.len() == size) && std::fs::read(kept).is_ok_and(|k| k == data)
+        };
+        if !kept.iter().any(same) {
             let name = format!("{}.{}", names.len(), font_extension(&font.to_string_lossy()));
             std::fs::rename(&font, dir.join("fonts").join(&name))?;
             names.push(name);
         }
     }
-    if names.len() > kept.len() {
-        write_atomically(&dir.join("index.json"), &serde_json::to_vec(&names).unwrap_or_default())?;
-    }
-    Ok(())
+    // Even if none is new: the last time may have ended before this.
+    write_atomically(&dir.join("index.json"), &serde_json::to_vec(&names).unwrap_or_default())
 }
 
 /// The extension a font is saved with: its own when it's a font's.
@@ -4450,13 +4456,24 @@ Hi
     }
 
     /// A stand-in for FFmpeg in `dir` that logs as [`stand_in_ffmpeg`]'s does,
-    /// and writes a word to its output.
+    /// and writes to its output whether it read a track `alone` or the film
+    /// `whole`. Once there is a file `cut` in `dir`, it says of the film that it
+    /// couldn't read it on.
     fn writing_ffmpeg(dir: &Path) -> PathBuf {
-        let log = dir.join("ffmpeg.log").display().to_string();
+        let [log, cut] = ["ffmpeg.log", "cut"].map(|name| dir.join(name).display().to_string());
+        let error = "[in#0/matroska,webm @ 0x5580] Error during demuxing: Input/output error";
         program(
             dir,
-            &format!("echo \"$@\" >> '{log}'\nfor last; do :; done\necho whole > \"$last\""),
-            &format!("echo %* >> \"{log}\"\nfor %%a in (%*) do set \"last=%%~a\"\necho whole> \"%last%\""),
+            &format!(
+                "echo \"$@\" >> '{log}'\nfor last; do :; done\n\
+                 case \"$*\" in *.text.mks*) echo alone > \"$last\"; exit 0;; esac\n\
+                 echo whole > \"$last\"\nif [ -e '{cut}' ]; then echo '{error}' >&2; fi"
+            ),
+            &format!(
+                "echo %* >> \"{log}\"\nfor %%a in (%*) do set \"last=%%~a\"\n\
+                 echo %*| findstr .text.mks >nul && (echo alone> \"%last%\"& exit /b 0)\n\
+                 echo whole> \"%last%\"\nif exist \"{cut}\" echo {error}>&2\nexit /b 0"
+            ),
         )
     }
 
@@ -4562,6 +4579,24 @@ Hi
         share.answers(true);
         let alone = dir.path().join("subtitles").join(format!("{key}_2_0.text.mks"));
         eventually(|| alone.exists()).await;
+
+        // One a read error cuts short isn't taken for the whole track.
+        std::fs::write(dir.path().join("cut"), b"").unwrap();
+        share.answers(false);
+        let burned = {
+            let (extractor, file, ass) = (extractor.clone(), file.clone(), ass.clone());
+            let track = TextSource::Embedded(4);
+            tokio::spawn(async move { extractor.extract_ass(&file, &starts_at(0), &track, &ass).await })
+        };
+        let part = ass.with_extension("whole");
+        eventually(|| burned.is_finished() || std::fs::read(&part).is_ok_and(|ass| !ass.is_empty())).await;
+        share.answers(true);
+        burned.await.unwrap().unwrap();
+        assert_eq!(std::fs::read_to_string(&ass).unwrap().trim(), "alone");
+        // Where there is no other, it is better than none.
+        let (name, _) = movie_at(&extractor, dir.path(), "unplaced", &unplaced_movie());
+        extractor.extract_ass(&Found::now(Path::new(&name)), &media, &track, &ass).await.unwrap();
+        assert_eq!(std::fs::read_to_string(&ass).unwrap().trim(), "whole");
     }
 
     /// The film's start isn't guessed: where neither the server nor a probe
