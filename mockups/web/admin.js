@@ -423,6 +423,8 @@
     setOtherDraft: (d) => {
       otherDraft = d;
     },
+    // The dialog just opened edits, with its foot's Save.
+    editing: (...a) => editing(...a),
     closeDialog: () => dialog.close(),
     dialogEl: () => dialog,
     closeX: () => closeX,
@@ -1616,7 +1618,7 @@
   function openDialog(html, wide = true) {
     returnFocus = document.activeElement;
     dialog.classList.toggle("wide", wide);
-    dialog.onclick = null;
+    dialog.onclick = dialog.oninput = dialog.onchange = null;
     dialog.innerHTML = html;
     dialog.showModal();
   }
@@ -1777,6 +1779,33 @@
   function refreshSave() {
     dialog.querySelector("[data-save]")?.setAttribute("aria-disabled", String(!isDirty()));
   }
+  // A dialog another file draws that edits in its own form: its foot stays
+  // in view, Save waits until a control differs from how it opened, and
+  // backing out with changes asks. `ready`: it opens with something to save
+  // already (a password made up for you).
+  function editing({ ready = false } = {}) {
+    const foot = dialog.querySelector(".dialog-foot"),
+      save = foot.querySelector(".btn.primary");
+    foot.classList.add("dialog-save");
+    const controls = () => [...dialog.querySelectorAll("input, select, textarea")];
+    const valueOf = (c) => (["checkbox", "radio"].includes(c.type) ? c.checked : c.value);
+    const first = new Map(controls().map((c) => [c, valueOf(c)]));
+    const dirty = () => controls().some((c) => first.has(c) && first.get(c) !== valueOf(c));
+    const draw = () => save.setAttribute("aria-disabled", String(!ready && !dirty()));
+    otherDraft = { dirty };
+    dialog.oninput = dialog.onchange = draw;
+    draw();
+  }
+  // Off, Save does nothing; nor does Enter in a field, which presses it.
+  dialog.addEventListener(
+    "click",
+    (e) => {
+      if (!e.target.closest(".dialog-save .btn.primary[aria-disabled=true]")) return;
+      e.preventDefault();
+      e.stopPropagation();
+    },
+    true,
+  );
   function clearMetaError(key) {
     const input = dialog.querySelector("#meta-" + key);
     if (!input || input.getAttribute("aria-invalid") !== "true") return;
@@ -1892,7 +1921,7 @@
       : `${esc(possessive(draft.film[1].replace(/ \(\d{4}\)$/, ""), "’"))} ${draft.kind === "meta" ? "details" : "artwork"}`;
     askFocus = document.activeElement;
     ask.innerHTML = `<h2 id="ask-discard-title">Discard changes?</h2>
-      <p class="dialog-lede" id="ask-discard-body">Your changes to ${what} aren’t saved.</p>
+      <p class="dialog-lede" id="ask-discard-body">Your changes ${what ? `to ${what} ` : ""}aren’t saved.</p>
       <div class="dialog-foot end"><button type="button" class="btn quiet" data-ask-keep>Keep editing</button><button type="button" class="btn danger" data-ask-discard>Discard changes</button></div>`;
     ask.showModal();
     ask.querySelector("[data-ask-keep]").focus();
@@ -2032,7 +2061,8 @@
   document.addEventListener("click", (e) => {
     const t = e.target;
     if (t.closest(".adm-dialog [data-close]")) {
-      if ((draft || otherDraft) && dialog.contains(t)) tryClose();
+      // A Save that only closes, in the mockup, isn't backing out.
+      if ((draft || otherDraft) && dialog.contains(t) && !t.closest(".btn.primary")) tryClose();
       else t.closest("dialog").close();
       return;
     }

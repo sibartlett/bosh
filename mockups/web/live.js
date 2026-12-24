@@ -2266,6 +2266,14 @@
         <button type="button" class="lv-btn quiet" data-lv-close>Cancel</button><button class="lv-btn primary" data-lv-save-rule="${r.id || ""}" data-program="${p?.id || ""}">${isNew ? (r.kind === "series" ? "Record the series" : "Record") : "Save"}</button></div>
     </form>`;
     dlg.dataset.back = "#live/recordings/rules";
+    // One being edited is saved once something changes; a new one can be at once.
+    const form = dlg.querySelector("form"),
+      save = dlg.querySelector("[data-lv-save-rule]"),
+      chosen = () =>
+        JSON.stringify([...form.elements].map((c) => (/checkbox|radio/.test(c.type) ? c.checked : c.value)));
+    const opened = chosen();
+    form.oninput = () => save.setAttribute("aria-disabled", String(!isNew && chosen() === opened));
+    form.oninput();
     dlg.querySelectorAll("[name=lv-kind]").forEach(
       (x) =>
         (x.onchange = () => {
@@ -3879,6 +3887,7 @@
       return;
     }
     const save = t.closest("[data-lv-save-rule]");
+    if (save?.getAttribute("aria-disabled") === "true") return e.preventDefault();
     if (save) {
       e.preventDefault();
       const pid = save.dataset.program;

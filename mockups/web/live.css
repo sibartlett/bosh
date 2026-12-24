@@ -93,6 +93,10 @@
   background: var(--color-well);
   color: var(--color-ink);
 }
+.lv-btn[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.6;
+}
 .lv-icon-btn[aria-disabled="true"] {
   color: var(--color-faint);
   cursor: default;
