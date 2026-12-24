@@ -110,7 +110,7 @@ export function limitsServer(
                 sees: false,
                 reasons: [
                   { against: false, text: "It's in Movies." },
-                  { against: true, text: "It's rated 12A (12 and over), above Kids' 9." },
+                  { against: true, text: "It's rated 12A, for 12 and over, above Kids' 9." },
                 ],
               },
             ]

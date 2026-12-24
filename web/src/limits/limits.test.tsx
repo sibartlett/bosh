@@ -415,7 +415,7 @@ test("What Kids sees: the count, the limits in two groups leading to where each 
   await userEvent.type(within(still).getByRole("searchbox", { name: "Check a title" }), "Tenet");
   await userEvent.click(await within(still).findByRole("button", { name: /Tenet/ }));
   expect(await within(still).findByText("Hidden from Kids")).toBeTruthy();
-  expect(within(still).getByText("It's rated 12A (12 and over), above Kids' 9.")).toBeTruthy();
+  expect(within(still).getByText("It's rated 12A, for 12 and over, above Kids' 9.")).toBeTruthy();
 });
 
 test("a child's profile never asks for labels, limits or what anyone sees", async () => {
