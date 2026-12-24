@@ -1209,8 +1209,9 @@ What it shows and in what order comes with the work from the server:
 - **Waiting for a match**: a work titled as its files' names say tells
   administrators it isn't matched yet, named from its file (or folder),
   with the way to Needs a match; to others its details are on the way.
-  Its More, and its card's Manage, then hold only Choose the match and Scan
-  its folder. Choose the match is also there when Needs a match can't say:
+  Of the administrators' ways to put a title right, its More and its
+  card's Manage then hold only Choose the match and Scan its folder, not
+  Edit details or Choose artwork. Choose the match is also there when Needs a match can't say:
   more wait than the newest 200 it's read from, or it can't be had.
 - **Seasons and episodes** for a show: seasons as their posters (tabs
   when a season has none), opening on the

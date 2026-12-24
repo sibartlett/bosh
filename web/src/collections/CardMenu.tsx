@@ -236,7 +236,9 @@ export function CardWithMenu({
     onPointerDown: (event) => {
       window.clearTimeout(held.current?.timer);
       held.current =
-        event.pointerType === "touch" ? { timer: window.setTimeout(openHeld, LONG_PRESS_MS), down: true, opened: false } : null;
+        event.pointerType === "touch"
+          ? { timer: window.setTimeout(openHeld, LONG_PRESS_MS), down: true, opened: false }
+          : null;
     },
     onPointerUp: letGo,
     onPointerCancel: letGo,
