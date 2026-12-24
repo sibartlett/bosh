@@ -49704,7 +49704,7 @@
           },
           "retried": {
             "type": "boolean",
-            "description": "It was asked to be tried again since."
+            "description": "It's being tried again, or was since. One asked for that was done\nsince, or gone, isn't."
           },
           "title": {
             "type": [

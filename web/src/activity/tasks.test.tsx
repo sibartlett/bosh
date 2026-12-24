@@ -1659,7 +1659,24 @@ test("Past runs: Try them again keeps its place in the row, whether it goes or s
   expect(document.activeElement).toBe(which);
   expect(await screen.findByText("Heat: tried again")).toBeTruthy();
   expect(screen.getByText(/^Ronin: the file couldn't be read/)).toBeTruthy();
+  // Nor once the list is opened again.
+  await userEvent.click(which);
+  await userEvent.click(which);
+  expect(await screen.findByText(/^Ronin: the file couldn't be read/)).toBeTruthy();
   expect(screen.queryByRole("button", { name })).toBeNull();
+});
+
+test("Past runs: a file gone since isn't offered to be tried again", async () => {
+  const read = run("playback.probe", { id: "gone", done: 40, failed: 1 });
+  const gone = { item: "f", title: null, path: null, error: "ffprobe", retried: false, again: false };
+  signedIn({
+    "GET /api/v1/jobs/runs": () => ({ status: 200, body: { items: [read] } }),
+    "GET /api/v1/jobs/runs/gone/items": () => ({ status: 200, body: { run: read, retries: true, items: [gone] } }),
+  });
+  start("/activity/tasks");
+  await userEvent.click(await screen.findByRole("button", { name: "Which" }));
+  expect(await screen.findByText(/the file couldn't be read/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Try the files that failed again/ })).toBeNull();
 });
 
 test("a row that moves group stays busy, keeps focus, and says what went wrong in its new place", async () => {

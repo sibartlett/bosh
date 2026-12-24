@@ -586,7 +586,8 @@ pub(crate) struct RunItemView {
     path: Option<String>,
     /// Why it couldn't be done; null for one done.
     error: Option<String>,
-    /// It was asked to be tried again since.
+    /// It's being tried again, or was since. One asked for that was done
+    /// since, or gone, isn't.
     retried: bool,
     /// For seek previews: a later run of the same job named it again the
     /// same night, so it's one of its run's `done_again` or `failed_again`.
