@@ -1256,6 +1256,8 @@ async fn a_search_for_programs_keeps_to_its_filters() {
         ("isFavorite=false", &["News 24"]),
         ("filters=IsUnplayed", &["BBC One", "News 24"]),
         ("filters=IsPlayed", &[]),
+        ("filters=IsFavoriteOrLikes", &["BBC One"]),
+        ("isFavorite=false&filters=IsFavoriteOrLikes", &[]),
     ];
     s.finds(WEB, &token, &table.map(|(asked, found)| (format!("{channels}&{asked}"), found))).await;
     let table = [("isFavorite=true", &["BBC One"][..]), ("isFavorite=false", &[])];

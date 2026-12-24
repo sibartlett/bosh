@@ -785,9 +785,10 @@ impl<'a> Asks<'a> {
     pub(crate) async fn of(jellyfin: &Jellyfin, q: &'a Q) -> JfResult<Option<Self>> {
         // Nothing but Live TV's own view holds them.
         let elsewhere = q.get("ParentId").is_some_and(|parent| parse(parent) != Some(view_id(jellyfin)));
-        // Nor are they rated, nor folders.
+        // Nor are they liked, nor folders.
         let Traits { played, resumable, favorite, likes, dislikes, favorite_or_likes } = Traits::of(q);
-        let never = likes || dislikes || items::of_folders(q) == Some(true);
+        let both = favorite_or_likes && favorite == Some(false);
+        let never = likes || dislikes || both || items::of_folders(q) == Some(true);
         let years: Vec<i64> = q.list("Years").iter().filter_map(|y| y.parse().ok()).collect();
         let unread = years.is_empty() && !q.list("Years").is_empty();
         if elsewhere || never || unread || items::of_works_only(q) {
@@ -867,10 +868,10 @@ impl<'a> Asks<'a> {
             && !parse(&item.id).is_some_and(|id| self.except.contains(&id))
     }
 
-    /// Whether it asks for more than kinds, which the guide is read by.
+    /// Whether it asks more of a program than its kinds, which the guide is
+    /// read by, and to be no favorite, as none is.
     fn beyond_kinds(&self) -> bool {
         self.of_works()
-            || self.favorite.is_some()
             || self.country.is_some()
             || self.season.is_some()
             || !(self.genres.is_empty() && self.years.is_empty() && self.ratings.is_empty() && self.except.is_empty())
@@ -1222,7 +1223,7 @@ pub(crate) async fn search_programs(
 ) -> JfResult<QueryResult<LiveItem>> {
     let (offset, limit) = items::offset_and_limit(asks.q, items::LIMIT_AT_MOST);
     let (start, limit) = (usize::try_from(offset).unwrap_or(0), limit.max(1));
-    let (Some(tuning), Some(seeing)) = (jellyfin.tuning(), seeing(caller)) else {
+    let (Some(tuning), Some(seeing), false) = (jellyfin.tuning(), seeing(caller), asks.favorite == Some(true)) else {
         return Ok(QueryResult::new(Vec::new(), 0, start));
     };
     let judged = asks.beyond_kinds();
