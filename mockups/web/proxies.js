@@ -3,7 +3,7 @@
 // front of Bosh, whose forwarded headers it believes. The owner edits it;
 // other administrators read it; the config file, when it sets the list, wins.
 // Loaded after places.js, whose Network page draws this section first.
-// ?proxies=empty|list|adding|bad|catchall|wide|home|public|internet|suggest|docker|file|filesuggest|env|flag|admin picks the scene.
+// ?proxies=empty|list|adding|bad|catchall|wide|home|public|internet|suggest|docker|file|filesuggest|env|flag|admin|silent picks the scene.
 (() => {
   const A = window.boshAdmin;
   const { svg } = A,
@@ -27,6 +27,7 @@
     ["env", "Set by the environment"],
     ["flag", "Set by a flag"],
     ["admin", "Another administrator"],
+    ["silent", "Removing one that says nothing"],
   ];
   const asked = new URLSearchParams(location.search).get("proxies");
   const scene = SCENES.some((s) => s[0] === asked) ? asked : "list";
@@ -64,7 +65,7 @@
     // This browser's own request: it reaches Bosh through the proxy at 127.0.0.1, which
     // forwards 192.168.1.20; the server believes that only while 127.0.0.1 is on the list.
     // With nothing on the list, the empty scene's browser comes directly.
-    you: ["empty", "docker"].includes(scene)
+    you: ["empty", "docker", "silent"].includes(scene)
       ? { peer: "192.168.1.20", forwarded: "" }
       : { peer: "127.0.0.1", forwarded: "192.168.1.20" },
   };
@@ -363,7 +364,12 @@
         if (!last) return remove();
         return A.askFirst({
           title: `Stop trusting ${esc(addr)}?`,
-          body: `<p>Requests came through it ${esc(last)}. Without it, everyone who reaches Bosh through it seems to be at ${esc(addr)} (${esc(kind(addr).toLowerCase())}).</p>`,
+          body: `<p>Requests came through it ${esc(last)}. Without it, everyone who reaches Bosh through it seems to be at ${esc(addr)} (${esc(kind(addr).toLowerCase())}).</p>${
+            // This one says nothing of where people are.
+            RP.scene === "silent" && addr === "127.0.0.1"
+              ? "<p>It doesn’t say where people are, so everyone through it then counts as home, even when they’re away.</p>"
+              : ""
+          }`,
           confirm: `Stop trusting ${esc(addr)}`,
           onConfirm: remove,
         });
@@ -374,6 +380,10 @@
     if (["bad", "catchall", "wide", "home", "public"].includes(RP.scene) && !RP.opened) {
       RP.opened = true;
       submit(RP.value);
+    }
+    if (RP.scene === "silent" && !RP.opened) {
+      RP.opened = true;
+      document.querySelector("[data-rp-remove]")?.click();
     }
     if (RP.scene === "adding" && !RP.opened) {
       RP.opened = true;

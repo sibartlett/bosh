@@ -5748,7 +5748,7 @@ putting a proxy in front of Bosh and seeing everyone as one address.
 `proxies.js` and `proxies.css`; the mock's **Reverse proxies** group picks
 the scene, and `?proxies=` opens each (`empty`, `list`, `adding`, `bad`,
 `catchall`, `wide`, `home`, `public`, `internet`, `suggest`, `docker`,
-`file`, `filesuggest`, `env`, `flag`, `admin`).
+`file`, `filesuggest`, `env`, `flag`, `admin`, `silent`).
 
 **Settings → Network** opens with it, after the address's summary
 ([Bosh's address](#boshs-address)), as a section headed **Reverse
@@ -5806,7 +5806,10 @@ own address through the proxies listed here, and through no others."
   icon: "On the internet, confirmed by Simon on Dec 9".
 - **Removing** a row that has seen no request is immediate. One that has
   asks first ("Stop trusting 127.0.0.1?", that everyone who reaches Bosh
-  through it then seems to be at that address).
+  through it then seems to be at that address). When everyone through it
+  would then count as home ([remote.md](specs/remote.md#named-proxies) says
+  when), a second sentence says so (`silent`): "It doesn't say where people
+  are, so everyone through it then counts as home, even when they're away."
 - **The suggestion**: when forwarded requests arrive from a nearby
   address not on the list (the server has noticed one in the last day),
   a notice on `tint-soft` with the proxy icon follows the

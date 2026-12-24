@@ -83,6 +83,9 @@ pub(crate) struct TrustedProxy {
     /// When a request last came through it since the server started,
     /// milliseconds since 1970.
     last_request: Option<i64>,
+    /// Off the list, everyone who comes through it would count as at home:
+    /// it sends no forwarded header, and its own address counts as home.
+    home_if_removed: bool,
     /// For one on the internet: who confirmed it, and when.
     confirmed: Option<ProxyConfirmed>,
 }
@@ -250,10 +253,18 @@ async fn settle(state: &AppState, proxies: &Proxies, noticed: Option<IpAddr>) {
     }
 }
 
+/// Whether a request straight from `ip`, with no forwarded header, counts as
+/// at home: as [`crate::tailscale::recognize_home`] and playback tell it.
+async fn home_when_direct(state: &AppState, ip: IpAddr, home: &places::Home) -> bool {
+    let path_home = crate::tailscale::direct_from_home(state, ip).await.then_some(true);
+    places::network::counts_home(path_home, Some(ip), home) == Some(true)
+}
+
 /// The list as `owner` (whether the one asking is the owner) sees it, for
 /// a request from `client`.
 async fn view(state: &AppState, proxies: &Proxies, owner: bool, client: &Client) -> Response {
-    let home = home_networks(&crate::places::home(state));
+    let at = crate::places::home(state);
+    let home = home_networks(&at);
     let owner_name = state.accounts.owner_name().await.unwrap_or_else(|err| {
         tracing::warn!("the owner's name couldn't be read: {err}");
         None
@@ -274,12 +285,17 @@ async fn view(state: &AppState, proxies: &Proxies, owner: bool, client: &Client)
             }
             None => None,
         };
+        let mut home_if_removed = false;
+        for peer in entry.sends_none {
+            home_if_removed = home_if_removed || home_when_direct(state, peer, &at).await;
+        }
         listed.push(TrustedProxy {
             network: entry.network.to_string(),
             place: place_of_network(&entry.network, &home),
             prefix: (!entry.network.is_one()).then_some(entry.network.prefix()),
             ipv6: entry.network.address().is_ipv6(),
             last_request: entry.last_request,
+            home_if_removed,
             confirmed,
         });
     }

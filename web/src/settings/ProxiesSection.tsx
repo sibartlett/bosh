@@ -213,6 +213,7 @@ function Body({ proxies, setSaved }: { proxies: Proxies; setSaved: (saved: boole
               place: placeIn(stopping.place),
             })}
           </p>
+          {stopping.home_if_removed && <p>{t("network.proxies.stop.home")}</p>}
         </AskFirst>
       )}
     </div>

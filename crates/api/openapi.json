@@ -53242,7 +53242,8 @@
         "required": [
           "network",
           "place",
-          "ipv6"
+          "ipv6",
+          "home_if_removed"
         ],
         "properties": {
           "confirmed": {
@@ -53255,6 +53256,10 @@
                 "type": "null"
               }
             ]
+          },
+          "home_if_removed": {
+            "type": "boolean",
+            "description": "Off the list, everyone who comes through it would count as at home:\nit sends no forwarded header, and its own address counts as home."
           },
           "ipv6": {
             "type": "boolean"
