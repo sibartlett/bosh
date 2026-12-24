@@ -756,6 +756,10 @@ finds none.
   - Each type is found, filtered and sorted as in a search for it alone. In a
     library (`ParentId`) that's its titles and collections, with no box sets or
     playlists.
+  - Shuffled, all of them follow one shuffle. On a page past the first,
+    something in `ExcludeItemIds` that the app hasn't shown keeps its place:
+    it's left out, the page is that much shorter, and the total still counts
+    it.
   - When the collections, box sets, playlists or channels can't be read, the
     server logs a warning and answers with the rest.
 - **Live TV with other types** is otherwise left out: with no `SearchTerm`,

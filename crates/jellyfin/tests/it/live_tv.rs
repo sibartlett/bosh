@@ -1884,6 +1884,13 @@ async fn a_search_that_finds_a_page_of_titles_leaves_room_for_each_other_type() 
         }
         assert_eq!(sorted(&shown), sorted(whole));
     }
+    // One not yet shown keeps its place past the start, so the rest keep theirs.
+    let random = format!("{mixed}&sortBy=Random");
+    s.items(WEB, &token, &format!("{random}&limit=60")).await;
+    let page = s.items(WEB, &token, &format!("{random}&startIndex=60&limit=20")).await;
+    let left = page[5]["Id"].as_str().unwrap();
+    let rest = s.items(WEB, &token, &format!("{random}&startIndex=60&limit=20&excludeItemIds={left}")).await;
+    assert_eq!(names(&rest), [&names(&page)[..5], &names(&page)[6..]].concat());
     // Far past the end, none.
     let past = s.get(WEB, &token, &format!("{mixed}&startIndex=9223372036854775807&limit=100")).await;
     assert_eq!((&past["Items"], &past["TotalRecordCount"]), (&json!([]), &json!(138)));
