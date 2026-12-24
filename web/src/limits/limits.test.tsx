@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { stopTv, turnOnTv } from "../shell/tv";
 import { events, serve, start, type Handler } from "../testing";
-import { ageOf, birthdayAge, countryInWords, nextBirthday, ratingFor } from "./data";
+import { ageOf, birthdayAge, countryInWords, nextBirthday, ratingFor, ratingWithin } from "./data";
 import { forgetLabelsOpened, labelsLine } from "./Labels";
 import { forgetSeesOpened } from "./SeesPanel";
 import { limitsServer, ratings } from "./testing";
@@ -65,6 +65,12 @@ function signedIn(routes: Record<string, Handler>, who: unknown = owner, librari
   });
 }
 
+/** A country whose youngest rating isn't for all ages. */
+const portugal = {
+  country: "PT",
+  ratings: [3, 4, 6, 12, 14, 16, 18].map((age) => ({ rating: `M/${age}`, age })),
+};
+
 const puts = (sent: { route: string; body: unknown }[], id = KIDS) =>
   sent.filter((s) => s.route === `PUT /api/v1/profiles/${id}/limits`).map((s) => s.body as Record<string, unknown>);
 const kidsPage = `/settings/users/a/${ACCOUNT}/${KIDS}`;
@@ -118,6 +124,25 @@ test("an age limit comes down to an age, however it's set", () => {
     ],
   };
   expect(ratingFor(gb, 20)).toBe("18");
+  // None is within an age below a country's youngest, though one to pick there must be.
+  expect([0, 2, 3, 21].map((age) => ratingWithin(portugal, age))).toEqual([null, null, "M/3", "M/18"]);
+  expect(ratingFor(portugal, 0)).toBe("M/3");
+});
+
+test("an age's readout names no rating where a country's youngest is past it (#491)", async () => {
+  const held = async (age: number) => {
+    const routes = {
+      ...limitsServer(KIDS, { age: { how: "age", age } }).routes,
+      "GET /api/v1/limits/ratings": () => ({ status: 200, body: { items: [...ratings.items, portugal] } }),
+    };
+    signedIn(routes, { ...owner, server: { country: "PT" } });
+    start(kidsPage);
+    const said = (await screen.findByText(`Kids is held to age ${age}.`)).parentElement?.textContent;
+    cleanup();
+    return said?.trim();
+  };
+  expect(await held(0)).toBe("Kids is held to age 0.");
+  expect(await held(3)).toBe("Kids is held to age 3. About M/3 in Portugal.");
 });
 
 test("a birthday's age goes up as its month begins in the server's time zone, as the server says it (#223)", async () => {
@@ -390,7 +415,7 @@ test("What Kids sees: the count, the limits in two groups leading to where each 
   await userEvent.type(within(still).getByRole("searchbox", { name: "Check a title" }), "Tenet");
   await userEvent.click(await within(still).findByRole("button", { name: /Tenet/ }));
   expect(await within(still).findByText("Hidden from Kids")).toBeTruthy();
-  expect(within(still).getByText("It's rated 12A (12 and over), above Kids's 9.")).toBeTruthy();
+  expect(within(still).getByText("It's rated 12A, for 12 and over, above Kids' 9.")).toBeTruthy();
 });
 
 test("a child's profile never asks for labels, limits or what anyone sees", async () => {
@@ -418,7 +443,7 @@ test("What … sees shows the age line as the server words it, dates and all (#2
   vi.useRealTimers();
   const server = limitsServer(KIDS, { age: { how: "birthday", month: 4, year: 2017 } });
   const said =
-    "Works rated for age 9 and under (PG in the UK). Goes up with Kids's birthday: 10 on April 1, 2027, and the limit ends at 21.";
+    "Works rated for age 9 and under (PG in the UK). Goes up with Kids' birthday: 10 on April 1, 2027, and the limit ends at 21.";
   signedIn({
     ...server.routes,
     [`GET /api/v1/profiles/${KIDS}/sees`]: () => ({

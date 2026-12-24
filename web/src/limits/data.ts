@@ -104,17 +104,22 @@ export function nextBirthday(month: number, year: number, now: Month): { at: Dat
 }
 
 /**
- * The highest rating of a system at or under an age, else its youngest. Of
- * several for the same age, the one whose name carries it ("MA15+" over
- * "M"), else the first listed ("C" over "D" in Mexico), as the server picks.
+ * The highest rating of a system at or under an age, if it has one:
+ * Portugal's youngest is M/3. Of several for the same age, the one whose
+ * name carries it ("MA15+" over "M"), else the first listed ("C" over "D"
+ * in Mexico), as the server picks.
  */
-export function ratingFor(system: RatingSystem | undefined, age: number): string | null {
-  if (!system?.ratings.length) return null;
-  const under = system.ratings.filter((r) => r.age <= age);
+export function ratingWithin(system: RatingSystem | undefined, age: number): string | null {
+  const under = system?.ratings.filter((r) => r.age <= age) ?? [];
   const oldest = under.at(-1)?.age;
-  if (oldest === undefined) return system.ratings[0]?.rating ?? null;
+  if (oldest === undefined) return null;
   const at = under.filter((r) => r.age === oldest);
   return (at.find((r) => namesAge(r.rating, oldest)) ?? at[0])?.rating ?? null;
+}
+
+/** The rating to pick for an age, where one must be: the one within it (`ratingWithin`), else the system's youngest. */
+export function ratingFor(system: RatingSystem | undefined, age: number): string | null {
+  return ratingWithin(system, age) ?? system?.ratings[0]?.rating ?? null;
 }
 
 /** Whether a rating's name carries `age` as a number of its own ("12A", "FSK 16"; not "R"). */

@@ -498,6 +498,19 @@ mod tests {
         assert_eq!(rating_countries().len(), 29);
     }
 
+    /// The web client picks alike (`ratingWithin`, web/src/limits/data.ts).
+    #[test]
+    fn no_countrys_rating_said_for_an_age_is_past_it() {
+        for country in rating_countries() {
+            let ages: Vec<u8> = ratings_of(country).into_iter().map(|o| o.age).collect();
+            for age in 0..=AGE_AT_MOST {
+                let said = rating_for(country, age).and_then(|r| limit_age(country, &r));
+                assert_eq!(said, ages.iter().copied().filter(|a| *a <= age).max(), "{country} at {age}");
+            }
+        }
+        assert_eq!(rating_for("PT", 2), None, "its youngest is M/3");
+    }
+
     #[test]
     fn a_systems_ratings_by_age_and_who_has_a_rating() {
         let us_tv: Vec<String> = ratings_by_age("US", "show").into_iter().map(|o| o.rating).collect();

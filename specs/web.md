@@ -2514,6 +2514,19 @@ confirmed web-client session:
 - A word changes case only where its language's entry says so
   (`Show {{label, lowercase}}`); a sentence about one of a few things (a
   work's field saved, a subtitle color) is an entry of its own for each.
+- Whose something is goes through one formatter in English's entries:
+  `{{name, possessive}} limits` is "Priya's limits", and "Kids' limits"
+  for a name ending in s. `possessive(mark: ’)` takes the apostrophe the
+  entry's others are, and `possessiveEnding` gives the ending alone, after
+  a name in markup of its own. The server's catalogs have `possessive`
+  too, and both tests read one list of names
+  (`crates/i18n/tests/possessives.json`). Another language's entries don't
+  ask for it: they word it their own way.
+- Countries within a sentence about a limit ("PG in the UK") are the
+  server's words, read from its catalog as the client is built
+  (`limits.sees.in` in `crates/i18n/locales/en.json`), so the limits
+  editor and What … sees name them alike. One with no words there goes by
+  its code.
 - The areas seen only on pages loaded on demand (`player`, `settings`,
   `setup`, `backups`, `account`, `users`, `limits`) come with those
   pages rather than with the first load: `withWords` fetches them beside

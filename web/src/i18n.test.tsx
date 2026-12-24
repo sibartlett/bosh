@@ -439,7 +439,6 @@ describe("whose something is", () => {
 
   it("adds only an apostrophe to a name ending in s (DESIGN.md#the-limits-editor)", () => {
     expect(limits("Kids")).toBe("Kids' limits");
-    expect(limits("KIDS")).toBe("KIDS' limits");
     expect(limits("Priya")).toBe("Priya's limits");
     // The apostrophe the entry's others are.
     expect(downloads("Kids")).toBe("Kids’");
@@ -452,8 +451,11 @@ describe("whose something is", () => {
     expect(warned("films.example.rs")).toBe("The phone warned about <mono>films.example.rs</mono>’ certificate");
   });
 
-  it("leaves names ending in other letters or scripts whole", () => {
-    for (const name of ["Aleš", "Ales\u030C", "Strauß", "Νίκος", "Борис", "小明", "نور", "R2-D2", "Kids 2", "Max", ""])
-      expect(limits(name)).toBe(`${name}'s limits`);
+  it("ends every name as the server ends it, other letters and scripts included", () => {
+    // The server's test's list too (crates/i18n/src/lib.rs), so the two keep one rule.
+    const list = readFileSync(`${here}../../crates/i18n/tests/possessives.json`, "utf8");
+    const names = Object.entries(JSON.parse(list) as Record<string, string>);
+    expect(names.length).toBeGreaterThan(0);
+    for (const [name, whose] of names) expect(limits(name)).toBe(`${whose} limits`);
   });
 });

@@ -361,6 +361,24 @@ fn check_says_why_in_order() {
 }
 
 #[test]
+fn whose_limits_they_are_is_said_as_the_name_ends() {
+    let limits = Limits { age: Some(AgeLimit::Age { age: 9 }), ..Limits::default() };
+    let own = |age: u8, name: &str| {
+        let v = check(&checked(Some(age), &[], &[(1, "Movies")]), name, &limits, None, NOW);
+        v.reasons.last().unwrap().text.to_string()
+    };
+    assert_eq!(own(8, "Kids"), "It's rated 8, for 8 and over, within Kids' 9.");
+    assert_eq!(own(12, "Kids"), "It's rated 12, for 12 and over, above Kids' 9.");
+    assert_eq!(own(12, "Robin"), "It's rated 12, for 12 and over, above Robin's 9.");
+    let work = checked(Some(12), &[], &[(1, "Movies")]);
+    let v = check(&work, "Mila", &Limits::default(), Some((&limits, "Alexis")), NOW);
+    assert_eq!(
+        v.reasons.last().unwrap().text.to_string(),
+        "Alexis' own limits come first. It's rated 12, for 12 and over, above Alexis' 9."
+    );
+}
+
+#[test]
 fn a_summary_says_each_limit() {
     let library = Library { id: Uuid::from_u128(1), name: "Kids Movies".into(), kind: "movies".into() };
     let kids = Limits {
@@ -378,7 +396,7 @@ fn a_summary_says_each_limit() {
         lines,
         [
             "Only Kids Movies.",
-            "Works rated for age 9 and under (PG in the UK). Goes up with Kids's birthday: 10 on March 1, 2027, and the limit ends at 21.",
+            "Works rated for age 9 and under (PG in the UK). Goes up with Kids' birthday: 10 on March 1, 2027, and the limit ends at 21.",
             "No unrated works, unless a label shows them.",
             "Never anything labeled Scary.",
             "Also works labeled Family Night, whatever their rating.",

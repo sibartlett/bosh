@@ -1066,9 +1066,11 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   would be without `Accept-Language`.
 - The server's words are in its catalogs, `crates/i18n/locales/<language>.json`,
   in i18next's format (nested keys, `{{name}}` for what goes in,
-  `_one`/`_other` for counts), built into the binary; a word a language
-  lacks is English's. What clients decide by is never translated: `code`,
-  `details.why` (`offline`, `transcoder_down`…), enum values.
+  `{{name, possessive}}` for whose something is, by the client's rule
+  ([web.md](web.md#languages)), `_one`/`_other` for counts), built into
+  the binary; a word a language lacks is English's. What clients decide
+  by is never translated: `code`, `details.why` (`offline`,
+  `transcoder_down`…), enum values.
 - **Reasons are codes the client words.** Why something didn't work, and
   what it found, is sent as a stable code with what goes in its words,
   never as words: a connection's reason and an open's facts (`reason`

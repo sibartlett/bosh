@@ -7,7 +7,8 @@ name: Web
 # types here) and its tests, which cover the site's Worker serving its media.
 # Then navigation in both builds, the site and its published guides.
 # On pull requests and pushes to main that change the client, the
-# document or the words the demo repeats, and by hand.
+# document, the words the demo repeats or the names the client and the
+# server both test, and by hand.
 on:
   pull_request:
     paths:
@@ -16,6 +17,7 @@ on:
       - site/**
       - crates/api/openapi.json
       - crates/i18n/locales/en.json
+      - crates/i18n/tests/possessives.json
       - package.json
       - bun.lock
       - .prettierrc.json5
@@ -29,6 +31,7 @@ on:
       - site/**
       - crates/api/openapi.json
       - crates/i18n/locales/en.json
+      - crates/i18n/tests/possessives.json
       - package.json
       - bun.lock
       - .prettierrc.json5
