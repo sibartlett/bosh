@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT s.rating_key, s.person, t.work_id AS \"work!: Uuid\", t.copy_id AS \"copy: Uuid\",\n                      s.views, s.last_viewed, s.position, s.rating\n               FROM moving_in_states s JOIN moving_in_titles t\n                 ON t.run_id = s.run_id AND t.rating_key = s.rating_key\n               WHERE s.run_id = ?1 AND s.brought = 0 AND t.found = 'found' AND t.work_id IS NOT NULL\n               ORDER BY s.person LIMIT ?2",
+  "query": "SELECT s.rating_key, s.person, t.work_id AS \"work!: Uuid\", t.copy_id AS \"copy: Uuid\",\n                      s.views, s.last_viewed, s.position, s.rating\n               FROM moving_in_titles t CROSS JOIN moving_in_states s\n                 ON t.run_id = s.run_id AND t.rating_key = s.rating_key\n               WHERE s.run_id = ?1 AND s.brought = 0 AND t.found = 'found' AND t.work_id IS NOT NULL\n               ORDER BY s.person, NOT EXISTS (SELECT 1 FROM works w WHERE w.id = t.work_id) LIMIT ?2",
   "describe": {
     "columns": [
       {
@@ -106,5 +106,5 @@
       true
     ]
   },
-  "hash": "4c10f7b8eb13b4ba059420bc3e70e1ed6412620aa19724b40e2a1b47dd2c837a"
+  "hash": "373b3cef72834f4e7b5c2966157ae7d1d419cc8f42a516fe447110ab0d498321"
 }

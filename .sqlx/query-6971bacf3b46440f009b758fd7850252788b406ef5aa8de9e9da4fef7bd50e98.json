@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM progress WHERE profile_id = ?1 AND work_id = ?2\n                         AND edition_key = ?3 AND (position >= ?4 OR updated > ?5)) AS \"x!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "x!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "6971bacf3b46440f009b758fd7850252788b406ef5aa8de9e9da4fef7bd50e98"
+}

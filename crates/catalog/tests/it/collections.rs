@@ -117,6 +117,37 @@ impl Fixture {
         tx.commit().await.unwrap();
     }
 
+    /// Puts `n` more films, each called Filler, in Movies and in
+    /// `collection`, all at its second place.
+    async fn fill(&self, collection: Uuid, n: usize) {
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::query(
+            "WITH RECURSIVE n (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM n WHERE n < ?1)
+             INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
+             SELECT randomblob(16), 'movie', (SELECT id FROM works LIMIT 1), 'en', 'Filler', 'filler', 'provider', 0
+             FROM n",
+        )
+        .bind(i64::try_from(n).unwrap())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        for (sql, to) in [
+            (
+                "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable, added)
+                 SELECT ?1, id, id, 'movie', 1, 1, 0 FROM works WHERE title = 'Filler'",
+                MOVIES,
+            ),
+            (
+                "INSERT INTO collection_works (collection_id, work_id, position, source)
+                 SELECT ?1, id, 2, 'owner' FROM works WHERE title = 'Filler'",
+                collection,
+            ),
+        ] {
+            sqlx::query(sql).bind(to).execute(&mut *tx).await.unwrap();
+        }
+        tx.commit().await.unwrap();
+    }
+
     /// Commits `other`, which holds the one writer, once `changes` changes
     /// wait for it: they've read all they read before they write.
     async fn commit_as_they_wait(&self, other: sqlx::Transaction<'static, sqlx::Sqlite>, changes: usize) {
@@ -868,21 +899,7 @@ async fn a_full_collection_has_room_for_what_it_holds() {
     let (f, [inception, heat, ..]) = movies().await;
     let made = f.catalog.add_collection(manual("Everything")).await.unwrap();
     f.catalog.add_to_collection(made.id, &[inception], None).await.unwrap();
-    f.sql(
-        "WITH RECURSIVE n (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM n WHERE n < 9999)
-         INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
-         SELECT randomblob(16), 'movie', ?2, 'en', 'Filler', 'filler', 'provider', 0 FROM n WHERE ?1 IS NOT NULL",
-        made.id,
-        inception,
-    )
-    .await;
-    f.sql(
-        "INSERT INTO collection_works (collection_id, work_id, position, source)
-         SELECT ?1, id, 2, 'owner' FROM works WHERE title = 'Filler' AND id <> ?2",
-        made.id,
-        inception,
-    )
-    .await;
+    f.fill(made.id, catalog::COLLECTION_WORKS_AT_MOST - 1).await;
     assert_eq!(f.catalog.add_to_collection(made.id, &[inception], None).await.unwrap(), Some(0));
     let one_more = f.catalog.add_to_collection(made.id, &[inception, heat], None).await;
     assert!(matches!(one_more, Err(CatalogError::Invalid { why: "catalog.collections.tooManyWorks", .. })));
@@ -895,6 +912,72 @@ async fn a_full_collection_has_room_for_what_it_holds() {
     )
     .await;
     assert_eq!(f.catalog.add_to_collection(made.id, &[heat, inception, heat], None).await.unwrap(), Some(1));
+}
+
+/// A move fills a nearly full collection as far as it goes, in Plex's order,
+/// and says how many had no room; whoever adds a title at that moment takes
+/// a place of it. One it makes is filled so too.
+#[tokio::test]
+async fn a_move_fills_a_collection_as_far_as_it_goes() {
+    let (mut f, [inception, heat, up, paddington]) = movies().await;
+    let alien = f.movie("Alien", 1979, &[], 8.5, MOVIES, 7).await;
+    let jaws = f.movie("Jaws", 1975, &[], 8.1, MOVIES, 7).await;
+    let made = f.catalog.add_collection(manual("Everything")).await.unwrap();
+    f.catalog.add_to_collection(made.id, &[inception], None).await.unwrap();
+    // It holds all but three of what it may.
+    let most = i64::try_from(catalog::COLLECTION_WORKS_AT_MOST).unwrap();
+    f.fill(made.id, catalog::COLLECTION_WORKS_AT_MOST - 4).await;
+    let count = async |id: Uuid| -> i64 {
+        sqlx::query_scalar("SELECT COUNT(*) FROM collection_works WHERE collection_id = ?1")
+            .bind(id)
+            .fetch_one(f.db.read())
+            .await
+            .unwrap()
+    };
+    assert_eq!(count(made.id).await, most - 3);
+    // Someone adds a film, written and not yet committed: it holds all but two.
+    let mut other = f.db.write().await.unwrap();
+    sqlx::query("INSERT INTO collection_works (collection_id, work_id, position, source) VALUES (?1, ?2, 3, 'owner')")
+        .bind(made.id)
+        .bind(paddington)
+        .execute(&mut *other)
+        .await
+        .unwrap();
+    // One gone from the library, and one it holds, take none of the room.
+    let films = [Uuid::from_u128(9_999_999), alien, inception, up, heat];
+    let fill = async || {
+        let mut tx = f.db.write().await?;
+        let written = f.catalog.fill_moved_collection(&mut tx, made.id, &films, &CollectionCare::default()).await?;
+        tx.commit().await?;
+        Ok::<_, CatalogError>(written.map(|w| (w.left_out, w.no_room)))
+    };
+    let filled = done_during(fill(), f.commit_as_they_wait(other, 1)).await.unwrap();
+    assert_eq!(filled, Some((1, 1)));
+    let last: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT work_id FROM collection_works WHERE collection_id = ?1 AND position > 2 ORDER BY position",
+    )
+    .bind(made.id)
+    .fetch_all(f.db.read())
+    .await
+    .unwrap();
+    assert_eq!((count(made.id).await, last), (most, vec![paddington, alien, up]), "in Plex's order");
+    // Again, it's full: nothing's added, nor said to be.
+    assert_eq!(fill().await.unwrap(), Some((1, 1)));
+    assert_eq!(count(made.id).await, most);
+
+    // One made with more than it may hold.
+    let mut works = vec![up];
+    let fillers: Vec<Uuid> =
+        sqlx::query_scalar("SELECT id FROM works WHERE title = 'Filler'").fetch_all(f.db.read()).await.unwrap();
+    works.extend(fillers);
+    works.extend([alien, inception, paddington, heat, up, jaws]);
+    let new = NewCollection { works, ..manual("Too many") };
+    let mut tx = f.db.write().await.unwrap();
+    let written = f.catalog.make_moved_collection(&mut tx, &new, &CollectionCare::default()).await.unwrap();
+    tx.commit().await.unwrap();
+    // Paddington is another library's.
+    assert_eq!((written.left_out, written.no_room), (1, 1));
+    assert_eq!(count(written.id).await, most);
 }
 
 /// What `change` returns, with `others` done while it runs. They're to be

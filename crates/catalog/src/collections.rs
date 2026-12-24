@@ -970,7 +970,7 @@ impl Catalog {
         if row.kind != "manual" {
             return Err(invalid("works", "catalog.collections.notManual"));
         }
-        let (added, _) = add_works(&mut tx, id, row.library, works, false).await?;
+        let added = add_works(&mut tx, id, row.library, works, false).await?.added;
         // A tool taking it over is a change (its seq moves), but only a
         // change to its works counts for "Recently updated".
         let mut taken_over = false;
@@ -1692,18 +1692,30 @@ pub(crate) async fn set_rule(tx: &mut Tx, id: Uuid, library: Uuid, rule: &SmartR
     Ok(())
 }
 
+/// What [`add_works`] did with the works it was given, each counted once.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Added {
+    /// Those it hadn't held.
+    pub(crate) added: usize,
+    /// Left out: not in its library, or not a kind it holds.
+    pub(crate) left_out: usize,
+    /// Left out: it holds as many as it can.
+    pub(crate) no_room: usize,
+}
+
 /// Adds `works` to collection `id` at its end, in order, each once: those
-/// of `library` that are movies, shows or episodes, another refusing them
-/// all unless it's to be left out. How many were added, and left out.
+/// of `library` that are movies, shows or episodes, as many as it may hold.
+/// Another, or one too many, refuses them all, unless they're to be left
+/// out.
 pub(crate) async fn add_works(
     tx: &mut Tx,
     id: Uuid,
     library: Uuid,
     works: &[Uuid],
     leave_out: bool,
-) -> Result<(usize, usize), CatalogError> {
+) -> Result<Added, CatalogError> {
     if works.is_empty() {
-        return Ok((0, 0));
+        return Ok(Added::default());
     }
     // One named twice takes one place.
     let mut seen = HashSet::new();
@@ -1717,14 +1729,17 @@ pub(crate) async fn add_works(
             .await?
             .into_iter()
             .collect();
-    let lacking: Vec<Uuid> = fit.iter().copied().filter(|w| !held.contains(w)).collect();
-    if held.len() + lacking.len() > COLLECTION_WORKS_AT_MOST {
+    let mut lacking: Vec<Uuid> = fit.iter().copied().filter(|w| !held.contains(w)).collect();
+    let room = COLLECTION_WORKS_AT_MOST.saturating_sub(held.len());
+    let no_room = lacking.len().saturating_sub(room);
+    if no_room > 0 && !leave_out {
         return Err(invalid("works", "catalog.collections.tooManyWorks"));
     }
     if fit.iter().any(|w| !there.contains(w)) {
         return Err(invalid("works", "catalog.collections.notInLibrary"));
     }
-    Ok((insert_works(tx, id, &lacking).await?, works.len() - fit.len()))
+    lacking.truncate(room);
+    Ok(Added { added: insert_works(tx, id, &lacking).await?, left_out: works.len() - fit.len(), no_room })
 }
 
 /// [`add_works`], for works already checked.

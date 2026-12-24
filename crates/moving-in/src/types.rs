@@ -636,7 +636,8 @@ pub struct CollectionBrought {
     /// The box set that stands for it, when it came as one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub box_set: Option<Uuid>,
-    /// Titles it holds that were found here, and those that weren't.
+    /// Titles it holds that were found here, and those that weren't. Those
+    /// found that it had no room for are in neither.
     pub works: u64,
     pub not_found: u64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -655,7 +656,8 @@ pub struct CollectionBrought {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rows: Vec<String>,
     /// Why it couldn't be made, as the catalog's reason, or
-    /// `plex_unreadable` when Plex wouldn't give what it holds.
+    /// `plex_unreadable` when Plex wouldn't give what it holds. On one that
+    /// was, `catalog.collections.tooManyWorks` when it had no room for all.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
 }
