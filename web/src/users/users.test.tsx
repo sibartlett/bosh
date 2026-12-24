@@ -1229,6 +1229,26 @@ test("at an IP address, Settings explains why only the chosen domain is listed",
   expect(screen.getByText(/Passkeys need Bosh at an HTTPS address/)).toBeTruthy();
 });
 
+test("moving passkeys asks again who can't sign in without the single sign-on provider", async () => {
+  vi.stubGlobal("location", new URL("https://new.example.com"));
+  const passkeys = (name: string, made: unknown[]) => ({
+    status: 200,
+    body: signInSettings({ passkeys: { address: `https://${name}`, name }, passkeys_made_at: made }),
+  });
+  const sent = signedIn({
+    "GET /api/v1/sign-in/settings": () => passkeys("old.example.com", [{ name: "old.example.com", count: 1 }]),
+    "PATCH /api/v1/sign-in/settings": () => passkeys("new.example.com", [{ name: "old.example.com", count: 1 }]),
+  });
+  const { client } = start("/settings/users/sign-in");
+  await userEvent.click(await screen.findByRole("radio", { name: /new\.example\.com/ }));
+  const dialog = await screen.findByRole("dialog", { name: "Move passkeys to new.example.com?" });
+  await settled(client);
+  const asked = () => sentTo(sent, "GET /api/v1/sign-in/providers/oidc").length;
+  const before = asked();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Move them" }));
+  await waitFor(() => expect(asked()).toBeGreaterThan(before));
+});
+
 test("Settings → Users → Sign-in: requiring two-step names who it signs out; not before your own is on", async () => {
   // Named by their main profiles, as the household knows them.
   let now = signInSettings({ without_second_step: [{ id: PRIYA_A, name: "Priya" }], with_second_step: 2 });

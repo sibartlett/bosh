@@ -41100,7 +41100,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The accounts that can't sign in, as they're linked only through a\nprovider that isn't used now (the environment set, or sets, another)\nand have no password or passkey, by name. Their links are kept."
+            "description": "The accounts that can't sign in, as the provider they're linked\nthrough isn't used now (the environment set, or sets, another), by\nname: they have no other way in, as in `only_way_in_for`. Their\nlinks are kept."
           }
         }
       },

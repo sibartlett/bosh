@@ -61,17 +61,21 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
   const [copied, setCopied] = useState(false);
   const set = (change: Partial<Draft>) => setDraft((d) => ({ ...d, ...change }));
   const linked = saved?.linked ?? 0;
-  // Leaving stops the check on its way, so nothing is saved, unless the server just had.
-  const checking = useRef<AbortController>(null);
-  useEffect(() => () => checking.current?.abort(), []);
-  const left = () => checking.current?.signal.aborted;
+  // Leaving stops the check on its way, and one still waiting for the network: nothing is saved,
+  // unless the server just had.
+  const leaving = useRef<AbortSignal>(undefined);
+  useEffect(() => {
+    const here = new AbortController();
+    leaving.current = here.signal;
+    return () => here.abort();
+  }, []);
+  const left = () => leaving.current?.aborted;
   const save = useMutation({
-    mutationFn: (unlink: boolean) => {
-      checking.current = new AbortController();
-      return callWithReason(
+    mutationFn: (unlink: boolean) =>
+      callWithReason(
         api.PUT("/api/v1/sign-in/providers/{kind}", {
           ...providerPath,
-          signal: checking.current.signal,
+          signal: leaving.current,
           body: {
             name: draft.name.trim(),
             address: draft.address.trim(),
@@ -81,8 +85,7 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
             unlink,
           },
         }),
-      );
-    },
+      ),
     onSuccess: (answer) => {
       setAsking(null);
       providerChanged(client, answer);

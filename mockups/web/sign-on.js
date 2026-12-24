@@ -75,9 +75,10 @@
   const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
   // Accounts with no password: an issuer change or removing the provider leaves them to Tailscale, or nothing.
   const noPasswordAccounts = () => accounts.filter((a) => linksOf(a.id).sso && !linksOf(a.id).password);
-  // Of those, disabled ones too, the ones that sign in only through the provider: with no Tailscale link to
-  // fall back on.
-  const onlyThrough = () => noPasswordAccounts().filter((a) => !(SO.ts === "on" && linksOf(a.id).ts));
+  // Of those, disabled ones too, the ones that sign in only through the provider: with no passkey or Tailscale
+  // link to fall back on.
+  const onlyThrough = () =>
+    noPasswordAccounts().filter((a) => !window.boshSafety.hasPasskey(a) && !(SO.ts === "on" && linksOf(a.id).ts));
   const names = (list) => {
     const n = list.map((a) => esc(mainOf(a).name));
     return n.length < 2 ? n.join("") : `${n.slice(0, -1).join(", ")} and ${n.at(-1)}`;

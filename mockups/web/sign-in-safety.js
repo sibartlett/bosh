@@ -597,6 +597,7 @@
     confirmAsk,
     settingsSections,
     passwordSection,
+    hasPasskey: (a) => stepsOf(a).passkeys > 0,
     lacksSecond: (a) => !a.disabled && hasPassword(a) && !hasSecond(a),
     accountFact,
     confirmCode,

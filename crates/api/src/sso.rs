@@ -989,9 +989,10 @@ async fn shown(state: &AppState, provider: Result<ProviderView, accounts::Accoun
 pub(crate) struct MaybeProvider {
     /// None until the owner sets one up.
     provider: Option<ProviderSettingsView>,
-    /// The accounts that can't sign in, as they're linked only through a
-    /// provider that isn't used now (the environment set, or sets, another)
-    /// and have no password or passkey, by name. Their links are kept.
+    /// The accounts that can't sign in, as the provider they're linked
+    /// through isn't used now (the environment set, or sets, another), by
+    /// name: they have no other way in, as in `only_way_in_for`. Their
+    /// links are kept.
     stranded: Vec<String>,
 }
 
