@@ -587,12 +587,15 @@ finds none.
   `SeriesStatus`, `ImageTypes`, `IsHd`, `Is4K` and `HasSubtitles` (a file's, or any of a
   show's or a season's episodes' that the profile sees; set false,
   `SubtitleLanguages` isn't read).
-- **A channel or a program named by `Ids`** is kept by what its item says:
-  `IsMovie`, `IsSeries`, `IsNews`, `IsKids` and `IsSports` by the guide's flags,
-  `HasParentalRating` by its rating, `ParentIndexNumber` by its season and
-  `ImageTypes` by its picture. A channel is none of these kinds and has no
-  rating or season. What only titles have (a genre, a watch state, a
-  language, a date) keeps neither.
+- **A channel or a program named by `Ids` or searched for** is kept by what
+  its item says: `IsMovie`, `IsSeries`, `IsNews`, `IsKids` and `IsSports` by
+  the guide's flags, `ParentIndexNumber` by its season, `ImageTypes` by its
+  picture, and `MaxOfficialRating`, `MinOfficialRating` and
+  `HasParentalRating` by its age rating, read as one of the server's country.
+  A rating that can't be read is none, and stays within any limit, as a
+  title's does. A channel is none of these kinds and has no rating or
+  season. What only titles have (a genre, a watch state, a language, a date)
+  keeps neither. This only narrows what the profile's own limits leave.
 - **A filter never lists everything because it can't be met.**
   `HasTrailer`, `HasSpecialFeature`, `HasThemeSong`, `HasThemeVideo`, `Is3D`
   and `IsPlaceHolder` set true, `VideoTypes` without `VideoFile`,
@@ -677,7 +680,9 @@ finds none.
 - **Search** by `IncludeItemTypes`, as Swiftfin searches each type:
   movies, shows, episodes, and (for profiles that watch Live TV) channels
   and programs; `BoxSet` finds collections and box sets, and `Playlist`
-  the profile's playlists, by name.
+  the profile's playlists, by name. Programs are those on now or later. A
+  search for them that asks for more than their kinds looks through the
+  first 20,000 whose names match.
 - **Not yet**: extras and trailers (`SpecialFeatures`, `LocalTrailers`,
   `RemoteTrailers`) answer none, since the catalog has none yet.
   `IsKids`, `IsNews` and `IsSports` set false keep every work (a guide's

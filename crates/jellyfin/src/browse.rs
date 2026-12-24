@@ -30,6 +30,7 @@ use uuid::Uuid;
 use crate::client::Q;
 use crate::ids::{hex, parse};
 use crate::items::{self, Fields, Item, Listed, QueryResult, check_user, page_limit};
+use crate::live_tv::{self, Asks};
 use crate::{Caller, Jellyfin, JfError, JfResult};
 
 /// Ids `ExcludeItemIds` takes at most.
@@ -914,9 +915,6 @@ fn languages(codes: &[String]) -> Vec<NameValue> {
 /// sees them) and audio and subtitle languages there are to filter by.
 async fn filters(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Json<QueryFiltersDto>> {
     let filters = query_filters(&jellyfin, &caller, &q, items::kinds(&q)).await?;
-    // A subtitle file's `en` is the tracks' `eng`.
-    let subtitles: BTreeSet<String> =
-        filters.subtitle_languages.iter().map(|code| crate::languages::code_of(code)).collect();
     Ok(Json(QueryFiltersDto {
         genres: filters.genres.iter().map(|g| items::NameId::new(&jellyfin, "genre", g)).collect(),
         tags: filters.labels,
@@ -1078,8 +1076,9 @@ pub(crate) async fn genre_or_studio(jellyfin: &Jellyfin, caller: &Caller, id: Uu
 
 /// `/Items`' search of Live TV: with `IncludeItemTypes` only `TvChannel`
 /// or only `LiveTvProgram` (`Program`) and a `SearchTerm`, channels or
-/// programs on now or later whose name has it, for a profile that watches
-/// Live TV. `None` for any other request.
+/// programs on now or later whose name has it and that meet its filters
+/// ([`Asks`]), for a profile that watches Live TV. `None` for any other
+/// request.
 pub(crate) async fn live_search(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResult<Option<Response>> {
     let types = q.list("IncludeItemTypes");
     let [one] = types.as_slice() else { return Ok(None) };
@@ -1088,11 +1087,14 @@ pub(crate) async fn live_search(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> 
     if !q.list("Ids").is_empty() {
         return Ok(None);
     }
-    let Some(term) = items::search_term(q).filter(|_| items::wants_media(q, "Video")) else {
+    let term = items::search_term(q);
+    // Any other parent holds none.
+    let within = q.get("ParentId").is_none_or(|parent| parse(parent) == Some(live_tv::view_id(jellyfin)));
+    let Some((term, asks)) = term.filter(|_| within).zip(Asks::of(jellyfin, q).await?) else {
         return Ok(Some(Json(QueryResult::<Item>::new(Vec::new(), 0, items::start_index(q))).into_response()));
     };
     let (start, limit) = items::offset_and_limit(q, items::LIMIT_AT_MOST);
-    Ok(Some(crate::live_tv::search(jellyfin, caller, kind == "program", term, start, limit).await?.into_response()))
+    Ok(Some(live_tv::search(jellyfin, caller, kind == "program", term, &asks, start, limit).await?.into_response()))
 }
 
 #[cfg(test)]

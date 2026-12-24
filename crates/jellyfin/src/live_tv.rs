@@ -37,9 +37,10 @@ use serde::Serialize;
 use serde_json::Value;
 use uuid::Uuid;
 
+use crate::browse;
 use crate::client::{Body, Q};
 use crate::ids::{hex, parse, same};
-use crate::items::{QueryResult, TICKS_PER_MS, check_user};
+use crate::items::{self, QueryResult, TICKS_PER_MS, check_user};
 use crate::profile::{self, AUDIO_CODECS, VIDEO_CODECS, device_profile};
 use crate::users::iso;
 use crate::{Caller, Jellyfin, JfError, JfResult, MaybeCaller};
@@ -755,32 +756,70 @@ pub(crate) fn series_timer(rule: Option<(Uuid, RuleKind)>) -> Option<String> {
     rule.filter(|(_, kind)| matches!(kind, RuleKind::Series | RuleKind::New)).map(|(id, _)| hex(id))
 }
 
-impl LiveItem {
-    /// Whether it meets what `/Items` asks of what it names by `Ids`, by
-    /// what its item says: a channel is of no kind, has no season, age
-    /// rating or date, and no picture but its logo. What only titles have
-    /// is asked before ([`crate::items`]).
-    pub(crate) fn meets(&self, q: &Q, having: &Having) -> bool {
+/// What `/Items` asks of the channels and programs it names by `Ids` or
+/// searches, judged by what each one's item says: a channel is of no kind,
+/// has no season, age rating or date, and no picture but its logo.
+pub(crate) struct Asks<'a> {
+    q: &'a Q,
+    having: Having,
+    except: Vec<Uuid>,
+    /// The server's country, which the guide's age ratings are read by;
+    /// `None` where nothing is asked of them.
+    country: Option<String>,
+}
+
+impl<'a> Asks<'a> {
+    /// `None` when `q` asks for what no channel or program has, so that
+    /// none is listed rather than every one.
+    pub(crate) async fn of(jellyfin: &Jellyfin, q: &'a Q) -> JfResult<Option<Self>> {
+        let Some(having) = browse::having_of(q).filter(|_| !items::of_works_only(q)) else { return Ok(None) };
+        let by_age = having.age_at_most.is_some() || having.age_at_least.is_some() || having.rated.is_some();
+        let country = if by_age { Some(jellyfin.inner.catalog.defaults().await?.country) } else { None };
+        Ok(Some(Self { q, having, except: crate::lists::ids_of(q, "ExcludeItemIds"), country }))
+    }
+
+    /// Whether `item` is all it asks for. An age rating that can't be read
+    /// is none, as a title's is: within any limit.
+    pub(crate) fn keep(&self, item: &LiveItem) -> bool {
         let flags = [
-            ("IsMovie", self.is_movie),
-            ("IsSeries", self.is_series),
-            ("IsNews", self.is_news),
-            ("IsKids", self.is_kids),
-            ("IsSports", self.is_sports),
+            ("IsMovie", item.is_movie),
+            ("IsSeries", item.is_series),
+            ("IsNews", item.is_news),
+            ("IsKids", item.is_kids),
+            ("IsSports", item.is_sports),
         ];
-        let pictured = |kind: &String| kind == "poster" && self.image_tags.contains_key("Primary");
-        flags.iter().all(|(name, is)| q.flag(name).is_none_or(|asked| is.unwrap_or(false) == asked))
-            && having.rated.is_none_or(|rated| self.official_rating.is_some() == rated)
-            && having.season.is_none_or(|season| self.parent_index_number == Some(season))
+        let having = &self.having;
+        let kind = if item.is_movie == Some(true) { "movie" } else { "show" };
+        let age = self.country.as_deref().zip(item.official_rating.as_deref());
+        let age = age.and_then(|(country, rating)| catalog::ratings::age_of(rating, None, country, kind));
+        let pictured = |kind: &String| kind == "poster" && item.image_tags.contains_key("Primary");
+        flags.iter().all(|(name, is)| self.q.flag(name).is_none_or(|asked| is.unwrap_or(false) == asked))
+            && having.age_at_most.zip(age).is_none_or(|(most, age)| age <= most)
+            && having.age_at_least.zip(age).is_none_or(|(least, age)| age >= least)
+            && having.rated.is_none_or(|rated| age.is_some() == rated)
+            && having.season.is_none_or(|season| item.parent_index_number == Some(season))
             && having.to_come.is_none()
             && (having.pictures.is_empty() || having.pictures.iter().any(pictured))
+            && !parse(&item.id).is_some_and(|id| self.except.contains(&id))
+    }
+
+    /// Whether it asks for more than kinds, which the guide is read by.
+    fn beyond_kinds(&self) -> bool {
+        self.having != Having::default() || !self.except.is_empty()
     }
 }
 
+/// A program as an item, remembered so an app can ask for it again.
 fn program_item(jellyfin: &Jellyfin, program: &AppProgram, extras: &Extras) -> LiveItem {
     let id = jellyfin.inner.keys.program(program.channel, program.start);
     let airing = (program.channel, program.start);
     jellyfin.live().program_listed(id, airing, &program.title, program.work, ListedBy::Guide);
+    described(jellyfin, program, extras)
+}
+
+/// What a program's item says.
+fn described(jellyfin: &Jellyfin, program: &AppProgram, extras: &Extras) -> LiveItem {
+    let id = jellyfin.inner.keys.program(program.channel, program.start);
     let tag = program.channel_logo.as_deref().map(|v| jellyfin.inner.keys.logo_tag(program.channel, v));
     let mark = extras.marks.get(&(program.channel, program.start));
     let work = extras.matched.get(&(program.channel, program.start)).and_then(|w| extras.works.get(w));
@@ -1053,76 +1092,116 @@ async fn channels(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfR
         limit: asked.limit(live::APP_CHANNELS_AT_MOST),
         search: None,
     };
-    let live = tuning.live();
-    let page = live.app_channels(&seeing, &query).await.map_err(failed)?;
-    let mut now = if asked.flag("AddCurrentProgram") == Some(false) {
-        HashMap::new()
-    } else {
-        let ids: Vec<Uuid> = page.items.iter().map(|c| c.id).collect();
-        live.programs_at(&ids, jellyfin.inner.context.now_ms()).await.map_err(failed)?
-    };
-    let on_now: Vec<&AppProgram> = now.values().collect();
-    let extras = extras(&jellyfin, &caller, &on_now).await?;
-    let items: Vec<LiveItem> = page
-        .items
-        .iter()
-        .map(|c| {
-            let on = now.remove(&c.id).map(|p| program_item(&jellyfin, &p, &extras));
-            channel_item(&jellyfin, c, on)
-        })
-        .collect();
+    let page = tuning.live().app_channels(&seeing, &query).await.map_err(failed)?;
+    let with_now = asked.flag("AddCurrentProgram") != Some(false);
+    let items = channel_items(&jellyfin, &caller, tuning, &page.items, with_now).await?;
     let total = usize::try_from(page.total).unwrap_or(0);
     Ok(Json(QueryResult::new(items, total, usize::try_from(offset).unwrap_or(0))))
 }
 
+/// `channels` as items, each with what's on now where `with_now`.
+async fn channel_items(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    tuning: &Tuning,
+    channels: &[AppChannel],
+    with_now: bool,
+) -> JfResult<Vec<LiveItem>> {
+    let mut now = if with_now {
+        let ids: Vec<Uuid> = channels.iter().map(|c| c.id).collect();
+        tuning.live().programs_at(&ids, jellyfin.inner.context.now_ms()).await.map_err(failed)?
+    } else {
+        HashMap::new()
+    };
+    let on_now: Vec<&AppProgram> = now.values().collect();
+    let extras = extras(jellyfin, caller, &on_now).await?;
+    let item = |c: &AppChannel| {
+        let on = now.remove(&c.id).map(|p| program_item(jellyfin, &p, &extras));
+        channel_item(jellyfin, c, on)
+    };
+    Ok(channels.iter().map(item).collect())
+}
+
 /// Channels, or programs on now or later, whose name has `term` (in lower
-/// case) in it, a page at a time, for `/Items`' search: none for a profile
-/// that doesn't watch Live TV.
+/// case) in it and that are all `asks` asks for, a page at a time, for
+/// `/Items`' search: none for a profile that doesn't watch Live TV.
+///
+/// The guide is asked for programs by their kinds. What else is asked is
+/// judged here, of the first [`live::APP_PROGRAMS_AT_MOST`] found.
 pub(crate) async fn search(
     jellyfin: &Jellyfin,
     caller: &Caller,
     programs: bool,
     term: String,
+    asks: &Asks<'_>,
     offset: u32,
     limit: u32,
 ) -> JfResult<Json<QueryResult<LiveItem>>> {
-    let (Some(tuning), Some(seeing)) = (jellyfin.tuning(), seeing(caller)) else {
-        return Ok(Json(QueryResult::new(Vec::new(), 0, usize::try_from(offset).unwrap_or(0))));
-    };
+    let start = usize::try_from(offset).unwrap_or(0);
+    let none = || Ok(Json(QueryResult::new(Vec::new(), 0, start)));
+    let (Some(tuning), Some(seeing)) = (jellyfin.tuning(), seeing(caller)) else { return none() };
+    let live = tuning.live();
     if programs {
-        let query = ProgramQuery {
+        let limit = limit.clamp(1, live::APP_PROGRAMS_AT_MOST);
+        let mut query = ProgramQuery {
             channels: guide_channels(tuning, &seeing, &Asked { q: &Q::default(), body: None }).await?,
             aired: Some(false),
+            kinds: program_kinds(&Asked { q: asks.q, body: None }),
             offset,
-            limit: limit.clamp(1, live::APP_PROGRAMS_AT_MOST),
+            limit,
             search: Some(term),
             ..ProgramQuery::default()
         };
-        return answer_programs(jellyfin, caller, tuning, &seeing, &query).await;
+        if !asks.beyond_kinds() {
+            return answer_programs(jellyfin, caller, tuning, &seeing, &query).await;
+        }
+        (query.offset, query.limit, query.uncounted) = (0, live::APP_PROGRAMS_AT_MOST, true);
+        let mut found = live.app_programs(&seeing, &query).await.map_err(failed)?.items;
+        // Their works' pictures are read only where pictures are asked for.
+        let pictures = if asks.having.pictures.is_empty() {
+            Extras::default()
+        } else {
+            extras(jellyfin, caller, &found.iter().collect::<Vec<_>>()).await?
+        };
+        found.retain(|p| asks.keep(&described(jellyfin, p, &pictures)));
+        let total = found.len();
+        let page: Vec<AppProgram> = found.into_iter().skip(start).take(limit as usize).collect();
+        let items = program_items(jellyfin, caller, &page).await?;
+        return Ok(Json(QueryResult::new(items, total, start)));
     }
-    let query = AppChannelQuery {
+    let limit = limit.clamp(1, live::APP_CHANNELS_AT_MOST);
+    let mut query = AppChannelQuery {
         chosen_only: chosen_only(tuning).await?,
         offset,
-        limit: limit.clamp(1, live::APP_CHANNELS_AT_MOST),
+        limit,
         search: Some(term),
         ..AppChannelQuery::default()
     };
-    let live = tuning.live();
-    let page = live.app_channels(&seeing, &query).await.map_err(failed)?;
-    let ids: Vec<Uuid> = page.items.iter().map(|c| c.id).collect();
-    let mut now = live.programs_at(&ids, jellyfin.inner.context.now_ms()).await.map_err(failed)?;
-    let on_now: Vec<&AppProgram> = now.values().collect();
-    let extras = extras(jellyfin, caller, &on_now).await?;
-    let items: Vec<LiveItem> = page
-        .items
-        .iter()
-        .map(|c| {
-            let on = now.remove(&c.id).map(|p| program_item(jellyfin, &p, &extras));
-            channel_item(jellyfin, c, on)
-        })
-        .collect();
-    let total = usize::try_from(page.total).unwrap_or(0);
-    Ok(Json(QueryResult::new(items, total, usize::try_from(offset).unwrap_or(0))))
+    // Channels differ only in their logos and ids: without either asked of,
+    // one stands for all.
+    if asks.having.pictures.is_empty() && asks.except.is_empty() {
+        if !asks.keep(&LiveItem::default()) {
+            return none();
+        }
+        let page = live.app_channels(&seeing, &query).await.map_err(failed)?;
+        let items = channel_items(jellyfin, caller, tuning, &page.items, true).await?;
+        return Ok(Json(QueryResult::new(items, usize::try_from(page.total).unwrap_or(0), start)));
+    }
+    let mut found: Vec<AppChannel> = Vec::new();
+    (query.offset, query.limit) = (0, live::APP_CHANNELS_AT_MOST);
+    loop {
+        let page = live.app_channels(&seeing, &query).await.map_err(failed)?.items;
+        let last = page.len() < query.limit as usize;
+        found.extend(page.into_iter().filter(|c| asks.keep(&channel_item(jellyfin, c, None))));
+        if last {
+            break;
+        }
+        query.offset += query.limit;
+    }
+    let total = found.len();
+    let page: Vec<AppChannel> = found.into_iter().skip(start).take(limit as usize).collect();
+    let items = channel_items(jellyfin, caller, tuning, &page, true).await?;
+    Ok(Json(QueryResult::new(items, total, start)))
 }
 
 /// A channel the caller sees, with what's on now, and its media source
@@ -1322,11 +1401,15 @@ async fn answer_programs(
     query: &ProgramQuery,
 ) -> JfResult<Json<QueryResult<LiveItem>>> {
     let page = tuning.live().app_programs(seeing, query).await.map_err(failed)?;
-    let listed: Vec<&AppProgram> = page.items.iter().collect();
-    let extras = extras(jellyfin, caller, &listed).await?;
-    let items: Vec<LiveItem> = page.items.iter().map(|p| program_item(jellyfin, p, &extras)).collect();
+    let items = program_items(jellyfin, caller, &page.items).await?;
     let total = usize::try_from(page.total).unwrap_or(0);
     Ok(Json(QueryResult::new(items, total, usize::try_from(query.offset).unwrap_or(0))))
+}
+
+/// `programs` as items.
+async fn program_items(jellyfin: &Jellyfin, caller: &Caller, programs: &[AppProgram]) -> JfResult<Vec<LiveItem>> {
+    let extras = extras(jellyfin, caller, &programs.iter().collect::<Vec<_>>()).await?;
+    Ok(programs.iter().map(|p| program_item(jellyfin, p, &extras)).collect())
 }
 
 async fn programs(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Json<QueryResult<LiveItem>>> {

@@ -1071,3 +1071,171 @@ async fn a_lineup_of_25000_channels_is_paged() {
     let programs = s.send(SWIFTFIN, Some(&token), Method::POST, "/LiveTv/Programs", Some(body)).await;
     assert_eq!(programs.status(), StatusCode::OK);
 }
+
+/// Gives each program its age rating.
+async fn rate(s: &Server, ratings: &[(&str, Option<&str>)]) {
+    let mut tx = s.db.write().await.unwrap();
+    for (title, rating) in ratings {
+        let sql = "UPDATE live_programs SET rating = ?2 WHERE title = ?1";
+        let changed = sqlx::query(sql).bind(title).bind(rating).execute(&mut *tx).await.unwrap().rows_affected();
+        assert_eq!(changed, 1, "{title}");
+    }
+    tx.commit().await.unwrap();
+}
+
+/// Jellyfin 12 keeps a program to `MaxOfficialRating` as it does a title:
+/// one with no rating it can read stays.
+#[tokio::test]
+async fn an_apps_age_limit_keeps_programs_out_by_the_servers_countrys_ratings() {
+    let s = server().await;
+    let (token, _) = s.sign_in(SWIFTFIN).await;
+    rate(
+        &s,
+        &[
+            ("The Great Escape", Some("R")),
+            ("EastEnders", Some("TV-PG")),
+            ("Football Live", Some("M")),
+            ("Bluey", None),
+            ("Zulu", Some("Adults")),
+        ],
+    )
+    .await;
+    let guide = s.items(SWIFTFIN, &token, "/LiveTv/Programs?hasAired=false").await;
+    assert_eq!(names(&guide), ["Football Live", "EastEnders", "Bluey", "The Great Escape", "Zulu"]);
+    let mut ids: Vec<&str> = guide.iter().map(|p| p["Id"].as_str().unwrap()).collect();
+    let bbc = s.channel("BBC One").await;
+    ids.push(&bbc);
+    let named = format!("/Items?ids={}", ids.join(","));
+    let found = "/Items?recursive=true&includeItemTypes=LiveTvProgram&searchTerm";
+    for (country, asked, by_id) in [
+        // In the US, M says no age.
+        ("US", "maxOfficialRating=PG-13", &["Football Live", "EastEnders", "Bluey", "Zulu", "BBC One"][..]),
+        ("US", "maxOfficialRating=TV-G", &["Football Live", "Bluey", "Zulu", "BBC One"]),
+        (
+            "US",
+            "maxOfficialRating=18",
+            &["Football Live", "EastEnders", "Bluey", "The Great Escape", "Zulu", "BBC One"],
+        ),
+        (
+            "US",
+            "maxOfficialRating=NR",
+            &["Football Live", "EastEnders", "Bluey", "The Great Escape", "Zulu", "BBC One"],
+        ),
+        // One nobody knows is the strictest.
+        ("US", "maxOfficialRating=nonsense", &["Football Live", "Bluey", "Zulu", "BBC One"]),
+        ("US", "minOfficialRating=R", &["Football Live", "Bluey", "The Great Escape", "Zulu", "BBC One"]),
+        ("US", "maxOfficialRating=R&hasParentalRating=true", &["EastEnders", "The Great Escape"]),
+        ("US", "hasParentalRating=false", &["Football Live", "Bluey", "Zulu", "BBC One"]),
+        // In Australia it's 15 and over, and R isn't one of its ratings.
+        ("AU", "maxOfficialRating=PG-13", &["EastEnders", "Bluey", "The Great Escape", "Zulu", "BBC One"]),
+        (
+            "AU",
+            "maxOfficialRating=15",
+            &["Football Live", "EastEnders", "Bluey", "The Great Escape", "Zulu", "BBC One"],
+        ),
+    ] {
+        let mut tx = s.db.write().await.unwrap();
+        sqlx::query("UPDATE catalog_defaults SET country = ?1").bind(country).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+        let uri = format!("{named}&{asked}");
+        assert_eq!(names(&s.items(SWIFTFIN, &token, &uri).await), by_id, "{country}: {uri}");
+        // Searched for, the same.
+        for term in ["e", "u"] {
+            let uri = format!("{found}={term}&{asked}");
+            let answer = s.get(SWIFTFIN, &token, &uri).await;
+            let of_term: Vec<&str> =
+                by_id.iter().copied().filter(|n| *n != "BBC One" && n.to_lowercase().contains(term)).collect();
+            assert_eq!(names(answer["Items"].as_array().unwrap()), of_term, "{country}: {uri}");
+            assert_eq!(answer["TotalRecordCount"], of_term.len(), "{country}: {uri}");
+        }
+    }
+}
+
+/// jellyfin-web searches Live TV a row at a time: movies, episodes,
+/// sports, kids, news, and the rest (`useLiveTvSearch.ts`).
+#[tokio::test]
+async fn a_search_for_programs_keeps_to_its_filters() {
+    let s = server().await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE profiles SET role = 3").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let (token, user) = s.sign_in(WEB).await;
+    let all = &["Football Live", "EastEnders", "Bluey", "The Great Escape"][..];
+    let programs = "/Items?recursive=true&includeItemTypes=LiveTvProgram&searchTerm=e";
+    let guide = s.items(WEB, &token, programs).await;
+    assert_eq!(names(&guide), all);
+    let bluey = guide[2]["Id"].as_str().unwrap();
+    let views = s.items(WEB, &token, "/UserViews").await;
+    let live = views.iter().find(|v| v["CollectionType"] == "livetv").unwrap()["Id"].as_str().unwrap();
+    let table = [
+        ("isMovie=true".to_owned(), &["The Great Escape"][..]),
+        ("isMovie=false&isSeries=true&isSports=false&isKids=false&isNews=false".to_owned(), &["EastEnders"]),
+        ("isSports=true".to_owned(), &["Football Live"]),
+        ("isKids=true".to_owned(), &["Bluey"]),
+        ("isNews=true".to_owned(), &[]),
+        ("isMovie=false&isSeries=false&isSports=false&isKids=false&isNews=false".to_owned(), &[]),
+        ("isMovie=false".to_owned(), &["Football Live", "EastEnders", "Bluey"]),
+        ("parentIndexNumber=1".to_owned(), &["EastEnders"]),
+        ("parentIndexNumber=2".to_owned(), &[]),
+        ("hasParentalRating=true".to_owned(), &[]),
+        ("imageTypes=Primary".to_owned(), &[]),
+        (format!("excludeItemIds={bluey}"), &["Football Live", "EastEnders", "The Great Escape"]),
+        // What a program has none of finds none, never every one.
+        ("genres=Drama".to_owned(), &[]),
+        ("isFavorite=true".to_owned(), &[]),
+        ("filters=IsPlayed".to_owned(), &[]),
+        ("audioLanguages=eng".to_owned(), &[]),
+        ("hasThemeSong=true".to_owned(), &[]),
+        ("isUnaired=true".to_owned(), &[]),
+        ("isMissing=true".to_owned(), &[]),
+        ("parentIndexNumber=none".to_owned(), &[]),
+        (format!("parentId={}", Uuid::from_u128(1).simple()), &[]),
+        // And these ask nothing.
+        ("isMissing=false&isHd=false&genres=&isFavorite=&parentId=".to_owned(), all),
+        (format!("parentId={live}"), all),
+    ];
+    for (asked, found) in &table {
+        let uri = format!("{programs}&{asked}");
+        let answer = s.get(WEB, &token, &uri).await;
+        assert_eq!(names(answer["Items"].as_array().unwrap()), *found, "{uri}");
+        assert_eq!(answer["TotalRecordCount"], found.len(), "{uri}");
+    }
+    // Paged, whether what's asked is looked at here or in the guide.
+    for asked in ["isSports=false", "isSports=false&maxOfficialRating=R"] {
+        for (start, found) in [(0, &["EastEnders", "Bluey"][..]), (2, &["The Great Escape"]), (3, &[])] {
+            let uri = format!("{programs}&{asked}&startIndex={start}&limit=2");
+            let answer = s.get(WEB, &token, &uri).await;
+            assert_eq!(names(answer["Items"].as_array().unwrap()), found, "{uri}");
+            assert_eq!(answer["TotalRecordCount"], 3, "{uri}");
+            assert_eq!(answer["StartIndex"], start, "{uri}");
+        }
+    }
+    // A channel is of no kind, and has a logo.
+    for (asked, found) in [
+        ("", &["BBC One", "News 24"][..]),
+        ("isMovie=true", &[]),
+        ("isNews=true", &[]),
+        ("isMovie=false&maxOfficialRating=G", &["BBC One", "News 24"]),
+        ("imageTypes=Primary", &["BBC One", "News 24"]),
+        ("imageTypes=Backdrop", &[]),
+        ("genres=Drama", &[]),
+    ] {
+        let uri = format!("/Items?recursive=true&includeItemTypes=TvChannel&searchTerm=n&{asked}");
+        assert_eq!(names(&s.items(WEB, &token, &uri).await), found, "{uri}");
+    }
+
+    // What the profile's groups keep from it is never found, whatever's asked.
+    let kids = limits::Limits { live_groups: Some(vec![s.group("Kids").await]), ..limits::Limits::default() };
+    s.limits.set(Uuid::parse_str(&user).unwrap(), kids).await.unwrap();
+    for (asked, found) in [
+        ("isMovie=true", &[][..]),
+        ("isMovie=false", &["Bluey"]),
+        ("maxOfficialRating=99", &["Bluey"]),
+        ("minOfficialRating=G&hasParentalRating=false", &["Bluey"]),
+    ] {
+        let uri = format!("{programs}&{asked}");
+        let answer = s.get(WEB, &token, &uri).await;
+        assert_eq!(names(answer["Items"].as_array().unwrap()), found, "{uri}");
+        assert_eq!(answer["TotalRecordCount"], found.len(), "{uri}");
+    }
+}

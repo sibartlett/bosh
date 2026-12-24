@@ -26,6 +26,7 @@ use uuid::Uuid;
 use crate::browse;
 use crate::client::Q;
 use crate::ids::{hex, parse};
+use crate::live_tv::Asks;
 use crate::play::Named;
 use crate::shows::{self, Episode, Season, Tree};
 use crate::users::iso;
@@ -38,13 +39,12 @@ const WALK_AT_MOST: usize = 100_000;
 /// The most items one answer lists.
 pub(crate) const LIMIT_AT_MOST: usize = 2000;
 /// What `/Items` filters on that only works have: channels and programs
-/// named by `Ids` never match it.
+/// never match it ([`of_works_only`]).
 const WORKS_ONLY: &[&str] = &[
     "Filters",
     "IsFavorite",
     "IsPlayed",
     "IsResumable",
-    "SearchTerm",
     "NameStartsWith",
     "NameStartsWithOrGreater",
     "NameLessThan",
@@ -58,7 +58,6 @@ const WORKS_ONLY: &[&str] = &[
     "StudioIds",
     "Tags",
     "OfficialRatings",
-    "ParentId",
     "AlbumIds",
     "ArtistIds",
     "MinCommunityRating",
@@ -1176,28 +1175,21 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
             }
         }
         // The rest may be Live TV's, if they're the kinds asked for and
-        // nothing is asked of them they can't be: favorites, watch state,
-        // a search, what only works have.
+        // nothing is asked of them they can't be: a search, or what only
+        // works have.
         let any = q.list("IncludeItemTypes").is_empty();
         let types = q.list(if any { "ExcludeItemTypes" } else { "IncludeItemTypes" });
         let said: Vec<&str> = types.iter().filter_map(|t| live_kind(t)).collect();
-        let asked: Vec<&str> = ["tvchannel", "program"].into_iter().filter(|kind| said.contains(kind) != any).collect();
-        // A flag asked false (`IsHd=false`) a channel meets.
-        let filtered = WORKS_ONLY.iter().any(|name| q.get(name).is_some_and(|v| !v.eq_ignore_ascii_case("false")))
-            || !q.list("AudioLanguages").is_empty()
-            || !subtitle_languages(&q).is_empty()
-            || q.flag("IsMissing") == Some(true)
-            || !wants_media(&q, "Video");
+        let kinds: Vec<&str> = ["tvchannel", "program"].into_iter().filter(|kind| said.contains(kind) != any).collect();
+        let within = q.get("SearchTerm").is_some() || q.get("ParentId").is_some();
         let rest: Vec<Uuid> = ids.iter().filter(|id| !works.iter().any(|w| w.id == **id)).copied().collect();
-        let having = browse::having_of(&q).filter(|_| !filtered && !asked.is_empty() && !rest.is_empty());
-        if let Some(having) = having {
-            let except = crate::lists::ids_of(&q, "ExcludeItemIds");
+        if !within
+            && !kinds.is_empty()
+            && !rest.is_empty()
+            && let Some(asks) = Asks::of(&jellyfin, &q).await?
+        {
             live = crate::live_tv::named(&jellyfin, &caller, &rest, Fields::of(&q).sources).await;
-            live.retain(|id, item| {
-                live_kind(item.kind()).is_some_and(|kind| asked.contains(&kind))
-                    && !except.contains(id)
-                    && item.meets(&q, &having)
-            });
+            live.retain(|_, item| live_kind(item.kind()).is_some_and(|kind| kinds.contains(&kind)) && asks.keep(item));
         }
     } else if let Some(parent) = q.get("ParentId") {
         let parent = parse(parent).ok_or(JfError::NotFound)?;
@@ -1245,6 +1237,17 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
         return Ok(Json(QueryResult::new(items, total, start_index(&q))).into_response());
     }
     Ok(Json(gathered(&jellyfin, &caller, &q, works, &ids, live).await?).into_response())
+}
+
+/// Whether `q` asks for what only works have, which no channel or program
+/// does: a genre, a watch state, a language, a date.
+pub(crate) fn of_works_only(q: &Q) -> bool {
+    // A flag asked false (`IsHd=false`) a channel meets.
+    WORKS_ONLY.iter().any(|name| q.get(name).is_some_and(|v| !v.eq_ignore_ascii_case("false")))
+        || !q.list("AudioLanguages").is_empty()
+        || !subtitle_languages(q).is_empty()
+        || q.flag("IsMissing") == Some(true)
+        || !wants_media(q, "Video")
 }
 
 /// `SearchTerm` as names are compared: `None` when it's blank.
