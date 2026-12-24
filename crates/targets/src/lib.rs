@@ -517,6 +517,9 @@ pub enum TargetError {
     /// The target went after the command was passed on to it, before it
     /// answered: it may have carried it out.
     Lost,
+    /// The player switched to another profile after the command was passed
+    /// on to it, before it answered: it may have carried it out.
+    Switched,
     /// The player is busy with the commands it has.
     Busy,
     /// The player didn't answer in time.
@@ -540,6 +543,14 @@ pub enum TargetError {
     Because(Reason),
 }
 
+impl TargetError {
+    /// Whether the command may have been carried out all the same: it was
+    /// passed on, and no answer came.
+    pub fn maybe_done(&self) -> bool {
+        matches!(self, Self::NoAnswer | Self::Lost | Self::Switched)
+    }
+}
+
 impl std::fmt::Display for TargetError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -548,6 +559,7 @@ impl std::fmt::Display for TargetError {
             Self::NotSupported(c) => write!(f, "the player can't {c:?}"),
             Self::Gone => f.write_str("the player went"),
             Self::Lost => f.write_str("the player went without answering"),
+            Self::Switched => f.write_str("the player switched profile without answering"),
             Self::Busy => f.write_str("the player is busy"),
             Self::NoAnswer => f.write_str("the player didn't answer"),
             Self::Refused => f.write_str("the player refused"),

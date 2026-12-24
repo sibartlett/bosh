@@ -1749,7 +1749,7 @@ async fn send_to(jellyfin: &Jellyfin, caller: &Caller, id: Uuid, command: Comman
 fn refused(err: TargetError) -> JfError {
     match err {
         TargetError::NotFound | TargetError::Gone | TargetError::Lost => JfError::NotFound,
-        TargetError::OtherProfile => JfError::Forbidden,
+        TargetError::OtherProfile | TargetError::Switched => JfError::Forbidden,
         TargetError::NotSupported(_) | TargetError::NotPlayable => JfError::BadRequest("jellyfin.notSupported"),
         TargetError::Said(targets::Refusal::NotFound, _) => JfError::NotFound,
         TargetError::Said(targets::Refusal::NotAllowed, _) => JfError::Forbidden,
@@ -1936,10 +1936,10 @@ async fn play(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
         }
     };
     if let Err(err) = send_to(&jellyfin, &caller, id, command).await {
-        // A player that didn't answer in time, or went after it was given
-        // it, may have played it: what's queued stays for it, said when
+        // A player that didn't answer in time, or went or switched profile
+        // after it was given it, may have played it: what's queued stays for it, said when
         // it's picked up. One that went before it was given it didn't.
-        if matches!(err, TargetError::NoAnswer | TargetError::Lost) {
+        if err.maybe_done() {
             undo.into_iter().for_each(|u| playback.queue_unanswered(u));
         } else {
             undo.into_iter().for_each(|u| playback.queue_undo(u));

@@ -394,7 +394,9 @@ impl RemoteOut {
         let mut retry_after_s = None;
         let (code, message) = match err {
             TargetError::NotFound => (ErrorCode::NotFound, Text::new("remote.notThere")),
-            TargetError::OtherProfile => (ErrorCode::OtherProfile, Text::new("remote.otherProfile")),
+            TargetError::OtherProfile | TargetError::Switched => {
+                (ErrorCode::OtherProfile, Text::new("remote.otherProfile"))
+            }
             TargetError::NotSupported(_) => (ErrorCode::NotSupported, Text::new("remote.notSupported")),
             TargetError::Gone | TargetError::Lost => (ErrorCode::Gone, Text::new("remote.wentAway")),
             TargetError::Busy => (ErrorCode::Unavailable, Text::new("remote.busy")),
@@ -544,7 +546,7 @@ impl SocketPlayer {
         // Commands waiting are answered: the player is another profile's
         // now. One it was passed may have been carried out all the same.
         for (_, wait) in self.waiting().drain() {
-            let _ = wait.answer.send(Err(if wait.passed { TargetError::Lost } else { TargetError::OtherProfile }));
+            let _ = wait.answer.send(Err(if wait.passed { TargetError::Switched } else { TargetError::OtherProfile }));
         }
         *self.state.lock().unwrap_or_else(PoisonError::into_inner) = TargetState::default();
     }
@@ -1732,7 +1734,11 @@ mod tests {
         let (id, _) = for_me.try_recv().unwrap();
         player.pass(id);
         player.switch(Who { account: who.account, profile: Uuid::from_u128(2) });
-        assert_eq!(sent.await, Err(TargetError::Lost));
+        let switched = sent.await.unwrap_err();
+        assert!(switched.maybe_done(), "{switched:?}");
+        // And its remote is told it's on another profile, not that it went.
+        let told = serde_json::to_value(RemoteOut::refused(Lang("en"), Some(1), &switched)).unwrap();
+        assert_eq!(told["code"], "other_profile", "{told}");
     }
 
     #[tokio::test]

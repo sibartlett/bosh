@@ -987,7 +987,9 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   on the server then isn't sent: its sender is told at once that it
   wasn't carried out (`unavailable`). A player that goes, or switches profile, after a command was
   passed on to it may have carried it out: what a Jellyfin app's Play
-  queued for it stays, as for one that doesn't answer. A command sent says how long the player
+  queued for it stays, as for one that doesn't answer. The remote is told
+  which: that it went away (`gone`), or that it's on another profile
+  (`other_profile`). A command sent says how long the player
   may still carry it out (`within_ms`, the 5 seconds less one for the
   answer's way back) and the socket's clock (`at_ms`): a player takes how
   much later than its quickest message of the last 2 minutes a command
