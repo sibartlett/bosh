@@ -499,7 +499,11 @@ test("back from the provider for a first password, it's chosen and saved", async
   away("password");
   start("/account/sign-in?sso=confirmed");
   const dialog = await screen.findByRole("dialog", { name: "Set a password" });
+  expect(within(dialog).getByRole("button", { name: "Save the password" }).getAttribute("aria-disabled")).toBe("true");
   await userEvent.type(within(dialog).getByLabelText("New password"), "a long new password");
+  // Backing out asks before it's dropped.
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Keep editing" }));
   await userEvent.click(within(dialog).getByRole("button", { name: "Save the password" }));
   expect(await screen.findByText("Password set. It works here and in Jellyfin apps.")).toBeTruthy();
   expect(sentTo(sent, "POST /api/v1/account/password")[0]?.body).toEqual({
@@ -1044,6 +1048,12 @@ test("an account's page shows its link, a first password for one with none, and 
   await userEvent.click(screen.getByRole("button", { name: "Set a password…" }));
   const set = await screen.findByRole("dialog", { name: "A password for Priya" });
   expect(within(set).getByText(/Priya signs in with it as well as Authentik/)).toBeTruthy();
+  // It opens with a password made up, so there's already something to save.
+  expect(
+    within(set)
+      .getByRole("button", { name: /^(Set|Save)/ })
+      .getAttribute("aria-disabled"),
+  ).toBe("false");
   cleanup();
   // Linked through another provider, which isn't used now.
   settings(provider(), {

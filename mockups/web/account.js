@@ -950,6 +950,7 @@
         false,
       );
       const D = A.dialogEl();
+      A.editing();
       D.querySelector("#pin-a").focus();
       D.querySelector("#pin-form").onsubmit = (ev) => {
         ev.preventDefault();
@@ -985,6 +986,7 @@
         false,
       );
       const D = A.dialogEl();
+      A.editing();
       D.querySelector("#own-name").focus();
       D.querySelector("#own-form").onsubmit = (ev) => {
         ev.preventDefault();
@@ -1068,6 +1070,7 @@
         false,
       );
       const D = A.dialogEl();
+      A.editing();
       D.querySelector("#np-name").focus();
       D.querySelector("#np-form").onsubmit = (ev) => {
         ev.preventDefault();
@@ -1129,6 +1132,7 @@
       );
       const D = A.dialogEl();
       D.onclick = null;
+      A.editing();
       D.querySelector("#np-pw").focus();
       D.querySelector("#np-form").onsubmit = (ev) => {
         ev.preventDefault();

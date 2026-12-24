@@ -22,6 +22,7 @@ import {
   controlClass,
   Dialog,
   DialogCancel,
+  DialogSave,
   Field,
   Icon,
   Notice,
@@ -292,7 +293,6 @@ function Targets({ connections, libraries }: { connections: Connection[]; librar
       {changing && (
         <ChangeTarget
           library={changing}
-          target={targets[taking.indexOf(changing)]?.data ?? null}
           choices={connections.filter((c) => c.integration === serviceFor(changing.kind))}
           onClose={() => setChanging(null)}
         />
@@ -318,22 +318,18 @@ function folderLabel(folder: { path: string; free_bytes?: number | null; accessi
   return `${folder.path} · ${t("settings:automation.free", { size: size(folder.free_bytes) })}`;
 }
 
-function ChangeTarget({
-  library,
-  target,
-  choices,
-  onClose,
-}: {
-  library: Library;
-  target: Target;
-  choices: Connection[];
-  onClose: () => void;
-}) {
+function ChangeTarget({ library, choices, onClose }: { library: Library; choices: Connection[]; onClose: () => void }) {
   const { t } = useTranslation("settings");
   const client = useQueryClient();
   const say = useSay();
-  const [connection, setConnection] = useState(target?.connection ?? "");
-  const [root, setRoot] = useState(target?.root_folder ?? "");
+  // Where they go now may load only once it's open: shown until another is
+  // chosen. Undefined while it loads, or when that failed.
+  const { data: target, isPending: loading } = useQuery(targetQuery(library.id));
+  const from = { connection: target?.connection ?? "", root: target?.root_folder ?? "" };
+  const [chosen, setChosen] = useState<typeof from | null>(null);
+  const { connection, root } = chosen ?? from;
+  // Choosing a connection sets its folder too, which the form's own controls don't tell of.
+  const dirty = connection !== from.connection || root !== from.root;
   const folders = useQuery(choicesQuery(connection));
   const save = useMutation({
     mutationFn: async () => {
@@ -364,12 +360,18 @@ function ChangeTarget({
       narrow
       onClose={onClose}
       title={t("automation.changeTitle", { library: library.name })}
+      editor={{ saving: save.isPending, dirty }}
       actions={
         <>
           <DialogCancel kind="secondary">{t("automation.cancel")}</DialogCancel>
-          <Button type="submit" form={formId} kind="primary" busy={save.isPending && t("automation.saving")}>
+          {/* With where they go now not known, any choice can be saved, no requests too. */}
+          <DialogSave
+            form={formId}
+            ready={!loading && (dirty || target === undefined)}
+            busy={save.isPending && t("automation.saving")}
+          >
             {t("automation.save")}
-          </Button>
+          </DialogSave>
         </>
       }
     >
@@ -379,10 +381,7 @@ function ChangeTarget({
             <select
               {...control}
               value={connection}
-              onChange={(event) => {
-                setConnection(event.target.value);
-                setRoot("");
-              }}
+              onChange={(event) => setChosen({ connection: event.target.value, root: "" })}
             >
               <option value="">{t("automation.noRequests")}</option>
               {choices.map((c) => (
@@ -396,7 +395,11 @@ function ChangeTarget({
         {connection !== "" && (
           <Field label={t("automation.rootFolder")} hint={t("automation.rootFolderTargetHint")}>
             {(control) => (
-              <select {...control} value={root} onChange={(event) => setRoot(event.target.value)}>
+              <select
+                {...control}
+                value={root}
+                onChange={(event) => setChosen({ connection, root: event.target.value })}
+              >
                 <option value="">
                   {t("automation.connectionsOwn", {
                     path: setting(

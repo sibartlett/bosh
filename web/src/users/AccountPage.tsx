@@ -25,6 +25,8 @@ import {
   cx,
   Dialog,
   DialogCancel,
+  DialogFoot,
+  DialogSave,
   Field,
   Icon,
   Notice,
@@ -554,12 +556,13 @@ function NewPassword({
           onChange={(event) => setPassword(event.target.value)}
         />
         {set.error && !aboutFields(set.error) && <Problem error={asError(set.error)} />}
-        <div className="flex flex-wrap justify-end gap-3">
+        <DialogFoot sticky>
           <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
-          <Button type="submit" kind="primary" busy={set.isPending && t("password.setting")}>
+          {/* It opens with one made up, which can be set as it is. */}
+          <DialogSave ready busy={set.isPending && t("password.setting")}>
             {t("password.confirm")}
-          </Button>
-        </div>
+          </DialogSave>
+        </DialogFoot>
       </form>
     </Dialog>
   );

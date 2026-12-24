@@ -22,12 +22,13 @@ import {
   Dialog,
   DialogCancel,
   DialogFoot,
+  DialogSave,
   Field,
   Icon,
   Notice,
   Problem,
-  Skeleton,
   Segmented,
+  Skeleton,
 } from "../ui";
 import { signInOptionsQuery } from "../twoStep/data";
 import { accountsQuery, mainOf, mayManage, nameOf, seesSessions, newPassword, passes, rank, type Filter } from "./data";
@@ -381,8 +382,6 @@ function MakeAccount({ onClose }: { onClose: () => void }) {
     event.preventDefault();
     if (!sign.trim()) {
       setProblem(t("make.nameNeeded"));
-      const input = event.currentTarget.querySelector("input");
-      requestAnimationFrame(() => input?.focus());
       return;
     }
     setProblem(undefined);
@@ -441,9 +440,7 @@ function MakeAccount({ onClose }: { onClose: () => void }) {
         {/* On a TV the form is taller than the screen: its buttons stay in view. */}
         <DialogFoot sticky>
           <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
-          <Button type="submit" kind="primary" busy={make.isPending && t("make.making")}>
-            {t("make.confirm")}
-          </Button>
+          <DialogSave busy={make.isPending && t("make.making")}>{t("make.confirm")}</DialogSave>
         </DialogFoot>
       </form>
     </Dialog>

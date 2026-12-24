@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import { api, call } from "../api";
 import { asError, fieldError, Section, useSay } from "../settings/common";
 import { useAccess } from "../downloads/access";
-import { Button, Dialog, DialogCancel, Field, Icon, Problem } from "../ui";
+import { Button, Dialog, DialogCancel, DialogFoot, DialogSave, Field, Icon, Problem } from "../ui";
 import { profileQuery, type Profile } from "./data";
 import { useHeldOpen } from "./parts";
 
@@ -80,14 +80,9 @@ function PinDialog(props: { profile: Profile; own: boolean; onClose: () => void;
   });
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const form = event.currentTarget;
     const now = !/^\d{4,6}$/.test(pin) ? { pin: t("pin.digits") } : pin !== again ? { again: t("pin.noMatch") } : {};
     setProblems(now);
-    if (now.pin || now.again) {
-      requestAnimationFrame(() => form.querySelector<HTMLInputElement>("[aria-invalid=true]")?.focus());
-      return;
-    }
-    save.mutate(pin);
+    if (!now.pin && !now.again) save.mutate(pin);
   };
   const held = useHeldOpen(save.isPending, props.onClose);
   const digits = (text: string) => text.replace(/\D/g, "").slice(0, 6);
@@ -126,12 +121,10 @@ function PinDialog(props: { profile: Profile; own: boolean; onClose: () => void;
           />
         </div>
         {save.error && !fieldError(save.error, "pin") && <Problem error={asError(save.error)} />}
-        <div className="flex flex-wrap justify-end gap-3">
+        <DialogFoot sticky>
           <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
-          <Button type="submit" kind="primary" busy={save.isPending && t("pin.saving")}>
-            {t("pin.save")}
-          </Button>
-        </div>
+          <DialogSave busy={save.isPending && t("pin.saving")}>{t("pin.save")}</DialogSave>
+        </DialogFoot>
       </form>
     </Dialog>
   );

@@ -759,6 +759,7 @@
       </form>`,
       false,
     );
+    A.editing();
     A.dialogEl().querySelector("#lva-c-num").focus();
   }
   function splitDialog(id, i) {
@@ -1066,6 +1067,7 @@
         <div class="dialog-foot"><button type="button" class="btn quiet danger" data-lva-remove="${p.id}">Remove…</button><span class="lv-grow"></span><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn primary" data-close>Save</button></div></form>`,
         false,
       );
+      A.editing();
       A.dialogEl().querySelector("#lva-e-name").focus();
       return;
     }
@@ -1112,6 +1114,7 @@
         <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn primary" data-close>Add the guide</button></div></form>`,
         false,
       );
+      A.editing();
       A.dialogEl().querySelector("#lva-x-url").focus();
       return;
     }
@@ -1267,6 +1270,7 @@
         `<h2 id="adm-dialog-title">Rename ${esc(g)}</h2>${A.closeX()}<form class="dialog-form" novalidate><div class="field"><label for="lva-g-name">Name</label><input id="lva-g-name" value="${esc(g)}"><p class="hint">It keeps its place. The provider’s own name stays matched to it through refreshes.</p></div><div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn primary" data-close>Rename</button></div></form>`,
         false,
       );
+      A.editing();
       A.dialogEl().querySelector("#lva-g-name").select();
       return;
     }

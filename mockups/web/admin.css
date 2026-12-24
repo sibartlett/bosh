@@ -1518,6 +1518,16 @@ dialog.adm-dialog.wide {
     flex: 1;
     justify-content: center;
   }
+  /* Removing what it edits, under them. */
+  .dialog-save .btn.danger {
+    order: 1;
+    flex-basis: 100%;
+    justify-content: flex-start;
+    padding-inline: 0;
+  }
+  .dialog-save .lv-grow {
+    display: none;
+  }
 }
 /* The TV zooms the page by 1.5, so a dialog's height is divided by it to
    keep its foot on the screen. */

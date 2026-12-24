@@ -353,6 +353,7 @@ describe("a film's Download menu", () => {
     const menu = await screen.findByRole("dialog", { name: "On 2 devices: Tenet" });
     await user.click(within(menu).getByRole("button", { name: /^Rename Mac · Bosh app \(2nd/ }));
     const dialog = await screen.findByRole("dialog", { name: /^Rename Mac/ });
+    expect(within(dialog).getByRole("button", { name: "Save" }).getAttribute("aria-disabled")).toBe("true");
     await user.clear(within(dialog).getByLabelText("Name"));
     await user.type(within(dialog).getByLabelText("Name"), "Old Mac");
     await user.click(within(dialog).getByRole("button", { name: "Save" }));

@@ -1,0 +1,216 @@
+// Live TV's dialogs that edit (DESIGN.md#saving-in-a-dialog): Save waits for
+// a change, and a guide's opens on where it comes from now.
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { forgetShellShown } from "../shell/Shell";
+import { me, serve, start, type Route } from "../testing";
+
+const connection = (integration: string, name: string, more: Record<string, unknown> = {}) => ({
+  id: "c1",
+  integration,
+  name,
+  roles: [],
+  config: {},
+  secrets_set: [],
+  secret_endings: {},
+  health: { state: "online" },
+  ...more,
+});
+
+const provider = {
+  id: "c1",
+  name: "Northwind IPTV",
+  integration: "m3u",
+  tuner: false,
+  position: 1,
+  connection_limit: 2,
+  own_limit: null,
+  in_use: [],
+  reserve: 0,
+  sort_groups: false,
+  refresh_hours: 24,
+  large: false,
+  choosing: false,
+  new_groups: 0,
+  subscription: "active",
+  expires: null,
+  refreshed: Date.UTC(2026, 10, 27, 4, 30),
+  refresh_error: null,
+  channels: 412,
+  groups: 18,
+};
+
+const guide = {
+  id: "c1",
+  name: "Sample guide",
+  integration: "xmltv",
+  position: 0,
+  refreshed: Date.UTC(2026, 10, 27, 4, 30),
+  refresh_error: null,
+  channels: 8,
+  used_by: 8,
+};
+
+const group = {
+  id: "g1",
+  name: "News",
+  region: null,
+  renamed: false,
+  hidden: false,
+  is_new: false,
+  start_here: false,
+  channels: 12,
+  providers: ["c1"],
+  admin_position: null,
+};
+
+const rule = {
+  id: "r1",
+  profile: "p",
+  profile_name: "Sam",
+  library: "lib-tv",
+  kind: "series",
+  title: "Silo",
+  channel: null,
+  channel_name: null,
+  padding_before: 0,
+  padding_after: 0,
+  keep: "all",
+  keep_latest: null,
+  priority: "normal",
+  created: 0,
+  next: null,
+};
+
+function signedIn(routes: Record<string, Route> = {}) {
+  const items =
+    (...items: unknown[]) =>
+    () => ({ status: 200, body: { items } });
+  return serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "GET /api/v1/libraries": items({ id: "lib-tv", name: "TV Shows", kind: "shows", hidden: false }),
+    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Bosh", country: "GB", language: "en" } }),
+    "GET /api/v1/connections": items(),
+    "GET /api/v1/live/providers": items(provider),
+    "GET /api/v1/live/guides": items(guide),
+    "GET /api/v1/live/admin/groups": items(group),
+    "GET /api/v1/live/groups": () => ({
+      status: 200,
+      body: { favorites: 0, recent: 0, items: [{ ...group, pinned: false }] },
+    }),
+    "GET /api/v1/live/rules": items(rule),
+    "GET /api/v1/live/schedule": items(),
+    "GET /api/v1/live/settings": () => ({
+      status: 200,
+      body: { days_ahead: 7, buffer_minutes: 5, buffer_megabytes: 4096, jellyfin_channels: "all" },
+    }),
+    ...routes,
+  });
+}
+
+beforeEach(() => {
+  vi.stubGlobal("scrollTo", vi.fn());
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  forgetShellShown();
+});
+
+const off = (button: HTMLElement) => button.getAttribute("aria-disabled") === "true";
+
+test("Save waits for a change to a provider, a group's name and a recording rule", async () => {
+  const sent = signedIn();
+  start("/settings/live-tv/providers");
+  await userEvent.click(await screen.findByRole("button", { name: /^Edit/ }));
+  let dialog = await screen.findByRole("dialog", { name: "Northwind IPTV" });
+  let save = within(dialog).getByRole("button", { name: "Save" });
+  expect(off(save)).toBe(true);
+  await userEvent.type(within(dialog).getByLabelText("Name"), " 2");
+  expect(off(save)).toBe(false);
+  cleanup();
+
+  start("/settings/live-tv/groups");
+  await userEvent.click(await screen.findByRole("button", { name: "Rename News" }));
+  dialog = await screen.findByRole("dialog");
+  save = within(dialog).getByRole("button", { name: "Rename" });
+  expect(off(save)).toBe(true);
+  await userEvent.type(within(dialog).getByRole("textbox"), " today");
+  expect(off(save)).toBe(false);
+  cleanup();
+
+  start("/live/recordings/rules");
+  await userEvent.click(await screen.findByRole("button", { name: /Silo/ }));
+  dialog = await screen.findByRole("dialog", { name: "Recording rule" });
+  save = within(dialog).getByRole("button", { name: "Save" });
+  expect(off(save)).toBe(true);
+  await userEvent.click(save);
+  await userEvent.click(within(dialog).getByRole("radio", { name: "High" }));
+  expect(off(save)).toBe(false);
+  expect(sent.filter((s) => !s.route.startsWith("GET"))).toEqual([]);
+});
+
+test("a playlist with no limit set yet can be saved with the one shown, and a number typed is a change", async () => {
+  const sent = signedIn({
+    "GET /api/v1/live/providers": () => ({
+      status: 200,
+      body: { items: [{ ...provider, connection_limit: null }] },
+    }),
+    "PATCH /api/v1/live/providers/c1": () => ({ status: 200, body: provider }),
+  });
+  start("/settings/live-tv/providers");
+  await userEvent.click(await screen.findByRole("button", { name: /^Edit/ }));
+  const dialog = await screen.findByRole("dialog", { name: "Northwind IPTV" });
+  const save = within(dialog).getByRole("button", { name: "Save" });
+  expect(off(save)).toBe(false);
+  // It's no change of the person's, so backing out doesn't ask.
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await userEvent.click(screen.getByRole("button", { name: /^Edit/ }));
+  const again = await screen.findByRole("dialog", { name: "Northwind IPTV" });
+  await userEvent.click(within(again).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(sent.filter((s) => s.route.startsWith("PATCH")).map((s) => s.body)).toEqual([
+    { connection_limit: 2, reserve: 0, refresh_hours: 24 },
+  ]);
+  cleanup();
+
+  signedIn();
+  start("/settings/live-tv/providers");
+  await userEvent.click(await screen.findByRole("button", { name: /^Edit/ }));
+  const set = await screen.findByRole("dialog", { name: "Northwind IPTV" });
+  expect(off(within(set).getByRole("button", { name: "Save" }))).toBe(true);
+  await userEvent.type(within(set).getAllByRole("spinbutton")[0]!, "4");
+  expect(off(within(set).getByRole("button", { name: "Save" }))).toBe(false);
+});
+
+test("a guide's dialog opened before its connection loads waits, then shows the file it comes from", async () => {
+  let loaded: () => void = () => undefined;
+  const sent = signedIn({
+    "GET /api/v1/connections": async () => {
+      await new Promise<void>((done) => (loaded = done));
+      return {
+        status: 200,
+        body: { items: [connection("xmltv", "Sample guide", { config: { file: "/guides/guide.xml" } })] },
+      };
+    },
+  });
+  start("/settings/live-tv/guides");
+  await userEvent.click(await screen.findByRole("button", { name: /^Edit/ }));
+  const dialog = await screen.findByRole("dialog", { name: "Sample guide" });
+  // Neither source is offered as its own till it's known, and Enter saves nothing.
+  expect(within(dialog).queryByLabelText("Address")).toBeNull();
+  await userEvent.type(within(dialog).getByLabelText(/^Name/), "x{Enter}");
+  expect(off(within(dialog).getByRole("button", { name: "Save" }))).toBe(true);
+  await userEvent.type(within(dialog).getByLabelText(/^Name/), "{Backspace}");
+  loaded();
+  const file = await within(dialog).findByLabelText<HTMLInputElement>(/^File/);
+  expect(file.value).toBe("/guides/guide.xml");
+  // Arriving isn't a change.
+  expect(off(within(dialog).getByRole("button", { name: "Save" }))).toBe(true);
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(sent.filter((s) => !s.route.startsWith("GET"))).toEqual([]);
+});

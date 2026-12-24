@@ -6,7 +6,7 @@ export { CheckRow, mono } from "./CheckRow";
 export { cx } from "./cx";
 export { announce, useBackOut, DiscardQuestion } from "./backOut";
 export { AskFirst } from "./AskFirst";
-export { Dialog, DialogCancel, DialogFoot, useModal } from "./Dialog";
+export { Dialog, DialogCancel, DialogFoot, DialogRemove, DialogSave, useModal } from "./Dialog";
 export { showModal } from "./modal";
 export { NamesIn } from "./NamesIn";
 export { inDragOrder, useDragOrder } from "./dragOrder";

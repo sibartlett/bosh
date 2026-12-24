@@ -771,6 +771,7 @@
       false,
     );
     const D = A.dialogEl();
+    A.editing({ ready: true });
     D.querySelector("#lg-raise-area").focus();
     D.querySelectorAll("[name=lg-raise-level]").forEach(
       (r) => (r.onchange = () => (D.querySelector("#lg-raise-hint").hidden = r.value !== "trace" || !r.checked)),

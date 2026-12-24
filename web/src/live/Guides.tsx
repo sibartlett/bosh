@@ -19,13 +19,16 @@ import {
   cx,
   Dialog,
   DialogCancel,
+  DialogFoot,
+  DialogRemove,
+  DialogSave,
   Field,
   Icon,
   Notice,
   NumberStepper,
   Problem,
-  Skeleton,
   Segmented,
+  Skeleton,
 } from "../ui";
 import {
   DAYS,
@@ -137,7 +140,14 @@ export function GuidesPage() {
         <AddGuide sd={sdConnection} onClose={() => setAdding(null)} onXmltv={() => setAdding("xmltv")} />
       )}
       {adding === "xmltv" && <XmltvDialog onClose={() => setAdding(null)} />}
-      {editing && <XmltvDialog guide={editing} connection={byId.get(editing.id)} onClose={() => setEditing(null)} />}
+      {editing && (
+        <XmltvDialog
+          guide={editing}
+          connection={byId.get(editing.id)}
+          loading={connections.isPending}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </div>
   );
 }
@@ -307,20 +317,36 @@ function AddGuide({ sd, onClose, onXmltv }: { sd?: Connection; onClose: () => vo
 type Source = "address" | "file";
 
 /** An XMLTV guide, added or edited: by address (kept as a secret) or by a file on the server. */
-function XmltvDialog({ guide, connection, onClose }: { guide?: Guide; connection?: Connection; onClose: () => void }) {
+function XmltvDialog({
+  guide,
+  connection,
+  loading,
+  onClose,
+}: {
+  guide?: Guide;
+  connection?: Connection;
+  /** Where the guide comes from isn't known yet. */
+  loading?: boolean;
+  onClose: () => void;
+}) {
   const { t } = useTranslation("live");
   const client = useQueryClient();
   const say = useSay();
-  const file = typeof connection?.config.file === "string" ? connection.config.file : "";
-  const [source, setSource] = useState<Source>(guide && file ? "file" : "address");
   const [name, setName] = useState(guide?.name ?? "");
   const [address, setAddress] = useState("");
-  const [path, setPath] = useState(file);
+  // What it's set to now, which may load only once the dialog's open:
+  // shown until another is chosen or typed.
+  const file = typeof connection?.config.file === "string" ? connection.config.file : "";
+  const from: Source = guide && file ? "file" : "address";
+  const [chosen, setSource] = useState<Source | null>(null);
+  const [typed, setPath] = useState<string | null>(null);
+  const source = chosen ?? from;
+  const path = typed ?? file;
   const [empty, setEmpty] = useState(false);
   const [removing, setRemoving] = useState(false);
   const hadAddress = Boolean(connection?.secrets_set.includes("address"));
-  // What it opened with, to tell a change; the connection may load after.
-  const [opened] = useState(() => ({ name: guide?.name ?? "", source, file }));
+  // The name it opened with: a refetch under it isn't a change.
+  const [named] = useState(name);
   const done = (words: string) => {
     void client.invalidateQueries({ queryKey: liveKey });
     void client.invalidateQueries({ queryKey: connectionsQuery.queryKey });
@@ -354,6 +380,7 @@ function XmltvDialog({ guide, connection, onClose }: { guide?: Guide; connection
   });
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (loading) return;
     const missing = source === "address" ? !address.trim() && !(guide && hadAddress) : !path.trim();
     setEmpty(missing);
     if (!missing && !save.isPending) save.mutate();
@@ -380,10 +407,7 @@ function XmltvDialog({ guide, connection, onClose }: { guide?: Guide; connection
       editor={{
         saving: save.isPending,
         // Only the source shown is saved, so only it counts.
-        dirty:
-          name !== opened.name ||
-          source !== opened.source ||
-          (source === "address" ? address.trim() !== "" : path !== opened.file),
+        dirty: name !== named || source !== from || (source === "address" ? address.trim() !== "" : path !== file),
       }}
     >
       <form onSubmit={submit} noValidate className="flex flex-col gap-5">
@@ -395,60 +419,64 @@ function XmltvDialog({ guide, connection, onClose }: { guide?: Guide; connection
           placeholder={t("guides.form.namePlaceholder")}
           autoComplete="off"
         />
-        <Segmented<Source>
-          legend={t("guides.form.source")}
-          value={source}
-          onChange={(next) => {
-            setSource(next);
-            setEmpty(false);
-          }}
-          choices={[
-            { value: "address", label: t("add.byAddress") },
-            { value: "file", label: t("add.byFile") },
-          ]}
-        />
-        {source === "address" ? (
-          <Field
-            label={t("guides.form.address")}
-            value={address}
-            required={!(guide && hadAddress)}
-            onChange={(e) => setAddress(e.target.value)}
-            placeholder={t("guides.form.addressPlaceholder")}
-            hint={guide && hadAddress ? t("guides.form.keepAddress") : t("guides.form.addressHint")}
-            error={empty ? t("add.needed") : fieldError(save.error, "settings")}
-            spellCheck={false}
-            autoCapitalize="none"
-            autoComplete="off"
-            inputMode="url"
-            className="[&_input]:font-mono"
-          />
+        {loading ? (
+          <Skeleton className="h-40 w-full" />
         ) : (
-          <Field
-            label={t("guides.form.file")}
-            value={path}
-            onChange={(e) => setPath(e.target.value)}
-            placeholder={t("guides.form.filePlaceholder")}
-            hint={t("guides.form.fileHint")}
-            error={empty ? t("add.needed") : fieldError(save.error, "settings")}
-            spellCheck={false}
-            autoCapitalize="none"
-            autoComplete="off"
-            className="[&_input]:font-mono"
-          />
+          <>
+            <Segmented<Source>
+              legend={t("guides.form.source")}
+              value={source}
+              onChange={(next) => {
+                setSource(next);
+                setEmpty(false);
+              }}
+              choices={[
+                { value: "address", label: t("add.byAddress") },
+                { value: "file", label: t("add.byFile") },
+              ]}
+            />
+            {source === "address" ? (
+              <Field
+                label={t("guides.form.address")}
+                value={address}
+                required={!(guide && hadAddress)}
+                onChange={(e) => setAddress(e.target.value)}
+                placeholder={t("guides.form.addressPlaceholder")}
+                hint={guide && hadAddress ? t("guides.form.keepAddress") : t("guides.form.addressHint")}
+                error={empty ? t("add.needed") : fieldError(save.error, "settings")}
+                spellCheck={false}
+                autoCapitalize="none"
+                autoComplete="off"
+                inputMode="url"
+                className="[&_input]:font-mono"
+              />
+            ) : (
+              <Field
+                label={t("guides.form.file")}
+                value={path}
+                onChange={(e) => setPath(e.target.value)}
+                placeholder={t("guides.form.filePlaceholder")}
+                hint={t("guides.form.fileHint")}
+                error={empty ? t("add.needed") : fieldError(save.error, "settings")}
+                spellCheck={false}
+                autoCapitalize="none"
+                autoComplete="off"
+                className="[&_input]:font-mono"
+              />
+            )}
+          </>
         )}
         {save.error != null && !fieldError(save.error, "settings") && <Problem error={asError(save.error)} />}
-        <div className="flex flex-wrap items-center gap-3">
-          {guide && (
-            <Button kind="quiet" className="text-danger hover:text-danger" onClick={() => setRemoving(true)}>
-              {t("guides.remove")}
-            </Button>
-          )}
-          <span className="flex-1" />
+        <DialogFoot sticky>
+          {guide && <DialogRemove onClick={() => setRemoving(true)}>{t("guides.remove")}</DialogRemove>}
           <DialogCancel kind="secondary">{t("cancel")}</DialogCancel>
-          <Button type="submit" kind="primary" busy={save.isPending && (guide ? t("saving") : t("guides.adding"))}>
+          <DialogSave
+            ready={loading ? false : undefined}
+            busy={save.isPending && (guide ? t("saving") : t("guides.adding"))}
+          >
             {guide ? t("save") : t("guides.addIt")}
-          </Button>
-        </div>
+          </DialogSave>
+        </DialogFoot>
       </form>
     </Dialog>
   );

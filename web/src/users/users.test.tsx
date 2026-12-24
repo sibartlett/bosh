@@ -186,7 +186,9 @@ test("+ Profile adds a profile at its main profile's limits, and opens it to nar
   expect(
     within(dialog).getByText(/as an administrator, that's every library and rating, so narrow them on the next page/),
   ).toBeTruthy();
-  await userEvent.click(within(dialog).getByRole("button", { name: "Add, then set limits" }));
+  const add = within(dialog).getByRole("button", { name: "Add, then set limits" });
+  expect(add.getAttribute("aria-disabled")).toBe("true");
+  await userEvent.type(within(dialog).getByLabelText("Name"), " {Enter}");
   expect(await within(dialog).findByText("Give the profile a name.")).toBeTruthy();
   await userEvent.type(within(dialog).getByLabelText("Name"), "Robin");
   await userEvent.click(within(dialog).getByRole("button", { name: "Add, then set limits" }));

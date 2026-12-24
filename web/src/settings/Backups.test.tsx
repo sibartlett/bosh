@@ -220,9 +220,12 @@ test("the passphrase is set twice over, 12 characters at least; without one, bac
   expect(screen.getByText("If the passphrase is lost")).toBeTruthy();
   await userEvent.click(screen.getAllByRole("button", { name: "Set a passphrase…" })[0]!);
   const dialog = await screen.findByRole("dialog", { name: "A passphrase for the keys" });
+  const set = within(dialog).getByRole("button", { name: "Set the passphrase" });
+  expect(set.getAttribute("aria-disabled")).toBe("true");
   await userEvent.type(within(dialog).getByLabelText("Passphrase"), "too short");
   await userEvent.click(within(dialog).getByRole("button", { name: "Set the passphrase" }));
   expect(within(dialog).getByText("Use at least 12 characters.")).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByLabelText("Passphrase")));
   await userEvent.clear(within(dialog).getByLabelText("Passphrase"));
   await userEvent.type(within(dialog).getByLabelText("Passphrase"), "correct horse battery");
   await userEvent.type(within(dialog).getByLabelText("The same again"), "correct horse batter");

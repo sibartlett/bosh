@@ -14,8 +14,21 @@ import { NoPasswordSection, ProviderSection } from "../sso/AccountSignIn";
 import { confirmAnswer, failedTrip, type Said } from "../sso/answers";
 import { oidcWay, useArrival, waysQuery, type Arrival } from "../sso/data";
 import { ownSignInQuery } from "./data";
-import { Button, CheckRow, cx, Dialog, DialogCancel, Field, Icon, Notice, Problem, Skeleton } from "../ui";
-import { AccountHead, useHeldOpen } from "./parts";
+import {
+  Button,
+  CheckRow,
+  cx,
+  Dialog,
+  DialogCancel,
+  DialogFoot,
+  DialogSave,
+  Field,
+  Icon,
+  Notice,
+  Problem,
+  Skeleton,
+} from "../ui";
+import { AccountHead } from "./parts";
 import { TailscalePart } from "./TailscalePart";
 import { PasskeysSection } from "../passkeys/AccountSection";
 import { TwoStepSection } from "../twoStep/AccountSection";
@@ -159,7 +172,6 @@ function FirstPassword({ name, onClose, onDone }: { name: string; onClose: () =>
       }
     },
   });
-  const held = useHeldOpen(set.isPending, onClose);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (set.isPending) return;
@@ -169,7 +181,7 @@ function FirstPassword({ name, onClose, onDone }: { name: string; onClose: () =>
   };
   const other = set.error && !(set.error instanceof Failure && set.error.fields.password) ? set.error : null;
   return (
-    <Dialog key={held.key} open onClose={held.onClose} title={t("sso.setPasswordTitle")} narrow>
+    <Dialog open onClose={onClose} title={t("sso.setPasswordTitle")} narrow editor={{ saving: set.isPending }}>
       <form noValidate onSubmit={submit} className="flex flex-col gap-4">
         <div>
           <Field
@@ -189,12 +201,10 @@ function FirstPassword({ name, onClose, onDone }: { name: string; onClose: () =>
           <Rules id={rulesId} password={next} name={name} turnedDown={turnedDown} />
         </div>
         {other && <Problem error={asError(other)} />}
-        <div className="flex flex-wrap justify-end gap-3">
+        <DialogFoot sticky>
           <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
-          <Button type="submit" kind="primary" busy={set.isPending && t("sso.savingPassword")}>
-            {t("sso.savePassword")}
-          </Button>
-        </div>
+          <DialogSave busy={set.isPending && t("sso.savingPassword")}>{t("sso.savePassword")}</DialogSave>
+        </DialogFoot>
       </form>
     </Dialog>
   );
