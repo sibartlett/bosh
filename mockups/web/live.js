@@ -2080,10 +2080,11 @@
       const pct = p ? Math.round(((NOW - p.at) / p.len) * 100) : 0;
       const fav = S.favorites.has(c.id);
       return `<li class="lv-card${c.offline ? " is-offline" : ""}">
-        <a class="lv-card-main" href="#live/watch/${c.id}" aria-label="${watchLabel(c)}${p ? `: ${esc(p.title)}, ${p.at + p.len - NOW} minutes left` : ""}">
+        <a class="lv-card-main" href="#live/watch/${c.id}">
+          ${unseen(watchLabel(c), true)}${unseen(c.offline && castOf(c.id) !== null && "Offline", true)}
           <span class="lv-card-art">${wk ? `<img src="${esc(wk.art)}" alt="" loading="lazy" onerror="this.parentNode.querySelector('.lv-logo')?.classList.replace('is-badge','is-plate');this.remove()">` : ""}${logo(c, wk ? "is-badge" : "is-plate")}
-            ${p && isRecorded(p) ? `<span class="lv-card-rec">${recMark()}</span>` : ""}${c.offline ? `<span class="lv-card-off">${icon("offline")}Offline</span>` : castOf(c.id) !== null ? `<span class="lv-card-cast">${icon("cast")}On ${esc(devName(castOf(c.id)))}</span>` : ""}</span>
-          <span class="lv-card-text"><small class="lv-card-ch">${esc(chLabel(c))}${twinTag(c)}</small><strong>${p ? esc(p.title) : c.guide === null ? "No guide" : "Nothing listed"}</strong>
+            ${p && isRecorded(p) ? `<span class="lv-card-rec">${recMark()}</span>` : ""}${c.offline ? `<span class="lv-card-off" aria-hidden="true">${icon("offline")}Offline</span>` : castOf(c.id) !== null ? `<span class="lv-card-cast" aria-hidden="true">${icon("cast")}On ${esc(devName(castOf(c.id)))}</span>` : ""}</span>
+          <span class="lv-card-text"><small class="lv-card-ch" aria-hidden="true">${esc(chLabel(c))}${twinTag(c)}</small><strong>${p ? esc(p.title) : c.guide === null ? "No guide" : "Nothing listed"}</strong>
             <small>${p ? `${progLine(p) ? esc(progLine(p)) + " · " : ""}${p.at + p.len - NOW} min left` : "&nbsp;"}</small></span>
           ${p ? `<span class="lv-card-progress" aria-hidden="true"><span style="width:${pct}%"></span></span>` : ""}
           <span class="lv-card-next">${n ? `<b>${clock(n.at)}</b> ${esc(n.title)}` : "&nbsp;"}</span>

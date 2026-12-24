@@ -1117,6 +1117,10 @@
       grid-template-columns: repeat(auto-fill, minmax(min(162px, 100%), 1fr));
       gap: 24px var(--space-grid);
     }
+    /* Positioned, or the words only a screen reader gets could make the page longer. */
+    :is(.entry, .resume-card, .lv-card-main, .ord-main) {
+      position: relative;
+    }
     .entry {
       min-width: 0;
     }
@@ -6601,14 +6605,18 @@
         .replaceAll(">", "&gt;")
         .replaceAll('"', "&quot;");
     }
+    // What a card's own words leave out of its name, for a screen reader: what its picture's
+    // badges say, or, `first`, what pressing it does. The words shown name the rest.
+    const unseen = (words, first = false) =>
+      words ? `${first ? "" : " "}<span class="sr-only">${words}</span>${first ? " " : ""}` : "";
     // A title that carries its year to tell it apart ("The Odyssey (2026)") drops it where the year is shown beside it.
     const bareTitle = (title, year) => title.replace(new RegExp(" \\(" + year + "\\)$"), "");
     function entry([id, title, year, genre]) {
       title = escapeText(bareTitle(title, year));
       genre = escapeText(genre);
-      return `<a class="entry" href="#title/${id}" aria-label="${title}, ${year}, ${genre}">
+      return `<a class="entry" href="#title/${id}">
    <span class="cover"><img alt="" src="${id}.jpg"></span>
-   <strong${titleLangOf(id)}>${titleText(id, title)}</strong><small><span class="media-meta">${year}</span> · ${genre}</small></a>`;
+   <strong${titleLangOf(id)}>${titleText(id, title)}</strong> <small><span class="media-meta">${year}</span> · ${genre}</small></a>`;
     }
     const movieIcon = "M3 5h18v14H3z M7 5v14 M17 5v14 M3 9h4 M3 15h4 M17 9h4 M17 15h4";
     const tvIcon = "M3 7h18v13H3z M8 2l4 5 4-5";
@@ -6895,7 +6903,7 @@
         .join("");
     }
     function recommendedMovies() {
-      const resume = `<section class="movie-shelf"><h2>Continue Watching</h2><button class="resume-card" data-play="${featured[0]}/resume" aria-label="Resume ${escapeText(featured[1])}, ${resumePoint.remaining}"><img src="${heroStill}" alt=""><progress max="100" value="${resumePoint.percent}" aria-label="Playback progress"></progress><strong${titleLangOf(featured[0])}>${titleText(featured[0], escapeText(featured[1]))}</strong><small>${resumePoint.remaining}</small></button></section>`;
+      const resume = `<section class="movie-shelf"><h2>Continue Watching</h2><button class="resume-card" data-play="${featured[0]}/resume">${unseen("Resume", true)}<img src="${heroStill}" alt=""><progress max="100" value="${resumePoint.percent}" aria-hidden="true"></progress><strong${titleLangOf(featured[0])}>${titleText(featured[0], escapeText(featured[1]))}</strong> <small>${resumePoint.remaining}</small></button></section>`;
       return (
         resume +
         collections
@@ -7234,7 +7242,7 @@
     function personCard(person) {
       const label = knownFor(person)[0]?.[1] || "",
         n = person.works.size;
-      return `<a class="person-card" href="#person/${person.id}" aria-label="${escapeText(person.name)}, ${label}, ${n} ${n === 1 ? "title" : "titles"}">${personPortrait(person, "person-card-photo")}<strong>${escapeText(person.name)}</strong><small>${label} · ${n} ${n === 1 ? "title" : "titles"}</small></a>`;
+      return `<a class="person-card" href="#person/${person.id}">${personPortrait(person, "person-card-photo")}<strong>${escapeText(person.name)}</strong> <small>${label} · ${n} ${n === 1 ? "title" : "titles"}</small></a>`;
     }
     // Search with nothing typed: recent searches to go back to, and the libraries to browse.
     function searchStart() {
@@ -9283,14 +9291,14 @@
             : "";
       const status =
         sum.started && left
-          ? `, ${left} episode${left === 1 ? "" : "s"} left`
+          ? `${left} episode${left === 1 ? "" : "s"} left`
           : sum.aired.length && sum.watched === sum.aired.length
-            ? ", watched"
+            ? "Watched"
             : "";
       const title = escapeText(show.title);
-      return `<a class="entry" href="#show/${show.id}" aria-label="${title}, ${show.year}, ${seasons}${status}">
+      return `<a class="entry" href="#show/${show.id}">
    <span class="cover"><img alt="" src="${show.poster}" loading="lazy">${badge}</span>
-   <strong>${title}</strong><small><span class="media-meta">${show.year}</span> · ${seasons}</small></a>`;
+   <strong>${title}</strong> <small><span class="media-meta">${show.year}</span> · ${seasons}</small>${unseen(status)}</a>`;
     }
     // Continue Watching's card for a show: the show's name, then the episode's
     // code and title, then how far in (the bar and the time left) or that it's
@@ -9302,7 +9310,7 @@
         pair = pairedWith(show, season, ep),
         name = ep[1] + (pair ? " / " + pair[1] : "");
       const detail = state.kind === "playing" ? state.left : "Next episode";
-      return `<button class="resume-card" data-play="${show.id}/${season}/${ep[0]}/${state.kind === "playing" ? "resume" : "start"}" aria-label="${state.kind === "playing" ? "Resume" : "Play"} ${escapeText(show.title)}, ${code}, ${escapeText(name)}, ${detail}">${noStill ? missingArt(tvIcon, "is-still") : `<img src="${ep[5] || show.backdrop.src}" alt="">`}${state.percent ? `<progress max="100" value="${state.percent}" aria-hidden="true"></progress>` : ""}<strong>${escapeText(show.title)}</strong><span class="resume-episode">${code} · ${escapeText(name)}</span><small>${detail}</small></button>`;
+      return `<button class="resume-card" data-play="${show.id}/${season}/${ep[0]}/${state.kind === "playing" ? "resume" : "start"}">${unseen(state.kind === "playing" ? "Resume" : "Play", true)}${noStill ? missingArt(tvIcon, "is-still") : `<img src="${ep[5] || show.backdrop.src}" alt="">`}${state.percent ? `<progress max="100" value="${state.percent}" aria-hidden="true"></progress>` : ""}<strong>${escapeText(show.title)}</strong> <span class="resume-episode">${code} · ${escapeText(name)}</span> <small>${detail}</small></button>`;
     }
     function shelf(title, cards, link) {
       const name = escapeText(title);
@@ -9605,17 +9613,15 @@
     function personWork(credit) {
       const part = escapeText(partIn(credit));
       if (credit.kind === "show")
-        return showEntry(credit.show)
-          .replace(
-            /<small>.*<\/small><\/a>/s,
-            `<small><span class="media-meta">${credit.show.year}</span> · <span class="credit-part">${part}</span></small></a>`,
-          )
-          .replace(/aria-label="([^"]*)"/, (m, label) => `aria-label="${label}, ${part}"`);
+        return showEntry(credit.show).replace(
+          /<small>.*<\/small>/s,
+          `<small><span class="media-meta">${credit.show.year}</span> · <span class="credit-part">${part}</span></small>`,
+        );
       const [id, title, year] = credit.film,
         name = escapeText(bareTitle(title, year));
-      return `<a class="entry" href="#title/${id}" aria-label="${name}, ${year}, ${part}">
+      return `<a class="entry" href="#title/${id}">
    <span class="cover"><img alt="" src="${id}.jpg" loading="lazy"></span>
-   <strong${titleLangOf(id)}>${titleText(id, name)}</strong><small><span class="media-meta">${year}</span> · <span class="credit-part">${part}</span></small></a>`;
+   <strong${titleLangOf(id)}>${titleText(id, name)}</strong> <small><span class="media-meta">${year}</span> · <span class="credit-part">${part}</span></small></a>`;
     }
     let personFrom = null;
     extraPages.person = {
@@ -9801,7 +9807,7 @@
               .join("")}</div>`
           : `<p class="season-single">${seasonName(show.seasons[0].number)}</p>`;
       const extras = show.extras.length
-        ? `<section class="movie-shelf extras"><h2>Extras</h2><div class="poster-row extras-row">${show.extras.map(([name, seconds, image], i) => `<button class="resume-card" data-play="${show.id}/extra-${i}" aria-label="Play ${escapeText(name)}, ${Math.max(1, Math.round(seconds / 60))} min"><img src="${image}" alt="" loading="lazy"><strong>${escapeText(name)}</strong><small>${Math.max(1, Math.round(seconds / 60))} min</small></button>`).join("")}</div></section>`
+        ? `<section class="movie-shelf extras"><h2>Extras</h2><div class="poster-row extras-row">${show.extras.map(([name, seconds, image], i) => `<button class="resume-card" data-play="${show.id}/extra-${i}">${unseen("Play", true)}<img src="${image}" alt="" loading="lazy"><strong>${escapeText(name)}</strong> <small>${Math.max(1, Math.round(seconds / 60))} min</small></button>`).join("")}</div></section>`
         : "";
       return `<div class="film-banner poster-only"><a href="#shows" class="back">← TV Shows</a></div>
  <section class="film-sheet">
@@ -9867,7 +9873,7 @@
           ? resumeItem(
               featured[0],
               featured[1],
-              `<button class="resume-card" data-play="${featured[0]}/resume" aria-label="Resume ${escapeText(featured[1])}, ${resumePoint.remaining}"><img src="${heroStill}" alt=""><progress max="100" value="${resumePoint.percent}" aria-hidden="true"></progress><strong>${escapeText(featured[1])}</strong><small>${resumePoint.remaining}</small></button>`,
+              `<button class="resume-card" data-play="${featured[0]}/resume">${unseen("Resume", true)}<img src="${heroStill}" alt=""><progress max="100" value="${resumePoint.percent}" aria-hidden="true"></progress><strong>${escapeText(featured[1])}</strong> <small>${resumePoint.remaining}</small></button>`,
             )
           : "";
       return (
@@ -10076,7 +10082,7 @@
       const card = ({ show, next }) => {
         const code = epCode(show, next.season, next.ep);
         const when = airsLabel(next.ep[3]);
-        return `<a class="resume-card coming-card" href="#show/${show.id}/season-${next.season}" aria-label="${escapeText(show.title)}, ${code}, ${escapeText(next.ep[1])}, ${when}"><img src="${next.ep[5] || show.backdrop.src}" alt="" loading="lazy"><strong>${escapeText(show.title)}</strong><span class="resume-episode">${code} · ${escapeText(next.ep[1])}</span><small>${when}</small></a>`;
+        return `<a class="resume-card coming-card" href="#show/${show.id}/season-${next.season}"><img src="${next.ep[5] || show.backdrop.src}" alt="" loading="lazy"><strong>${escapeText(show.title)}</strong> <span class="resume-episode">${code} · ${escapeText(next.ep[1])}</span> <small>${when}</small></a>`;
       };
       return `<section class="movie-shelf"><div class="heading"><h2>Coming soon</h2>${soon.length > 1 ? shelfControls("Coming soon") : ""}</div><div class="poster-row resume-row">${soon.map(card).join("")}</div></section>`;
     }

@@ -248,7 +248,7 @@
     el.innerHTML = `<div class="heading"><h2>Extras</h2>${slotFlag()}</div><div class="poster-row extras-row">${items
       .map(
         ([n, s]) =>
-          `<button class="resume-card" type="button" aria-label="Play ${n}, ${Math.round(s / 60)} min"><img src="${still}" alt="" loading="lazy"><strong>${n}</strong><small>${Math.max(1, Math.round(s / 60))} min</small></button>`,
+          `<button class="resume-card" type="button">${unseen("Play", true)}<img src="${still}" alt="" loading="lazy"><strong>${n}</strong> <small>${Math.max(1, Math.round(s / 60))} min</small></button>`,
       )
       .join("")}</div>`;
     return el;

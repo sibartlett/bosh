@@ -673,7 +673,7 @@
   collectionPoster = function (c) {
     const n = allOf(c).length;
     const what = c.kind === "smart" && mock.admin ? "Smart · " : "";
-    const card = `<a class="entry" href="#collection/${c.id}" aria-label="${esc(c.name)}, ${what ? "Smart, " : ""}${plural(n, "film")}">${coverArt(c)}<strong>${esc(c.name)}</strong><small>${what}${plural(n, "film")}</small></a>`;
+    const card = `<a class="entry" href="#collection/${c.id}">${coverArt(c)}<strong>${esc(c.name)}</strong> <small>${what}${plural(n, "film")}</small></a>`;
     // Every card has ⋯ (not on a TV): what its page has, Play and Shuffle,
     // then for administrators what the page's More has for the card.
     // None where it would be empty: a watcher's collection with nothing for them.
@@ -682,7 +682,7 @@
   };
   playlistRow = function (p) {
     const items = plItems(p);
-    const row = `<a class="pl-row" href="#playlists/${p.id}">${mosaic(items, "", p.name, p.id)}<span class="pl-row-text"><strong>${esc(p.name)}</strong><small>${p.kind === "smart" ? `${ic("rule", "cl-icon tiny")}Updates itself · ` : ""}${plural(items.length, kindsOf(items))}${items.length ? ` · ${runtime(items.reduce((t, s) => t + entryInfo(s).minutes, 0))}` : ""}</small></span></a>`;
+    const row = `<a class="pl-row" href="#playlists/${p.id}">${mosaic(items, "", p.name, p.id)}<span class="pl-row-text"><strong>${esc(p.name)}</strong> <small>${p.kind === "smart" ? `${ic("rule", "cl-icon tiny")}Updates itself · ` : ""}${plural(items.length, kindsOf(items))}${items.length ? ` · ${runtime(items.reduce((t, s) => t + entryInfo(s).minutes, 0))}` : ""}</small></span></a>`;
     // Its ⋯ (not on a TV), as a card's: what its page has.
     if (isTV()) return row;
     return `<div class="card pl-card">${row}<button type="button" class="card-more" data-pl-card-more="${p.id}" aria-label="More for ${esc(p.name)}" title="More" tabindex="-1">${ic("more")}</button></div>`;
@@ -804,7 +804,7 @@
       .filter(Boolean)
       .filter((c) => allOf(c).length);
     const resume = lib.items?.some((f) => f[0] === featured[0])
-      ? `<section class="movie-shelf"><h2>Continue Watching</h2><button class="resume-card" data-play="${featured[0]}/resume" aria-label="Resume ${esc(featured[1])}, ${resumePoint.remaining}"><img src="${heroStill}" alt=""><progress max="100" value="${resumePoint.percent}" aria-label="Playback progress"></progress><strong${titleLangOf(featured[0])}>${titleText(featured[0], esc(featured[1]))}</strong><small>${resumePoint.remaining}</small></button></section>`
+      ? `<section class="movie-shelf"><h2>Continue Watching</h2><button class="resume-card" data-play="${featured[0]}/resume">${unseen("Resume", true)}<img src="${heroStill}" alt=""><progress max="100" value="${resumePoint.percent}" aria-hidden="true"></progress><strong${titleLangOf(featured[0])}>${titleText(featured[0], esc(featured[1]))}</strong> <small>${resumePoint.remaining}</small></button></section>`
       : "";
     const shelves = r
       .map(
@@ -1525,8 +1525,8 @@
           i,
         ) => `<li class="ord-row${it.unavailable ? " off" : ""}" data-entry="${esc(it.id)}" draggable="${!isTV() && !touch}">
     <span class="ord-grip" aria-hidden="true">${ic("grip")}</span><span class="ord-n" aria-hidden="true">${i + 1}</span>
-    <a class="ord-main" href="${it.play}" aria-label="Play ${esc(it.kind === "episode" ? it.line + ", " + it.title : it.title)}"><span class="ord-art${it.still ? " still" : ""}"><img src="${it.art}" alt=""></span>
-      <span class="ord-text"><strong>${esc(it.title)}</strong><small>${esc(it.line)}${it.minutes ? ` · ${runtime(it.minutes)}` : ""}</small></span></a>
+    <a class="ord-main" href="${it.play}">${unseen("Play", true)}<span class="ord-art${it.still ? " still" : ""}"><img src="${it.art}" alt=""></span>
+      <span class="ord-text"><strong>${esc(it.title)}</strong> <small>${esc(it.line)}${it.minutes ? ` · ${runtime(it.minutes)}` : ""}</small></span></a>
     <span class="ord-ctl"><button type="button" class="ord-btn" data-ord-move="-1" aria-label="Move ${esc(it.title)} up"${i === 0 ? ' aria-disabled="true"' : ""}>${ic("up")}</button><button type="button" class="ord-btn" data-ord-move="1" aria-label="Move ${esc(it.title)} down"${i === items.length - 1 ? ' aria-disabled="true"' : ""}>${ic("down")}</button>${removable ? `<button type="button" class="ord-btn" data-ord-remove aria-label="Remove ${esc(it.title)}">${ic("close")}</button>` : ""}</span>
     <button type="button" class="ord-btn ord-menu" data-ord-menu aria-expanded="false" aria-label="More for ${esc(it.title)}">${ic("more")}</button></li>`,
       )
@@ -1799,7 +1799,7 @@
               "To add a film or an episode, choose Add to a playlist in More on its page, or on its card.",
             )
         : p.kind === "smart"
-          ? `<ol class="ord fixed">${infos.map((it, i) => `<li class="ord-row"><span class="ord-n" aria-hidden="true">${i + 1}</span><a class="ord-main" href="${it.play}" aria-label="Play ${esc(it.title)}"><span class="ord-art${it.still ? " still" : ""}"><img src="${it.art}" alt=""></span><span class="ord-text"><strong>${esc(it.title)}</strong><small>${esc(it.line)} · ${runtime(it.minutes)}</small></span></a></li>`).join("")}</ol>`
+          ? `<ol class="ord fixed">${infos.map((it, i) => `<li class="ord-row"><span class="ord-n" aria-hidden="true">${i + 1}</span><a class="ord-main" href="${it.play}">${unseen("Play", true)}<span class="ord-art${it.still ? " still" : ""}"><img src="${it.art}" alt=""></span><span class="ord-text"><strong>${esc(it.title)}</strong> <small>${esc(it.line)} · ${runtime(it.minutes)}</small></span></a></li>`).join("")}</ol>`
           : orderList(infos);
     view.innerHTML = `${outOfDate()}<a class="back" href="#playlists">← Playlists</a>
   <div class="cl-head pl-head">${mosaic(items, "cl-head-art", p.name, p.id)}<div class="cl-head-text"><h1>${esc(p.name)}</h1>
