@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { BrowserRouter, Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { useLeaving } from "../collections/leaving";
 import { Button, Dialog, DialogCancel } from "../ui";
 import { useModal } from "../ui/Dialog";
 import { routerWindow } from "./dialogHistory";
@@ -73,12 +74,46 @@ function Page({ saving, addressed }: { saving?: boolean; addressed?: boolean }) 
   );
 }
 
+/** A page that asks before changes on it are dropped, with a dialog of its own. */
+function Editor() {
+  const [name, setName] = useState("");
+  const [open, setOpen] = useState(false);
+  const navigate = useNavigate();
+  return (
+    <>
+      <label>
+        Title <input value={name} onChange={(event) => setName(event.target.value)} />
+      </label>
+      <button type="button" onClick={() => setOpen(true)}>
+        Artwork
+      </button>
+      <button type="button" onClick={() => void navigate("/saved", { replace: true })}>
+        Save
+      </button>
+      <Link to="/page" data-discards="">
+        Cancel
+      </Link>
+      <Dialog open={open} onClose={() => setOpen(false)} title="Artwork">
+        <DialogCancel>Close</DialogCancel>
+      </Dialog>
+      {useLeaving(name !== "", "It isn't saved.")}
+    </>
+  );
+}
+
 function At(props: { saving?: boolean; addressed?: boolean }) {
   const { pathname, search } = useLocation();
   return (
     <>
       <p data-testid="at">{pathname + search}</p>
-      {pathname === "/page" ? <Page {...props} /> : <Link to="/page">The page</Link>}
+      {pathname === "/page" ? (
+        <Page {...props} />
+      ) : pathname === "/editor" ? (
+        <Editor />
+      ) : (
+        <Link to="/page">The page</Link>
+      )}
+      <Link to="/editor">The editor</Link>
     </>
   );
 }
@@ -262,6 +297,95 @@ test("a dialog its page's address opens leaves Back to the page", async () => {
   await opened({ addressed: true });
   expect(dialogs()).toEqual(["Edit it"]);
   expect(onDialogs()).toBe(false);
+  await back();
+  await settled("/before");
+});
+
+/** /before, then the page that asks, with `typed` in its field. */
+async function editing(typed = "Late Night") {
+  render(
+    <BrowserRouter window={routerWindow()}>
+      <At />
+    </BrowserRouter>,
+  );
+  await userEvent.click(screen.getByRole("link", { name: "The editor" }));
+  if (typed) await userEvent.type(title(), typed);
+}
+const title = () => screen.getByLabelText<HTMLInputElement>("Title");
+const leaving = "Leave without saving?";
+const press = (name: string) => userEvent.click(screen.getByRole("button", { name }));
+
+test("Back on a page with changes asks: staying keeps them and focus, leaving goes where Back would have", async () => {
+  await editing();
+  await waitFor(() => expect(onDialogs()).toBe(true));
+  for (const stay of [() => press("Cancel"), back]) {
+    await back();
+    await settled("/editor", leaving);
+    await stay();
+    await waitFor(() => expect(dialogs()).toEqual([]));
+    expect(title().value).toBe("Late Night");
+    expect(document.activeElement).toBe(title());
+    // Held again.
+    await waitFor(() => expect(onDialogs()).toBe(true));
+  }
+  await back();
+  await settled("/editor", leaving);
+  await press("Leave without saving");
+  await settled("/before");
+  // Forward finds the page as new, and Back leaves it at once.
+  await go(1);
+  await settled("/editor");
+  expect(title().value).toBe("");
+  await back();
+  await settled("/before");
+});
+
+test("two quick Backs never leave a page with changes", async () => {
+  await editing();
+  await waitFor(() => expect(onDialogs()).toBe(true));
+  await go(-1, 2);
+  await waitFor(() => expect(onDialogs()).toBe(true));
+  expect(at()).toBe("/editor");
+  expect(title().value).toBe("Late Night");
+});
+
+test("Back closes a dialog over a page with changes first, then asks about the page", async () => {
+  await editing();
+  await press("Artwork");
+  await settled("/editor", "Artwork");
+  await back();
+  await waitFor(() => expect(dialogs()).toEqual([]));
+  await waitFor(() => expect(onDialogs()).toBe(true));
+  await back();
+  await settled("/editor", leaving);
+  await press("Leave without saving");
+  await settled("/before");
+});
+
+test("a page with its changes undone, saved or dropped by Cancel leaves Back as it was", async () => {
+  await editing("a");
+  await waitFor(() => expect(onDialogs()).toBe(true));
+  await userEvent.type(title(), "{Backspace}");
+  await settled("/editor");
+  await back();
+  await settled("/before");
+
+  // Saved, onto the page in its place.
+  await userEvent.click(screen.getByRole("link", { name: "The editor" }));
+  await userEvent.type(title(), "Late Night");
+  await press("Save");
+  await settled("/saved");
+  await back();
+  await settled("/before");
+
+  // Cancel is a link: the editor is behind it, as new.
+  await userEvent.click(screen.getByRole("link", { name: "The editor" }));
+  await userEvent.type(title(), "Late Night");
+  await userEvent.click(screen.getByRole("link", { name: "Cancel" }));
+  await settled("/page");
+  await back();
+  await settled("/editor");
+  expect(title().value).toBe("");
   await back();
   await settled("/before");
 });

@@ -13,6 +13,8 @@
 // - Closed any other way, the entry is stepped off, so the next Back goes
 //   where it would have. It's left ahead, where Forward finds it: nothing
 //   opens, and it's stepped off again. Going anywhere replaces it.
+// - A page that asks before it's left (`guardBack`) has the entry too: Back
+//   with no dialog open asks it, and Leave then goes where Back would have.
 // - The router never hears of it: `routerWindow` is the window it's given,
 //   whose history is the tab's without the entry.
 //
@@ -27,6 +29,27 @@ const MARK = "dialog";
 /** Those Back closes: one with an address of its own is left as any page is. */
 const OPEN = "dialog[open]:not([data-addressed])";
 const isOpen = () => document.querySelector(OPEN) !== null;
+
+/** Asks before Back leaves the page, given what leaving does. */
+type Ask = (leave: () => void) => void;
+/** The page that asks now, if one does. */
+let guard: Ask | null = null;
+/** Tells the history, once there is one, that a page began or stopped asking. */
+let guarded = () => {};
+
+/** Has `ask` answer the browser's Back while no dialog is open, until what this gives is called. */
+export function guardBack(ask: Ask) {
+  guard = ask;
+  guarded();
+  return () => {
+    if (guard !== ask) return;
+    guard = null;
+    guarded();
+  };
+}
+
+/** Whether Back is for something on the page, so the entry stands on top of it. */
+const isHeld = () => isOpen() || guard !== null;
 
 /** How long a page may take to be drawn before a dialog still open on it is taken as staying. */
 const DRAWN_MS = 500;
@@ -121,7 +144,7 @@ function overHistory() {
   function settle() {
     clearTimeout(timer);
     if (moving !== null) return;
-    const open = isOpen();
+    const held = isHeld();
     if (onTop()) {
       used = true;
       if (pages.length > 1 && !stale) {
@@ -129,11 +152,11 @@ function overHistory() {
         pages.shift();
         stale = true;
         arrive();
-        if (open) settleSoon(DRAWN_MS);
-      } else if (!open || pages.length > 1 || onward !== 0) step("off", -1);
+        if (held) settleSoon(DRAWN_MS);
+      } else if (!held || pages.length > 1 || onward !== 0) step("off", -1);
     } else if (!used) {
-      if (open) cover();
-    } else if ((under !== null && keyOf(here()) !== under) || (open && pages.length === 1 && onward === 0)) {
+      if (held) cover();
+    } else if ((under !== null && keyOf(here()) !== under) || (held && pages.length === 1 && onward === 0)) {
       // A Back that skipped the page, or two quick ones: a step at a time, as how many isn't known.
       step("on", 1);
     } else arrive();
@@ -163,6 +186,13 @@ function overHistory() {
     settleSoon(DRAWN_MS);
   }
 
+  /** A step as the router asks for one: from its own page, whatever stands on top. */
+  function go(delta: number) {
+    if (!used) return history.go(delta);
+    onward = delta;
+    settle();
+  }
+
   window.addEventListener("popstate", (event) => {
     clearTimeout(lost);
     const ours = moving;
@@ -179,12 +209,14 @@ function overHistory() {
       if (under === null ? !samePage(here(), pages[0]!) : keyOf(here()) !== under) return heard(event);
       arrive();
       settleSoon();
-    } else if (used && isOpen()) {
-      dismissMenu(() =>
-        (document.activeElement ?? document.body).dispatchEvent(
-          new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
-        ),
-      );
+    } else if (used && isHeld()) {
+      if (isOpen())
+        dismissMenu(() =>
+          (document.activeElement ?? document.body).dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+          ),
+        );
+      else guard?.(() => go(-1));
       settleSoon();
     } else heard(event);
   });
@@ -193,6 +225,7 @@ function overHistory() {
   // person's. Closed, in a moment: another may open, or the page be left,
   // in the same breath.
   onModals((opened) => (opened ? settle() : settleSoon()));
+  guarded = () => (guard ? settle() : settleSoon());
   // Loaded again with a dialog open, or come back to: none is now. The
   // app may start after the page has shown.
   window.addEventListener("pageshow", () => settleSoon());
@@ -213,7 +246,7 @@ function overHistory() {
         if (!used) {
           write("pushState", next);
           pages = [next];
-          if (isOpen()) settleSoon(DRAWN_MS);
+          if (isHeld()) settleSoon(DRAWN_MS);
         } else {
           pages.push(next);
           settle();
@@ -227,11 +260,7 @@ function overHistory() {
         stale = true;
         if (onTop() && moving === null) write("replaceState", { ...next, state: marked(state) });
       },
-      go(delta: number) {
-        if (!used) return history.go(delta);
-        onward = delta;
-        settle();
-      },
+      go,
     },
     get location() {
       return !used ? location : new URL(now().url);
