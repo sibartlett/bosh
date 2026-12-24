@@ -394,9 +394,15 @@ async fn subtitles(State(state): Shared, Json(req): Json<SubtitleRequest>) -> Ap
         )
             .into_response());
     }
-    let text = state.extractor.subtitle(&req.path, req.stream_index, waits);
-    let text = in_time(&state, &req.path, waits, text).await?;
-    Ok(([(header::CONTENT_TYPE, "text/vtt; charset=utf-8")], text).into_response())
+    let content_type = (header::CONTENT_TYPE, "text/vtt; charset=utf-8");
+    let Some(index) = req.stream_index else {
+        let text = in_time(&state, &req.path, waits, state.extractor.subtitle_file(&req.path, waits)).await?;
+        return Ok(([content_type], text).into_response());
+    };
+    let track = state.extractor.subtitle_track(&req.path, index, waits);
+    let (text, whole) = in_time(&state, &req.path, waits, track).await?;
+    let complete = (HeaderName::from_static(SUBTITLES_COMPLETE_HEADER), if whole { "1" } else { "0" });
+    Ok(([content_type, complete], text).into_response())
 }
 
 /// WebVTT past its first `after` bytes, which must end a cue (or be
@@ -1218,6 +1224,35 @@ mod tests {
         assert!(tokio::time::timeout(Duration::from_millis(200), &mut asked).await.is_err(), "in line");
         drop(scanning);
         assert_eq!(asked.await.status, 500);
+    }
+
+    /// A text track asked for whole says whether it is.
+    #[tokio::test]
+    async fn a_whole_track_that_a_read_error_cut_short_says_so() {
+        let dir = crate::testing::tempdir();
+        let cut = dir.path().join("cut");
+        std::fs::create_dir(dir.path().join("subtitles")).unwrap();
+        let ffmpeg = crate::extract::tests::cut_ffmpeg(dir.path());
+        let ffprobe = dir.path().join("no-ffprobe");
+        let ff = Arc::new(Ffmpeg { ffmpeg, ffprobe, caps: Capabilities::default(), segment_times_relative: true });
+        let prober = Arc::new(Prober::new(ff.clone(), Arc::default(), 1));
+        let films = [("cut.mkv", "0"), ("whole.mkv", "1")].map(|(name, complete)| (dir.path().join(name), complete));
+        for (film, _) in &films {
+            std::fs::write(film, b"not really a movie").unwrap();
+            prober.remember(film, crate::matroska::tests::movie_media());
+        }
+        let state = state_with(dir.path(), None, ff, prober);
+        std::fs::write(&cut, b"").unwrap();
+        for (film, complete) in films {
+            let asked = SubtitleRequest {
+                path: film.to_string_lossy().into_owned(),
+                stream_index: Some(2),
+                ..SubtitleRequest::default()
+            };
+            let answer = subtitles(State(state.clone()), Json(asked)).await.unwrap();
+            assert_eq!(answer.headers()[SUBTITLES_COMPLETE_HEADER], complete);
+            let _ = std::fs::remove_file(&cut);
+        }
     }
 
     #[tokio::test]

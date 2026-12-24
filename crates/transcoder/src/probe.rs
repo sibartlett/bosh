@@ -1172,6 +1172,21 @@ impl Unread {
     pub fn in_log(log: &str) -> Option<Self> {
         read_error(log).map(|error| Self(format!("the file couldn't be read to its end: {error}")))
     }
+
+    /// What cut short an FFmpeg run over a whole file, as its `log` says:
+    /// FFmpeg exits as if all were well. A log that couldn't be read to its own
+    /// end (`None`) may have said so.
+    pub fn cut_short(log: Option<&str>) -> Option<Self> {
+        match log {
+            Some(log) => Self::in_log(log),
+            None => Some(Self("ffmpeg's log couldn't be read to its end".into())),
+        }
+    }
+
+    /// Whether `err` comes of a file that can't be read, not of the file.
+    pub fn is_behind(err: &anyhow::Error) -> bool {
+        err.chain().any(|cause| cause.is::<Self>())
+    }
 }
 
 impl std::fmt::Display for Unread {

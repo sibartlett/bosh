@@ -497,7 +497,9 @@ each sheet holds `columns × rows` of them, left to right, top to bottom.
 With `partial`, the answer is the whole track when it is done within a few
 seconds (as a rule, when it can be read through the file's Cues). Otherwise it
 is the cues read so far, with `X-Bosh-Complete: 0`, and the extraction goes on
-in the background.
+in the background. Without it, an embedded track's answer waits for all of it:
+`X-Bosh-Complete: 0` then says that a read error
+[cut it short](#ffmpeg-fallback), and `1` that it is whole.
 
 `POST /v1/subtitles/mks` takes the same fields, `from_ms?` (where the player
 is, in ms of the track's time) and `media?` (the file's media information,
@@ -511,8 +513,8 @@ A file FFmpeg fails on answers `ffmpeg_failed`, or `internal` if it can't be
 read now ([Media](#media)). A track that took a pass over the whole file
 answers with its failure for 30 minutes rather than start another, or for a
 minute if the file couldn't be read. One that a read error
-[cut short](#ffmpeg-fallback) answers with what was read of it, and
-`X-Bosh-Complete: 1` once no more is to be had for now.
+[cut short](#ffmpeg-fallback) answers with what was read of it, and with
+`partial`, `X-Bosh-Complete: 1` once no more is to be had for now.
 
 - Times are the original's from the start of the file (its start time taken
   off, as the HLS streams do), so the track lines up with playback.
@@ -560,7 +562,9 @@ minute if the file couldn't be read. One that a read error
   answer is a file players read (the track's header at least). A read
   through the Cues that fails past the blocks around the player answers
   with those while FFmpeg copies the track, until FFmpeg's copy comes past
-  them; then with that copy. Requests at seeks are still answered with the
+  them; then with that copy. Where a read error cuts that copy short before
+  there, players around there keep those blocks, while the file is read again
+  too, and players elsewhere have the copy. Requests at seeks are still answered with the
   blocks there, read through the Cues: those gave the blocks around the
   player.
 - Whole tracks are cached in `subtitles/`.
@@ -675,14 +679,18 @@ download for a device that can't play the original (sound it doesn't decode,
 a picture too big for it), in Matroska or MP4.
 
 - `POST /v1/conversions` returns `ConversionStatus {id, state, progress,
-  duration_ms, size?, error?, video?, audio?, learned?}`. As for a job,
+  duration_ms, size?, error?, unread?, video?, audio?, learned?}`. As for a job,
   `learned` lists what the conversion read for the file's probe. It can
   first appear on a later status check. The id comes from the input
   (path, size, modification time) and the request's video, audio and
   subtitle parts, so asking again finds the same conversion (or its file); a
   failed one starts again.
 - `GET /v1/conversions/{id}`: `state` is `queued`, `running` (with
-  `progress`, 0 to 1), `done` (with `size`) or `failed` (with `error`).
+  `progress`, 0 to 1), `done` (with `size`) or `failed` (with `error`). One that
+  failed because the input couldn't be read, or because a read error cut it
+  short however near its end, has `unread: true`: worth asking for again
+  later. One whose input is read but ends well before its length fails without
+  it.
 - `GET /v1/conversions/{id}/file`: `video/x-matroska` or `video/mp4`, once
   done. One range (`bytes=a-`, `bytes=a-b`) as asked; `416` past the end.
 
@@ -2257,7 +2265,8 @@ block by block: one disk seek per subtitle instead of reading the whole file.
 - The output is byte for byte what FFmpeg's `-c:s webvtt` makes of the same
   track, but for what an ASS script draws: from a `\p1` (or a scale above it) to a
   `\p0`, the text is a shape's coordinates. It is left out, and so is an event
-  that says nothing beside it. An ignored test checks it against FFmpeg on real
+  that says nothing beside it. As in libass, what a tag has before its first
+  backslash (`{=0\p1}`) is passed over. An ignored test checks it against FFmpeg on real
   files whose scripts draw nothing:
 
   ```

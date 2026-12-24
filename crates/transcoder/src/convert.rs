@@ -35,7 +35,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::ffmpeg::Ffmpeg;
 use crate::job::Slots;
 use crate::plan::{ArgsContext, MAX_DURATION_MS, Plan};
-use crate::probe::{Prober, Waits};
+use crate::probe::{Found, Prober, Unread, Waits};
 use crate::util::{background_priority, touch};
 
 /// How often a conversion waiting for a transcode slot looks again.
@@ -133,9 +133,9 @@ impl Conversions {
         let conversion = {
             let mut items = self.items.lock();
             // Failed, or done but its file pruned since: made again.
-            if let Some(found) = items.get(&id).filter(|c| self.standing(&id, c)) {
-                found.asked_now();
-                return Ok(found.status.lock().clone());
+            if let Some(standing) = items.get(&id).filter(|c| self.standing(&id, c)) {
+                standing.asked_now();
+                return Ok(standing.status.lock().clone());
             }
             if let Some(status) = self.finished(&id, duration_ms) {
                 items.insert(id.clone(), Conversion::new(status.clone()));
@@ -149,7 +149,7 @@ impl Conversions {
         let status = conversion.status.lock().clone();
         let this = self.clone();
         tokio::spawn(async move {
-            let result = this.convert(&conversion, req).await;
+            let result = this.convert(&conversion, req, &found).await;
             if result.as_ref().is_err_and(|err| err.is::<Unclaimed>()) {
                 tracing::info!(conversion = %id, "conversion dropped: nobody asked about it while it waited");
                 let mut items = this.items.lock();
@@ -174,6 +174,7 @@ impl Conversions {
                 Err(err) => {
                     tracing::warn!(conversion = %s.id, "conversion failed: {err:#}");
                     s.state = ConversionState::Failed;
+                    s.unread = Unread::is_behind(&err);
                     s.error = Some(format!("{err:#}"));
                 }
             });
@@ -277,7 +278,14 @@ impl Conversions {
 
     /// Makes the file: its turn, then a slot, then FFmpeg. The file's size,
     /// and how fast FFmpeg made it, as a multiple of real time.
-    async fn convert(&self, conversion: &Arc<Conversion>, mut req: JobRequest) -> anyhow::Result<(u64, f64)> {
+    /// An error where the input can't be read, or not to its end, is an
+    /// [`Unread`].
+    async fn convert(
+        &self,
+        conversion: &Arc<Conversion>,
+        mut req: JobRequest,
+        file: &Found,
+    ) -> anyhow::Result<(u64, f64)> {
         let _turn = tokio::select! {
             turn = self.turn.clone().acquire_owned() => turn?,
             () = conversion.stopped() => bail!("removed"),
@@ -419,10 +427,16 @@ impl Conversions {
                     (child.wait().await?, true)
                 }
             };
-            let _ = reader.await;
+            let unread = reader.await.unwrap_or_else(|_| Unread::cut_short(None));
             if removed {
                 let _ = tokio::fs::remove_file(&part).await;
                 bail!("removed");
+            }
+            // Before the GPU is blamed for it, or a file cut short near its
+            // end passes for a whole one.
+            if let Some(unread) = unread {
+                let _ = tokio::fs::remove_file(&part).await;
+                return Err(unread.into());
             }
             if status.success() {
                 break;
@@ -472,27 +486,30 @@ impl Conversions {
                 began = Instant::now();
                 continue;
             }
-            if lines.is_empty() {
-                bail!("ffmpeg exited with {status}");
-            }
-            bail!("ffmpeg exited with {status}: {}", lines.join(" / "));
+            let said = if lines.is_empty() { String::new() } else { format!(": {}", lines.join(" / ")) };
+            return Err(self.failure(file, anyhow!("ffmpeg exited with {status}{said}")).await);
         }
-        // FFmpeg ends a file cut short by a read error (a share that went
-        // away) as if it were whole: it must reach the media's end. FFmpeg
-        // before 9 tells its progress by its slowest stream, a subtitle
-        // track whose last line ends long before the credits do among them,
-        // so a file it says is short is measured too.
+        // A file that ends early is made as if it were whole: it must reach
+        // the media's end. FFmpeg before 9 tells its progress by its slowest
+        // stream, a subtitle track whose last line ends long before the
+        // credits do among them, so a file it says is short is measured too.
         let mut reached = conversion.status.lock().progress;
         if reached < WHOLE {
             reached = reached.max(share_made(&self.ff, &part, duration_ms).await);
         }
         if reached < WHOLE {
             let _ = tokio::fs::remove_file(&part).await;
-            bail!("the file stopped at {:.0} % of the media", reached * 100.0);
+            return Err(self.failure(file, anyhow!("the file stopped at {:.0} % of the media", reached * 100.0)).await);
         }
         tokio::fs::rename(&part, &path).await.context("couldn't keep the file")?;
         let size = tokio::fs::metadata(&path).await?.len();
         Ok((size, speed(duration_ms, began.elapsed())))
+    }
+
+    /// Why a conversion of `file` failed: that it can't be read now, where it
+    /// can't, else `err`.
+    async fn failure(&self, file: &Found, err: anyhow::Error) -> anyhow::Error {
+        self.prober.unread(file, Waits::Background).await.map_or(err, Into::into)
     }
 }
 
@@ -571,15 +588,25 @@ fn conversion_id(req: &JobRequest, size: u64, modified_ms: u128) -> String {
 }
 
 /// Reads FFmpeg's `-progress` lines into how far `conversion` has come,
-/// and its other lines (errors) into `tail`.
+/// and its other lines (errors) into `tail`: what cut the run short, where a
+/// line says so or they can't be read to their end.
 async fn read_progress(
     stderr: tokio::process::ChildStderr,
     duration_ms: i64,
     tail: Arc<Mutex<VecDeque<String>>>,
     conversion: Arc<Conversion>,
-) {
-    let mut lines = BufReader::new(stderr).lines();
-    while let Ok(Some(line)) = lines.next_line().await {
+) -> Option<Unread> {
+    let mut stderr = BufReader::new(stderr);
+    let (mut line, mut unread) = (Vec::new(), None);
+    loop {
+        line.clear();
+        match stderr.read_until(b'\n', &mut line).await {
+            Ok(0) => return unread,
+            Ok(_) => {}
+            Err(_) => return unread.or_else(|| Unread::cut_short(None)),
+        }
+        // A title in the file may be in any encoding.
+        let line = String::from_utf8_lossy(&line);
         if let Some((key, value)) = line.split_once('=') {
             if key.trim() == "out_time_us" {
                 if let Ok(us) = value.trim().parse::<f64>() {
@@ -594,6 +621,9 @@ async fn read_progress(
             }
         }
         let line = line.trim();
+        if unread.is_none() {
+            unread = Unread::cut_short(Some(line));
+        }
         if !line.is_empty() {
             let mut tail = tail.lock();
             if tail.len() == TAIL_LINES {
@@ -984,6 +1014,107 @@ mod tests {
             .output()
             .unwrap();
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "h264,90");
+    }
+
+    /// A conversion whose input a read error cut short is no file, however near
+    /// its end, and says it is worth asking for again; one of a film that is
+    /// damaged, or ends early, isn't.
+    #[tokio::test]
+    async fn a_conversion_cut_short_by_a_read_error_keeps_nothing_and_says_so() {
+        use transcoder_api::{Capabilities, EncoderInfo, HwAccel, Limits, VideoCodec};
+        const DEMUXING: &str = "[in#0/matroska,webm @ 0x5580] Error during demuxing: ";
+        let dir = crate::testing::tempdir();
+        let [log, fails] = ["log", "fails"].map(|name| dir.path().join(name));
+        let ffmpeg = crate::testing::program(
+            dir.path(),
+            &format!(
+                "for a; do last=\"$a\"; done\necho film > \"$last\"\ncat '{}' >&2\nif [ -e '{}' ]; then exit 1; fi",
+                log.display(),
+                fails.display()
+            ),
+            &format!(
+                "for %%a in (%*) do set \"last=%%~a\"\necho film> \"%last%\"\ntype \"{}\" >&2\n\
+                 if exist \"{}\" exit /b 1\nexit /b 0",
+                log.display(),
+                fails.display()
+            ),
+        );
+        let ff = Arc::new(Ffmpeg {
+            ffmpeg,
+            ffprobe: dir.path().join("no-ffprobe"),
+            caps: Capabilities {
+                ffmpeg_available: true,
+                encoders: vec![EncoderInfo {
+                    name: "libx264".into(),
+                    codec: VideoCodec::H264,
+                    hardware: false,
+                    accel: HwAccel::None,
+                    main10: false,
+                    low_power: false,
+                    max_sizes: Vec::new(),
+                    reorder_frames: None,
+                }],
+                ..Default::default()
+            },
+            segment_times_relative: true,
+        });
+        let prober = Arc::new(Prober::new(ff.clone(), Arc::default(), 1));
+        let slots = Arc::new(Slots::new(&Limits { max_jobs: 2, max_hw_jobs: 0 }, Background::new()));
+        let folder = dir.path().join("conversions");
+        let conversions = Conversions::new(ff, prober, slots, None, folder.clone());
+        let film = dir.path().join("film.mkv");
+        let media = MediaInfo {
+            duration_ms: Some(100_000),
+            start_ms: Some(0),
+            streams: vec![MediaStream {
+                kind: StreamKind::Video,
+                codec: "h264".into(),
+                width: Some(1280),
+                height: Some(720),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let request = JobRequest { input: film.to_string_lossy().into_owned(), media: Some(media), ..request(720) };
+        let convert = async |said: &[u8], percent: u32, failing: bool| {
+            std::fs::write(&film, b"a film").unwrap();
+            std::fs::write(&log, [format!("out_time_us={percent}000000\n").as_bytes(), said].concat()).unwrap();
+            if failing {
+                std::fs::write(&fails, b"").unwrap()
+            } else {
+                drop(std::fs::remove_file(&fails))
+            }
+            let id = conversions.create(request.clone()).await.unwrap().id;
+            // Its status, but not asked for: that would find no file made.
+            let status = || conversions.items.lock()[&id].status.lock().clone();
+            crate::testing::eventually(|| matches!(status().state, ConversionState::Done | ConversionState::Failed))
+                .await;
+            let status = status();
+            let kept = std::fs::read_dir(&folder).unwrap().count();
+            assert_eq!(kept, usize::from(status.state == ConversionState::Done), "{status:?}");
+            conversions.remove(&id).await;
+            (status.state, status.unread, status.error.unwrap_or_default())
+        };
+        let cut = format!("{DEMUXING}Input/output error\n");
+        // Said among more lines than are kept for a message, one of them in no
+        // encoding.
+        let among = [&b"caf\xe9\n"[..], cut.as_bytes(), &b"and more\n".repeat(TAIL_LINES + 1)].concat();
+        for (said, percent, failing) in
+            [(cut.as_bytes(), 97, false), (cut.as_bytes(), 40, false), (cut.as_bytes(), 0, true), (&among, 100, false)]
+        {
+            let (state, unread, why) = convert(said, percent, failing).await;
+            assert_eq!((state, unread), (ConversionState::Failed, true), "{why}");
+            assert!(why.contains("couldn't be read to its end"), "{why}");
+        }
+        let damaged = format!("{DEMUXING}Invalid data found when processing input\n");
+        assert_eq!(convert(damaged.as_bytes(), 97, false).await.0, ConversionState::Done);
+        for (percent, failing, says) in [(40, false, "stopped at 40 %"), (40, true, "exited with")] {
+            let (state, unread, why) = convert(damaged.as_bytes(), percent, failing).await;
+            assert_eq!((state, unread), (ConversionState::Failed, false), "{why}");
+            assert!(why.contains(says), "{why}");
+        }
+        // It can be asked for again.
+        assert_eq!(convert(b"", 100, false).await.0, ConversionState::Done);
     }
 
     /// One left waiting while nobody asks about it (its device went) isn't
