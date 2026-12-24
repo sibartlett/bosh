@@ -18,6 +18,8 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::Served;
+
 struct Signed(Option<Viewer>);
 
 impl Auth for Signed {
@@ -35,7 +37,7 @@ const FRIEND: Viewer = Viewer { account: Uuid::from_u128(4), profile: Uuid::from
 
 struct Server {
     _dir: tempfile::TempDir,
-    api: Api,
+    api: Served,
 }
 
 /// Casting that finds no device.
@@ -107,7 +109,7 @@ async fn server(viewer: Option<Viewer>, casting: bool) -> Server {
         casting.load().await.unwrap();
         api = api.with_casting(casting);
     }
-    Server { _dir: dir, api }
+    Server { _dir: dir, api: api.into() }
 }
 
 impl Server {

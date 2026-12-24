@@ -21,6 +21,8 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::Served;
+
 /// The owner, an administrator.
 const OWNER: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: true };
 /// A member's main profile, with no limits.
@@ -49,7 +51,7 @@ struct Server {
     db: db::Db,
     clock: Arc<ManualClock>,
     catalog: catalog::Catalog,
-    api: Api,
+    api: Served,
 }
 
 const TITLES: [&str; 3] = ["Heat (1995)", "Alien (1979)", "Arrival (2016)"];
@@ -118,7 +120,7 @@ async fn server() -> Server {
         jobs,
         Arc::new(As),
     );
-    Server { _dir: dir, _media: media, db, clock, catalog, api }
+    Server { _dir: dir, _media: media, db, clock, catalog, api: api.into() }
 }
 
 impl Server {

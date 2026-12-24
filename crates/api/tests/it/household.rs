@@ -18,13 +18,15 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::Served;
+
 const PASSWORD: &str = "correct horse battery";
 const OTHER: &str = "another fine password";
 
 struct Server {
     _dir: tempfile::TempDir,
     db: db::Db,
-    api: Api,
+    api: Served,
     accounts: Accounts,
     connections: integrations::Connections,
     clock: Arc<ManualClock>,
@@ -56,7 +58,7 @@ async fn server() -> Server {
         jobs,
         Arc::new(SessionAuth::new(accounts.clone())),
     );
-    Server { _dir: dir, db, api, accounts, connections, clock }
+    Server { _dir: dir, db, api: api.into(), accounts, connections, clock }
 }
 
 /// A request as the web client sends it: JSON, with `X-Requested-With`.

@@ -19,6 +19,8 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::Served;
+
 /// A member's main profile, with no limits.
 const SAM: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(4), admin: false };
 /// Another profile of Sam's account: the one limited.
@@ -43,7 +45,7 @@ struct Server {
     _media: tempfile::TempDir,
     db: db::Db,
     catalog: catalog::Catalog,
-    api: Api,
+    api: Served,
 }
 
 /// Each film, and its TMDB id.
@@ -123,7 +125,7 @@ async fn server() -> Server {
         jobs,
         Arc::new(As),
     );
-    Server { _dir: dir, _media: media, db, catalog, api }
+    Server { _dir: dir, _media: media, db, catalog, api: api.into() }
 }
 
 impl Server {

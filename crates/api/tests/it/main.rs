@@ -62,3 +62,37 @@ mod works;
 async fn database(dir: &std::path::Path) -> db::Db {
     db::migrated(&dir.join("bosh.db")).await
 }
+
+/// A test's server: its API, whose routes are put together once, at the
+/// first request, as a running server's are. Putting them together takes
+/// longer than most requests do in a test build, so [`Served::router`]
+/// stands in for [`api::Api::router`], which does it at each call.
+struct Served {
+    api: api::Api,
+    router: std::sync::OnceLock<axum::Router>,
+}
+
+impl Served {
+    fn router(&self) -> axum::Router {
+        self.router.get_or_init(|| self.api.router()).clone()
+    }
+
+    /// The server with another part, its routes put together again.
+    fn with(self, part: impl FnOnce(api::Api) -> api::Api) -> Self {
+        part(self.api).into()
+    }
+}
+
+impl From<api::Api> for Served {
+    fn from(api: api::Api) -> Self {
+        Self { api, router: std::sync::OnceLock::new() }
+    }
+}
+
+impl std::ops::Deref for Served {
+    type Target = api::Api;
+
+    fn deref(&self) -> &api::Api {
+        &self.api
+    }
+}

@@ -23,6 +23,8 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::Served;
+
 mod following;
 
 const KEY: &str = "0123456789abcdef0123456789abcdef";
@@ -41,7 +43,7 @@ struct Server {
     db: db::Db,
     clock: Arc<ManualClock>,
     catalog: Catalog,
-    api: Api,
+    api: Served,
     library: Uuid,
     location: Uuid,
 }
@@ -126,7 +128,7 @@ async fn server_as(viewer: Viewer) -> Server {
         jobs,
         Arc::new(Signed(viewer)),
     );
-    let s = Server { _dir: dir, clock, db, catalog, api, library: added.library.id, location };
+    let s = Server { _dir: dir, clock, db, catalog, api: api.into(), library: added.library.id, location };
     s.add("Severance", 1, &[1], 1).await;
     s.add("Severance", 1, &[2], 2).await;
     s.add("The Office", 1, &[1], 3).await;

@@ -21,6 +21,8 @@ use tower::ServiceExt;
 use transcoder_api::{MediaInfo, MediaStream, StreamKind};
 use uuid::Uuid;
 
+use crate::Served;
+
 struct Signed(Option<Viewer>);
 
 impl Auth for Signed {
@@ -36,7 +38,7 @@ const DEVICE: &str = "00000000-0000-0000-0000-00000000000a";
 struct Server {
     _dir: tempfile::TempDir,
     _media: tempfile::TempDir,
-    api: Api,
+    api: Served,
     work: Uuid,
     bytes: Vec<u8>,
     db: db::Db,
@@ -133,7 +135,7 @@ async fn server(viewer: Option<Viewer>, playing: bool) -> Server {
         playback.set_previews(previews.clone());
         api = api.with_playback(playback).with_previews(previews.clone());
     }
-    Server { _dir: dir, _media: media, api, work, bytes, db, catalog, previews }
+    Server { _dir: dir, _media: media, api: api.into(), work, bytes, db, catalog, previews }
 }
 
 fn browser() -> Value {

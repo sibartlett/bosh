@@ -26,6 +26,8 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::Served;
+
 const OWNER: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: true };
 const SAM: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(4), admin: false };
 const KID: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(5), admin: false };
@@ -61,7 +63,7 @@ async fn feed() -> Body {
 
 struct Server {
     _dir: tempfile::TempDir,
-    api: Api,
+    api: Served,
     db: db::Db,
     base: String,
     tuning: live::tuning::Tuning,
@@ -143,7 +145,7 @@ async fn server() -> Server {
     live.refresh(info.id).await.unwrap();
     let change = live::ProviderChange { connection_limit: Some(1), ..Default::default() };
     live.change_provider(info.id, change).await.unwrap();
-    Server { _dir: dir, api, db, base, tuning, downloads }
+    Server { _dir: dir, api: api.into(), db, base, tuning, downloads }
 }
 
 impl Server {

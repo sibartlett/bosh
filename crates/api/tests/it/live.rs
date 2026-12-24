@@ -20,6 +20,8 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::Served;
+
 const OWNER: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: true };
 const SAM: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(4), admin: false };
 const KID: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(5), admin: false };
@@ -55,7 +57,7 @@ const PNG: &[u8] = &[
 
 struct Server {
     _dir: tempfile::TempDir,
-    api: Api,
+    api: Served,
     live: live::Live,
     db: db::Db,
     base: String,
@@ -111,7 +113,7 @@ async fn server() -> Server {
     let blobs = metadata::Blobs::new(dir.path().join("blobs"));
     let live = live::Live::with(context.clone(), db.clone(), connections.clone(), Some(blobs), Vec::new());
     let api = Api::new(context, db.clone(), accounts, catalog, connections, jobs, Arc::new(As)).with_live(live.clone());
-    Server { _dir: dir, api, live, db, base }
+    Server { _dir: dir, api: api.into(), live, db, base }
 }
 
 impl Server {

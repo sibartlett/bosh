@@ -20,6 +20,8 @@ use tower::ServiceExt;
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::prelude::*;
 
+use crate::Served;
+
 const PASSWORD: &str = "correct horse battery";
 const NEW_PASSWORD: &str = "a much longer passphrase now";
 const NAME: &str = "Samwise Gardenfield";
@@ -27,7 +29,7 @@ const TMDB_KEY: &str = "0123456789abcdef0123456789abcdef";
 
 struct Server {
     _dir: tempfile::TempDir,
-    api: Api,
+    api: Served,
     accounts: Accounts,
     _tmdb: metadata_tmdb::fake::FakeTmdb,
 }
@@ -58,7 +60,7 @@ async fn server() -> Server {
         jobs,
         Arc::new(SessionAuth::new(accounts.clone())),
     );
-    Server { _dir: dir, api, accounts, _tmdb: tmdb }
+    Server { _dir: dir, api: api.into(), accounts, _tmdb: tmdb }
 }
 
 impl Server {

@@ -21,15 +21,30 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::Served;
+
 const KEY: &str = "0123456789abcdef0123456789abcdef";
 const OWNER: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: true };
 const SAM: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(4), admin: false };
 
-struct Signed(Option<Viewer>);
+/// Signed in as whoever [`as_viewer`] wrote in the request.
+pub(crate) struct As;
 
-impl Auth for Signed {
-    fn viewer<'a>(&'a self, _: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Viewer>> + Send + 'a>> {
-        Box::pin(std::future::ready(self.0))
+impl Auth for As {
+    fn viewer<'a>(&'a self, headers: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Viewer>> + Send + 'a>> {
+        let viewer = headers.get("x-as").map(|v| {
+            let (account, profile, admin): (Uuid, Uuid, bool) = serde_json::from_slice(v.as_bytes()).unwrap();
+            Viewer { account, profile, admin }
+        });
+        Box::pin(std::future::ready(viewer))
+    }
+}
+
+/// `request` made by `viewer`, or by nobody signed in.
+pub(crate) fn as_viewer(request: axum::http::request::Builder, viewer: Option<Viewer>) -> axum::http::request::Builder {
+    match viewer {
+        Some(v) => request.header("x-as", serde_json::to_string(&(v.account, v.profile, v.admin)).unwrap()),
+        None => request,
     }
 }
 
@@ -37,9 +52,7 @@ struct Server {
     _dir: tempfile::TempDir,
     _media: tempfile::TempDir,
     db: db::Db,
-    context: Context,
-    catalog: catalog::Catalog,
-    connections: integrations::Connections,
+    api: Served,
     heat: Uuid,
     ronin: Uuid,
 }
@@ -124,22 +137,22 @@ async fn server() -> Server {
         }
     };
     let (heat, ronin) = (work("Heat").await, work("Ronin").await);
-    Server { _dir: dir, _media: media, db, context, catalog, connections, heat, ronin }
+    let api = Api::new(
+        context.clone(),
+        db.clone(),
+        accounts::Accounts::new(context.clone(), db.clone()),
+        catalog,
+        connections,
+        jobs::Jobs::builder(context.clone(), db.clone()).build(),
+        Arc::new(As),
+    );
+    Server { _dir: dir, _media: media, db, api: api.into(), heat, ronin }
 }
 
 impl Server {
     async fn send(&self, viewer: Option<Viewer>, method: Method, uri: &str, body: Option<Value>) -> Response {
-        let jobs = jobs::Jobs::builder(self.context.clone(), self.db.clone()).build();
-        let api = Api::new(
-            self.context.clone(),
-            self.db.clone(),
-            accounts::Accounts::new(self.context.clone(), self.db.clone()),
-            self.catalog.clone(),
-            self.connections.clone(),
-            jobs,
-            Arc::new(Signed(viewer)),
-        );
-        let mut request = Request::builder().method(method).uri(uri).header("x-requested-with", "web");
+        let request = Request::builder().method(method).uri(uri).header("x-requested-with", "web");
+        let mut request = as_viewer(request, viewer);
         let body = match body {
             Some(body) => {
                 request = request.header("content-type", "application/json");
@@ -147,7 +160,7 @@ impl Server {
             }
             None => Body::empty(),
         };
-        api.router().oneshot(request.body(body).unwrap()).await.unwrap()
+        self.api.router().oneshot(request.body(body).unwrap()).await.unwrap()
     }
 
     async fn json(&self, viewer: Viewer, method: Method, uri: &str, body: Option<Value>) -> Value {

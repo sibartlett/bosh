@@ -3,13 +3,11 @@
 
 #![allow(clippy::unwrap_used)]
 
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 
-use api::{Api, Auth, Viewer};
+use api::{Api, Viewer};
 use axum::body::Body;
-use axum::http::{HeaderMap, Request, StatusCode};
+use axum::http::{Request, StatusCode};
 use axum::response::Response;
 use catalog::{Access, FileFacts, Guess, NewLibrary, NewLocation, NewPart, PlayedTo, Probed};
 use context::{Context, ManualClock, SeededRandom};
@@ -19,13 +17,8 @@ use tower::ServiceExt;
 use transcoder_api::{MediaInfo, MediaStream, StreamKind};
 use uuid::Uuid;
 
-struct Signed(Option<Viewer>);
-
-impl Auth for Signed {
-    fn viewer<'a>(&'a self, _: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Viewer>> + Send + 'a>> {
-        Box::pin(std::future::ready(self.0))
-    }
-}
+use crate::Served;
+use crate::people::{As, as_viewer};
 
 const SAM: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: false };
 const ALEX: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(4), admin: false };
@@ -37,6 +30,7 @@ struct Server {
     context: Context,
     catalog: catalog::Catalog,
     connections: integrations::Connections,
+    api: Served,
     library: Uuid,
     heat: Uuid,
     ronin: Uuid,
@@ -126,23 +120,33 @@ async fn server() -> Server {
         credits: None,
     };
     catalog.played_to(&played).await.unwrap();
-    Server { _dir: dir, _media: media, db, context, catalog, connections, library: library.library.id, heat, ronin }
+    let api = Api::new(
+        context.clone(),
+        db.clone(),
+        accounts::Accounts::new(context.clone(), db.clone()),
+        catalog.clone(),
+        connections.clone(),
+        jobs::Jobs::builder(context.clone(), db.clone()).build(),
+        Arc::new(As),
+    );
+    Server {
+        _dir: dir,
+        _media: media,
+        db,
+        context,
+        catalog,
+        connections,
+        api: api.into(),
+        library: library.library.id,
+        heat,
+        ronin,
+    }
 }
 
 impl Server {
     async fn get(&self, viewer: Option<Viewer>, uri: &str) -> Response {
-        let jobs = jobs::Jobs::builder(self.context.clone(), self.db.clone()).build();
-        let api = Api::new(
-            self.context.clone(),
-            self.db.clone(),
-            accounts::Accounts::new(self.context.clone(), self.db.clone()),
-            self.catalog.clone(),
-            self.connections.clone(),
-            jobs,
-            Arc::new(Signed(viewer)),
-        );
-        let request = Request::builder().uri(uri).body(Body::empty()).unwrap();
-        api.router().oneshot(request).await.unwrap()
+        let request = as_viewer(Request::builder().uri(uri), viewer).body(Body::empty()).unwrap();
+        self.api.router().oneshot(request).await.unwrap()
     }
 
     async fn json(&self, viewer: Viewer, uri: &str) -> Value {

@@ -21,6 +21,8 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::Served;
+
 use crate::told::told_until;
 
 const OWNER: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: true };
@@ -73,7 +75,7 @@ fn guide() -> String {
 struct Server {
     _dir: tempfile::TempDir,
     db: db::Db,
-    api: Api,
+    api: Served,
     channel: Uuid,
     shows: Uuid,
 }
@@ -178,7 +180,7 @@ async fn server() -> Server {
     let seeing = live::Seeing { profile: OWNER.profile, groups: None };
     let page = live.channels_for(&seeing, &live::Filter::default(), None, 10).await.unwrap();
     let channel = page.items.into_iter().find(|c| c.name == "One").unwrap().id;
-    Server { _dir: dir, db, api, channel, shows: shows.library.id }
+    Server { _dir: dir, db, api: api.into(), channel, shows: shows.library.id }
 }
 
 impl Server {

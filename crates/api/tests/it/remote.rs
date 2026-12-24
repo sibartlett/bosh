@@ -23,6 +23,8 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 use uuid::Uuid;
 
+use crate::Served;
+
 /// Signs in by the `x-test-as` header's name, while the name is signed in;
 /// checks can't tell while `unsure`. Counts the times the sign-in was used
 /// (`viewer`), as against only checked.
@@ -78,7 +80,7 @@ const ALEX: Viewer = Viewer { account: Uuid::from_u128(4), profile: Uuid::from_u
 struct Server {
     _dir: tempfile::TempDir,
     db: db::Db,
-    api: Api,
+    api: Served,
     address: SocketAddr,
     auth: ByName,
     clock: Arc<ManualClock>,
@@ -167,7 +169,7 @@ async fn server_made(every: Duration, devices: bool) -> Server {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(api.serve(listener));
-    Server { _dir: dir, db, api, address, auth, clock, downloads: kept }
+    Server { _dir: dir, db, api: api.into(), address, auth, clock, downloads: kept }
 }
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;

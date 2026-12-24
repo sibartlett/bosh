@@ -19,6 +19,8 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
+use crate::Served;
+
 pub(crate) const PASSWORD: &str = "correct horse battery";
 pub(crate) const ADDRESS: &str = "https://bosh.example";
 pub(crate) const NOW: u64 = 1_795_000_000;
@@ -72,7 +74,7 @@ impl Kind for Fake {
 
 pub(crate) struct Setup {
     pub(crate) dir: tempfile::TempDir,
-    pub(crate) api: Api,
+    pub(crate) api: Served,
     pub(crate) accounts: Accounts,
     pub(crate) fake: Arc<Fake>,
 }
@@ -100,11 +102,11 @@ pub(crate) async fn setup() -> Setup {
         jobs,
         Arc::new(SessionAuth::new(accounts.clone())),
     );
-    Setup { dir, api, accounts, fake }
+    Setup { dir, api: api.into(), accounts, fake }
 }
 
 /// A request as the web client at the saved address sends it.
-pub(crate) async fn send(api: &Api, method: Method, uri: &str, cookies: &[&str], body: Option<Value>) -> Response {
+pub(crate) async fn send(api: &Served, method: Method, uri: &str, cookies: &[&str], body: Option<Value>) -> Response {
     api.router().oneshot(web_request(method, uri, cookies, body)).await.unwrap()
 }
 

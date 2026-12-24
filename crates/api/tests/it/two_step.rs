@@ -54,7 +54,7 @@ async fn with_home(mut s: Setup) -> Setup {
     let options = places::Options { home: Some(home), ..places::Options::new(s.dir.path().join("places")) };
     let places = places::Places::new(context, db, http, options);
     places.load().await.unwrap();
-    s.api = s.api.with_places(places);
+    s.api = s.api.with(|api| api.with_places(places));
     s
 }
 
@@ -68,7 +68,7 @@ async fn on_the_internet(mut s: Setup) -> Setup {
     let signer = away::Signer::from_seed(&[9; 32]).unwrap();
     let address = away::Address { way: away::Way::Proxy, name: Some("bosh.example.com".to_owned()) };
     let away = away::Away::with_configured(db, context, signer, Some(address)).await.unwrap().0;
-    s.api = s.api.with_away(Some(away));
+    s.api = s.api.with(|api| api.with_away(Some(away)));
     s
 }
 
